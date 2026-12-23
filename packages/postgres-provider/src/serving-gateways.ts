@@ -1,4 +1,5 @@
 import { statementIssuePermission } from '../../canonical-model/src/customer-statement.js';
+import { postsWhatItMakes } from '../../canonical-model/src/linked-step.js';
 import { postgresConfirmationGrantStore } from './confirmation-grant-store.js';
 import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
@@ -35,9 +36,17 @@ import {
   TIME_ENTRIES_READ_CAPABILITY,
   WORK_LOG_READ_CAPABILITY,
 } from '@north-star/canonical-model';
+import { namingBookedNumber } from './booked-number-refusal.js';
 import { bookingOwnerUsageReadModel } from './booking-owner-usage.js';
 import { createViewerGateway } from './work-log.js';
 import { createTimeClockGateway, timeEntriesReadModel } from './time-clock.js';
+import {
+  createOpenAccountsGateway,
+  type OpenAccountsRelease,
+} from './open-accounts.js';
+import { createDueAgainGateway } from './due-again-read.js';
+import { chargesSoFar } from './charge-so-far.js';
+import { createRecordMergeGateway } from './record-merge.js';
 import { workLogReadModel } from './work-log.js';
 import { progressRemainingReadModel } from './progress-remaining.js';
 import { bookingAvailabilityReadModel } from './booking-availability.js';
@@ -75,6 +84,7 @@ import { monotonicMilliseconds } from '@north-star/observability';
 import type { MintedUuid } from '@north-star/platform-runtime';
 import {
   agentDelegationOf,
+  standingAuthorityOf,
   type TrustedRequestContext,
 } from '@north-star/runtime';
 import {
@@ -303,7 +313,7 @@ export function composeServingGateways(
       runtimePool,
       commercialReadModelWithInventoryCost,
     ),
-    [VALUATION_CAPABILITY_ID]: inventoryValuationReadModel,
+    [VALUATION_CAPABILITY_ID]: inventoryValuationReadModel(runtimePool),
     // A receipt's lines with what each can still reverse (ORDER-PARITY).
     [RECEIVING_CAPABILITY_ID]: receivingReadModel,
     [INVENTORY_POSTING_CAPABILITY_ID]: inventoryCountReadModel,
@@ -349,9 +359,12 @@ export function composeServingGateways(
     );
     const capabilityExecutors = createRegisteredCapabilityExecutors(
       options.capabilityOperationExecutorFactories ?? [],
-      registeredCapabilityIdsFromOperationCatalog(
-        release.projection(PROJECTION_FAMILY_IDS.operationCatalog).payload,
-      ),
+      // The parsed catalog also holds what is derived from it (MARK-SENT-1).
+      registeredCapabilityIdsFromOperationCatalog({
+        operations: parsePinnedOperationCatalog(
+          release.projection(PROJECTION_FAMILY_IDS.operationCatalog).payload,
+        ),
+      }),
       Object.freeze({
         actorIssuer,
         currentInstant: () => new Date().toISOString(),
@@ -367,6 +380,7 @@ export function composeServingGateways(
         raisedCreate: interpreter.executeRaisedCreate.bind(interpreter),
       }),
     );
+    let openItems: OpenAccountsRelease | undefined;
     return Object.freeze({
       operationGateway: new SemanticOperationGateway(
         policy,
@@ -379,6 +393,16 @@ export function composeServingGateways(
       ),
       policy,
       queryGateway,
+      openItems: () =>
+        (openItems ??= {
+          definition: parseNormalizedApplicationPackageJson(
+            release.normalizedDefinitionBytes,
+          ),
+          storage: release.projection(PROJECTION_FAMILY_IDS.storageTarget)
+            .payload as unknown as StorageTargetPayloadV1,
+        }),
+      storageTargetHash: release.projection(PROJECTION_FAMILY_IDS.storageTarget)
+        .contentHash,
       documentFields: documentOptions
         ? new Map(
             parseNormalizedApplicationPackageJson(
@@ -433,7 +457,7 @@ export function composeServingGateways(
   );
   const approvals = new PostgresMoveApprovalService(runtimePool, queryGateway);
   const recordApprovals: RecordApprovalGateway = {
-    submit(view, operationId, input, companyId) {
+    async submit(view, operationId, input, companyId, describe) {
       const context = trustedContextForRequestRuntimeView(view);
       if (isRecord(input.patch))
         return approvals.proposeChange(view, context, {
@@ -443,14 +467,43 @@ export function composeServingGateways(
             typeof approvals.proposeChange
           >[2]['input'],
         });
-      return approvals.request(view, context, {
+      const asked = {
         ...(input as Omit<
           Parameters<typeof approvals.request>[2],
           'operationId'
         >),
         operationId,
         ...(companyId ? { companyId } : {}),
-      });
+      };
+      // STEPS-2: a list that posts is approved with its figures. They come from
+      // the server's own rehearsal under the asker's rights, never from what
+      // was sent; a list that cannot be done now is not asked for either.
+      const definition = parsePinnedOperationCatalog(
+        view.projections.operation.payload,
+      ).find((operation) => operation.operationId === operationId);
+      const figures =
+        definition?.effect.kind === 'transitionStateEffect' &&
+        postsWhatItMakes(definition.effect.linkedSteps)
+          ? (
+              await operationGateway.prepareMoveReview(
+                view as Parameters<
+                  typeof operationGateway.prepareMoveReview
+                >[0],
+                operationMediation.issueInvocation(
+                  view as Parameters<
+                    typeof operationGateway.prepareMoveReview
+                  >[0],
+                  'UI',
+                ),
+                operationId,
+                asked.recordId,
+                companyId ?? '',
+                undefined,
+                describe,
+              )
+            ).asks
+          : undefined;
+      return approvals.request(view, context, asked, figures);
     },
     // LABOUR-COST-1 (owner ruling 5): a list shown to a person never carries
     // the staged values of a record that person may not read.
@@ -483,7 +536,9 @@ export function composeServingGateways(
       if (decision === 'APPROVED' && item.valuesHidden)
         return item.readRefused === 'policy'
           ? 'readRequired'
-          : 'readUnavailable';
+          : item.readRefused === 'undeclared'
+            ? 'readUndeclared'
+            : 'readUnavailable';
       if (item.kind === 'change' && decision === 'APPROVED') {
         const confirmed =
           parsePinnedOperationCatalog(view.projections.operation.payload).find(
@@ -568,11 +623,37 @@ export function composeServingGateways(
     queryGateway,
   });
   const viewer = createViewerGateway(runtimePool);
+  const openAccounts = createOpenAccountsGateway({
+    pool: runtimePool,
+    queryGateway,
+    release: async (releaseId) => (await servingFor(releaseId)).openItems(),
+  });
+  const dueAgain = createDueAgainGateway({
+    pool: runtimePool,
+    queryGateway,
+    storage: async (releaseId) => (await servingFor(releaseId)).storage,
+  });
+  // MERGE-RECORDS-1: the duplicate's own archive, with where it leads.
+  const recordMerges = createRecordMergeGateway({
+    pool: runtimePool,
+    operationGateway,
+    mediation: operationMediation,
+    queryGateway,
+    release: async (releaseId) => (await servingFor(releaseId)).openItems(),
+    actorIssuer,
+    approvalPool: options.approvalPool,
+    storageHash: async (releaseId) =>
+      (await servingFor(releaseId)).storageTargetHash,
+    charges: chargesSoFar(runtimePool, queryGateway),
+  });
   return {
     companyCivilDays,
     policy,
     timeClock,
     viewer,
+    openAccounts,
+    dueAgain,
+    recordMerges,
     operationGateway,
     queryGateway,
     recordApprovals,
@@ -594,6 +675,8 @@ export interface ServingRelease {
 interface ReleaseServing {
   readonly documentFields: ReadonlyMap<string, DocumentFieldAuthority> | null;
   readonly storage: StorageTargetPayloadV1 | null;
+  readonly openItems: () => OpenAccountsRelease;
+  readonly storageTargetHash: string;
   readonly operationGateway: SemanticOperationGateway;
   readonly policy: PostgresCurrentPolicyGateway;
   readonly queryGateway: SemanticQueryGateway;
@@ -797,6 +880,20 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
     return withoutReadSnapshot(() => gateway.authorizeOpenItemDetail(...args));
   }
 
+  override async authorizeOpenItemLedger(
+    ...args: Parameters<SemanticQueryGateway['authorizeOpenItemLedger']>
+  ): ReturnType<SemanticQueryGateway['authorizeOpenItemLedger']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.authorizeOpenItemLedger(...args));
+  }
+
+  override async authorizeWholeTypes(
+    ...args: Parameters<SemanticQueryGateway['authorizeWholeTypes']>
+  ): ReturnType<SemanticQueryGateway['authorizeWholeTypes']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.authorizeWholeTypes(...args));
+  }
+
   override async invokeOpenItemDetail(
     ...args: Parameters<SemanticQueryGateway['invokeOpenItemDetail']>
   ): ReturnType<SemanticQueryGateway['invokeOpenItemDetail']> {
@@ -814,6 +911,20 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
     ...args: Parameters<SemanticQueryGateway['invokeAggregate']>
   ): ReturnType<SemanticQueryGateway['invokeAggregate']> {
     return (await this.#gateway(args[0])).invokeAggregate(...args);
+  }
+
+  // SHARED-NAMES-1: asked of the release the view names, like the read itself.
+  override async previewNamesOnly(
+    ...args: Parameters<SemanticQueryGateway['previewNamesOnly']>
+  ): ReturnType<SemanticQueryGateway['previewNamesOnly']> {
+    return (await this.#gateway(args[0])).previewNamesOnly(...args);
+  }
+
+  // COST-HIDDEN-1: the same.
+  override async previewWithheldFields(
+    ...args: Parameters<SemanticQueryGateway['previewWithheldFields']>
+  ): ReturnType<SemanticQueryGateway['previewWithheldFields']> {
+    return (await this.#gateway(args[0])).previewWithheldFields(...args);
   }
 
   override async previewEligibility(
@@ -856,9 +967,25 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
   // LINKED-STEP S1: a move review is routed by the release its view names.
   override async prepareMoveReview(
     ...args: Parameters<SemanticOperationGateway['prepareMoveReview']>
-  ) {
+  ): ReturnType<SemanticOperationGateway['prepareMoveReview']> {
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.prepareMoveReview(...args));
+  }
+
+  // BOOKING-EDGES-1: what a move warns of, routed the same way.
+  override async previewMoveWarnings(
+    ...args: Parameters<SemanticOperationGateway['previewMoveWarnings']>
+  ): ReturnType<SemanticOperationGateway['previewMoveWarnings']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.previewMoveWarnings(...args));
+  }
+
+  // STEPS-2, S1: what a record's own presses posted, routed the same way.
+  override async readStepPostings(
+    ...args: Parameters<SemanticOperationGateway['readStepPostings']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.readStepPostings(...args));
   }
 
   // LINKED-STEP S1: the linked record's runs, routed the same way.
@@ -881,6 +1008,29 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     return (await this.#gateway(args[0])).previewLineFill(...args);
   }
 
+  /** UNIT-STOCK-2: a review read, live like an issue's (never a page snapshot). */
+  override async previewExchangeStage(
+    ...args: Parameters<SemanticOperationGateway['previewExchangeStage']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.previewExchangeStage(...args));
+  }
+  override async previewUnitStock(
+    ...args: Parameters<SemanticOperationGateway['previewUnitStock']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.previewUnitStock(...args));
+  }
+
+  // RENTAL-FORMS-1: a preview runs a step's own write path and rolls it back,
+  // so, as an invocation, it runs outside the page's read snapshot.
+  override async previewTaskStep(
+    ...args: Parameters<SemanticOperationGateway['previewTaskStep']>
+  ): ReturnType<SemanticOperationGateway['previewTaskStep']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.previewTaskStep(...args));
+  }
+
   override async previewTaskEligibility(
     ...args: Parameters<SemanticOperationGateway['previewTaskEligibility']>
   ): ReturnType<SemanticOperationGateway['previewTaskEligibility']> {
@@ -899,7 +1049,35 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     // The release is routed first, outside the invocation's turn: a sibling
     // read may be loading it, and the turn must not wait on that load.
     const gateway = await this.#gateway(args[0]);
-    return withoutReadSnapshot(() => gateway.invoke(...args));
+    return withoutReadSnapshot(() =>
+      this.#naming(args[0], gateway.invoke(...args)),
+    );
+  }
+
+  /** CREDIT-PART-1: several confirmed operations, routed as one. */
+  override async invokeTogether(
+    ...args: Parameters<SemanticOperationGateway['invokeTogether']>
+  ): ReturnType<SemanticOperationGateway['invokeTogether']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() =>
+      this.#naming(args[0], gateway.invokeTogether(...args)),
+    );
+  }
+
+  /** BOOKED-NUMBER-1: a booked number's refusal says which booking keeps it. */
+  async #naming<T>(view: unknown, pressed: Promise<T>): Promise<T> {
+    try {
+      return await pressed;
+    } catch (error) {
+      const releaseId = viewReleaseId(view);
+      throw releaseId
+        ? await namingBookedNumber(
+            (await routed(this.#route(releaseId))).queryGateway,
+            view as RequestRuntimeView,
+            error,
+          )
+        : error;
+    }
   }
 
   async #gateway(view: unknown): Promise<SemanticOperationGateway> {
@@ -1005,6 +1183,30 @@ function humanActorIssuer(): TrustedActorEnvelopeIssuer {
           initiatingHumanId: agent.humanId,
           subject: null,
         };
+      // SCHED-3A: scheduled work is recorded as what carried it out (a robot is
+      // AUTOMATION, never HUMAN), acting for the authority's holder, with no
+      // approving person. SQL re-checks all of it (0245 standing guard).
+      const standing = standingAuthorityOf(context);
+      if (standing) {
+        const executor = {
+          kind: standing.executor === 'robot' ? 'AUTOMATION' : 'AGENT',
+          principalId: context.principalId,
+        } as const;
+        return {
+          approvingHumanId: null,
+          delegation: {
+            delegationId: standing.authorityId,
+            delegatingPrincipal: {
+              kind: 'HUMAN',
+              principalId: standing.holderId,
+            },
+            delegatedTo: executor,
+          },
+          executionPrincipal: executor,
+          initiatingHumanId: standing.holderId,
+          subject: null,
+        };
+      }
       return {
         approvingHumanId: null,
         delegation: null,

@@ -223,21 +223,36 @@ function refusalOf(mutate: (d: Row) => void): string | undefined {
 }
 
 test('admission refuses each rule by its own sentence', () => {
+  // ONE-DOOR-1 (b): an approval covers the step too; with values to enter as
+  // well it is still refused, wherever the values are declared.
+  const approval = {
+    kind: 'moveApproval',
+    decider: {
+      kind: 'permissionReference',
+      schemaVersion: 'v6',
+      targetId: 'x',
+    },
+    schemaVersion: 'v6',
+  };
   assert.equal(
     refusalOf((d) => {
-      const t = transitionOf(d);
-      t.approval = {
-        kind: 'moveApproval',
-        decider: {
-          kind: 'permissionReference',
-          schemaVersion: 'v6',
-          targetId: 'x',
-        },
-        schemaVersion: 'v6',
-      };
+      transitionOf(d).approval = approval;
     }),
-    'A move that needs an approval cannot also do a linked step.',
+    undefined,
   );
+  const values = [
+    { kind: 'fieldReference', schemaVersion: 'v6', targetId: 'y' },
+  ];
+  for (const asks of [
+    { approval: { ...approval, argumentFields: values } },
+    { approval, argumentFields: values },
+  ])
+    assert.equal(
+      refusalOf((d) => {
+        Object.assign(transitionOf(d), asks);
+      }),
+      'A move that needs an approval and asks for values cannot also do a linked step yet.',
+    );
   assert.equal(
     refusalOf((d) => {
       const t = transitionOf(d);
@@ -246,7 +261,7 @@ test('admission refuses each rule by its own sentence', () => {
         { ...(t.linkedSteps as Row[])[0], stepId: `${NS}:linkedstep.other` },
       ];
     }),
-    'A move does one linked step.',
+    'A list of steps does the same action on the same record only once.',
   );
   assert.equal(
     refusalOf((d) => {

@@ -46,7 +46,7 @@ credit for a negative difference (refused by name, s4a); no credit hold on Gener
 1. Prepare: the company is the billed record's STORED company, never an input. Input `{recordId, expectedRevision}`.
 2. Lock (Q1): the coverage row is created if absent, then locked FOR UPDATE; only Generate reads coverage, under
    this lock (the quote read model stays stateless). Live coverage under a plan id the active release does not
-   bind to the record type refuses `billing.coverageUnknown` (fix 6; two bound plans keep their own coverage).
+   bind to the record type refuses `billing.coverageUnknown` when a drafted plan bills the same work (fix 6, BILLING-FOLLOWUPS-1; two bound plans keep their own coverage).
 3. Review: the quote query through the gateway under the caller's grants, then the review against coverage:
    - the checkpoint is the latest live charge set's closed cycle end (the anchor when none). Live: a zero-line
      set, or one with a line not released. When no cycle closes after it, the review rates again the last
@@ -73,10 +73,15 @@ credit for a negative difference (refused by name, s4a); no credit hold on Gener
    With no uncovered period it corrects covered ones: a supplement of the issued documents among them
    (ADR-0083), on the open draft or a new one; an issued document is never reopened. A next-period line is not
    supplemental even when its cumulative amount absorbs a correction (disclosed).
+   Time is searched for open periods from the service start, so a voided first week keeps its own label
+   (BILLING-FOLLOWUPS-1). Beside the label each line stores the days its amount is for (`covers`, 0239;
+   `runningCover`): the open days its total is split into, or every day of the total when it also corrects
+   billed ones. Checks between plans read those days, never the label. The line's fence also keeps the quantity
+   it was worked out for; a fence comparison ignores it.
 
 ## 5. The issue fence (open-item core, engine-neutral)
 A line with no supplied row is issued as it stands (section 2). A supplied line refuses
-`openItem.lineSourceChanged` when its row is released or issued, its line revision moved, the header's
+`openItem.lineSourceChanged` when its row is released or issued, its line revision moved (INVOICE-WORDS-1: unless only its words were corrected, which its change documents show), the header's
 counterparty or currency differ from the supplied ones, a source record moved revision or was archived (held
 FOR SHARE), or a use cursor moved (compared through the registered service-use fence, ADR-0083 "lock and
 compare the owner cursor"; fix 2). A supplied row still drafted on the item but outside the issued line set
@@ -142,7 +147,7 @@ A), carried pins (re-priced week), negative refusal (negative or dropped credit)
 3. Pins store their customer; another customer starts with none, or refuses while an issued line is live (4.3).
 4. A draft is reused only for the same counterparty, currency and company (`reusableDraft`; 4.5).
 5. Issue refuses a supplied draft row outside the issued line set and marks only that set (5).
-6. Live coverage under a plan id the active release does not bind to the record type refuses `billing.coverageUnknown` (4.2).
+6. Live coverage under a plan id the active release does not bind to the record type refuses `billing.coverageUnknown` when a drafted plan bills the same work (4.2).
 7. The idempotence key is unique among live DRAFT lines only (3).
 8. A released period is re-billed under its own label (4.7); ADR-0083 amended.
 9. The periodMeter claim is narrowed to one cycle per reading pair (7).

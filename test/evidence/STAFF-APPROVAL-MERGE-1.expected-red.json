@@ -59,7 +59,7 @@
     {
       "name": "inserter-checks-author",
       "claim": "The worker's pre-check and the inserting function (one shared check, north_star_internal.staff_review_refusal) refuse a request whose person did not author the patch, even when the request row did not come through the request function (review N6).",
-      "file": "db/migrations/0207_staff_review_requests.sql",
+      "file": "db/migrations/0240_shared_names.sql",
       "original": "    IF k.authored_by IS DISTINCT FROM author OR k.resulting_release_id IS DISTINCT FROM q.candidate_release_id\n",
       "replacement": "    IF k.resulting_release_id IS DISTINCT FROM q.candidate_release_id\n",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "lapsed-review-leaves-decisions",
       "claim": "A review whose request lapsed undecided is no longer offered on Decisions, so re-sending it never leaves two offers of one change (review N7).",
-      "file": "db/migrations/0217_by_name_narrows_full_roles.sql",
+      "file": "db/migrations/0240_shared_names.sql",
       "original": "        AND north_star_internal.staff_review_request_spent(l))\n",
       "replacement": "        AND false)\n",
       "test": {

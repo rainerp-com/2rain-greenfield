@@ -83,6 +83,13 @@ export function inventoryDocumentWorkspace(
               ),
               column(
                 'line',
+                'number',
+                'Lot or serial',
+                25,
+                'inventory_transaction_line_tracking_number',
+              ),
+              column(
+                'line',
                 'quantity',
                 'Quantity',
                 30,
@@ -135,6 +142,13 @@ export function inventoryDocumentWorkspace(
                 20,
                 'inventory_movement_location_id',
                 location,
+              ),
+              column(
+                'movement',
+                'number',
+                'Lot or serial',
+                25,
+                'inventory_movement_tracking_number',
               ),
               column(
                 'movement',
@@ -201,6 +215,13 @@ export function inventoryDocumentWorkspace(
                   20,
                   'stock_count_line_item_id',
                   item,
+                ),
+                column(
+                  'count_line',
+                  'number',
+                  'Lot or serial',
+                  25,
+                  'stock_count_line_tracking_number',
                 ),
                 {
                   columnId: id('column', 'count_line_book'),
@@ -863,7 +884,12 @@ export function stockCountWorkspaceQueries(
   const named = (local: string) =>
     queries.find((query) => query.queryId === `${namespace}:query.${local}`);
   const source = named('stock_count_line_list');
-  if (!source || !named('posted_stock_balance_list')) return [];
+  if (
+    !source ||
+    !named('posted_stock_balance_list') ||
+    !named('inventory_movement_list')
+  )
+    return [];
   const ref = (kind: string, targetId: string) => ({
     kind,
     schemaVersion: 'v6',
@@ -893,6 +919,12 @@ export function stockCountWorkspaceQueries(
           stock: ref(
             'queryReference',
             `${namespace}:query.posted_stock_balance_list`,
+          ),
+          // LOT-SERIAL-2: a line that counts one lot or serial expects what
+          // the movements of that number add up to.
+          movements: ref(
+            'queryReference',
+            `${namespace}:query.inventory_movement_list`,
           ),
         },
         resultFields: Object.fromEntries(

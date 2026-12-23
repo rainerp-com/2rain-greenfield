@@ -1,3 +1,5 @@
+import { stockCostSentence } from '../../../packages/canonical-model/src/stock-cost.js';
+import { supplyRefusalSentence } from '../../../packages/runtime/src/refusal-sentences.js';
 import { ledgerRefusalSentence } from './ledger-refusals.js';
 
 /**
@@ -13,9 +15,11 @@ import { ledgerRefusalSentence } from './ledger-refusals.js';
  *   never puts a record, an id or an amount in it;
  * - a Task engine's refusal in words (raise, bill lines, collect, generate
  *   charges: `SEMANTIC_OPERATION_INPUT_INVALID` whose message is a sentence,
- *   not a `family.name` key). Those engines name only the record the person
- *   pressed the Task on, its own lines, the Task's label and fixed limits:
- *   things the person was already shown.
+ *   not a `family.name` key). Those engines name the record the person
+ *   pressed the Task on, the Task's label and fixed limits. Bill and collect
+ *   also name lines, records and amounts, only to a person who may read
+ *   those record types (press-notes.ts of the runtime); anybody else gets a
+ *   sentence without them.
  *
  * - POSTED-FREEZE-1: the freeze of an issued or posted value
  *   (`MODULE_POSTED_VALUE_FROZEN`). The interpreter writes it from one
@@ -29,6 +33,21 @@ import { ledgerRefusalSentence } from './ledger-refusals.js';
  *   period's end and the fixed way to correct it, never a deposit, an asset
  *   or another record.
  *
+ * - SERVICE-DUE-1: a meter reading lower than the one before it
+ *   (`MODULE_METER_READING_REFUSED`). meter-readings.ts writes it from fixed
+ *   sentences: the meter's name, the labels of the fields the person is
+ *   filling, and a figure only of the record type they are writing.
+ *
+ * - HELD-SESSION-2: a save stopped because one of its own checks would have
+ *   waited for it (`STAFF_SESSION_HELD`). One fixed sentence, naming nothing.
+ *
+ * - INVOICE-WORDS-1: an invoice line that is no longer what was billed. The
+ *   open-item core keeps its key as the message and words the refusal beside
+ *   it (`sentence`, supplied-line-words.ts): it names the line only to a
+ *   person who may read the lines of that invoice.
+ * - MERGE-RECORDS-1: a write that names a record merged into another one, or
+ *   the restore of one whose stock moved with it. Two fixed sentences.
+ *
  * Anything else -- a refusal named only by a key, a database message, a
  * failure with no refusal identity -- returns null and keeps the page's
  * ordinary diagnostic, so no other message text reaches the page.
@@ -36,7 +55,33 @@ import { ledgerRefusalSentence } from './ledger-refusals.js';
 export const PLAIN_STOCK_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'INVENTORY_STOCK_ACCOUNTING_REFUSED',
   'INVENTORY_STOCK_ACCOUNTING_INCOMPLETE',
+  // OWNER-DISTRIBUTION-1: a receipt or slip dated before stock of the item
+  // that already moved at a cost. One fixed sentence, naming no record.
+  'INVENTORY_DOCUMENT_COST_ORDER',
+  'INVENTORY_STOCK_ACTION_NOT_ENABLED',
+  // RETURN-PART-1: more put back than is out. The two quantities it names are
+  // the one the person typed and what is out on the slip they are putting back.
+  'INVENTORY_DOCUMENT_RETURN_PLACE',
+  'INVENTORY_DOCUMENT_RETURN_QUANTITY',
+  // MERGE-RECORDS-1: an item that was merged away. One fixed sentence.
+  'INVENTORY_ITEM_MERGED',
+  'INVENTORY_RETURN_NOT_CARRIED',
+  // BOOKED-STOCK-1: a booked unit's stock. Three fixed sentences, no record.
+  'INVENTORY_STOCK_BOOKED',
+  // BOOKED-STOCK-1: a unit's Hand over or Return that a reservation stops. It
+  // names an order only as that person's own reads showed it.
+  'INVENTORY_UNIT_RESERVED',
 ]);
+
+export const PROGRESS_EXCEEDED =
+  'A line has a larger quantity than its source line still has left. Nothing was changed. Lower the quantity to what is left, or raise it on a new source record.';
+
+/** PART-FOR-JOB-1: the posting would take stock that is held. It names nobody:
+ * the person may not be allowed to know for whom. */
+export const STOCK_HELD =
+  'There is not enough free stock for this: what is left is held for other records. Nothing was changed. Take less, wait for more to arrive, or have the record it is held for let it go.';
+const STOCK_HELD_MESSAGE =
+  'Stock-reducing posting would consume inventory held by live reservations';
 
 const KEY = /^[a-z][A-Za-z]*(?:\.[A-Za-z]+)+$/u;
 const MAXIMUM_SENTENCE = 600;
@@ -44,12 +89,35 @@ const MAXIMUM_SENTENCE = 600;
 export function plainRefusalSentence(error: unknown): string | null {
   const ledger = ledgerRefusalSentence(error);
   if (ledger) return ledger;
+  // BILL-TAKEN-1: a billed quantity the database refused, by its fixed words.
+  const supply = supplyRefusalSentence(error);
+  if (supply) return supply;
+  if (
+    error instanceof Error &&
+    (error as { code?: unknown }).code === 'FULFILLMENT_RESERVATION_SHORTAGE' &&
+    error.message.endsWith(STOCK_HELD_MESSAGE)
+  )
+    return STOCK_HELD;
+  // OWNER-PURCHASE-2: the database's own guard on quantities counted against
+  // a source line (an arrival against its order). It names no record.
+  if (error instanceof Error && error.message === 'PROGRESS_QUANTITY_EXCEEDED')
+    return PROGRESS_EXCEEDED;
+  // FREIGHT-COST-1: a bill whose cost is in stock is not voided first.
+  if (error instanceof Error && error.message === 'stockCost.sourceInUse')
+    return stockCostSentence(error.message);
   if (
     !(error instanceof Error) ||
     !('code' in error) ||
     typeof error.code !== 'string'
   )
     return null;
+  if (
+    error.message === 'openItem.lineSourceChanged' &&
+    error.code === 'SEMANTIC_OPERATION_INPUT_INVALID' &&
+    'sentence' in error &&
+    typeof error.sentence === 'string'
+  )
+    return error.sentence;
   // A stock posting refusal's message is "CODE: sentence".
   const code = error.code;
   const message = (
@@ -70,6 +138,10 @@ export function plainRefusalSentence(error: unknown): string | null {
     PLAIN_STOCK_REFUSAL_CODES.has(code)
   )
     return message;
+  if (error.name === 'StaffSessionHeldError' && code === 'STAFF_SESSION_HELD')
+    return message;
+  if (error.name === 'NoSpareConnectionError' && code === 'NO_SPARE_CONNECTION')
+    return message;
   if (error.name === 'Error' && code === 'SEMANTIC_OPERATION_INPUT_INVALID')
     return message;
   if (
@@ -77,9 +149,33 @@ export function plainRefusalSentence(error: unknown): string | null {
     code === 'MODULE_POSTED_VALUE_FROZEN'
   )
     return message;
+  // PART-FOR-JOB-1: asked once, in one fixed sentence that tells no figure.
+  if (
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    code === 'ORDERED_FOR_EXTRA'
+  )
+    return message;
   if (
     error.name === 'ModuleRuntimeInterpreterError' &&
     code === 'MODULE_POSTING_RULE_REFUSED'
+  )
+    return message;
+  // SERVICE-DUE-1: a lower meter reading; see the list above.
+  if (
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    code === 'MODULE_METER_READING_REFUSED'
+  )
+    return message;
+  if (
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    (code === 'MODULE_NAMED_RECORD_MERGED' ||
+      code === 'MODULE_MERGE_STOCK_MOVED')
+  )
+    return message;
+  // BOOKED-STOCK-1: the same fixed sentences, when a record's move holds stock.
+  if (
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    code === 'INVENTORY_STOCK_BOOKED'
   )
     return message;
   return null;

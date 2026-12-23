@@ -650,6 +650,10 @@ function scanForBypass(
     // FILES-DROPZONE-1: the generic files-field block, rendered only through
     // the component registry's record page and form; no surface authority.
     'apps/web/src/files-fields.ts',
+    // CONTRACT-DRAFT-1: the "Document to sign" controls of the signed-in
+    // Builder form, rendered only through the component registry (by
+    // BOOKED-STAGES-1); no surface authority.
+    'apps/web/src/staff-contract-fields.ts',
     // Ratified 2026-11-17 (CUSTOMIZE slice 3; orchestrator under the owner's
     // standing rule, owner may veto): the local-demo-only Customize screen,
     // served by the app server at /?customize. Not an alternate surface
@@ -659,6 +663,8 @@ function scanForBypass(
     // collect form (BILLABLE-SOURCES-1), split out of customize-screen.ts and
     // imported only by it; same local-demo exception (batch 245).
     'apps/web/src/customize-formula.ts',
+    // INVOICE-WORDS-1: the one words control those forms and Customize share.
+    'apps/web/src/customize-line-words.ts',
     'apps/web/src/customize-collect-form.ts',
     // POSTING-RULES-3's posting rule form, imported only by
     // customize-screen.ts; same local-demo exception (BATCH-249C).

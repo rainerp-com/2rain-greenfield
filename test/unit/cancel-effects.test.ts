@@ -135,11 +135,21 @@ test('a release with a cancelling move declares the reader rung; one without doe
 function client(open: readonly Row[], named = true) {
   const queries: string[] = [];
   const params: unknown[][] = [];
+  /** HAS-NOW-1: the finishing record's own question, counted apart. */
+  const finishing: unknown[][] = [];
   return {
     queries,
     params,
+    finishing,
     client: {
       async query(sql: string, values: unknown[] = []) {
+        if (sql.includes('current_user')) return { rows: [{ role: 'login' }] };
+        if (sql.includes('record_holds_of')) {
+          finishing.push(values);
+          return {
+            rows: [{ now: { who: [], has: [], waiting: 0, zone: null } }],
+          };
+        }
         queries.push(sql);
         params.push(values);
         if (sql.includes('booking_move_open'))
@@ -243,6 +253,11 @@ test('the writer lets a cancelling move with no open booking through', async () 
     edge('contract', 'dropped'),
   );
   assert.equal(c.queries.length, 1);
+  // And it is asked once what the record still has, about this very record.
+  assert.deepEqual(
+    c.finishing.map((values) => values.slice(1)),
+    [[VISIT, edge('contract', 'dropped').recordId]],
+  );
 });
 
 test('an unmarked move is never checked, whatever the record has booked', async () => {

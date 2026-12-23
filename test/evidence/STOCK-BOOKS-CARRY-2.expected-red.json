@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "packet": "STOCK-BOOKS-CARRY-2",
+  "entries": [
+    {
+      "name": "carry-ignores-meaning",
+      "claim": "A design that changes what a stock action does never keeps it enabled: a real receipt whose unit cost now comes from another field needs a new confirmation. Without the comparison in the switch the changed receipt is enabled, and posts, on a confirmation given for the old one.",
+      "file": "db/migrations/0229_stock_routes_carry.sql",
+      "original": "        AND north_star_internal.stock_action_meaning(next,r.operation_id)=north_star_internal.stock_action_meaning(was,r.operation_id)\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/stock-account-setup.test.ts"],
+        "namePattern": "the stock setup permission holder chooses the stock accounts and enables the receipt without an operator"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-account-setup.test.ts",
+          "name": "the stock setup permission holder chooses the stock accounts and enables the receipt without an operator",
+          "expected": "a changed receipt stayed enabled without a new confirmation"
+        }
+      ]
+    },
+    {
+      "name": "carry-ignores-original-take",
+      "claim": "A put back asks again when the take it reverses changed: its journal mirrors that take.",
+      "file": "db/migrations/0250_document_send_back.sql",
+      "original": "'block',act.block,'issue',act.issue,",
+      "replacement": "'block',act.block,",
+      "test": {
+        "files": ["test/postgres/stock-routes-carry.test.ts"],
+        "namePattern": "the database compares a stock action as the review does"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-routes-carry.test.ts",
+          "name": "the database compares a stock action as the review does",
+          "expected": "its take records part costs in profit stays on"
+        }
+      ]
+    },
+    {
+      "name": "carry-ignores-field-shape",
+      "claim": "A price or quantity with other decimals is another meaning, although the action still names the same field.",
+      "file": "db/migrations/0250_document_send_back.sql",
+      "original": "WHERE k->>'canonicalFieldId' IN (SELECT id FROM named)),",
+      "replacement": "WHERE false),",
+      "test": {
+        "files": ["test/postgres/stock-routes-carry.test.ts"],
+        "namePattern": "the database compares a stock action as the review does"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-routes-carry.test.ts",
+          "name": "the database compares a stock action as the review does",
+          "expected": "decimals of the unit cost stays on"
+        }
+      ]
+    },
+    {
+      "name": "carry-any-release",
+      "claim": "Only the release that was live is continued: a confirmation from an older release, given for another meaning, never switches a changed action back on at a later go-live.",
+      "file": "db/migrations/0229_stock_routes_carry.sql",
+      "original": "        AND r.release_id=OLD.release_id\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/stock-routes-carry.test.ts"],
+        "namePattern": "going live carries the enabled actions that mean the same, per company and tenant"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-routes-carry.test.ts",
+          "name": "going live carries the enabled actions that mean the same, per company and tenant",
+          "expected": "an older confirmation switched a changed action back on"
+        }
+      ]
+    },
+    {
+      "name": "carry-missing",
+      "claim": "The go-live switch is what keeps an unchanged action enabled; without the trigger an unrelated design switches it off.",
+      "file": "db/migrations/0229_stock_routes_carry.sql",
+      "original": "WHEN (OLD.release_id IS NOT NULL AND NEW",
+      "replacement": "WHEN (false AND NEW",
+      "test": {
+        "files": ["test/postgres/stock-routes-carry.test.ts"],
+        "namePattern": "going live carries the enabled actions that mean the same, per company and tenant"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-routes-carry.test.ts",
+          "name": "going live carries the enabled actions that mean the same, per company and tenant",
+          "expected": "an unrelated design changed what is enabled"
+        }
+      ]
+    },
+    {
+      "name": "not-enabled-tells-everyone",
+      "claim": "The plain refusal is told only to a person who holds every read the action's cost needs: without that test a person missing one read learns whether the company's accounting is on.",
+      "file": "db/migrations/0230_stock_action_not_enabled.sql",
+      "original": "  IF north_star_internal.inventory_valued_route(op,c,r) IS NULL THEN RETURN false; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/stock-action-not-enabled.test.ts"],
+        "namePattern": "only a person who could post is told that stock accounting is off for the action"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-action-not-enabled.test.ts",
+          "name": "only a person who could post is told that stock accounting is off for the action",
+          "expected": "a person who lacks a permission learned whether accounting is on"
+        }
+      ]
+    }
+  ]
+}

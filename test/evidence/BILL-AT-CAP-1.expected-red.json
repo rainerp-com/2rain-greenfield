@@ -1,0 +1,438 @@
+{
+  "version": 1,
+  "packet": "BILL-AT-CAP-1",
+  "entries": [
+    {
+      "name": "bc1-billed-before-reached",
+      "claim": "A period is billed early only once the time so far costs what the whole period can cost (silent harm: 1,000.00 billed on day 2, before anybody knows it is owed).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "      reached: now.compare(last) > 0,",
+      "replacement": "      reached: now.compare(zero) > 0,",
+      "test": {
+        "files": ["test/unit/bill-at-cap.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-at-cap.test.ts",
+          "name": "the worked example: nothing after 15 days and 3 hours, the whole 28 days from the next minute",
+          "expected": "the early bill is made before its price is reached"
+        },
+        {
+          "file": "test/unit/bill-at-cap.test.ts",
+          "name": "a 28-day price that is never the cheapest: billed once the others can cost no more, day 28 at the latest",
+          "expected": "'due' !== 'notDue'"
+        },
+        {
+          "file": "test/unit/bill-at-cap.test.ts",
+          "name": "a pause that is still open does not make a price final",
+          "expected": "a paused hire is billed too soon"
+        },
+        {
+          "file": "test/unit/bill-at-cap.test.ts",
+          "name": "a corrected hand-over: nothing before the period ends, then only the difference",
+          "expected": "'due' !== 'notDue'"
+        },
+        {
+          "file": "test/unit/bill-at-cap.test.ts",
+          "name": "the evidence says why, and a replay from it proves it again",
+          "expected": "Billing replay digest mismatch"
+        },
+        {
+          "file": "test/unit/bill-at-cap.test.ts",
+          "name": "any split of a hire adds up to the price of the whole hire",
+          "expected": "a bill took back what an earlier one charged"
+        },
+        {
+          "file": "test/unit/bill-at-cap.test.ts",
+          "name": "the moment is the first at which an independent search finds the price of the whole period",
+          "expected": "early\\.status === 'notDue'"
+        },
+        {
+          "file": "test/unit/bill-at-cap.test.ts",
+          "name": "the words say why and since when, and what is waited for",
+          "expected": "waits\\.status === 'notDue'"
+        }
+      ]
+    },
+    {
+      "name": "bc2-billed-early-billed-again",
+      "claim": "A period billed at its reached price is billed once (silent harm: the same 1,000.00 again at the next press).",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "    owed: 'priceReached',\n",
+      "replacement": "    owed: 'priceReached',\n    allocations: [],\n",
+      "test": {
+        "files": ["test/unit/bill-at-cap.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-at-cap.test.ts",
+          "name": "the worked example: nothing after 15 days and 3 hours, the whole 28 days from the next minute",
+          "expected": "the period is billed twice"
+        },
+        {
+          "file": "test/unit/bill-at-cap.test.ts",
+          "name": "a corrected hand-over: nothing before the period ends, then only the difference",
+          "expected": "100000n !== 0n"
+        },
+        {
+          "file": "test/unit/bill-at-cap.test.ts",
+          "name": "any split of a hire adds up to the price of the whole hire",
+          "expected": "billed twice"
+        }
+      ]
+    },
+    {
+      "name": "bc3-return-gives-back",
+      "claim": "The setting is refused where more time can cost less, so coming back early never gives money back (silent harm: billed at a price the hire then falls below).",
+      "file": "packages/canonical-model/src/billing.ts",
+      "original": "    (c.combination && c.combination.rule !== 'bestPrice') ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/bill-at-cap.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-at-cap.test.ts",
+          "name": "refused, in words, where the price could still change or the bill could not say why",
+          "expected": "price could still fall is accepted"
+        }
+      ]
+    },
+    {
+      "name": "bc4-open-pause-is-final",
+      "claim": "A pause that has not ended does not make a price final (silent harm: two weeks billed as the whole period while the unit may be used again).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "      ...clipped(band.eligible, asOf, through),",
+      "replacement": "      ...clipped(band.active, asOf, through),",
+      "test": {
+        "files": ["test/unit/bill-at-cap.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-at-cap.test.ts",
+          "name": "a pause that is still open does not make a price final",
+          "expected": "a paused hire is billed too soon"
+        }
+      ]
+    },
+    {
+      "name": "bc5-two-bills-one-period",
+      "claim": "After a corrected hand-over or pause the bills of two periods are never compared with one period (silent harm: an early bill read as money owed back, and the rest of the hire never billed).",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "  while (early && cycle && takesBack(quote)) {",
+      "replacement": "  while (early && !cycle && takesBack(quote)) {",
+      "test": {
+        "files": ["test/unit/bill-at-cap.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-at-cap.test.ts",
+          "name": "a corrected hand-over: nothing before the period ends, then only the difference",
+          "expected": "two bills are compared with one period"
+        }
+      ]
+    },
+    {
+      "name": "bc6-old-reader-admits",
+      "claim": "A release with the setting needs a reader that knows it (silent harm: a program that bills only at the end serves a rule that promises the reached price).",
+      "file": "packages/canonical-model/src/billing.ts",
+      "original": "      list.some(hasBillingPriceReached)\n",
+      "replacement": "      list.some((p) => !p && hasBillingPriceReached(p))\n",
+      "test": {
+        "files": ["test/unit/bill-at-cap.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-at-cap.test.ts",
+          "name": "a rule without the setting keeps its bytes and its reader",
+          "expected": "161 !== 162"
+        }
+      ]
+    },
+    {
+      "name": "bc7-shown-amount-not-asked-again",
+      "claim": "A press bills the amount the person saw or nothing (silent harm: another amount billed, or one billed already called billed again).",
+      "file": "apps/web/src/ready-to-bill.ts",
+      "original": "  if (charge.unbilled !== shown)",
+      "replacement": "  if (!shown)",
+      "test": {
+        "files": ["test/unit/ready-to-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ready-to-bill.test.ts",
+          "name": "a press bills the amount that was seen, or says why not",
+          "expected": "another amount than the one seen is billed"
+        }
+      ]
+    },
+    {
+      "name": "bc8-list-bills-voided-again",
+      "claim": "A voided invoice holds its record: the list never bills the same mistake a second time by itself.",
+      "file": "packages/postgres-provider/src/billing-page-facts.ts",
+      "original": "          hold: last\n",
+      "replacement": "          hold: last?.number === ''\n",
+      "test": {
+        "files": ["test/postgres/ready-to-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-to-bill.test.ts",
+          "name": "a voided invoice holds its record until it is billed again on purpose",
+          "expected": "a voided invoice is offered"
+        }
+      ]
+    },
+    {
+      "name": "bc9-list-writes-over-a-person",
+      "claim": "A draft a person changed is never refreshed, withdrawn or added to by the list's press (silent harm: a correction by hand replaced by the old amount).",
+      "file": "packages/postgres-provider/src/billing-page-facts.ts",
+      "original": "          touched: touched\n",
+      "replacement": "          touched: touched && removed\n",
+      "test": {
+        "files": ["test/postgres/ready-to-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-to-bill.test.ts",
+          "name": "a draft a person changed is neither refreshed nor added to",
+          "expected": "Not billed from here"
+        },
+        {
+          "file": "test/postgres/ready-to-bill.test.ts",
+          "name": "INVOICE-WORDS-1: corrected words are no change of a draft: the list bills on, and keeps them",
+          "expected": "Not billed from here"
+        }
+      ]
+    },
+    {
+      "name": "bc10-late-price-waits",
+      "claim": "A hire handed over late is billed when its own 28 days reach their price (silent harm: 400.00 owed for certain and not offered for three weeks).",
+      "file": "packages/domain/src/billing/reached-periods.ts",
+      "original": "    if (next.fraction.compare(integer(1)) < 0) return Infinity;",
+      "replacement": "    if (size.n) return Infinity;",
+      "test": {
+        "files": ["test/unit/bill-at-cap-late.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-at-cap-late.test.ts",
+          "name": "late by 0 to 22 days: the bills of a hire that is still out, pressed every hour",
+          "expected": "a reached price waits for the agreed period to end"
+        },
+        {
+          "file": "test/unit/bill-at-cap-late.test.ts",
+          "name": "19 days late: each bill names the days it adds, and none twice",
+          "expected": "the bills follow the agreed start alone"
+        },
+        {
+          "file": "test/unit/bill-at-cap-late.test.ts",
+          "name": "random hires: the bills are the price of the whole hire, none before it is certain, none later than the next press",
+          "expected": "a reached price is not billed"
+        }
+      ]
+    },
+    {
+      "name": "bc11-other-amount-under-lock",
+      "claim": "Generate itself bills the amount the person saw or nothing, under the record’s lock (silent harm: another amount billed than the one confirmed).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "            if (amount !== press.amount)",
+      "replacement": "            if (!press.amount)",
+      "test": {
+        "files": ["test/postgres/ready-to-bill-refusals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-to-bill-refusals.test.ts",
+          "name": "under the lock: another amount than the one seen bills nothing",
+          "expected": "another amount is billed"
+        }
+      ]
+    },
+    {
+      "name": "bc12-held-under-lock",
+      "claim": "Generate itself refuses a held record on a list’s press (silent harm: a voided invoice billed again by itself).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "if (fact.hold && !press.again) refused(fact.hold);",
+      "replacement": "if (fact.hold && !press) refused(fact.hold);",
+      "test": {
+        "files": ["test/postgres/ready-to-bill-refusals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-to-bill-refusals.test.ts",
+          "name": "under the lock: a voided invoice holds the record",
+          "expected": "a held record is billed"
+        }
+      ]
+    },
+    {
+      "name": "bc13-touched-under-lock",
+      "claim": "Generate itself leaves a draft a person changed alone on a list’s press (silent harm: a correction by hand written over).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "if (fact.touched) refused(fact.touched);",
+      "replacement": "if (fact.touched && !press) refused(fact.touched);",
+      "test": {
+        "files": ["test/postgres/ready-to-bill-refusals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-to-bill-refusals.test.ts",
+          "name": "under the lock: a draft a person changed is left alone",
+          "expected": "a draft a person changed is written over"
+        }
+      ]
+    },
+    {
+      "name": "bc14-unknown-called-due",
+      "claim": "A record whose charge is not known is never counted as due (silent harm: “due on 7” where 3 are).",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "${String(due.length)} of them.",
+      "replacement": "${String(due.length + unknown.length)} of them.",
+      "test": {
+        "files": ["test/unit/ready-to-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ready-to-bill.test.ts",
+          "name": "only what is known to be due is counted; what is not known is said apart",
+          "expected": "an unknown charge is called due"
+        }
+      ]
+    },
+    {
+      "name": "bc15-too-much-unsaid",
+      "claim": "More billed than the time costs is always stated (silent harm: a customer pays 1,000.00 too much for months, the program knows it and says \"Nothing more is due now\").",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "  return overBilled ? { ...review, next: undefined, overBilled } : review;\n",
+      "replacement": "  return overBilled ? { ...review, next: undefined } : review;\n",
+      "test": {
+        "files": ["test/unit/bill-at-cap-over.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-at-cap-over.test.ts",
+          "name": "a standstill recorded after three bills: 1,000.00 too much is said every day, then the hire catches up",
+          "expected": "billed too much, and nobody is told"
+        },
+        {
+          "file": "test/unit/bill-at-cap-over.test.ts",
+          "name": "within the 2 days a correction may reach back: 100.00 too much is said for as long as it lasts",
+          "expected": "billed too much, and nobody is told"
+        },
+        {
+          "file": "test/unit/bill-at-cap-over.test.ts",
+          "name": "back before the agreed end: too much is said until the end and after it",
+          "expected": "day 44\\.5 of 90"
+        },
+        {
+          "file": "test/unit/bill-at-cap-over.test.ts",
+          "name": "a hand-over taken back after its bill: all of the bill is too much",
+          "expected": "0n !== 100000n"
+        }
+      ]
+    },
+    {
+      "name": "bc16-short-hire-fails",
+      "claim": "A hire billed early and back before its agreed end is reviewed (harm: every press fails until that end, and the other price rules of the record are not billed).",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "    if (periods[0]!.start >= end) return null;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/bill-at-cap-over.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-at-cap-over.test.ts",
+          "name": "billed early, back before the agreed end: nothing is due, and nothing goes wrong",
+          "expected": "Invalid billing prefix"
+        }
+      ]
+    },
+    {
+      "name": "bc17-withdrawn-period-waits",
+      "claim": "An ended period whose draft was withdrawn after a correction is offered at the next press (silent harm: 1,000.00 owed and not billed for two weeks, and nobody is told).",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "  if (early && !cycle) cycle = unbilledPeriod(early.periodsOf);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/bill-at-cap-over.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-at-cap-over.test.ts",
+          "name": "a draft withdrawn after a correction gives its period back at the next press",
+          "expected": "an ended period whose draft was withdrawn waits"
+        }
+      ]
+    },
+    {
+      "name": "bc18-stop-sentence-lost",
+      "claim": "The list says why a record as it stands now is not charged, in the words of what stops it.",
+      "file": "packages/postgres-provider/src/charge-so-far.ts",
+      "original": "  if (stopped !== null) return stopped;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/ready-to-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ready-to-bill.test.ts",
+          "name": "one question decides whether a record may be charged at all",
+          "expected": "the list does not say why a record is not charged"
+        }
+      ]
+    },
+    {
+      "name": "bc19-too-much-not-listed",
+      "claim": "\"Ready to bill\" shows a record billed too much so far in a group of its own, also when nothing is due on it.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "    if (charge.overBilled)\n      over.push(",
+      "replacement": "    if (charge.overBilled?.length === 0)\n      over.push(",
+      "test": {
+        "files": ["test/unit/ready-to-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ready-to-bill.test.ts",
+          "name": "a record billed too much so far stands in a group of its own, with the amount",
+          "expected": "2 are billed too much so far"
+        }
+      ]
+    },
+    {
+      "name": "bc20-reached-form-billed-on",
+      "claim": "A rule made again under its own name without billing at the reached price (or with it) never prices time its earlier form billed.",
+      "file": "packages/canonical-model/src/billing-charge-set.ts",
+      "original": "          (!line.fence.pricedAt || !!line.fence.reached !== reached)",
+      "replacement": "          (!line.fence.pricedAt || (reached && !line))",
+      "test": {
+        "files": ["test/unit/rate-other-form.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-other-form.test.ts",
+          "name": "a rule made again with or without billing at the reached price is another form",
+          "expected": "other|Expected values"
+        }
+      ]
+    },
+    {
+      "name": "bc21-unseen-too-much-untold",
+      "claim": "A person who may read the prices but not the invoices is told that too much is billed, without the figure.",
+      "file": "packages/postgres-provider/src/charge-so-far.ts",
+      "original": "        ...(overBilled.length > 0 && { overBilled }),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bill-at-cap-over.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-at-cap-over.test.ts",
+          "name": "the hand-over corrected after the bill: the page, the review and the list say how much, until it is gone",
+          "expected": "a person who may not see amounts is told nothing"
+        }
+      ]
+    }
+  ]
+}

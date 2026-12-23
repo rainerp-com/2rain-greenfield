@@ -1,4 +1,4 @@
-// postgres-suite: postgres-146 (estimate 75 s)
+// postgres-suite: postgres-300 (estimate 75 s)
 /**
  * X12-DERIVED-CHAINS on PostgreSQL: a tenant document whose line amount,
  * line allowance and line net each read the one before (stored, in

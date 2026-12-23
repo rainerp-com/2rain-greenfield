@@ -17,17 +17,26 @@ import { stockIssueApplication } from './document-stock-fixture.js';
 import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
 
 export async function withStockDocuments(
-  withReturn: boolean,
+  withReturn: boolean | 'part' | 'partNumbered',
   run: (
     world: Awaited<ReturnType<typeof prepareStockDocuments>>,
   ) => Promise<void>,
   valued = false,
-  rails: false | 'enrol' | 'unmanaged' = false,
+  /** 'returns' enrols too, and the release also books goods sent back. */
+  rails: false | 'enrol' | 'unmanaged' | 'returns' | 'purchases' = false,
   effect: 'issue' | 'receive' = 'issue',
   /** TASKS-SURVIVE-2: the runtime's confirmation grant setting. */
   confirmationGrantRows?: 'issue',
+  /** STOCK-BOOKS-CARRY-2: the priced receipt declares a second price. */
+  prices?: { readonly second: 'declared' },
 ) {
-  const f = stockIssueApplication(withReturn, valued, !!rails, effect),
+  const f = stockIssueApplication(
+      withReturn,
+      valued,
+      rails === 'returns' || rails === 'purchases' ? rails : !!rails,
+      effect,
+      prices,
+    ),
     slug =
       effect === 'receive'
         ? 'document-stock-receive'
@@ -59,7 +68,7 @@ export async function withStockDocuments(
             databaseUrl,
             String(connection.database),
             slug,
-            effect === 'issue' && rails !== 'enrol',
+            effect === 'issue' && (!rails || rails === 'unmanaged'),
           ),
         );
       } finally {
@@ -136,7 +145,10 @@ async function prepareStockDocuments(
       'SELECT tenant_id AS t,environment_id AS e FROM platform.active_release_pointers LIMIT 1',
     )
   ).rows[0]!;
-  const createHeader = async (company: string = COMPANY) => {
+  const createHeader = async (
+    company: string = COMPANY,
+    at = new Date().toISOString(),
+  ) => {
     const id = randomUUID();
     const res = await world.invoke(f.name + '_create', {
       recordId: id,
@@ -146,7 +158,7 @@ async function prepareStockDocuments(
         [field(f.name + '_kind')]: ns + 'option.' + f.name + '_kind_manual',
         [field(f.name + '_currency')]: 'CAD',
         [field(f.name + '_date')]: effective.slice(0, 10),
-        [f.block.roles.effectiveAt]: new Date().toISOString(),
+        [f.block.roles.effectiveAt]: at,
       },
     });
     assert.equal(res.outcome, 'succeeded');
@@ -155,13 +167,18 @@ async function prepareStockDocuments(
   const createReturn = async (
     original: string,
     instant = new Date().toISOString(),
+    /** RETURN-PART-1: the original line and quantity of each return line. */
+    lines: readonly { line: string; quantity: string }[] = [],
   ) => {
     const returned = f.fullReturn!;
     const recordId = randomUUID();
     const created = await world.invoke(returned.name + '_create', {
       recordId,
       legalEntityId: COMPANY,
-      relations: { [returned.block.roles.originalIssue]: original },
+      relations: {
+        [returned.block.roles.originalIssue ??
+        returned.block.roles.originalReceipt]: original,
+      },
       values: {
         [field(returned.name + '_kind')]:
           ns + 'option.' + returned.name + '_kind_manual',
@@ -171,6 +188,28 @@ async function prepareStockDocuments(
       },
     });
     assert.equal(created.outcome, 'succeeded');
+    for (const [index, { line, quantity }] of lines.entries())
+      assert.equal(
+        (
+          await world.invoke(returned.name + '_line_create', {
+            recordId: randomUUID(),
+            legalEntityId: COMPANY,
+            values: {
+              [field(returned.name + '_line_number')]: String(index + 1),
+              [field(returned.name + '_line_side')]:
+                ns + 'option.' + returned.name + '_line_side_debit',
+              // Required by the cloned line type; the return reads no unit.
+              [f.block.roles.unit.replaceAll(f.name, returned.name)]: 'EA',
+              [returned.block.lines.quantity]: quantity,
+            },
+            relations: {
+              [returned.block.lines.relation]: recordId,
+              [returned.block.lines.originalLine]: line,
+            },
+          })
+        ).outcome,
+        'succeeded',
+      );
     assert.equal(
       (
         await world.invoke(returned.name + '_ready', {
@@ -187,11 +226,17 @@ async function prepareStockDocuments(
     qty: string,
     second?: { quantity: string; cost: string },
     selfCost = false,
+    itemId = item,
+    costRecord = cost,
+    /** LOT-SERIAL-2: the lot or serial of the first line and of the second. */
+    numbers: readonly string[] = [],
+    /** FREIGHT-COST-1: the moment the goods left, when not now. */
+    at?: string,
   ) => {
-    const id = await createHeader(),
+    const id = await createHeader(COMPANY, at),
       line = randomUUID();
     const rows = [
-      { id: line, quantity: qty, cost: selfCost ? id : cost },
+      { id: line, quantity: qty, cost: selfCost ? id : costRecord },
       ...(second ? [{ id: randomUUID(), ...second }] : []),
     ];
     for (const [index, row] of rows.entries()) {
@@ -204,10 +249,13 @@ async function prepareStockDocuments(
             ns + 'option.' + f.name + '_line_side_debit',
           [f.block.roles.quantity]: row.quantity,
           [f.block.roles.unit]: 'EA',
+          ...(numbers[index] !== undefined && {
+            [f.block.roles.trackingNumber]: numbers[index],
+          }),
         },
         relations: {
           [f.block.lines.relation]: id,
-          [f.block.roles.item]: item,
+          [f.block.roles.item]: itemId,
           [f.block.roles.location]: location,
           [f.block.roles.costObject]: row.cost,
         },

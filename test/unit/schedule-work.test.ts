@@ -5,8 +5,15 @@
  * a slow or failing schedule pass.
  */
 import assert from 'node:assert/strict';
+import { globSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import {
+  agentDelegationOf,
+  AuthenticatedRequestEntryAdapter,
+  standingAuthorityOf,
+  type StandingAuthorityClaim,
+} from '../../packages/runtime/src/request-context.js';
 import { workflowSchedulerConfig } from '../../packages/postgres-provider/src/workflow-worker.js';
 import { superviseWorkerPolls } from '../../packages/postgres-provider/src/worker-scheduler.js';
 import {
@@ -507,4 +514,66 @@ test('missed occurrences are said in words, never silently (design §6)', () => 
       '1 run failed.',
     ],
   );
+});
+
+test('SCHED-3A: a request names a standing authority whole, for somebody else, and never beside an AI chat', async () => {
+  const id = (digit: string) =>
+    `${digit.repeat(8)}-${digit.repeat(4)}-4${digit.repeat(3)}-8${digit.repeat(3)}-${digit.repeat(12)}`;
+  const robot = id('1');
+  const standing: StandingAuthorityClaim = {
+    authorityId: id('2'),
+    holderId: id('3'),
+    companyId: id('4'),
+    work: `occurrence:${id('5')}:2026-12-22`,
+    leaseToken: id('6'),
+    executor: 'robot',
+  };
+  const enter = (extra: object) =>
+    new AuthenticatedRequestEntryAdapter(async () => ({
+      tenantId: id('7'),
+      environmentId: id('8'),
+      principalId: robot,
+      ...extra,
+    })).enter({});
+  const run = await enter({ standing });
+  assert.deepEqual(standingAuthorityOf(run), standing);
+  assert.equal(agentDelegationOf(run), null);
+  assert.equal(standingAuthorityOf(await enter({})), null);
+  assert.ok(!('standing' in run), 'the context keeps its four fields');
+  for (const wrong of [
+    { standing: { ...standing, holderId: robot } },
+    { standing: { ...standing, leaseToken: 'none' } },
+    { standing: { ...standing, work: 'occurrence' } },
+    { standing: { ...standing, executor: 'person' } },
+    { standing: { ...standing, companyId: undefined } },
+    {
+      standing,
+      agent: {
+        issuanceId: id('9'),
+        humanId: id('3'),
+        companyId: id('4'),
+        approvingHumanId: null,
+      },
+    },
+  ])
+    await assert.rejects(enter(wrong), {
+      name: 'InvalidAuthenticatedIdentityError',
+    });
+});
+
+test('SCHED-3A: scheduled work is switched off: no product code registers it or acts under an authority', () => {
+  const callers = globSync([
+    'apps/*/src/**/*.{ts,tsx}',
+    'packages/*/src/**/*.ts',
+  ]).filter(
+    (file) =>
+      // DAILY-STEP's own file: test/unit/daily-work.test.ts holds that nothing calls it.
+      !/postgres-provider\/src\/(?:schedules|standing-authority|daily-items)\.ts$/u.test(
+        file,
+      ) &&
+      /scheduleWorkRegistration|standingRunEntry|standingRunIdentity|PostgresStandingAuthorities/u.test(
+        readFileSync(file, 'utf8'),
+      ),
+  );
+  assert.deepEqual(callers, []);
 });

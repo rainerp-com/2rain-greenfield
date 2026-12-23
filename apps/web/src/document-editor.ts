@@ -1,10 +1,27 @@
+import { namesField } from '../../../packages/canonical-model/src/item-costs.js';
+import { itemCostFieldIds } from '../../../packages/runtime/src/item-costs.js';
 import {
   pricingCivilDay,
   readCivilDate,
   type CompanyCivilDays,
 } from '../../../packages/runtime/src/civil-date.js';
 import { addressFromForm } from './address-field.js';
-import { renderLayoutSection, surfaceHref } from './component-registry.js';
+import {
+  lineRemovalWords,
+  renderLayoutSection,
+  surfaceHref,
+} from './component-registry.js';
+import { plainRefusalSentence } from './plain-refusals.js';
+import {
+  extraSentences,
+  offerNotice,
+  ORDER_EXTRA_LABEL,
+  partlySavedWords,
+  ORDER_FOR,
+  ORDER_FOR_UNREAD,
+  readOrderFor,
+} from './ordered-for.js';
+import type { OrderLinesAsked } from '../../../packages/canonical-model/src/ordered-for.js';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import {
@@ -20,6 +37,7 @@ import {
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import {
   moveDeclaresLinkedStep,
+  moveLinkedStepWhere,
   requiresIssueReview,
   parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_REQUEST_VERSION,
@@ -32,6 +50,7 @@ import type {
 import {
   readCompiledSurfaceDataBinding,
   readCompiledSurfaceManifest,
+  surfaceSourceEntityId,
   type CompiledLogicalField,
   type CompiledSurfaceDefinition,
   type CompiledSurfaceField,
@@ -141,6 +160,8 @@ type Buffer = {
   focus: string | null;
   /** Save-time problems by control id, shown beside each control until the next action. */
   errors: Map<string, string>;
+  /** PART-FOR-JOB-1: the lines that order more than is needed, as last asked. */
+  extras: { keys: string; then: 'save' | 'saveThen' } | null;
 };
 const buffers = new Map<string, Buffer>();
 const expiry = 60 * 60 * 1000;
@@ -291,7 +312,7 @@ export async function documentEditor(
     url,
     scope,
     gateways,
-    submission,
+    submission && orderExtraYes(submission),
     mode,
   );
   // A fragment request is answered only by a fragment. Any other outcome -- an
@@ -301,6 +322,17 @@ export async function documentEditor(
   if (mode === 'fragment' && (!response || !response.fragment))
     return { html: '', statusCode: 409, fallback: true };
   return response;
+}
+
+/** PART-FOR-JOB-1: "Order them anyway" is the save it stopped, with a yes. */
+const ORDER_EXTRA_SAVE = /^extra:(save|saveThen)$/u;
+function orderExtraYes(
+  submission: SurfaceRuntimeSubmission,
+): SurfaceRuntimeSubmission {
+  const action = ORDER_EXTRA_SAVE.exec(submission.draftAction ?? '')?.[1];
+  return action
+    ? { ...submission, draftAction: action, orderExtra: 'yes' }
+    : submission;
 }
 
 async function editorResponse(
@@ -478,6 +510,46 @@ async function editorResponse(
     }
     return draft;
   };
+  /**
+   * PART-FOR-JOB-1: the form was opened from a record that is short of
+   * something. Its lines start in the form, unsaved, each naming the record's
+   * line; the person changes or removes them and saves with their own right.
+   * Only fields this form has are filled.
+   */
+  const fillForRecord = async (draft: Buffer) => {
+    const asked = readOrderFor(url.searchParams.get(ORDER_FOR));
+    const type = surfaceSourceEntityId(view, recordRead);
+    if (!asked || !scope || !type || !gateways.orderedFor) return;
+    const offer = await gateways.orderedFor
+      .offer(view, scope, type, asked)
+      .catch(() => null);
+    if (!offer) {
+      draft.notice = `<div role="status" class="draft-note" data-order-for><p>${h(ORDER_FOR_UNREAD)}</p></div>`;
+      return;
+    }
+    const known = new Set<string>(
+      [...definition.lineFields, ...(definition.lineRelations ?? [])].map(
+        (field) => field.fieldId,
+      ),
+    );
+    const links = new Set<string>(
+      (definition.headerRelations ?? []).map((field) => field.fieldId),
+    );
+    if (!draft.header.record)
+      for (const [id, value] of Object.entries(offer.header))
+        if (links.has(id)) draft.header.values[id] = value;
+    const filled = [];
+    for (const line of offer.lines) {
+      const start = await newRow(definition.lineFields);
+      for (const [id, value] of Object.entries(line.values))
+        if (known.has(id)) start.values[id] = value;
+      filled.push(start);
+    }
+    // A new order starts with one empty line; these take its place.
+    if (filled.length)
+      draft.lines = draft.header.record ? [...draft.lines, ...filled] : filled;
+    draft.notice = `<div role="status" class="draft-note" data-order-for><p>${h(offerNotice(offer))}</p></div>`;
+  };
   let buffer: Buffer;
   if (submission?.draftSession) {
     buffer = continuation!;
@@ -510,6 +582,7 @@ async function editorResponse(
       create: null,
       focus: null,
       errors: new Map(),
+      extras: null,
     };
     if (current)
       buffer.lines = (
@@ -531,8 +604,42 @@ async function editorResponse(
         )
       ).map((value) => row(value));
     else buffer.lines.push(await newRow(definition.lineFields));
+    await fillForRecord(buffer);
     buffers.set(buffer.id, buffer);
   }
+  /** PART-FOR-JOB-1: what this order, as it will be saved, orders beyond what
+   * is still to order. */
+  const orderedBeyondNeed = async (): Promise<OrderLinesAsked> => {
+    const type = surfaceSourceEntityId(view, recordRead);
+    // What cannot be read here is asked by the write itself.
+    const none = () => ({ extras: [], keys: [] });
+    if (!scope || !type || !gateways.orderedFor) return none();
+    const valuesOf = (row: DraftRow) => ({
+      ...Object.fromEntries(
+        Object.entries(row.record?.relationLabels ?? {}).map(([id, label]) => [
+          id,
+          label.recordId,
+        ]),
+      ),
+      ...row.values,
+    });
+    return gateways.orderedFor
+      .beyond(
+        view,
+        scope,
+        type,
+        valuesOf(buffer.header),
+        // In the order `plan` writes them; a removed line is written too.
+        buffer.lines
+          .filter((line) => !line.removed || line.record)
+          .map((line) => ({
+            lineId: line.record?.recordId ?? null,
+            ...(line.removed && { removed: true }),
+            values: valuesOf(line),
+          })),
+      )
+      .catch(none);
+  };
   const manualValue = (draft: DraftRow, id: string) => {
     if (draft.enteredValues?.has(id)) return true;
     const rule = dated.find((r) => r.fieldId === id);
@@ -649,6 +756,22 @@ async function editorResponse(
       null
     );
   };
+  /**
+   * COST-HIDDEN-1: a line whose price starts from the chosen item's standard
+   * cost still does for a person who may write that line, although the cost
+   * is not shown to them anywhere else.
+   */
+  const purposeOf = (field: SurfaceDocumentEditor['headerFields'][number]) =>
+    definition.lineFields.some(
+      ({ defaultFrom }) =>
+        defaultFrom?.referenceFieldId === field.fieldId &&
+        namesField(
+          [defaultFrom.sourceFieldId, defaultFrom.sourceByHeader?.cases],
+          itemCostFieldIds(view),
+        ),
+    )
+      ? { itemCostStartsPriceOf: lineCreateId }
+      : undefined;
   /** The header values a row's declarations read while it is planned. */
   const headerOf = (draft: DraftRow, scratch: Values) =>
     draft.id === buffer.header.id ? scratch : buffer.header.values;
@@ -1544,6 +1667,7 @@ async function editorResponse(
           source.reference.getQueryId,
           scope,
           selected,
+          purposeOf(source),
         );
       } catch {
         record = null;
@@ -1715,6 +1839,7 @@ async function editorResponse(
       reference.getQueryId,
       scope,
       recordId,
+      purposeOf(field),
     );
     if (!record) return null;
     if (
@@ -1807,6 +1932,30 @@ async function editorResponse(
    * control, before any step commits -- rather than committing the header and
    * then having the provider refuse a line.
    */
+  /** LINE-HOST-1: hours the removed lines take out of their record's total,
+   * read from each line's own page under this person's rights. */
+  const removedLineHours = async (lines: readonly DraftRow[]) => {
+    const said: string[] = [];
+    for (const [index, line] of lines.entries()) {
+      if (!line.removed || !line.record) continue;
+      const { entityId } = line.record;
+      const page = surfaces.find(
+        (one) =>
+          one.surfaceRole === 'record' &&
+          surfaceSourceEntityId(view, one) === entityId,
+      );
+      if (!page) continue;
+      const read = await getRecord(view, gateways, page, line.id, scope).catch(
+        () => null,
+      );
+      const words = read && lineRemovalWords(view, read);
+      if (words)
+        said.push(
+          `<p data-line-hours-leaving>${h(`Line ${String(index + 1)}: ${words}`)}</p>`,
+        );
+    }
+    return said.join('');
+  };
   const problems = () => {
     const found: { label: string; control: string; message: string }[] = [];
     const check = (
@@ -2344,6 +2493,7 @@ async function editorResponse(
         getQueryId,
         scope,
         value,
+        purposeOf(field),
       ).catch(() => null);
       reads.set(key, read);
     }
@@ -3025,7 +3175,32 @@ async function editorResponse(
                   'This document offers no save-and-place action',
                 );
               const found = problems();
-              if (found.length) {
+              const beyond = found.length ? null : await orderedBeyondNeed();
+              const extras = beyond?.extras ?? [];
+              // The figures of each write and the ones that are shown.
+              const keys = JSON.stringify(beyond);
+              const asked = buffer.extras;
+              buffer.extras = null;
+              if (
+                extras.length &&
+                !(submission.orderExtra === 'yes' && asked?.keys === keys)
+              ) {
+                // Asked before anything is written; the yes is to exactly
+                // these figures, and another figure is asked again.
+                buffer.extras = {
+                  keys,
+                  then:
+                    submission.draftAction === 'saveThen' ? 'saveThen' : 'save',
+                };
+                buffer.notice = `<div role="alert" class="draft-note draft-note--problem" data-order-extra><p>Nothing was saved yet. This orders more than is needed:</p><ul>${extraSentences(
+                  extras,
+                )
+                  .map((sentence) => `<li>${h(sentence)}</li>`)
+                  .join(
+                    '',
+                  )}</ul><p>Lower or remove the line, or press “${ORDER_EXTRA_LABEL}”.</p></div>`;
+                statusCode = 422;
+              } else if (found.length) {
                 for (const problem of found)
                   buffer.errors.set(problem.control, problem.message);
                 // An error summary that links to each field (LOOP-1); every
@@ -3041,6 +3216,7 @@ async function editorResponse(
                 buffer.focus = found[0]!.control;
                 statusCode = 422;
               } else {
+                if (beyond) gateways.orderedFor?.agree(beyond);
                 const pending = plan(view, surfaces, buffer, dated);
                 const form = surfaces.find(
                   (s) => s.surfaceId === definition.headerFormSurfaceId,
@@ -3108,7 +3284,8 @@ async function editorResponse(
                     step.input,
                   );
               buffer.notice =
-                '<p>Review the removed persisted lines below. Confirm removal and save to archive them through their governed lifecycle.</p>';
+                '<p>Review the removed persisted lines below. Confirm removal and save to archive them through their governed lifecycle.</p>' +
+                (await removedLineHours(buffer.lines));
             } else if (
               ['save', 'saveThen', 'confirm', 'retry'].includes(
                 submission.draftAction ?? '',
@@ -3153,9 +3330,15 @@ async function editorResponse(
                     step.operation.operationId,
                     error,
                   );
+                  // Somebody ordered for the same line since it was asked.
+                  const extra =
+                    error instanceof Error &&
+                    (error as { code?: unknown }).code === 'ORDERED_FOR_EXTRA';
                   buffer.notice = rule
                     ? `<p role="alert" data-form-validation-refusal>${h(rule.message)}</p>`
-                    : warning(operationMessageRef(error));
+                    : extra
+                      ? `<div role="alert" class="draft-note draft-note--problem" data-order-extra><p>${h(plainRefusalSentence(error)!)}</p></div>`
+                      : warning(operationMessageRef(error));
                   if (rule?.fieldAnchors[0])
                     buffer.focus = controlId(step.row.id, rule.fieldAnchors[0]);
                   statusCode = 422;
@@ -3172,6 +3355,7 @@ async function editorResponse(
                         'MODULE_RESOLVED_VALUE_UNAVAILABLE',
                         'MODULE_RESOLVED_OVERRIDE_DENIED',
                         'MODULE_RESOLUTION_HEADER_LOCKED',
+                        'ORDERED_FOR_EXTRA',
                         ...dated.flatMap((r) =>
                           Object.values(r.selectionPolicy!.refusals),
                         ),
@@ -3180,7 +3364,19 @@ async function editorResponse(
                     const completed = buffer.pending.filter(
                       (value) => value.done,
                     );
-                    buffer.notice += `<p>${completed.length} save operations committed. Correct the invalid values and save the remaining changes.</p>`;
+                    buffer.notice += extra
+                      ? `<p data-order-extra-saved>${h(
+                          partlySavedWords(
+                            completed.map((value) => value.label),
+                            buffer.pending
+                              .filter((value) => !value.done)
+                              .map((value) => value.label),
+                            buffer.saveThen?.requested
+                              ? definition.saveThen!.label
+                              : 'Save draft',
+                          ),
+                        )}</p>`
+                      : `<p>${completed.length} save operations committed. Correct the invalid values and save the remaining changes.</p>`;
                     reconcileCompletedRemovals(buffer, completed);
                     buffer.pending = null;
                   }
@@ -3606,6 +3802,7 @@ async function editorResponse(
                 legalEntitySelection: scope ? [scope] : [],
               })
             : null,
+          moveLinkedStepWhere(view, followUp.operationId),
         );
       if (saveThenOffered && followUp?.excludedRoleKeys?.length) {
         try {
@@ -3626,6 +3823,10 @@ async function editorResponse(
         ? `<button form="draft-editor-form" class="secondary-action" name="draftAction" value="save">Save draft</button><button form="draft-editor-form" name="draftAction" value="saveThen">${h(definition.saveThen!.label)}</button>`
         : '<button form="draft-editor-form" name="draftAction" value="save">Save draft</button>' +
           linkedFollowUp;
+    const orderAnyway =
+      buffer.extras && !buffer.pending
+        ? `<button form="draft-editor-form" class="secondary-action" name="draftAction" value="extra:${buffer.extras.then}">${ORDER_EXTRA_LABEL}</button>`
+        : '';
     const documentKind = recordSurface.label.replace(/ detail$/i, '');
     return {
       statusCode,
@@ -3645,7 +3846,7 @@ async function editorResponse(
       <input type="hidden" name="draftSession" value="${h(buffer.id)}"><input type="hidden" name="draftVersion" value="${buffer.version}">
       ${layout ? `<div class="form-fields draft-header">${header}</div>` : `<fieldset><legend>${h(definition.headerLabel ?? 'Document details')}</legend><div class="form-fields draft-header">${header}</div></fieldset>`}</form></section>`,
         sections: `<section class="panel draft-lines-panel" aria-label="${h(definition.linesLabel ?? 'Lines')}"><div class="panel__heading"><h2>${h(definition.linesLabel ?? 'Lines')}</h2>${!frozen ? '<button form="draft-editor-form" class="secondary-action" name="draftAction" value="add" formnovalidate>Add line</button>' : ''}</div>${lines.join('')}</section>`,
-        commandBar: `<section class="panel"><div class="command-bar"><p data-save-boundary>${h(definition.saveDescription ?? 'Saving keeps this document as a draft.')}</p>${commands}</div></section>`,
+        commandBar: `<section class="panel"><div class="command-bar"><p data-save-boundary>${h(definition.saveDescription ?? 'Saving keeps this document as a draft.')}</p>${orderAnyway}${commands}</div></section>`,
       },
     };
   } catch (error) {
@@ -3691,8 +3892,12 @@ function reconcileCompletedRemovals(
  * LINKED-STEP S1 (A6): the after-save door. A move that also does a linked
  * step is not chained onto Save; the page says where it is confirmed.
  */
-export function linkedFollowUpDoor(label: string, href: string | null): string {
-  return `<p data-linked-step-door>${h(label)} also does a step on the record it links to: save the draft, then review ${h(label)} on ${
+export function linkedFollowUpDoor(
+  label: string,
+  href: string | null,
+  where = 'a step on the record it links to',
+): string {
+  return `<p data-linked-step-door>${h(label)} also does ${h(where)}: save the draft, then review ${h(label)} on ${
     href ? `<a href="${h(href)}">the record's page</a>` : "the record's page"
   }.</p>`;
 }

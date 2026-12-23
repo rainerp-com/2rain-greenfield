@@ -1,5 +1,15 @@
 import {
+  NAMES_PAGE,
+  linkDigest,
+  linkSentence,
+  openName,
+  roleSentence,
+  sealName,
+  vouchedName,
+} from './staff-names.js';
+import {
   StaffAccessRefused,
+  StaffWaitRequired,
   attemptBucket,
   check,
   opaque,
@@ -25,6 +35,7 @@ import {
 } from '@simplewebauthn/server';
 import type pg from 'pg';
 import { customizeChangeTitle } from '@north-star/postgres-provider/change-title';
+import { wakeStaffWorker } from '@north-star/postgres-provider/staff-worker-wake';
 
 function field(value: unknown, limit: number): string {
   check(
@@ -489,6 +500,139 @@ export class StaffIdentity {
     );
     check(result.rows[0]?.allowed);
   }
+  /**
+   * STAFF-PICKERS-1. `spend` for an allowance counted per network address:
+   * the refusal says how long to wait. An allowance counted per account or
+   * credential must never use it, or the wait would tell a stranger that the
+   * account exists; `finish` keeps the one plain refusal.
+   */
+  async spendByAddress(category: string, address: string, limit: number) {
+    try {
+      await this.spend(category, address, limit);
+    } catch (error) {
+      if (!(error instanceof StaffAccessRefused)) throw error;
+      const { rows } = await this.scoped((c) =>
+        c.query<{ seconds: number }>(
+          `SELECT extract(epoch FROM window_start+interval '15 minutes'-statement_timestamp())::float8 AS seconds
+             FROM platform.staff_attempts WHERE bucket=$1`,
+          [attemptBucket(this.rateKey, category, address)],
+        ),
+      );
+      const minutes = Math.ceil((rows[0]?.seconds ?? 0) / 60);
+      throw new StaffWaitRequired(Math.min(15, Math.max(1, minutes)));
+    }
+  }
+  private async now() {
+    const { rows } = await this.pool.query<{ now: number | null }>(
+      'SELECT extract(epoch FROM platform.staff_observed_time())::float8 AS now',
+    );
+    const now = rows[0]?.now;
+    check(typeof now === 'number');
+    return now;
+  }
+  private holder(principal: string) {
+    const { tenantId, environmentId } = this.realm;
+    return { tenantId, environmentId, principal };
+  }
+  /**
+   * STAFF-PICKERS-1, backchannel only: vouch for names the ERP read for the
+   * person holding this live ERP session. Only that person can use them.
+   */
+  async sealNames(erpSession: string, names: unknown) {
+    check(Array.isArray(names) && names.length <= NAMES_PAGE);
+    const checked = names.map(vouchedName);
+    const { rows } = await this.scoped((c) =>
+      c.query<{ principal_id: string }>(
+        `SELECT principal_id FROM platform.staff_sessions
+          CROSS JOIN (SELECT platform.staff_observed_time() AS observed) instant
+          WHERE application_digest=$1 AND platform.staff_has_role(tenant_id,environment_id,principal_id,NULL)
+            AND revoked_at IS NULL AND last_activity<=observed
+            AND observed<LEAST(absolute_deadline,last_activity+interval '30 minutes')`,
+        [digest(erpSession)],
+      ),
+    );
+    const principal = rows[0]?.principal_id;
+    check(principal);
+    const now = await this.now();
+    return checked.map((name) =>
+      sealName(this.rateKey, this.holder(principal), name, now),
+    );
+  }
+  /** The name this person was vouched, or a refusal. */
+  async chosen(identity: string, sealed: unknown) {
+    const { principal } = await this.account(identity);
+    return openName(
+      this.rateKey,
+      this.holder(principal),
+      sealed,
+      await this.now(),
+    );
+  }
+  /**
+   * STAFF-PICKERS-1: the people the Decisions list already offers this
+   * person (0208), by name; nobody that list withholds is added.
+   */
+  async people(identity: string, search: unknown, after: unknown) {
+    const rows = await this.listChoices(identity, search, after);
+    const listed = rows.filter((row) => row.kind === 'approver');
+    const shown = listed.slice(0, PEOPLE_PAGE);
+    const { rows: people } = await this.scoped((c) =>
+      c.query<{ id: string; name: string }>(
+        `SELECT principal_id AS id,display_name AS name FROM platform.staff_accounts
+          WHERE principal_id=ANY($1::uuid[]) AND status='active' ORDER BY display_name,principal_id`,
+        [shown.map((row) => row.target)],
+      ),
+    );
+    return {
+      people,
+      next:
+        listed.length > PEOPLE_PAGE ? shown[shown.length - 1]!.target : null,
+    };
+  }
+  /**
+   * STAFF-PICKERS-1: a sign-in link in words, for exactly the IDs that will be
+   * signed. The digest binds the words to them and to this person.
+   */
+  async reviewLink(identity: string, input: Record<string, unknown>) {
+    const { action, subject, record } = intentFrom(input);
+    check(action === 'link-record' || action === 'unlink-record');
+    check(subject && record);
+    const { principal, owner } = await this.account(identity);
+    check(owner);
+    const chosen = input.chosen
+      ? await this.chosen(identity, input.chosen)
+      : null;
+    const { rows } = await this.scoped((c) =>
+      c.query<{ name: string | null }>(
+        `SELECT CASE WHEN status='active' THEN display_name END AS name
+           FROM platform.staff_accounts WHERE principal_id=$1`,
+        [subject],
+      ),
+    );
+    check(rows[0]);
+    const words = linkSentence(
+      action,
+      { id: subject, name: rows[0].name },
+      record,
+      chosen,
+    );
+    return {
+      words,
+      digest: linkDigest(this.holder(principal), words, [
+        action,
+        subject,
+        record,
+      ]),
+    };
+  }
+  /** `review`, with a company role decision also said in one sentence. */
+  async reviewInWords(input: Record<string, unknown>, identity: string) {
+    const reviewed = await this.review(input, identity);
+    const chosen = input.chosen
+      ? await this.chosen(identity, input.chosen)
+      : null;
+    return { ...reviewed, words: roleSentence(reviewed.terms, chosen) };
+  }
   async receipt(reference: unknown, identity: string) {
     return this.scoped(
       async (c) =>
@@ -512,33 +656,7 @@ export class StaffIdentity {
    * starts. Both inputs only narrow the list the database returns.
    */
   async choices(identity: string, search: unknown = '', after: unknown = '') {
-    check(typeof search === 'string' && search.length <= 64);
-    check(
-      after === '' ||
-        (typeof after === 'string' &&
-          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(
-            after,
-          )),
-    );
-    const rows = await this.scoped(async (c) => {
-      await c.query(
-        "SELECT set_config('north_star.staff_people_search',$1,true), set_config('north_star.staff_people_after',$2,true)",
-        [search.trim(), after],
-      );
-      const listed = (
-        await c.query<{
-          kind: string;
-          target: string;
-          company: string | null;
-          label: string;
-        }>('SELECT * FROM platform.staff_review_choices($1,$2,$3)', [
-          this.realm.tenantId,
-          this.realm.environmentId,
-          digest(identity),
-        ])
-      ).rows;
-      return listed;
-    });
+    const rows = await this.listChoices(identity, search, after);
     // OWNER-JOURNEYS-5 (ruling 4, F3): a pending Customize change is named by
     // the record type and what changes, from the same terms this person's
     // review shows (the database's own answer for this session, so nothing
@@ -569,6 +687,35 @@ export class StaffIdentity {
       },
     ];
   }
+  private async listChoices(identity: string, search: unknown, after: unknown) {
+    check(typeof search === 'string' && search.length <= 64);
+    check(
+      after === '' ||
+        (typeof after === 'string' &&
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(
+            after,
+          )),
+    );
+    return this.scoped(async (c) => {
+      await c.query(
+        "SELECT set_config('north_star.staff_people_search',$1,true), set_config('north_star.staff_people_after',$2,true)",
+        [search.trim(), after],
+      );
+      const listed = (
+        await c.query<{
+          kind: string;
+          target: string;
+          company: string | null;
+          label: string;
+        }>('SELECT * FROM platform.staff_review_choices($1,$2,$3)', [
+          this.realm.tenantId,
+          this.realm.environmentId,
+          digest(identity),
+        ])
+      ).rows;
+      return listed;
+    });
+  }
   /** The title of one pending Customize row, from this person's review. */
   private async titleRow(
     c: pg.PoolClient,
@@ -595,13 +742,14 @@ export class StaffIdentity {
     if (title) row.label = title;
   }
   async decisionKinds() {
+    // SCHED-3A: scheduled work is switched off, so no page offers its decision.
     return (
       await this.pool.query<{
         kind: string;
         outcomes: string[];
         label: string;
       }>(
-        'SELECT kind,outcomes,label FROM platform.staff_decision_kinds ORDER BY display_order,kind',
+        "SELECT kind,outcomes,label FROM platform.staff_decision_kinds WHERE kind<>'standingAuthority' ORDER BY display_order,kind",
       )
     ).rows;
   }
@@ -659,8 +807,18 @@ export class StaffIdentity {
     if (intent.action === 'decision') {
       check(
         identity &&
-          (await this.review(input, identity)).digest === intent.reviewed,
+          (await this.reviewInWords(input, identity)).digest ===
+            intent.reviewed,
       );
+    }
+    // STAFF-PICKERS-1: what the page showed is what is signed. A link chosen
+    // by name cannot be confirmed without its reviewed words.
+    if (intent.action === 'link-record' || intent.action === 'unlink-record') {
+      if (input.chosen || input.reviewed !== undefined)
+        check(
+          identity &&
+            (await this.reviewLink(identity, input)).digest === input.reviewed,
+        );
     }
     const binding =
       intent.action === 'signin' && !token
@@ -921,6 +1079,9 @@ export class StaffIdentity {
               choice.outcome ?? null,
             ],
           );
+          // GO-LIVE-WAIT-1: sent when this approval commits, so the staff
+          // worker applies it now instead of at its next regular look.
+          await wakeStaffWorker(c);
           return { proof: issued.rows[0]!.proof };
         }
         return this.manage(c, actor, reply.id, tx.intent);

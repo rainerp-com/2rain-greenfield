@@ -1,3 +1,4 @@
+import { OpenedRecordDefinition } from '../../canonical-model/src/opened-record-schema.js';
 import {
   canonicalId,
   label,
@@ -23,6 +24,7 @@ import {
 } from './open-item-posting.js';
 import { TemplateBindingPatchSchema } from './record-template-binding.js';
 import { BillingPlanSchema } from '../../canonical-model/src/billing.js';
+import { StepFieldValue } from '../../canonical-model/src/linked-step.js';
 import { MAXIMUM_LIFECYCLE_STATES } from '../../canonical-model/src/line-rows.js';
 import { MapViewRevisionSchema } from './map-revision.js';
 import { AddReportRevisionSchema } from './report-revision.js';
@@ -34,6 +36,9 @@ import { CalendarViewRevisionSchema } from './calendar-revision.js';
 import { CalendarResourceRowsRevisionSchema } from './resource-rows-revision.js';
 import { TimelineViewRevisionSchema } from './timeline-view-revision.js';
 import { BookingSetPatch } from './booking-set.js';
+import { MeterReadingPatch } from './change-kinds/add-meter-reading.js';
+import { DuePatch } from './change-kinds/declare-due.js';
+import { StockCostsPatch } from './change-kinds/declare-stock-costs.js';
 import { LabourCostPatch } from './change-kinds/declare-labour-cost.js';
 import { PermissionByNamePatch } from './change-kinds/declare-permission-by-name.js';
 import { LayoutRevisionSchema } from './layout-revision.js';
@@ -80,7 +85,11 @@ import { DeclareStructureSchema } from './structure.js';
 import { DeclareItemFlowSchema } from './item-flow.js';
 import { TimeClockRulesPatch, TimeEntriesPatch } from './time-clock.js';
 import { WorkLogPatch } from './work-log.js';
-import { GuardMovePatch } from './guard-move.js';
+import { GuardMovePatch, SignedMoveMember } from './guard-move.js';
+import {
+  asksFactElsewhere,
+  RECORD_FACT_ELSEWHERE,
+} from './record-fact-draft.js';
 import {
   DeclareDocumentGenerationSchema,
   recordGenerationIds,
@@ -136,6 +145,8 @@ const declareLifecycle = z.strictObject({
       costObject: canonicalId,
       unitCost: canonicalId.optional(),
       currency: canonicalId.optional(),
+      /** LOT-SERIAL-2: the line's text field for a lot or serial number. */
+      trackingNumber: canonicalId.optional(),
       /** INVENTORY-FOR-CUSTOM-APPS-1: the clerk enters quantity, unit and
        * price per that unit here; quantity, unit and unitCost above become
        * the stock figures only the conversion writes. */
@@ -157,6 +168,21 @@ const declareLifecycle = z.strictObject({
         (roles.enteredUnits.unitCost === undefined) ===
           (roles.unitCost === undefined),
     )
+    .optional(),
+  // SUPPLIER-CREDIT-1: goods go back out of an arrival, or come in again out of
+  // such a return. Only the stock engine can make that last move.
+  sendStockBack: z
+    .strictObject({
+      direction: z.enum(['out', 'in']),
+      /** The arrival's Receive stock (out), or the return's Send back (in). */
+      operation: canonicalId,
+      /** The document's own link to that arrival or return. */
+      document: canonicalId,
+      lines: canonicalId,
+      originalLine: canonicalId,
+      quantity: canonicalId,
+      effectiveAt: canonicalId,
+    })
     .optional(),
   // One counted line table per header, selected by its required source link.
   // A cap refers to the record types that count the same source line.
@@ -186,6 +212,8 @@ const declareLifecycle = z.strictObject({
           minus: canonicalId.optional(),
         }),
         z.strictObject({ kind: z.literal('reduce'), of: canonicalId }),
+        // Goods that come in again count as the first time did.
+        z.strictObject({ kind: z.literal('again'), of: canonicalId }),
       ]),
     })
     .optional(),
@@ -198,6 +226,8 @@ const declareLifecycle = z.strictObject({
         role: z
           .enum(['success', 'attention', 'blocked', 'inProgress'])
           .optional(),
+        // BOOKED-STAGES-1: records cannot be edited in this state.
+        locked: z.literal(true).optional(),
       }),
     )
     .min(2)
@@ -301,17 +331,28 @@ const extendLifecycle = z
         { message: 'a stock change names moves, take steps or both' },
       )
       .optional(),
+    /**
+     * GREEN-TAG-1: further stages (labels) in which the record and its lines
+     * can be edited, beside its first stage. A repair is planned while its
+     * unit is already in.
+     */
+    editableIn: z
+      .array(label)
+      .min(1)
+      .max(MAXIMUM_LIFECYCLE_STATES - 1)
+      .optional(),
   })
   .refine(
     (value) =>
       value.states.length +
         value.transitions.length +
         (value.meanings?.length ?? 0) +
-        (value.stock ? 1 : 0) >
+        (value.stock ? 1 : 0) +
+        (value.editableIn ? 1 : 0) >
       0,
     {
       message:
-        'an extension adds at least one state or action, says what an action means, or changes how stock is held',
+        'an extension adds at least one state or action, says what an action means, says where the record can be edited, or changes how stock is held',
     },
   );
 
@@ -364,7 +405,12 @@ const requireApproval = z
  * LINKED-STEP S1 (note §2): when a person confirms `action` on a record of
  * `entity`, the same confirmation also does `operation` on the record the
  * stored link `link` names. S1: the confirmation moment and *Stop* on an empty
- * link are the only choices. `remove: true` takes the step off.
+ * link are the only choices. STEPS-1: an action does up to four steps, in the
+ * order they were added; `whenRefused: 'goOn'` lets the action go on when the
+ * linked record's own rules refuse the move; an engine action (a slip, a
+ * record, an invoice draft, the person's own clock) may name no link and then
+ * acts on the record itself. `remove: true` takes a step off,
+ * and names it when the action does more than one.
  */
 const addLinkedStep = z
   .strictObject({
@@ -375,14 +421,47 @@ const addLinkedStep = z
     operation: canonicalId.optional(),
     time: z.literal('confirmation').optional(),
     whenLinkEmpty: z.literal('stop').optional(),
+    /** BOOKING-EDGES-1: after it, this record still has the linked one. */
+    keeps: z.literal(true).optional(),
+    whenRefused: z.literal('goOn').optional(),
+    /** STEPS-2 (a): the field the step sets, with the type's Edit operation. */
+    setField: StepFieldValue.optional(),
+    /**
+     * STEPS-2 (b), (c): the operation posts what an earlier step of this action
+     * makes: that step's operation; `link` is then that step's link.
+     */
+    madeBy: canonicalId.optional(),
     remove: z.literal(true).optional(),
+    /** GREEN-TAG-1: the step (`operation`) opens this record instead of
+     * doing a step on a linked one; `remove` with `operation` takes it off. */
+    opens: OpenedRecordDefinition.optional(),
+    /** Taking off a step that sets a field: which field. */
+    fieldId: canonicalId.optional(),
   })
   .refine(
     (patch) =>
       patch.remove === true
-        ? patch.link === undefined && patch.operation === undefined
-        : patch.link !== undefined && patch.operation !== undefined,
-    { message: 'a linked step names its link and operation, or is removed' },
+        ? (patch.link === undefined || patch.operation !== undefined) &&
+          (patch.fieldId === undefined || patch.operation !== undefined) &&
+          (patch.madeBy === undefined || patch.operation !== undefined) &&
+          patch.setField === undefined &&
+          patch.whenRefused === undefined &&
+          patch.opens === undefined &&
+          patch.keeps === undefined
+        : patch.operation !== undefined &&
+          patch.fieldId === undefined &&
+          // STEPS-1: a step without a link is one on the record itself.
+          (patch.link === undefined || patch.opens === undefined) &&
+          (patch.whenRefused === undefined || patch.opens === undefined) &&
+          // STEPS-2: a record that a step opens sets no field and posts nothing.
+          (patch.setField === undefined || patch.opens === undefined) &&
+          (patch.madeBy === undefined || patch.opens === undefined) &&
+          // Only a step on a linked record can leave this one with it.
+          (patch.keeps === undefined || patch.link !== undefined),
+    {
+      message:
+        'a linked step names its link and operation, or the record its own operation opens, or is removed',
+    },
   );
 
 const addLineTable = z.strictObject({
@@ -443,6 +522,11 @@ const saveListView = z.strictObject({
       ]),
     )
     .max(3),
+  // RUNNING-CHARGE-2: the view also shows "Charge so far (before tax)" per
+  // row: what the record type's price rules have billed and would bill now.
+  // The record type needs a price rule that drafts onto an invoice; apply
+  // adds the column and writes nothing else.
+  chargeSoFar: z.literal(true).optional(),
 });
 
 // ADR-0087: a versioned add-only member with a discriminated target that a
@@ -593,13 +677,22 @@ const addRatePlanVersion = z.strictObject({
 });
 
 const ChangeMemberSchema = z.discriminatedUnion('kind', [
-  z.strictObject({
-    kind: z.literal('declareJournalCostObject'),
-    operationId: canonicalId,
-    entityId: canonicalId,
-    scope: z.enum(['header', 'line']),
-    relationId: canonicalId,
-  }),
+  // COST-MANY-1: the three journal choices together, or none of them: the
+  // record type then collects costs without a manual journal naming it.
+  z
+    .strictObject({
+      kind: z.literal('declareJournalCostObject'),
+      operationId: canonicalId.optional(),
+      entityId: canonicalId,
+      scope: z.enum(['header', 'line']).optional(),
+      relationId: canonicalId.optional(),
+    })
+    .refine(
+      ({ operationId, scope, relationId }) =>
+        (operationId === undefined) === (scope === undefined) &&
+        (scope === undefined) === (relationId === undefined),
+      'Name the journal, where it names the record, and its link together, or none of them.',
+    ),
   ResourceBlockPatch,
   ResourceEligibilityPatch,
   BookingClassPatch,
@@ -653,7 +746,10 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   TimelineViewRevisionSchema,
   PermissionByNamePatch,
   LabourCostPatch,
+  MeterReadingPatch,
+  DuePatch,
   BookingSetPatch,
+  StockCostsPatch,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
   AddMeasureRevisionSchema,
@@ -740,6 +836,8 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
     schemaVersion: z.literal('northstar.signature-slot-retire/v1'),
     fieldId: canonicalId,
     retireCustomerLinks: z.array(canonicalId).min(1).optional(),
+    /** SIGNED-MOVE-1: the rules on an action that wait for this slot. */
+    retireRules: z.array(canonicalId).min(1).max(128).optional(),
   }),
   DocumentCategoryDefinitionSchema.extend({
     kind: z.literal('addUploadCategory'),
@@ -811,6 +909,9 @@ const singlePatchKinds = [
         .refine((ids) => new Set(ids).size === ids.length, {
           message: 'Each permission is selected once',
         }),
+      // SHARED-NAMES-1: sees the names every company shares. Absent, never
+      // false: the same role is one change on every channel.
+      sharedNames: z.literal(true).optional(),
     }),
   }),
   z.strictObject({
@@ -881,11 +982,15 @@ export type SingleCustomizationPatch =
  * payload stays under the 64 KiB record limit (refused plainly before it).
  */
 export const MAX_CUSTOMIZATION_CHANGE_PATCHES = 100;
+const ChangeSetMemberSchema = z.discriminatedUnion('kind', [
+  ...ChangeMemberSchema.options,
+  SignedMoveMember,
+]);
 const changeSet = z
   .strictObject({
     kind: z.literal('changeSet'),
     patches: z
-      .array(ChangeMemberSchema)
+      .array(ChangeSetMemberSchema)
       .min(1)
       .max(MAX_CUSTOMIZATION_CHANGE_PATCHES),
     // SHARED-RECORD-TYPE-1: the owner's "use an existing record type" choice,
@@ -897,8 +1002,18 @@ const changeSet = z
   })
   .superRefine((set, context) => {
     // Two or more members; a sharing choice (resolved before drafting) or
-    // a resolved sharing change carrying its report may have one.
-    if (set.patches.length < 2 && !set.reuseReport && !set.reuse)
+    // a resolved sharing change carrying its report may have one. So may the
+    // one addition "Add to a record type" sends by itself (RETURN-PART-2).
+    const [only] = set.patches;
+    if (
+      set.patches.length < 2 &&
+      !set.reuseReport &&
+      !set.reuse &&
+      !(
+        only?.kind === 'declareLineStock' &&
+        (only.partReturns || only.orderedOn)
+      )
+    )
       context.addIssue({
         code: 'too_small',
         origin: 'array',
@@ -1034,7 +1149,9 @@ export function parseCustomizationPatch(
       patches.length <= MAX_CUSTOMIZATION_CHANGE_PATCHES
     ) {
       for (const [memberIndex, patch] of patches.entries()) {
-        const refused = unsupportedMember(patchKind(patch));
+        const refused = waitsForSignature(patch)
+          ? null
+          : unsupportedMember(patchKind(patch));
         if (refused)
           return Object.freeze({
             ...refused,
@@ -1068,16 +1185,26 @@ export function parseCustomizationPatch(
             : { kind: String(memberInput) },
         ),
       }),
-      issues: Object.freeze(
-        parsed.error.issues.map(
+      issues: Object.freeze([
+        // FACTS-1: in words before the schema's own.
+        ...(asksFactElsewhere(input) ? [RECORD_FACT_ELSEWHERE] : []),
+        ...parsed.error.issues.map(
           (issue) =>
             `${issue.path.length > 0 ? `${issue.path.join('.')}: ` : ''}${issue.message}`,
         ),
-      ),
+      ]),
       status: 'invalid' as const,
     });
   }
   return Object.freeze({ patch: parsed.data, status: 'parsed' as const });
+}
+
+/** SIGNED-MOVE-1: the one guard a change set may hold (`SignedMoveMember`). */
+function waitsForSignature(patch: unknown): boolean {
+  return (
+    patchKind(patch) === 'guardMove' &&
+    patchKind((patch as { requires?: unknown }).requires) === 'signed'
+  );
 }
 
 /** The kinds a change set cannot hold in this version, and unknown kinds. */

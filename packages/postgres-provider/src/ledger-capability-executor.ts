@@ -11,6 +11,12 @@ import {
   FIXED_ASSET_ARGUMENTS,
   FIXED_ASSET_CAPABILITY_IDS,
 } from '../../canonical-model/src/fixed-asset-capabilities.js';
+import {
+  STOCK_COST_ACTS,
+  STOCK_COST_ARGUMENTS,
+  STOCK_COST_CAPABILITIES,
+  stockCostSentence,
+} from '../../canonical-model/src/stock-cost.js';
 
 import {
   SEMANTIC_OPERATION_RESULT_VERSION,
@@ -221,6 +227,8 @@ interface LedgerAction {
    * document whose stored company the ledger reads (the post).
    */
   readonly target: 'company' | 'document';
+  /** The ledger's read of a document's company, when not a staged post's. */
+  readonly companyOf?: string;
   /** A role must name this operation's permission itself. */
   readonly explicitRoleOnly?: boolean;
   /**
@@ -382,6 +390,25 @@ const fixedAssetAction = (
     target: 'company',
     ...(step === 'run' ? { fixedAssetRun: true } : {}),
   });
+
+/**
+ * FREIGHT-COST-1: a bill's cost added to stock, and its undo. The right is
+ * the operation's own permission on the bill's record type, given by name
+ * only; the ledger checks it (`stock_cost_target`), so no engine grant rides
+ * along.
+ */
+const STOCK_COST_ACTIONS: readonly LedgerAction[] = Object.freeze(
+  STOCK_COST_ACTS.map((act) =>
+    Object.freeze({
+      capabilityId: STOCK_COST_CAPABILITIES[act],
+      apply: `platform.ledger_apply_stock_cost_${act}`,
+      argumentKeys: STOCK_COST_ARGUMENTS[act],
+      engineGrants: Object.freeze([]),
+      target: 'document' as const,
+      companyOf: 'platform.stock_cost_company',
+    }),
+  ),
+);
 
 const FIXED_ASSET_ACTIONS: readonly LedgerAction[] = Object.freeze([
   fixedAssetAction('accounts', LEDGER_ASSETS_CONFIGURE_GRANT),
@@ -934,7 +961,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
       async (client) =>
         (
           await client.query<{ company: string | null }>(
-            'SELECT platform.ledger_document_company($1,$2,$3)::text AS company',
+            `SELECT ${this.action.companyOf ?? 'platform.ledger_document_company'}($1,$2,$3)::text AS company`,
             [
               request.view.release.releaseId,
               request.definition.operationId,
@@ -1037,19 +1064,22 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         await this.action.review?.(client, request, company);
         const applied = appliedFacts(
           (
-            await client.query<{ result: unknown }>(
-              `SELECT ${this.action.apply}($1,$2,$3,$4,$5,$6,$7,$8) AS result`,
-              [
-                grant,
-                request.view.release.releaseId,
-                request.view.pointer.fence,
-                request.definition.operationId,
-                request.idempotencyKey,
-                request.channel,
-                request.policyVersion,
-                JSON.stringify(ledgerInput),
-              ],
-            )
+            await client
+              .query<{ result: unknown }>(
+                `SELECT ${this.action.apply}($1,$2,$3,$4,$5,$6,$7,$8) AS result`,
+                [
+                  grant,
+                  request.view.release.releaseId,
+                  request.view.pointer.fence,
+                  request.definition.operationId,
+                  request.idempotencyKey,
+                  request.channel,
+                  request.policyVersion,
+                  JSON.stringify(ledgerInput),
+                ],
+              )
+              .catch(bankedTwice)
+              .catch(stockCostRefused)
           ).rows[0]?.result,
         );
         const invocationId = applied.invocationId;
@@ -1192,6 +1222,36 @@ function appliedFacts(value: unknown): AppliedFacts {
   return value as unknown as AppliedFacts;
 }
 
+/**
+ * MONEY-TO-BANK-1: two deposits of one payment at the same moment both pass
+ * the apply's check, and the once-only index refuses the second. That is the
+ * apply's own refusal, a moment later, so it goes out under the same name.
+ */
+function bankedTwice(error: unknown): never {
+  if (
+    error instanceof Error &&
+    'code' in error &&
+    error.code === '23505' &&
+    'constraint' in error &&
+    error.constraint === 'bank_deposit_items_once'
+  )
+    refused('bank.receiptAlreadyDeposited');
+  throw error;
+}
+
+/**
+ * FREIGHT-COST-1: the ledger's named refusal in its own sentence. A changed
+ * review keeps its name: the page sends the person back to review again.
+ */
+function stockCostRefused(error: unknown): never {
+  const message = error instanceof Error ? error.message : '';
+  if (/\bstockCost\.reviewChanged\b/u.test(message))
+    refused('stockCost.reviewChanged');
+  const words = stockCostSentence(message);
+  if (words) refused(words);
+  throw error;
+}
+
 const factState = (value: string | null) =>
   value === null
     ? { state: 'ABSENT' as const }
@@ -1231,4 +1291,5 @@ export const LEDGER_CAPABILITY_EXECUTOR_FACTORIES: readonly PostgresCapabilityOp
     ledgerFactory(INTERCOMPANY_POST),
     ledgerFactory(INTERCOMPANY_REVERSE),
     ...FIXED_ASSET_ACTIONS.map(ledgerFactory),
+    ...STOCK_COST_ACTIONS.map(ledgerFactory),
   ]);

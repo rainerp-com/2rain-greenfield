@@ -106,6 +106,8 @@ export function stockIssueFixture(
 export function addFullReturn(
   f: ReturnType<typeof stockIssueFixture>,
   name: string,
+  /** RETURN-PART-1: the return gets its own lines (documentStock/v7). */
+  part = false,
 ) {
   const returnName = 'custom_material_return';
   const copy = <T>(value: T): T =>
@@ -124,7 +126,8 @@ export function addFullReturn(
   })) {
     const records: Authored[] = app[collection];
     for (const row of records.filter(
-      (r) => r[key].includes(name) && !r[key].includes(name + '_line'),
+      (r) =>
+        r[key].includes(name) && (part || !r[key].includes(name + '_line')),
     )) {
       const cloned = copy(row);
       if (typeof cloned.orderKey === 'number') cloned.orderKey += 500;
@@ -151,11 +154,36 @@ export function addFullReturn(
     effectiveAt: block.roles.effectiveAt,
     originalIssue: link.relationId,
   };
-  delete block.lines;
+  if (part) {
+    const line = block.header.entity + '_line';
+    const parent = copy(
+      app.relations.find(
+        (r: Authored) => r.relationId === f.block.lines.relation,
+      ),
+    );
+    const originalLine = structuredClone(link);
+    originalLine.relationId += '_line';
+    originalLine.orderKey += 1;
+    originalLine.sourceEntity.targetId = line;
+    originalLine.targetEntity.targetId = f.block.header.entity + '_line';
+    app.relations.push(parent, originalLine);
+    block.bindingVersion = 'documentStock/v7';
+    block.lines = {
+      entity: line,
+      relation: parent.relationId,
+      originalLine: originalLine.relationId,
+      quantity: copy(f.block.roles.quantity),
+    };
+  } else delete block.lines;
   return { operation, block, name: returnName };
 }
 
-export function pricedReceiptFixture() {
+/** STOCK-BOOKS-CARRY-2: a second required price on the receipt's lines. `posts`
+ * makes the receipt value stock from it: another meaning of the same action. */
+export const SECOND_PRICE =
+  'northstar.app:field.custom_material_slip_line_other_cost';
+
+export function pricedReceiptFixture(second?: 'declared' | 'posts') {
   const f = stockIssueFixture();
   const { app, block } = f;
   const currency =
@@ -178,32 +206,74 @@ export function pricedReceiptFixture() {
     block.header.entity.replace(':entity.', ':field.') + '_line_unit_cost';
   price.label = 'Unit cost';
   price.orderKey = 50;
-  app.fields.push(price);
-  for (const query of app.queries as Authored[]) {
-    if (query.sourceEntity?.targetId !== price.entity.targetId) continue;
-    const selection = structuredClone(
-      query.selections.find(
-        (entry: Authored) => entry.field.targetId === block.roles.quantity,
-      ),
-    );
-    if (!selection) continue;
-    selection.field.targetId = price.fieldId;
-    selection.selectionId += '_unit_cost';
-    selection.orderKey = 50;
-    query.selections.push(selection);
+  const prices = [{ price, suffix: '_unit_cost' }];
+  if (second)
+    prices.push({
+      price: {
+        ...structuredClone(price),
+        fieldId: SECOND_PRICE,
+        label: 'Other cost',
+        orderKey: 51,
+      },
+      suffix: '_other_cost',
+    });
+  for (const { price: added, suffix } of prices) {
+    app.fields.push(added);
+    for (const query of app.queries as Authored[]) {
+      if (query.sourceEntity?.targetId !== added.entity.targetId) continue;
+      const selection = structuredClone(
+        query.selections.find(
+          (entry: Authored) => entry.field.targetId === block.roles.quantity,
+        ),
+      );
+      if (!selection) continue;
+      selection.field.targetId = added.fieldId;
+      selection.selectionId += suffix;
+      selection.orderKey = added.orderKey;
+      query.selections.push(selection);
+    }
   }
   Object.assign(block, {
     bindingVersion: 'documentStock/v5',
     effect: 'receive',
     costing: 'actual',
-    roles: { ...block.roles, currency, unitCost: price.fieldId },
+    roles: {
+      ...block.roles,
+      currency,
+      unitCost: second === 'posts' ? SECOND_PRICE : price.fieldId,
+    },
   });
   return f;
 }
 
+/** SUPPLIER-CREDIT-1: a return that sends part of the priced arrival back. */
+export function addSendBack(f: ReturnType<typeof stockIssueFixture>) {
+  const returned = addFullReturn(f, 'custom_material_slip', true);
+  const { app } = f;
+  const { block } = returned;
+  // The return states no cost of its own.
+  const cost = `northstar.app:field.${returned.name}_line_unit_cost`;
+  app.fields = app.fields.filter((r: Authored) => r.fieldId !== cost);
+  for (const query of app.queries as Authored[])
+    if (Array.isArray(query.selections))
+      query.selections = query.selections.filter(
+        (entry: Authored) => entry.field?.targetId !== cost,
+      );
+  block.bindingVersion = 'documentStock/v8';
+  block.effect = 'sendBack';
+  block.costing = 'actual';
+  block.receiveOperation = f.operation.operationId;
+  delete block.issueOperation;
+  block.roles = {
+    effectiveAt: block.roles.effectiveAt,
+    originalReceipt: block.roles.originalIssue,
+  };
+  return returned;
+}
+
 // A separate issue reads the frozen value of the new stock. Give it its
 // own record ids, transitions and permissions on the same release.
-export function addValuedIssue(app: Authored) {
+export function addValuedIssue(app: Authored, orderOffset = 500) {
   const name = 'custom_material_take';
   const issue = stockIssueFixture(name);
   issue.block.bindingVersion = 'documentStock/v3';
@@ -225,26 +295,62 @@ export function addValuedIssue(app: Authored) {
   ]) {
     for (const row of issue.app[collection] as Authored[]) {
       if (!JSON.stringify(row).includes(name)) continue;
-      if (typeof row.orderKey === 'number') row.orderKey += 500;
+      if (typeof row.orderKey === 'number') row.orderKey += orderOffset;
       app[collection].push(row);
     }
   }
   return { name, block: issue.block, operation: issue.operation };
 }
 
+/** LOT-SERIAL-2: each line of the document can name a lot or serial number. */
+function withLineNumbers({
+  app,
+  block,
+}: Pick<ReturnType<typeof stockIssueFixture>, 'app' | 'block'>) {
+  const unit = (app.fields as Authored[]).find(
+    (f) => f.fieldId === block.roles.unit,
+  )!;
+  const number = structuredClone(unit);
+  number.fieldId =
+    block.header.entity.replace(':entity.', ':field.') + '_line_lot';
+  number.label = 'Lot or serial';
+  number.presence = 'optional';
+  number.orderKey = 52;
+  app.fields.push(number);
+  for (const query of app.queries as Authored[]) {
+    const selection = query.selections?.find(
+      (entry: Authored) => entry.field.targetId === block.roles.unit,
+    );
+    if (query.sourceEntity?.targetId !== number.entity.targetId || !selection)
+      continue;
+    query.selections.push({
+      ...structuredClone(selection),
+      field: { ...selection.field, targetId: number.fieldId },
+      selectionId: selection.selectionId + '_lot',
+      orderKey: 52,
+    });
+  }
+  block.roles.trackingNumber = number.fieldId;
+}
+
 /** The installable fixture keeps the same policy bindings as the renamed document. */
 export function stockIssueApplication(
-  withReturn = false,
+  withReturn: boolean | 'part' | 'partNumbered' = false,
   valued = false,
-  rails = false,
+  /** `purchases`: receipts and supplier returns only, so stock may be moved by hand and parts merged. */
+  rails: boolean | 'returns' | 'purchases' = false,
   effect: 'issue' | 'receive' = 'issue',
+  /** STOCK-BOOKS-CARRY-2: a priced receipt with two prices; `after` is the
+   * application this one replaces on the same tenant. */
+  prices?: { readonly second: 'declared' | 'posts'; readonly after?: unknown },
 ) {
   const name = 'custom_material_slip';
   const priced = effect === 'receive' && valued;
   const { app, block, operation } = priced
-    ? pricedReceiptFixture()
+    ? pricedReceiptFixture(prices?.second)
     : stockIssueFixture(name);
-  if (effect === 'receive') assert.ok(!withReturn);
+  if (effect === 'receive')
+    assert.ok(!withReturn || (priced && withReturn === 'part'));
   if (effect === 'receive' && !valued) {
     block.bindingVersion = 'documentStock/v4';
     block.effect = effect;
@@ -253,24 +359,49 @@ export function stockIssueApplication(
   app.relations.find(
     (r: Authored) => r.relationId === block.roles.costObject,
   ).targetEntity.targetId = block.header.entity;
-  const fullReturn = withReturn
-    ? addFullReturn({ app, block, operation }, name)
-    : undefined;
-  const take = priced ? addValuedIssue(app) : undefined;
+  const part = withReturn === 'part' || withReturn === 'partNumbered';
+  if (withReturn === 'partNumbered') withLineNumbers({ app, block });
+  const fullReturn =
+    withReturn && priced
+      ? addSendBack({ app, block, operation })
+      : withReturn
+        ? addFullReturn({ app, block, operation }, name, part)
+        : undefined;
+  const take = priced ? addValuedIssue(app, withReturn ? 750 : 500) : undefined;
   if (valued && !priced)
     for (const b of [block, ...(fullReturn ? [fullReturn.block] : [])]) {
-      b.bindingVersion = 'documentStock/v3';
+      if (b.bindingVersion !== 'documentStock/v7')
+        b.bindingVersion = 'documentStock/v3';
       b.costing = 'movingAverage';
     }
+  // RETURN-PART-1: the slip's own record type is where its cost is recorded.
+  if (part && valued && !priced) {
+    app.costObjects = [{ entityId: block.header.entity }];
+    block.costObjectLink = block.roles.costObject;
+  }
   if (rails) {
     for (const [operationId, family, effect, counter] of [
-      [
-        'inventory_transaction_post',
-        'inventory_transaction',
-        'transfer',
-        'inventory_asset',
-      ],
+      ...(rails === 'purchases'
+        ? []
+        : [
+            [
+              'inventory_transaction_post',
+              'inventory_transaction',
+              'transfer',
+              'inventory_asset',
+            ],
+          ]),
       ['goods_receipt_post', 'goods_receipt', 'receipt', 'accrued_liability'],
+      ...(rails === 'returns' || rails === 'purchases'
+        ? [
+            [
+              'goods_receipt_return',
+              'goods_receipt',
+              'receipt',
+              'accrued_liability',
+            ],
+          ]
+        : []),
     ]) {
       app.operations.find(
         (o: Authored) =>
@@ -287,11 +418,14 @@ export function stockIssueApplication(
   const bootstrap = parseCompiledApplication(
     readCompiledRelease('apps/web/release/app.compiled'),
   ).bootstrap;
+  const before = prices?.after
+    ? parseCompiledApplication(prices.after).application
+    : undefined;
   app.package.provenance = 'firstParty';
   const bytes = normalizedBytes(app);
   const input = compilerInput(
     bytes,
-    expectedActiveReleaseFrom(bootstrap.compiled),
+    expectedActiveReleaseFrom((before ?? bootstrap).compiled),
   );
   const acknowledgement = readUnboundPermissionAcknowledgementFor(
     'apps/web/release/app.authored.json',
@@ -301,14 +435,20 @@ export function stockIssueApplication(
     JSON.stringify(acknowledgement).replaceAll('bookkeeping_draft', name),
   ) as typeof acknowledgement;
   const copyBindings = <T>(rows: readonly T[]) => {
-    const second = take ?? fullReturn;
-    if (!second) return rows;
-    const copies = rows.flatMap((row) => {
-      const text = JSON.stringify(row);
-      if (!text.includes(name) || (fullReturn && text.includes(name + '_line')))
-        return [];
-      return [JSON.parse(text.replaceAll(name, second.name)) as T];
-    });
+    const others = [take, fullReturn].flatMap((other) =>
+      other ? [other.name] : [],
+    );
+    const copies = others.flatMap((other) =>
+      rows.flatMap((row) => {
+        const text = JSON.stringify(row);
+        if (
+          !text.includes(name) ||
+          (fullReturn && !part && text.includes(name + '_line'))
+        )
+          return [];
+        return [JSON.parse(text.replaceAll(name, other)) as T];
+      }),
+    );
     return [...rows, ...copies];
   };
   const result = compileApplicationRelease(
@@ -341,13 +481,25 @@ export function stockIssueApplication(
     operation,
     block,
     storage,
-    application: {
-      schemaVersion: 'northstar.web:compiled-application-release/v1',
-      application: serializeRelease({
-        compiled: result,
-        normalizedDefinitionBytes: bytes,
-      }),
-      bootstrap: serializeRelease(bootstrap),
-    },
+    application: before
+      ? {
+          schemaVersion: 'northstar.web:compiled-application-release/v2',
+          applications: [
+            serializeRelease(before),
+            serializeRelease({
+              compiled: result,
+              normalizedDefinitionBytes: bytes,
+            }),
+          ],
+          bootstrap: serializeRelease(bootstrap),
+        }
+      : {
+          schemaVersion: 'northstar.web:compiled-application-release/v1',
+          application: serializeRelease({
+            compiled: result,
+            normalizedDefinitionBytes: bytes,
+          }),
+          bootstrap: serializeRelease(bootstrap),
+        },
   };
 }

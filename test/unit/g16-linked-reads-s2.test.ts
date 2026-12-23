@@ -1064,18 +1064,34 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     .filter((file) => /^(?:packages|apps)\/[^/]+\/src\//u.test(file))
     .sort();
   assert.deepEqual(files, [
+    'packages/postgres-provider/src/docgen-time.ts',
     'packages/postgres-provider/src/inventory-posting-service.ts',
+    'packages/postgres-provider/src/open-accounts.ts',
+    'packages/postgres-provider/src/record-merge-state.ts',
+    'packages/postgres-provider/src/return-credit-plan.ts',
+    'packages/postgres-provider/src/step-notes.ts',
+    // STEPS-2: which presses posted, by their operation and key only.
+    'packages/postgres-provider/src/step-postings.ts',
+    'packages/postgres-provider/src/stock-number-trace.ts',
+    'packages/postgres-provider/src/supplied-line-words.ts',
     'packages/postgres-provider/src/trust/postgres-trust-service.ts',
     'packages/postgres-provider/src/verification-leftovers.ts',
     'packages/postgres-provider/src/workflow-consumer.ts',
     'packages/postgres-provider/src/workflow-execution.ts',
   ]);
+  // LOT-SERIAL-2: which document moved a number: its type and ID, no value.
+  assert.doesNotMatch(readFileSync(files[7]!, 'utf8'), /\bchanges\b/u);
+  // STEPS-2: which documents a press posted: their operation, no value.
+  assert.doesNotMatch(readFileSync(files[6]!, 'utf8'), /\bchanges\b/u);
+  // RETURN-CREDIT-1: when a credit was issued, and whether a line has a first
+  // document of its own: its keys and the instant, no value.
+  assert.doesNotMatch(readFileSync(files[4]!, 'utf8'), /\bchanges\b/u);
   // PUBLISH-SPEED-3-CLEANUP, moved by PUBLISH-RETRY-1 out of release
   // verification into verification-leftovers.ts (BATCH-249): the probe
   // leftover check takes from a change document only whether it archives the
   // record (one fixed containment) and the legalEntityId it sets; the raw
   // `changes` column never comes back.
-  const verification = readFileSync(files[2]!, 'utf8');
+  const verification = readFileSync(files[10]!, 'utf8');
   assert.match(
     verification,
     /const ARCHIVES = `'\[\{"fieldId": "archiveStatus", "newState": \{"state": "VALUE", "value": true\}\}\]'::jsonb`;/u,
@@ -1095,6 +1111,99 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     null,
     'release verification returns a change document’s raw changes',
   );
+  // AGEING-STATEMENTS-1 (BATCH-253): the open accounts page takes one value
+  // from a change document, the new state of the item's own lifecycle field,
+  // chosen by a parameter; the raw `changes` never come back.
+  const accounts = readFileSync(files[2]!, 'utf8');
+  assert.deepEqual(
+    accounts.match(/\.changes\b[^\n]*/gu),
+    ['.changes) c'],
+    'the open accounts page reads a change document’s values elsewhere',
+  );
+  assert.match(
+    accounts,
+    /\(SELECT c#>>'\{newState,value\}' FROM jsonb_array_elements\(d\.changes\) c\n\s+WHERE c->>'fieldId'=\$5 LIMIT 1\) AS state,/u,
+    'the open accounts page returns more than one declared field',
+  );
+  assert.match(accounts, /^\s+auditFieldId\(stateFieldId\),$/mu);
+  // MERGE-RECORDS-1: a merge reads back only the two values it wrote itself,
+  // from the documents that carry them: where the duplicate leads and its
+  // stock posting. The raw `changes` never come back.
+  const merges = readFileSync(files[3]!, 'utf8');
+  assert.deepEqual(
+    merges.match(/\.changes\b[^\n]*/gu),
+    [
+      '.changes) c) merged',
+      `.changes @> '[{"fieldId":"mergedInto"}]'::jsonb`,
+      // Whether a record was merged at all: no value comes back.
+      `.changes @> '[{"fieldId":"mergedInto"}]'::jsonb`,
+      // Whether goods that came back went on from it: no value comes back.
+      '.changes @> $4::jsonb LIMIT 1`,',
+    ],
+    'a merge reads a change document’s values elsewhere',
+  );
+  assert.deepEqual(
+    [...merges.matchAll(/c->>'fieldId'='(\w+)'/gu)].map((m) => m[1]),
+    ['mergedInto', 'mergedStock'],
+    'a merge returns more than where a duplicate leads',
+  );
+  // INVOICE-WORDS-1: the issue fence asks which fields of a drafted line
+  // changed since it was billed. The database compares the values; only the
+  // names of the changed fields come back.
+  const words = readFileSync(files[8]!, 'utf8');
+  assert.deepEqual(
+    words.match(/\.changes\b[^\n]*/gu),
+    ['.changes) c', '.changes) c', '.changes) c'],
+    'the issue fence reads a change document’s values elsewhere',
+  );
+  // Its two comparisons answer with a line’s ID, and with a count and a yes.
+  assert.deepEqual(words.match(/client\.query<\{ (?:line_id|told)[^}]*\}>/gu), [
+    'client.query<{ line_id: string }>',
+    'client.query<{ told: string; moved: boolean }>',
+  ]);
+  assert.match(
+    words,
+    /`SELECT DISTINCT a\.line_id\n\s+FROM jsonb_to_recordset\(/u,
+  );
+  assert.match(
+    words,
+    /`SELECT count\(DISTINCT d\.revision\)::text AS told,\n\s+coalesce\(bool_or\(EXISTS \(\n/u,
+  );
+  assert.match(
+    words,
+    /`SELECT d\.record_id, d\.revision::text,\n\s+array\(SELECT c->>'fieldId' FROM jsonb_array_elements\(d\.changes\) c\n/u,
+    'the issue fence returns more than the names of changed fields',
+  );
+  // HOURS-TO-BILL-1: billing approved time asks when a record entered its
+  // approved state: the new state of its own lifecycle field, chosen by a
+  // parameter, and the second it was recorded; nothing else comes back.
+  const billed = readFileSync(files[0]!, 'utf8');
+  assert.deepEqual(
+    billed.match(/\.changes\b[^\n]*/gu),
+    ['.changes) c'],
+    'billing time reads a change document’s values elsewhere',
+  );
+  assert.match(
+    billed,
+    /`SELECT c#>>'\{newState,value\}' AS state,\n\s+floor\(extract\(epoch FROM d\.recorded_at\)\)::text AS second\n\s+FROM platform\.trust_business_change_documents d\n/u,
+    'billing time returns more than one declared field',
+  );
+  assert.match(billed, / AND c->>'fieldId'=\$5\n/u);
+  assert.match(billed, /auditFieldId\(stateFieldId\)\]/u);
+  // STEPS-1: a repeated request says again which step stayed undone: the one
+  // member its own action stored under that step's ID, chosen by a parameter.
+  const undone = readFileSync(files[5]!, 'utf8');
+  assert.deepEqual(
+    undone.match(/\.changes\b[^\n]*/gu),
+    ['.changes) WITH ORDINALITY c(value, at)'],
+    'the notes of a step read a change document’s values elsewhere',
+  );
+  assert.match(
+    undone,
+    /`SELECT c\.value#>'\{newState,value,undone\}' AS undone\n\s+FROM platform\.trust_business_change_documents d,\n/u,
+    'the notes of a step return more than what stayed undone',
+  );
+  assert.match(undone, / AND c\.value->>'fieldId'=ANY\(\$4::text\[\]\)\n/u);
   const keys = new Set([
     'tenant_id',
     'environment_id',
@@ -1109,7 +1218,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'record_id',
     'execution_principal_id',
   ]);
-  for (const file of files.slice(3)) {
+  for (const file of files.slice(10)) {
     const read = [
       ...readFileSync(file, 'utf8').matchAll(
         /\bchange\.([a-z_]+)\b(?!\s*\()/gu,

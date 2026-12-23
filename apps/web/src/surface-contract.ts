@@ -1,7 +1,12 @@
 import {
+  heldForRelationId,
+  holdsMoney,
   isOpenItemTargetIssue,
   type OpenItemOperationBinding,
+  type OpenItemTypeBinding,
 } from '../../../packages/canonical-model/src/open-item.js';
+import { DOCUMENT_SEND_CAPABILITY } from '../../../packages/canonical-model/src/document-send.js';
+import { LINE_STOCK_DRAFT_CAPABILITY } from '../../../packages/canonical-model/src/line-stock.js';
 import { OpenItemAccountSchema } from '../../../packages/canonical-model/src/schemas.js';
 import type { OpenItemPopulation } from '../../../packages/canonical-model/src/open-item-detail.js';
 import {
@@ -378,12 +383,17 @@ export interface CompiledSurfaceSlot {
 /**
  * The fields a Record form shows and sends: its query's fields less those it
  * declares omitted, which a declared Task of the record's page sets
- * (`surface.form.omit`, LOCATIONS). One rule for the render and the reader.
+ * (`surface.form.omit`, LOCATIONS), and less a price rule's stored proposal,
+ * which only the price forms write (PRICE-FORMS-2). One rule for the render
+ * and the reader.
  */
 export function formFieldIds(
   surface: CompiledSurfaceDefinition,
 ): readonly string[] {
-  const omitted = new Set<string>(surface.form?.omit ?? []);
+  const omitted = new Set<string>([
+    ...(surface.form?.omit ?? []),
+    ...(surface.priceProposalFieldIds ?? []),
+  ]);
   return omitted.size === 0
     ? surface.fieldIds
     : surface.fieldIds.filter((fieldId) => !omitted.has(fieldId));
@@ -410,6 +420,10 @@ export interface CompiledSurfaceDefinition {
    * records -- and the fields it leaves to a Task of the record's page.
    */
   readonly form?: SurfaceForm;
+  /** PRICE-FORMS-2: its fields that hold a price rule's stored proposal. */
+  readonly priceProposalFieldIds?: readonly string[];
+  /** COST-HIDDEN-1: its fields left out because the person may not see them. */
+  readonly withheldFieldIds?: readonly string[];
   /** A launcher Task's tiles and scan box (surface floor 18). */
   readonly launcher?: SurfaceLauncher;
   readonly recordImport?: ReleasedRecordImport;
@@ -457,6 +471,8 @@ export interface CompiledNavigationTree {
 export interface CompiledSurfaceOperationBinding {
   /** Bound to the payment record, reachable only through its allocation form. */
   readonly paymentApplication?: {
+    /** DEPOSIT-HOLD-1: the target holds money for a record. */
+    readonly holds?: true;
     readonly definition: RegisteredOperationDefinition;
     readonly item: Extract<
       OpenItemOperationBinding,
@@ -560,6 +576,12 @@ export type EntityRelationAuthority =
 
 export interface CompiledSurfaceDataBinding {
   readonly displayFieldId: string | null;
+  /** DEPOSIT-HOLD-1: the types that hold a customer's money for this record,
+   * each with its own link to it. Record pages only; absent when none. */
+  readonly heldMoney?: readonly {
+    readonly item: OpenItemTypeBinding;
+    readonly relationId: string;
+  }[];
   readonly operations: readonly CompiledSurfaceOperationBinding[];
   readonly query: RegisteredSemanticQueryDefinition;
   /**
@@ -621,9 +643,10 @@ export class SurfaceProjectionError extends Error {
  */
 export function readCompiledSurfaceDataBinding(
   view: RuntimeViewContract.RequestRuntimeView,
-  surface: CompiledSurfaceDefinition,
+  shown: CompiledSurfaceDefinition,
 ): CompiledSurfaceDataBinding {
   assertRequestRuntimeView(view);
+  const surface = compiledFrom.get(shown) ?? shown;
   // Navigation and related-surface lookups ask for many surfaces' bindings on
   // one page; each is resolved once per request view, a refusal included.
   let bindings = bindingsByView.get(view);
@@ -644,6 +667,22 @@ export function readCompiledSurfaceDataBinding(
     bindings.set(surface, { error, status: 'refused' });
     throw error;
   }
+}
+
+/**
+ * COST-HIDDEN-1: a page with fields left out for the person is bound as the
+ * release compiled it: what it may read is the gateway's to decide.
+ */
+const compiledFrom = new WeakMap<
+  CompiledSurfaceDefinition,
+  CompiledSurfaceDefinition
+>();
+export function shownInsteadOf(
+  compiled: CompiledSurfaceDefinition,
+  shown: CompiledSurfaceDefinition,
+): CompiledSurfaceDefinition {
+  if (shown !== compiled) compiledFrom.set(shown, compiled);
+  return shown;
 }
 
 const bindingsByView = new WeakMap<
@@ -748,9 +787,25 @@ function bindSurfaceData(
   // The application types a target issue writes. Their correction is the
   // target's void, so their unapply is never offered on the payment either.
   const pairedApplications = new Set<string>();
+  // The apply operations of money held for a record: released here, never
+  // applied here (the hold's own issue does that).
+  const held = new Set<string>();
+  const holdTypes = new Map<string, OpenItemTypeBinding>();
+  const heldMoney: { item: OpenItemTypeBinding; relationId: string }[] = [];
   if (surface.surfaceRole === 'record' && query.queryType === 'get') {
     for (const op of operationCatalog) {
       if (
+        op.lifecycle === 'active' &&
+        'openItem' in op &&
+        isOpenItemTargetIssue(op.openItem) &&
+        // DEPOSIT-HOLD-1: a hold pays nobody. Its money goes back to the
+        // credit by releasing the held amount here, then voiding the hold;
+        // a refund paid cash out, so its application stays closed.
+        holdsMoney(op.openItem)
+      ) {
+        held.add(op.openItem.applyOperationId);
+        holdTypes.set(op.openItem.issue.item.entityId, op.openItem.issue.item);
+      } else if (
         op.lifecycle === 'active' &&
         'openItem' in op &&
         isOpenItemTargetIssue(op.openItem)
@@ -763,6 +818,16 @@ function bindSurfaceData(
   for (const value of operationCatalog) {
     const operation = operationBinding(value);
     const item = 'openItem' in value ? value.openItem : undefined;
+    const hold = operation.entityId && holdTypes.get(operation.entityId);
+    if (hold && operation.intent === 'create')
+      for (const relation of operation.relationInputs ?? [])
+        if (
+          relation.targetEntityId === query.sourceEntityId &&
+          // Only the hold's own "Held for": another link is not a second hold.
+          relation.relationId === heldForRelationId(hold.entityId) &&
+          !heldMoney.some(({ item }) => item.entityId === hold.entityId)
+        )
+          heldMoney.push({ item: hold, relationId: relation.relationId });
     const paymentApplication =
       surface.surfaceRole === 'record' &&
       query.queryType === 'get' &&
@@ -780,6 +845,9 @@ function bindSurfaceData(
         ? Object.freeze({
             definition: value,
             item,
+            ...(held.has(operation.operationId)
+              ? { holds: true as const }
+              : {}),
             ...paymentUnapplyFor(operationCatalog, item, pairedApplications),
           })
         : null;
@@ -808,6 +876,13 @@ function bindSurfaceData(
       }
     }
     if (operation.lifecycle !== 'active') continue;
+    // REPAIR-EDGES-1: Take and Put back act on the record or slip a Task names
+    // and read back the document they prepare. On that document's own page a
+    // bare command could only be refused, whatever its state.
+    if (operation.capabilityId === LINE_STOCK_DRAFT_CAPABILITY) continue;
+    // MARK-SENT-1: both sending actions belong to the "Sent" panel, which
+    // supplies the day, way and addressee, or the send that is taken back.
+    if (operation.capabilityId === DOCUMENT_SEND_CAPABILITY) continue;
     // X17-DISPATCH-S3: an exact-set Hold, Confirm or Cancel belongs to the
     // job's Hold resources Task, which supplies the members, calendar and
     // reviewed instants and previews the operation's own grant. A bare command
@@ -883,6 +958,7 @@ function bindSurfaceData(
 
   return Object.freeze({
     displayFieldId: displayFieldIdFromPinnedQueries(view, query),
+    ...(heldMoney.length ? { heldMoney: Object.freeze(heldMoney) } : {}),
     // Intent first so the four single-control intents keep the order every
     // existing expectation was written against, then operation id, which is
     // the only ordering signal the catalog carries -- `operationDefinition`
@@ -1249,8 +1325,25 @@ function parseCompiledSurfaceManifest(
 
   const seenSurfaceIds = new Set<string>();
   const logical = parseLogicalFieldBindings(payload);
+  const proposals = new Set(
+    (Array.isArray(payload.billingPlans) ? payload.billingPlans : []).flatMap(
+      (plan) => {
+        const bound = isRecord(plan) ? plan.bindings : null;
+        return isRecord(bound) && typeof bound.termsFieldId === 'string'
+          ? [bound.termsFieldId]
+          : [];
+      },
+    ),
+  );
   const surfaces = payload.surfaces.map((value, index) => {
-    const surface = parseSurface(value, index, logical);
+    const parsed = parseSurface(value, index, logical);
+    const held = parsed.fieldIds.filter((id) => proposals.has(id));
+    const surface = held.length
+      ? Object.freeze({
+          ...parsed,
+          priceProposalFieldIds: Object.freeze(held),
+        })
+      : parsed;
     if (seenSurfaceIds.has(surface.surfaceId)) {
       throw new SurfaceProjectionError(
         'DUPLICATE_SURFACE_ID',

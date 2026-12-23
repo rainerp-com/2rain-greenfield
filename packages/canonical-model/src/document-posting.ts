@@ -308,7 +308,12 @@ export function documentPostingDeclarationProblem(
     let lineEntityId = header.entityId;
     let roles = engine.roles;
     if ('custody' in b) {
-      const problem = stockTransferProblem(pkg, b, operation, context);
+      // UNIT-STOCK-2: a retired transfer rides no role any more; its binding
+      // is still checked, as every retired block is.
+      const problem =
+        operation.lifecycle === 'active'
+          ? stockTransferProblem(pkg, b, operation, context)
+          : undefined;
       if (problem) return refuse(problem);
     } else if ('issueOperation' in b) {
       const original = pkg.operations.find(
@@ -334,6 +339,73 @@ export function documentPostingDeclarationProblem(
       )
         return refuse('originalIssue');
       roles = engine.returnRoles;
+      if ('lines' in b) {
+        const originalLines = issue.data.lines.relation;
+        const problem = partReturnLinesProblem(
+          pkg,
+          b.lines,
+          header.entityId,
+          pkg.relations.find((r) => r.relationId === originalLines)
+            ?.sourceEntity.targetId,
+          issue.data.roles.quantity,
+          engine.roles.quantity,
+          context,
+        );
+        if (problem) return refuse(problem);
+      }
+    } else if (b.bindingVersion === 'documentStock/v8') {
+      // SUPPLIER-CREDIT-1: a return names one priced arrival, and goods come in
+      // again out of one return: another record type of the same engine, that
+      // the document's own link names.
+      const operationId =
+        'receiveOperation' in b ? b.receiveOperation : b.sendBackOperation;
+      const originalOf = (id: string) => {
+        const found = pkg.operations.find(
+          (o) => o.operationId === id && o.lifecycle === 'active',
+        );
+        const block =
+          found &&
+          'documentPosting' in found &&
+          DocumentPostingBinding.safeParse(found.documentPosting);
+        return block && block.success && 'effect' in block.data
+          ? block.data
+          : undefined;
+      };
+      const original = originalOf(operationId);
+      const arrival =
+        original?.effect === 'sendBack'
+          ? originalOf(original.receiveOperation)
+          : original;
+      const link = pkg.relations.find(
+        (r) => r.relationId === b.roles.originalReceipt,
+      );
+      if (
+        !engine.returnRoles ||
+        !original ||
+        original.effect !==
+          ('receiveOperation' in b ? 'receive' : 'sendBack') ||
+        arrival?.effect !== 'receive' ||
+        arrival.costing !== 'actual' ||
+        original.engine !== b.engine ||
+        original.header.entity === header.entityId ||
+        link?.targetEntity.targetId !== original.header.entity
+      )
+        return refuse('originalReceipt');
+      roles = engine.returnRoles;
+      const originalLines = original.lines.relation;
+      const problem = partReturnLinesProblem(
+        pkg,
+        b.lines,
+        header.entityId,
+        pkg.relations.find((r) => r.relationId === originalLines)?.sourceEntity
+          .targetId,
+        original.effect === 'sendBack'
+          ? original.lines.quantity
+          : arrival.roles.quantity,
+        engine.roles.quantity,
+        context,
+      );
+      if (problem) return refuse(problem);
     } else {
       const relation = pkg.relations.find(
         (r) => r.relationId === b.lines.relation && r.lifecycle === 'active',
@@ -434,7 +506,7 @@ export function documentPostingDeclarationProblem(
     const declared = Object.keys(roles)
       .filter((key) => Object.hasOwn(b.roles, key) || !roles[key]!.omittable)
       .sort();
-    const boundRoles: Readonly<Record<string, string>> = b.roles;
+    const boundRoles = b.roles as Readonly<Record<string, string>>;
     const bound = Object.keys(boundRoles).sort();
     if (JSON.stringify(declared) !== JSON.stringify(bound))
       return refuse('roles');
@@ -544,6 +616,91 @@ export function documentPostingDeclarationProblem(
   return undefined;
 }
 
+/** NaN, which no comparison accepts, for anything but an exact decimal. */
+function scaleOf(field: Field | undefined): number {
+  const type = field?.fieldType as Record<string, unknown> | undefined;
+  return typeof type?.scale === 'number' ? type.scale : Number.NaN;
+}
+
+/** RETURN-PART-1: a return line is a required child of the return, links one
+ * line of the original issue and states an exact quantity. Nothing else about
+ * the movement is read from it. */
+function partReturnLinesProblem(
+  pkg: Pkg,
+  lines: Extract<
+    DocumentPostingBinding,
+    { lines: { entity: string } }
+  >['lines'],
+  headerEntityId: string,
+  originalLineEntityId: string | undefined,
+  originalQuantityId: string | undefined,
+  role: DocumentPostingRole | undefined,
+  context: DocumentPostingContext,
+): string | undefined {
+  const link = (relationId: string) =>
+    pkg.relations.find(
+      (r) =>
+        r.relationId === relationId &&
+        r.lifecycle === 'active' &&
+        r.cardinality === 'manyToOne' &&
+        r.required === true &&
+        r.sourceEntity.targetId === lines.entity &&
+        context.companyScopedRelation(r.relationId),
+    );
+  const parent = link(lines.relation);
+  const original = link(lines.originalLine);
+  if (
+    !pkg.entities.some(
+      (e) => e.entityId === lines.entity && e.lifecycle === 'active',
+    ) ||
+    lines.entity === headerEntityId ||
+    !parent ||
+    parent.ownership !== 'parentScopedChild' ||
+    parent.targetEntity.targetId !== headerEntityId
+  )
+    return 'lines';
+  if (
+    !original ||
+    original.ownership !== 'reference' ||
+    !context.storedLink(original) ||
+    !originalLineEntityId ||
+    original.targetEntity.targetId !== originalLineEntityId
+  )
+    return 'lines.originalLine';
+  // RETURN-PART-2: only a return of an issue may name a place of its own.
+  const placeId = 'place' in lines ? lines.place : undefined;
+  if (placeId !== undefined) {
+    const place = pkg.relations.find((r) => r.relationId === placeId);
+    if (
+      !place ||
+      place.lifecycle !== 'active' ||
+      place.cardinality !== 'manyToOne' ||
+      place.ownership !== 'reference' ||
+      place.sourceEntity.targetId !== lines.entity ||
+      !context.storedLink(place) ||
+      context.targetFamily(place.targetEntity.targetId) !== 'location'
+    )
+      return 'lines.place';
+  }
+  const quantity = pkg.fields.find(
+    (f) => f.fieldId === lines.quantity && f.lifecycle === 'active',
+  );
+  if (
+    !role ||
+    !quantity ||
+    quantity.entity.targetId !== lines.entity ||
+    quantity.presence !== 'required' ||
+    !fieldMatches(quantity, role) ||
+    // A finer return could leave a remainder the issue could never state.
+    !(
+      scaleOf(quantity) <=
+      scaleOf(pkg.fields.find((f) => f.fieldId === originalQuantityId))
+    )
+  )
+    return 'lines.quantity';
+  return undefined;
+}
+
 type StatefulBinding = Exclude<DocumentPostingBinding, StockTransferBinding>;
 
 /** Sections 4 to 6: the posted state is terminal, only the engine reaches it,
@@ -618,7 +775,8 @@ function postedLifecycleProblem(
  * UNIT-STOCK-1 (ruling K1, slice 1): a stock transfer rides one tracked unit
  * role. Its Hand over and Return name it back, both records are the same
  * company's, and nothing else on the role can hand the unit over, exchange it
- * or rewrite its use without the stock engine.
+ * or rewrite its use without the stock engine. Its one Exchange, if it has one,
+ * names the same stock operation (UNIT-EXCHANGE-1).
  */
 function stockTransferProblem(
   pkg: Pkg,
@@ -656,11 +814,23 @@ function stockTransferProblem(
       return 'A unit whose stock moves is booked by a record of one company.';
   }
   const slot = active.filter((o) => bookingOf(o)?.slotId === b.custody.slotId);
+  /** The stock operation a booking operation runs with, if it names one. */
+  const movedBy = (o: Operation) => {
+    const booking = bookingOf(o);
+    return booking?.bindingVersion === 'booking.fulfilment/v1'
+      ? booking.stock?.operationId
+      : undefined;
+  };
+  if (slot.filter((o) => bookingOf(o)!.operation === 'swap').length > 1)
+    return 'A role whose unit is stock has one Exchange.';
   if (
-    slot.some((o) =>
-      ['swap', 'changeQuantity', 'correctActuals', 'recordExisting'].includes(
-        bookingOf(o)!.operation,
-      ),
+    slot.some(
+      (o) =>
+        ['changeQuantity', 'correctActuals', 'recordExisting'].includes(
+          bookingOf(o)!.operation,
+        ) ||
+        (bookingOf(o)!.operation === 'swap' &&
+          movedBy(o) !== operation.operationId),
     )
   )
     return 'A role whose unit is stock cannot exchange a unit, change its quantity, correct its use or import a booking.';

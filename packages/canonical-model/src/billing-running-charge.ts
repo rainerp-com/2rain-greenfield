@@ -1,0 +1,213 @@
+import type { BillingCoverageLine } from './billing-charge-set.js';
+
+/**
+ * RUNNING-CHARGE-2: what one billed record has been charged so far, before
+ * tax, as of a stated moment. It is split the way Generate charges splits it:
+ * `billed` is what already stands on an invoice (a draft included), and
+ * `unbilled` is exactly what Generate would draft now, pressed until nothing
+ * more is due (each press drafts one closed period). No amount is worked out
+ * here: both parts are sums of cents the billing engine returned.
+ */
+export type ChargeSoFar =
+  | {
+      readonly status: 'charge';
+      /** Exact decimals with two decimals, e.g. "210.00". */
+      readonly total: string;
+      readonly billed: string;
+      readonly unbilled: string;
+      readonly currency: string;
+      /** The review instant the engine worked to. */
+      readonly asOf: string;
+      /** No billing period has closed or opened yet under any of its rules,
+       * and nothing was ever charged. */
+      readonly nothingDueYet: boolean;
+      /** Price rules billed once, when the service ends, that wait for that
+       * end: all of the record's rules, some of them, or none (null). */
+      readonly atEnd: 'all' | 'some' | null;
+      /** MERGE-RECORDS-1: its service has not ended, so time alone can still
+       * bring a charge: the day of the next bill, null when that waits for an
+       * end nobody knows yet. Absent once every rule's service has ended. */
+      readonly running?: { readonly nextBill: string | null };
+      /** RATE-CARD-1: for each part not billed yet of a rule with several
+       * time prices, which of them were used and why. */
+      readonly reasons?: readonly string[];
+      /** BILL-AT-CAP-1: why the period now running is not due yet and from
+       * when it is, for each rule that bills a period once its price is
+       * reached. */
+      readonly waits?: readonly string[];
+      /** BILL-AT-CAP-1: more is billed than the time until now costs, in
+       * words with the amount, for each rule of which that is so. */
+      readonly overBilled?: readonly string[];
+      /** What "Ready to bill" says beside the amount, when it asked. */
+      readonly due?: DueNow;
+    }
+  | {
+      readonly status: 'refused';
+      readonly reason: string;
+      /** `later`: the page's time or periods were used up before this row.
+       * `stopped`: a record as it stands now is not charged at all. Absent:
+       * its charge cannot be worked out. */
+      readonly kind?: 'later' | 'stopped';
+      /** MERGE-RECORDS-1, only where it was asked (`finished`): the answer is
+       * known although there is no charge. Nothing more is owed, or invoices
+       * stand for time that is not charged and have to be credited. Absent: it
+       * cannot be told. */
+      readonly leaves?: 'nothing' | 'credit';
+    };
+
+/**
+ * BILL-AT-CAP-1: the part not billed yet as something to bill now. A held
+ * record is never billed with others: an invoice of it was voided, or its
+ * draft removed, and nobody has billed it again since. A draft a person
+ * changed is left to that person.
+ */
+export interface DueNow {
+  readonly customerId: string;
+  /** Since when the oldest part is due; null when nothing is. */
+  readonly since: string | null;
+  /** The zone the price rule counts its days in. */
+  readonly zone: string;
+  /** Drafts its charges stand on now, this record's part of each. */
+  readonly drafts: readonly {
+    readonly entityId: string;
+    readonly documentId: string;
+    readonly madeAt: string;
+    readonly cents: string;
+  }[];
+  readonly why: readonly string[];
+  readonly hold: string | null;
+  readonly touched: string | null;
+  /** A draft stands that was made before a correction, and nothing is due. */
+  readonly outdated?: true;
+}
+
+/** A page's charges: `withheld` when the viewer may not read the prices or
+ * the invoices (the column is left out, never shown as zero). */
+export type ChargesSoFar =
+  | {
+      readonly status: 'withheld';
+      /** The records billed too much so far, named to a person who may read
+       * the prices but not the invoices, without any figure. */
+      readonly overBilled?: readonly string[];
+    }
+  | {
+      readonly status: 'read';
+      readonly cells: Readonly<Record<string, ChargeSoFar>>;
+    };
+
+/** Cents as an exact decimal of two places ("-5" -> "-0.05"). */
+export function centsAmount(cents: bigint): string {
+  const negative = cents < 0n;
+  const digits = (negative ? -cents : cents).toString().padStart(3, '0');
+  return `${negative ? '-' : ''}${digits.slice(0, -2)}.${digits.slice(-2)}`;
+}
+
+/** One price rule's review, as Generate's own review returns it. */
+export interface ReviewedCharge {
+  /** The lines that still stand on an invoice (`liveCoverage`). */
+  readonly live: readonly Pick<BillingCoverageLine, 'cents'>[];
+  /** The lines Generate would draft until nothing is due (`chargeSetOf`). */
+  readonly drafting: readonly {
+    readonly cents: string;
+    readonly currency: string;
+  }[];
+  readonly currency: string;
+  readonly asOf: string;
+  readonly reviewStatus: string;
+  /** Generate has already recorded a charge set under this rule. */
+  readonly charged: boolean;
+  /** Billed once, when the service ends, and it has not ended yet. */
+  readonly waitsForEnd: boolean;
+  /** Its service has not ended (`upcomingCharge`). */
+  readonly upcoming?: { readonly day: string | null } | null;
+  readonly reasons?: readonly string[];
+  readonly waits?: string;
+  readonly overBilled?: string;
+}
+
+/** Every price rule of one record together, as one Generate drafts them. */
+export function chargeSoFarOf(rules: readonly ReviewedCharge[]): ChargeSoFar {
+  const currency = rules[0]?.currency;
+  if (
+    currency === undefined ||
+    rules.some(
+      (rule) =>
+        rule.currency !== currency ||
+        rule.drafting.some((line) => line.currency !== currency),
+    )
+  )
+    return { status: 'refused', reason: 'Its price rules use two currencies.' };
+  const sum = (lines: readonly { readonly cents: string }[]) =>
+    lines.reduce((total, line) => total + BigInt(line.cents), 0n);
+  const billed = rules.reduce((total, rule) => total + sum(rule.live), 0n);
+  const unbilled = rules.reduce(
+    (total, rule) => total + sum(rule.drafting),
+    0n,
+  );
+  const upcoming = rules.flatMap((rule) => rule.upcoming ?? []);
+  return {
+    status: 'charge',
+    total: centsAmount(billed + unbilled),
+    billed: centsAmount(billed),
+    unbilled: centsAmount(unbilled),
+    currency,
+    asOf: rules
+      .map((rule) => rule.asOf)
+      .sort()
+      .at(-1)!,
+    nothingDueYet: rules.every(
+      (rule) => rule.reviewStatus === 'notDue' && !rule.charged,
+    ),
+    atEnd: rules.every((rule) => rule.waitsForEnd)
+      ? 'all'
+      : rules.some((rule) => rule.waitsForEnd)
+        ? 'some'
+        : null,
+    ...(upcoming.length > 0 && {
+      running: {
+        nextBill:
+          upcoming
+            .flatMap(({ day }) => day ?? [])
+            .sort()
+            .at(0) ?? null,
+      },
+    }),
+    ...(rules.some((rule) => rule.reasons?.length) && {
+      reasons: rules.flatMap((rule) => rule.reasons ?? []),
+    }),
+    ...(rules.some((rule) => rule.waits) && {
+      waits: rules.flatMap((rule) => (rule.waits ? [rule.waits] : [])),
+    }),
+    ...(rules.some((rule) => rule.overBilled) && {
+      overBilled: rules.flatMap((rule) => rule.overBilled ?? []),
+    }),
+  };
+}
+
+/** Why a figure may still be 0.00 or incomplete, in words; empty when all of
+ * it is worked out as time passes. */
+export const atEndNote = (
+  charge: Pick<Extract<ChargeSoFar, { status: 'charge' }>, 'atEnd'>,
+): string =>
+  charge.atEnd === 'all'
+    ? 'Billed once, when it ends.'
+    : charge.atEnd === 'some'
+      ? 'One part is billed once, when it ends.'
+      : '';
+
+/** What the record page adds under the figure about what is due. */
+export function dueNote(
+  charge: Extract<ChargeSoFar, { status: 'charge' }>,
+): string {
+  const next = charge.waits?.join(' ') ?? '';
+  const withNext = (words: string) => [words, next].filter(Boolean).join(' ');
+  const waits = atEndNote(charge);
+  if (waits) return withNext(waits);
+  if (charge.nothingDueYet) return withNext('No billing period is due yet.');
+  return withNext(
+    BigInt(charge.unbilled.replace('.', '')) === 0n &&
+      BigInt(charge.billed.replace('.', '')) !== 0n
+      ? 'Nothing more is due now.'
+      : '',
+  );
+}

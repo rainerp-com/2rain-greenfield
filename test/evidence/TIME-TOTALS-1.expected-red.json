@@ -258,8 +258,8 @@
       "name": "time-totals-single-snapshot",
       "claim": "Entry count and hours agree when a clock-out commits between SQL reads.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "    return clocked\n      ? withReadSnapshot",
-      "replacement": "    return false && clocked\n      ? withReadSnapshot",
+      "original": "    return clocked.length\n      ? withReadSnapshot",
+      "replacement": "    return false && clocked.length\n      ? withReadSnapshot",
       "test": {
         "files": ["test/postgres/time-totals.test.ts"],
         "namePattern": "^a delegated get reads hours and entry count from a single snapshot$"

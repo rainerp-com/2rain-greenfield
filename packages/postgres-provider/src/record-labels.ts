@@ -5,6 +5,7 @@ import {
   type SemanticQueryGateway,
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
+import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
 import type { RequestRuntimeView as IssuedRequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 
 /**
@@ -83,7 +84,11 @@ export function recordLabel(
   return withheld ? UNOPENABLE_RECORD : UNTITLED_RECORD;
 }
 
-/** The type's one plain active get that states its title or code. */
+/**
+ * The plain active get that states the type's title or code: the type's own
+ * read (READ-RIGHT-1; a booked type's bookings query shows the title too),
+ * else the only one there is.
+ */
 function labelQuery(
   view: IssuedRequestRuntimeView,
   entityId: string,
@@ -101,7 +106,18 @@ function labelQuery(
           isRow(s) && (s.fieldId === fields.title || s.fieldId === fields.code),
       ),
   );
-  const only = candidates.length === 1 ? candidates[0] : undefined;
+  const own = recordReadQuery(
+    {
+      operations: (
+        view.projections.operation.payload as {
+          readonly operations?: readonly object[];
+        }
+      ).operations,
+      queries: candidates,
+    },
+    entityId,
+  );
+  const only = own ?? (candidates.length === 1 ? candidates[0] : undefined);
   try {
     return only && typeof only.queryId === 'string'
       ? registeredQueryFromPinnedView(view, only.queryId)
@@ -111,19 +127,58 @@ function labelQuery(
   }
 }
 
-/** One record's label through the type's get, read as the person. */
-export async function readRecordLabel(
+/**
+ * MERGE-RECORDS-1: the title and code this person may read, asked through one
+ * record. A field withheld from the person is left out, so nothing they are
+ * shown rests on it. Nothing is readable when the record is not.
+ */
+export async function readableLabelFields(
+  gateway: SemanticQueryGateway,
+  view: IssuedRequestRuntimeView,
+  entityId: string,
+  id: string,
+  company: string,
+): Promise<LabelFields> {
+  const fields = recordLabelFields(view, entityId);
+  const query = labelQuery(view, entityId, fields);
+  // A read that is refused shows nothing.
+  const row =
+    query &&
+    (await readLabelRow(gateway, view, query, id, company).catch(
+      () => undefined,
+    ));
+  return readableOf(row, fields);
+}
+
+/** The fields of `fields` that one read of a record really showed. */
+export function readableOf(
+  row: SemanticRecordDto | undefined,
+  fields: LabelFields,
+): LabelFields {
+  const may = (field: string | undefined) =>
+    field &&
+    row &&
+    field in row.values &&
+    !row.withheldFieldIds?.includes(field)
+      ? field
+      : undefined;
+  return { title: may(fields.title), code: may(fields.code) };
+}
+
+async function readLabelRow(
   gateway: SemanticQueryGateway,
   view: IssuedRequestRuntimeView,
   query: RegisteredQueryDefinition,
-  fields: LabelFields,
   id: string,
   company: string,
   includeArchived = false,
-): Promise<string> {
+  /** SHARED-NAMES-1: a person who may read names only gets just those. */
+  acceptNamesOnly = false,
+): Promise<SemanticRecordDto | undefined> {
   const scope = query.legalEntityScope;
-  try {
-    const result = await gateway.invoke(view, {
+  const result = await gateway.invoke(
+    view,
+    {
       schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
       queryId: query.queryId,
       arguments: {
@@ -136,11 +191,37 @@ export async function readRecordLabel(
             }
           : {}),
       },
-    });
+    },
+    ...(acceptNamesOnly ? [{ acceptNamesOnly }] : []),
+  );
+  return result.outcome === 'exact'
+    ? result.records.find((r) => r.recordId === id)
+    : undefined;
+}
+
+/** One record's label through the type's get, read as the person. */
+export async function readRecordLabel(
+  gateway: SemanticQueryGateway,
+  view: IssuedRequestRuntimeView,
+  query: RegisteredQueryDefinition,
+  fields: LabelFields,
+  id: string,
+  company: string,
+  includeArchived = false,
+): Promise<string> {
+  try {
+    // SHARED-NAMES-1: only the title and the code are read from the answer,
+    // and `recordLabel` leaves out one that is not there.
     return recordLabel(
-      result.outcome === 'exact'
-        ? result.records.find((r) => r.recordId === id)
-        : undefined,
+      await readLabelRow(
+        gateway,
+        view,
+        query,
+        id,
+        company,
+        includeArchived,
+        true,
+      ),
       fields,
     );
   } catch {
@@ -160,8 +241,11 @@ export async function readRecordLabels(
   ids: readonly string[],
   company: string,
   includeArchived = false,
+  /** The document's own number, for a type that has no code of its own. */
+  numberFieldId?: string,
 ): Promise<ReadonlyMap<string, string>> {
-  const fields = recordLabelFields(view, entityId);
+  const declared = recordLabelFields(view, entityId);
+  const fields = { ...declared, code: declared.code ?? numberFieldId };
   const labels = new Map<string, string>();
   const query =
     fields.title || fields.code

@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "packet": "OWNER-DISTRIBUTION-1",
+  "entries": [
+    {
+      "name": "returned-slip-wrong-cost",
+      "file": "packages/postgres-provider/src/document-stock-cost.ts",
+      "claim": "A returned slip comes back at exactly the cost it left at (a return at the wrong cost): were its mirrored cost one dollar short, 7 units that left at CAD 19.75 would come back at CAD 18.75 and the page would show it.",
+      "original": "rounded(multiply(fraction(-BigInt(c.minorDelta)), due)) -",
+      "replacement": "rounded(multiply(fraction(-BigInt(c.minorDelta)), due)) -\n          100n -",
+      "test": {
+        "files": ["test/unit/inventory-valuation.test.ts"],
+        "namePattern": "OWNER-DISTRIBUTION-1: the value page reads the posted costs"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-valuation.test.ts",
+          "name": "OWNER-DISTRIBUTION-1: the value page reads the posted costs, so a returned slip is back at the cost it left at",
+          "expected": "the returned slip is not shown at the cost it left at"
+        }
+      ]
+    },
+    {
+      "name": "value-page-off-the-posted-cents",
+      "file": "packages/postgres-provider/src/document-stock-cost.ts",
+      "claim": "The Inventory value page shows exactly the minor units each stock document posted (the page and the ledger disagreeing): were a stored cost read one cent off, two lots posted at CAD 19.75 would show CAD 19.77.",
+      "original": "        value: fraction(BigInt(c.minorDelta), power(c.minorScale)),",
+      "replacement": "        value: fraction(BigInt(c.minorDelta) + 1n, power(c.minorScale)),",
+      "test": {
+        "files": ["test/unit/inventory-valuation.test.ts"],
+        "namePattern": "OWNER-DISTRIBUTION-1: the value page reads the posted costs"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-valuation.test.ts",
+          "name": "OWNER-DISTRIBUTION-1: the value page reads the posted costs, so a returned slip is back at the cost it left at",
+          "expected": "CAD 19.77"
+        }
+      ]
+    },
+    {
+      "name": "slip-past-the-order",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "claim": "A slip never takes more than the order still needs (more shipped than ordered): were the slips already taken not counted, the next slip would take up to the whole order again.",
+      "original": "(out.get(line.lineId) ?? 0n) + left",
+      "replacement": "out.get(line.lineId) ?? 0n",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "a slip takes at most the stored limit and only the exact remainder"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "a slip takes at most the stored limit and only the exact remainder",
+          "expected": "the slip exceeded the exact remaining demand"
+        }
+      ]
+    },
+    {
+      "name": "value-page-loses-owner-cost",
+      "file": "packages/postgres-provider/src/frozen-cost-book.ts",
+      "claim": "The Inventory value page shows the cost posted for a receipt of a record type the owner built (the page and the ledger disagreeing): were the posted costs not read, five units received at CAD 4 would show no value.",
+      "original": "  return book && readableCostBook(book, history);",
+      "replacement": "  return void (book && readableCostBook(book, history));",
+      "test": {
+        "files": ["test/postgres/staff-fresh-inflow.test.ts"],
+        "namePattern": "a signed-in owner prices a receipt against open supply and freezes its reviewed value once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-fresh-inflow.test.ts",
+          "name": "a signed-in owner prices a receipt against open supply and freezes its reviewed value once",
+          "expected": "inventory value lost the cost of the posted receipt"
+        }
+      ]
+    },
+    {
+      "name": "distribution-request-beside-browser",
+      "file": "test/postgres/owner-clicks-distribution.test.ts",
+      "claim": "A step done beside the browser is caught: one signed-in request the test sends itself once the designs are live (the Node transport with the owner's own cookie and a browser's user agent) reaches the ERP listener and not the owner's page's own log, and the journey fails on the one-for-one comparison.",
+      "original": "        clock.mark('designs');\n",
+      "replacement": "        clock.mark('designs');\n        await (\n          await import('../helpers/staff-preview-client.js')\n        ).transport(\n          f,\n          (await page.context().cookies(realm.erpOrigin)).find(\n            (cookie) => cookie.name === '__Host-erp-session',\n          )!.value,\n        )('/', undefined, {\n          'user-agent':\n            'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',\n        });\n",
+      "test": {
+        "files": ["test/postgres/owner-clicks-distribution.test.ts"],
+        "namePattern": "an owner alone ships an order in parts"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-distribution.test.ts",
+          "name": "an owner alone ships an order in parts, bills it and takes some back by clicking",
+          "expected": "a request reached the ERP beside the browser"
+        }
+      ]
+    },
+    {
+      "name": "value-page-one-action-vouches",
+      "file": "db/migrations/0258_merged_stock.sql",
+      "claim": "The Inventory value page shows a stored cost only to a person who may read the inputs of the action that posted it (a wider read): were any readable stock action enough, a person who may read the slips but not the arrivals would read the CAD 4 unit cost typed on an arrival.",
+      "original": "m.operation_id=ANY(readable) END AS allowed",
+      "replacement": "cardinality(readable)>0 END AS allowed",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"],
+        "namePattern": "a fresh priced receipt freezes its reviewed cost and funds the next moving average issue"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "a fresh priced receipt freezes its reviewed cost and funds the next moving average issue",
+          "expected": "one readable action showed the cost another action posted"
+        }
+      ]
+    },
+    {
+      "name": "value-page-beside-a-withheld-cost",
+      "file": "packages/postgres-provider/src/frozen-cost-book.ts",
+      "claim": "An item with one withheld cost is stated from none of its stored costs (a wider read, and a wrong value): were the readable ones kept, the page would state an average and a value for an item whose book this person sees only in part.",
+      "original": "entry[1] !== null && !left.has(entry[0]),",
+      "replacement": "entry[1] !== null,",
+      "test": {
+        "files": ["test/unit/inventory-valuation.test.ts"],
+        "namePattern": "OWNER-DISTRIBUTION-1: an item with one withheld cost is stated from none of its stored costs, and other items keep theirs"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-valuation.test.ts",
+          "name": "OWNER-DISTRIBUTION-1: an item with one withheld cost is stated from none of its stored costs, and other items keep theirs",
+          "expected": "a stored cost was shown beside a withheld one"
+        }
+      ]
+    },
+    {
+      "name": "value-page-claims-bill-charges",
+      "file": "packages/postgres-provider/src/inventory-valuation.ts",
+      "claim": "The page never says bill charges were allocated when the value does not hold them (a wrong amount under a true-looking sentence): were the posted costs ignored by the sentence, CAD 80.00 without the CAD 10 of freight would be labelled as allocated.",
+      "original": "  if (!left.length) return 'Allocated",
+      "replacement": "  if (charged.length) return 'Allocated",
+      "test": {
+        "files": ["test/unit/inventory-valuation.test.ts"],
+        "namePattern": "OWNER-DISTRIBUTION-1: a receipt with a posted cost keeps the ledger value, and the page says its bill charges are not in it"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-valuation.test.ts",
+          "name": "OWNER-DISTRIBUTION-1: a receipt with a posted cost keeps the ledger value, and the page says its bill charges are not in it",
+          "expected": "the sentence claims charges the value does not hold"
+        }
+      ]
+    }
+  ]
+}

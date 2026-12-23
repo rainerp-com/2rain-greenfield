@@ -68,6 +68,9 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
   // section's own status line; nothing is fetched while the tab is hidden.
   // BATCH-250B: a line ready on Decisions (waiting for a person, who may
   // approve in another page) is watched every 15 seconds instead of 4.
+  // GO-LIVE-WAIT-1: a read that failed (no answer, or a page that says it
+  // could not read the requests) keeps the lines last shown and says that the
+  // list could not refresh, until a read succeeds.
   const selector = '[data-review-requests]';
   if (!document.querySelector(selector + '[data-review-requests-waiting], ' + selector + '[data-review-requests-watching]')) return;
   const pace = () => (document.querySelector(selector + '[data-review-requests-waiting]') ? 4000 : 15000);
@@ -78,7 +81,19 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
   const again = (ms) => { clearTimeout(timer); timer = setTimeout(update, ms); };
   const lineKey = (line) => (line.querySelector('strong')?.textContent || '') + '\u0000' + line.getAttribute('data-review-request');
   const lineTitle = (line) => line.querySelector('strong')?.textContent || '';
+  const stale = (shown, words) => {
+    let note = shown.querySelector('[data-review-requests-stale]');
+    if (!words) { note?.remove(); return; }
+    if (!note) {
+      note = document.createElement('p');
+      note.setAttribute('data-review-requests-stale', '');
+      note.setAttribute('role', 'status');
+      shown.querySelector('ul').before(note);
+    }
+    if (note.textContent !== words) note.textContent = words;
+  };
   const stop = (shown) => {
+    stale(shown, '');
     const said = shown.querySelector('[data-review-requests-stopped]');
     if (said) { said.textContent = 'This list stopped changing by itself after the server did not answer. Reload the page to see the latest.'; said.hidden = false; }
     const status = shown.querySelector('[data-review-requests-announce]');
@@ -101,6 +116,7 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
         emptied = !next && page.querySelector('h1') !== null && page.querySelector('h1').textContent === document.querySelector('h1')?.textContent;
       }
     } catch { next = null; }
+    if (next && next.hasAttribute('data-review-requests-unread')) next = null;
     if (emptied) {
       failed = 0;
       if (!shown.querySelector('[data-review-request]')) { again(pace()); return; }
@@ -112,10 +128,15 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
     if (!next) {
       failed += 1;
       if (failed > retries) { stop(shown); return; }
+      stale(shown, shown.querySelector('[data-review-request]')
+        ? 'This list could not be refreshed just now. It shows what was last read and tries again by itself.'
+        : 'Your review requests could not be read just now. This list tries again by itself.');
       again(Math.max(pace(), 4000 * failed));
       return;
     }
     failed = 0;
+    stale(shown, '');
+    shown.removeAttribute('data-review-requests-unread');
     const list = shown.querySelector('ul');
     const fresh = next.querySelector('ul');
     if (list && fresh && list.innerHTML !== fresh.innerHTML) {
@@ -238,6 +259,10 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
     region.replaceChildren();
     review.hidden = false;
     if (!form.checkValidity()) return;
+    // BOOKING-TIMES-1: a stated time that was refused is not offered again by
+    // itself: its sentence stays until the time changes or Review is pressed.
+    const refusedWhen = form.querySelector('[data-task-when-refused]');
+    if (refusedWhen && [...refusedWhen.querySelectorAll('input')].every(input => input.value === input.defaultValue) && [...refusedWhen.querySelectorAll('option')].every(option => option.selected === option.defaultSelected)) return;
     previewTimer = setTimeout(() => {
       previewRequest = previewRequest.then(async () => {
         if (submitting || generation !== previewGeneration || !form.isConnected) return;
@@ -340,6 +365,7 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
       const queues = rendered.getElementById('shell-work-queues');
       if (queues) document.getElementById('shell-work-queues')?.replaceWith(queues);
       enhanceTask(replacement);
+      document.dispatchEvent(new Event('northstar-form-ready'));
       (replacement.querySelector('#record-task-region [data-task-result]') || replacement.querySelector('[data-task-recovery]'))?.focus();
       scheduleReview(replacement.querySelector('form[data-task-live-review]'));
     } catch {
@@ -1677,6 +1703,206 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
   if (header.getAttribute('data-page-header') === 'record' && document.querySelector('.operation-feedback[data-operation-intent]')) {
     document.getElementById('page-title')?.focus({ preventScroll: true });
   }
+})();
+(() => {
+  // FILL-FROM-FILE-2: read files into this UNSAVED form. Nothing here submits;
+  // the person checks the marked fields and saves.
+  // A refused save draws the form again with its values: the marks sent with
+  // it are put back, so a guessed value never looks typed. They wait in this
+  // tab only until the next page has read them.
+  const KEPT = 'northstar-fill-marks';
+  let kept = null;
+  try {
+    kept = JSON.parse(sessionStorage.getItem(KEPT) || 'null');
+    sessionStorage.removeItem(KEPT);
+  } catch { kept = null; }
+  const enhance = () => { for (const block of document.querySelectorAll('[data-form-fill][hidden]')) {
+    const pick = block.querySelector('[data-fill-pick]');
+    const input = block.querySelector('[data-fill-input]');
+    const status = block.querySelector('[data-fill-status]');
+    const undo = block.querySelector('[data-fill-undo]');
+    const markTemplate = block.querySelector('template[data-fill-mark-template]');
+    // A Task's button stands above its form, in the same dialog.
+    const form = block.closest('form') || block.closest('dialog')?.querySelector('form.composition-inputs');
+    if (!form) continue;
+    const prefix = block.closest('form') ? 'value:' : '';
+    const key = ['Surface', 'Operation', 'Mode', 'Record', 'Action'].map((name) => block.dataset['fill' + name]).join('|');
+    block.hidden = false;
+    const control = (id) => Array.from(form.elements).find((element) => element.name === prefix + id && element.type !== 'hidden');
+    const say = (text) => { status.textContent = text; };
+    // What the file put in, with the value each field had before.
+    const ours = new Map();
+    const items = new Map();
+    let busy = false;
+    const valueOf = (element) => element.type === 'checkbox' ? (element.checked ? 'true' : '') : element.value;
+    const setValue = (element, value) => {
+      const had = valueOf(element);
+      if (element.type === 'checkbox') element.checked = value === 'true';
+      else element.value = value;
+      // A control that cannot hold the value (a missing choice) keeps its own.
+      if (element.type !== 'checkbox' && element.value !== value) { element.value = had; return false; }
+      // A Task's shown review follows its values, as it follows typing.
+      element.dispatchEvent(new Event('input', { bubbles: true }));
+      element.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    };
+    const wrapOf = (element) => element.closest('.form-field') || element.parentElement;
+    const clearMark = (element) => {
+      const wrap = wrapOf(element);
+      delete wrap.dataset.filled;
+      wrap.querySelector('[data-fill-mark]')?.remove();
+      wrap.querySelector('[data-fill-source]')?.remove();
+    };
+    form.addEventListener('input', (event) => {
+      if (ours.delete(event.target)) clearMark(event.target);
+    });
+    const mark = (item, taken, redrawn) => {
+      const element = control(item.fieldId);
+      if (!element || element.disabled || element.readOnly) return 'none';
+      const from = item.source;
+      const where = from.fileName + (from.page ? ', page ' + from.page : '') + (from.cell ? ', sheet ' + from.sheet + ', cell ' + from.cell : '');
+      const words = '“' + item.snippet + '” — ' + where;
+      const readings = item.readings || [];
+      const notes = item.notes || [];
+      const doubts = [readings.join(' or '), ...notes].filter(Boolean).join('; ');
+      const advice = (notes.length ? '. ' + notes.join('; ') : '') + (item.check === 'percent' ? '. The file shows a percentage; it was filled as a fraction.'
+        : readings.length ? '. This can be read as ' + readings.join(' or ') + '. Compare it with the file.'
+        : item.check === 'cell' ? '. Compare it with the file.'
+        : item.check ? '. Read by the assistant: compare it with the file.' : '');
+      // A long list of choices is typed in words, not as the option's id.
+      const value = element.list ? item.shown : item.value;
+      const free = taken || redrawn || ours.has(element) || valueOf(element) === '';
+      const same = valueOf(element) === value;
+      if (redrawn) {
+        // The server drew the value again, perhaps in its own spelling.
+        if (element.type !== 'checkbox' && valueOf(element) === '') return 'none';
+        ours.set(element, redrawn.had);
+      } else if (free && !same) {
+        const had = ours.has(element) ? ours.get(element) : valueOf(element);
+        if (!setValue(element, value)) return 'none';
+        ours.set(element, had);
+      }
+      if (same && !ours.has(element)) return 'same';
+      if (free) items.set(element, item);
+      clearMark(element);
+      const wrap = wrapOf(element);
+      const [button, source] = Array.from(markTemplate.content.cloneNode(true).children);
+      source.textContent = words + advice;
+      button.title = words;
+      wrap.append(button, source);
+      const details = wrap.closest('details');
+      if (details) details.open = true;
+      if (!free) {
+        // The person's own value stays; the file's is offered beside it.
+        button.textContent = 'File says: ' + item.shown + (item.check ? ' (check this' + (doubts ? ': ' + doubts : '') + ')' : '');
+        button.addEventListener('click', () => { mark(item, true); undo.hidden = false; });
+        return 'offered';
+      }
+      wrap.dataset.filled = item.check ? 'check' : 'sure';
+      button.textContent = item.check ? 'Check this' + (doubts ? ': ' + doubts : '') : 'From file';
+      button.setAttribute('aria-expanded', 'false');
+      button.addEventListener('click', () => { source.hidden = !source.hidden; button.setAttribute('aria-expanded', String(!source.hidden)); });
+      return 'filled';
+    };
+    const shrink = async (file) => {
+      if ((file.type !== 'image/jpeg' && file.type !== 'image/png') || typeof createImageBitmap !== 'function') return file;
+      try {
+        const bitmap = await createImageBitmap(file);
+        const scale = Math.min(1, 2000 / Math.max(bitmap.width, bitmap.height));
+        if (scale === 1 && file.type === 'image/jpeg' && file.size < 4000000) return file;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+        canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+        return blob ? new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' }) : file;
+      } catch { return file; }
+    };
+    const encode = (file) => new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('The file could not be read. Try again.'));
+      reader.onload = () => resolve({ name: file.name, type: file.type, data: String(reader.result).split(',')[1] || '' });
+      reader.readAsDataURL(file);
+    });
+    const names = (list) => list.map((entry) => entry.label).join(', ');
+    const run = async (list) => {
+      const files = Array.from(list);
+      if (busy || !files.length) return;
+      busy = true;
+      pick.disabled = true;
+      say('Checking and reading ' + files.length + (files.length === 1 ? ' file…' : ' files…'));
+      try {
+        const query = new URLSearchParams({
+          formFill: 'read', surface: block.dataset.fillSurface, operation: block.dataset.fillOperation,
+          mode: block.dataset.fillMode, record: block.dataset.fillRecord, action: block.dataset.fillAction, page: window.location.search,
+        });
+        const body = JSON.stringify({ files: await Promise.all(files.map(async (file) => encode(await shrink(file)))) });
+        const csrf = document.querySelector('meta[name=erp-csrf]')?.content;
+        const response = await fetch('/?' + query, { method: 'POST', credentials: 'same-origin', redirect: 'error', headers: { ...(csrf ? { 'x-erp-csrf': csrf } : {}), 'content-type': 'application/json' }, body });
+        const answer = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(answer.message || 'The file could not be read. Try again.');
+        const results = answer.fields.map((item) => mark(item));
+        const unusable = answer.unsure.filter((entry) => entry.reason === 'notAccepted').concat(answer.fields.filter((item, index) => results[index] === 'none'));
+        const unsure = answer.unsure.filter((entry) => entry.reason !== 'notAccepted');
+        const filled = results.filter((result) => result === 'filled').length;
+        const offered = results.filter((result) => result === 'offered').length;
+        say([
+          filled ? 'Filled ' + filled + (filled === 1 ? ' field' : ' fields') + ' for you to check.' : 'No field was filled.',
+          offered ? offered + ' already had a value; yours was kept.' : '',
+          unsure.length ? 'Not sure, not filled: ' + names(unsure) + '.' : '',
+          unusable.length ? 'In the file, but the field cannot take it as written: ' + names(unusable) + '.' : '',
+          answer.unread.length ? 'Not found in the file: ' + names(answer.unread) + '.' : '',
+          ...answer.notices,
+          'Nothing is saved until you save it yourself.',
+        ].filter(Boolean).join(' '));
+        undo.hidden = ours.size === 0;
+      } catch (error) {
+        say(error instanceof Error ? error.message : 'The file could not be read. Try again.');
+      } finally {
+        busy = false;
+        pick.disabled = false;
+      }
+    };
+    pick.addEventListener('click', () => input.click());
+    input.addEventListener('change', () => { const list = Array.from(input.files); input.value = ''; void run(list); });
+    undo.addEventListener('click', () => {
+      for (const [element, had] of Array.from(ours)) { setValue(element, had); clearMark(element); }
+      ours.clear();
+      for (const element of form.querySelectorAll('[data-fill-mark], [data-fill-source]')) element.remove();
+      undo.hidden = true;
+      say('Fill undone. Nothing was saved.');
+    });
+    form.addEventListener('submit', () => {
+      kept = ours.size ? { key, marks: Array.from(ours, ([element, had]) => ({ item: items.get(element), had })) } : null;
+      try {
+        if (kept) sessionStorage.setItem(KEPT, JSON.stringify(kept));
+        else sessionStorage.removeItem(KEPT);
+      } catch { /* The marks still hold for a form redrawn on this page. */ }
+    });
+    // An edit that was SAVED draws the same form again: its values are the
+    // record's now. Only a page that says no to the save gives marks back.
+    const refused = !prefix || document.querySelector('[data-form-error-summary], [data-form-validation-refusal], [data-move-refusal]');
+    if (kept && kept.key === key && refused) {
+      for (const { item, had } of kept.marks) mark(item, false, { had });
+      if (ours.size) {
+        undo.hidden = false;
+        say('Not saved yet. The marked fields came from your file; check them.');
+      }
+    }
+    block.addEventListener('dragover', (event) => { event.preventDefault(); block.dataset.dragging = ''; });
+    block.addEventListener('dragleave', () => { delete block.dataset.dragging; });
+    block.addEventListener('drop', (event) => {
+      event.preventDefault();
+      delete block.dataset.dragging;
+      if (event.dataTransfer) void run(event.dataTransfer.files);
+    });
+  } };
+  enhance();
+  document.addEventListener('northstar-form-ready', () => {
+    try { sessionStorage.removeItem(KEPT); } catch { /* Nothing was kept. */ }
+    if (document.querySelector('[data-task-result]')) kept = null;
+    enhance();
+  });
 })();`;
 
 export const SURFACE_CLIENT_CSP_HASH = `sha256-${createHash('sha256').update(SURFACE_CLIENT_SCRIPT).digest('base64')}`;

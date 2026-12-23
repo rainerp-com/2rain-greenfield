@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { draftHeadStart } from './draft-head-start.js';
 import { scopeIdentitiesFor } from '@north-star/postgres-provider/composed-application-runtime';
 import { survivePoolClientErrors } from '@north-star/postgres-provider/pool-client-errors';
 import {
@@ -8,7 +9,11 @@ import {
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '@north-star/postgres-provider/inventory-provider-error-mappings';
 import { INVENTORY_WRITE_INVARIANTS } from '@north-star/postgres-provider/inventory-write-invariants';
 import { CAPABILITY_EXECUTOR_FACTORIES } from './erp-capabilities.js';
-import { assertPilotDatabase, type StaffRealm } from './staff-protocol.js';
+import {
+  assertPilotDatabase,
+  check,
+  type StaffRealm,
+} from './staff-protocol.js';
 import type { readStaffRelease } from './staff-publisher.js';
 
 /** The drafting methods the ERP listener composes (STAFF-DRAFTS-1). */
@@ -25,7 +30,14 @@ export interface StaffDrafting {
   readonly staffReviewRequestStatus: PostgresCustomizationService['staffReviewRequestStatus'];
   readonly staffReviewRequestLines: PostgresCustomizationService['staffReviewRequestLines'];
   readonly withdrawStaffReview: PostgresCustomizationService['withdrawStaffReview'];
+  /** BOOKED-STAGES-1: the next consent revision of a contract to sign. */
+  readonly nextConsentRevision: PostgresCustomizationService['nextConsentRevision'];
   readonly staffRoleHolderLosses: PostgresCustomizationService['staffRoleHolderLosses'];
+  /** CUSTOMIZE-OPEN-1: an author opened Customize; see `draftHeadStart`. */
+  readonly readyToDraft: (
+    actor: Parameters<PostgresCustomizationService['readyToDraft']>[0],
+    releaseId: string,
+  ) => void;
 }
 
 /** Ruling 4: one draft compile at a time in the web process, a short queue. */
@@ -60,6 +72,21 @@ export function oneAtATime(limit: number) {
 }
 
 /**
+ * STAFF_ERP_DRAFTING, what the ERP's drafting screens send for review. Unset
+ * is `on`, every change (STORAGE-ON-1: an owner's field goes live without the
+ * hosting company switching anything on). `no-storage` holds back changes that
+ * add storage, `off` leaves the drafting screens out. Anything else stops the
+ * process at start.
+ */
+export function staffDraftingSetting(
+  value: string | undefined,
+): 'no-storage' | 'off' | 'on' {
+  if (value === undefined) return 'on';
+  check(value === 'on' || value === 'no-storage' || value === 'off');
+  return value;
+}
+
+/**
  * STAFF-DRAFTS-1 (design option B, step 1; review P1): the ERP process's own
  * drafting service. It receives the runtime login's URL and the release files
  * only: it takes no installer, materializer or module login, so no drafting
@@ -72,8 +99,7 @@ export async function openStaffDraftingService(
   release: Awaited<ReturnType<typeof readStaffRelease>>,
   /**
    * STAFF-APPROVAL-MERGE-1 (orchestrator ruling 4): false leaves changes
-   * that add storage out of Send for review (`STAFF_ERP_DRAFTING=no-storage`,
-   * the deployment default until packet STORAGE-RETIRE-1 lands).
+   * that add storage out of Send for review (`STAFF_ERP_DRAFTING=no-storage`).
    */
   options: { readonly storageReviews?: boolean } = {},
 ): Promise<{ drafting: StaffDrafting; close(): Promise<void> }> {
@@ -98,7 +124,20 @@ export async function openStaffDraftingService(
         ...(options.storageReviews === false && { storageReviewsOff: true }),
       },
     );
-    const compile = oneAtATime(STAFF_DRAFT_QUEUE_LIMIT);
+    const queue = oneAtATime(STAFF_DRAFT_QUEUE_LIMIT);
+    let working = 0;
+    const compile: typeof queue = async (task, busy) => {
+      working++;
+      try {
+        return await queue(task, busy);
+      } finally {
+        working--;
+      }
+    };
+    const headStart = draftHeadStart({
+      run: (task) => compile(task, () => undefined),
+      idle: () => working === 0,
+    });
     const drafting: StaffDrafting = {
       draftStaffPreview: (...args) =>
         compile(
@@ -117,12 +156,20 @@ export async function openStaffDraftingService(
       staffReviewRequestLines: (...args) =>
         service.staffReviewRequestLines(...args),
       withdrawStaffReview: (...args) => service.withdrawStaffReview(...args),
+      nextConsentRevision: (...args) => service.nextConsentRevision(...args),
       staffRoleHolderLosses: (...args) =>
         service.staffRoleHolderLosses(...args),
+      readyToDraft: (actor, releaseId) =>
+        headStart.start(releaseId, () =>
+          service.readyToDraft(actor, releaseId),
+        ),
     };
     return {
       drafting: Object.freeze(drafting),
-      close: () => runtimePool.end(),
+      close: () => {
+        headStart.stop();
+        return runtimePool.end();
+      },
     };
   } catch (error) {
     await runtimePool.end().catch(() => undefined);

@@ -9,7 +9,9 @@ import {
 } from '../../../canonical-model/src/line-stock.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { customerDecisionBookingRefusal } from '../../../canonical-model/src/cancel-effects.js';
+import { lockedStatesOf } from '../../../canonical-model/src/locked-stages.js';
 import { statePrecondition } from './editor.js';
+import { editLimitOf, rulesWaitingFor, signedStates } from '../signed-terms.js';
 import {
   type Json,
   type Outcome,
@@ -301,6 +303,30 @@ export function retireSignatureSlot(
     if (kept.length) authored.customerLinks = kept;
     else delete authored.customerLinks;
   }
+  // SIGNED-MOVE-1: the rules that wait for the slot go with it, each named
+  // like its links, and the edit limit they brought goes too.
+  const entityId = String(slot.entityId);
+  const waiting = rulesWaitingFor(authored as never, entityId, patch.fieldId);
+  const named = new Set<string>(patch.retireRules);
+  if (![...named].every((id) => waiting.some(({ ruleId }) => ruleId === id)))
+    return refusal(
+      'CUSTOMIZE_SIGNATURE_CONFLICT',
+      'Choose only rules on an action that wait for this signature slot.',
+    );
+  if (waiting.some(({ ruleId }) => !named.has(String(ruleId))))
+    return refusal(
+      'CUSTOMIZE_SIGNATURE_CONFLICT',
+      `A move waits for the signature slot “${String(slot.label)}”; retire that rule in the same change.`,
+    );
+  if (named.size) {
+    const kept = list(authored, 'formulaRules').filter(
+      ({ ruleId }) => !named.has(String(ruleId)),
+    );
+    // The package lists rules only when it has one.
+    if (kept.length) authored.formulaRules = kept;
+    else delete authored.formulaRules;
+    settleEditLimits(authored, entityId);
+  }
   slot.lifecycle = 'retired';
   return null;
 }
@@ -413,23 +439,9 @@ function lockDecidedRecord(
   approveOperationId: string,
   declineOperationId: string,
 ): Outcome | null {
-  const namespace = namespaceOf(authored);
-  if (!isTenantId(entityId) || !entityId.startsWith(`${namespace}:entity.`))
-    return null;
-  const hasLines = list(authored, 'relations').some(
-    (r) =>
-      r.ownership === 'parentScopedChild' &&
-      (r.targetEntity as Json).targetId === entityId,
-  );
-  const machine = list(authored, 'stateMachines').find(
-    (m) => (m.entity as Json).targetId === entityId,
-  );
-  const local = entityId.split(':entity.')[1]!;
-  const update = list(authored, 'operations').find(
-    (o) => o.operationId === `${namespace}:operation.${local}_update`,
-  );
-  if (hasLines || !machine || !update) return null;
-  const initial = String((machine.initialState as Json).targetId);
+  const terms = recordTerms(authored, entityId);
+  if (!terms) return null;
+  const { machine, initial } = terms;
   const states = machine.states as Json[];
   const label = (stateId: string) =>
     String(states.find((state) => state.stateId === stateId)?.label ?? stateId);
@@ -449,11 +461,81 @@ function lockDecidedRecord(
         `A customer decision locks the record once decided, so it can be changed only while “${label(initial)}”. Choose moves that leave “${label(initial)}” for another state; “${String(move.label)}” returns to it.`,
       );
   }
-  if (update.precondition !== undefined && update.precondition !== null)
-    return null;
-  update.precondition = statePrecondition(
-    `${namespace}:derived_state_field.${String(machine.machineId).split(':')[1]}`,
-    initial,
-  );
+  lockRecordTerms(authored, entityId);
   return null;
+}
+
+/**
+ * What the lock needs of an owner-built record with stages: its lifecycle, its
+ * first state and its edit. Null when there is nothing to lock here: another
+ * package's type, a type without stages, or one with lines, whose header (and
+ * so its lines) already has the rule (`editorLifecycle`).
+ */
+function recordTerms(authored: Json, entityId: string) {
+  const namespace = namespaceOf(authored);
+  if (!isTenantId(entityId) || !entityId.startsWith(`${namespace}:entity.`))
+    return null;
+  const hasLines = list(authored, 'relations').some(
+    (r) =>
+      r.ownership === 'parentScopedChild' &&
+      (r.targetEntity as Json).targetId === entityId,
+  );
+  const machine = list(authored, 'stateMachines').find(
+    (m) => (m.entity as Json).targetId === entityId,
+  );
+  const local = entityId.split(':entity.')[1]!;
+  const update = list(authored, 'operations').find(
+    (o) => o.operationId === `${namespace}:operation.${local}_update`,
+  );
+  if (hasLines || !machine || !update) return null;
+  return {
+    machine,
+    update,
+    initial: String((machine.initialState as Json).targetId),
+    stateField: `${namespace}:derived_state_field.${String(machine.machineId).split(':')[1]}`,
+  };
+}
+
+/**
+ * The record can be edited only in its first state once a contact decides it
+ * (FAB-GAPS-2). An edit rule the record already has is kept, but the wider
+ * limit of a move that waits for a signature gives way to this one.
+ */
+function lockRecordTerms(authored: Json, entityId: string): void {
+  const terms = recordTerms(authored, entityId);
+  if (!terms) return;
+  const { initial, stateField, update } = terms;
+  if (editLimitOf(update.precondition).kind !== 'other')
+    update.precondition = statePrecondition(stateField, initial);
+}
+
+/**
+ * SIGNED-MOVE-1 (review B1): the edits of a record whose move waits for a
+ * signature stop in the state the move reaches and after it. With no such
+ * rule left the limit goes. An edit rule the record has for another reason is
+ * kept; the compiler then checks where the move lands.
+ *
+ * BOOKED-STAGES-1: the stages the owner locked join them, and stay when the
+ * signature rule goes. A record with lines is edited in its first stage only,
+ * lines included, which no stage can lock, so it already holds every lock.
+ */
+export function settleEditLimits(authored: Json, entityId: string): void {
+  const terms = recordTerms(authored, entityId);
+  if (!terms) return;
+  const { machine, stateField, update } = terms;
+  if (editLimitOf(update.precondition).kind === 'other') return;
+  const closed = new Set([
+    ...signedStates(authored as never, entityId),
+    ...lockedStatesOf(machine),
+  ]);
+  if (closed.size)
+    update.precondition = {
+      kind: 'anyPredicate',
+      schemaVersion: version,
+      terms: (machine.states as Json[])
+        .map((state) => String(state.stateId))
+        .filter((state) => !closed.has(state))
+        .map((state) => statePrecondition(stateField, state)),
+    };
+  else if (update.precondition !== undefined) delete update.precondition;
 }

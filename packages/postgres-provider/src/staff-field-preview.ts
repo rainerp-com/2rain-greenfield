@@ -7,6 +7,7 @@ import {
   type StaffStockPlan,
   distinctStaffReferences,
   type StaffLineReference,
+  type StaffInvoiceReceipt,
 } from '../../canonical-model/src/record-members.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
@@ -19,29 +20,41 @@ import type {
 import {
   staffReviewNotSent,
   staffReviewOffer,
+  staffSaveWaits,
   submitConfirmed,
 } from './staff-refund-draft.js';
 import type { Pool, PoolClient } from 'pg';
 import {
-  canonicalAuthoredProjection,
   parseNormalizedApplicationPackageJson,
   type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
 import {
   applyCustomizationPatches,
-  customizationTargets,
+  customizableRecordTypes,
+  releaseAuthored,
   draftSettlement,
   draftChargeRecord,
   draftReceiptPayable,
   staffChargeTargets,
   type StaffChargeChoice,
   draftProgressChain,
+  draftStockedBooking,
+  type StockedBookingChoice,
   staffProgressTargets,
   draftSupplierSettlement,
   savedSupplierSettlement,
+  type StarterDefinition,
+  type StarterNames,
   type StaffPayableChoice,
   staffSettlementTargets,
   draftLinkedDocument,
+  draftRecordAdditions,
+  readableAdditionOffers,
+  recordAdditionOffers,
+  savedRecordAdditions,
+  type StaffRecordAdditions,
+  proposeLinkedDocument,
+  type DraftingModel,
   receiptLineSource,
   linkedDocumentStock,
   hasStockCostInputs,
@@ -49,6 +62,7 @@ import {
   parseCustomizationPatch,
   customerCreditRefundPreview,
   refundReferenceTargets,
+  heldReferenceTargets,
 } from '@north-star/customization';
 import {
   trustedContextForRequestRuntimeView,
@@ -62,6 +76,7 @@ import {
 } from './request-context.js';
 import { servingPointersSql } from './verified-release-generation.js';
 import { customizeChangeTitleFromPayload } from './change-title.js';
+import { starterChanges, staffStarter } from './staff-starter.js';
 
 // The active, verified release an environment author may build on: the
 // pointer, fence and content the issued view pins, under the same snapshot.
@@ -219,6 +234,12 @@ type StaffBannerNotice =
           StaffReviewRequestStatus['status'] | 'LIVE' | 'NOT_LIVE';
         readonly patchId: string;
       };
+    }
+  | {
+      readonly reason: string;
+      readonly failures: number;
+      /** GO-LIVE-WAIT-1: the author's request list could not be read. */
+      readonly requestsUnread: true;
     };
 
 /**
@@ -495,9 +516,9 @@ export function pairedBuilderEntity(
     )
   )
     return null;
-  const entity = customizationTargets(
-    definition as unknown as Parameters<typeof customizationTargets>[0],
-  ).recordTypes.find((candidate) => candidate.entityId === target.entityId);
+  const entity = customizableRecordTypes(
+    definition as unknown as Parameters<typeof customizableRecordTypes>[0],
+  ).find((candidate) => candidate.entityId === target.entityId);
   return entity ?? null;
 }
 
@@ -516,6 +537,14 @@ export function staffReviewWithdraw(
   };
 }
 
+/**
+ * AI-NEW-RECORD-1: what the assistant answers a signed-in author. A proposal
+ * is only the choices of the form "New record with lines"; it carries no
+ * change, token or draft, so it cannot be saved without the form's Preview.
+ */
+export type StaffDocumentProposal =
+  Awaited<ReturnType<typeof proposeLinkedDocument>> | { status: 'unavailable' };
+
 // Same permission predicate as staff_propose_customization. The switch checks
 // eligibility only. On opening the Builder, match the active, verified revision
 // in the same snapshot as the record, never a revision supplied by the page.
@@ -533,25 +562,50 @@ export function staffFieldPreview(
      * shown on every drafting screen (field, refund and role share it).
      */
     readonly requests?: PostgresCustomizationService['staffReviewRequestLines'];
+    /** CUSTOMIZE-OPEN-1: told once this author's plain opening is worked out. */
+    readonly ready?: (
+      actor: ReturnType<typeof trustedContextForRequestRuntimeView>,
+      releaseId: string,
+    ) => void;
+    /** STARTER-INSTALL-1: ready-made apps, as data (composition root). */
+    readonly starters?: readonly StarterDefinition[];
   },
+  /**
+   * AI-NEW-RECORD-1: the drafting model, when the deployment has one. It reads
+   * the person's sentence and the names of the record types they may link to;
+   * never a record.
+   */
+  assistant?: () => Promise<DraftingModel>,
 ) {
   return async (
     view: RequestRuntimeView,
-    target?: {
+    requested?: {
       readonly recordSurfaceId: string;
       readonly builderSurfaceId: string;
       readonly queryId: string;
       readonly entityId: string;
       readonly label?: string;
+      /**
+       * STARTER-INSTALL-1: a starter's step and the names a person gave it.
+       * Every other choice is the starter's own, made below from its data.
+       */
+      readonly starter?: { readonly step: string } & StarterNames;
       readonly previewBase?: string;
       readonly fieldType?: StaffLineValueType;
       readonly chain?: { readonly target: string; readonly nextLabel: string };
       readonly charge?: StaffChargeChoice;
+      /** UNIT-STOCK-2: two new record types, their booking and its stock. */
+      readonly booking?: StockedBookingChoice;
       readonly payable?: StaffPayableChoice;
+      /** BUILDER-EXISTING-1: boxes added to a type that exists already. */
+      readonly additions?: StaffRecordAdditions;
       readonly receipt?: {
         readonly target: string;
         readonly prefix: string;
         readonly applicationLabel: string;
+        /** OWNER-PURCHASE-2: a credit note against this account. */
+        readonly creditRole?: string;
+        readonly goesTo?: 'bank';
       };
       readonly document?: {
         readonly columns?: readonly StaffLineColumn[];
@@ -563,10 +617,15 @@ export function staffFieldPreview(
         readonly progressBaseUnit?: true;
         readonly stockLimitLabel?: string;
         readonly enteredUnits?: true;
+        readonly openApproval?: true;
+        readonly partReturns?: true;
+        readonly recordCost?: true;
+        readonly timeEntries?: true;
         readonly invoice?: {
           readonly label: string;
           readonly amountLabel: string;
           readonly prefix: string;
+          readonly receipt?: StaffInvoiceReceipt;
         };
         readonly linesLabel: string;
         readonly valueLabel: string;
@@ -580,7 +639,7 @@ export function staffFieldPreview(
       context,
       async (client, snapshot) => {
         if (!snapshot) return null;
-        if (!target) {
+        if (!requested) {
           const result = await client.query(
             'SELECT 1 WHERE EXISTS (SELECT FROM platform.customization_permission_roles())',
           );
@@ -605,8 +664,15 @@ export function staffFieldPreview(
           givenUp,
           definition,
           policyEpoch: snapshot.policyVersion,
+          // Read for a plain open and for a starter's own request only.
+          starterChanges:
+            drafts?.submit &&
+            drafts.starters?.length &&
+            (requested.label === undefined || requested.starter)
+              ? await starterChanges(client, context)
+              : undefined,
           saved:
-            drafts && target.label === undefined
+            drafts && requested.label === undefined
               ? await savedStaffChanges(
                   client,
                   snapshot,
@@ -618,9 +684,14 @@ export function staffFieldPreview(
       },
     );
     if (!source || source.status === 'eligible') return source;
-    if (target && drafts?.requests && drafts.submit)
+    const lines =
+      requested && drafts?.requests && drafts.submit
+        ? await drafts.requests(context)
+        : [];
+    const requestLines = lines ?? [];
+    if (requestLines.length)
       source.givenUp.push(
-        ...(await drafts.requests(context)).map((line) => ({
+        ...requestLines.map((line) => ({
           reason: line.sentence,
           failures: 0,
           request: {
@@ -630,16 +701,47 @@ export function staffFieldPreview(
           },
         })),
       );
-    if (target) {
+    // GO-LIVE-WAIT-1: a failed read is said, never shown as an empty list.
+    if (lines === null)
+      source.givenUp.push({
+        reason: 'Your review requests could not be read just now.',
+        failures: 0,
+        requestsUnread: true,
+      });
+    if (requested) {
       const definition = parseNormalizedApplicationPackageJson(
         source.definition,
       );
-      const entity = pairedBuilderEntity(definition, target);
+      const entity = pairedBuilderEntity(definition, requested);
       if (!entity) return null;
       const entityLabel = entity.label;
-      const authored = canonicalAuthoredProjection(
-        definition,
-      ) as unknown as Record<string, unknown>;
+      const authored = releaseAuthored(definition);
+      const offered = drafts?.starters?.find(
+        (one) =>
+          `${definition.package.namespace}:entity.${one.on}` ===
+          entity.entityId,
+      );
+      const starter =
+        offered && source.starterChanges
+          ? await staffStarter(
+              pool,
+              context,
+              definition,
+              offered,
+              source.starterChanges,
+              requestLines,
+            )
+          : undefined;
+      // Checked again on every preview, save and send. The step's choices
+      // then meet the same checks as a person's own below.
+      const { starter: step, ...plain } = requested;
+      const made = step && starter?.request(step);
+      const starterRefusal =
+        step && (!made || 'refusal' in made)
+          ? (made?.refusal ?? 'This starter app is not offered here.')
+          : undefined;
+      const target: typeof plain =
+        made && !('refusal' in made) ? { ...plain, ...made } : plain;
       // Complete the joined SQL read before invoking the query gateway.
       // It joins this same page snapshot separately for each live grant.
       // A new type is environment-wide; a company-only grant is insufficient.
@@ -660,13 +762,25 @@ export function staffFieldPreview(
       const receiptChoices = staffSettlementTargets(
         definition,
         referenceChoices,
-      ).map(({ target, label, partyLabel, direction, stock }) => ({
-        target,
-        label,
-        customerLabel: partyLabel,
-        direction,
-        stock,
-      }));
+      ).map(
+        ({
+          target,
+          label,
+          partyLabel,
+          direction,
+          stock,
+          recognized,
+          goods,
+        }) => ({
+          target,
+          label,
+          customerLabel: partyLabel,
+          direction,
+          stock,
+          ...(recognized && { recognized: true as const }),
+          ...(goods && { goods: true as const }),
+        }),
+      );
       const chargeChoices: {
         comparisons?: { target: string; label: string; account: string }[];
         suppliers?: string[];
@@ -718,16 +832,86 @@ export function staffFieldPreview(
             sourceLabel: pick.sourceLabel,
           });
       }
+      // Its records link to an item and to two places the author may read.
+      const bookingOffered = ['item', 'location'].every((family) =>
+        referenceChoices.some((c) => c.target.endsWith(`:entity.${family}`)),
+      );
+      // BUILDER-EXISTING-1: what the record types the owner built do not have
+      // yet: all this author can open on a plain open, the chosen one after.
+      // An invoice goes to a customer type this author can read, or to none.
+      const additionOffers = distinctStaffReferences(referenceChoices)
+        .filter(
+          (c) =>
+            target.label === undefined || c.target === target.additions?.target,
+        )
+        .flatMap((c) => {
+          const offer = readableAdditionOffers(
+            recordAdditionOffers(authored, c.target),
+            referenceChoices,
+          );
+          return offer ? [offer] : [];
+        });
+      const addable = ({ target: type, boxes }: StaffRecordAdditions) => {
+        const offer = additionOffers.find((o) => o.entityId === type);
+        return (
+          !!offer &&
+          (boxes.invoice === undefined ||
+            offer.invoice.choices.some(
+              (c) =>
+                c.amount === boxes.invoice?.amount &&
+                c.customer === boxes.invoice.customer,
+            )) &&
+          (boxes.orderedOn === undefined ||
+            !!offer.orderedOn?.choices.some(
+              (c) => c.recordType === boxes.orderedOn?.recordType,
+            ))
+        );
+      };
       const choices = {
+        ...(bookingOffered && { bookingOffered: true as const }),
+        ...(additionOffers.length && { additionOffers }),
         ...(source.givenUp.length && { activationGiveUps: source.givenUp }),
         referenceChoices,
         ...(chargeChoices.length && { chargeChoices }),
         ...(chainChoices.length && { chainChoices }),
         ...(referenceChoices.length && { payableChoices: referenceChoices }),
         ...(receiptChoices.length && { receiptChoices }),
+        ...(starter && { starter: starter.view }),
       };
+      if (starterRefusal !== undefined)
+        return {
+          status: 'invalid' as const,
+          entityLabel,
+          ...choices,
+          starterRefusal,
+        };
       if (target.label === undefined) {
-        const ready = { status: 'ready' as const, entityLabel, ...choices };
+        drafts?.ready?.(context, view.release.releaseId);
+        const ready = {
+          status: 'ready' as const,
+          entityLabel,
+          ...choices,
+          // Called after the page's reads are finished: no database work, and
+          // no snapshot held while the model answers. The page then runs the
+          // ordinary preview on the answer, with this person's live reads.
+          ...(assistant && {
+            async propose(request: string): Promise<StaffDocumentProposal> {
+              try {
+                return await proposeLinkedDocument(await assistant(), request, {
+                  definition: definition as unknown as Readonly<
+                    Record<string, unknown>
+                  >,
+                  parent: { target: entity.entityId, label: entityLabel },
+                  readable: referenceChoices,
+                });
+              } catch {
+                // The provider's own error may quote its request: not shown.
+                process.stderr.write('STAFF_ASSISTANT_UNAVAILABLE\n');
+                return { status: 'unavailable' };
+              }
+            },
+          }),
+        };
         if (
           !source.saved.length ||
           (await queries.previewEligibility(view, target.queryId, null)) !==
@@ -742,6 +926,14 @@ export function staffFieldPreview(
             suppliers.some((c) => c.target === savedPayable.target)
           )
             return { ...ready, savedPayable };
+          // BUILDER-EXISTING-1: an unsent proposal (the drafter's included)
+          // fills the form. Only its choices cross; nothing is offered to
+          // save or send before this author previews it.
+          const savedAdditions = additionOffers.length
+            ? savedRecordAdditions(authored, patch)
+            : undefined;
+          if (savedAdditions && addable(savedAdditions))
+            return { ...ready, savedAdditions };
         }
         return ready;
       }
@@ -785,6 +977,17 @@ export function staffFieldPreview(
         return { status: 'invalid' as const, entityLabel, ...choices };
       if (
         !isStaffLineValueType(fieldType) ||
+        (target.additions !== undefined &&
+          (!target.additions ||
+            !addable(target.additions) ||
+            target.charge !== undefined ||
+            target.booking !== undefined ||
+            target.chain !== undefined ||
+            target.document !== undefined ||
+            target.receipt !== undefined ||
+            target.payable !== undefined ||
+            fieldType !== 'text' ||
+            target.label !== additionOffers[0]?.label)) ||
         (target.charge !== undefined &&
           (!target.charge ||
             target.chain !== undefined ||
@@ -814,6 +1017,15 @@ export function staffFieldPreview(
             !distinctStaffReferences(referenceChoices).some(
               (c) => c.target === target.charge?.account,
             ))) ||
+        (target.booking !== undefined &&
+          (!target.booking ||
+            !bookingOffered ||
+            target.charge !== undefined ||
+            target.chain !== undefined ||
+            target.payable !== undefined ||
+            target.receipt !== undefined ||
+            target.document !== undefined ||
+            fieldType !== 'text')) ||
         (target.chain !== undefined &&
           (!target.chain ||
             target.payable !== undefined ||
@@ -848,67 +1060,107 @@ export function staffFieldPreview(
       )
         return { status: 'invalid' as const, entityLabel, ...choices };
       const parsed = parseCustomizationPatch(
-        target.charge
-          ? target.charge.prefix !== undefined
-            ? draftReceiptPayable(authored, target.label.trim(), {
-                ...target.charge,
-                prefix: target.charge.prefix,
-                product: target.charge.product ?? '',
-              })
-            : draftChargeRecord(authored, target.label.trim(), target.charge)
-          : target.chain
-            ? draftProgressChain(authored, target.label.trim(), target.chain)
-            : target.payable
-              ? draftSupplierSettlement(
+        target.additions
+          ? draftRecordAdditions(
+              authored,
+              target.additions.target,
+              target.additions.boxes,
+            )
+          : target.charge
+            ? target.charge.prefix !== undefined
+              ? draftReceiptPayable(authored, target.label.trim(), {
+                  ...target.charge,
+                  prefix: target.charge.prefix,
+                  product: target.charge.product ?? '',
+                })
+              : draftChargeRecord(authored, target.label.trim(), target.charge)
+            : target.booking
+              ? draftStockedBooking(
                   authored,
                   target.label.trim(),
-                  target.payable,
+                  target.booking,
                 )
-              : target.receipt
-                ? draftSettlement(authored, target.label.trim(), target.receipt)
-                : target.document
-                  ? draftLinkedDocument(
+              : target.chain
+                ? draftProgressChain(
+                    authored,
+                    target.label.trim(),
+                    target.chain,
+                  )
+                : target.payable
+                  ? draftSupplierSettlement(
                       authored,
-                      entity.entityId,
                       target.label.trim(),
-                      fieldType,
-                      {
-                        ...(target.document.columns && {
-                          columns: target.document.columns,
-                        }),
-                        ...(headerReference && { headerReference }),
-                        ...(reference && { reference }),
-                        ...(target.document.invoice !== undefined && {
-                          invoice: target.document.invoice,
-                        }),
-                        ...(target.document.stockLimitLabel !== undefined && {
-                          stockLimitLabel: target.document.stockLimitLabel,
-                        }),
-                        ...(target.document.progressBaseUnit !== undefined && {
-                          progressBaseUnit: target.document.progressBaseUnit,
-                        }),
-                        ...(target.document.enteredUnits !== undefined && {
-                          enteredUnits: target.document.enteredUnits,
-                        }),
-                        ...(target.document.progressRateLabel !== undefined && {
-                          progressRateLabel: target.document.progressRateLabel,
-                        }),
-                        ...(target.document.progressLabel !== undefined && {
-                          progressLabel: target.document.progressLabel,
-                        }),
-                        ...(target.document.stock !== undefined && {
-                          stock: target.document.stock,
-                        }),
-                        linesLabel: target.document.linesLabel.trim(),
-                        valueLabel: target.document.valueLabel.trim(),
-                      },
+                      target.payable,
                     )
-                  : {
-                      kind: 'addField',
-                      entity: entity.entityId,
-                      field: { type: fieldType, label: target.label.trim() },
-                      screens: 'record',
-                    },
+                  : target.receipt
+                    ? draftSettlement(
+                        authored,
+                        target.label.trim(),
+                        target.receipt,
+                      )
+                    : target.document
+                      ? draftLinkedDocument(
+                          authored,
+                          entity.entityId,
+                          target.label.trim(),
+                          fieldType,
+                          {
+                            ...(target.document.columns && {
+                              columns: target.document.columns,
+                            }),
+                            ...(headerReference && { headerReference }),
+                            ...(reference && { reference }),
+                            ...(target.document.invoice !== undefined && {
+                              invoice: target.document.invoice,
+                            }),
+                            ...(target.document.stockLimitLabel !==
+                              undefined && {
+                              stockLimitLabel: target.document.stockLimitLabel,
+                            }),
+                            ...(target.document.progressBaseUnit !==
+                              undefined && {
+                              progressBaseUnit:
+                                target.document.progressBaseUnit,
+                            }),
+                            ...(target.document.enteredUnits !== undefined && {
+                              enteredUnits: target.document.enteredUnits,
+                            }),
+                            ...(target.document.openApproval !== undefined && {
+                              openApproval: target.document.openApproval,
+                            }),
+                            ...(target.document.partReturns !== undefined && {
+                              partReturns: target.document.partReturns,
+                            }),
+                            ...(target.document.recordCost !== undefined && {
+                              recordCost: target.document.recordCost,
+                            }),
+                            ...(target.document.timeEntries !== undefined && {
+                              timeEntries: target.document.timeEntries,
+                            }),
+                            ...(target.document.progressRateLabel !==
+                              undefined && {
+                              progressRateLabel:
+                                target.document.progressRateLabel,
+                            }),
+                            ...(target.document.progressLabel !== undefined && {
+                              progressLabel: target.document.progressLabel,
+                            }),
+                            ...(target.document.stock !== undefined && {
+                              stock: target.document.stock,
+                            }),
+                            linesLabel: target.document.linesLabel.trim(),
+                            valueLabel: target.document.valueLabel.trim(),
+                          },
+                        )
+                      : {
+                          kind: 'addField',
+                          entity: entity.entityId,
+                          field: {
+                            type: fieldType,
+                            label: target.label.trim(),
+                          },
+                          screens: 'record',
+                        },
       );
       if (parsed.status !== 'parsed')
         return { status: 'invalid' as const, entityLabel, ...choices };
@@ -975,6 +1227,18 @@ export function staffFieldPreview(
         ...(target.document?.enteredUnits && {
           enteredUnitsAvailable: true as const,
         }),
+        ...(target.document?.openApproval && {
+          openApprovalAvailable: true as const,
+        }),
+        ...(target.document?.partReturns && {
+          partReturnsAvailable: true as const,
+        }),
+        ...(target.document?.timeEntries && {
+          timeEntriesAvailable: true as const,
+        }),
+        ...(target.document?.stock === 'demandAndTakeWithCost' && {
+          recordCostAvailable: true as const,
+        }),
         ...(target.document?.progressRateLabel && {
           progressRateAvailable: true as const,
         }),
@@ -993,6 +1257,10 @@ export function staffFieldPreview(
           chargeAvailable: true as const,
           charge: target.charge,
         }),
+        ...(target.booking && {
+          bookingAvailable: true as const,
+          booking: target.booking,
+        }),
         ...(target.chain && {
           chainAvailable: true as const,
           chain: target.chain,
@@ -1006,6 +1274,10 @@ export function staffFieldPreview(
           receipt: target.receipt,
         }),
         ...(target.document && { document: target.document }),
+        ...(target.additions && {
+          additionsAvailable: true as const,
+          additions: target.additions,
+        }),
         fieldType,
         entityLabel,
         label: target.label.trim(),
@@ -1021,10 +1293,12 @@ export function staffFieldPreview(
           reference ||
           target.receipt ||
           target.charge ||
+          target.booking ||
           target.chain ||
           target.payable) && {
           policyEpoch: source.policyEpoch,
         }),
+        ...(target.additions && { policyEpoch: source.policyEpoch }),
         pointerId: view.pointer.pointerId,
         releaseId: view.release.releaseId,
         fence: view.pointer.fence,
@@ -1067,16 +1341,9 @@ export function staffFieldPreview(
               // BATCH-250: a save pressed while a change is going live is
               // refused under the release lock. Nothing was saved, and it is
               // no permission matter: the page shows the service's sentence.
-              if (
-                submit &&
-                error instanceof Error &&
-                'code' in error &&
-                error.code === 'CUSTOMIZE_ACTIVATION_UNVERIFIED'
-              )
-                return Object.freeze({
-                  status: 'notSent' as const,
-                  message: error.message,
-                });
+              // GO-LIVE-WAIT-1: so is one that waited 10 s for that lock.
+              const waits = submit && staffSaveWaits(error);
+              if (waits) return waits;
               throw error;
             }
             if (outcome.status === 'drafted') {
@@ -1135,6 +1402,16 @@ export function staffFieldPreview(
                     generation,
                     parsed.patch,
                   );
+                // BUILDER-EXISTING-1: additions too, so a proposal the
+                // drafter saved can be sent once this author previewed it.
+                else if (target.additions)
+                  await submitConfirmed(
+                    submit,
+                    patchId,
+                    context,
+                    generation,
+                    parsed.patch,
+                  );
                 else await submit(patchId, context, generation);
                 return 'submitted' as const;
               } catch (error) {
@@ -1173,12 +1450,23 @@ export async function staffRefundPreview(
   view: RequestRuntimeView,
   definition: VersionedNormalizedApplicationPackage,
   request?: unknown,
+  /** DEPOSIT-HOLD-1: also read which records the money may be held for. */
+  holds = false,
 ) {
-  const authored = canonicalAuthoredProjection(definition) as unknown as Record<
-    string,
-    unknown
-  >;
-  const readable = await readableRefundReferences(queries, view, authored);
+  const authored = releaseAuthored(definition);
+  const credits = await readableRefundReferences(queries, view, authored);
+  const held =
+    holds && credits.length
+      ? await readableRefundReferences(
+          queries,
+          view,
+          authored,
+          heldReferenceTargets(authored).filter(
+            ({ target }) => !credits.some((c) => c.target === target),
+          ),
+        )
+      : [];
+  const readable = [...credits, ...held];
   return customerCreditRefundPreview(authored, readable, request);
 }
 
@@ -1244,13 +1532,24 @@ export function staffRefundDisplay(
     label: choice.label,
     customerLabel: choice.customerLabel,
   }));
+  // DEPOSIT-HOLD-1: named only when there is one, so a refund-only page is
+  // unchanged.
+  const held = result.heldTargets.length
+    ? {
+        heldTargets: result.heldTargets.map(({ target, label }) => ({
+          target,
+          label,
+        })),
+      }
+    : {};
   if (result.status !== 'preview')
-    return { status: result.status, entityLabel, choices };
+    return { status: result.status, entityLabel, choices, ...held };
   const { refund } = result;
   return {
     status: 'preview' as const,
     entityLabel,
     choices,
+    ...held,
     refund: {
       label: refund.label,
       applicationLabel: refund.applicationLabel,
@@ -1260,6 +1559,9 @@ export function staffRefundDisplay(
       customerLabel: refund.customerLabel,
       debitRoleId: refund.issue.debitRoleId,
       creditRoleId: refund.issue.creditRoleId,
+      ...(refund.heldFor === undefined
+        ? {}
+        : { heldFor: refund.heldFor, heldForLabel: refund.heldForLabel }),
     },
   };
 }

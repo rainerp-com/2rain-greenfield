@@ -33,7 +33,13 @@ import {
   TimeClockRulesSchema,
 } from './time-clock.js';
 import { VIEWER_VALUE_FIELDS, WorkLogOperationBinding } from './work-log.js';
-import { LinkedStepDefinition } from './linked-step.js';
+import { StockCostBinding } from './stock-cost.js';
+import { LINKED_STEP_LIMIT, LinkedStepDefinition } from './linked-step.js';
+import {
+  MAX_MOVE_CONDITIONS,
+  MoveConditionDefinition,
+} from './move-condition.js';
+import { OpenedRecordDefinition } from './opened-record-schema.js';
 import { DocumentPostingBinding } from './document-posting-schema.js';
 import { SurfaceLayoutSchema } from './layout.js';
 import { z } from 'zod';
@@ -71,6 +77,7 @@ import {
 } from './line-totals-schema.js';
 import { progressDeclarations } from './progress-schema.js';
 import { openItemSchemas } from './open-item-schema.js';
+import { dueAgainSchemas } from './due-again-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
 import { documentMatchSchemas } from './document-match-schema.js';
 import { postingRuleSchemas } from './posting-rule-schema.js';
@@ -740,6 +747,9 @@ const authoredRelationDefinition = normalizedRelationDefinition.extend({
 });
 
 const stateDefinition = z.strictObject({
+  // BOOKED-STAGES-1: the owner says a record is not edited in this state.
+  // Absent stays absent, so every existing state keeps its bytes.
+  editing: z.literal('locked').optional(),
   kind: z.literal('stateDefinition'),
   label: LabelSchema,
   orderKey: boundedOrderKey,
@@ -777,15 +787,22 @@ const moveApprovalDefinition = z.strictObject({
 const transitionDefinition = z.strictObject({
   argumentFields: z.array(CanonicalReferenceSchema).min(1).max(32).optional(),
   approval: moveApprovalDefinition.optional(),
+  // BOOKING-EDGES-1: what is looked at before the move, and whether it is
+  // then refused or warned. Absent stays absent: every move keeps its bytes.
+  conditions: z
+    .array(MoveConditionDefinition)
+    .min(1)
+    .max(MAX_MOVE_CONDITIONS)
+    .optional(),
   fromState: CanonicalReferenceSchema,
   kind: z.literal('transitionDefinition'),
   label: LabelSchema,
-  // LINKED-STEP S1: the confirmed move also does one step on the linked
-  // record. Absent stays absent, so every existing transition keeps its bytes.
+  // LINKED-STEP S1, STEPS-1: the confirmed move also does a short list of
+  // steps on linked records. Absent stays absent, so every existing transition keeps its bytes.
   linkedSteps: z
     .array(LinkedStepDefinition.extend({ schemaVersion: nodeVersion }))
     .min(1)
-    .max(1)
+    .max(LINKED_STEP_LIMIT)
     .optional(),
   // MOVE-KIND-1: what the move means, declared by the owner, never read from
   // its label. `cancels`: the record's work will not go ahead. Absent stays
@@ -985,6 +1002,15 @@ const compositionInputPresentation = z.discriminatedUnion('kind', [
       .optional(),
   }),
   z.strictObject({ kind: z.literal('derived'), column: compositionTaskColumn }),
+  // LOT-SERIAL-2: one row's lot or serial numbers (stock-numbers.ts). They add
+  // up to the row's `quantity` input; typed without a `location`, chosen from
+  // what is on hand there with one.
+  z.strictObject({
+    kind: z.literal('stockNumbers'),
+    quantity: CanonicalIdSchema,
+    item: compositionValue,
+    location: compositionValue.optional(),
+  }),
 ]);
 /**
  * Which records a picker may offer: those an active record of another entity
@@ -1042,6 +1068,14 @@ const compositionInput = z.strictObject({
         valueField: compositionReference('fieldReference').optional(),
       }),
     ])
+    .optional(),
+  /**
+   * BOOKING-EDGES-1: an interval input's starting value: two date-and-time
+   * fields of the record, read when the Task opens. The person may change it;
+   * the review and the record's page then compare. Optional v6 key.
+   */
+  periodFrom: z
+    .strictObject({ start: CanonicalIdSchema, end: CanonicalIdSchema })
     .optional(),
   /**
    * Asked once for each row of the Task's declared `rows`, such as the
@@ -1231,6 +1265,11 @@ const compositionDataset = z.strictObject({
     })
     .optional(),
   columns: z.array(compositionColumn).min(1).max(30),
+  /**
+   * TOTALS-SHOWN-1: declared columns of the record that show its totals,
+   * standing under these rows in this order. Optional v6 key (ADR-0047 §7).
+   */
+  totals: z.array(CanonicalIdSchema).min(1).max(8).optional(),
 });
 export const SurfaceCompositionSchema = z.strictObject({
   presentation: z
@@ -1777,6 +1816,24 @@ const listColumn = z.strictObject({
    * key (ADR-0047 §7).
    */
   overdue: z.strictObject({ view: CanonicalIdSchema }).optional(),
+  /**
+   * RUNNING-CHARGE: the cell is the running charge (before tax) that a bound
+   * rate plan's quote query reads for the row's record, under the viewer's
+   * own grants, after paging. Its `field` is that query's explanation result.
+   * Optional v6 key (ADR-0047 §7).
+   */
+  charge: z
+    .strictObject({ query: compositionReference('queryReference') })
+    .optional(),
+  /**
+   * TOTALS-SHOWN-1: the cell is a total (or derived total) of the row's
+   * record, read after paging through the record type's own `get`, so the
+   * list and the record page show one figure under one policy. Its `field`
+   * is that total. Optional v6 key (ADR-0047 §7).
+   */
+  total: z
+    .strictObject({ query: compositionReference('queryReference') })
+    .optional(),
 });
 const listFieldValue = z.strictObject({
   field: CanonicalIdSchema,
@@ -3297,6 +3354,10 @@ const normalizedV6OperationDefinition = normalizedV3OperationDefinition.extend({
   timeClock: TimeClockOperationBinding.optional(),
   // WORK-LOG: the Add log entry of one work-log block.
   workLog: WorkLogOperationBinding.optional(),
+  // FREIGHT-COST-1: add a bill's cost to stock, or undo it.
+  stockCost: StockCostBinding.optional(),
+  // GREEN-TAG-1: the record this confirmed step also opens.
+  opens: OpenedRecordDefinition.optional(),
   generationTarget: generationTarget.optional(),
 });
 const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
@@ -3316,6 +3377,10 @@ const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
   timeClock: TimeClockOperationBinding.optional(),
   // WORK-LOG: the Add log entry of one work-log block.
   workLog: WorkLogOperationBinding.optional(),
+  // FREIGHT-COST-1: add a bill's cost to stock, or undo it.
+  stockCost: StockCostBinding.optional(),
+  // GREEN-TAG-1: the record this confirmed step also opens.
+  opens: OpenedRecordDefinition.optional(),
   generationTarget: generationTarget.optional(),
 });
 // A whole settings record, or one policy field, can require the person's yes.
@@ -3523,6 +3588,7 @@ const documentTaxes = documentTaxSchemas(CanonicalIdSchema);
 const documentMatches = documentMatchSchemas(CanonicalIdSchema);
 // X5-DOCGEN: one record raises another (declared generations).
 const documentGenerations = documentGenerationSchemas(CanonicalIdSchema);
+const dueAgain = dueAgainSchemas(CanonicalIdSchema);
 // POSTING-RULES-1: universal posting rules for owner-built documents.
 const postingRules = postingRuleSchemas(CanonicalIdSchema);
 
@@ -3692,6 +3758,26 @@ export const DocumentsProjectionSchema = z
       })
       .optional(),
     categories: z.array(DocumentCategoryDefinitionSchema).max(128),
+    // BOOKED-STAGES-1: a document to sign that is made only in the stages the
+    // waiting action leaves, because the owner locked them. Absent otherwise.
+    signingStages: z
+      .array(
+        z.strictObject({
+          templateId: CanonicalIdSchema,
+          stateFieldId: CanonicalIdSchema,
+          states: z
+            .array(
+              z.strictObject({
+                stateId: CanonicalIdSchema,
+                label: LabelSchema,
+              }),
+            )
+            .min(1),
+        }),
+      )
+      .min(1)
+      .max(128)
+      .optional(),
     bindings: z
       .array(
         z.strictObject({
@@ -3926,6 +4012,9 @@ const staffRoles = z
           .refine((ids) => new Set(ids).size === ids.length),
       ]),
       manageStaff: z.boolean(),
+      // SHARED-NAMES-1: absent means unchanged, so existing roles keep their
+      // bytes and their version (shared-names.ts).
+      sharedNames: z.literal(true).optional(),
     }),
   )
   .min(1)
@@ -3935,6 +4024,15 @@ const staffRoles = z
     {
       message: 'Staff role keys must be unique',
     },
+  )
+  .refine(
+    (roles) =>
+      roles.every(
+        (role) =>
+          role.sharedNames === undefined ||
+          role.applicationPermissions !== 'all',
+      ),
+    { message: 'Only a role made of selected permissions sees shared names' },
   )
   .optional();
 
@@ -3991,6 +4089,7 @@ const v6NormalizedShape = {
   ...documentTaxes,
   ...documentMatches,
   ...documentGenerations,
+  ...dueAgain,
   ...postingRules,
   operationRoleNarrowings,
   staffRoles,
@@ -4179,6 +4278,7 @@ const v6AuthoredShape = {
   ...documentTaxes,
   ...documentMatches,
   ...documentGenerations,
+  ...dueAgain,
   ...postingRules,
   operationRoleNarrowings,
   staffRoles,

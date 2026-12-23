@@ -558,7 +558,8 @@ export async function checkOpenBalances(
             ' from ' +
             paymentNumber +
             ' to ' +
-            reference.split(' · CAD ')[0] +
+            // The name may state an amount itself; the balance comes last.
+            reference.slice(0, reference.lastIndexOf(' · CAD ')) +
             '?',
           { exact: true },
         )
@@ -672,6 +673,7 @@ export function paymentReleasePage(
   paymentType: string,
   paymentId: string,
   allocation: string,
+  shown: 'applied' | 'held' = 'applied',
 ) {
   const ns = 'northstar.app:';
   const applyId = ns + 'operation.' + allocation + '_create';
@@ -683,7 +685,7 @@ export function paymentReleasePage(
       record: paymentId,
       [ns + 'parameter.' + paymentType + '_get_legal_entity_scope']: f.company,
     });
-  const appliedPage = paymentPage + '&openBalances=applied';
+  const appliedPage = paymentPage + '&openBalances=' + shown;
   const unescape = (value: string) =>
     value.replaceAll('&quot;', '"').replaceAll('&amp;', '&');
   const forms = (html: string) =>
@@ -764,6 +766,8 @@ export async function releaseOnStaffPaymentPage(
     readonly revision: number;
     readonly summary: RegExp;
     readonly unchanged: () => Promise<void>;
+    /** DEPOSIT-HOLD-1: money held for a record has its own list. */
+    readonly held?: true;
   },
 ) {
   const page = paymentReleasePage(
@@ -772,6 +776,7 @@ export async function releaseOnStaffPaymentPage(
     paymentType,
     paymentId,
     allocation,
+    expected.held ? 'held' : 'applied',
   );
   const { appliedPage, forms, diagnostic, releaseApprovals, sendOn } = page;
   const { applicationId, revision, unchanged } = expected;
@@ -779,7 +784,9 @@ export async function releaseOnStaffPaymentPage(
   const shown = await session.visit(appliedPage);
   assert.equal(shown.status, 200);
   const section = shown.html.match(
-    /<section aria-label="Applied amounts">([\s\S]*?)<\/section>/u,
+    expected.held
+      ? /<section aria-label="Held amounts">([\s\S]*?)<\/section>/u
+      : /<section aria-label="Applied amounts">([\s\S]*?)<\/section>/u,
   )?.[1];
   assert.ok(section, 'missing applied amounts on ' + paymentType);
   const offered = forms(section).filter(

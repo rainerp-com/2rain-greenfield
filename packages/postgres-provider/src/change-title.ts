@@ -61,6 +61,30 @@ function memberTitle(change: Record<string, unknown>): string | undefined {
           : ': now needed')
     );
   }
+  // RENTAL-FORMS-1: a price rule is named by its rate plan.
+  if (kind === 'addRatePlanVersion') {
+    const plan = text((change.ratePlan as { id?: unknown } | undefined)?.id);
+    return plan ? plan + ': new price rule' : undefined;
+  }
+  // PART-FOR-JOB-1: the payload names IDs only, so the title says what it does.
+  if (kind === 'declareLineStock' && change.orderedOn)
+    return 'Order what a record is short of: added';
+  // LINKED-STEP-MOVE-2: taking a linked step off is titled as a removal.
+  if (kind === 'addLinkedStep') {
+    const action = text(change.action);
+    // GREEN-TAG-1: the record a step opens.
+    if (action && (change.opens || (change.remove && change.operation)))
+      return `Record opened by ${action}: ${change.remove === true ? 'taken off' : 'added'}`;
+    return action
+      ? `Linked step of ${action}: ${change.remove === true ? 'taken off' : 'added'}`
+      : undefined;
+  }
+  // INVOICE-WORDS-1: words on a live button, never titled as a new button.
+  const target = change.target as { kind?: unknown } | undefined;
+  if (kind === 'declareDocumentGeneration' && target?.kind === 'words') {
+    const button = text(change.label);
+    return button ? button + ': words on the invoice line' : undefined;
+  }
   if (typeof kind !== 'string') return undefined;
   const words = CHANGE_WORDS[kind];
   const label = text(change.label);

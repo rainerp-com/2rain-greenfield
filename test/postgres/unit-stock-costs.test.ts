@@ -1,4 +1,4 @@
-// postgres-suite: postgres-183 (estimate 190 s)
+// postgres-suite: postgres-226 (estimate 190 s)
 /**
  * UNIT-STOCK-1 fix round 1: a unit handed over in a company that is NOT in
  * stock accounting leaves every costed stock document of that company as it
@@ -12,7 +12,6 @@ import pg from 'pg';
 
 import { openComposedApplicationRuntime } from '../../apps/api/src/composition-root.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
-import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import {
   COMPANY,
   NS,
@@ -21,7 +20,7 @@ import {
   type AgentWorld,
 } from '../agent/agent-world.js';
 import { openingStock } from '../agent/arrange.js';
-import { seedInventoryValuation } from '../helpers/inventory-valuation-fixture.js';
+import { costedStockWork } from '../helpers/unit-stock-costs.js';
 import { costedUnitStock, VISIT_LINES } from '../helpers/unit-stock-fixture.js';
 import {
   unitStockWorld,
@@ -64,127 +63,10 @@ after(async () => {
   await running;
 });
 
-const newItem = async () => {
-  const recordId = randomUUID();
-  await world.invoke('item_create', {
-    recordId,
-    values: {
-      [field('item_sku')]: `U-${recordId.slice(0, 8)}`,
-      [field('item_name')]: 'Costed part',
-      [field('item_description')]: null,
-      [field('item_base_unit')]: 'EA',
-      [field('item_price_cad')]: '25',
-    },
-    relations: {},
-  });
-  return recordId;
-};
-/** Ten at 5 and ten at 15: 10.00 each (no bill, so no landed charges). */
-const receive = (item: string, at: string) =>
-  seedInventoryValuation({
-    item,
-    location: at,
-    customer: supplier,
-    scope: COMPANY,
-    invoke: world.invoke,
-    create: (local, values, relations) =>
-      world.create(local, values, relations),
-  });
-
-/** Review one stock document, as its Task page does; the answer confirms it. */
-async function reviewed(operationId: string, record: string) {
-  const manager = { headers: { cookie: 'northstar-demo-actor=manager' } };
-  const { review, grant } = await world.runtime.entry.run(manager, (view) =>
-    world.runtime.operationGateway.prepareIssueConfirmation(
-      view,
-      operationId,
-      record,
-      COMPANY,
-    ),
-  );
-  return async () => {
-    const posted = await world.runtime.entry.run(manager, (view) =>
-      world.runtime.operationGateway.invoke(
-        view,
-        {
-          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-          operationId,
-          input: review.input,
-          confirmationGrant: grant,
-          idempotencyKey: randomUUID(),
-        },
-        world.runtime.operationMediation.issueInvocation(view, 'UI'),
-      ),
-    );
-    assert.equal(posted.outcome, 'succeeded');
-  };
-}
-async function post(operationId: string, record: string) {
-  await (
-    await reviewed(operationId, record)
-  )();
-  const { rows } = await admin.query<{ cost: string }>(
-    `SELECT concat_ws(' ',m.effect,trim_scale(m.quantity_delta),m.disposition,c.currency,c.minor_delta) AS cost
-       FROM platform.inventory_movement_facts m
-       LEFT JOIN platform.inventory_cost_components c USING (tenant_id,environment_id,company_id,movement_id)
-      WHERE m.source_record_id=$1`,
-    [record],
-  );
-  assert.equal(rows.length, 1);
-  return rows[0]!.cost;
-}
-const header = (name: string, effective: string) => ({
-  [field(`${name}_kind`)]: `${NS}:option.${name}_kind_manual`,
-  [field(`${name}_currency`)]: 'CAD',
-  [field(`${name}_date`)]: new Date().toISOString().slice(0, 10),
-  [effective]: new Date().toISOString(),
-});
-async function takeOut(item: string, at: string, quantity: string) {
-  const [recordId, line] = [randomUUID(), randomUUID()];
-  const { roles, lines } = take.block;
-  await world.invoke(`${take.name}_create`, {
-    recordId,
-    legalEntityId: COMPANY,
-    relations: {},
-    values: header(take.name, roles.effectiveAt),
-  });
-  await world.invoke(`${take.name}_line_create`, {
-    recordId: line,
-    legalEntityId: COMPANY,
-    values: {
-      [field(`${take.name}_line_number`)]: '1',
-      [field(`${take.name}_line_side`)]:
-        `${NS}:option.${take.name}_line_side_debit`,
-      [roles.quantity]: quantity,
-      [roles.unit]: 'EA',
-    },
-    relations: {
-      [lines.relation]: recordId,
-      [roles.item]: item,
-      [roles.location]: at,
-      [roles.costObject]: recordId,
-    },
-  });
-  await world.invoke(`${take.name}_ready`, { recordId, expectedRevision: 1 });
-  return {
-    recordId,
-    cost: await post(take.operation.operationId, recordId),
-  };
-}
-async function putBack(taken: { recordId: string }) {
-  const recordId = randomUUID();
-  await world.invoke(`${back.name}_create`, {
-    recordId,
-    legalEntityId: COMPANY,
-    relations: { [back.block.roles.originalIssue]: taken.recordId },
-    values: header(back.name, back.block.roles.effectiveAt),
-  });
-  await world.invoke(`${back.name}_ready`, { recordId, expectedRevision: 1 });
-  return post(back.operation.operationId, recordId);
-}
-
+const work = () => costedStockWork({ world, admin, supplier, take, back });
 /** The same costed work on two items; the unit's own item is the first. */
 async function costedWork(handOver: boolean) {
+  const { newItem, receive, takeOut, putBack } = work();
   const [from, out] = [await u.location('Yard'), await u.location('Out')];
   const [own, other] = [await newItem(), await newItem()];
   for (const item of [own, other]) await receive(item, from);
@@ -255,10 +137,24 @@ test('a transfer with neither a legacy grant nor a custody grant still withholds
         [take.operation.operationId, COMPANY, releaseId],
       )
     ).rows[0]!.known;
+  // BATCH-252: the Inventory value page's own read proves a hand-over the same
+  // way; without that, one unit handed over would hide every cost.
+  const shown = async (releaseId: string) =>
+    (
+      await client.query<{ known: boolean }>(
+        'SELECT north_star_internal.inventory_value_costs($1,$2) IS NOT NULL AS known',
+        [COMPANY, releaseId],
+      )
+    ).rows[0]!.known;
   try {
     await client.query('BEGIN');
     const releaseId = await scoped(client);
     assert.equal(await history(releaseId), true);
+    assert.equal(
+      await shown(releaseId),
+      true,
+      'a unit handed over hid the costs on the inventory value page',
+    );
     await client.query("SET LOCAL session_replication_role='replica'");
     for (const change of [
       `reviewed=reviewed-'custody'`,
@@ -275,6 +171,11 @@ test('a transfer with neither a legacy grant nor a custody grant still withholds
         await history(releaseId),
         false,
         `an unproven transfer was read as neutral (${change})`,
+      );
+      assert.equal(
+        await shown(releaseId),
+        false,
+        `an unproven transfer left the value page its costs (${change})`,
       );
       await client.query('ROLLBACK TO SAVEPOINT genuine');
     }
@@ -455,9 +356,15 @@ async function visitWithSlip(kind: 'take' | 'put back') {
   const issue = `${NS}:operation.${VISIT_LINES}_stock_slip_take`;
   const slip = await draft('take', v.visit);
   if (kind === 'take')
-    return { s, shelf, v, left: 2, confirm: await reviewed(issue, slip) };
+    return {
+      s,
+      shelf,
+      v,
+      left: 2,
+      confirm: await work().reviewed(issue, slip),
+    };
   await (
-    await reviewed(issue, slip)
+    await work().reviewed(issue, slip)
   )();
   assert.equal(await u.onHand(shelf), 2);
   return {
@@ -465,7 +372,7 @@ async function visitWithSlip(kind: 'take' | 'put back') {
     shelf,
     v,
     left: 5,
-    confirm: await reviewed(
+    confirm: await work().reviewed(
       `${NS}:operation.${VISIT_LINES}_stock_return_put_back`,
       await draft('put_back', slip),
     ),
@@ -591,11 +498,30 @@ test('a unit that left as stock says so when a later release no longer links its
   const s = await u.stockedUnit();
   const v = await u.confirmedVisit(s.unit);
   const out = await v.handOver();
-  const next = await openComposedApplicationRuntime({
-    compiledApplication: unlinked(),
-    databaseUrl: world.databaseUrl,
-    tenantSlug: world.tenantSlug,
-  });
+  const compiledApplication = unlinked();
+  const open = () =>
+    openComposedApplicationRuntime({
+      compiledApplication,
+      databaseUrl: world.databaseUrl,
+      tenantSlug: world.tenantSlug,
+    });
+  // UNIT-STOCK-2: such a release is not activated while the unit is out; the
+  // release that links the role stays live, so the unit can still come back.
+  const live = async () =>
+    (
+      await admin.query<{ r: string }>(
+        'SELECT release_id::text AS r FROM platform.active_release_pointers',
+      )
+    ).rows[0]!.r;
+  const before = await live();
+  await (await open()).close();
+  assert.equal(await live(), before, 'the link was removed with a unit out');
+  // One that was activated before that check existed (0224) is still possible.
+  await admin.query(
+    'ALTER TABLE platform.active_release_pointers DISABLE TRIGGER booking_stock_activation',
+  );
+  const next = await open();
+  assert.notEqual(await live(), before);
   try {
     const later = worldOver(
       next,

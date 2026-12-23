@@ -86,6 +86,9 @@ export const BookingResourcePlan = z
   );
 export type BookingResourcePlanValue = z.infer<typeof BookingResourcePlan>;
 
+/** The days a hand-over or return may be recorded late, at most (§3.2). */
+export const MAX_BOOKING_BACKDATE_DAYS = 31;
+
 /** Resolved inputs to a single operation in a booking slot. The immutable
  * release supplies the slot, both endpoint types, permissions and pack dials. */
 const commitment = z.strictObject({
@@ -108,7 +111,7 @@ const commitment = z.strictObject({
   ]),
   kind: z.enum(['unit', 'pool', 'class']),
   fulfilmentMode: z.enum(['tracked', 'scheduled']),
-  maxBackdateDays: z.int().min(0).max(31),
+  maxBackdateDays: z.int().min(0).max(MAX_BOOKING_BACKDATE_DAYS),
   holdSeconds: z.int().min(1).max(86400),
   unit: z.string().min(1).max(120),
   scale: z.int().min(0).max(18),
@@ -137,9 +140,9 @@ const fulfilment = commitment.extend({
   ]),
   stewardPermission: id,
   maxCorrectionAgeDays: z.int().nonnegative(),
-  /** UNIT-STOCK-1: on a unit role's Hand over and Return only. The declared
-   * stock operation (documentStock/v6) that moves the unit's stock in the
-   * same transaction, under its own permission. */
+  /** UNIT-STOCK-1: on a unit role's Hand over and Return, and on its Exchange
+   * (UNIT-EXCHANGE-1). The declared stock operation (documentStock/v6) that
+   * moves the unit's stock in the same transaction, under its own permission. */
   stock: z.strictObject({ operationId: id }).optional(),
 });
 const kit = commitment.extend({
@@ -165,6 +168,26 @@ export const ExactResourceOffers = z.object({
   resources: z.array(
     z.object({ recordId: z.string(), fits: z.boolean().optional() }),
   ),
+});
+/** UNIT-EXCHANGE-1: what an availability read says of each resource, as far as
+ * a page needs it to say why one is not free. */
+const resourceAvailability = z.object({
+  recordId: z.string(),
+  fits: z.boolean().optional(),
+  blocked: z.boolean().optional(),
+  segments: z
+    .array(
+      z.object({
+        start: z.string(),
+        end: z.string(),
+        remaining: z.string().optional(),
+      }),
+    )
+    .optional(),
+});
+export type ResourceAvailability = z.infer<typeof resourceAvailability>;
+export const ResourceAvailabilityAnswer = z.object({
+  resources: z.array(resourceAvailability),
 });
 export const SavedExactBooking = z.object({
   bookingId: z.uuid(),
@@ -293,6 +316,28 @@ const liveBooking = z.object({
   deadline: z.string().nullable(),
 });
 export type LiveBooking = z.infer<typeof liveBooking>;
+/** UNIT-EXCHANGE-1: one booking that was exchanged, with each unit it had. A
+ * unit the reader may not open has no ID. */
+const use = { from: z.string(), until: z.string().nullable() };
+const bookingExchange = z.object({
+  bookingId: z.string(),
+  slotId: z.string(),
+  uses: z.array(z.object({ ...use, resourceId: z.string().nullable() })),
+});
+export type BookingExchange = z.infer<typeof bookingExchange>;
+/** The same from a unit's side, beside its availability (0254). */
+export const UnitExchangesAnswer = z.object({
+  zone: z.string().nullable().optional(),
+  exchanged: z
+    .array(
+      z.object({
+        ...use,
+        entityId: z.string(),
+        recordId: z.string().nullable(),
+      }),
+    )
+    .optional(),
+});
 /** The live answer's shape (pinned by test/postgres/booking-slot-ui.test.ts). */
 export const BookingOwnerLiveSchema = z.object({
   schemaVersion: z.literal('booking.ownerLive/v1'),
@@ -304,6 +349,8 @@ export const BookingOwnerLiveSchema = z.object({
   ]),
   zone: z.string().nullable(),
   bookings: z.array(liveBooking),
+  /** Only when a booking of this record was exchanged, live or over. */
+  exchanged: z.array(bookingExchange).optional(),
 });
 
 /** BOOKING-SLOT-UI T1: the interval value a Task input binds whole. */
@@ -323,3 +370,38 @@ export const BookingIntervalValue = z.strictObject({
  */
 export const BOOKING_TASK_SURFACE_READER = 89;
 export const BOOKING_LIVE_SURFACE_READER = 90;
+/**
+ * BOOKING-EDGES-1: an interval input that starts from the record's own dates
+ * (`periodFrom`). A runtime below it would ask for the hours again and compare
+ * nothing. Next above the base's top, renumbered at merge.
+ */
+export const BOOKING_PERIOD_SURFACE_READER = 185;
+
+/** BOOKING-EDGES-1 (N7): the availability answer as the Hold's list reads it:
+ * whether each record is free, and the bookings that take it. */
+export const BookingFreeAnswer = z.object({
+  resources: z.array(
+    z.object({
+      recordId: z.string(),
+      fits: z.boolean(),
+      blocked: z.boolean().optional(),
+    }),
+  ),
+  taken: z.array(
+    z.object({
+      recordId: z.string(),
+      /** The value that decides whether it is blocked, as the caller reads it. */
+      state: z.string().nullable(),
+      bookings: z.array(
+        z.object({
+          by: z
+            .object({ entityId: z.string(), recordId: z.string() })
+            .nullable(),
+          state: z.enum(['hold', 'confirmed', 'inUse']),
+          start: z.string(),
+          end: z.string(),
+        }),
+      ),
+    }),
+  ),
+});

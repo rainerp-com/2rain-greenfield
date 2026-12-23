@@ -39,7 +39,26 @@ export interface DocumentGenerationDeclaration {
   readonly target:
     | DocumentGenerationCreateTarget
     | DocumentGenerationBillTarget
-    | DocumentGenerationCollectTarget;
+    | DocumentGenerationCollectTarget
+    | DocumentGenerationCreditTarget;
+}
+
+/**
+ * RETURN-CREDIT-1: pressed on a record whose lines take stock, part of which
+ * can come back, and are billed by a button. Drafts one credit note per
+ * invoice concerned, one line per billed line, for what came back and is not
+ * credited yet, at the price the line was billed at. It issues nothing.
+ */
+export interface DocumentGenerationCreditTarget {
+  readonly kind: 'credit';
+  /** A credit note type whose lines each name the invoice line they take back. */
+  readonly documentEntityId: string;
+  /** The operation that takes the record's lines from stock. */
+  readonly takeOperationId: string;
+  /** A number of the credit's line: how many came back, in the stock unit. */
+  readonly quantityFieldId: string;
+  /** A text of the credit's line that says what came back. */
+  readonly describeFieldId?: string | undefined;
 }
 
 /**
@@ -80,6 +99,7 @@ export interface DocumentGenerationBillableSource {
     { readonly code: string } | { readonly fieldId: string } | undefined;
   /** Plain record cells copied onto the invoice line. */
   readonly copy?: readonly DocumentGenerationMapping[] | undefined;
+  readonly words?: DocumentGenerationLineWords | undefined;
 }
 
 /**
@@ -148,6 +168,131 @@ export interface DocumentGenerationCollectTarget {
   readonly sources: readonly DocumentGenerationBillableSource[];
 }
 
+/**
+ * INVOICE-WORDS-1: what a drafted invoice line says. The billed row's own text
+ * when it has any, else the name, with the code, of the record it links to: a
+ * copy of that moment. Text fields only, so never a cost or a pay rate; the
+ * press leaves out what the person pressing may not read.
+ */
+export interface DocumentGenerationLineWords {
+  /** A text field of the invoice line that nothing but a reader reads. */
+  readonly toFieldId: string;
+  /** A text field of the billed row. */
+  readonly ownFieldId?: string | undefined;
+  readonly link?:
+    | {
+        /** A link of the billed row. */
+        readonly relationId: string;
+        /** Text fields of the linked record. */
+        readonly nameFieldId: string;
+        readonly codeFieldId?: string | undefined;
+      }
+    | undefined;
+}
+
+/** X5-DOCGEN slice 2: each line of a source's line table, whole, once. */
+export interface DocumentGenerationRelationLines {
+  readonly kind: 'relation';
+  /** The source's line table relation (line -> source). */
+  readonly relationId: string;
+  /** A stored amount of the line, at most two decimals (A11). */
+  readonly amountFieldId: string;
+  /** A2: one role, or a choice of the line mapped option by option. */
+  readonly role?:
+    | { readonly roleId: string }
+    | {
+        readonly fieldId: string;
+        readonly map: readonly {
+          readonly optionId: string;
+          readonly roleId: string;
+        }[];
+      }
+    | undefined;
+  readonly taxCode?:
+    { readonly code: string } | { readonly fieldId: string } | undefined;
+  /** Plain line cells copied onto the invoice line (A11). */
+  readonly copy?: readonly DocumentGenerationMapping[] | undefined;
+  readonly words?: DocumentGenerationLineWords | undefined;
+  /**
+   * A7, the `invoiced` operand bound to the line table's update and
+   * archive: `notOnInvoice` refuses while the line is on any live invoice
+   * row, `notIssued` while it is on an issued one.
+   */
+  readonly lock?: 'notOnInvoice' | 'notIssued' | undefined;
+}
+
+/**
+ * BILL-TAKEN-1: each quantity the source's lines took from stock (the line
+ * table's Take, `lineStock`), once per slip line, less what was put back,
+ * times a price of the source line, rounded once half-even to the cent.
+ */
+export interface DocumentGenerationTakenLines {
+  readonly kind: 'taken';
+  /** The line table's active Take operation (it carries `lineStock`). */
+  readonly takeOperationId: string;
+  /** The source's line table relation (line -> source). */
+  readonly relationId: string;
+  /** A stored amount of the source line: the price of one stock unit. */
+  readonly priceFieldId: string;
+  /** The line's typed total; the press says when it is not quantity x price. */
+  readonly totalFieldId?: string | undefined;
+  /** A text field of the invoice line: receives quantity, unit and slip. */
+  readonly describeFieldId?: string | undefined;
+  readonly role?: DocumentGenerationRelationLines['role'];
+  readonly taxCode?: DocumentGenerationRelationLines['taxCode'];
+  /** Plain cells of the source line copied onto the invoice line. */
+  readonly copy?: readonly DocumentGenerationMapping[] | undefined;
+}
+
+/**
+ * HOURS-TO-BILL-1: the time people clocked on the source record (its time
+ * block, `time.entry/v1`), at a SELLING rate per hour. The rate is a number
+ * somebody keeps on a record; a pay rate is no field of any record, so it
+ * cannot be named here. Each ended time entry is billed once, ever, until its
+ * invoice is voided. Rounding is applied once, to each entry; the amount is
+ * rounded once, half to even, on each invoice line.
+ */
+export interface DocumentGenerationTimeLines {
+  readonly kind: 'time';
+  /** The selling rate per hour, in the bill's currency. */
+  readonly rate:
+    | { readonly kind: 'field'; readonly fieldId: string }
+    | {
+        readonly kind: 'linked';
+        readonly relationId: string;
+        readonly fieldId: string;
+      }
+    | DocumentGenerationTimeRateLookup;
+  /** Each entry as clocked, or up to the next full quarter of an hour. */
+  readonly rounding: 'exact' | 'quarterHourUp';
+  /** One line per time entry, per person, or for all of it. */
+  readonly detail: 'entry' | 'person' | 'total';
+  /**
+   * Only approved time: the record is in one of these states, and the entry
+   * ended before the record entered them. Absent: every ended entry.
+   */
+  readonly approvedStateIds?: readonly string[] | undefined;
+  /** A text field of the invoice line: whose or how much time, rate, days. */
+  readonly describeFieldId: string;
+  readonly role?: { readonly roleId: string } | undefined;
+  readonly taxCode?:
+    { readonly code: string } | { readonly fieldId: string } | undefined;
+}
+
+/**
+ * The one row of an owner-built rate table: the row of the person who
+ * clocked the time (`personRelationId`, a link of the row to the record their
+ * sign-in is linked to) and of the source's own values (`match`). Without
+ * either, the table holds one row: one rate for everybody.
+ */
+export interface DocumentGenerationTimeRateLookup {
+  readonly kind: 'lookup';
+  readonly tableEntityId: string;
+  readonly valueFieldId: string;
+  readonly personRelationId?: string | undefined;
+  readonly match?: DocumentGenerationLookup['match'];
+}
+
 /** X5-DOCGEN slice 2 (A1-A4, A11, A12, N3-N6): lines billed onto an invoice. */
 export interface DocumentGenerationBillTarget {
   readonly kind: 'bill';
@@ -156,43 +301,31 @@ export interface DocumentGenerationBillTarget {
   /** A link on the source to the document's counterparty type. */
   readonly counterpartyRelationId: string;
   readonly currency: { readonly fieldId: string } | { readonly code: string };
-  /** A12: tagged; slice 2 knows only a line table of the source. */
-  readonly lines: {
-    readonly kind: 'relation';
-    /** The source's line table relation (line -> source). */
-    readonly relationId: string;
-    /** A stored amount of the line, at most two decimals (A11). */
-    readonly amountFieldId: string;
-    /** A2: one role, or a choice of the line mapped option by option. */
-    readonly role?:
-      | { readonly roleId: string }
-      | {
-          readonly fieldId: string;
-          readonly map: readonly {
-            readonly optionId: string;
-            readonly roleId: string;
-          }[];
-        }
-      | undefined;
-    readonly taxCode?:
-      { readonly code: string } | { readonly fieldId: string } | undefined;
-    /** Plain line cells copied onto the invoice line (A11). */
-    readonly copy?: readonly DocumentGenerationMapping[] | undefined;
-    /**
-     * A7, the `invoiced` operand bound to the line table's update and
-     * archive: `notOnInvoice` refuses while the line is on any live invoice
-     * row, `notIssued` while it is on an issued one.
-     */
-    readonly lock?: 'notOnInvoice' | 'notIssued' | undefined;
-  };
+  /** A12: tagged; a line table, what its lines took, or clocked time. */
+  readonly lines:
+    | DocumentGenerationRelationLines
+    | DocumentGenerationTakenLines
+    | DocumentGenerationTimeLines;
   /** A1: a date field of the source or of its line, or the press day. */
   readonly earned:
     | { readonly kind: 'field'; readonly fieldId: string }
-    | { readonly kind: 'pressDay' };
+    | { readonly kind: 'pressDay' }
+    /** BILL-TAKEN-1: the business day each quantity was taken; with, and
+     * only with, `lines.kind: 'taken'`. */
+    | { readonly kind: 'taken' }
+    /** HOURS-TO-BILL-1: the last work day a line bills; with, and only with,
+     * `lines.kind: 'time'`. */
+    | { readonly kind: 'worked' };
   /** A3, N4: up to 4 more source header fields that freeze a drafted line. */
   readonly fenceFieldIds?: readonly string[] | undefined;
   /** N5: the states a drafted line stays issuable in (default: the gate). */
   readonly holdStateIds?: readonly string[] | undefined;
+  /**
+   * INVOICE-WORDS-1: the field a new draft is named in. Never authored: the
+   * compiler writes it from the design (`draftNameField`) for a button that
+   * writes words, so what the approver read is what the press does.
+   */
+  readonly draftNameFieldId?: string | undefined;
 }
 
 export interface DocumentGenerationCreateTarget {
@@ -204,7 +337,8 @@ export interface DocumentGenerationCreateTarget {
    * once-store's row until the target can carry a tenant link).
    */
   readonly backLinkRelationId?: string | undefined;
-  /** X5-DOCGEN-3b: built-in target fields the press stamps with its instant. */
+  /** X5-DOCGEN-3b: built-in target fields the press stamps with its instant.
+   * SUPPLIER-CREDIT-1: on a tenant target, its own date and time fields. */
   readonly stampFieldIds?: readonly string[] | undefined;
   readonly header: readonly DocumentGenerationMapping[];
   readonly lines?:
@@ -213,6 +347,9 @@ export interface DocumentGenerationCreateTarget {
         readonly fromRelationId: string;
         /** The target's line table relation (line -> target). */
         readonly toRelationId: string;
+        /** SUPPLIER-CREDIT-1: a link on the target line to the source line,
+         * written with the source line's ID. */
+        readonly backLinkRelationId?: string | undefined;
         readonly map: readonly DocumentGenerationMapping[];
         /**
          * DOCUMENT-FROM-SOURCE-1: copy only the source lines whose needed
@@ -257,6 +394,42 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
   const map = z
     .array(z.strictObject({ from: canonicalId, to: canonicalId }))
     .max(24);
+  const words = z
+    .strictObject({
+      toFieldId: canonicalId,
+      ownFieldId: canonicalId.optional(),
+      link: z
+        .strictObject({
+          relationId: canonicalId,
+          nameFieldId: canonicalId,
+          codeFieldId: canonicalId.optional(),
+        })
+        .optional(),
+    })
+    .optional();
+  const billRole = z
+    .union([
+      z.strictObject({ roleId: canonicalId }),
+      z.strictObject({
+        fieldId: canonicalId,
+        map: z
+          .array(
+            z.strictObject({
+              optionId: canonicalId,
+              roleId: canonicalId,
+            }),
+          )
+          .min(1)
+          .max(12),
+      }),
+    ])
+    .optional();
+  const billTaxCode = z
+    .union([
+      z.strictObject({ code: z.string().min(1).max(64) }),
+      z.strictObject({ fieldId: canonicalId }),
+    ])
+    .optional();
   const declaration: z.ZodType<DocumentGenerationDeclaration> = z.strictObject({
     schemaVersion: z.literal('v6'),
     operationId: canonicalId,
@@ -274,6 +447,7 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
           .strictObject({
             fromRelationId: canonicalId,
             toRelationId: canonicalId,
+            backLinkRelationId: canonicalId.optional(),
             map: map.min(1),
             shortfall: z
               .strictObject({
@@ -302,42 +476,87 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
           z.strictObject({ fieldId: canonicalId }),
           z.strictObject({ code: z.string().regex(/^[A-Z]{3}$/u) }),
         ]),
-        lines: z.strictObject({
-          kind: z.literal('relation'),
-          relationId: canonicalId,
-          amountFieldId: canonicalId,
-          role: z
-            .union([
-              z.strictObject({ roleId: canonicalId }),
+        lines: z.discriminatedUnion('kind', [
+          z.strictObject({
+            kind: z.literal('relation'),
+            relationId: canonicalId,
+            amountFieldId: canonicalId,
+            role: billRole,
+            taxCode: billTaxCode,
+            copy: map.min(1).optional(),
+            words,
+            lock: z.enum(['notOnInvoice', 'notIssued']).optional(),
+          }),
+          z.strictObject({
+            kind: z.literal('taken'),
+            takeOperationId: canonicalId,
+            relationId: canonicalId,
+            priceFieldId: canonicalId,
+            totalFieldId: canonicalId.optional(),
+            describeFieldId: canonicalId.optional(),
+            role: billRole,
+            taxCode: billTaxCode,
+            copy: map.min(1).optional(),
+          }),
+          z.strictObject({
+            kind: z.literal('time'),
+            rate: z.discriminatedUnion('kind', [
               z.strictObject({
+                kind: z.literal('field'),
                 fieldId: canonicalId,
-                map: z
+              }),
+              z.strictObject({
+                kind: z.literal('linked'),
+                relationId: canonicalId,
+                fieldId: canonicalId,
+              }),
+              z.strictObject({
+                kind: z.literal('lookup'),
+                tableEntityId: canonicalId,
+                valueFieldId: canonicalId,
+                personRelationId: canonicalId.optional(),
+                match: z
                   .array(
                     z.strictObject({
-                      optionId: canonicalId,
-                      roleId: canonicalId,
+                      tableKey: canonicalId,
+                      recordKey: canonicalId,
                     }),
                   )
                   .min(1)
-                  .max(12),
+                  .max(4)
+                  .optional(),
               }),
-            ])
-            .optional(),
-          taxCode: z
-            .union([
-              z.strictObject({ code: z.string().min(1).max(64) }),
-              z.strictObject({ fieldId: canonicalId }),
-            ])
-            .optional(),
-          copy: map.min(1).optional(),
-          lock: z.enum(['notOnInvoice', 'notIssued']).optional(),
-        }),
+            ]),
+            rounding: z.enum(['exact', 'quarterHourUp']),
+            detail: z.enum(['entry', 'person', 'total']),
+            approvedStateIds: z.array(canonicalId).min(1).max(12).optional(),
+            describeFieldId: canonicalId,
+            role: z.strictObject({ roleId: canonicalId }).optional(),
+            taxCode: z
+              .union([
+                z.strictObject({ code: z.string().min(1).max(64) }),
+                z.strictObject({ fieldId: canonicalId }),
+              ])
+              .optional(),
+          }),
+        ]),
         earned: z.discriminatedUnion('kind', [
           z.strictObject({ kind: z.literal('field'), fieldId: canonicalId }),
           z.strictObject({ kind: z.literal('pressDay') }),
+          z.strictObject({ kind: z.literal('taken') }),
+          z.strictObject({ kind: z.literal('worked') }),
         ]),
         fenceFieldIds: z.array(canonicalId).min(1).max(4).optional(),
         holdStateIds: z.array(canonicalId).min(1).max(12).optional(),
+        // Written by the compiler; an authored one is refused (`billProblem`).
+        draftNameFieldId: canonicalId.optional(),
+      }),
+      z.strictObject({
+        kind: z.literal('credit'),
+        documentEntityId: canonicalId,
+        takeOperationId: canonicalId,
+        quantityFieldId: canonicalId,
+        describeFieldId: canonicalId.optional(),
       }),
       z.strictObject({
         kind: z.literal('collect'),
@@ -416,6 +635,7 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
                 ])
                 .optional(),
               copy: map.min(1).optional(),
+              words,
             }),
           )
           .min(1)

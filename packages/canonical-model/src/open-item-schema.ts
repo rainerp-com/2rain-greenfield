@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { returnedGoodsDeclaration } from './open-item-returned-goods.js';
+
 /**
  * OPEN-ITEM-1 declarations (see open-item.ts). Two optional v6 keys, each a
  * list, emitted only when declared.
@@ -34,6 +36,35 @@ export interface OpenItemDeclaration {
     { readonly relationId: string; readonly amountFieldId: string } | undefined;
   /** A line-less item: the entered, draft-editable amount issue copies. */
   readonly amountFieldId?: string | undefined;
+  /**
+   * CREDIT-PART-1 (opt-in): a customer credit with lines that takes back
+   * lines of one issued invoice: its own required link to the invoice, and
+   * its lines' required link to the invoice line each takes back.
+   */
+  readonly credits?:
+    | {
+        readonly invoiceRelationId: string;
+        readonly lineRelationId: string;
+        /**
+         * BILL-TAKEN-1: how much of the invoice line's quantity is taken back,
+         * where the line was billed for a quantity taken from stock. Optional
+         * on the line: without it the credit takes back an amount only.
+         */
+        readonly quantityFieldId?: string | undefined;
+      }
+    | undefined;
+  /**
+   * SUPPLIER-CREDIT-1 (opt-in): a supplier credit for goods sent back: its own
+   * required link to the return, its lines' to the return line, and theirs
+   * quantity (open-item-returned-goods.ts).
+   */
+  readonly returned?:
+    | {
+        readonly returnRelationId: string;
+        readonly lineRelationId: string;
+        readonly quantityFieldId: string;
+      }
+    | undefined;
   readonly states: OpenItemStates;
   readonly issue: {
     readonly operationId: string;
@@ -58,6 +89,12 @@ export interface OpenItemDeclaration {
         readonly legacyGrossFieldId?: string | undefined;
       }
     | undefined;
+  /**
+   * MARK-SENT-1 (opt-in): whether people record that this document was sent.
+   * Absent, a document for a customer is marked; a supplier's, and money held
+   * for a record, is not.
+   */
+  readonly sending?: 'marked' | 'notMarked' | undefined;
 }
 
 export interface OpenItemApplicationDeclaration {
@@ -171,6 +208,14 @@ export function openItemSchemas(canonicalId: z.ZodType<string>) {
       .strictObject({ relationId: canonicalId, amountFieldId: canonicalId })
       .optional(),
     amountFieldId: canonicalId.optional(),
+    credits: z
+      .strictObject({
+        invoiceRelationId: canonicalId,
+        lineRelationId: canonicalId,
+        quantityFieldId: canonicalId.optional(),
+      })
+      .optional(),
+    returned: returnedGoodsDeclaration(canonicalId).optional(),
     states: z.strictObject({
       machineId: canonicalId,
       draft: canonicalId,
@@ -192,6 +237,7 @@ export function openItemSchemas(canonicalId: z.ZodType<string>) {
         legacyGrossFieldId: canonicalId.optional(),
       })
       .optional(),
+    sending: z.enum(['marked', 'notMarked']).optional(),
   });
   const application: z.ZodType<OpenItemApplicationDeclaration> = z.strictObject(
     {

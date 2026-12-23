@@ -392,18 +392,133 @@ echo "PERFORMANCE_GATE_PASS_SHA=$SHA" | tee -a "$LOG"
   corepack pnpm test:postgres:188 &&
   corepack pnpm test:postgres:189 &&
   corepack pnpm test:postgres:190 &&
+  corepack pnpm test:postgres:191 &&
+  corepack pnpm test:postgres:192 &&
+  corepack pnpm test:postgres:193 &&
+  corepack pnpm test:postgres:194 &&
+  corepack pnpm test:postgres:195 &&
+  corepack pnpm test:postgres:196 &&
+  corepack pnpm test:postgres:197 &&
+  corepack pnpm test:postgres:198 &&
+  corepack pnpm test:postgres:199 &&
+  corepack pnpm test:postgres:200 &&
+  corepack pnpm test:postgres:201 &&
+  corepack pnpm test:postgres:202 &&
+  corepack pnpm test:postgres:203 &&
+  corepack pnpm test:postgres:204 &&
+  corepack pnpm test:postgres:205 &&
+  corepack pnpm test:postgres:206 &&
+  corepack pnpm test:postgres:207 &&
+  corepack pnpm test:postgres:208 &&
+  corepack pnpm test:postgres:209 &&
+  corepack pnpm test:postgres:210 &&
+  corepack pnpm test:postgres:211 &&
+  corepack pnpm test:postgres:212 &&
+  corepack pnpm test:postgres:213 &&
+  corepack pnpm test:postgres:214 &&
+  corepack pnpm test:postgres:215 &&
+  corepack pnpm test:postgres:216 &&
+  corepack pnpm test:postgres:217 &&
+  corepack pnpm test:postgres:218 &&
+  corepack pnpm test:postgres:219 &&
+  corepack pnpm test:postgres:220 &&
+  corepack pnpm test:postgres:221 &&
+  corepack pnpm test:postgres:222 &&
+  corepack pnpm test:postgres:223 &&
+  corepack pnpm test:postgres:224 &&
+  corepack pnpm test:postgres:225 &&
+  corepack pnpm test:postgres:226 &&
+  corepack pnpm test:postgres:227 &&
+  corepack pnpm test:postgres:228 &&
+  corepack pnpm test:postgres:229 &&
+  corepack pnpm test:postgres:230 &&
+  corepack pnpm test:postgres:231 &&
+  corepack pnpm test:postgres:232 &&
+  corepack pnpm test:postgres:233 &&
+  corepack pnpm test:postgres:234 &&
+  corepack pnpm test:postgres:235 &&
+  corepack pnpm test:postgres:236 &&
+  corepack pnpm test:postgres:237 &&
+  corepack pnpm test:postgres:238 &&
+  corepack pnpm test:postgres:239 &&
+  corepack pnpm test:postgres:240 &&
+  corepack pnpm test:postgres:241 &&
+  corepack pnpm test:postgres:242 &&
+  corepack pnpm test:postgres:243 &&
+  corepack pnpm test:postgres:244 &&
+  corepack pnpm test:postgres:245 &&
+  corepack pnpm test:postgres:246 &&
+  corepack pnpm test:postgres:247 &&
+  corepack pnpm test:postgres:248 &&
+  corepack pnpm test:postgres:249 &&
+  corepack pnpm test:postgres:250 &&
+  corepack pnpm test:postgres:251 &&
+  corepack pnpm test:postgres:252 &&
+  corepack pnpm test:postgres:253 &&
+  corepack pnpm test:postgres:254 &&
+  corepack pnpm test:postgres:255 &&
+  corepack pnpm test:postgres:256 &&
+  corepack pnpm test:postgres:257 &&
+  corepack pnpm test:postgres:258 &&
+  corepack pnpm test:postgres:259 &&
+  corepack pnpm test:postgres:260 &&
+  corepack pnpm test:postgres:261 &&
+  corepack pnpm test:postgres:262 &&
+  corepack pnpm test:postgres:263 &&
+  corepack pnpm test:postgres:264 &&
+  corepack pnpm test:postgres:265 &&
+  corepack pnpm test:postgres:266 &&
+  corepack pnpm test:postgres:267 &&
+  corepack pnpm test:postgres:268 &&
+  corepack pnpm test:postgres:269 &&
+  corepack pnpm test:postgres:270 &&
+  corepack pnpm test:postgres:271 &&
+  corepack pnpm test:postgres:272 &&
+  corepack pnpm test:postgres:273 &&
+  corepack pnpm test:postgres:274 &&
+  corepack pnpm test:postgres:275 &&
+  corepack pnpm test:postgres:276 &&
+  corepack pnpm test:postgres:277 &&
+  corepack pnpm test:postgres:278 &&
+  corepack pnpm test:postgres:279 &&
+  corepack pnpm test:postgres:280 &&
+  corepack pnpm test:postgres:281 &&
+  corepack pnpm test:postgres:282 &&
+  corepack pnpm test:postgres:283 &&
+  corepack pnpm test:postgres:284 &&
+  corepack pnpm test:postgres:285 &&
+  corepack pnpm test:postgres:286 &&
+  corepack pnpm test:postgres:287 &&
+  corepack pnpm test:postgres:288 &&
+  corepack pnpm test:postgres:289 &&
+  corepack pnpm test:postgres:290 &&
+  corepack pnpm test:postgres:291 &&
+  corepack pnpm test:postgres:292 &&
+  corepack pnpm test:postgres:293 &&
+  corepack pnpm test:postgres:294 &&
+  corepack pnpm test:postgres:295 &&
+  corepack pnpm test:postgres:296 &&
+  corepack pnpm test:postgres:297 &&
+  corepack pnpm test:postgres:298 &&
+  corepack pnpm test:postgres:299 &&
+  corepack pnpm test:postgres:300 &&
+  corepack pnpm test:postgres:301 &&
+  corepack pnpm test:postgres:302 &&
+  corepack pnpm test:postgres:303 &&
   corepack pnpm test:postgres:composed &&
   corepack pnpm test:postgres:composed-relation-install &&
   corepack pnpm test:postgres:composed-advancement &&
   corepack pnpm test:postgres:commercial &&
   corepack pnpm test:postgres:commercial-2 &&
   corepack pnpm test:postgres:sales &&
+  corepack pnpm test:postgres:sales-tasks &&
   corepack pnpm test:postgres:inventory:balances &&
   corepack pnpm test:postgres:inventory:counts &&
   corepack pnpm test:postgres:inventory:posting &&
   corepack pnpm test:locale &&
   corepack pnpm test:browser &&
   corepack pnpm test:browser:operations &&
+  corepack pnpm test:browser:purchasing &&
   corepack pnpm test:browser:inventory &&
   corepack pnpm test:browser:surfaces &&
   corepack pnpm test:browser:composed &&

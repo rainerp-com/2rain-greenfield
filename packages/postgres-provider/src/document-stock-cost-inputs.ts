@@ -22,22 +22,33 @@ import {
   type Fraction,
 } from './inventory-valuation.js';
 import {
+  addedCostEntries,
+  type AddedCost,
+  freezeMergeCosts,
   freezeReceiptCosts,
   freezeStockCosts,
+  stockLeft,
   costDigest,
+  type BookInputs,
   type FrozenCost,
 } from './document-stock-cost.js';
+import {
+  InventoryPostingError,
+  STOCK_ACTION_NOT_ENABLED_SENTENCE,
+} from './inventory-posting-error.js';
 import {
   unavailable,
   type DocumentStockBinding,
   type DocumentStockLine,
 } from './document-stock.js';
+import type { BackPosition } from './document-stock-back-cost.js';
 
 type Row = { id: string; revision: string } & Record<string, string | null>;
 type Snapshot = Record<keyof typeof inputs.sources, Row[]> & {
   minorUnits: Record<string, number>;
   facts: Record<string, FrozenCost | null>;
   stockJournal?: boolean;
+  additions?: AddedCost[] | null;
 };
 const required = (v: string | undefined | null) => v ?? unavailable();
 
@@ -60,27 +71,29 @@ export function stockCostColumns(
   });
 }
 
+type CostDependencies = Pick<
+  DocumentStockBinding['dependencies'],
+  'operationId' | 'reads'
+>;
+
 /** Project the pinned dependency columns as text (including numeric and bigint).
  * Both the permission decision and all operands belong to this one snapshot. */
-export async function readStockCosts(
+async function readCostBook(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   ctx: TrustedRequestContext,
-  b: DocumentStockBinding,
+  dependencies: CostDependencies,
   company: string,
-  proposed: CostMovement[],
+  first: CostMovement,
   releaseId: string,
-  lines: readonly DocumentStockLine[],
 ) {
-  const ns = b.header.entityId.split(':')[0] + ':';
+  const ns = dependencies.operationId.split(':')[0] + ':';
   const parts = Object.entries(inputs.sources).map(([name, source]) => {
     const entityId = ns + 'entity.' + source.family;
     const entity = storage.entities.find((e) => e.entityId === entityId);
     if (
       !entity?.legalEntity ||
-      !b.dependencies.reads.some(
-        (r) => r.entityId === entityId && r.permissionId,
-      )
+      !dependencies.reads.some((r) => r.entityId === entityId && r.permissionId)
     )
       return unavailable();
     const project = (role: string, column: string) =>
@@ -112,16 +125,32 @@ export async function readStockCosts(
   const {
     rows: [snapshot],
   } = await client.query<Snapshot>(
-    `SELECT (book->>'stockJournal')::boolean AS "stockJournal",book->'facts' AS facts,book->'minorUnits' AS "minorUnits",${parts.join(',')} FROM north_star_internal.inventory_book_history($4,$3,$5) book WHERE book IS NOT NULL`,
+    `SELECT (book->>'stockJournal')::boolean AS "stockJournal",book->'facts' AS facts,book->'minorUnits' AS "minorUnits",book->'additions' AS additions,${parts.join(',')} FROM north_star_internal.inventory_book_history($4,$3,$5) book WHERE book IS NOT NULL`,
     [
       ctx.tenantId,
       ctx.environmentId,
       company,
-      b.dependencies.operationId,
+      dependencies.operationId,
       releaseId,
     ],
   );
-  if (!snapshot) return unavailable();
+  if (!snapshot) {
+    // No answer means an action nobody enabled, or a person who lacks a read its
+    // cost needs. The database says which, and only to a person who holds them all.
+    const {
+      rows: [off],
+    } = await client.query<{ off: boolean }>(
+      'SELECT north_star_internal.stock_action_not_enabled($1,$2,$3) AS off',
+      [dependencies.operationId, company, releaseId],
+    );
+    if (off?.off !== true) return unavailable();
+    throw new InventoryPostingError(
+      'INVENTORY_STOCK_ACTION_NOT_ENABLED',
+      STOCK_ACTION_NOT_ENABLED_SENTENCE,
+    );
+  }
+  // Without an added cost the approval bytes stay what they were.
+  if (!snapshot.additions) delete snapshot.additions;
   const option = (s: string) => ns + 'option.' + s;
   const history = snapshot.movements.map((m): CostMovement => ({
     id: m.id,
@@ -221,7 +250,7 @@ export async function readStockCosts(
         };
       });
     const result = allocateLandedCharges(
-      history.filter((m) => compareCostMovements(m, proposed[0]!) < 0),
+      history.filter((m) => compareCostMovements(m, first) < 0),
       receipts,
       sources,
       bills,
@@ -243,7 +272,10 @@ export async function readStockCosts(
       (entry): entry is [string, FrozenCost] => entry[1] !== null,
     ),
   );
-  const inputsForBook = {
+  const added = addedCostEntries(snapshot.additions ?? []);
+  history.push(...added.movements);
+  for (const [id, cost] of added.facts) facts.set(id, cost);
+  const inputsForBook: BookInputs = {
     history,
     receipts,
     charges,
@@ -251,6 +283,77 @@ export async function readStockCosts(
     facts,
     minorUnits: snapshot.minorUnits,
   };
+  return { snapshot, inputsForBook };
+}
+
+/** Preserve the original approval bytes outside enrolled books. */
+function boundCosts(snapshot: Snapshot, costs: Record<string, FrozenCost>) {
+  const { stockJournal, ...valuation } = snapshot;
+  return {
+    stockJournal: stockJournal === true,
+    digest: costDigest(stockJournal ? snapshot : valuation, costs),
+    figuresDigest: createHash('sha256')
+      .update(canonicalize(costs))
+      .digest('hex'),
+    costs,
+  };
+}
+
+/**
+ * MERGE-RECORDS-1: the cost a merged part's stock carries. The same book, and
+ * the same relief, as an issue of that stock; each line that enters the part
+ * that stays takes the exact opposite of the line that left.
+ */
+export async function readMergeCosts(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  ctx: TrustedRequestContext,
+  dependencies: CostDependencies,
+  company: string,
+  proposed: CostMovement[],
+  releaseId: string,
+  pairs: ReadonlyMap<string, string>,
+) {
+  const { snapshot, inputsForBook } = await readCostBook(
+    client,
+    storage,
+    ctx,
+    dependencies,
+    company,
+    proposed[0]!,
+    releaseId,
+  );
+  return boundCosts(
+    snapshot,
+    freezeMergeCosts(
+      inputsForBook,
+      proposed,
+      pairs,
+      snapshot.stockJournal === true,
+    ),
+  );
+}
+
+export async function readStockCosts(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  ctx: TrustedRequestContext,
+  b: DocumentStockBinding,
+  company: string,
+  proposed: CostMovement[],
+  releaseId: string,
+  lines: readonly DocumentStockLine[],
+  positions?: ReadonlyMap<string, BackPosition>,
+) {
+  const { snapshot, inputsForBook } = await readCostBook(
+    client,
+    storage,
+    ctx,
+    b.dependencies,
+    company,
+    proposed[0]!,
+    releaseId,
+  );
   // An incoming price is supplied by the receipt's own reviewed columns.
   // Never derive it from a previous average or a purchase order estimate.
   // The book snapshot is absent unless an enrolled company explicitly
@@ -269,16 +372,11 @@ export async function readStockCosts(
           ]),
         ),
       )
-    : freezeStockCosts(inputsForBook, proposed);
-  // Preserve the original approval bytes outside enrolled books.
-  const { stockJournal, ...valuation } = snapshot;
+    : freezeStockCosts(inputsForBook, proposed, positions);
   return {
-    stockJournal: stockJournal === true,
-    digest: costDigest(stockJournal ? snapshot : valuation, costs),
-    figuresDigest: createHash('sha256')
-      .update(canonicalize(costs))
-      .digest('hex'),
-    costs,
+    ...boundCosts(snapshot, costs),
+    // SUPPLIER-CREDIT-1: what stays, shown before a return is confirmed.
+    left: positions ? stockLeft(inputsForBook, proposed, costs) : [],
   };
 }
 

@@ -10,7 +10,14 @@ import {
 } from '../../runtime/src/request-runtime-view.js';
 import type { SemanticQueryReadModelExecutor } from '../../runtime/src/semantic-query-gateway.js';
 import { withTrustedRequestRead } from './request-context.js';
-import { registerServiceUseFence } from './service-use-fence.js';
+import {
+  SERVICE_USE_EARLIEST,
+  SERVICE_USE_LATEST,
+} from '../../canonical-model/src/service-evidence.js';
+import {
+  registerServiceUseFence,
+  registerServiceUseSameThings,
+} from './service-use-fence.js';
 
 const cursor = z.string().regex(/^(0|[1-9][0-9]{0,18})$/u);
 const window = z.strictObject({
@@ -153,5 +160,47 @@ registerServiceUseFence(
       })
     )
       throw new Error('Stale service-use cursor');
+  },
+);
+
+interface UsageTerms {
+  readonly assignedUnitKey: string | null;
+  readonly requestedTarget: { readonly key: string | null };
+}
+/** INVOICE-WORDS-1: the bookings' own history since a cursor. A change of
+ * times, a return or a pause leaves the unit; an exchange, another booking or
+ * more history than one page does not (or cannot be told). */
+registerServiceUseSameThings(
+  BOOKING_USAGE_BINDING,
+  async (client, releaseId, fence, owner, since) => {
+    const { rows } = await client.query<{
+      usage: {
+        readonly hasMore: boolean;
+        readonly changes: readonly {
+          readonly before: UsageTerms | null;
+          readonly after: UsageTerms;
+        }[];
+      };
+    }>(
+      'SELECT platform.booking_owner_usage($1,$2,$3,$4,$5,$6,$7,NULL,128) AS usage',
+      [
+        releaseId,
+        fence,
+        owner.queryId,
+        owner.recordId,
+        SERVICE_USE_EARLIEST,
+        SERVICE_USE_LATEST,
+        since,
+      ],
+    );
+    const { hasMore, changes } = rows[0]!.usage;
+    const unit = (terms: UsageTerms) =>
+      terms.assignedUnitKey ?? terms.requestedTarget.key;
+    return (
+      !hasMore &&
+      changes.every(
+        ({ before, after }) => before !== null && unit(before) === unit(after),
+      )
+    );
   },
 );

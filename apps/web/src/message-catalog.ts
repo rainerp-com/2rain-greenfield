@@ -400,6 +400,18 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
     sentence: 'App updated, save again',
     subject: null,
   },
+  // HELD-SESSION-2: PostgreSQL ended a wait for a row another change holds
+  // (55P03). A later step may have been the one that waited, so the page never
+  // says that nothing was saved.
+  OPERATION_WAITED_TOO_LONG: {
+    consequence: 'blocking',
+    detail:
+      'Another change to the same records had not finished, so this one stopped waiting.',
+    nextAction: 'Open the record to see whether it was saved, then try again.',
+    placements: ['page'],
+    sentence: 'Other work was in the way',
+    subject: null,
+  },
   // PARTS-FROM-STOCK: the stock kernel refused a posting that would take an
   // item below zero at its location (every stock posting, not only slips).
   OPERATION_STOCK_SHORT: {
@@ -410,6 +422,17 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
       'Check the quantity and the location, or wait for stock to arrive, then try again.',
     placements: ['page'],
     sentence: 'Not enough stock',
+    subject: 'refusalCode',
+  },
+  // LOT-SERIAL-2: the stock kernel refused the lot or serial number of a line.
+  OPERATION_TRACKING_NUMBER: {
+    consequence: 'blocking',
+    detail:
+      'An item followed by lot or serial number moves only under its number: every line names one, a serial moves one piece at a time and is in one place only, and an item that is not followed has none. Nothing was moved.',
+    nextAction:
+      'Check the item and the number on each line, then try again. If the company does not follow lots and serial numbers yet, its owner turns that on first.',
+    placements: ['page'],
+    sentence: 'The lot or serial number does not fit',
     subject: 'refusalCode',
   },
   // PARTS-FROM-STOCK: a slip of the record's lines waits for a person to
@@ -587,6 +610,17 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
     sentence: 'Relation choices unavailable',
     subject: 'relationId',
   },
+  // GO-LIVE-WAIT-1: shown only when a go-live is the real cause; every other
+  // failure or refusal keeps its own sentence.
+  APP_BEING_UPDATED: {
+    consequence: 'blocking',
+    detail: 'A change is going live, so this page could not be shown.',
+    nextAction:
+      'If you were saving something, check the page before you do it again.',
+    placements: ['page'],
+    sentence: 'This app is being updated, try again in a moment',
+    subject: null,
+  },
   REQUEST_RUNTIME_VIEW_UNAVAILABLE: {
     consequence: 'blocking',
     detail: 'Your app could not be opened just now.',
@@ -753,8 +787,10 @@ export const OPERATION_DIAGNOSTIC_CODES = Object.freeze([
   'OPERATION_SLIP_WAITING',
   'OPERATION_STOCK_NOT_PREPARED',
   'OPERATION_STOCK_SHORT',
+  'OPERATION_TRACKING_NUMBER',
   'OPERATION_UNAVAILABLE',
   'OPERATION_UNSUPPORTED',
+  'OPERATION_WAITED_TOO_LONG',
 ] as const satisfies readonly SurfaceMessageCode[]);
 
 export type OperationDiagnosticCode =

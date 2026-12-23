@@ -529,6 +529,7 @@ test('a request to change the application goes to the customization draft, shown
       return Promise.resolve({
         status: 'drafted',
         reused: false,
+        assumed: ['You did not say what the signer signs as.'],
         renderedDiff:
           'New field "Serial number" on Equipment\nNothing is live yet',
       });
@@ -556,6 +557,10 @@ test('a request to change the application goes to the customization draft, shown
     );
     const answer = stream.find((event) => event.type === 'answer')!;
     assert.equal(answer.stop, 'handoff');
+    assert.match(
+      String(answer.text),
+      /You did not say what the signer signs as\./u,
+    );
     assert.deepEqual(answer.draft, {
       diff: 'New field "Serial number" on Equipment\nNothing is live yet',
     });

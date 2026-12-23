@@ -11,6 +11,7 @@
  * step holds the record FOR UPDATE while it makes and readies a slip, so the
  * two serialize: whichever commits second sees the other.
  */
+import type { stockSettlementRead } from '../../canonical-model/src/item-flow.js';
 import type { PoolClient } from 'pg';
 
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
@@ -68,6 +69,12 @@ export class LineStockStorage {
     return quote(found.relationColumn.physicalName);
   }
 
+  /** The entity a relation points to; undefined when it is not stored. */
+  relationTarget(relationId: string | undefined): string | undefined {
+    return this.target.relations.find((r) => r.relationId === relationId)
+      ?.targetEntityId;
+  }
+
   id(entity: StorageEntity): string {
     return quote(entity.recordIdentity.column);
   }
@@ -105,7 +112,68 @@ export interface LineStockMachines {
     readonly returned: string;
     readonly discarded: string;
     readonly slipRelationId: string;
+    /** RETURN-PART-1: the return's own lines, when it can put back a part. */
+    readonly lines?: {
+      readonly entityId: string;
+      readonly relationId: string;
+      readonly originalLineId: string;
+      readonly quantityFieldId: string;
+    };
+    /** RETURN-PART-2: the return's answer to "Send them again?". */
+    readonly sendAgain?: {
+      readonly field: string;
+      readonly yes: string;
+      readonly no: string;
+      /** What "no" closed, on the return's own line. */
+      readonly closed: string;
+    };
+    /** RETURN-PART-2: a line's place for goods that are not offered again. */
+    readonly placeRelationId?: string;
   };
+}
+
+/**
+ * RETURN-PART-1: whether everything on a slip line is back, and how much its
+ * part returns put back, and how much of that closed what the order owed
+ * (RETURN-PART-2: "not sent again"), as three selected columns over aliases `s` (the slip) and
+ * `sl` (its line). `returned` is a bound parameter: the Returned state. A
+ * return without lines of its own put back everything still out.
+ */
+export function slipLineBackSql(
+  storage: LineStockStorage,
+  machines: LineStockMachines,
+  slip: StorageEntity,
+  slipLine: StorageEntity,
+  returned: string,
+): string {
+  const back = storage.entity(machines.back.entityId);
+  const returns = `FROM ${storage.table(back)} r
+               WHERE r.${storage.relation(back, machines.back.slipRelationId)} = s.${storage.id(slip)}
+                 AND r.${storage.company(back)} = s.${storage.company(slip)}
+                 AND r.${storage.column(back, machines.back.stateFieldId)} = ${returned}`;
+  const own = machines.back.lines;
+  if (!own)
+    return `EXISTS (
+              SELECT 1 ${returns}
+            ) AS returned,
+            NULL::text AS returned_quantity,
+            NULL::text AS not_again`;
+  const line = storage.entity(own.entityId);
+  const lines = `FROM ${storage.table(line)} rl
+                  WHERE rl.${storage.relation(line, own.relationId)} = r.${storage.id(back)}
+                    AND rl.${storage.company(line)} = r.${storage.company(back)}
+                    AND rl.${storage.archived(line)} IS NULL`;
+  const total = (fieldId: string) => `(SELECT trim_scale(coalesce(sum((
+                SELECT coalesce(sum(rl.${storage.column(line, fieldId)}), 0) ${lines}
+                    AND rl.${storage.relation(line, own.originalLineId)} = sl.${storage.id(slipLine)})), 0))
+              ${returns})::text`;
+  const again = machines.back.sendAgain;
+  return `EXISTS (
+              SELECT 1 ${returns}
+                 AND NOT EXISTS (SELECT 1 ${lines})
+            ) AS returned,
+            ${total(own.quantityFieldId)} AS returned_quantity,
+            ${again ? total(again.closed) : 'NULL::text'} AS not_again`;
 }
 
 /**
@@ -191,6 +259,21 @@ export function lineStockMachines(
       returned: String(back.state.to),
       discarded: String(backDiscard.toStateId),
       slipRelationId: String(back.roles.originalIssue),
+      ...(record(back.lines)
+        ? {
+            lines: {
+              entityId: String(back.lines.entity),
+              relationId: String(back.lines.relation),
+              originalLineId: String(back.lines.originalLine),
+              quantityFieldId: String(back.lines.quantity),
+            },
+          }
+        : {}),
+      ...(binding.return.sendAgain && { sendAgain: binding.return.sendAgain }),
+      ...(record(back.lines) &&
+        typeof back.lines.place === 'string' && {
+          placeRelationId: back.lines.place,
+        }),
     },
   };
 }
@@ -621,3 +704,83 @@ export const customerDecisionHeldBySlip = (
   slip: string,
 ) =>
   `${link}: the customer cannot ${choice} while ${noun} slip ${slip} is waiting, and a customer who tries is refused. Take or discard the slip, then the customer can decide.`;
+
+/** An arrival's own read: its receipt, and what of it went back or came again. */
+export type SupplyRead = Extract<
+  NonNullable<ReturnType<typeof stockSettlementRead>>,
+  { readonly direction: 'supply' }
+>;
+
+/**
+ * PART-FOR-JOB-1: what came on the order line `orderLine` (an SQL ID) in its
+ * company and is still here for it: what its receipts brought, less what went
+ * back to the supplier (SUPPLIER-CREDIT-1), plus what of that was taken in
+ * again. Each counts once its own document is posted.
+ */
+export function cameOnOrderLineSql(
+  storage: LineStockStorage,
+  read: SupplyRead,
+  orderLine: string,
+  company: string,
+  /** Binds one value and gives its place in the statement. */
+  bind: (value: string) => string,
+): string {
+  const received = storage.entity(read.lineEntityId);
+  /** The posted lines `l` of one document type that name `of`. */
+  const sum = (
+    lineEntityId: string,
+    headerEntityId: string,
+    parent: string,
+    quantity: string,
+    stateField: string,
+    posted: string,
+    of: (line: StorageEntity) => string,
+  ) => {
+    const line = storage.entity(lineEntityId);
+    const header = storage.entity(headerEntityId);
+    return `(SELECT coalesce(sum(l.${storage.column(line, quantity)}), 0)
+          FROM ${storage.table(line)} l
+          JOIN ${storage.table(header)} h
+            ON h.${storage.id(header)} = l.${storage.relation(line, parent)}
+           AND h.${storage.company(header)} = l.${storage.company(line)}
+         WHERE ${of(line)}
+           AND l.${storage.company(line)} = ${company}
+           AND l.${storage.archived(line)} IS NULL
+           AND h.${storage.column(header, stateField)} = ${bind(posted)})`;
+  };
+  const receipts = `SELECT r.${storage.id(received)} FROM ${storage.table(received)} r
+           WHERE r.${storage.relation(received, read.lineOriginRelationId)} = ${orderLine}
+             AND r.${storage.company(received)} = ${company}`;
+  const { sentBack, takenBack } = read;
+  const sent = sentBack && storage.entity(sentBack.lineEntityId);
+  const moved = (own: NonNullable<typeof sentBack>, originals: string) =>
+    sum(
+      own.lineEntityId,
+      own.entityId,
+      own.parentRelationId,
+      own.quantityFieldId,
+      own.stateFieldId,
+      own.postedState,
+      (line) =>
+        `l.${storage.relation(line, own.originalLineRelationId)} IN (${originals})`,
+    );
+  return `(${sum(
+    read.lineEntityId,
+    read.slipEntityId,
+    read.lineParentRelationId,
+    read.lineQuantityFieldId,
+    read.slipStateFieldId,
+    read.takenState,
+    (line) =>
+      `l.${storage.relation(line, read.lineOriginRelationId)} = ${orderLine}`,
+  )}${sentBack ? ` - ${moved(sentBack, receipts)}` : ''}${
+    sent && takenBack
+      ? ` + ${moved(
+          takenBack,
+          `SELECT s.${storage.id(sent)} FROM ${storage.table(sent)} s
+            WHERE s.${storage.relation(sent, sentBack.originalLineRelationId)} IN (${receipts})
+              AND s.${storage.company(sent)} = ${company}`,
+        )}`
+      : ''
+  })`;
+}

@@ -1,5 +1,7 @@
 import {
   CanonicalModelError,
+  HELD_MONEY_ROLE,
+  PRICE_DIFFERENCE_ROLE,
   postedDeliveryPath,
 } from '@north-star/canonical-model';
 import { catalogDefinition } from '../document-generation-draft.js';
@@ -91,6 +93,9 @@ const targetOf = (value: unknown) => (value as Json | undefined)?.targetId;
  * its target, every such application drawing on a posted receivable credit
  * whose customer link names the same record type as the refund's. Every
  * other receivable debit keeps income roles only.
+ * DEPOSIT-HOLD-1: the held-money liability alone, under the same rule and
+ * only where every such application is a target issue, so money is never
+ * shown as held without the credit that funds it.
  */
 function creditRefund(
   authored: Json,
@@ -104,7 +109,7 @@ function creditRefund(
     patch.lineChoosesAccount ||
     patch.stockLines ||
     patch.receiptComparison ||
-    patch.defaultRoleId !== CASH ||
+    (patch.defaultRoleId !== CASH && patch.defaultRoleId !== HELD_MONEY_ROLE) ||
     patch.allowedRoleIds.length !== 1 ||
     ((authored.documentTaxes ?? []) as Json[]).some(
       (tax) => tax.entityId === patch.entity,
@@ -147,7 +152,8 @@ function creditRefund(
         credit.direction === 'receivable' &&
         credit.side === 'credit' &&
         posted(credit.entityId) &&
-        party(credit) === customer
+        party(credit) === customer &&
+        (patch.defaultRoleId === CASH || application.targetIssue !== undefined)
       );
     })
   );
@@ -177,9 +183,21 @@ export function declareOpenItemPosting(
   )
     return reject('The direction, side or line type changed.');
   const { defaultRoleId, allowedRoleIds, lineChoosesAccount } = patch;
-  const roles = creditRefund(authored, patch, shape)
-    ? [...postingRoles(shape), CASH]
-    : postingRoles(shape);
+  const creditUse = creditRefund(authored, patch, shape);
+  // DEPOSIT-HOLD-1: the same rule admits the held-money liability, alone.
+  const held = creditUse && defaultRoleId === HELD_MONEY_ROLE;
+  // SUPPLIER-CREDIT-1: a credit for goods sent back books what is between on
+  // Price difference, and no other document may.
+  const goods = list(authored, 'openItems').some(
+    (i) => i.entityId === patch.entity && i.returned !== undefined,
+  );
+  const roles = goods
+    ? [PRICE_DIFFERENCE_ROLE]
+    : held
+      ? [HELD_MONEY_ROLE]
+      : creditUse
+        ? [...postingRoles(shape), CASH]
+        : postingRoles(shape);
   if (
     !allowedRoleIds.includes(defaultRoleId) ||
     new Set(allowedRoleIds).size !== allowedRoleIds.length ||

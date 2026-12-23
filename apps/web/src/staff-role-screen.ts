@@ -10,6 +10,8 @@
 export interface StaffRoleChoice {
   readonly label: string;
   readonly permissionIds: readonly string[];
+  /** SHARED-NAMES-1: sees the names every company shares. */
+  readonly sharedNames?: boolean;
 }
 
 /** A declared permission the author holds and may put in a role. */
@@ -23,11 +25,14 @@ export interface StaffRoleTerms {
   readonly roleKey: string;
   readonly label: string;
   readonly permissions: readonly StaffRolePermission[];
+  /** SHARED-NAMES-1: what the box opens, or that it is off and matters. */
+  readonly sharedNames?: { readonly on: boolean; readonly sentence: string };
   readonly revises?: {
     /** The existing role this changes, by its current name. */
     readonly priorLabel: string;
     readonly added: readonly StaffRolePermission[];
     readonly removed: readonly StaffRolePermission[];
+    readonly sharedNames?: 'added' | 'removed';
   };
   /**
    * Narrowing ruling: who loses what when this version goes live. Present for
@@ -69,6 +74,7 @@ export type StaffRoleResult =
               readonly reviewToken: string;
             }
           | { readonly status: 'saved' | 'reused'; readonly withheld: string }
+          | { readonly status: 'notSent'; readonly message: string }
         >;
         submit?(
           token: string,

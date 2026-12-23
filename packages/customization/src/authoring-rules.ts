@@ -68,7 +68,7 @@ export const AUTHORING_RULES: Readonly<
     'Only choice fields added by customization can gain choices; the listed choice fields are the ones that can.',
   ],
   CUSTOMIZE_LIST_VIEW_INVALID: [
-    'A list has at most eight saved views. A saved view sorts only by sortable columns it shows and pins at most one value per filter field, up to three: a declared filter value, a choice or status option of the record type, or "mine" through a link to the workers (one per view; it narrows the list and is not a permission). Hiding columns must keep the columns a saved view uses, including a worker link a view reads as mine.',
+    'A list has at most eight saved views. A saved view sorts only by sortable columns it shows and pins at most one value per filter field, up to three: a declared filter value, a choice or status option of the record type, or "mine" through a link to the workers (one per view; it narrows the list and is not a permission). Hiding columns must keep the columns a saved view uses, including a worker link a view reads as mine. A charge so far needs a price rule that drafts onto an invoice for the list\'s record type.',
   ],
   CUSTOMIZE_FIELD_NOT_ON_LIST: [
     'A list keeps at least one visible column and its record title; arrange only the columns listed for that list.',
@@ -133,10 +133,13 @@ export const AUTHORING_RULES: Readonly<
     'addWorkLog puts a work log on one company-owned record type you built, once per record type: an Add log entry action and a Work log section where each entry records who wrote it and when, and is never edited or deleted. Say whether entries have a kind (such as Found, Did, Next; required or optional) and who may add entries. Never supply ids.',
   ],
   CUSTOMIZE_GUARD_MOVE_INVALID: [
-    'guardMove makes an action of a record type wait for the record it links to: choose a listed action, a listed link and stages of the linked record type. Every action into the same stage waits too. It needs its own draft. Never supply ids.',
+    'guardMove makes an action of a record type wait for the record it links to: choose a listed action, a listed link and stages of the linked record type. Every action into the same stage waits too. Or it makes the action wait for a listed signature slot of the record type itself, signed on a document made from the record as it is now; the action must lead to a stage where the record can no longer be edited. It needs its own draft. Never supply ids.',
+  ],
+  CUSTOMIZE_OPENED_STAGES_CONFLICT: [
+    'A record type whose further stages were opened for editing (extendLifecycle with editableIn) takes no approval, posting, open item, customer signature or customer decision, and the other way round: what was settled is never edited afterwards. The owner takes one of the two away first.',
   ],
   CUSTOMIZE_DOCUMENT_GENERATION_INVALID: [
-    'declareDocumentGeneration puts a button on one company-owned record type you built that creates one record of another (target kind create): a link on the new record type back to the first one, header and line values copied field to field of the same kind (never into a calculated, numbered or state field), every required field and link of the new record filled. Billing lines onto an invoice (target kind bill) is not available yet. Never supply ids.',
+    'declareDocumentGeneration puts a button on one company-owned record type you built that creates one record of another (target kind create): a link on the new record type back to the first one, header and line values copied field to field of the same kind (never into a calculated, numbered or state field), every required field and link of the new record filled. A credit note for billed goods that came back (target kind credit) is not drafted as a member; it is the returnCredit box of recordAdditions, where that is offered. Billing lines onto an invoice (target kind bill) is not available yet. Never supply ids.',
   ],
 });
 

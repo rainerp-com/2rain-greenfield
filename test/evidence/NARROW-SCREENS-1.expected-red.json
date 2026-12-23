@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "NARROW-SCREENS-1",
+  "entries": [
+    {
+      "name": "narrow-confirm-words-cut-off",
+      "file": "apps/web/src/ledger-styles.ts",
+      "claim": "On a phone the whole of what a person is about to confirm is on the button.",
+      "original": "main :is(button,.button,.primary-action,.secondary-action):not(.sr-only){height:auto;flex-shrink:0;max-width:100%;white-space:normal;overflow-wrap:break-word}\nmain .composition-task-footer{flex-wrap:wrap}\nmain .composition-task-footer :is(button,a){flex:1 1 auto;max-width:100%}\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/narrow-screens.test.ts"],
+        "namePattern": "the pages people use standing up work on a phone and a small tablet"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/narrow-screens.test.ts",
+          "name": "the pages people use standing up work on a phone and a small tablet",
+          "expected": "cut off: the words of button"
+        }
+      ]
+    },
+    {
+      "name": "narrow-sign-in-unstyled",
+      "file": "apps/api/src/staff-erp-transport.ts",
+      "claim": "The first sign-in page carries the staff stylesheet, so its one button is a finger's height.",
+      "original": "<title>Staff sign-in</title><link rel=\"stylesheet\" href=\"/auth/staff.css\">",
+      "replacement": "<title>Staff sign-in</title>",
+      "test": {
+        "files": ["test/postgres/narrow-screens-staff.test.ts"],
+        "namePattern": "signing in, staff and Decisions work on a phone and a small tablet"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/narrow-screens-staff.test.ts",
+          "name": "signing in, staff and Decisions work on a phone and a small tablet",
+          "expected": "sign-in, first page at 390: small"
+        }
+      ]
+    },
+    {
+      "name": "narrow-posting-figures-out-of-view",
+      "file": "apps/web/src/ledger-styles.ts",
+      "claim": "On a phone every figure of the page that posts stock or journals is on the screen before Confirm.",
+      "original": "table.review-pairs{display:block;overflow-x:visible}\ntable.review-pairs :is(tbody,tr,th[scope=row]){display:block}\ntable.review-pairs thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}\ntable.review-pairs tr{padding:8px 0;border-bottom:1px solid var(--rule)}\ntable.review-pairs td{display:grid;grid-template-columns:minmax(0,40%) minmax(0,1fr);gap:12px;padding:3px 0;overflow-wrap:anywhere}\ntable.review-pairs td::before{content:attr(data-column-label);color:var(--muted)}\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/narrow-screens.test.ts"],
+        "namePattern": "the pages people use standing up work on a phone and a small tablet"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/narrow-screens.test.ts",
+          "name": "the pages people use standing up work on a phone and a small tablet",
+          "expected": "toBeInViewport"
+        }
+      ]
+    },
+    {
+      "name": "narrow-sheet-excuses-its-content",
+      "file": "apps/web/test/browser/measure-narrow.ts",
+      "claim": "The measurement looks inside an open sheet: a figure wider than the sheet is reported.",
+      "original": "      around?.matches('.data-table-wrap,.print-table,pre,[role=region]') &&\n",
+      "replacement": "      around &&\n",
+      "test": {
+        "files": ["test/postgres/narrow-screens.test.ts"],
+        "namePattern": "the pages people use standing up work on a phone and a small tablet"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/narrow-screens.test.ts",
+          "name": "the pages people use standing up work on a phone and a small tablet",
+          "expected": "planted figure"
+        }
+      ]
+    },
+    {
+      "name": "narrow-button-word-broken",
+      "file": "apps/web/src/ledger-styles.ts",
+      "claim": "A button never breaks in the middle of a word.",
+      "original": "height:auto;flex-shrink:0;max-width:100%;white-space:normal;overflow-wrap:break-word}",
+      "replacement": "height:auto;white-space:normal;overflow-wrap:anywhere}",
+      "test": {
+        "files": ["test/postgres/narrow-screens.test.ts"],
+        "namePattern": "the pages people use standing up work on a phone and a small tablet"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/narrow-screens.test.ts",
+          "name": "the pages people use standing up work on a phone and a small tablet",
+          "expected": "broken word"
+        }
+      ]
+    }
+  ]
+}

@@ -42,6 +42,7 @@ import {
 } from '../helpers/billing-drafts-world.js';
 import { NOTE } from '../helpers/open-item-fixture.js';
 import { ENDS, STARTS, ZONE } from '../helpers/role-binding-fixture.js';
+import { onPoolOfOne } from '../helpers/pool-of-one.js';
 
 const HOUR = 3_600_000;
 const AGREEMENT = 'northstar.app:entity.custom_agreement';
@@ -134,16 +135,20 @@ test(
           });
           const unit = await s.equipment();
           await clock((await midnight(held.starts)) - HOUR);
-          const hold = await s.book('hold', {
-            resourceId: unit,
-            quantity: '1',
-            interval: {
-              ...timeOf(held.starts),
-              end: (civil(held.ends, true) as { civil: string }).civil,
-            } as ImmutableJsonValue,
-          });
+          const hold = await onPoolOfOne('holding a unit', () =>
+            s.book('hold', {
+              resourceId: unit,
+              quantity: '1',
+              interval: {
+                ...timeOf(held.starts),
+                end: (civil(held.ends, true) as { civil: string }).civil,
+              } as ImmutableJsonValue,
+            }),
+          );
           assert.equal(hold.state, 'hold');
-          const confirmed = await s.book('confirm', step(hold));
+          const confirmed = await onPoolOfOne('confirming a booking', () =>
+            s.book('confirm', step(hold)),
+          );
           assert.equal(confirmed.state, 'confirmed');
           return { ...s, confirmed };
         };
@@ -154,13 +159,15 @@ test(
           reason: string | null = null,
         ) => {
           await clock(at);
-          const out = await s.book('start', {
-            ...step(s.confirmed),
-            ...(effectiveAt !== undefined && {
-              effectiveAt: new Date(effectiveAt).toISOString(),
+          const out = await onPoolOfOne('handing a unit over', () =>
+            s.book('start', {
+              ...step(s.confirmed),
+              ...(effectiveAt !== undefined && {
+                effectiveAt: new Date(effectiveAt).toISOString(),
+              }),
+              reason,
             }),
-            reason,
-          });
+          );
           assert.equal(out.state, 'inUse');
           return out;
         };
@@ -168,9 +175,16 @@ test(
           s: Awaited<ReturnType<typeof rental>>,
           out: BookingStep,
           at: number,
+          effectiveAt?: number,
         ) => {
           await clock(at);
-          const back = await s.book('return', { ...step(out), reason: null });
+          const back = await s.book('return', {
+            ...step(out),
+            ...(effectiveAt !== undefined && {
+              effectiveAt: new Date(effectiveAt).toISOString(),
+            }),
+            reason: effectiveAt === undefined ? null : 'Written down later',
+          });
           assert.equal(back.state, 'returned');
           return back;
         };
@@ -235,7 +249,12 @@ test(
               [start, await midnight(-4)],
               'one possession leg from the hand-over to the return',
             );
-            assert.equal(await w.generate(s.hire.recordId), 'succeeded');
+            assert.equal(
+              await onPoolOfOne('Generate charges by possession', () =>
+                w.generate(s.hire.recordId),
+              ),
+              'succeeded',
+            );
             const lines = await s.lines();
             assert.deepEqual(
               lines.map((l) => l.amount),
@@ -295,6 +314,74 @@ test(
               (await s.lines()).map((l) => l.amount),
               ['90.00'],
               'the back-dated hand-over must start the charge (lost or invented days)',
+            );
+          },
+        );
+
+        await t.test(
+          'a hand-over and a return both recorded late bill the days between the two stated times',
+          async () => {
+            // Agreed five days. Both are recorded six days ago: out eight days
+            // ago, back seven days ago.
+            const s = await rental('Both late', -9, -4);
+            const recordedAt = (await midnight(-6)) + HOUR;
+            const out = await handOver(
+              s,
+              recordedAt,
+              await midnight(-8),
+              'Written down later',
+            );
+            await giveBack(s, out, recordedAt + HOUR, await midnight(-7));
+            const [leg] = await s.possession(out.bookingId);
+            assert.deepEqual(
+              [Date.parse(leg!.start), Date.parse(leg!.end!)],
+              [await midnight(-8), await midnight(-7)],
+            );
+            // BOOKING-EDGES-1 (N5): the review says when it was out, beside
+            // the agreed days; the amount is one day's, as before.
+            const shown = await w.world.runtime.entry.run(
+              manager,
+              async (view) =>
+                w.world.runtime.operationGateway.previewTaskStep(
+                  view,
+                  'northstar.app:operation.custom_agreement_billing_generate',
+                  {
+                    recordId: s.hire.recordId,
+                    expectedRevision: Number(
+                      (
+                        await w.pool.query<{ revision: string }>(
+                          `SELECT revision::text FROM ${w.physical(AGREEMENT).table} WHERE (tenant_id, environment_id, record_id) = ($1,$2,$3)`,
+                          [w.tenant, w.environment, s.hire.recordId],
+                        )
+                      ).rows[0]!.revision,
+                    ),
+                    company: COMPANY,
+                  },
+                ),
+            );
+            const wallAt = async (days: number) =>
+              civilAt(await midnight(days)).civil.replace('T', ' ');
+            assert.ok(shown?.kind === 'preview', JSON.stringify(shown));
+            assert.deepEqual(
+              shown.rows.map((row) => row[3]),
+              ['CAD 30.00'],
+              'the words of the period changed the amount',
+            );
+            assert.deepEqual(
+              shown.rows.map((row) => row.slice(1, 3)),
+              [
+                [
+                  `${await wallAt(-8)} (agreed ${await wallAt(-9)})`,
+                  `${await wallAt(-7)} (agreed ${await wallAt(-4)})`,
+                ],
+              ],
+              'the review does not say when it was out',
+            );
+            assert.equal(await w.generate(s.hire.recordId), 'succeeded');
+            assert.deepEqual(
+              (await s.lines()).map((l) => l.amount),
+              ['30.00'],
+              'one day between the two stated times must be billed, not the days until it was written down',
             );
           },
         );

@@ -1,9 +1,23 @@
+import { PLANNED_STAGE_LABELS } from './bill-stage-words.js';
+import {
+  DRAFTER_RECORD_FACTS,
+  RECORD_FACT_GUIDANCE,
+} from './record-fact-draft.js';
 import { CustomerLinkDrafterInput } from './customer-link.js';
 import { LINE_TABLE_LIMIT } from './apply/shared.js';
 import { TemplateBindingChoicesSchema } from './record-template-binding.js';
 import { z } from 'zod';
 import { RecordTypeReuseListSchema } from './record-type-reuse-schema.js';
+import { STAFF_CREDIT_ROLES } from '../../canonical-model/src/record-members.js';
 import { ConditionPredicateSchema } from '../../canonical-model/src/schemas.js';
+import {
+  STAFF_LINE_FORMATS,
+  STAFF_LINE_VALUE_TYPES,
+  STAFF_STOCK_PLANS,
+  isStaffStockPlan,
+  type StaffLineValueType,
+} from '../../canonical-model/src/record-members.js';
+import type { LinkedDocumentChoice } from './linked-document-draft.js';
 import {
   ResourceBlockDraft,
   ResourceEligibilityDraft,
@@ -54,6 +68,10 @@ import {
   DocumentTemplateDraftSchema,
   DocumentTemplateRetireDraftSchema,
 } from './document-template-draft.js';
+import {
+  PRICE_REACHED_WORDS,
+  PRICING_WINDOW_WORDS,
+} from './pricing-window-words.js';
 
 /**
  * What the AI drafter accepts for each patch kind, and the description of it
@@ -182,7 +200,15 @@ export const DRAFTER_SELECTION_SCHEMAS = {
     surface: id,
     mode: z.enum(['create', 'edit', 'detail']),
     layoutEdit: z.strictObject({
-      action: z.enum(['create', 'move', 'rename', 'up', 'down']),
+      action: z.enum([
+        'create',
+        'move',
+        'rename',
+        'up',
+        'down',
+        'hideFill',
+        'showFill',
+      ]),
       member: id.optional(),
       label: name.optional(),
       destination: id.optional(),
@@ -242,9 +268,31 @@ export const DRAFTER_SELECTION_SCHEMAS = {
     /** A listed move (operation ID) of that record type. */
     action: id,
     /** A listed link of that record type to a record type with stages. */
-    link: id,
+    link: id.optional(),
     /** Listed stage IDs of the linked record type. */
-    states: z.array(id).min(1).max(12),
+    states: z.array(id).min(1).max(12).optional(),
+    /** The move also goes ahead for a record that links to none. */
+    whenEmpty: z.literal('allow').optional(),
+    /** Instead of a link: no booking of the record waits or is out. */
+    notBooked: z.literal(true).optional(),
+    /** Or: lines of the record have one of the listed answers (labels). */
+    linesIn: z
+      .strictObject({
+        lines: id,
+        when: id.optional(),
+        field: id,
+        answers: z.array(z.string().min(1).max(80)).min(1).max(12),
+        whenNone: z.literal('allow').optional(),
+      })
+      .optional(),
+    /** Or: all its lines ask for was taken from stock. */
+    partsTaken: z.literal(true).optional(),
+    /** Or: nobody is clocked in on it. */
+    clocksStopped: z.literal(true).optional(),
+    ...DRAFTER_RECORD_FACTS,
+    otherwise: z.enum(['refuse', 'warn']).optional(),
+    /** Instead of link and states: a listed signature slot of that type. */
+    signature: id.optional(),
     message: z.string().min(1).max(240).optional(),
   }),
   addUploadCategory: z.strictObject({
@@ -260,7 +308,7 @@ export const DRAFTER_KINDS = {
   declareResourceBlock: {
     input: ResourceBlockDraft,
     guidance:
-      'Prevent new bookings of a bookable resource, or of a member of a reservable class, while its required choice field or its lifecycle state ("State") has any selected value. Use the offered resource, field and value IDs. Existing bookings keep their release and recovery commands. A named resource (one offering capacityFields and timeOffSources) can also carry a plan, alone or beside the status: calendar {days: ISO weekdays 1 (Monday) to 7 (Sunday), ascending, from and to as HH:MM, to may be 24:00} keeps every hold and confirmation inside working hours in the business time zone; timeOff {entityId, relationId, fromFieldId, toFieldId} from a listed timeOffSource refuses bookings that overlap a listed day-off record (whole days from..to); capacityFieldId names a listed whole-number field: how many bookings may overlap (blank reads 1); overbook true (needs a capacity) adds an Overbook action per role under its own permission, which no role holds until the owner grants it. To change a declared rule, retire it and declare it again in the same change.',
+      'Prevent new bookings of a bookable resource, or of a member of a reservable class, while its required choice field or its lifecycle state ("State") has any selected value. Use the offered resource, field and value IDs. Existing bookings keep their release and recovery commands. A named resource (one offering capacityFields and timeOffSources) can also carry a plan, alone or beside the status: calendar {days: ISO weekdays 1 (Monday) to 7 (Sunday), ascending, from and to as HH:MM, to may be 24:00} keeps every hold and confirmation inside working hours in the business time zone; timeOff {entityId, relationId, fromFieldId, toFieldId} from a listed timeOffSource refuses bookings that overlap a listed day-off record (whole days from..to); capacityFieldId names a listed whole-number field: how many bookings may overlap (blank reads 1); overbook true (needs a capacity) adds an Overbook action per role under its own permission, which no role holds until the owner grants it. To change a declared rule, retire it and declare it again in the same change. A resource listed with steps is moved by actions of other records: when a step goes from one selected state value to another (both its from and its to are in values), give steps an answer for it, {entity, action, link, keeps}: keeps true when that record still has the resource afterwards, false when it passes it on. A later action of that record moves the resource on from the stages in laterFrom; when none of them is selected it usually passes it on. Its answered member is the answer it has now; keep it unless the request changes it. If the request does not say which, ask, naming the action. Leave steps out when no listed step does.',
   },
   declareResourceEligibility: {
     input: ResourceEligibilityDraft,
@@ -290,32 +338,38 @@ export const DRAFTER_KINDS = {
   declareDocumentGeneration: {
     input: DocumentGenerationDrafterInput,
     guidance:
-      "Add a button on a listed record type (raiseFrom) that creates a record of another listed type (creates): a project phase raising a work order. backLink is a listed link on the new record that points back. copy lists {from, to} pairs from the listed header copies (every required one must be filled); copyLines optionally copies one listed line table into another with its listed copies. whenStates optionally limits the button to listed states. repeat once (the default) creates one record per source record; eachPress creates another on every press. label is the button name. A person presses it; it never names an amount or an ID that was not listed. To bill a record's lines onto a separate invoice draft instead, set only label and billMapping, a listed billing key copied exactly. To collect every open billable record of listed record types onto a draft invoice for its customer and period (time, parts, deliveries, rentals, trips: one line each, billed once), set only label and collect from the listed collect targets: the quantity is any listed number of the record, stored or calculated (a formula of addDerivedValue: days with a minimum, a meter reading's difference, hours), and the price is a listed number, a listed linked price, or a price formula {expression, lookups?}: an expression in the formula language's number terms (field, decimalLiteral, arithmetic, least, greatest, round, conditional, as in addDerivedValue) over listed numbers of the record and the values of up to 2 lookups in a listed rate table (rows of a record type you built): {table, value, from?, on?, match?}, value the row's price, from where each band starts (the row with the largest from at or below on, default the quantity; without from exactly one row must match), match up to 2 listed keys such as a zone or a rate sheet; the expression reads a lookup as { kind: 'field', fieldId: its value }, and a listed linked price as { kind: 'path', relationIds: [its via], fieldId } (a customer's discount, read from the customer when the button is pressed). A band, a zone, a weight break or a customer rate is a lookup, never a separate kind. The amount is quantity x price, rounded once half to even; a draft follows the rate table until it is issued, and an issued invoice never reprices.",
+      "Add a button on a listed record type (raiseFrom) that creates a record of another listed type (creates): a project phase raising a work order. backLink is a listed link on the new record that points back. copy lists {from, to} pairs from the listed header copies (every required one must be filled); copyLines optionally copies one listed line table into another with its listed copies. whenStates optionally limits the button to listed states. repeat once (the default) creates one record per source record; eachPress creates another on every press. label is the button name. A person presses it; it never names an amount or an ID that was not listed. To bill a record's lines onto a separate invoice draft instead, set only label and billMapping, a listed billing key copied exactly (a key described as 'what was taken × a price' bills only the stock its lines took on confirmed slips, once per slip line, less what was put back; use it for lines that take from stock; where the listed mapping has billTotal, also set billTotal to the listed amount that is the line's total: the press compares it with what is billed and names a line agreed at another amount; when the request does not say which, ask); where the listed mapping has billDiscounts, also set billDiscounts: one {into, from} for each listed discount field, from a listed value of the lines or null for none. Never guess which discount is the customer's: when the request does not say, ask. With label and billMapping or time, whenStates optionally lists the listed stages in which the record is billed; left out, it is billed in every stage except a cancelled one (listed with cancelled true). Choose stages only when the request says so. Each line says what is billed (a line of what was taken says so by itself): leave billWords out to take the listed suggestion, set it from the listed fields (into, and own or link or both) when the request names other words, or null when it asks for none. To add, change or take off the words of a billing button that is already live, set only label (the button's own) and buttonWords from the listed live billing buttons. To bill the time people clocked on a record (Clock in, Clock out) at a selling rate per hour, set only label and time (and whenStates) from the listed clocked-time targets: rate is a listed selling rate (a number of the record, of a record it links to, or of a rate table you built, by person or not), never a pay rate; rounding exact, or quarterHourUp for each time entry; detail entry or person names people on the customer's invoice, total does not; approvedStates bills only time that ended before the record entered one of them. To collect every open billable record of listed record types onto a draft invoice for its customer and period (time, parts, deliveries, rentals, trips: one line each, billed once), set only label and collect from the listed collect targets: the quantity is any listed number of the record, stored or calculated (a formula of addDerivedValue: days with a minimum, a meter reading's difference, hours), and the price is a listed number, a listed linked price, or a price formula {expression, lookups?}: an expression in the formula language's number terms (field, decimalLiteral, arithmetic, least, greatest, round, conditional, as in addDerivedValue) over listed numbers of the record and the values of up to 2 lookups in a listed rate table (rows of a record type you built): {table, value, from?, on?, match?}, value the row's price, from where each band starts (the row with the largest from at or below on, default the quantity; without from exactly one row must match), match up to 2 listed keys such as a zone or a rate sheet; the expression reads a lookup as { kind: 'field', fieldId: its value }, and a listed linked price as { kind: 'path', relationIds: [its via], fieldId } (a customer's discount, read from the customer when the button is pressed). A band, a zone, a weight break or a customer rate is a lookup, never a separate kind. The amount is quantity x price, rounded once half to even; a draft follows the rate table until it is issued, and an issued invoice never reprices.",
   },
   addBookingSlotTasks: {
     input: BookingSlotTasksDraft,
     guidance:
-      "Give a listed booking role (slotId) the Hold, Confirm and Cancel Tasks its owner's record page lacks, so a person books from the record (Hold takes effect when pressed; Confirm and Cancel are each confirmed by a person; the page also gets the 'See <Owner> bookings' read). The Tasks are offered in every state of the record until a state limit is set; limitBookingStates (BOOKING-SLOT-UI-3) is being built to limit them. Only listed roles; action is always add.",
+      "Give a listed booking role (slotId) the Hold, Confirm and Cancel Tasks its owner's record page lacks, so a person books from the record (Hold takes effect when pressed; Confirm and Cancel are each confirmed by a person; the page also gets the 'See <Owner> bookings' read). The Tasks are offered in every state of the record until a state limit is set; limitBookingStates (BOOKING-SLOT-UI-3) is being built to limit them. Only listed roles, with action add. The same change kind says what stock a role moves, for a booked record that is also stock: action linkStock with slotId (a listed role that tracks hand-over and return), item (its listed link to an Item), location (its listed link to where it sits when it is available) and outLocation (a different listed link, to where it is when it is out), and optionally trackingNumber (its listed text field that is its own number; left out, its name), used when the item is followed by lot or serial number. Each confirmed hand-over then moves one of that item to the out place in stock, and each return moves it back; the value of stock does not change. A role listed with a problem cannot be linked: say the problem. A listed link may be one a record can leave empty; such a record cannot be handed over. Make the links with required true in the change that creates a new booked record type; on a type that exists already a new link must be optional. Linking again with other choices replaces them; action unlinkStock removes the setting. Either is refused at publish while one of them is handed over. The same change kind also lets the booked record be exchanged for another one while the booking goes on (one breaks down, the customer gets another): action allowExchange with slotId (a listed role that tracks hand-over and return) adds an Exchange Task to its owner's page; the person picks another one that is free for the rest of the time, and when the role moves stock both move, or neither. The booking, its hours and its price stay. The right to exchange is new and given by name only, so say that the owner still has to give it to somebody. action stopExchange takes the Task off again. A role listed with a problem cannot be allowed: say the problem. The same change kind also says which two dates of the record a listed role books for: action takePeriod with slotId, start and end (two different listed dates of that role); Hold then starts from them, the review compares when a person chooses other hours, and the page says so when the dates change after booking; a booking is never moved by itself. Action leavePeriod removes it.",
   },
   bindRatePlan: {
     input: BindRatePlanDraft,
     guidance:
-      'Bill a listed rate plan version on a listed record type you built: name its customer (a required link, or a required text field when no invoice is drafted), its currency field and its start and end date-times from the rate plan binding targets, and a time zone by its full name (such as America/Edmonton). source agreedInterval bills the agreed start to end; bookingPossession bills each hand-over to its return on a listed tracked role (slotId; no quantity then). timing sets, per plan component, when it is billed (advance or arrears). With drafts, a person-confirmed Generate charges action drafts the charges onto a listed invoice type; the customer must then be a link to the record that invoice is addressed to, and each drafted line names a listed posting role when the invoice lists roles and a tax code when it is taxed. Never supply prices or IDs that were not listed. One binding per plan; a record type already billed (it lists boundAs) takes another binding only with a new binding name (such as fees), the customer it lists as boundCustomer and, with drafts, its boundInvoice and boundCurrency: the one Generate charges action then drafts every binding onto one invoice, all or nothing. It lists what each binding bills already (bound): never bind a second plan with time beside one with time (put both rates in one plan instead, also for two different tracked roles), never bill the same meter stream twice, and never bind a fixed fee with a component ID it already bills (a different fee needs its own ID). For new billing by a quantity times a rate (any calculated quantity, a rate table with bands, a second rate sheet), draft declareDocumentGeneration with collect instead: it combines with every record type and needs no plan.',
+      'Bill a listed rate plan version on a listed record type you built: name its customer (a required link, or a required text field when no invoice is drafted), its currency field and its start and end date-times from the rate plan binding targets, and a time zone by its full name (such as America/Edmonton). source agreedInterval bills the agreed start to end; bookingPossession bills each hand-over to its return on a listed tracked role (slotId; no quantity then). With it, earlyHandOver says what a hand-over before the agreed start charges from: agreedStart unless the person asks for another (nothing before the start they agreed is charged); handOver only when the person asks for it, and say that the customer then pays for time before the agreed start; left out, nothing can be billed until the start is changed. timing sets, per plan component, when it is billed (advance or arrears). With drafts for a plan that has more than one time rate, or that bills time with earlyHandOver, set wordsField to the first listed lineTexts field of the invoice type (absent when it lists none), so each line says which rates were used and why, and from when an early hand-over was charged; leave it out otherwise. With drafts, a person-confirmed Generate charges action drafts the charges onto a listed invoice type; the customer must then be a link to the record that invoice is addressed to, and each drafted line names a listed posting role when the invoice lists roles and a tax code when it is taxed. Never supply prices or IDs that were not listed. One binding per plan; a record type already billed (it lists boundAs) takes another binding only with a new binding name (such as fees), the customer it lists as boundCustomer and, with drafts, its boundInvoice and boundCurrency: the one Generate charges action then drafts every binding onto one invoice, all or nothing. It lists what each binding bills already (bound): never bind a second plan with time beside one with time (put both rates in one plan instead, also for two different tracked roles), never bill the same meter stream twice, and never bind a fixed fee with a component ID it already bills (a different fee needs its own ID). For new billing by a quantity times a rate (any calculated quantity, a rate table with bands, a second rate sheet), draft declareDocumentGeneration with collect instead: it combines with every record type and needs no plan.',
   },
   declareLineStock: {
     input: LineStockDraft,
     guidance:
-      'Let the lines of a listed record type take parts from stock: lineTable (its listed lines ID), item (the listed Item link on those lines), quantity (a listed number field on the lines, how many are used), optional unit (a listed text or choice field), and location (a listed Location link, on the line or on the record, for where stock comes from). noun is what the lines hold in the business’s own word (default the lines table’s label). A person presses Take on the record and confirms every slip. costing is quantityOnly (the default) or withCost when the target lists it: withCost charges each slip to the record at moving average cost. When the target lists recordsCost, costObjectLink record (only with withCost) also records each take’s cost of sales on the record, so it counts in the record’s profit. Optional hold: on (listed moves, never one back to the start) holds stock for the open lines, releaseOn (listed moves) releases it; only the moves named there hold or release, so list every release explicitly: every move into a state no move leaves must be in releaseOn (suggest the moves back to the start too). Optional takeIn: listed states of the record in which Take and Put back work; the record cannot leave them while a slip waits. Every way from the start into a takeIn state must pass a hold move after its last release move (a Reopen or Resume out of a released step must itself be a hold move); otherwise it is refused naming the way. A declined approval of a move on toward a takeIn state releases the record’s hold while it waits (declining a release move such as a Cancel keeps it), and the next approved move holds again for that record only. When the record’s lifecycle has an approval, takeIn is required and every take step and hold move must be reached only through the approval, unless the owner explicitly allows it in beforeApproval (take: listed states, hold: listed moves); never add those on your own. One per lines table, and only one lines table of a record type may have a hold; a second is refused, so leave its hold out and say so. A target listing adds costObjectLink already takes stock with cost: repeat its listed choices with costing withCost and costObjectLink record, and nothing else (no hold, takeIn or beforeApproval), which is the only change it allows.',
+      'Let the lines of a listed record type take parts from stock: lineTable (its listed lines ID), item (the listed Item link on those lines), quantity (a listed number field on the lines, how many are used), optional unit (a listed text or choice field), and location (a listed Location link, on the line or on the record, for where stock comes from). noun is what the lines hold in the business’s own word (default the lines table’s label). A person presses Take on the record and confirms every slip. costing is quantityOnly (the default) or withCost when the target lists it: withCost charges each slip to the record at moving average cost. To let a person enter the quantity in another unit (sell by the case, stock by the each), set unit to the stock unit field and enteredUnits {quantity, unit} to listed enteredQuantities and enteredUnits fields; a Unit conversion then writes quantity and unit in the item’s own stock unit. When the target lists recordsCost, costObjectLink record (only with withCost) also records each take’s cost of sales on the record, so it counts in the record’s profit. Optional hold: on (listed moves, never one back to the start) holds stock for the open lines, releaseOn (listed moves) releases it; only the moves named there hold or release, so list every release explicitly: every move into a state no move leaves must be in releaseOn (suggest the moves back to the start too). Optional takeIn: listed states of the record in which Take and Put back work; the record cannot leave them while a slip waits. Every way from the start into a takeIn state must pass a hold move after its last release move (a Reopen or Resume out of a released step must itself be a hold move); otherwise it is refused naming the way. A declined approval of a move on toward a takeIn state releases the record’s hold while it waits (declining a release move such as a Cancel keeps it), and the next approved move holds again for that record only. When the record’s lifecycle has an approval, takeIn is required and every take step and hold move must be reached only through the approval, unless the owner explicitly allows it in beforeApproval (take: listed states, hold: listed moves); never add those on your own. One per lines table, and only one lines table of a record type may have a hold; a second is refused, so leave its hold out and say so. A target listing adds costObjectLink already takes stock with cost: repeat its listed choices with costing withCost and costObjectLink record, and nothing else (no hold, takeIn or beforeApproval), which is the only change it allows. partReturns true lets a person say how many of each line come back, whether they are sent again (if not they are no longer owed; the ordered quantity stays), and name a place for goods that are not to be offered again; without it a slip comes back whole. Set it on new lines unless the owner wants only whole slips back, and say so. A target listing adds partReturns already takes stock and puts slips back whole: only when the owner asks for part returns, repeat its listed choices with its listed costing and partReturns true, and nothing else; nothing published changes by itself.',
   },
   addLinkedStep: {
     input: LinkedStepDraft,
     guidance:
-      'When a person confirms a listed move (action, by its label) on a listed record type (entity), the same confirmation also does a listed step (link and operation, such as Hand over) on the record that link names. Use only the listed linked step targets. Time is when they confirm; an empty link stops the move. One step per move; a person always confirms, never a workflow or the assistant.',
+      'When a person confirms a listed move (action, by its label) on a listed record type (entity), the same confirmation also does a listed step (link and operation, such as Hand over) on the record that link names. Use only the listed linked step targets. Time is when they confirm; an empty link stops the move. A step listed with needsApproval runs only when its own approval covers the linked record; say so. A step listed with asksKeeps goes between two stages in which the linked record cannot be booked: set keeps to true when the record still has it afterwards (made ready, then handed out by the same record; a repair that takes it in; a check it does itself), to false when it passes it on (a return into a check somebody else does). If the request does not say which, ask; leave keeps out for every other step. A move does up to six steps in the order they are added, all of them or none, except that a step the owner lets stay undone may be left out while everything else is done together, or none of it: draft one addLinkedStep for each, in the order the owner names, any Hand over or Return before a move of the same linked record. A step listed with acts (a slip, a record made from this one, an invoice draft from lines, the confirming person’s own clock) makes a draft or clocks that person, and by itself posts, issues or takes nothing: draft it with its operation and with link only where the listing names one, after a move listed in its onlyAfter if it has one; it runs after the moves. A list clocks the person in at most once, and out only before that. An entry of sets lets the move set one of its fields on that record: draft it with its operation and link and give setField with its fieldId and value, {kind: "today"} for a date that is to be the day the person confirms, or {kind: "fixed", value} with a listed optionId, true or false, a date as YYYY-MM-DD, or a text; never an amount or a quantity. An entry of posts (acts takeStock or issueBill) posts the slip or invoice an earlier step of the same move makes: draft it after that step with its operation, its madeBy and its link, only when the owner asks for it to be posted in the same press, and say that the person reads the same figures as before that button, needs its right, and that exactly those are posted or nothing. An entry of sets with madeBy sets a field of the record that step makes (such as the date of the invoice, when a taxed one is issued in the same press): give its madeBy and link too; it is written before that record is posted. Other fields are set first, before the action itself; one addLinkedStep for each field; not on a linked record that the same list also hands over, takes back or moves with an approval. Only for a step listed with mayStayUndone, and only when the owner says that the action should go on when that record cannot be moved yet, set whenRefused goOn; say that a missing right still stops everything. A person always confirms, never a workflow or the assistant. To take off a listed step a move does today, give entity, action and remove true, with link, operation, fieldId and madeBy only where the listing names them. The same change kind makes a listed step open one record of a listed type, in the same confirmation ("when the unit comes back, open an inspection"): give entity, action and operation of the listed step and opens, with record (the type opened), link (its listed link back to the record of the step), bookedLink (its listed link to what came back, for a Return), copies (every required field needs one, only from the listed sources), lines (a listed key, its copies, and only with a listed choice and answer IDs to take just those lines, such as the failed ones) and moves (its listed first moves, in the order to try, for example the one that takes the unit out of service). If any part is refused the step is refused and nothing changes. A step opens one record, and an action with a step listed with acts opens none. To take it off give entity, action, operation and remove true.',
   },
   addRatePlanVersion: {
     input: member('addRatePlanVersion'),
     guidance:
-      'Declare reusable period or usage pricing structure with named price slots. Choose a stable plan ID and version. Prices are published separately. Source attachment, invoice generation and issuing require their own capabilities. With more than one time rate, state the combination the business uses: prorate charges the longest rate that fits pro rata (10 days at a weekly rate is 10/7 weeks), ladder charges whole longer blocks then shorter ones (capAtNextTier: never more than one more longer block), bestPrice the cheapest cover. A cap can be a multiple of a rate ({rate, times}). A fee charged per seat, desk or unit sets perQuantity.',
+      'Declare reusable period or usage pricing structure with named price slots. Choose a stable plan ID and version. Prices are published separately. Source attachment, invoice generation and issuing require their own capabilities. With more than one time rate, state the combination the business uses: prorate charges the longest rate that fits pro rata (10 days at a weekly rate is 10/7 weeks), ladder charges whole longer blocks then shorter ones (capAtNextTier: never more than one more longer block), bestPrice the cheapest cover (three weeks at the month price when that costs less). When the business asks for hourly, daily, weekly and monthly prices and names no other way, put all of them in one time component, each with its own slot named hour, day, week, fourWeek or month, and leave combination out: that is the cheapest cover. With several time rates set pricingWindow to serviceTerm, with or without a month price, and tell the person: ' +
+      PRICING_WINDOW_WORDS.serviceTerm +
+      ' Only when the business asks for new prices to count from the next month on, or for each month on its own: leave pricingWindow out with a month price, set it to fourWeek without one, and tell the person: ' +
+      PRICING_WINDOW_WORDS.month +
+      ' For several time prices the usual long price is fourWeek (28 days), before the calendar month, and with it the usual schedule is {kind: "fixedDays", days: 28, orWhen: "priceReached"}: invoice at least every 28 days, and as soon as the 28-day price is reached. Use orWhen only beside a fourWeek price; it needs serviceTerm, several time prices in the only component, and no cap, minimum, discount, metered use or advance billing. Tell the person: ' +
+      PRICE_REACHED_WORDS +
+      ' A cap can be a multiple of a rate ({rate, times}). A fee charged per seat, desk or unit sets perQuantity.',
   },
   addRecordType: {
     input: member('addRecordType'),
@@ -346,12 +400,12 @@ export const DRAFTER_KINDS = {
   declareLifecycle: {
     input: member('declareLifecycle'),
     guidance:
-      'Named states and actions on a tenant record type, or on its lines (entity = the chosen line table ID from addLineTable) when each line moves on its own; a line moves while its header is in a state with an action. Only when asked to count linked lines, set progress on the header. Select its lines’ required sourceLink to another line table, their decimal quantity and text unit fields, and apply and undo action labels from and back to the initial state. A stored cap names the source lines’ decimal quantity and text unit. A net cap names the earlier consuming record type in from, optionally subtracting another in minus. To give quantity back use reduce with the consuming record type in of. All must use the same source lines. Roles: success, attention, blocked, inProgress. from, to and initial are state labels. On a receipt with receiveStock, enteredUnits lets each line be entered in any unit: name the optional line fields the clerk fills (quantity, unit and, on a priced receipt, unitCost per that unit); receiveStock.unit and unitCost must then be optional fields, because only the conversion writes the stock unit and the cost per stock unit. Set cancels:true on an action only when the request says that action means the record’s work will not go ahead (a cancellation); never because of its name alone. The owner sees it on the review card, which also suggests it for an unmarked action named like Cancel, Void, Withdraw or Abandon. A cancelling action always releases stock the record holds.',
+      'Named states and actions on a tenant record type, or on its lines (entity = the chosen line table ID from addLineTable) when each line moves on its own; a line moves while its header is in a state with an action. Only when asked to count linked lines, set progress on the header. Select its lines’ required sourceLink to another line table, their decimal quantity and text unit fields, and apply and undo action labels from and back to the initial state. A stored cap names the source lines’ decimal quantity and text unit. A net cap names the earlier consuming record type in from, optionally subtracting another in minus. To give quantity back use reduce with the consuming record type in of. All must use the same source lines. Roles: success, attention, blocked, inProgress. from, to and initial are state labels. Set locked:true on a state only when the request says records must not be edited there (for example once approved): then neither the record nor its lines can be changed in it, by anybody. The initial state cannot be locked, and a locked state needs an action that leads on, or the role success or blocked when the record ends there. On a receipt with receiveStock, enteredUnits lets each line be entered in any unit: name the optional line fields the clerk fills (quantity, unit and, on a priced receipt, unitCost per that unit); receiveStock.unit and unitCost must then be optional fields, because only the conversion writes the stock unit and the cost per stock unit. receiveStock.trackingNumber names an optional text field of the line, such as Lot or serial, so an item followed by lot or serial number can be received; give the lines of every new receipt one. Set cancels:true on an action only when the request says that action means the record’s work will not go ahead (a cancellation); never because of its name alone. The owner sees it on the review card, which also suggests it for an unmarked action named like Cancel, Void, Withdraw or Abandon. A cancelling action always releases stock the record holds.',
   },
   extendLifecycle: {
     input: member('extendLifecycle'),
     guidance:
-      'Grow an existing lifecycle: new states (appended) and new actions between existing or new states, by label (cancels:true on a new action that cancels the record). Never rename, remove or reorder an existing state or action. At most twelve states in all. To say what an existing action means, send meanings alone (states and transitions empty): each names the action by its label and cancels:true when it cancels the record (its work will not go ahead), or cancels:false to take that back. Propose it only when the request says so, never from the action’s name alone. A cancelling action always releases stock the record holds, even when a later action can reopen it; declining a request for it never releases; it is refused while the record still has an open booking. On a record type whose lines take stock, say in stock (lines = the lines table’s parent relation ID) what moves do to held stock: moves lists actions by label (an existing one or one this change adds) with does holds, releases or leaves; any action not listed keeps what it does now, and a new action not listed leaves held stock as it is. A new action into a step no action leaves must release. takeIn replaces the steps (labels) where Take works; beforeApproval replaces the take steps and hold actions allowed before an approval. stock may travel with new states and actions or with meanings, so one change carries the move and its answer. Publishing holds or releases nothing: each record’s next move follows the new rule.',
+      'Grow an existing lifecycle: new states (appended) and new actions between existing or new states, by label (cancels:true on a new action that cancels the record). Never rename, remove or reorder an existing state or action. At most twelve states in all. To say what an existing action means, send meanings alone (states and transitions empty): each names the action by its label and cancels:true when it cancels the record (its work will not go ahead), or cancels:false to take that back. Propose it only when the request says so, never from the action’s name alone. A cancelling action always releases stock the record holds, even when a later action can reopen it; declining a request for it never releases; it is refused while the record still has an open booking. On a record type whose lines take stock, say in stock (lines = the lines table’s parent relation ID) what moves do to held stock: moves lists actions by label (an existing one or one this change adds) with does holds, releases or leaves; any action not listed keeps what it does now, and a new action not listed leaves held stock as it is. A new action into a step no action leaves must release. takeIn replaces the steps (labels) where Take works; beforeApproval replaces the take steps and hold actions allowed before an approval. stock may travel with new states and actions or with meanings, so one change carries the move and its answer. Publishing holds or releases nothing: each record’s next move follows the new rule. When a record with lines must stay editable after its first stage, send editableIn alone with the labels of the further stages; a stage no action leaves cannot be opened.',
   },
   requireApproval: {
     input: member('requireApproval'),
@@ -361,7 +415,7 @@ export const DRAFTER_KINDS = {
   declareJournalCostObject: {
     input: member('declareJournalCostObject'),
     guidance:
-      'Bind a manual journal to a company-owned record type. Choose a single header or line source and its relation ID. For a new optional link use a tenant relation ID.',
+      'Let a company-owned record type collect costs, so each of its records shows its own profit and loss. Any number of record types can. A manual journal can name one of them: to bind it, choose a listed journal operationId, a single header or line scope and its relation ID (for a new optional link a tenant relation ID). For every other type, or when no journal is listed, send kind and entityId alone.',
   },
   declareOpenItemPosting: {
     input: OpenItemPostingChoiceSchema,
@@ -401,7 +455,7 @@ export const DRAFTER_KINDS = {
   saveListView: {
     input: member('saveListView'),
     guidance:
-      'A tab on a list from Saved view targets: columns in order including the required record title, sort by at most three sortable columns, filter by at most three of: a declared filter value, a choice or Status value listed under that list (value is the option ID or its exact label), or { field, viewer: "linkedRecord" } for a link listed as mine ("only my jobs"). "Mine" narrows the list for everyone who opens it; it is not a permission. If someone asks to let people see only their own records, say a view only narrows and cannot restrict who may open the list, and offer a mine view instead; if no worker link is listed for the list, propose addLink to People first. Use empty arrays for no sort or no filters.',
+      'A tab on a list from Saved view targets: columns in order including the required record title, sort by at most three sortable columns, filter by at most three of: a declared filter value, a choice or Status value listed under that list (value is the option ID or its exact label), or { field, viewer: "linkedRecord" } for a link listed as mine ("only my jobs"). "Mine" narrows the list for everyone who opens it; it is not a permission. If someone asks to let people see only their own records, say a view only narrows and cannot restrict who may open the list, and offer a mine view instead; if no worker link is listed for the list, propose addLink to People first. To show what each row has been charged so far (billed already and not yet billed), set chargeSoFar: true, only on a list that says Charge so far: available; it is shown only, never posted, and if it is not available say a price rule that drafts onto an invoice must be added to that record type first. Use empty arrays for no sort or no filters.',
   },
   addMetricCard: {
     input: member('addMetricCard'),
@@ -421,7 +475,9 @@ export const DRAFTER_KINDS = {
   guardMove: {
     input: DRAFTER_SELECTION_SCHEMAS.guardMove,
     guidance:
-      'Make an action of a record type wait until the record it links to is in a stage ("Start on Assembly waits for the linked Fabrication to be Done"), from the Move rule targets: entity, one of its listed actions, one of its listed links, and stage IDs listed for that link. Every action into the same stage waits too. If no record is linked the action is refused. Omit message unless the person gave their own sentence. Needs its own draft.',
+      'Make an action of a record type wait until the record it links to is in a stage ("Start on Assembly waits for the linked Fabrication to be Done"), from the Move rule targets: entity, one of its listed actions, one of its listed links, and stage IDs listed for that link. Every action into the same stage waits too. If no record is linked the action is refused, unless whenEmpty is allow: then a record that links to none is not affected (use it when the link is optional). For a listed record type marked booked, notBooked true (with no link or states) looks at its own bookings instead: "Send to repair on Fleet unit while a booking waits". otherwise refuse (the default) stops the action; otherwise warn shows the person what was found before they confirm, and lets them go ahead (with a link it needs whenEmpty allow). For a listed record type with lines that carry answers, linesIn (lines, field, answers by their labels, optional when: a listed yes/no field, so only lines marked yes count) makes the action wait until those lines have a good answer, and names the lines that do not; a record without lines is refused too unless whenNone is allow. partsTaken true waits until everything the lines ask for was taken from stock, and clocksStopped true until nobody is clocked in on the record; each only where the target lists it. ' +
+      RECORD_FACT_GUIDANCE +
+      ' With whenEmpty, notBooked, linesIn, partsTaken, clocksStopped, linkedHereIn, countedInFull or warn there is no own message. One condition per draft. Or make the action wait for a signature on the record itself ("Accept waits until the customer has signed"): give signature, one of the signature slots listed for that record type, and no link, states, whenEmpty, notBooked or otherwise warn; from the stage that action leads to, the record can then no longer be edited. Omit message unless the person gave their own sentence. Needs its own draft.',
   },
   addCalculatedDisplayField: {
     input: DRAFTER_SELECTION_SCHEMAS.addCalculatedDisplayField,
@@ -483,7 +539,7 @@ export const DRAFTER_KINDS = {
   addLayoutRevision: {
     input: DRAFTER_SELECTION_SCHEMAS.addLayoutRevision,
     guidance:
-      'Create a section (label), rename a member, move a field to a destination section, or move a member up or down, on a listed layout, using its listed IDs.',
+      'Create a section (label), rename a member, move a field to a destination section, or move a member up or down, on a listed layout, using its listed IDs. On a create or edit form, hideFill removes the "Fill from file" button and showFill brings it back.',
   },
   addDateTimeField: {
     input: member('addDateTimeField'),
@@ -532,7 +588,7 @@ export const DRAFTER_KINDS = {
   declareOpenItem: {
     input: member('declareOpenItem'),
     guidance:
-      'Make a company-owned record type you built a document a counterparty owes or is owed: an invoice, bill or fee note (side debit), a payment, receipt or credit note (side credit); receivable for customers, payable for suppliers. It needs, earlier in the change set or already built: a required link to the counterparty (counterparty: its relation ID northstar.app:relation.custom_<record type local>_<link label local>), a currency field, a text number field, money fields Subtotal, Total, Applied and Balance on that currency, a lifecycle with Draft, Open, Partially settled, Settled and Void and the actions Issue (Draft to Open) and optionally Void (Open to Void), and either a line table with a money amount (lines: {relation: northstar.app:relation.custom_<record type local>_lines_parent, amountField}) or an entered money amount (amountField). Field IDs are northstar.app:field.custom_<record type local>_<label local>, line fields northstar.app:field.custom_<record type local>_lines_<label local>, states northstar.app:state.custom_<record type local>_<state label local>, actions northstar.app:transition.custom_<record type local>_<action label local>. numbering.prefix is the number prefix in capitals, such as INV. The number and figures are written only when issued and paid.',
+      'Make a company-owned record type you built a document a counterparty owes or is owed: an invoice, bill or fee note (side debit), a payment, receipt or credit note (side credit); receivable for customers, payable for suppliers. It needs, earlier in the change set or already built: a required link to the counterparty (counterparty: its relation ID northstar.app:relation.custom_<record type local>_<link label local>), a currency field, a text number field, money fields Subtotal, Total, Applied and Balance on that currency, a lifecycle with Draft, Open, Partially settled, Settled and Void and the actions Issue (Draft to Open) and optionally Void (Open to Void), and either a line table with a money amount (lines: {relation: northstar.app:relation.custom_<record type local>_lines_parent, amountField}) or an entered money amount (amountField). Field IDs are northstar.app:field.custom_<record type local>_<label local>, line fields northstar.app:field.custom_<record type local>_lines_<label local>, states northstar.app:state.custom_<record type local>_<state label local>, actions northstar.app:transition.custom_<record type local>_<action label local>. numbering.prefix is the number prefix in capitals, such as INV. The number and figures are written only when issued and paid. People can mark an issued customer document as sent; give sending "notMarked" only when the person wants that left out, or "marked" for a supplier document they do send.',
   },
   declareOpenItemApplication: {
     input: member('declareOpenItemApplication'),
@@ -553,7 +609,7 @@ export const DRAFTER_KINDS = {
   saveStaffRole: {
     input: member('saveStaffRole'),
     guidance:
-      'A company staff role made of listed application permission IDs (role.applicationPermissions), with a lower-case hyphenated roleKey and a label. A new roleKey adds a role; the roleKey of an existing role made of selected permissions replaces its selection. Only permissions the author holds are accepted, never staff management or all permissions. Nobody holds the role until an owner assigns it. Needs its own draft.',
+      'A company staff role made of listed application permission IDs (role.applicationPermissions), with a lower-case hyphenated roleKey and a label. A new roleKey adds a role; the roleKey of an existing role made of selected permissions replaces its selection. Only permissions the author holds are accepted, never staff management or all permissions. Set role.sharedNames to true only when the person asks that the role sees the names of items, contacts, locations, tax codes or price lists, which every company shares: it shows the name, code or number and unit of the shared types whose read permission the role also lists (contacts then include the customers of every company), and never credit limits, costs, prices, addresses, phone numbers or notes; record types the owner built, and their line tables, stay hidden, so never set it for those; leave it out otherwise, and keep it when changing a role that has it. Nobody holds the role until an owner assigns it. Needs its own draft.',
   },
   saveWorkflow: {
     input: WorkflowDraftSchema,
@@ -951,6 +1007,157 @@ export function drafterToolSchema(
 
 // The manual settlement builder checks length before trimming.
 const settlementName = z.string().max(80).trim().min(1);
+const numberPrefix = z
+  .string()
+  .regex(/^[A-Z][A-Z0-9]{0,7}$/u)
+  .meta({ description: 'A number prefix in capitals, such as JOB' });
+
+/**
+ * AI-NEW-RECORD-1: every choice of the signed-in Builder's form "New record
+ * with lines", in the form's own words. The first listed choice is the record
+ * type the form was opened on; the others are the links the author may read.
+ */
+const linkedDocumentInput = ([, ...links]: readonly [string, ...string[]]) => {
+  const link = z.strictObject({
+    target: z
+      .enum(links as [string, ...string[]])
+      .meta({ description: 'A listed record type ID' }),
+    label: settlementName,
+  });
+  const linked = {
+    headerReference: link
+      .optional()
+      .meta({ description: 'A required link on each record, e.g. Customer' }),
+    reference: link
+      .optional()
+      .meta({ description: 'A required link on each line, e.g. Item' }),
+  };
+  return z.strictObject({
+    kind: z.literal('linkedDocument'),
+    label: settlementName.meta({ description: 'The new record type' }),
+    // With no readable record type the two links are not offered at all.
+    ...(links.length ? linked : ({} as typeof linked)),
+    linesLabel: settlementName.meta({ description: 'The line table' }),
+    valueLabel: settlementName.meta({
+      description: 'The main field of each line, e.g. Quantity',
+    }),
+    valueType: z.enum(STAFF_LINE_VALUE_TYPES),
+    columns: z
+      .array(
+        z.strictObject({
+          label: settlementName,
+          format: z.enum(STAFF_LINE_FORMATS),
+        }),
+      )
+      .max(3)
+      .optional()
+      .meta({ description: 'Up to three more required line fields' }),
+    timeEntries: z.boolean().optional(),
+    stock: z.enum(['take', 'valued', ...STAFF_STOCK_PLANS]).optional(),
+    enteredUnits: z.boolean().optional(),
+    stockLimitLabel: settlementName.optional(),
+    progressLabel: settlementName.optional(),
+    progressBaseUnit: z.boolean().optional(),
+    progressRateLabel: settlementName.optional(),
+    openApproval: z.boolean().optional(),
+    partReturns: z.boolean().optional(),
+    recordCost: z.boolean().optional(),
+    invoice: z
+      .strictObject({
+        label: settlementName,
+        amountLabel: settlementName.meta({
+          description: 'The label of one money column',
+        }),
+        prefix: numberPrefix,
+        stages: z
+          .array(z.enum(PLANNED_STAGE_LABELS))
+          .min(1)
+          .max(PLANNED_STAGE_LABELS.length)
+          .optional()
+          .meta({
+            description:
+              'Only when asked: bill lines only while the record is in one of these; left out, in every stage except Cancelled',
+          }),
+        receipt: z
+          .strictObject({
+            label: settlementName,
+            prefix: numberPrefix,
+            applicationLabel: settlementName,
+          })
+          .optional()
+          .meta({ description: 'The customer payment for this invoice' }),
+      })
+      .optional(),
+  });
+};
+
+/** AI-NEW-RECORD-1: what the form would post for the same choices. */
+export interface LinkedDocumentProposal {
+  readonly label: string;
+  readonly fieldType: StaffLineValueType;
+  readonly document: LinkedDocumentChoice;
+}
+export function linkedDocumentProposal(
+  selection: z.infer<ReturnType<typeof linkedDocumentInput>>,
+): LinkedDocumentProposal {
+  const {
+    kind: _kind,
+    label,
+    valueType,
+    stock,
+    columns,
+    timeEntries,
+    enteredUnits,
+    progressBaseUnit,
+    openApproval,
+    partReturns,
+    recordCost,
+    headerReference,
+    reference,
+    stockLimitLabel,
+    progressLabel,
+    progressRateLabel,
+    invoice,
+    ...names
+  } = selection;
+  void _kind;
+  // An unticked box or an empty control is absent, as when it is posted.
+  return {
+    label,
+    fieldType: valueType,
+    document: {
+      ...names,
+      ...(columns?.length && { columns }),
+      ...(headerReference && { headerReference }),
+      ...(reference && { reference }),
+      ...(stock === 'take' && { stock: true as const }),
+      ...(stock === 'valued' && { stock: 'withCost' as const }),
+      ...(isStaffStockPlan(stock) && { stock }),
+      ...(stockLimitLabel && { stockLimitLabel }),
+      ...(progressLabel && { progressLabel }),
+      ...(progressRateLabel && { progressRateLabel }),
+      ...(progressBaseUnit && { progressBaseUnit: true as const }),
+      ...(enteredUnits && { enteredUnits: true as const }),
+      ...(openApproval && { openApproval: true as const }),
+      ...(partReturns && { partReturns: true as const }),
+      ...(recordCost && { recordCost: true as const }),
+      ...(timeEntries && { timeEntries: true as const }),
+      ...(invoice && {
+        invoice: {
+          label: invoice.label,
+          amountLabel: invoice.amountLabel,
+          prefix: invoice.prefix,
+          ...(invoice.stages && {
+            stages: PLANNED_STAGE_LABELS.filter((label) =>
+              invoice.stages!.includes(label),
+            ),
+          }),
+          ...(invoice.receipt && { receipt: invoice.receipt }),
+        },
+      }),
+    },
+  };
+}
 
 /**
  * BUILDER-REFUND-CHOICE-1: a change set may be drafted as one typed
@@ -959,6 +1166,10 @@ const settlementName = z.string().max(80).trim().min(1);
  * only a listed choice and its own words. Each entry is offered only when
  * the caller's targets list a choice for it; add an entry to add a selection.
  */
+const additionPrefix = z
+  .string()
+  .regex(/^[A-Z][A-Z0-9]{0,7}$/u)
+  .meta({ description: 'A number prefix in capitals, each one different' });
 export const CHANGE_SET_SELECTIONS = {
   customerCreditRefund: {
     /** The listed choices this selection draws on, or none (not offered). */
@@ -984,6 +1195,39 @@ export const CHANGE_SET_SELECTIONS = {
       }),
     guidance:
       'To refund a customer their available credit in cash, draft {kind: "changeSet", selection: {kind: "customerCreditRefund", credit, label, applicationLabel, prefix}} with no patches: credit is a listed refundable customer credit ID, label names the new refund record type, applicationLabel the record type that applies the credit to it, prefix its number prefix. Issuing a refund debits the customer’s receivable and credits cash; nothing is paid by drafting it. Never void a payment to refund it.',
+  },
+  // DEPOSIT-HOLD-1: the refund's builder with the record the money is held
+  // for. The reader checks heldFor against this author's own list.
+  customerCreditHold: {
+    choices: (targets: {
+      customerCreditRefunds?: readonly { credit: string }[];
+      heldMoneyTargets?: readonly unknown[];
+    }) =>
+      targets.heldMoneyTargets?.length
+        ? (targets.customerCreditRefunds ?? []).map((choice) => choice.credit)
+        : [],
+    input: (credits: readonly [string, ...string[]]) =>
+      z.strictObject({
+        kind: z.literal('customerCreditHold'),
+        credit: z.enum(credits).meta({
+          description: 'A listed customer credit ID the money is taken from',
+        }),
+        heldFor: z.string().min(1).max(180).meta({
+          description: 'A listed record type ID money can be held for',
+        }),
+        label: name.meta({ description: 'The new held-money record type' }),
+        applicationLabel: name.meta({
+          description: 'The new record type applying the credit to the hold',
+        }),
+        prefix: z
+          .string()
+          .regex(/^[A-Z][A-Z0-9]{0,7}$/u)
+          .meta({
+            description: 'Held-money number prefix in capitals, such as HM',
+          }),
+      }),
+    guidance:
+      'To hold money received from a customer against a record (a deposit owed back, never income), draft {kind: "changeSet", selection: {kind: "customerCreditHold", credit, heldFor, label, applicationLabel, prefix}} with no patches: credit is a listed customer credit ID, heldFor a listed record type ID, label names the new held-money record type, applicationLabel the record type that applies the credit to it, prefix its number prefix. Issuing a hold debits the customer’s receivable and credits a liability. To give the money back or use it on an invoice, a person releases the applied amount and voids the hold, then refunds or applies the credit. Nothing is held by drafting it.',
   },
   supplierSettlement: {
     choices: (targets: {
@@ -1044,9 +1288,147 @@ export const CHANGE_SET_SELECTIONS = {
         applicationLabel: settlementName.meta({
           description: 'The new record type applying a receipt to an invoice',
         }),
+        goesTo: z.literal('bank').optional().meta({
+          description:
+            'Only when this money lands in the bank by itself, such as a transfer; leave it out when a person takes it to the bank',
+        }),
       }),
     guidance:
-      'To record customer payments that are later deposited to the bank, draft {kind: "changeSet", selection: {kind: "customerReceipt", target, label, prefix, applicationLabel}} with no patches: target is a listed customer invoice record type ID, label and prefix name the receipt type and its number prefix, applicationLabel the type that applies a receipt to an invoice. A receipt credits the receivable and debits undeposited funds; the money reaches the bank account only when a person deposits it (Deposit receipts on the company page), and is then reconciled against the bank statement. Nothing is posted or deposited by drafting it.',
+      'To record customer payments that are later deposited to the bank, draft {kind: "changeSet", selection: {kind: "customerReceipt", target, label, prefix, applicationLabel, goesTo?}} with no patches: target is a listed customer invoice record type ID, label and prefix name the receipt type and its number prefix, applicationLabel the type that applies a receipt to an invoice. A receipt credits the receivable and debits undeposited funds; the money reaches the bank account only when a person deposits it (Deposit receipts on the company page), and is then reconciled against the bank statement. For a way of paying that lands in the bank by itself (a transfer), add goesTo: "bank": that receipt type debits the bank account and never waits for a deposit. Nothing is posted or deposited by drafting it.',
+  },
+  /** OWNER-PURCHASE-2: the credit note the Customize form builds. */
+  creditNote: {
+    choices: (targets: { creditNotes?: readonly { target: string }[] }) =>
+      (targets.creditNotes ?? []).map((choice) => choice.target),
+    input: (documents: readonly [string, ...string[]]) =>
+      z.strictObject({
+        kind: z.literal('creditNote'),
+        target: z
+          .enum(documents)
+          .meta({ description: 'A listed bill or invoice record type ID' }),
+        label: settlementName.meta({
+          description: 'The new credit note record type',
+        }),
+        prefix: z
+          .string()
+          .regex(/^[A-Z][A-Z0-9]{0,7}$/u)
+          .meta({
+            description: 'Credit number prefix in capitals, such as SC',
+          }),
+        applicationLabel: settlementName.meta({
+          description: 'The new record type applying a credit to the document',
+        }),
+        creditRole: z
+          .enum([
+            ...STAFF_CREDIT_ROLES.payable.map((choice) => choice.role),
+            ...STAFF_CREDIT_ROLES.receivable.map((choice) => choice.role),
+          ])
+          .meta({
+            description:
+              'The account the credit goes against: expense or other_expense for a payable document, revenue or discounts_given for a receivable one, or credit.invoice_lines to take back chosen lines of one untaxed customer invoice on its own account. purchase_price_variance only for a payable type listed with goods, when the credit is for goods that went back to the supplier',
+          }),
+      }),
+    guidance:
+      'To record what a supplier or customer agreed to take off an open bill or invoice, draft {kind: "changeSet", selection: {kind: "creditNote", target, label, prefix, applicationLabel, creditRole}} with no patches: target is a listed bill or invoice record type ID (an invoice type whose revenue is recognized over months is never listed: report unsupported for it), label and prefix name the credit type and its number prefix, applicationLabel the type that applies a credit to the document, creditRole the account the credit goes against, which the author must have named (ask when the request does not say). For a credit that takes back chosen lines or part of an issued customer invoice, creditRole is northstar.openitem:credit.invoice_lines: each line then names the invoice line, never above what was billed less earlier credits; report unsupported when that invoice has sales tax. When the credit is for goods that went back to the supplier and the target lists goods, creditRole is northstar.ledger:role.purchase_price_variance: each credit then names the return, its lines and quantities; report unsupported when the target lists no goods. A credit moves no stock and no money, changes no stock cost and calculates no tax. Nothing is posted by drafting it.',
+  },
+  /**
+   * BUILDER-EXISTING-1: the Customize form "Add to <record type>"
+   * (draftRecordAdditions). The reader checks the boxes against the type's
+   * own offers; the form is where the author changes and saves them.
+   */
+  recordAdditions: {
+    choices: (targets: { recordAdditions?: readonly { entityId: string }[] }) =>
+      (targets.recordAdditions ?? []).map((choice) => choice.entityId),
+    input: (types: readonly [string, ...string[]]) =>
+      z.strictObject({
+        kind: z.literal('recordAdditions'),
+        target: z
+          .enum(types)
+          .meta({ description: 'A listed existing record type ID' }),
+        timeEntries: z.literal(true).optional(),
+        recordCost: z.literal(true).optional(),
+        partReturns: z.literal(true).optional(),
+        returnCredit: z.literal(true).optional(),
+        orderedOn: z
+          .strictObject({
+            recordType: z.string().meta({
+              description: 'A listed order type ID of that record type',
+            }),
+            expected: z.literal(true).optional(),
+          })
+          .optional(),
+        goodsBack: z
+          .strictObject({
+            label: settlementName.meta({
+              description: 'The new record type that sends goods back',
+            }),
+            againLabel: settlementName.meta({
+              description:
+                'The new record type that takes goods of a billed return in again',
+            }),
+          })
+          .optional(),
+        invoice: z
+          .strictObject({
+            label: settlementName.meta({
+              description: 'The new customer invoice record type',
+            }),
+            prefix: additionPrefix,
+            amount: z
+              .string()
+              .meta({ description: 'A listed amount ID of that type' }),
+            customer: z
+              .string()
+              .meta({ description: 'The customer ID listed with it' }),
+            stages: z.array(settlementName).min(1).max(12).optional().meta({
+              description:
+                'Only when asked: listed stage labels to bill in; left out, every stage except a cancelled one',
+            }),
+            receipt: z
+              .strictObject({
+                label: settlementName.meta({
+                  description: 'The new customer payment record type',
+                }),
+                prefix: additionPrefix,
+                applicationLabel: settlementName.meta({
+                  description:
+                    'The new record type applying a payment to an invoice',
+                }),
+              })
+              .optional(),
+          })
+          .optional(),
+      }),
+    guidance:
+      'To let people clock in and out on a record type that exists already, record the cost of taken stock on it, let part of a slip come back (partReturns), offer a filled-in credit note draft for billed goods that came back (returnCredit; it issues nothing), let what its lines are short of be ordered for them (orderedOn: a listed order type as recordType, with expected true for a date the order is expected on), or bill its lines on a customer invoice, draft {kind: "changeSet", selection: {kind: "recordAdditions", target, timeEntries, recordCost, partReturns, returnCredit, orderedOn, invoice}} with no patches: target is a listed record type ID; send true only for a listed box the request asks for; invoice names a new invoice type, its number prefix, a listed amount and customer pair, only when the request says in which stages to bill, stages (listed stage labels; left out, every stage except a cancelled one) and, when payments are asked for, receipt with the payment type, its own prefix and the type that applies it. A box listed as together cannot be drafted alone. Records that exist already keep everything stored on them. To let goods of an arrival go back to the supplier, send only goodsBack with two new names, on a type that lists it; nothing else goes with it.',
+  },
+  /**
+   * AI-NEW-RECORD-1: the signed-in Builder's "New record with lines". Only
+   * `proposeLinkedDocument` lists choices for it, and its answer fills in the
+   * form; it is never saved from here.
+   */
+  linkedDocument: {
+    choices: (targets: {
+      linkedDocuments?: {
+        readonly parent: { readonly target: string };
+        readonly links: readonly { readonly target: string }[];
+      };
+    }) =>
+      targets.linkedDocuments
+        ? [
+            targets.linkedDocuments.parent.target,
+            ...targets.linkedDocuments.links.map((link) => link.target),
+          ]
+        : [],
+    input: linkedDocumentInput,
+    guidance: [
+      'To propose a new record type with lines, draft {kind: "changeSet", selection: {kind: "linkedDocument", label, linesLabel, valueLabel, valueType, ...}} with no patches. The answer only fills in a form a person then checks, previews and saves; nothing is saved by it.',
+      'Every record already has a required Name and a required link to the record type the form was opened on, and every line a line number and a required Description: do not add them again. A money column adds one Currency to the record.',
+      'headerReference is one more required link on the record (the customer or supplier); reference is one required link on each line (the item). Both name a listed record type ID. columns are up to three more required line fields.',
+      'stock needs reference and valueType number or exactDecimal: "take" takes the lines from stock by quantity, "valued" at moving average cost; "supply" plans incoming stock, "demand" outgoing; "demandAndTake" plans outgoing stock and takes it on confirmation, "demandAndTakeWithCost" the same at moving average cost; "receive", "receiveAgainstLines", "receiveAgainstSupply" and "receiveAgainstSupplyWithCost" receive stock and need headerReference and exactDecimal (the last three name the source record type as headerReference).',
+      'timeEntries: people clock in and out on each record. openApproval: opening a record needs an approval (supply, demand and the two demandAndTake actions only). partReturns: part of a slip can come back, with the question whether it is sent again (take, valued and the two demandAndTake actions only); set it with those actions unless the person wants whole slips only. recordCost: the cost of taken stock is recorded on each record (demandAndTakeWithCost only). enteredUnits: lines may be entered in any unit (take, valued or a receive action, exactDecimal). stockLimitLabel names an optional maximum per slip (demandAndTake actions, exactDecimal). progressLabel names a second record type that tracks partial quantities (supply or demand, exactDecimal), with optional progressBaseUnit and progressRateLabel.',
+      'invoice bills the lines: it needs headerReference (the customer), a demandAndTake action and amountLabel naming one money column; its receipt records the customer payment, with another prefix. Leave out everything the person did not ask for.',
+    ].join(' '),
   },
 } as const;
 export type ChangeSetSelectionKind = keyof typeof CHANGE_SET_SELECTIONS;
@@ -1056,8 +1438,15 @@ export const CHANGE_SET_SELECTION_KINDS = Object.freeze(
 /** The selection kinds with at least one listed choice in these targets. */
 export function offeredChangeSetSelections(targets: {
   customerCreditRefunds?: readonly { credit: string }[];
+  heldMoneyTargets?: readonly { target: string }[];
   supplierSettlements?: readonly { target: string }[];
   customerReceipts?: readonly { target: string }[];
+  creditNotes?: readonly { target: string }[];
+  recordAdditions?: readonly { entityId: string }[];
+  linkedDocuments?: {
+    readonly parent: { readonly target: string };
+    readonly links: readonly { readonly target: string }[];
+  };
 }): Readonly<
   Partial<Record<ChangeSetSelectionKind, readonly [string, ...string[]]>>
 > {

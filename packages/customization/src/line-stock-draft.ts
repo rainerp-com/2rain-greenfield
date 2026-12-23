@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import {
+  PART_RETURNS_SENTENCE,
   lineStockApprovalGate,
   lineStockCancellingMoves,
   lineStockEndingMoves,
@@ -8,9 +9,11 @@ import {
 import {
   LINE_STOCK_SENTENCES,
   declareLineStock,
+  hasPartReturns,
   heldLinesLabel,
   recordedLineStock,
 } from './apply/line-stock.js';
+import { PUT_BACK_ACCOUNTS_CAUTION } from './existing-record-cautions.js';
 import { isLineEntity } from './apply/editor.js';
 import { isTenantId, namespaceOf } from './apply/shared.js';
 import { hasStockCostInputs } from './line-stock.js';
@@ -107,7 +110,20 @@ export interface LineStockTarget {
   /** COST-OBJECT-SOURCES-2 (review L5): these lines already take stock with
    * cost; the only choice left is to add the record's cost link. Every other
    * choice lists exactly what was recorded. */
-  readonly adds?: 'costObjectLink';
+  /**
+   * STOCK-DIMENSIONS-1: optional decimal and text fields on the lines a
+   * person may enter a quantity and its unit in; the conversion then writes
+   * the chosen quantity and unit in the item's own stock unit.
+   */
+  readonly enteredQuantities: readonly LineStockChoice[];
+  readonly enteredUnits: readonly LineStockChoice[];
+  /** RETURN-PART-2: or that part of a slip can come back; what else was
+   * recorded is repeated from `recorded`. */
+  readonly adds?: 'costObjectLink' | 'partReturns';
+  readonly recorded?: {
+    readonly limitPerSlip?: string;
+    readonly costObjectLink?: 'record';
+  };
 }
 
 const id = z.string().min(1).max(180).meta({ description: 'ID' });
@@ -143,9 +159,20 @@ export const LineStockDraft = z.strictObject({
     })
     .optional(),
   costObjectLink: z.literal('record').optional(),
+  /** STOCK-DIMENSIONS-1: listed fields the person enters in; needs unit. */
+  enteredUnits: z.strictObject({ quantity: id, unit: id }).optional(),
+  /** RETURN-PART-2: a person says how many of each line come back. */
+  partReturns: z.literal(true).optional(),
 });
 
-export function lineStockTargets(source: unknown): LineStockTarget[] {
+/** CUSTOMIZE-OPEN-1: `only` works out one record type's targets, no other's. */
+export function lineStockTargets(
+  source: unknown,
+  only?: string,
+): LineStockTarget[] {
+  // One answer for the whole source, however many types ask.
+  let valued: boolean | undefined;
+  const canValue = () => (valued ??= hasStockCostInputs(source));
   const namespace = namespaceOf(source as Row);
   const entities = new Map(
     rows(source, 'entities').map((e) => [String(e.entityId), e]),
@@ -177,24 +204,16 @@ export function lineStockTargets(source: unknown): LineStockTarget[] {
       .map((f) => ({ id: String(f.fieldId), label: String(f.label) }));
   const fieldLabel = (fieldId: string) =>
     String(fields.find((f) => f.fieldId === fieldId)?.label ?? fieldId);
-  const linkTarget = (
-    lines: string,
-    recordType: string,
-  ): LineStockTarget | undefined => {
+  /** What can still be added to lines that already take stock, one by one. */
+  const additions = (lines: string, recordType: string): LineStockTarget[] => {
     const recorded = recordedLineStock(source as never, lines);
-    if (!recorded) return undefined;
+    if (!recorded) return [];
     const host = (recorded.take.lineStock as Row).host as Row;
     const binding = recorded.issue.documentPosting as Row;
     const location = host.location as Row;
-    if (
-      binding.costing !== 'movingAverage' ||
-      binding.costObjectLink !== undefined ||
-      host.limitPerSlip !== undefined ||
-      !rows(source, 'costObjects').some((c) => c.entityId === recordType)
-    )
-      return undefined;
+    const valued = binding.costing === 'movingAverage';
     const relation = String(location.relation);
-    return {
+    const repeated = {
       recordType,
       label: label(recordType),
       lines,
@@ -211,21 +230,47 @@ export function lineStockTargets(source: unknown): LineStockTarget[] {
         {
           id: relation,
           label: linkLabel(relation),
-          on: location.on === 'line' ? 'line' : 'header',
+          on: location.on === 'line' ? ('line' as const) : ('header' as const),
         },
       ],
-      costings: ['withCost'],
+      costings: [valued ? ('withCost' as const) : ('quantityOnly' as const)],
       moves: [],
       approval: false,
       states: [],
-      recordsCost: true,
-      adds: 'costObjectLink',
+      recordsCost: valued,
+      enteredQuantities: [],
+      enteredUnits: [],
     };
+    return [
+      ...(valued &&
+      binding.costObjectLink === undefined &&
+      host.limitPerSlip === undefined &&
+      rows(source, 'costObjects').some((c) => c.entityId === recordType)
+        ? [{ ...repeated, adds: 'costObjectLink' as const }]
+        : []),
+      ...(hasPartReturns(source as Row, recorded)
+        ? []
+        : [
+            {
+              ...repeated,
+              adds: 'partReturns' as const,
+              recorded: {
+                ...(host.limitPerSlip !== undefined && {
+                  limitPerSlip: String(host.limitPerSlip),
+                }),
+                ...(binding.costObjectLink !== undefined && {
+                  costObjectLink: 'record' as const,
+                }),
+              },
+            },
+          ]),
+    ];
   };
   const targets: LineStockTarget[] = [];
   for (const parent of relations) {
     if (parent.ownership !== 'parentScopedChild') continue;
     const recordType = String(targetOf(parent.targetEntity));
+    if (only !== undefined && recordType !== only) continue;
     const lineEntityId = String(targetOf(parent.sourceEntity));
     const host = entities.get(recordType);
     if (
@@ -240,8 +285,7 @@ export function lineStockTargets(source: unknown): LineStockTarget[] {
     // L8: these lines already take stock; review L5: unless they take it
     // with cost, without the link, on a record type that is a cost object.
     if (entities.has(deriveLineStockIds(lineEntityId).slipEntityId)) {
-      const edit = linkTarget(String(parent.relationId), recordType);
-      if (edit) targets.push(edit);
+      targets.push(...additions(String(parent.relationId), recordType));
       continue;
     }
     const items = links(lineEntityId, 'item');
@@ -255,6 +299,19 @@ export function lineStockTargets(source: unknown): LineStockTarget[] {
       lineEntityId,
       (type) => type.kind === 'textFieldType' || type.kind === 'enumFieldType',
     );
+    const optional = (keep: (type: Row) => boolean) =>
+      fields
+        .filter(
+          (f) =>
+            targetOf(f.entity) === lineEntityId &&
+            f.presence === 'optional' &&
+            keep((f.fieldType ?? {}) as Row),
+        )
+        .map((f) => ({ id: String(f.fieldId), label: String(f.label) }));
+    const enteredQuantities = optional(
+      (type) => type.kind === 'exactDecimalFieldType',
+    );
+    const enteredUnits = optional((type) => type.kind === 'textFieldType');
     const locations = [
       ...links(lineEntityId, 'location').map((l) => ({
         ...l,
@@ -323,9 +380,7 @@ export function lineStockTargets(source: unknown): LineStockTarget[] {
       quantities,
       units,
       locations,
-      costings: hasStockCostInputs(source as never)
-        ? ['quantityOnly', 'withCost']
-        : ['quantityOnly'],
+      costings: canValue() ? ['quantityOnly', 'withCost'] : ['quantityOnly'],
       moves: moves.map((m) => ({
         ...m,
         approved: gate.approval && !gate.holdMoves.includes(m.id),
@@ -335,6 +390,8 @@ export function lineStockTargets(source: unknown): LineStockTarget[] {
       recordsCost: rows(source, 'costObjects').some(
         (c) => c.entityId === recordType,
       ),
+      enteredQuantities,
+      enteredUnits,
     };
     // The record-level rules: apply must accept the first choice.
     const trial = lineStockMember(target, {
@@ -407,6 +464,16 @@ function lineStockMember(
     ...(choice.costObjectLink !== undefined && {
       costObjectLink: choice.costObjectLink,
     }),
+    ...(choice.enteredUnits !== undefined && {
+      enteredUnits: {
+        quantity: choice.enteredUnits.quantity,
+        unit: choice.enteredUnits.unit,
+      },
+    }),
+    ...target.recorded,
+    ...(choice.partReturns !== undefined && {
+      partReturns: choice.partReturns,
+    }),
   } as DeclareLineStock;
 }
 
@@ -420,7 +487,11 @@ export function draftLineStock(
   input: unknown,
 ): DeclareLineStock {
   const choice = LineStockDraft.parse(input);
-  const target = targets.find((t) => t.lines === choice.lineTable);
+  // Lines that already take stock may offer two additions: one at a time.
+  const adds = choice.partReturns ? 'partReturns' : 'costObjectLink';
+  const listing = targets.filter((t) => t.lines === choice.lineTable);
+  const target =
+    listing.find((t) => t.adds === undefined || t.adds === adds) ?? listing[0];
   if (!target)
     throw new Error(
       'Choose listed lines of a record type you built, with a link to an Item and a number field.',
@@ -436,9 +507,24 @@ export function draftLineStock(
       `Choose a number field on ${target.linesLabel} for how many are used: ${target.quantities.map((c) => c.label).join(', ')}.`,
     );
   if (
+    target.adds === 'partReturns' &&
+    (choice.partReturns !== true ||
+      choice.costing !== target.costings[0] ||
+      choice.unit !== target.units[0]?.id ||
+      choice.noun !== undefined ||
+      choice.hold !== undefined ||
+      choice.takeIn !== undefined ||
+      choice.beforeApproval !== undefined ||
+      choice.costObjectLink !== undefined)
+  )
+    throw new Error(
+      `${target.label} ${target.linesLabel} already take stock; this change only lets part of a slip come back. Leave every other choice as listed.`,
+    );
+  if (
     target.adds === 'costObjectLink' &&
     (choice.costObjectLink !== 'record' ||
       choice.costing !== 'withCost' ||
+      choice.partReturns !== undefined ||
       choice.unit !== target.units[0]?.id ||
       // Review C2: an edit adds the link only; a hold, a take step or an
       // approval exception asked for with it is refused, never dropped.
@@ -530,6 +616,15 @@ export function draftLineStock(
     throw new Error(
       `Record part costs on each ${target.label} only when it is a cost object and stock is taken with cost.`,
     );
+  if (
+    choice.enteredUnits !== undefined &&
+    (choice.unit === undefined ||
+      !listed(target.enteredQuantities, choice.enteredUnits.quantity) ||
+      !listed(target.enteredUnits, choice.enteredUnits.unit))
+  )
+    throw new Error(
+      `To enter another unit, choose the unit field the conversion fills and listed optional fields on ${target.linesLabel} for what the person enters.`,
+    );
   return lineStockMember(target, choice);
 }
 
@@ -570,10 +665,14 @@ export function lineStockSentence(
   target: LineStockTarget,
   costing: 'quantityOnly' | 'withCost' = 'quantityOnly',
   recordsCost = false,
+  entered = false,
+  partReturns = false,
 ): string {
+  if (target.adds === 'partReturns')
+    return `${target.label} ${target.linesLabel} already take stock, and a slip comes back whole. With this change part of a slip can come back. ${PART_RETURNS_SENTENCE} Slips already confirmed can come back in part too; what is back already stays back.${target.costings[0] === 'withCost' ? ` ${PUT_BACK_ACCOUNTS_CAUTION}` : ''}`;
   if (target.adds === 'costObjectLink')
     return `${target.label} ${target.linesLabel} already take stock at moving average cost. When stock accounting is on, each slip confirmed from now on also records its cost of sales on its ${target.label}, so the parts count in its profit; a put back reverses it on the same ${target.label}. Slips already confirmed keep the posting they had.`;
-  return `Each ${target.linesLabel} line of a ${target.label} that names an Item takes that many from stock when a person presses Take, and puts back what is returned. A person confirms every slip.${costing === 'withCost' ? ` Each slip is charged to its ${target.label} at moving average cost.` : ''}${costing === 'withCost' && recordsCost ? ` When stock accounting is on, the cost of sales is recorded on the ${target.label} and counts in its profit; a put back reverses it on the same ${target.label}.` : ''}`;
+  return `Each ${target.linesLabel} line of a ${target.label} that names an Item can take up to that many from stock when a person presses Take, and puts back what is returned. A person confirms every slip.${costing === 'withCost' ? ` Each slip is charged to its ${target.label} at moving average cost.` : ''}${costing === 'withCost' && recordsCost ? ` When stock accounting is on, the cost of sales is recorded on the ${target.label} and counts in its profit; a put back reverses it on the same ${target.label}.` : ''}${entered ? " A person may enter the quantity in another unit; a Unit conversion turns it into the item's own stock unit exactly, or the line is refused." : ''}${partReturns ? ` ${PART_RETURNS_SENTENCE}` : ''}`;
 }
 
 /**

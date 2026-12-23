@@ -2,6 +2,7 @@ import { catalogDefinition } from './document-generation-draft.js';
 import { bindOpenItems, isOpenItemIssue } from '@north-star/canonical-model';
 import type { z } from 'zod';
 
+import { BILLING_LINE_WORDS_LIMIT } from '../../canonical-model/src/billing.js';
 import { canonicalZone } from '../../canonical-model/src/date-time-field.js';
 import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
 import { isTenantId, localOf } from './apply/shared.js';
@@ -14,6 +15,7 @@ import {
   type BilledWork,
   type BindRatePlan,
 } from './billing-binding.js';
+import { chargeStagesFor, type ChargeStages } from './charge-stages.js';
 import { bookingSetTargets } from './booking-set.js';
 import { postingRoleLabel } from './open-item-posting.js';
 import { relationLabels } from './relation-labels.js';
@@ -82,6 +84,9 @@ export interface RatePlanBindingTargets {
     readonly boundCurrency?: string;
     /** What each of its bindings bills already. */
     readonly bound?: readonly BilledWork[];
+    /** BOOKED-STAGES-1: the stages its charges can be generated in, present
+     * only when its bookings are limited to stages. The draft adds them. */
+    readonly chargeStages?: ChargeStages;
   }[];
   readonly invoices: readonly {
     readonly entityId: string;
@@ -91,12 +96,16 @@ export interface RatePlanBindingTargets {
     readonly roleIds: readonly string[];
     /** A taxed invoice: every drafted line names a tax code. */
     readonly taxed: boolean;
+    /** Plain text fields of its lines, one of which may take the reason for
+     * each amount; absent when they have none. */
+    readonly lineTexts?: readonly BindingChoice[];
   }[];
 }
 
 /** The drafted choice: the member without `schemaVersion` and `ids`. */
 export const BindRatePlanDraft = BindRatePlanSchema.omit({
   schemaVersion: true,
+  stages: true,
   ids: true,
 });
 export type BindRatePlanChoice = z.infer<typeof BindRatePlanDraft>;
@@ -176,6 +185,7 @@ export function ratePlanBindingTargets(
     .map((e) => {
       const entityId = String(e.entityId);
       const bound = billed.get(entityId);
+      const chargeStages = chargeStagesFor(source, entityId);
       const own = fields.filter((f) => targetOf(f.entity) === entityId);
       const choose = (keep: (f: Row, type: Row) => boolean) =>
         own
@@ -230,6 +240,7 @@ export function ratePlanBindingTargets(
           }),
           bound: bound.work,
         }),
+        ...(chargeStages && { chargeStages }),
       };
     })
     // A customer and a currency read different fields: a type whose only
@@ -264,6 +275,24 @@ export function ratePlanBindingTargets(
           )
             return [];
           const counterRole = item.posting?.counterRole;
+          const classifying = [
+            counterRole?.lineRoleFieldId,
+            binding.tax?.lineTaxCodeFieldId,
+            binding.tax?.lineExemptionReasonFieldId,
+            binding.tax?.lineExemptComponentsFieldId,
+          ];
+          const lineTexts = fields
+            .filter(
+              (f) =>
+                targetOf(f.entity) === item.lines!.entityId &&
+                (f.fieldType as Row | undefined)?.kind === 'textFieldType' &&
+                Number((f.fieldType as Row).maximumLength) >=
+                  BILLING_LINE_WORDS_LIMIT &&
+                f.presence === 'optional' &&
+                !classifying.includes(String(f.fieldId)),
+            )
+            .sort((a, b) => Number(a.orderKey) - Number(b.orderKey))
+            .map((f) => ({ id: String(f.fieldId), label: String(f.label) }));
           return [
             {
               entityId: item.entityId,
@@ -274,6 +303,7 @@ export function ratePlanBindingTargets(
                   ? [...counterRole.allowedRoleIds]
                   : [],
               taxed: binding.tax?.lineTaxCodeFieldId !== undefined,
+              ...(lineTexts.length && { lineTexts }),
             },
           ];
         })
@@ -426,6 +456,14 @@ export function draftRatePlanBinding(
       throw new Error(
         `Choose a required customer link to the record the ${invoice.label} is addressed to.`,
       );
+    const { wordsField } = choice.drafts;
+    if (
+      wordsField !== undefined &&
+      !listed(invoice.lineTexts ?? [], wordsField)
+    )
+      throw new Error(
+        `Choose a listed text field on the lines of ${invoice.label} for the reason of each amount.`,
+      );
     const lines = choice.drafts.lines ?? [];
     const seen = new Set<string>();
     for (const line of lines) {
@@ -472,6 +510,10 @@ export function draftRatePlanBinding(
         );
     }
   }
+  if (choice.drafts && type.chargeStages?.states.length === 0)
+    throw new Error(
+      `The bookings of ${type.label} are limited to stages that lead to no common one, so there is no stage to bill it in. Change those limits first.`,
+    );
   const { quantity } = choice.roles;
   return {
     kind: 'bindRatePlan',
@@ -493,7 +535,11 @@ export function draftRatePlanBinding(
       drafts: {
         documentType: choice.drafts.documentType,
         ...(choice.drafts.lines && { lines: choice.drafts.lines }),
+        ...(choice.drafts.wordsField && {
+          wordsField: choice.drafts.wordsField,
+        }),
       },
     }),
+    ...(choice.drafts && type.chargeStages && { stages: type.chargeStages }),
   } as BindRatePlan;
 }

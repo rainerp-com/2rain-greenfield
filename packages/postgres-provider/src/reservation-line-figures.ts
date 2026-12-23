@@ -173,6 +173,15 @@ function settlementOf(view: IssuedRequestRuntimeView, lines: string) {
   return { ...read, lineUnitFieldId: unit as string };
 }
 
+function exactQuantity(raw: unknown, otherwise: string): bigint {
+  if (typeof raw !== 'string') return unavailable('quantity', otherwise);
+  try {
+    return fulfillmentQuantity(raw);
+  } catch {
+    return unavailable('quantity', otherwise);
+  }
+}
+
 /** Net taken from stock for the read line, as the release settles it. */
 async function shippedOf(input: ReservationLineFiguresInput): Promise<bigint> {
   const { gateway, view, release, line } = input;
@@ -293,12 +302,13 @@ async function shippedOf(input: ReservationLineFiguresInput): Promise<bigint> {
     return { record: record!, links: stated };
   };
 
-  /** Every row of a list scoped to one referencing record, or refuse. */
+  /** Every row of a list scoped to one referencing record, or to one parent, or refuse. */
   const referencing = async (
     queryId: string,
     entityId: string,
     relationId: string,
     recordId: string,
+    through: 'referenceScope' | 'parentScope' = 'referenceScope',
   ) => {
     const query = registeredSemanticQueryFromPinnedView(view, queryId);
     if (
@@ -320,7 +330,6 @@ async function shippedOf(input: ReservationLineFiguresInput): Promise<bigint> {
         'A released filter may hide shipments or returns.',
       );
     relationOf(relationId, entityId);
-    const referenceScope = { relationId, recordId };
     const records: SemanticRecordDto[] = [];
     let cursor: string | null = null;
     let total: number | null = null;
@@ -342,15 +351,15 @@ async function shippedOf(input: ReservationLineFiguresInput): Promise<bigint> {
               search: '',
               sort: [],
               relationLabels: [],
-              referenceScope,
+              [through]: { relationId, recordId },
             },
           },
         }),
       );
       const coverage = page.listCoverage;
       if (
-        coverage.referenceScope?.relationId !== relationId ||
-        coverage.referenceScope.recordId !== recordId ||
+        coverage[through]?.relationId !== relationId ||
+        coverage[through].recordId !== recordId ||
         coverage.truncatedByMaximum ||
         coverage.includeArchived ||
         coverage.pageOffset !== records.length ||
@@ -405,8 +414,12 @@ async function shippedOf(input: ReservationLineFiguresInput): Promise<bigint> {
       line.lineId,
     );
     const unitFieldId = s.lineUnitFieldId;
-    const slipCancelled = new Map<string, Promise<boolean>>();
-    const counts = (slipId: string) => {
+    // Per slip: null when nothing of it is out, else what is back of its lines.
+    const slipCancelled = new Map<
+      string,
+      Promise<ReadonlyMap<string, bigint> | null>
+    >();
+    const backOf = (slipId: string) => {
       let known = slipCancelled.get(slipId);
       if (!known) {
         known = (async () => {
@@ -419,7 +432,8 @@ async function shippedOf(input: ReservationLineFiguresInput): Promise<bigint> {
           if (slip.links[s.slipHostRelationId] !== line.orderId)
             unavailable('identity', 'A slip of this line is on another order.');
           if (slip.record.values[s.slipStateFieldId] !== s.takenState)
-            return false;
+            return null;
+          const returned = new Map<string, bigint>();
           // A full return of the slip to this order cancels what it took.
           for (const back of await referencing(
             s.returnQueryId,
@@ -438,10 +452,60 @@ async function shippedOf(input: ReservationLineFiguresInput): Promise<bigint> {
               read.links[s.returnHostRelationId] !== line.orderId
             )
               unavailable('identity', 'A return of this slip is elsewhere.');
-            if (read.record.values[s.returnStateFieldId] === s.returnedState)
-              return false;
+            if (read.record.values[s.returnStateFieldId] !== s.returnedState)
+              continue;
+            // RETURN-PART-1: only a return with its own lines leaves any out.
+            const own = s.returnLine;
+            const parts = own
+              ? await referencing(
+                  own.queryId,
+                  own.entityId,
+                  own.parentRelationId,
+                  back.recordId.toLowerCase(),
+                  'parentScope',
+                )
+              : [];
+            if (!own || !parts.length) return null;
+            for (const part of parts) {
+              const stated = await get(
+                own.entityId,
+                part.recordId.toLowerCase(),
+                [
+                  own.quantityFieldId,
+                  ...(own.closedFieldId ? [own.closedFieldId] : []),
+                ],
+                [own.parentRelationId, own.originalLineRelationId],
+              );
+              const original = stated.links[own.originalLineRelationId];
+              if (
+                stated.links[own.parentRelationId] !==
+                  back.recordId.toLowerCase() ||
+                !original
+              )
+                unavailable('identity', 'A return line is elsewhere.');
+              // RETURN-PART-2: what is back and not owed again leaves the line
+              // settled for that much.
+              const closed =
+                own.closedFieldId === undefined
+                  ? null
+                  : (stated.record.values[own.closedFieldId] ?? null);
+              returned.set(
+                original!,
+                (returned.get(original!) ?? 0n) +
+                  exactQuantity(
+                    stated.record.values[own.quantityFieldId],
+                    'A return line has no exact quantity.',
+                  ) -
+                  (closed === null
+                    ? 0n
+                    : exactQuantity(
+                        closed,
+                        'A return line has no exact quantity.',
+                      )),
+              );
+            }
           }
-          return true;
+          return returned;
         })();
         slipCancelled.set(slipId, known);
       }
@@ -463,19 +527,16 @@ async function shippedOf(input: ReservationLineFiguresInput): Promise<bigint> {
         unavailable('identity', 'A slip line of this line is of another item.');
       const slipId = read.links[s.lineParentRelationId];
       if (!slipId) unavailable('missing', 'A slip line has no slip.');
-      if (!(await counts(slipId!))) continue;
-      const raw = read.record.values[s.lineQuantityFieldId];
-      if (typeof raw !== 'string')
-        unavailable('quantity', 'A slip line has no exact quantity.');
-      let quantity: bigint;
-      try {
-        quantity = fulfillmentQuantity(raw as string);
-      } catch {
-        return unavailable('quantity', 'A slip line has no exact quantity.');
-      }
-      if (quantity < 0n)
+      const returned = await backOf(slipId!);
+      if (!returned) continue;
+      const quantity = exactQuantity(
+        read.record.values[s.lineQuantityFieldId],
+        'A slip line has no exact quantity.',
+      );
+      const back = returned.get(listed.recordId.toLowerCase()) ?? 0n;
+      if (quantity < 0n || back < 0n || back > quantity)
         unavailable('quantity', 'A slip line takes less than nothing.');
-      shipped += quantity;
+      shipped += quantity - back;
     }
     return { shipped, facts: facts.join('\n') };
   };

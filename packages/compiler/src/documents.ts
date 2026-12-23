@@ -1,4 +1,5 @@
 import type { VersionedNormalizedApplicationPackage } from '@north-star/canonical-model';
+import { lockedStatesOf } from '../../canonical-model/src/locked-stages.js';
 import { canonicalize } from '../../canonical-model/src/canonicalize.js';
 import { customerDecisionBookingRefusal } from '../../canonical-model/src/cancel-effects.js';
 import {
@@ -23,6 +24,8 @@ import {
   type CustomerLinkDefinition,
 } from '../../canonical-model/src/document-template-schema.js';
 import type { DocumentSignatureFieldDefinition } from '../../canonical-model/src/schemas.js';
+import { anyOfTextEqualities } from '../../canonical-model/src/predicate-kernel.js';
+import { signedMoveGuards } from '../../canonical-model/src/formula-validation-bindings.js';
 import { compileDocumentTemplates } from './document-templates.js';
 
 export function compileDocuments(
@@ -290,6 +293,7 @@ export function compileDocuments(
         .map((surface) => surface.surfaceId),
     });
   }
+  const signing = signingStages(definition, fields);
   return {
     payload: {
       kind: 'documentsPayload',
@@ -297,6 +301,7 @@ export function compileDocuments(
       bindings,
       fields,
       categories,
+      ...(signing.length && { signingStages: signing }),
       ...(links && {
         customerLinks: links,
         contactTasks: links.map(contactTask),
@@ -405,6 +410,8 @@ export function customerDecisionRefusal(
       // LINKED-STEP-MOVE M10 (amendment 6): a move that does a linked step is
       // pressed by a person only; the Decide door runs no step.
       transition.linkedSteps ||
+      // BOOKING-EDGES-1: the Decide door looks at no other record.
+      transition.conditions ||
       !priorStateOnly(
         operation.precondition,
         machine.stateField.fieldId,
@@ -444,6 +451,105 @@ export function customerDecisionRefusal(
 }
 
 /**
+ * BOOKED-STAGES-1: where the action that waits for a signature leaves only
+ * stages the owner locked, the document to sign is made only there. It can be
+ * sent only while the record is as it was printed, so nothing is sent to the
+ * customer from any other stage, such as one before the approval. A design
+ * without a locked stage there keeps making its document in every stage.
+ */
+function signingStages(
+  definition: V6Package,
+  fields: readonly DocumentField[],
+) {
+  const slots = fields.flatMap((f) =>
+    f.type === 'signature' && f.lifecycle !== 'retired' ? [f] : [],
+  );
+  const guards = signedMoveGuards(definition);
+  const stagesOf = (slot: (typeof slots)[number]) => {
+    const machine = (definition.stateMachines ?? []).find(
+      (m) => m.lifecycle !== 'retired' && m.entity.targetId === slot.entityId,
+    );
+    if (!machine) return null;
+    const waiting = new Set(
+      guards
+        .filter((guard) => guard.fieldId === slot.fieldId)
+        .flatMap((guard) => guard.boundOperationIds),
+    );
+    const moved = new Set(
+      definition.operations.flatMap((o) =>
+        waiting.has(o.operationId) && o.effect.kind === 'transitionStateEffect'
+          ? [o.effect.transition.targetId]
+          : [],
+      ),
+    );
+    const from = new Set(
+      machine.transitions
+        .filter((t) => moved.has(t.transitionId))
+        .map((t) => t.fromState.targetId),
+    );
+    const locked = new Set(lockedStatesOf(machine));
+    return from.size && [...from].every((state) => locked.has(state))
+      ? {
+          stateFieldId: machine.stateField.fieldId,
+          states: machine.states
+            .filter((state) => from.has(state.stateId))
+            .map(({ stateId, label }) => ({ stateId, label })),
+        }
+      : null;
+  };
+  return [...new Set(slots.map((slot) => slot.source.templateId))].flatMap(
+    (templateId) => {
+      const stages = slots
+        .filter((slot) => slot.source.templateId === templateId)
+        .map(stagesOf);
+      const [first] = stages;
+      if (!first || stages.some((s) => s === null)) return [];
+      const states = new Map(
+        stages.flatMap((s) => s!.states.map((x) => [x.stateId, x] as const)),
+      );
+      return [
+        {
+          templateId,
+          stateFieldId: first.stateFieldId,
+          states: [...states.values()],
+        },
+      ];
+    },
+  );
+}
+
+/**
+ * BOOKED-STAGES-1: a stage locked by the owner in which the record, or one of
+ * its lines, can still be changed. The setting is a promise to the owner, so
+ * a release that does not keep it is refused.
+ */
+export function lockedStageRefusal(
+  revision: VersionedNormalizedApplicationPackage,
+): { subjectId: string; message: string } | null {
+  // The parts read here have one shape in every language version.
+  const definition = revision as V6Package;
+  for (const machine of definition.stateMachines ?? []) {
+    if (machine.lifecycle === 'retired') continue;
+    const locked = lockedStatesOf(machine);
+    if (!locked.length) continue;
+    const editable = editableStates(
+      definition,
+      machine.entity.targetId,
+      machine,
+    );
+    const open =
+      editable === 'every' ? locked[0] : locked.find((s) => editable.has(s));
+    if (open === undefined) continue;
+    const label = machine.states.find((s) => s.stateId === open)?.label;
+    return {
+      subjectId: open,
+      message: `Records cannot be edited while they are “${label ?? open}”, but this design still allows it there: an edit that asks for approval, or lines that are edited on their own.`,
+    };
+  }
+  return null;
+}
+
+/**
  * The states in which the header or its lines can still be changed. A header
  * update operation guards the header and, as the parent guard, every line
  * write (create, update, archive, restore); only a precondition on the prior
@@ -473,6 +579,12 @@ function editableStates(
   if (hasLines && updates.length === 0) return 'every';
   const states = new Set<string>();
   for (const update of updates) {
+    // SIGNED-MOVE-1: "any of these states" names each state it allows.
+    const any = anyOfTextEqualities(update.precondition);
+    if (any && any.fieldId === machine.stateField.fieldId) {
+      for (const state of any.values) states.add(state);
+      continue;
+    }
     const p = update.precondition as {
       kind?: unknown;
       operator?: unknown;
@@ -594,6 +706,8 @@ function signatureSlotRefusal(
   if (owner)
     return `Each signature slot has its own consent; “${slot.consent.title}” is already used by the signature slot “${owner.label}”.`;
   consentOwners.set(slot.consent.consentId, slot);
+  if (slot.lifecycle === 'retired' && slotReferenced(definition, slot.fieldId))
+    return `A move waits for the signature slot “${slot.label}”, so the slot cannot be retired.`;
   // A retired slot is history (section 3.4): it keeps its label and its
   // consent number, and is exempt from the rules only new requests need.
   if (slot.lifecycle === 'retired') return null;
@@ -640,20 +754,87 @@ function signatureSlotRefusal(
     )
   )
     return 'The signer must be a contact named on this record through a stored link designated for a contact.';
-  if (slotReferenced(definition, slot.fieldId))
+  const waiting = signedMoveGuards(definition).filter(
+    ({ fieldId, targetId }) =>
+      fieldId === slot.fieldId && targetId === slot.entityId,
+  );
+  // SIGNED-MOVE-1: a move may wait for the slot, and nothing else reads it.
+  if (
+    slotReferenced(
+      definition,
+      slot.fieldId,
+      new Set(waiting.map(({ ruleId }) => ruleId)),
+    )
+  )
     return 'A signature slot cannot be used by a formula, rule, workflow, template or other field.';
+  for (const guard of waiting) {
+    const refusal = signedMoveRefusal(definition, slot, guard);
+    if (refusal) return refusal;
+  }
   return null;
 }
 
-/** True when the slot's ID appears anywhere outside its own declaration. */
-function slotReferenced(definition: V6Package, fieldId: string): boolean {
+/**
+ * True when the slot's ID appears anywhere outside its own declaration. A
+ * move guard whose whole predicate is "this slot is signed" is the one use
+ * allowed; the caller names those rules.
+ */
+function slotReferenced(
+  definition: V6Package,
+  fieldId: string,
+  waiting: ReadonlySet<string> = new Set(),
+): boolean {
   const quoted = JSON.stringify(fieldId);
   return Object.entries(definition).some(
     ([key, value]) =>
       key !== 'documentFields' &&
       key !== 'customerLinks' &&
-      JSON.stringify(value ?? null).includes(quoted),
+      JSON.stringify(
+        key === 'formulaRules' && Array.isArray(value)
+          ? (value as readonly { ruleId?: unknown }[]).filter(
+              ({ ruleId }) => !waiting.has(String(ruleId)),
+            )
+          : (value ?? null),
+      ).includes(quoted),
   );
+}
+
+/**
+ * SIGNED-MOVE-1: what the customer signed must still be the record after the
+ * move. So a move that waits for a signature changes no field itself, and
+ * lands in a state where neither the record nor its lines can be edited (the
+ * rule a customer decision already has).
+ */
+function signedMoveRefusal(
+  definition: V6Package,
+  slot: DocumentSignatureFieldDefinition,
+  guard: { readonly boundOperationIds: readonly string[] },
+): string | null {
+  const machine = definition.stateMachines.find(
+    (m) => m.lifecycle !== 'retired' && m.entity.targetId === slot.entityId,
+  );
+  const editable = machine
+    ? editableStates(definition, slot.entityId, machine)
+    : 'every';
+  for (const operationId of guard.boundOperationIds) {
+    const effect = definition.operations.find(
+      (o) => o.operationId === operationId,
+    )?.effect;
+    const move =
+      effect?.kind === 'transitionStateEffect'
+        ? machine?.transitions.find(
+            (t) => t.transitionId === effect.transition.targetId,
+          )
+        : undefined;
+    if (!move)
+      return `A rule waits for the signature “${slot.label}” on a move this record type does not have.`;
+    // Values asked for with an approval are written by the same press.
+    if (move.argumentFields ?? move.approval?.argumentFields)
+      return `“${move.label}” waits for the signature “${slot.label}”, so it cannot also change fields of the record.`;
+    if (editable === 'every' || editable.has(move.toState.targetId))
+      return `“${move.label}” waits for the signature “${slot.label}”, so it must lead to a state where the record can no longer be edited.`;
+  }
+  return null;
 }
 
 function signLinkRefusal(

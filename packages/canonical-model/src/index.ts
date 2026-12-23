@@ -1,8 +1,10 @@
+export * from './block-host.js';
 export * from './board.js';
 export * from './logic-block.js';
 export * from './logic-block-use.js';
 export * from './capability-inserts.js';
 export * from './capability-moves.js';
+export * from './bill-stages.js';
 export * from './cancel-effects.js';
 export * from './time-totals.js';
 export * from './calendar-view.js';
@@ -22,6 +24,7 @@ export {
   STAFF_ROLES_SURFACE_READER,
   VIEWER_FILTER_SURFACE_READER,
   LIST_FILTER_SURFACE_READER,
+  SHOWN_TOTAL_SURFACE_READER,
   CURRENCY_MINOR_UNITS_V0,
   REPORT_SOURCE_READER,
   ACCOUNT_LINK_TARGET_MODEL_READER,
@@ -129,6 +132,7 @@ export {
 export {
   canonicalAuthoredProjection,
   canonicalizeNormalized,
+  isParsedPackage,
   normalizeApplicationPackage,
   parseAuthoredApplicationPackageJson,
   parseNormalizedApplicationPackageJson,
@@ -251,6 +255,7 @@ export * from './logical-field.js';
 export * from './logical-field-bindings.js';
 export * from './line-rows.js';
 export * from './move-approval.js';
+export * from './record-read-query.js';
 export * from './map-view.js';
 export * from './map-viewport.js';
 export {
@@ -260,7 +265,14 @@ export {
   type DocumentTemplateRevision,
 } from './document-template-schema.js';
 export * from './surface-presentation-schema.js';
-export { listNeedsListFilterReader } from './surface-list.js';
+export {
+  listNeedsListFilterReader,
+  listNeedsRunningChargeReader,
+  RUNNING_CHARGE_PAGE_LIMIT,
+  LIST_TOTAL_PAGE_LIMIT,
+  listShowsTotals,
+  surfacesShowTotals,
+} from './surface-list.js';
 export * from './surface-presentation.js';
 export {
   ApprovalApproverSchema,
@@ -284,7 +296,9 @@ export type {
 } from './line-totals-schema.js';
 export * from './quantity-entry.js';
 export * from './open-item.js';
+export * from './open-item-returned-goods.js';
 export * from './open-item-detail.js';
+export * from './open-item-history.js';
 export * from './recognition.js';
 export * from './progress.js';
 export * from './progress-reader.js';
@@ -294,19 +308,28 @@ export * from './posting-rule.js';
 export * from './match-variance.js';
 export * from './document-posting.js';
 export * from './line-stock.js';
+export * from './taken-billing-words.js';
 export * from './permission-by-name.js';
+export * from './shared-names.js';
+export * from './item-costs.js';
 export * from './structure.js';
 export * from './item-flow.js';
 export * from './posted-delivery.js';
 export * from './posted-charge.js';
 export * from './posted-charge-values.js';
 export * from './time-clock.js';
+export * from './due-again.js';
 export * from './work-log.js';
+export * from './stock-cost.js';
 export * from './linked-step.js';
+export * from './step-catalog.js';
 export * from './link-set.js';
 export * from './link-set-dependents.js';
 export * from './document-posting-engines.js';
 export * from './ledger-document-posting.js';
 export * from './document-generation.js';
+export * from './line-words.js';
+export * from './time-billing.js';
 export * from './header-reads.js';
 export * from './line-pricing.js';
+export * from './priced-supply.js';

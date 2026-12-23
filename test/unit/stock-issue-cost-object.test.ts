@@ -38,6 +38,7 @@ import {
   tip,
   type Authored,
 } from '../helpers/line-stock-fixture.js';
+import { withoutLineNumbers } from '../helpers/without-line-numbers.js';
 
 type Row = Record<string, unknown>;
 const rows = (a: Authored, key: string) => (a[key] ?? []) as Row[];
@@ -84,7 +85,7 @@ test('the take names its own record as the cost line’s record, and needs its r
   );
   assert.equal(declaresStockCostObject(to), true);
   assert.equal(
-    postingOperationReaderFloors(to)[0],
+    postingOperationReaderFloors(withoutLineNumbers(to))[0],
     STOCK_COST_OBJECT_OPERATION_READER,
     'a runtime that drops the record could serve this release',
   );
@@ -142,6 +143,28 @@ test('the approval says where the part cost goes', () => {
     text,
     /records its cost of sales on its "Repair order".*reverses the cost on the same Repair order/u,
   );
+});
+
+// STOCK-BOOKS-CARRY-2 (ruling O2): recording part costs in profit changes what
+// the journal says, so the accounts are confirmed again, for both actions.
+test('the approval says that recording part costs asks for the accounts again', () => {
+  const plain = lineStockMember(PARTS, { costing: 'withCost' });
+  const from = applied([hostChange(), costObject, plain]);
+  const render = (to: ReturnType<typeof applied>) =>
+    renderReleaseDiff({
+      diff: { changes: [] } as never,
+      from: from as never,
+      to: to as never,
+      storage: [],
+    }).lines.filter((line) => /it stops when this goes live/u.test(line));
+  assert.deepEqual(render(from), []);
+  const said = render(applied([hostChange(), costObject, plain, recorded]));
+  assert.equal(said.length, 2, said.join('\n'));
+  for (const line of said)
+    assert.match(
+      line,
+      /^Where a company has stock accounting switched on for “[^”]+” on “[^”]+”, it stops when this goes live, until the accounts are confirmed again\.$/u,
+    );
 });
 
 test('the drafter offers the choice only where the builder does', () => {

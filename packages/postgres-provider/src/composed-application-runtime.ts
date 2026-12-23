@@ -1,3 +1,5 @@
+import { orderedForRead } from './ordered-for-read.js';
+import { supplierCreditsWaiting } from './supplier-credits-waiting.js';
 import { customCatalogOverride } from '../../runtime/src/priced-customer.js';
 import { releaseScopeLockKey } from './verification-leftovers.js';
 import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
@@ -5,6 +7,9 @@ import { PostgresRecordImportGateway } from './record-import-jobs.js';
 import type { RecordImportGateway } from '../../runtime/src/record-import.js';
 import type { RecordApprovalGateway } from '../../runtime/src/record-approvals.js';
 import type { TimeClockGateway } from './time-clock.js';
+import type { DueAgainGateway } from './due-again-read.js';
+import type { OpenAccountsGateway } from './open-accounts.js';
+import type { RecordMergeGateway } from './record-merge.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import type { RecordTemplateLibrary } from '../../runtime/src/record-template-library.js';
 import {
@@ -149,14 +154,35 @@ import {
   AI_EMPLOYEE_MANAGE_BINDING,
   type CurrentPolicyPermissionBinding,
 } from './current-policy.js';
+import { bankDepositTaskInputReview } from './bank-deposit-review.js';
 import { intercompanyTaskInputReview } from './intercompany-review.js';
 import { fixedAssetTaskInputReview } from './fixed-asset-review.js';
+import { stockCostTaskInputReview } from './stock-cost-review.js';
 import { stockSetupTaskInputReview } from './stock-setup-review.js';
+import { supplierReturnReview } from './supplier-return-review.js';
 import {
   bankCompletionTaskInputReview,
   bankMatchTaskInputReview,
   composedTaskInputReview,
 } from './bank-completion-review.js';
+import { chargesSoFar } from './charge-so-far.js';
+import { returnCreditRead } from './docgen-credit.js';
+import { whoHasRead } from './who-has-read.js';
+import { unbilledLinesRead } from './unbilled-lines-read.js';
+import { documentSendReader } from './document-send.js';
+import {
+  raisedFromRead,
+  recordInvoicedRead,
+  storedInvoiceLinks,
+} from './record-invoiced-read.js';
+import { recordLinkedFiguresRead } from './record-linked-figures-read.js';
+import { stockNumberTraceRead } from './stock-number-trace.js';
+import { stockNumbersRead } from './stock-numbers-read.js';
+import {
+  stockTrackingScreens,
+  type StockTrackingScreens,
+} from './stock-tracking-screens.js';
+import { ratePrices } from './rate-prices.js';
 import { createTaskJournal, type TaskJournalStore } from './task-journal.js';
 import { localDemoActor } from '../../runtime/src/local-demo-actor.js';
 import { TAX_CATALOG_BINDINGS } from './tax-catalog.js';
@@ -280,10 +306,40 @@ export interface ComposedApplicationRuntime {
   readonly recordApprovals: RecordApprovalGateway;
   /** TIME-CLOCK: the viewer's own clock (indicator, own clock-out). */
   readonly timeClock: TimeClockGateway;
+  /** AGEING-STATEMENTS-1: who owes what at a day, and one account's statement. */
+  readonly openAccounts: OpenAccountsGateway;
+  /** SERVICE-DUE-1: what is due again, worked out when read. */
+  readonly dueAgain: DueAgainGateway;
+  /** MERGE-RECORDS-1: one duplicate record becomes another. */
+  readonly recordMerges: RecordMergeGateway;
   /** WORK-LOG: the viewer's display name. */
   readonly viewer: { displayName(view: never): Promise<string | null> };
   /** STOCK-ACCOUNT-SETUP-1 and ACCOUNTING-WIRING-1 (bank Complete): the Task review steps. */
   readonly taskInputReview: ReturnType<typeof composedTaskInputReview>;
+  /** RENTAL-FORMS-1: the price form of a record a rate plan bills. */
+  readonly ratePrices: ReturnType<typeof ratePrices>;
+  readonly chargesSoFar: ReturnType<typeof chargesSoFar>;
+  /** RETURN-CREDIT-1: billed goods that came back, on the pages. */
+  readonly returnCredit: ReturnType<typeof returnCreditRead>;
+  /** MARK-SENT-1: what was recorded about sending an issued document. */
+  readonly documentSends: ReturnType<typeof documentSendReader>;
+  /** REPAIR-EDGES-1: a bill's stored link to its source, read both ways. */
+  readonly recordInvoiced: ReturnType<typeof recordInvoicedRead>;
+  readonly raisedFrom: ReturnType<typeof raisedFromRead>;
+  /** BILL-LINES-STAGE-1: what a button that bills lines has not drafted. */
+  readonly unbilledLines: ReturnType<typeof unbilledLinesRead>;
+  /** PART-FOR-JOB-1: what was ordered for a record, and what an order is for. */
+  readonly orderedFor: ReturnType<typeof orderedForRead>;
+  readonly whoHas: ReturnType<typeof whoHasRead>;
+  /** COST-MANY-1: figures of the cost-collecting records that link here. */
+  readonly linkedFigures: ReturnType<typeof recordLinkedFiguresRead>;
+  /** LOT-SERIAL-2: the lot and serial switch, and the item page's note. */
+  readonly stockTracking: StockTrackingScreens;
+  readonly stockNumbers: ReturnType<typeof stockNumbersRead> & {
+    readonly trace: ReturnType<typeof stockNumberTraceRead>;
+  };
+  /** SUPPLIER-CREDIT-1: billed goods that went back and are not credited. */
+  readonly creditsWaiting: ReturnType<typeof supplierCreditsWaiting>;
   /** TASKS-SURVIVE-1: a confirmed Task's journal, finished after a restart. */
   readonly taskJournal: TaskJournalStore;
   readonly documents: DocumentGateway | null;
@@ -541,6 +597,9 @@ export async function createComposedApplicationRuntime(
       documents,
       timeClock,
       viewer,
+      openAccounts,
+      dueAgain,
+      recordMerges,
     } = composeServingGateways(
       runtimePool,
       evidencePool,
@@ -598,13 +657,50 @@ export async function createComposedApplicationRuntime(
       recordApprovals,
       timeClock,
       viewer,
+      openAccounts,
+      dueAgain,
+      recordMerges,
       taskInputReview: composedTaskInputReview(
         stockSetupTaskInputReview(runtimePool),
         bankCompletionTaskInputReview(runtimePool),
         bankMatchTaskInputReview(runtimePool),
+        bankDepositTaskInputReview(runtimePool),
         intercompanyTaskInputReview(runtimePool),
         fixedAssetTaskInputReview(runtimePool),
+        stockCostTaskInputReview(runtimePool),
+        supplierReturnReview(runtimePool, queryGateway),
       ),
+      ratePrices: ratePrices(runtimePool),
+      chargesSoFar: chargesSoFar(runtimePool, queryGateway),
+      returnCredit: returnCreditRead(
+        runtimePool,
+        queryGateway,
+        async (view, operationId, company) =>
+          (await operationGateway.previewTaskEligibility(
+            view as never,
+            [operationId],
+            company,
+          )) === 'eligible',
+      ),
+      documentSends: documentSendReader(runtimePool, queryGateway),
+      recordInvoiced: recordInvoicedRead(
+        queryGateway,
+        storedInvoiceLinks(runtimePool),
+      ),
+      raisedFrom: raisedFromRead(queryGateway, storedInvoiceLinks(runtimePool)),
+      unbilledLines: unbilledLinesRead(runtimePool, queryGateway),
+      orderedFor: orderedForRead(queryGateway, runtimePool),
+      whoHas: whoHasRead(runtimePool, queryGateway),
+      linkedFigures: recordLinkedFiguresRead(
+        queryGateway,
+        recordInvoicedRead(queryGateway, storedInvoiceLinks(runtimePool)),
+      ),
+      stockTracking: stockTrackingScreens(runtimePool),
+      stockNumbers: {
+        ...stockNumbersRead(runtimePool, queryGateway),
+        trace: stockNumberTraceRead(runtimePool, queryGateway),
+      },
+      creditsWaiting: supplierCreditsWaiting(runtimePool, queryGateway),
       taskJournal: createTaskJournal(runtimePool),
       documents,
       recordImports:
@@ -1131,7 +1227,12 @@ async function selectBootRelease(
     };
   } catch (error) {
     if (error instanceof UnsupportedReleaseRuntimeCapabilityError) throw error;
-    if (!previous || options.releaseSelection?.kind === 'rollback') throw error;
+    const { recordUpgradeRefusal, stockUnitsOut } =
+      await import('./customization-service.js');
+    if (!previous || options.releaseSelection?.kind === 'rollback')
+      throw stockUnitsOut(error, 'roll back again.') ?? error;
+    // UNIT-STOCK-2: a unit that is out keeps the old release live; say so.
+    const unitsOut = stockUnitsOut(error, 'start the application again.');
     const verified = await readVerifiedServing(runtimePool, runtimeContext);
     if (!verified) throw error;
     const serving = await loadServingRelease(
@@ -1142,11 +1243,11 @@ async function selectBootRelease(
     await reconcileInventoryScopeToPointer(admin, identities.runtime, verified);
     const refusal = {
       status: 'refused' as const,
-      code: 'CUSTOMIZE_UPGRADE_FAILED',
-      message:
-        'The proposed platform release could not be activated. The verified release is still live.',
+      code: unitsOut?.code ?? 'CUSTOMIZE_UPGRADE_FAILED',
+      message: unitsOut
+        ? `${unitsOut.message} The verified release is still live.`
+        : 'The proposed platform release could not be activated. The verified release is still live.',
     };
-    const { recordUpgradeRefusal } = await import('./customization-service.js');
     const diagnostic =
       baseReleaseRoot && /^[a-f0-9]{64}$/u.test(baseReleaseRoot)
         ? await recordUpgradeRefusal(runtimePool, runtimeContext, {
@@ -1745,6 +1846,34 @@ export async function withReleaseScopeLock<T>(
   } finally {
     client.release();
   }
+}
+
+/**
+ * GENERATE-POOL-1: the connection that holds the release-scope lock, for a
+ * step that takes a pool. The callers queued on the lock may hold every other
+ * admin connection until this one gives the lock back, so a second one may
+ * never come. The step's transactions run on it one after another; its own
+ * session lock is not theirs and stays.
+ */
+export function lockedConnectionAsPool(client: pg.PoolClient): pg.Pool {
+  let turn: Promise<void> = Promise.resolve();
+  const connect = async (): Promise<pg.PoolClient> => {
+    const before = turn;
+    let release!: () => void;
+    turn = new Promise((resolve) => {
+      release = resolve;
+    });
+    await before;
+    return new Proxy(client, {
+      get(target, property) {
+        // A connection broken meanwhile fails its holder's next statement.
+        if (property === 'release') return release;
+        const value: unknown = Reflect.get(target, property, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+  };
+  return { connect } as unknown as pg.Pool;
 }
 
 /**

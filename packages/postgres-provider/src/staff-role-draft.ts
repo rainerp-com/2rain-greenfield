@@ -1,6 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { Pool } from 'pg';
 import {
+  SHARED_NAMES_PERMISSION_ID,
   canonicalize,
   parseNormalizedApplicationPackageJson,
 } from '@north-star/canonical-model';
@@ -25,6 +26,7 @@ import { isStaffRequest, withTrustedRequestRead } from './request-context.js';
 import {
   staffReviewNotSent,
   staffReviewOffer,
+  staffSaveWaits,
   submitConfirmedStaffChange,
   type StaffReviewNotSent,
 } from './staff-refund-draft.js';
@@ -37,6 +39,8 @@ import {
 export interface StaffRoleDraftRequest {
   readonly label: string;
   readonly permissionIds: readonly string[];
+  /** SHARED-NAMES-1 */
+  readonly sharedNames?: boolean;
 }
 
 /** What the people who hold the role now would lose (narrowing ruling). */
@@ -79,6 +83,7 @@ export type StaffRoleDraftResult =
               readonly reviewToken: string;
             }
           | { readonly status: 'saved' | 'reused'; readonly withheld: string }
+          | StaffReviewNotSent
         >;
         submit?(
           token: string,
@@ -108,31 +113,51 @@ export type StaffRoleDraftResult =
  * single company does.
  */
 function heldScopes(
-  rows: readonly { company: string | null; permission_id: string }[],
+  rows: readonly {
+    company: string | null;
+    permission_id: string;
+    /** SHARED-NAMES-1: held in a role that sees the shared names. */
+    names: boolean;
+  }[],
 ) {
   const everywhere = new Set<string>();
   const companies = new Map<string, Set<string>>();
+  // SHARED-NAMES-1: what a person may put in a role that sees shared names:
+  // what they hold everywhere, or in a role that sees those names itself.
+  const seeing = new Map<string, Set<string>>();
   for (const row of rows) {
     if (row.company === null) everywhere.add(row.permission_id);
     else {
       const set = companies.get(row.company) ?? new Set<string>();
       set.add(row.permission_id);
       companies.set(row.company, set);
+      if (row.names) {
+        const named = seeing.get(row.company) ?? new Set<string>();
+        named.add(row.permission_id);
+        seeing.set(row.company, named);
+      }
     }
   }
-  const scopes: ReadonlySet<string>[] = [
+  const scopesOf = (
+    held: ReadonlyMap<string, ReadonlySet<string>>,
+  ): readonly ReadonlySet<string>[] => [
     everywhere,
-    ...[...companies.values()].map(
+    ...[...held.values()].map(
       (company) => new Set([...everywhere, ...company]),
     ),
   ];
+  const scopes = scopesOf(companies);
+  const naming = scopesOf(seeing);
   return {
     offered: new Set(
       rows.map((row) => row.permission_id),
     ) as ReadonlySet<string>,
-    within(selection: readonly unknown[]): ReadonlySet<string> {
+    within(
+      selection: readonly unknown[],
+      sharedNames = false,
+    ): ReadonlySet<string> {
       return (
-        scopes.find((scope) =>
+        (sharedNames ? naming : scopes).find((scope) =>
           selection.every((id) => typeof id === 'string' && scope.has(id)),
         ) ?? everywhere
       );
@@ -184,8 +209,12 @@ export function staffRoleDraft(
         const held = await client.query<{
           company: string | null;
           permission_id: string;
+          names: boolean;
         }>(
-          `SELECT DISTINCT m.legal_entity_id::text AS company, g.permission_id
+          `SELECT DISTINCT m.legal_entity_id::text AS company, g.permission_id,
+                  EXISTS (SELECT FROM platform.current_policy_permission_grants mark
+                    WHERE (mark.tenant_id, mark.environment_id, mark.role_id) = (r.tenant_id, r.environment_id, r.role_id)
+                      AND mark.permission_id = '${SHARED_NAMES_PERMISSION_ID}' AND mark.revoked_at IS NULL) AS names
              FROM platform.current_policy_memberships m
              JOIN platform.current_policy_roles r USING (tenant_id, environment_id, role_id)
              JOIN platform.current_policy_permission_grants g USING (tenant_id, environment_id, role_id)
@@ -257,7 +286,12 @@ export function staffRoleDraft(
     if (request === undefined) {
       for (const patch of source.saved) {
         const role = (patch as { kind?: unknown; role?: unknown }).role as
-          { label?: unknown; applicationPermissions?: unknown } | undefined;
+          | {
+              label?: unknown;
+              applicationPermissions?: unknown;
+              sharedNames?: unknown;
+            }
+          | undefined;
         if ((patch as { kind?: unknown }).kind !== 'saveStaffRole' || !role)
           continue;
         if (
@@ -269,10 +303,11 @@ export function staffRoleDraft(
         const choice = {
           label: role.label,
           permissionIds: role.applicationPermissions as string[],
+          ...(role.sharedNames === true && { sharedNames: true }),
         };
         const rebuilt = composeStaffRole(
           definition,
-          source.held.within(choice.permissionIds),
+          source.held.within(choice.permissionIds, choice.sharedNames === true),
           choice,
         );
         if (
@@ -294,6 +329,7 @@ export function staffRoleDraft(
       definition,
       source.held.within(
         Array.isArray(request.permissionIds) ? request.permissionIds : [],
+        request.sharedNames === true,
       ),
       request,
     );
@@ -309,11 +345,19 @@ export function staffRoleDraft(
         .losses(
           context,
           composed.terms.roleKey,
-          composed.change.role.applicationPermissions,
+          composed.change.role.sharedNames
+            ? [
+                ...composed.change.role.applicationPermissions,
+                SHARED_NAMES_PERMISSION_ID,
+              ]
+            : composed.change.role.applicationPermissions,
         )
         .catch(() => null);
       const labelOf = new Map<string, string>(
         definition.permissions.map((p) => [p.permissionId, p.label] as const),
+      ).set(
+        SHARED_NAMES_PERMISSION_ID,
+        'The names of records every company shares',
       );
       losses = counted && {
         people: counted.people,
@@ -372,11 +416,14 @@ export function staffRoleDraft(
           if (!/^[a-f0-9]{64}$/u.test(supplied)) return 'refused' as const;
           if (!timingSafeEqual(Buffer.from(supplied, 'hex'), token))
             return 'stale' as const;
-          const outcome = await drafts.write(
-            composed.change,
-            context,
-            generation,
-          );
+          let outcome: Awaited<ReturnType<typeof drafts.write>>;
+          try {
+            outcome = await drafts.write(composed.change, context, generation);
+          } catch (error) {
+            const waits = submit && staffSaveWaits(error);
+            if (waits) return waits;
+            throw error;
+          }
           if (outcome.status === 'drafted') {
             const status = outcome.reused
               ? ('reused' as const)

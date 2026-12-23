@@ -31,10 +31,30 @@ export interface AgentDelegationClaim {
   readonly approvingHumanId: string | null;
 }
 
-export type AuthenticateRequest = (
-  request: UntrustedRequestInput,
-) => Promise<
-  (AuthenticatedIdentity & { readonly agent?: AgentDelegationClaim }) | null
+/**
+ * SCHED-3A: the request is scheduled work with nobody present. The identity's
+ * principal (a robot, or an AI employee running a routine) acts for the holder
+ * of one standing authority, in one company, while the work it was given is
+ * leased to it. There is no approving person to name, ever. Only a host
+ * authenticate function returns it; it is read back with `standingAuthorityOf`.
+ */
+export interface StandingAuthorityClaim {
+  readonly authorityId: string;
+  readonly holderId: string;
+  readonly companyId: string;
+  /** The leased work, as the database names it (`occurrence:<schedule>:<date>`). */
+  readonly work: string;
+  readonly leaseToken: string;
+  /** Who carries it out: the schedule's own robot, or an AI employee. */
+  readonly executor: 'robot' | 'aiEmployee';
+}
+
+export type AuthenticateRequest = (request: UntrustedRequestInput) => Promise<
+  | (AuthenticatedIdentity & {
+      readonly agent?: AgentDelegationClaim;
+      readonly standing?: StandingAuthorityClaim;
+    })
+  | null
 >;
 
 export class AuthenticationRequiredError extends Error {
@@ -51,6 +71,7 @@ export class UntrustedIdentityInputError extends Error {
 
 const issuedContexts = new WeakSet<object>();
 const agentDelegations = new WeakMap<object, AgentDelegationClaim>();
+const standingAuthorities = new WeakMap<object, StandingAuthorityClaim>();
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const forbiddenArgumentNames = new Set([
@@ -75,7 +96,11 @@ const forbiddenHeaderNames = new Set([
 ]);
 
 export class AuthenticatedRequestEntryAdapter {
-  constructor(private readonly authenticate: AuthenticateRequest) {}
+  constructor(
+    private readonly authenticate: AuthenticateRequest,
+    /** STEPS-1: a step of a list has a request identity the host derives. */
+    private readonly nextRequestId: () => string = randomUUID,
+  ) {}
 
   async enter(request: UntrustedRequestInput): Promise<TrustedRequestContext> {
     rejectCallerSuppliedIdentity(request);
@@ -85,18 +110,26 @@ export class AuthenticatedRequestEntryAdapter {
         'authenticated request identity is required',
       );
     }
-    const { agent, ...principal } = identity;
+    const { agent, standing, ...principal } = identity;
     validateAuthenticatedIdentity(principal);
+    if (agent && standing)
+      throw new InvalidAuthenticatedIdentityError(
+        'a request acts for a person who asked or under a standing authority, never both',
+      );
     const delegation = agent ? validatedAgentClaim(agent, principal) : null;
+    const authority = standing
+      ? validatedStandingClaim(standing, principal)
+      : null;
 
     const context: TrustedRequestContext = Object.freeze({
       environmentId: principal.environmentId,
       principalId: principal.principalId,
-      requestId: randomUUID(),
+      requestId: this.nextRequestId(),
       tenantId: principal.tenantId,
     });
     issuedContexts.add(context);
     if (delegation) agentDelegations.set(context, delegation);
+    if (authority) standingAuthorities.set(context, authority);
     return context;
   }
 }
@@ -124,6 +157,50 @@ export function agentDelegationOf(
 ): AgentDelegationClaim | null {
   assertTrustedRequestContext(context);
   return agentDelegations.get(context) ?? null;
+}
+
+/**
+ * SCHED-3A: the standing authority an issued context acts under, or null when
+ * a person is present (or asked). A check that wants a person refuses on it.
+ */
+export function standingAuthorityOf(
+  context: TrustedRequestContext,
+): StandingAuthorityClaim | null {
+  assertTrustedRequestContext(context);
+  return standingAuthorities.get(context) ?? null;
+}
+
+function validatedStandingClaim(
+  standing: StandingAuthorityClaim,
+  principal: AuthenticatedIdentity,
+): StandingAuthorityClaim {
+  const claim = Object.freeze({
+    authorityId: standing.authorityId,
+    holderId: standing.holderId,
+    companyId: standing.companyId,
+    work: standing.work,
+    leaseToken: standing.leaseToken,
+    executor: standing.executor,
+  });
+  for (const [name, value] of Object.entries(claim))
+    if (
+      typeof value !== 'string' ||
+      !(
+        name === 'work'
+          ? /^[a-z]+:[0-9a-f:-]{1,120}$/u
+          : name === 'executor'
+            ? /^(?:robot|aiEmployee)$/u
+            : uuidPattern
+      ).test(value)
+    )
+      throw new InvalidAuthenticatedIdentityError(
+        `standing authority ${name} is malformed`,
+      );
+  if (claim.holderId === principal.principalId)
+    throw new InvalidAuthenticatedIdentityError(
+      'a standing authority names its holder, never the one that acts for them',
+    );
+  return claim;
 }
 
 function validatedAgentClaim(

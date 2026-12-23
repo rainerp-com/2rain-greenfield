@@ -268,13 +268,19 @@ test('linked step: every listed combination applies and passes admission; an unl
     { ...fixture, entity: String(fixture.entity) + '_x' },
   ])
     assert.throws(() => draftLinkedStep(offered, wrong));
-  // With the step declared, the move is no longer offered (one step per move).
+  // STEPS-1: with the step declared, the move is still offered, for a further
+  // step; it says what it does already, and the same step is refused again.
   const after = applyCustomizationPatches(base, [...before, step]);
   assert.equal(after.status, 'applied');
-  assert.equal(
-    customizationTargets(after.authored as never).linkedSteps,
-    undefined,
+  const again = customizationTargets(after.authored as never).linkedSteps!;
+  assert.deepEqual(
+    again[0]!.moves[0]!.does?.map(({ link, operation }) => ({
+      link,
+      operation,
+    })),
+    [{ link: fixture.link, operation: fixture.operation }],
   );
+  assert.throws(() => draftLinkedStep(again, fixture), /already does/u);
 });
 
 // ------------------------------------------------------------ line stock
@@ -453,12 +459,16 @@ test('line stock: every listed combination applies; an unlisted one is refused b
         }),
       );
     }
-    // Once the lines take stock they are no longer offered.
+    // Once the lines take stock they are no longer offered: all that is left
+    // to add is part returns (RETURN-PART-2).
     const declared = applyChain([host, member]);
     assert.equal(declared.status, 'applied');
-    assert.equal(
-      customizationTargets(declared.authored as never).lineStock,
-      undefined,
+    assert.deepEqual(
+      customizationTargets(declared.authored as never).lineStock?.map((t) => [
+        t.lines,
+        t.adds,
+      ]),
+      [[member.lines, 'partReturns']],
     );
     assert.ok(authored);
   }

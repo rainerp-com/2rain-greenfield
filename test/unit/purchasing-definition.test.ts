@@ -1,4 +1,5 @@
 import { alternateStockColumns } from '../helpers/alternate-stock-columns.js';
+import { withoutNumberInputs } from '../helpers/without-line-numbers.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -310,7 +311,8 @@ test('the pilot release declares two distinct staff permission sets', () => {
   );
   const surfaceFloor = (definition: Record<string, unknown>) =>
     mustCompile(
-      compilerInput(definition),
+      // LOT-SERIAL-2: without the later rung the shipped number inputs need.
+      compilerInput(withoutNumberInputs(definition)),
     ).bundle.releaseManifest.projections.find(
       ({ familyId }) => familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
     )?.requiredRuntimeCapability.minimumVersion;
@@ -1788,8 +1790,8 @@ test('the module rides the adopted language version and compiles deterministical
   );
   assert.equal(definition.entities.length, 5);
   assert.equal(definition.queries.length, 20);
-  assert.equal(definition.operations.length, 23);
-  assert.equal(definition.permissions.length, 27);
+  assert.equal(definition.operations.length, 24);
+  assert.equal(definition.permissions.length, 28);
   assert.equal(definition.assertions.length, 5);
 
   const first = compile();

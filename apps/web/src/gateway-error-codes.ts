@@ -68,6 +68,7 @@ const QUERY_ERROR_MESSAGE_CODES: Readonly<
 });
 
 export const MAPPED_OPERATION_ERROR_NAMES = Object.freeze([
+  'CashAccountChoiceNeeded',
   'ImportTargetUnavailableError',
   'MalformedPinnedOperationCatalogError',
   'MalformedSemanticOperationRequestError',
@@ -95,6 +96,7 @@ export type OperationMessageRef =
         | 'OPERATION_SLIP_WAITING'
         | 'OPERATION_STOCK_NOT_PREPARED'
         | 'OPERATION_STOCK_SHORT'
+        | 'OPERATION_TRACKING_NUMBER'
       >;
       readonly subject?: undefined;
     }
@@ -105,7 +107,8 @@ export type OperationMessageRef =
         | 'OPERATION_REFUSED'
         | 'OPERATION_SLIP_WAITING'
         | 'OPERATION_STOCK_NOT_PREPARED'
-        | 'OPERATION_STOCK_SHORT';
+        | 'OPERATION_STOCK_SHORT'
+        | 'OPERATION_TRACKING_NUMBER';
       readonly subject: string;
     };
 
@@ -117,11 +120,13 @@ type SubjectlessOperationDiagnosticCode = Exclude<
   | 'OPERATION_SLIP_WAITING'
   | 'OPERATION_STOCK_NOT_PREPARED'
   | 'OPERATION_STOCK_SHORT'
+  | 'OPERATION_TRACKING_NUMBER'
 >;
 
 const OPERATION_ERROR_MESSAGE_CODES: Readonly<
   Record<MappedOperationErrorName, SubjectlessOperationDiagnosticCode>
 > = Object.freeze({
+  CashAccountChoiceNeeded: 'OPERATION_UNAVAILABLE',
   // INACCURATE: an unreadable pinned catalog is a release fault. Should be
   // OPERATION_UNSUPPORTED.
   ImportTargetUnavailableError: 'OPERATION_UNSUPPORTED',
@@ -162,12 +167,23 @@ export function operationMessageCode(error: unknown): OperationDiagnosticCode {
   return operationMessageRef(error).code;
 }
 
+/** PostgreSQL's lock_not_available, raw or carried by a provider refusal. */
+function waitedTooLong(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const { code, providerMetadata } = error as {
+    code?: unknown;
+    providerMetadata?: { sqlstate?: unknown } | null;
+  };
+  return code === '55P03' || providerMetadata?.sqlstate === '55P03';
+}
+
 /**
  * Provider refusal codes are intentionally open to module extensions. Unknown
  * provider refusals therefore stay refusals and carry their stable code to the
  * operator; only failures with no provider refusal identity use unavailable.
  */
 export function operationMessageRef(error: unknown): OperationMessageRef {
+  if (waitedTooLong(error)) return { code: 'OPERATION_WAITED_TOO_LONG' };
   if (
     typeof error === 'object' &&
     error !== null &&
@@ -190,6 +206,8 @@ export function operationMessageRef(error: unknown): OperationMessageRef {
     // The refusal code stays the message's subject, as for any refusal.
     if (error.code === 'INVENTORY_STOCK_NEGATIVE')
       return { code: 'OPERATION_STOCK_SHORT', subject: error.code };
+    if (error.code.startsWith('INVENTORY_TRACKING_'))
+      return { code: 'OPERATION_TRACKING_NUMBER', subject: error.code };
     if (error.code === 'LINE_STOCK_SLIP_WAITING')
       return { code: 'OPERATION_SLIP_WAITING', subject: error.code };
     if (error.code === 'LINE_STOCK_DRAFT_REFUSED')

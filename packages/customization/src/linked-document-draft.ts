@@ -4,9 +4,11 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   type V6AuthoredApplicationPackage,
   COMPANY_ACCESS_INDEX,
+  PRICE_DIFFERENCE_ROLE,
   isOpenItemIssue,
   itemFlowsOf,
   bindOpenItems,
+  type OpenItemOperationBinding,
   postedDeliveryPath,
   receiptOrderFields,
   normalizeApplicationPackage,
@@ -16,18 +18,25 @@ import {
   type StaffLineValueType,
   isStaffLineFormat,
   isStaffStockPlan,
+  takesStaffStock,
   STAFF_LINE_FORMATS,
   type StaffLineColumn,
   type StaffStockPlan,
   distinctStaffReferences,
+  CREDIT_INVOICE_LINES,
+  staffCreditRoleLabel,
   type StaffLineReference,
+  type StaffInvoiceReceipt,
 } from '../../canonical-model/src/record-members.js';
 import {
   catalogDefinition,
   draftLineBilling,
   lineBillingKey,
+  lineBillingMember,
   lineBillingTargets,
+  takenBillingTargets,
 } from './document-generation-draft.js';
+import { PLANNED_STAGE_LABELS, stageIdsOf } from './bill-stage-words.js';
 import { isLineEntity, linkTarget } from './apply/editor.js';
 import {
   isTenantId,
@@ -39,6 +48,13 @@ import {
 import { applyCustomizationPatches } from './apply.js';
 import { hasStockCostInputs } from './line-stock.js';
 import { lineStockTargets, draftLineStock } from './line-stock-draft.js';
+import { journalCostObjectTargets } from './targets.js';
+import { goodsReturnOf } from './supplier-return-draft.js';
+import { timeEntriesChange } from './time-clock.js';
+import {
+  draftStockedBooking,
+  stockedBookingTerms,
+} from './stocked-booking-draft.js';
 import {
   parseCustomizationPatch,
   pinCompiledPostings,
@@ -330,30 +346,233 @@ export function draftLinkedDocument(
   target: string,
   label: string,
   fieldType: StaffLineValueType,
-  document: {
-    readonly linesLabel: string;
-    readonly valueLabel: string;
-    readonly columns?: readonly StaffLineColumn[];
-    readonly headerReference?: StaffLineReference;
-    readonly reference?: StaffLineReference;
-    readonly stock?: true | 'withCost' | StaffStockPlan;
-    readonly progressLabel?: string;
-    readonly progressRateLabel?: string;
-    readonly progressBaseUnit?: true;
-    readonly stockLimitLabel?: string;
-    /** INVENTORY-FOR-CUSTOM-APPS-1: each line may be entered in any unit;
-     * the conversion writes the stock quantity in the item's own unit. */
-    readonly enteredUnits?: true;
-    readonly invoice?: {
-      readonly label: string;
-      readonly amountLabel: string;
-      readonly prefix: string;
-    };
-  },
+  document: LinkedDocumentChoice,
   // Existing proposals predate the return panel. Replaying them must not
   // add a surface the original approval never showed.
   showReturns = true,
 ): unknown {
+  const { receipt, ...invoice } = document.invoice ?? {};
+  let change = linkedDocumentChange(
+    authored,
+    target,
+    label,
+    fieldType,
+    document.invoice
+      ? {
+          ...document,
+          invoice: invoice as NonNullable<LinkedDocumentChoice['invoice']>,
+        }
+      : document,
+    showReturns,
+  );
+  if (change && receipt !== undefined)
+    change = withInvoiceReceipt(authored, change, document.invoice!, receipt);
+  if (!change || document.timeEntries === undefined) return change;
+  if (document.timeEntries !== true) return null;
+  // OWNER-REPAIR-1: the time block goes on the new record type, after every
+  // other member. It needs only the type itself to derive its own IDs.
+  const [header] = change.patches;
+  const typed = parseCustomizationPatch(header);
+  if (typed.status !== 'parsed' || typed.patch.kind !== 'addRecordType')
+    return null;
+  const applied = applyCustomizationPatches(
+    authored as Record<string, unknown>,
+    [typed.patch],
+    undefined,
+    true,
+  );
+  if (applied.status !== 'applied') return null;
+  const entityId = recordTypeEntityId(
+    (authored as V6AuthoredApplicationPackage).package.namespace,
+    label.trim(),
+  );
+  return {
+    ...change,
+    patches: [...change.patches, ...timeMembers(applied.authored, entityId)],
+  };
+}
+
+type DraftedChange = { kind: string; patches: unknown[] };
+
+/** The time block on one record type, with the company's rules when it has none. */
+export function timeMembers(authored: unknown, entityId: string): unknown[] {
+  const time = timeEntriesChange(
+    authored as Parameters<typeof timeEntriesChange>[0],
+    { entityId },
+  );
+  return time.kind === 'changeSet' ? [...time.patches] : [time];
+}
+
+/**
+ * OWNER-REPAIR-1: the payment applied to an invoice the same change makes, in
+ * the same review: the members "New customer receipt" drafts once the invoice
+ * exists.
+ */
+export function withInvoiceReceipt(
+  authored: unknown,
+  change: DraftedChange,
+  invoice: { readonly label: string; readonly prefix: string },
+  receipt: StaffInvoiceReceipt,
+): DraftedChange | null {
+  const parsed = parseCustomizationPatch(change);
+  const model =
+    parsed.status === 'parsed'
+      ? applyCustomizationPatches(
+          authored as Record<string, unknown>,
+          [preparePatchForRecording(parsed.patch)],
+          undefined,
+          true,
+        )
+      : undefined;
+  if (model?.status !== 'applied' || !receipt) return null;
+  const settlement = draftSettlement(
+    model.authored,
+    receipt.label,
+    {
+      target: recordTypeEntityId(
+        (authored as V6AuthoredApplicationPackage).package.namespace,
+        invoice.label.trim(),
+      ),
+      applicationLabel: receipt.applicationLabel,
+      prefix: receipt.prefix,
+    },
+    'receivable',
+  );
+  if (
+    !settlement ||
+    Object.keys(receipt).length !== 3 ||
+    receipt.prefix === invoice.prefix
+  )
+    return null;
+  return { ...change, patches: [...change.patches, ...settlement.patches] };
+}
+
+/**
+ * The customer invoice of a record type with lines: a new invoice type, then
+ * the button that bills each unbilled line at one money field to one customer
+ * link. `prior` holds the members drafted before it.
+ */
+export function withLineInvoice(
+  authored: unknown,
+  prior: DraftedChange,
+  source: {
+    readonly entity: string;
+    readonly party: string;
+    readonly customer: string;
+    readonly amount: string;
+    /** BILL-TAKEN-1: the price of one unit; bills what was taken instead. */
+    readonly price?: string;
+  },
+  invoice: {
+    readonly label: string;
+    readonly prefix: string;
+    /** BILL-LINES-STAGE-1: the labels of the stages it is billed in. */
+    readonly stages?: readonly string[];
+  },
+): DraftedChange | null {
+  const { amount: total, price } = source;
+  const amount = price ?? total;
+  const label = invoice.label.trim();
+  const bill = recordTypeEntityId(
+    (authored as V6AuthoredApplicationPackage).package.namespace,
+    label,
+  );
+  const enlarged = {
+    ...prior,
+    patches: [
+      ...prior.patches,
+      ...openDocument(bill, label, source.party, invoice.prefix),
+    ],
+  };
+  const parsed = parseCustomizationPatch(enlarged);
+  if (parsed.status !== 'parsed') return null;
+  const model = documentModel(authored, preparePatchForRecording(parsed.patch));
+  if (!model) return null;
+  // Use the same eligible mappings as standalone line billing. Never
+  // fall back to a different amount, customer, or an existing invoice.
+  const choices = (
+    price === undefined ? lineBillingTargets(model) : takenBillingTargets(model)
+  ).filter(
+    (t) =>
+      t.source === source.entity &&
+      t.document === bill &&
+      t.customer === source.customer &&
+      t.amount === amount,
+  );
+  if (choices.length !== 1) return null;
+  const [choice] = choices;
+  const { stages } = invoice;
+  if (
+    stages !== undefined &&
+    (!stages.length ||
+      new Set(stages).size !== stages.length ||
+      stages.some((label) => !choice!.stages?.some((s) => s.label === label)))
+  )
+    return null;
+  const states = stageIdsOf(choice!.stages, stages);
+  const member =
+    price === undefined
+      ? draftLineBilling(
+          choices,
+          lineBillingKey(choice!),
+          'Bill lines',
+          {},
+          undefined,
+          states,
+        ).member
+      : lineBillingMember(choice!, 'Bill what was taken', { total, states });
+  return { ...prior, patches: [...enlarged.patches, member] };
+}
+
+/** The few choices the signed-in Builder's "New record with lines" sends. */
+export interface LinkedDocumentChoice {
+  readonly linesLabel: string;
+  readonly valueLabel: string;
+  readonly columns?: readonly StaffLineColumn[];
+  readonly headerReference?: StaffLineReference;
+  readonly reference?: StaffLineReference;
+  readonly stock?: true | 'withCost' | StaffStockPlan;
+  readonly progressLabel?: string;
+  readonly progressRateLabel?: string;
+  readonly progressBaseUnit?: true;
+  readonly stockLimitLabel?: string;
+  /** INVENTORY-FOR-CUSTOM-APPS-1: each line may be entered in any unit;
+   * the conversion writes the stock quantity in the item's own unit. */
+  readonly enteredUnits?: true;
+  readonly invoice?: {
+    readonly label: string;
+    readonly amountLabel: string;
+    /** BILL-TAKEN-1: the price of one unit. Named, the order bills what
+     * it took at this price and compares it with `amountLabel`; absent, it
+     * bills each line's whole amount once (earlier proposals). */
+    readonly priceLabel?: string;
+    readonly prefix: string;
+    /** BILL-LINES-STAGE-1: only while the record is in one of these. */
+    readonly stages?: readonly string[];
+    /** OWNER-REPAIR-1: the customer payment applied to this invoice. */
+    readonly receipt?: StaffInvoiceReceipt;
+  };
+  /**
+   * OWNER-REPAIR-1: opening the record needs an approval; stock can then
+   * be taken only while it is Open, so nothing leaves before the approval.
+   */
+  readonly openApproval?: true;
+  /** RETURN-PART-2: part of a slip can come back. */
+  readonly partReturns?: true;
+  /** OWNER-REPAIR-1: a take's cost is recorded on the record itself. */
+  readonly recordCost?: true;
+  /** OWNER-REPAIR-1: people clock in and out on the record. */
+  readonly timeEntries?: true;
+}
+
+function linkedDocumentChange(
+  authored: unknown,
+  target: string,
+  label: string,
+  fieldType: StaffLineValueType,
+  document: LinkedDocumentChoice,
+  showReturns: boolean,
+): { kind: string; patches: unknown[] } | null {
   const base = authored as V6AuthoredApplicationPackage | null;
   if (
     !base?.package?.namespace ||
@@ -377,6 +596,28 @@ export function draftLinkedDocument(
   if (!parent?.label || (parent.lifecycle ?? 'active') !== 'active')
     return null;
   const { headerReference, progressLabel, stockLimitLabel, invoice } = document;
+  // Only a record that is opened can wait for an approval to open.
+  if (
+    document.openApproval !== undefined &&
+    (document.openApproval !== true ||
+      !['supply', 'demand', 'demandAndTake', 'demandAndTakeWithCost'].includes(
+        String(document.stock),
+      ))
+  )
+    return null;
+  // Only a record whose lines take stock has slips that come back.
+  if (
+    document.partReturns !== undefined &&
+    (document.partReturns !== true ||
+      !showReturns ||
+      !takesStaffStock(document.stock))
+  )
+    return null;
+  if (
+    document.recordCost !== undefined &&
+    (document.recordCost !== true || document.stock !== 'demandAndTakeWithCost')
+  )
+    return null;
   const rate = document.progressRateLabel;
   if (
     document.progressBaseUnit !== undefined &&
@@ -401,8 +642,12 @@ export function draftLinkedDocument(
       (document.stock !== 'demandAndTake' &&
         document.stock !== 'demandAndTakeWithCost') ||
       Object.keys(invoice).some(
-        (key) => !['label', 'amountLabel', 'prefix'].includes(key),
+        (key) =>
+          !['label', 'amountLabel', 'priceLabel', 'prefix', 'stages'].includes(
+            key,
+          ),
       ) ||
+      (invoice.stages !== undefined && !Array.isArray(invoice.stages)) ||
       typeof invoice.label !== 'string' ||
       !invoice.label.trim() ||
       invoice.label.length > 80 ||
@@ -412,7 +657,15 @@ export function draftLinkedDocument(
       columns.filter(
         (c) =>
           c.format === 'money' && c.label.trim() === invoice.amountLabel.trim(),
-      ).length !== 1)
+      ).length !== 1 ||
+      (invoice.priceLabel !== undefined &&
+        (typeof invoice.priceLabel !== 'string' ||
+          invoice.priceLabel.trim() === invoice.amountLabel.trim() ||
+          columns.filter(
+            (c) =>
+              c.format === 'money' &&
+              c.label.trim() === invoice.priceLabel!.trim(),
+          ).length !== 1)))
   )
     return null;
   if (
@@ -560,6 +813,8 @@ export function draftLinkedDocument(
             ? [requiredColumn({ label: 'Unit', format: 'shortCode' })]
             : []),
           ...enteredFields,
+          // LOT-SERIAL-2: a line that receives stock names one lot or serial.
+          ...(receiving ? [{ label: 'Lot or serial', type: 'text' }] : []),
         ],
       },
       ...(headerReference
@@ -694,6 +949,7 @@ export function draftLinkedDocument(
             item: relation(line, reference.label.trim()),
             location: relation(line, 'Stock location'),
             costObject: relation(entity, headerReference.label.trim()),
+            trackingNumber: lineField('lot_or_serial'),
             ...(priced && {
               unitCost: line.replace(':entity.', ':field.') + '_unit_cost',
               currency: entity.replace(':entity.', ':field.') + '_currency',
@@ -745,7 +1001,16 @@ export function draftLinkedDocument(
       ? {
           ...action,
           returnPanel: true as const,
+          ...(document.partReturns && { partReturns: true as const }),
           ...(limitPerSlip && { limitPerSlip }),
+          ...(combined &&
+            document.openApproval && {
+              take: {
+                when: 'button' as const,
+                inStates: [entity.replace(':entity.', ':state.') + '_open'],
+              },
+            }),
+          ...(document.recordCost && { costObjectLink: 'record' as const }),
         }
       : action;
   if (planning) {
@@ -783,59 +1048,44 @@ export function draftLinkedDocument(
       settled: combined ? { kind: 'lineStock' } : { kind: 'none' },
       states: [entity.replace(':entity.', ':state.') + '_open'],
     };
+    const approval = document.openApproval
+      ? [{ kind: 'requireApproval', entity, action: 'Open' }]
+      : [];
     // The flow must resolve the issue and return actions already on these lines.
     if (combined) {
       const order = {
         ...change,
-        patches: [...change.patches, lifecycle, stock, flow],
-      };
-      if (!invoice || !headerReference) return order;
-      const bill = recordTypeEntityId(
-        base.package.namespace,
-        invoice.label.trim(),
-      );
-      const enlarged = {
-        ...order,
         patches: [
-          ...order.patches,
-          ...openDocument(
-            bill,
-            invoice.label.trim(),
-            headerReference.target,
-            invoice.prefix,
-          ),
+          ...change.patches,
+          lifecycle,
+          ...approval,
+          ...(document.recordCost ? [costObjectMember(authored, entity)] : []),
+          stock,
+          flow,
         ],
       };
-      const parsedOrder = parseCustomizationPatch(enlarged);
-      if (parsedOrder.status !== 'parsed') return null;
-      const model = documentModel(
-        authored,
-        preparePatchForRecording(parsedOrder.patch),
-      );
-      if (!model) return null;
-      // Use the same eligible mappings as standalone line billing. Never
-      // fall back to a different amount, customer, or an existing invoice.
+      if (!invoice || !headerReference) return order;
       const amount = lineAmountId(entity, invoice.amountLabel);
-      const customer =
-        entity.replace(':entity.', ':relation.') +
-        '_' +
-        slug(headerReference.label.trim());
-      const choices = lineBillingTargets(model).filter(
-        (t) =>
-          t.source === entity &&
-          t.document === bill &&
-          t.customer === customer &&
-          t.amount === amount,
+      return withLineInvoice(
+        authored,
+        order,
+        {
+          entity,
+          party: headerReference.target,
+          customer:
+            entity.replace(':entity.', ':relation.') +
+            '_' +
+            slug(headerReference.label.trim()),
+          amount,
+          // BILL-TAKEN-1: with a price per unit, what was taken is billed.
+          ...(invoice.priceLabel !== undefined && {
+            price: lineAmountId(entity, invoice.priceLabel),
+          }),
+        },
+        invoice,
       );
-      if (choices.length !== 1) return null;
-      const { member } = draftLineBilling(
-        choices,
-        lineBillingKey(choices[0]!),
-        'Bill lines',
-      );
-      return { ...order, patches: [...enlarged.patches, member] };
     }
-    const patches = [...change.patches, lifecycle, flow];
+    const patches = [...change.patches, lifecycle, ...approval, flow];
     if (!progressLabel) return { ...change, patches };
     // No posted stock or money is inferred from progress. Reuse the same
     // capped lifecycle and scoped relation as a separately authored record.
@@ -860,6 +1110,37 @@ export function draftLinkedDocument(
     };
   }
   return { ...change, patches: [...change.patches, stock] };
+}
+
+/**
+ * OWNER-REPAIR-1: the one manual journal whose lines can still name a record,
+ * so a new record type can become a cost object. A journal names one record
+ * type: once taken, the next types collect costs without it.
+ */
+export function recordCostJournal(authored: unknown) {
+  const [journal, ...more] = journalCostObjectTargets(
+    authored as Parameters<typeof journalCostObjectTargets>[0],
+  );
+  if (!journal || more.length) return undefined;
+  const [namespace, local] = journal.operationId.split(':operation.');
+  return {
+    operationId: journal.operationId,
+    relationId: `${namespace}:relation.custom_${String(local)}_cost_object`,
+  };
+}
+
+/**
+ * COST-MANY-1: the member that makes a record type collect costs. The first
+ * one takes the free manual journal, exactly as before; the next has none.
+ */
+export function costObjectMember(authored: unknown, entityId: string) {
+  const journal = recordCostJournal(authored);
+  return {
+    kind: 'declareJournalCostObject',
+    ...(journal && { operationId: journal.operationId, scope: 'line' }),
+    entityId,
+    ...(journal && { relationId: journal.relationId }),
+  };
 }
 
 function progressRecord(
@@ -1071,7 +1352,10 @@ export function linkedDocumentStock(
   costing: true | 'withCost' = true,
 ) {
   if (change.kind !== 'changeSet') return null;
-  const [header, link, lines, ...links] = change.patches;
+  // A ticked box (clocked time) says nothing about the lines' stock.
+  const [header, link, lines, ...links] = change.patches.filter(
+    (member) => !LINKED_DOCUMENT_OPTIONS.has(member.kind),
+  );
   const reference = links.at(-1);
   const extra = links[0];
   if (
@@ -1092,9 +1376,7 @@ export function linkedDocumentStock(
     reference.entity !== lineTableEntityId(link.entity)
   )
     return null;
-  const candidates = lineStockTargets(applied).filter(
-    (t) => t.recordType === link.entity,
-  );
+  const candidates = lineStockTargets(applied, link.entity);
   const selected = candidates[0];
   const location = selected?.locations.filter((l) => l.on === 'header');
   // Both signed forms name the contextual parent as the stock location.
@@ -1147,27 +1429,46 @@ function documentModel(authored: unknown, change: CustomizationPatch) {
 
 // Both sides share a lifecycle and ledger-controlled figures. A debit
 // derives its amount from its lines. A credit has one entered amount.
-function openDocument(
+export function openDocument(
   entity: string,
   label: string,
   target: string,
   prefix: string,
   side: 'debit' | 'credit' = 'debit',
   direction: 'receivable' | 'payable' = 'receivable',
+  /** A credit note: lined, against this account instead of cash. */
+  creditRole?: string,
+  /** MONEY-TO-BANK-1: received money posts to the bank account itself. */
+  straightToBank = false,
+  /** CREDIT-PART-1: the invoice and its lines the credit takes back. */
+  credited?: {
+    readonly invoice: string;
+    readonly lines: string;
+    /** The credit's own line type. */
+    readonly from: string;
+    /** BILL-TAKEN-1: its lines also say how much of the line comes back. */
+    readonly quantity: boolean;
+  },
+  /** SUPPLIER-CREDIT-1: the return and its lines a supplier credit is for. */
+  goods?: { readonly entity: string; readonly lines: string },
 ) {
+  const lined = side === 'debit' || creditRole !== undefined;
   const id = (kind: string, local: string) =>
     entity.replace(':entity.', ':' + kind + '.') + '_' + local;
   const field = (local: string) => id('field', local);
   const currency = { kind: 'stored', fieldLabel: 'Currency' };
   const supplier = direction === 'payable';
   const party = supplier ? 'Supplier' : 'Customer';
-  const role = supplier
+  const settled = supplier
     ? side === 'debit'
       ? 'northstar.ledger:role.expense'
       : 'northstar.ledger:role.cash'
     : side === 'debit'
       ? 'northstar.ledger:role.revenue'
-      : 'northstar.ledger:role.undeposited_funds';
+      : straightToBank
+        ? 'northstar.ledger:role.cash'
+        : 'northstar.ledger:role.undeposited_funds';
+  const role = creditRole ?? settled;
   return [
     {
       kind: 'addRecordType',
@@ -1179,9 +1480,7 @@ function openDocument(
         { label: 'Currency', type: 'currency', required: true },
         { label: 'Number', type: 'text' },
         { label: 'Document date', type: 'date' },
-        ...(side === 'credit'
-          ? [{ label: 'Amount', type: 'money', currency }]
-          : []),
+        ...(lined ? [] : [{ label: 'Amount', type: 'money', currency }]),
         ...['Subtotal', 'Total', 'Applied', 'Balance'].map((label) => ({
           label,
           type: 'money',
@@ -1201,7 +1500,7 @@ function openDocument(
         { label: 'Void', from: 'Open', to: 'Void' },
       ],
     },
-    ...(side === 'debit'
+    ...(lined
       ? [
           {
             kind: 'addLineTable',
@@ -1209,12 +1508,52 @@ function openDocument(
             label: 'Lines',
             fields: [
               { label: 'Item', type: 'text' },
+              ...(goods ? [requiredQuantity('Quantity')] : []),
               { label: 'Amount', type: 'money', currency },
+              ...(credited?.quantity
+                ? [{ label: 'Quantity', type: 'decimal', scale: 9 }]
+                : []),
             ],
           },
         ]
       : []),
     { kind: 'addLink', entity, label: party, target, required: true },
+    ...(credited
+      ? [
+          {
+            kind: 'addLink',
+            entity,
+            label: 'Invoice',
+            target: credited.invoice,
+            required: true,
+          },
+          {
+            kind: 'addLink',
+            entity: credited.from,
+            label: 'Invoice line',
+            target: credited.lines,
+            required: true,
+          },
+        ]
+      : []),
+    ...(goods
+      ? [
+          {
+            kind: 'addLink',
+            entity,
+            label: 'Goods sent back',
+            target: goods.entity,
+            required: true,
+          },
+          {
+            kind: 'addLink',
+            entity: lineTableEntityId(entity),
+            label: 'Line sent back',
+            target: goods.lines,
+            required: true,
+          },
+        ]
+      : []),
     {
       kind: 'declareOpenItem',
       entity,
@@ -1228,7 +1567,7 @@ function openDocument(
       totalField: field('total'),
       appliedField: field('applied'),
       balanceField: field('balance'),
-      ...(side === 'debit'
+      ...(lined
         ? {
             lines: {
               relation: id('relation', 'lines_parent'),
@@ -1236,6 +1575,20 @@ function openDocument(
             },
           }
         : { amountField: field('amount') }),
+      ...(credited && {
+        creditsLines: {
+          invoice: id('relation', 'invoice'),
+          line: id('relation', 'lines_invoice_line'),
+          ...(credited.quantity && { quantity: field('lines_quantity') }),
+        },
+      }),
+      ...(goods && {
+        returnedGoods: {
+          return: id('relation', 'goods_sent_back'),
+          line: id('relation', 'lines_line_sent_back'),
+          quantity: field('lines_quantity'),
+        },
+      }),
       states: {
         draft: id('state', 'draft'),
         open: id('state', 'open'),
@@ -1256,6 +1609,29 @@ function openDocument(
   ];
 }
 
+/** CREDIT-PART-1: the one income account an untaxed invoice's lines go to and
+ * their line type; undefined where a line by line credit is not offered. */
+function lineCreditOf(
+  op: Extract<
+    OpenItemOperationBinding,
+    { bindingVersion: 'openItem.issue/v1' | 'openItem.issue/v2' }
+  >,
+) {
+  const { direction, lines, posting } = op.item;
+  const role = posting?.counterRole;
+  return direction === 'receivable' &&
+    lines &&
+    role?.allowedRoleIds.length === 1 &&
+    !op.tax &&
+    !role.lineRoleFieldId &&
+    !role.stockLineFieldId &&
+    !role.stockLines &&
+    !role.costObjectLink &&
+    !role.recognition
+    ? { role: role.defaultRoleId, lines: lines.entityId }
+    : undefined;
+}
+
 /** Both the document and its counterparty must be readable. Direction
  * and counterparty are taken from the bound debit, never from form data. */
 export function staffSettlementTargets(
@@ -1273,7 +1649,31 @@ export function staffSettlementTargets(
     partyLabel: string;
     direction: 'receivable' | 'payable';
     stock: boolean;
+    recognized: boolean;
+    /** CREDIT-PART-1: what a credit of its own lines would reverse. */
+    lineCredit?: { role: string; lines: string };
+    /** SUPPLIER-CREDIT-1: the return whose goods this bill type billed. */
+    goods?: { entity: string; lines: string };
   }[] = [];
+  // Only a bill compared with what arrived, without sales tax, clears goods.
+  const goodsOf = (item: {
+    entityId: string;
+    posting?:
+      | { counterRole: { stockLines?: { receiptLink: string } | undefined } }
+      | undefined;
+  }) => {
+    const link = item.posting?.counterRole.stockLines?.receiptLink;
+    const line = model.relations.find((r) => r.relationId === link)
+      ?.targetEntity.targetId;
+    return line &&
+      model.openItemPostings?.some(
+        (rule) =>
+          rule.openItemEntityId === item.entityId && rule.receiptComparison,
+      ) &&
+      !model.documentTaxes?.some((tax) => tax.entityId === item.entityId)
+      ? goodsReturnOf(authored, line)
+      : undefined;
+  };
   for (const op of result.binding.operations.values()) {
     if (!isOpenItemIssue(op)) continue;
     const item = op.item;
@@ -1306,6 +1706,10 @@ export function staffSettlementTargets(
       partyLabel: party.label,
       direction: item.direction,
       stock: !!item.posting.counterRole.stockLines,
+      // Its lines' revenue may still be deferred over the coming months.
+      recognized: !!item.posting.counterRole.recognition,
+      ...(lineCreditOf(op) && { lineCredit: lineCreditOf(op)! }),
+      ...(goodsOf(item) && { goods: goodsOf(item)! }),
     });
   }
   const key = (label: string) =>
@@ -1334,6 +1738,19 @@ interface SettlementChoice {
   readonly target: string;
   readonly applicationLabel: string;
   readonly prefix: string;
+  /** OWNER-PURCHASE-2: a credit note against this account, not a payment. */
+  readonly creditRole?: string;
+  /**
+   * MONEY-TO-BANK-1: 'bank' for a way of paying that lands in the bank by
+   * itself (a transfer, a card settlement). Absent: the money waits in
+   * undeposited funds until a deposit takes it, as before.
+   */
+  readonly goesTo?: 'bank' | undefined;
+  /**
+   * BILL-TAKEN-1: false rebuilds a credit note proposed before its lines had
+   * a quantity. Every new one has it; it may be left blank on each line.
+   */
+  readonly creditQuantity?: false | undefined;
 }
 
 // Keep the customer-only builder restricted to incoming funds.
@@ -1368,7 +1785,30 @@ export function draftSettlement(
   ).find((t) => t.target === receipt.target);
   if (!target || (requiredDirection && target.direction !== requiredDirection))
     return null;
+  const { creditRole } = receipt;
+  // A credit posts its whole amount now. The remaining months of an invoice
+  // recognized over time are reduced only through the link that names it
+  // (recognition.creditsRelationId), which this change does not make.
+  if (creditRole !== undefined && target.recognized) return null;
+  if (
+    creditRole !== undefined &&
+    staffCreditRoleLabel(target.direction, creditRole) === undefined
+  )
+    return null;
+  // CREDIT-PART-1: the invoice's own account, and never more than it billed.
+  const byLine = creditRole === CREDIT_INVOICE_LINES;
+  if (byLine && !target.lineCredit) return null;
+  const goods = creditRole === PRICE_DIFFERENCE_ROLE ? target.goods : undefined;
+  if (creditRole === PRICE_DIFFERENCE_ROLE && !goods) return null;
   const outgoing = target.direction === 'payable';
+  if (
+    receipt.goesTo !== undefined &&
+    // A credit note moves no money, so nothing of it can reach the bank.
+    (outgoing ||
+      creditRole !== undefined ||
+      (receipt.goesTo as string) !== 'bank')
+  )
+    return null;
   const entity = recordTypeEntityId(base.package.namespace, label.trim());
   const application = recordTypeEntityId(
     base.package.namespace,
@@ -1385,13 +1825,24 @@ export function draftSettlement(
         receipt.prefix,
         'credit',
         target.direction,
+        byLine ? target.lineCredit!.role : creditRole,
+        receipt.goesTo === 'bank',
+        byLine
+          ? {
+              invoice: target.target,
+              lines: target.lineCredit!.lines,
+              from: lineTableEntityId(entity),
+              quantity: receipt.creditQuantity !== false,
+            }
+          : undefined,
+        goods,
       ),
       ...applicationDocument(
         application,
         receipt.applicationLabel.trim(),
         entity,
         target.target,
-        outgoing ? 'Payment' : 'Receipt',
+        creditRole !== undefined ? 'Credit' : outgoing ? 'Payment' : 'Receipt',
         outgoing ? 'Bill' : 'Invoice',
       ),
     ],
@@ -1765,6 +2216,8 @@ export interface StaffPayableChoice {
   readonly paymentLabel: string;
   readonly paymentPrefix: string;
   readonly applicationLabel: string;
+  /** FREIGHT-COST-1: costs on these bills can be added to stock. */
+  readonly stockCosts?: true;
 }
 
 // A separately entered expense. No order, receipt, stock or bank operation
@@ -1788,6 +2241,7 @@ export function draftSupplierSettlement(
         typeof value === 'string' && /^[A-Z][A-Z0-9]{0,7}$/u.test(value),
     ) ||
     choice.prefix === choice.paymentPrefix ||
+    (choice.stockCosts !== undefined && choice.stockCosts !== true) ||
     !staffLineReferenceTargets(authored).some((t) => t.target === choice.target)
   )
     return null;
@@ -1822,11 +2276,14 @@ export function draftSupplierSettlement(
         'Payment',
         'Bill',
       ),
+      ...(choice.stockCosts
+        ? [{ kind: 'declareStockCosts', entity: bill }]
+        : []),
     ],
   };
 }
 
-function matchesPostedChange(
+export function matchesPostedChange(
   authored: unknown,
   expected: CustomizationPatch,
   patch: unknown,
@@ -1882,6 +2339,9 @@ function supplierTermsFromChange(
     paymentLabel: payment.label,
     paymentPrefix: credit.numbering.prefix,
     applicationLabel: allocation.label,
+    ...(rest.some((m) => m.kind === 'declareStockCosts') && {
+      stockCosts: true as const,
+    }),
   };
   const expected = parseCustomizationPatch(
     draftSupplierSettlement(authored, header.label, choice),
@@ -1898,6 +2358,31 @@ function supplierTermsFromChange(
   return { label: header.label, ...choice };
 }
 
+/** The payment's three words, read from its members (compared whole later). */
+export function receiptChoice(
+  members: Extract<CustomizationPatch, { kind: 'changeSet' }>['patches'],
+): StaffInvoiceReceipt | undefined {
+  const [receipt, application] = members.filter(
+    (member) => member.kind === 'addRecordType',
+  );
+  const item = members.find((member) => member.kind === 'declareOpenItem');
+  return receipt && application && item
+    ? {
+        label: receipt.label,
+        prefix: item.numbering.prefix,
+        applicationLabel: application.label,
+      }
+    : undefined;
+}
+
+/** The members a ticked box adds to a new record with lines. */
+const LINKED_DOCUMENT_OPTIONS: ReadonlySet<string> = new Set([
+  'requireApproval',
+  'declareJournalCostObject',
+  'addTimeEntries',
+  'setTimeClockRules',
+]);
+
 /** Reconstruct from the few choices the signed-in Builder allows and compare
  * the whole persisted change, including the generated ids and fixed fields. */
 export function matchesLinkedDocument(
@@ -1907,7 +2392,27 @@ export function matchesLinkedDocument(
   const parsed = parseCustomizationPatch(patch);
   if (parsed.status !== 'parsed' || parsed.patch.kind !== 'changeSet')
     return false;
-  const [header, link, lines, ...rest] = parsed.patch.patches;
+  // UNIT-STOCK-2: bookings that move stock, rebuilt from their names alone.
+  const booking = stockedBookingTerms(parsed.patch.patches);
+  if (booking) {
+    const rebuilt = parseCustomizationPatch(
+      draftStockedBooking(authored, booking.label, booking.choice),
+    );
+    return (
+      rebuilt.status === 'parsed' &&
+      isDeepStrictEqual(patch, preparePatchForRecording(rebuilt.patch))
+    );
+  }
+  // OWNER-REPAIR-1: the optional members say which boxes were ticked. They
+  // are read here only to rebuild the change; the whole stored change,
+  // these members included, is compared below.
+  const chosen = (kind: string) =>
+    parsed.patch.kind === 'changeSet' &&
+    parsed.patch.patches.some((member) => member.kind === kind);
+  const members = parsed.patch.patches.filter(
+    (member) => !LINKED_DOCUMENT_OPTIONS.has(member.kind),
+  );
+  const [header, link, lines, ...rest] = members;
   if (header?.kind === 'addRecordType' && link?.kind === 'addLineTable') {
     if (lines?.kind === 'addLink' && rest[1]?.kind === 'addLink') {
       const chargeRecord = parseCustomizationPatch(
@@ -1970,14 +2475,53 @@ export function matchesLinkedDocument(
           )
         );
       }
+      // OWNER-PURCHASE-2: a credit note and its application, rebuilt whole
+      // from the bill or invoice type, the account and the names.
+      // SUPPLIER-CREDIT-1: one for goods sent back has two links more, as a
+      // credit of invoice lines has.
+      const linked = rest[1]?.kind === 'addLink' && rest[2]?.kind === 'addLink';
+      const [, credit, against, use, , target] = linked
+        ? [rest[0], ...rest.slice(3)]
+        : rest;
+      if (
+        credit?.kind === 'declareOpenItem' &&
+        credit.side === 'credit' &&
+        against?.kind === 'declareOpenItemPosting' &&
+        use?.kind === 'addRecordType' &&
+        target?.kind === 'addLink'
+      ) {
+        const note = parseCustomizationPatch(
+          draftSettlement(authored, header.label, {
+            target: target.target,
+            applicationLabel: use.label,
+            prefix: credit.numbering.prefix,
+            creditRole: credit.creditsLines
+              ? CREDIT_INVOICE_LINES
+              : against.defaultRoleId,
+            ...(credit.creditsLines &&
+              credit.creditsLines.quantity === undefined && {
+                creditQuantity: false as const,
+              }),
+          }),
+        );
+        return (
+          note.status === 'parsed' &&
+          matchesPostedChange(
+            authored,
+            preparePatchForRecording(note.patch),
+            patch,
+          )
+        );
+      }
       // Expense settlements also include the payment and allocation.
       return (
         supplierTermsFromChange(authored, patch, parsed.patch) !== undefined
       );
     }
-    const [item, , application, , invoice] = rest;
+    const [item, posting, application, , invoice] = rest;
     if (
       item?.kind !== 'declareOpenItem' ||
+      posting?.kind !== 'declareOpenItemPosting' ||
       application?.kind !== 'addRecordType' ||
       invoice?.kind !== 'addLink'
     )
@@ -1987,6 +2531,12 @@ export function matchesLinkedDocument(
         target: invoice.target,
         applicationLabel: application.label,
         prefix: item.numbering.prefix,
+        // MONEY-TO-BANK-1: read only to rebuild; the accounts are compared
+        // below. A payment to a supplier posts to cash without this choice.
+        ...(item.direction === 'receivable' &&
+          isDeepStrictEqual(posting.allowedRoleIds, [
+            'northstar.ledger:role.cash',
+          ]) && { goesTo: 'bank' as const }),
       }),
     );
     return (
@@ -2029,10 +2579,10 @@ export function matchesLinkedDocument(
   const value = lines.fields[1];
   if (!value || !isStaffLineValueType(value.type)) return false;
   const columns: StaffLineColumn[] = [];
-  const tail = parsed.patch.patches.at(-1);
+  const tail = members.at(-1);
   const againstSupply =
     tail?.kind === 'declareItemFlow' && tail.direction === 'supply';
-  const receipt = againstSupply ? parsed.patch.patches.at(-2) : tail;
+  const receipt = againstSupply ? members.at(-2) : tail;
   const againstLines =
     stock?.kind === 'addLink' &&
     next?.kind === 'addLink' &&
@@ -2061,7 +2611,7 @@ export function matchesLinkedDocument(
     next.baseUnitField !== undefined;
   // The optional rate belongs to the progress entries. Infer only its
   // label, then reproduce the currency, precision and required flags.
-  const entries = parsed.patch.patches.at(-3);
+  const entries = members.at(-3);
   const progressRateLabel =
     progressLabel && entries?.kind === 'addLineTable'
       ? entries.fields[2]?.label
@@ -2085,7 +2635,8 @@ export function matchesLinkedDocument(
     (stock?.kind === 'declareLineStock' && stock.enteredUnits !== undefined);
   for (const field of lines.fields.slice(
     2,
-    enteredUnits
+    // A receipt's lines end with their lot or serial number (LOT-SERIAL-2).
+    (enteredUnits
       ? priced
         ? -5
         : -3
@@ -2093,7 +2644,7 @@ export function matchesLinkedDocument(
         ? -2
         : progressLabel || stockLimitLabel || receive
           ? -1
-          : undefined,
+          : 0) - (receive ? 1 : 0) || undefined,
   )) {
     const format = STAFF_LINE_FORMATS.find((candidate) =>
       isDeepStrictEqual(
@@ -2104,27 +2655,48 @@ export function matchesLinkedDocument(
     if (!format) return false;
     columns.push({ label: field.label, format });
   }
-  let invoice;
-  if (combined && headerReference && parsed.patch.patches.length > 8) {
-    const [bill, , , , item, , generation] = parsed.patch.patches.slice(8);
+  let invoice: LinkedDocumentChoice['invoice'];
+  if (combined && headerReference && members.length > 8) {
+    const [bill, , , , item, , generation, ...payment] = members.slice(8);
     if (
       bill?.kind !== 'addRecordType' ||
       item?.kind !== 'declareOpenItem' ||
       generation?.kind !== 'declareDocumentGeneration' ||
-      generation.target.kind !== 'bill' ||
-      generation.target.lines.kind !== 'relation'
+      generation.target.kind !== 'bill'
     )
       return false;
-    const amount = generation.target.lines.amount;
-    const column = columns.find(
-      (c) =>
-        c.format === 'money' && lineAmountId(link.entity, c.label) === amount,
+    const billed = generation.target.lines;
+    if (billed.kind === 'time') return false;
+    const money = (fieldId: string | undefined) =>
+      columns.find(
+        (c) =>
+          c.format === 'money' &&
+          lineAmountId(link.entity, c.label) === fieldId,
+      );
+    const column = money(
+      billed.kind === 'taken' ? billed.total : billed.amount,
     );
-    if (!column) return false;
+    const price = billed.kind === 'taken' ? money(billed.price) : undefined;
+    const paid = receiptChoice(payment);
+    if (
+      !column ||
+      (billed.kind === 'taken' && !price) ||
+      (payment.length > 0 && !paid)
+    )
+      return false;
+    const billedIn = generation.gate?.states.map(
+      (state) =>
+        PLANNED_STAGE_LABELS.find((label) =>
+          state.endsWith(`_${label.toLowerCase()}`),
+        ) ?? state,
+    );
     invoice = {
       label: bill.label,
       amountLabel: column.label,
+      ...(price && { priceLabel: price.label }),
       prefix: item.numbering.prefix,
+      ...(billedIn && { stages: billedIn }),
+      ...(paid && { receipt: paid }),
     };
   }
   const draft = draftLinkedDocument(
@@ -2141,6 +2713,12 @@ export function matchesLinkedDocument(
       ...(invoice && { invoice }),
       ...(stockLimitLabel && { stockLimitLabel }),
       ...(enteredUnits && { enteredUnits: true as const }),
+      ...(chosen('requireApproval') && { openApproval: true as const }),
+      ...(members.some(
+        (m) => m.kind === 'declareLineStock' && m.partReturns === true,
+      ) && { partReturns: true as const }),
+      ...(chosen('declareJournalCostObject') && { recordCost: true as const }),
+      ...(chosen('addTimeEntries') && { timeEntries: true as const }),
       columns,
       ...(headerReference && {
         headerReference: {

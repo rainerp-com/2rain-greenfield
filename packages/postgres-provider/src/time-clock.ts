@@ -22,6 +22,10 @@ import {
   TIME_ENTRIES_READ_BINDING,
 } from '@north-star/canonical-model';
 
+import {
+  endedAs,
+  RUNNING_CLOCK_MARKS,
+} from '../../canonical-model/src/record-fact.js';
 import type {
   ImmutableJsonValue,
   RequestRuntimeView,
@@ -55,9 +59,12 @@ import type {
 } from './capability-operation-executor-factory.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
+  withIdempotentRecordWrite,
+  withRecordWrite,
+} from './record-writer-transaction.js';
+import {
   withIdempotentTransaction,
   withTrustedRequestRead,
-  withTrustedRequestTransaction,
 } from './request-context.js';
 import type { TrustedActorEnvelopeIssuer } from './trust/trusted-actor-envelope.js';
 
@@ -167,7 +174,7 @@ class TimeCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
     // Discovery of the record's company for the gateway's company checks;
     // the writer reads it again under lock. Archived records are found: clock
     // out still works on them, and clock in refuses them in SQL (C13).
-    const scope = await withTrustedRequestTransaction(
+    const scope = await withRecordWrite(
       this.service.pool,
       request.context,
       (client) =>
@@ -225,7 +232,7 @@ class TimeCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
     )
       return refused();
     const actor = await this.service.actorIssuer.issue(request.context);
-    const result = await withIdempotentTransaction(
+    const result = await withIdempotentRecordWrite(
       this.service.pool,
       request.context,
       async (client) =>
@@ -314,6 +321,8 @@ export interface TimeEntryRow {
   readonly seconds: number | null;
   readonly startSource: 'clock';
   readonly endSource: 'clock' | null;
+  /** TIME-NOTES-1: what the person typed at clock out; null when nothing. */
+  readonly note: string | null;
   readonly marks: readonly string[];
 }
 
@@ -359,12 +368,34 @@ export function timeEntriesReadModel(
           )
         ).rows[0]!.entries,
     );
+    // FACTS-1: a clock left running on a record that is over is said here, so
+    // the record's Time list and the person's own list both show it.
+    const ended = endedAs(
+      parsePinnedOperationCatalog(view.projections.operation.payload),
+      definition.sourceEntityId,
+      row.values,
+    );
+    const said =
+      ended && Array.isArray(entries)
+        ? (entries as unknown as readonly TimeEntryRow[]).map((entry) =>
+            entry.state === 'open'
+              ? {
+                  ...entry,
+                  marks: [...entry.marks, RUNNING_CLOCK_MARKS[ended]],
+                }
+              : entry,
+          )
+        : entries;
     return {
       ...result,
       records: [
         {
           ...row,
-          values: { ...row.values, [binding.resultFields.entries]: entries },
+          values: {
+            ...row.values,
+            [binding.resultFields.entries]:
+              said as unknown as ImmutableJsonValue,
+          },
         },
       ],
     };
@@ -391,6 +422,29 @@ export interface TimeClockMine {
   readonly flagOpenAfterHours: number | null;
   readonly entries: readonly TimeClockOpenEntry[];
 }
+
+/** One of the viewer's own entries, as its record's Time list answers it. */
+export interface MyTimeRow extends TimeEntryRow {
+  readonly entityId: string;
+  readonly recordId: string;
+  readonly companyId: string | null;
+  readonly title: string | null;
+}
+
+export interface MyTime {
+  readonly rows: readonly MyTimeRow[];
+  /** Of the latest entries, how many sit on a record that is archived; said
+   * only where the same read, archived records included, answers the viewer. */
+  readonly archived: number;
+  /** Of the latest entries, how many sit where the viewer may not read time. */
+  readonly hidden: number;
+  /** Older entries exist beyond the latest ones looked at. */
+  readonly more: boolean;
+}
+/** One less than the SQL limit: the extra key only says there are more. */
+const MY_TIME_ENTRIES = 40;
+/** Records read at once, so one page never takes the whole pool. */
+const MY_TIME_READS = 4;
 
 export type TimeClockOwnClockOutResult =
   | { readonly refused: string }
@@ -423,6 +477,12 @@ export interface TimeClockGateway {
   ): Promise<readonly PayRateRow[] | null>;
   /** The viewer's own open entries; the person comes from the request context. */
   myOpenEntries(view: RequestRuntimeView): Promise<TimeClockMine>;
+  /**
+   * TIME-NOTES-1: the viewer's own latest entries, newest first. Every row
+   * comes from its record's own Time list read through the query gateway, so
+   * it shows only what that list would show this viewer.
+   */
+  myTime(view: RequestRuntimeView): Promise<MyTime>;
   /** A1: close the viewer's own open entry, whatever they can read now. */
   ownClockOut(
     view: RequestRuntimeView,
@@ -433,6 +493,88 @@ export interface TimeClockGateway {
       readonly idempotencyKey?: string;
     },
   ): Promise<TimeClockOwnClockOutResult>;
+}
+
+/**
+ * The record's own words: a display value, else its first plain text value
+ * (never an identifier such as a choice option).
+ */
+function recordWords(
+  record: {
+    readonly displayValues?: Readonly<Record<string, unknown>>;
+    readonly values: Readonly<Record<string, unknown>>;
+  },
+  /** The type's own name field: a line is not called by its number. */
+  nameField: string | null,
+): string | null {
+  const words = (value: unknown): value is string =>
+    typeof value === 'string' &&
+    value.trim().length > 0 &&
+    !/^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+:/u.test(value) &&
+    !UUID.test(value);
+  const named = nameField
+    ? (record.displayValues?.[nameField] ?? record.values[nameField])
+    : null;
+  if (words(named)) return named;
+  return (
+    Object.values(record.displayValues ?? {}).find(words) ??
+    Object.values(record.values).find(words) ??
+    null
+  );
+}
+
+/**
+ * LINE-HOST-1: the field a type's records are found and called by, as its one
+ * active lookup declares it (the record page reads the same).
+ */
+function nameFieldOf(
+  view: RequestRuntimeView,
+  entityId: string,
+): string | null {
+  const lookups = (
+    (view.projections.query.payload as { queries?: readonly NameLookup[] })
+      .queries ?? []
+  ).filter(
+    (query) =>
+      query.lifecycle === 'active' &&
+      query.queryType === 'resolve' &&
+      query.tier === 'q0' &&
+      query.sourceEntityId === entityId,
+  );
+  const keys = lookups.length === 1 ? lookups[0]!.resolveMatchKeys : undefined;
+  return (
+    [...(keys ?? [])].sort(
+      (left, right) =>
+        Number(right.authority === 'advisory') -
+          Number(left.authority === 'advisory') ||
+        left.orderKey - right.orderKey,
+    )[0]?.fieldId ?? null
+  );
+}
+interface NameLookup {
+  readonly lifecycle?: string;
+  readonly queryType?: string;
+  readonly tier?: string;
+  readonly sourceEntityId?: string;
+  readonly resolveMatchKeys?: readonly {
+    readonly fieldId: string;
+    readonly authority: string;
+    readonly orderKey: number;
+  }[];
+}
+
+interface TimeListQuery {
+  readonly queryId: string;
+  readonly sourceEntityId: string;
+  readonly lifecycle?: string;
+  readonly readModel?: {
+    readonly binding: string;
+    readonly resultFields: { readonly entries?: string };
+  };
+  readonly legalEntityScope?: {
+    readonly cardinality: string;
+    readonly operand: { readonly parameterId: string };
+  };
 }
 
 export function createTimeClockGateway(options: {
@@ -491,17 +633,7 @@ export function createTimeClockGateway(options: {
       const record = read.records[0];
       if (read.outcome !== 'exact' || record?.recordId !== entry.recordId)
         return null;
-      // The record's own words: a display value, else its first plain text
-      // value (never an identifier such as a choice option).
-      const words = (value: unknown): value is string =>
-        typeof value === 'string' &&
-        value.trim().length > 0 &&
-        !/^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+:/u.test(value) &&
-        !UUID.test(value);
-      const title =
-        Object.values(record.displayValues ?? {}).find(words) ??
-        Object.values(record.values).find(words);
-      return title ?? null;
+      return recordWords(record, nameFieldOf(view, entry.entityId));
     } catch {
       return null;
     }
@@ -547,6 +679,141 @@ export function createTimeClockGateway(options: {
             title: await titleOf(view, entry),
           })),
         ),
+      };
+    },
+    async myTime(view) {
+      const recent = await withTrustedRequestRead(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        async (client) =>
+          (
+            await client.query<{
+              mine: {
+                recent: {
+                  entryId: string;
+                  entityId: string;
+                  recordId: string;
+                  companyId: string | null;
+                }[];
+              } | null;
+            }>('SELECT platform.time_my_open_entries($1) AS mine', [
+              view.release.releaseId,
+            ])
+          ).rows[0]!.mine?.recent ?? [],
+      );
+      const latest = recent.slice(0, MY_TIME_ENTRIES);
+      const places = new Map<
+        string,
+        { place: (typeof latest)[number]; entryIds: Set<string> }
+      >();
+      for (const entry of latest) {
+        const key = JSON.stringify([
+          entry.entityId,
+          entry.recordId,
+          entry.companyId,
+        ]);
+        const known = places.get(key);
+        if (known) known.entryIds.add(entry.entryId);
+        else
+          places.set(key, {
+            place: entry,
+            entryIds: new Set([entry.entryId]),
+          });
+      }
+      const queries =
+        (view.projections.query.payload as { queries?: TimeListQuery[] })
+          .queries ?? [];
+      let archived = 0;
+      const rowsOf = async ({
+        place,
+        entryIds,
+      }: {
+        place: (typeof latest)[number];
+        entryIds: ReadonlySet<string>;
+      }): Promise<MyTimeRow[]> => {
+        const query = queries.find(
+          (q) =>
+            q.lifecycle !== 'retired' &&
+            q.sourceEntityId === place.entityId &&
+            q.readModel?.binding === TIME_ENTRIES_READ_BINDING,
+        );
+        const metric = query?.readModel?.resultFields.entries;
+        const scope = query?.legalEntityScope;
+        if (!query || !metric || Boolean(scope) !== Boolean(place.companyId))
+          return [];
+        const ask = (includeArchived: boolean) =>
+          queryGateway.invoke(view as never, {
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+            queryId: query.queryId,
+            arguments: {
+              recordId: place.recordId,
+              ...(includeArchived ? { includeArchived } : {}),
+              ...(scope && place.companyId
+                ? {
+                    [scope.operand.parameterId]:
+                      scope.cardinality === 'exactlyOne'
+                        ? place.companyId
+                        : [place.companyId],
+                  }
+                : {}),
+            },
+          });
+        try {
+          const read = await ask(false);
+          const record = read.records[0];
+          if (read.outcome !== 'exact' || record?.recordId !== place.recordId) {
+            const kept = await ask(true);
+            if (
+              kept.outcome === 'exact' &&
+              kept.records[0]?.recordId === place.recordId
+            )
+              archived += entryIds.size;
+            return [];
+          }
+          const listed = record.values[metric] as unknown as TimeEntryRow[];
+          const title = recordWords(
+            {
+              ...(record.displayValues
+                ? { displayValues: record.displayValues }
+                : {}),
+              values: record.values,
+            },
+            nameFieldOf(view, place.entityId),
+          );
+          return listed
+            .filter(
+              (row) =>
+                row.principalId === view.principalId &&
+                entryIds.has(row.entryId),
+            )
+            .map((row) => ({
+              ...row,
+              entityId: place.entityId,
+              recordId: place.recordId,
+              companyId: place.companyId,
+              title,
+            }));
+        } catch (error) {
+          // Counted as hidden; any other failure fails the page instead.
+          if (error instanceof SemanticQueryPolicyDeniedError) return [];
+          throw error;
+        }
+      };
+      const rows: MyTimeRow[] = [];
+      const pending = [...places.values()];
+      for (let at = 0; at < pending.length; at += MY_TIME_READS)
+        for (const found of await Promise.all(
+          pending.slice(at, at + MY_TIME_READS).map(rowsOf),
+        ))
+          rows.push(...found);
+      const order = new Map(latest.map((entry, at) => [entry.entryId, at]));
+      return {
+        rows: rows.toSorted(
+          (a, b) => order.get(a.entryId)! - order.get(b.entryId)!,
+        ),
+        archived,
+        hidden: latest.length - rows.length - archived,
+        more: recent.length > MY_TIME_ENTRIES,
       };
     },
     async ownClockOut(view, input) {

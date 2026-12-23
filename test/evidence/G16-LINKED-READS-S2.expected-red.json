@@ -6,8 +6,8 @@
       "name": "header-write-rederives-lines",
       "claim": "A header edit re-derives every live line that reads it in the same commit; without the update branch every line keeps the old quantity required (C1). The move branch is its own control (fix round 3).",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "                  effectKind === 'updateRecordEffect' ||\n                  effectKind === 'transitionStateEffect'\n                    ? await rederiveHeaderLines(",
-      "replacement": "                  false ||\n                  effectKind === 'transitionStateEffect'\n                    ? await rederiveHeaderLines(",
+      "original": "                    effectKind === 'updateRecordEffect' ||\n                    effectKind === 'transitionStateEffect'\n                      ? rederiveHeaderLines(",
+      "replacement": "                    false ||\n                    effectKind === 'transitionStateEffect'\n                      ? rederiveHeaderLines(",
       "test": {
         "files": ["test/postgres/g16-linked-reads-s2.test.ts"]
       },
@@ -53,8 +53,8 @@
       "name": "move-with-patch-rederives-lines",
       "claim": "A move that carries a patch of a read header field re-derives every live line in the same commit; without the move branch the lines keep the old value (fix round 3, claim 2).",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "                  effectKind === 'updateRecordEffect' ||\n                  effectKind === 'transitionStateEffect'\n                    ? await rederiveHeaderLines(",
-      "replacement": "                  effectKind === 'updateRecordEffect' ||\n                  false\n                    ? await rederiveHeaderLines(",
+      "original": "                    effectKind === 'updateRecordEffect' ||\n                    effectKind === 'transitionStateEffect'\n                      ? rederiveHeaderLines(",
+      "replacement": "                    effectKind === 'updateRecordEffect' ||\n                    false\n                      ? rederiveHeaderLines(",
       "test": {
         "files": ["test/postgres/g16-linked-reads-s2.test.ts"]
       },
@@ -121,8 +121,8 @@
       "name": "header-derived-before-lines",
       "claim": "Lines are re-derived from the header patch after the header derived its own values, so a line reading header H2 = f(H1) gets the new H2 when H1 is edited (amendment 5).",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "                        input.recordId,\n                        // SANDBOXED-LOGIC-2: a header field a block set is\n                        // re-read by the lines like a typed one.\n                        preparation.input.patch,\n                        verifier,",
-      "replacement": "                        input.recordId,\n                        // SANDBOXED-LOGIC-2: a header field a block set is\n                        // re-read by the lines like a typed one.\n                        entered.patch,\n                        verifier,",
+      "original": "                          input.recordId,\n                          // SANDBOXED-LOGIC-2: a header field a block set is\n                          // re-read by the lines like a typed one.\n                          preparation.input.patch,\n                          verifier,",
+      "replacement": "                          input.recordId,\n                          // SANDBOXED-LOGIC-2: a header field a block set is\n                          // re-read by the lines like a typed one.\n                          entered.patch,\n                          verifier,",
       "test": {
         "files": ["test/postgres/g16-linked-reads-s2.test.ts"]
       },
@@ -159,9 +159,9 @@
     {
       "name": "re-derived-line-audited",
       "claim": "Each re-derived line's change rides on the header's change document; without it the lines move with no audit row (amendment 10).",
-      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "                  lineChanges.length\n",
-      "replacement": "                  false && lineChanges.length\n",
+      "file": "packages/postgres-provider/src/record-move-after.ts",
+      "original": "                  ...lines,\n",
+      "replacement": "",
       "test": {
         "files": ["test/postgres/g16-linked-reads-s2.test.ts"]
       },
@@ -539,8 +539,8 @@
       "name": "approved-change-rederives-lines",
       "claim": "An approved change of a header with lines, applied, re-derives every live line in the same commit (round 2, item 4).",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "                const lineChanges =\n                  effectKind === 'updateRecordEffect' ||",
-      "replacement": "                const lineChanges =\n                  (effectKind === 'updateRecordEffect' &&\n                    !appliedChangeHeaders.has(request)) ||",
+      "original": "                  lines: () =>\n                    effectKind === 'updateRecordEffect' ||",
+      "replacement": "                  lines: () =>\n                    (effectKind === 'updateRecordEffect' &&\n                      !appliedChangeHeaders.has(request)) ||",
       "test": {
         "files": ["test/postgres/g16-linked-reads-s2.test.ts"]
       },
@@ -623,6 +623,11 @@
           "file": "test/unit/universal-calculations-2.test.ts",
           "name": "(a) a path through a link to a field of another record type is refused by name",
           "expected": "Hours is not a field of the record this link points to"
+        },
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "fix round 3 (2b): a stored total on a record with no edit action is refused by name",
+          "expected": "a stored total that no line write can refresh was admitted"
         }
       ]
     }

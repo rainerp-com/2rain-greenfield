@@ -259,6 +259,11 @@ function parseNormalizedApplicationPackageJsonUncached(
  */
 const canonicalTexts = new WeakMap<object, string>();
 
+/** CUSTOMIZE-OPEN-1: built here, so deep-frozen and never changed again. */
+export function isParsedPackage(value: object): boolean {
+  return !COMPILE_REFERENCE_PATH && canonicalTexts.has(value);
+}
+
 /** `canonicalize(normalized)`, without re-walking a package built here. */
 export function canonicalizeNormalized(
   normalized: VersionedNormalizedApplicationPackage,
@@ -663,6 +668,25 @@ function normalizeParsed(
           (left, right) =>
             compareCodeUnits(left.operationId, right.operationId),
         ),
+      }),
+    // SERVICE-DUE-1: emitted only when declared, so omission keeps every byte.
+    ...(authored.languageVersion === 'v6' &&
+      authored.meterReadings && {
+        meterReadings: [...authored.meterReadings].sort((left, right) =>
+          compareCodeUnits(left.id, right.id),
+        ),
+      }),
+    ...(authored.languageVersion === 'v6' &&
+      authored.dueRules && {
+        dueRules: authored.dueRules
+          .map((rule) => ({
+            ...rule,
+            done: {
+              ...rule.done,
+              stateIds: sortedStrings(rule.done.stateIds),
+            },
+          }))
+          .sort((left, right) => compareCodeUnits(left.id, right.id)),
       }),
     // POSTING-RULES-1: emitted only when declared, so omission keeps every byte.
     ...(authored.languageVersion === 'v6' &&

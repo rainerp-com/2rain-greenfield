@@ -7,13 +7,21 @@ import {
   TIME_ENTRIES_READ_CAPABILITY,
   TIME_ENTRY_BINDING_VERSION,
   TimeClockRulesSchema,
+  blockHost,
+  PROGRESS_HOST_SENTENCES,
+  progressTypes,
   canonicalize,
 } from '@north-star/canonical-model';
 import { z } from 'zod';
 import { recordComposition } from './apply/editor.js';
 import {
+  clockedLines,
+  clockedLineSentences,
+  LINE_HOURS_SENTENCES,
+  type LineHoursSource,
+} from './line-hours.js';
+import {
   RECORD_ACTION_DISPLAY_LIMIT,
-  isTenantId,
   localOf,
   nextOrder,
 } from './apply/shared.js';
@@ -81,7 +89,10 @@ export const RECOMMENDED_TIME_CLOCK_RULES: TimeClockRulesChoices =
 
 /** The plain refusal sentences (§5.1), with the type's label filled in. */
 export const TIME_CLOCK_SENTENCES = {
-  notOffered: 'Time entries need a company-owned record type you built.',
+  notOffered:
+    'Time entries need a company-owned record type you built, or its lines.',
+  /** Known by the design's own quantities, never by a name. */
+  counted: PROGRESS_HOST_SENTENCES.clock('{Type}'),
   declared: '{Type} already records time.',
   pageFull:
     'The {Type} page already shows {count} actions; time entries need 2 more.',
@@ -114,6 +125,7 @@ type Catalog = {
   operations?: readonly Row[] | undefined;
   surfaces?: readonly Row[] | undefined;
   relations?: readonly Row[] | undefined;
+  rollups?: readonly Row[] | undefined;
   timeClockRules?: unknown;
 };
 const active = (row: Row) => row.lifecycle !== 'retired';
@@ -122,10 +134,6 @@ const ref = (kind: string, targetId: string) => ({
   targetId,
   schemaVersion: 'v6',
 });
-const target = (value: unknown) =>
-  typeof value === 'object' && value !== null
-    ? (value as Row).targetId
-    : undefined;
 function digest(value: unknown) {
   return createHash('sha256').update(canonicalize(value)).digest('hex');
 }
@@ -185,57 +193,17 @@ export function timeClockRulesRevision(
   return namespace + ':revision.tcr_' + digest(['time.rules/v1', choices]);
 }
 
+/** OWNER-REPAIR-1: a type already named in the plural ("Jobs") stays so. */
+const plural = (label: string) => (/s$/iu.test(label) ? label : label + 's');
+
+/** The stored label of a clock permission as people read it. Display only. */
+export const clockPermissionWords = (stored: string) =>
+  stored.replace(/^(Clock in on .*s)s$/iu, '$1');
+
 const labelOf = (source: Catalog, entityId: string) =>
   String(
     source.entities.find((e) => e.entityId === entityId)?.label ?? entityId,
   );
-
-/** The pieces a block needs on its record type, or null when not offered. */
-function blockHost(source: Catalog, entityId: string) {
-  const entity = source.entities.find(
-    (e) => e.entityId === entityId && active(e),
-  );
-  const ids = timeEntriesIds(entityId);
-  const isLine = (source.relations ?? []).some(
-    (r) =>
-      r.ownership === 'parentScopedChild' &&
-      target(r.sourceEntity) === entityId,
-  );
-  const get = source.queries.find(
-    (q) =>
-      q.queryId === ids.get &&
-      active(q) &&
-      q.queryType === 'get' &&
-      q.tier === 'q0' &&
-      !q.readModel,
-  );
-  const permission = (permissionId: string, action: string) =>
-    (source.permissions ?? []).find(
-      (p) =>
-        p.permissionId === permissionId &&
-        active(p) &&
-        p.action === action &&
-        target(p.resource) === entityId,
-    );
-  const read = permission(ids.read, 'read');
-  const update = permission(ids.update, 'update');
-  const page = (source.surfaces ?? []).find(
-    (s) => s.surfaceId === ids.page && s.surfaceRole === 'record' && active(s),
-  );
-  if (
-    !entity ||
-    !isTenantId(entityId) ||
-    entity.companyOwnership !== 'entityOwned' ||
-    isLine ||
-    !get ||
-    target(get.permission) !== ids.read ||
-    !read ||
-    !update ||
-    !page
-  )
-    return null;
-  return { entity, get, read, update, page, ids };
-}
 
 /** Whether a record type already carries a time block. */
 function hasBlock(source: Catalog, entityId: string) {
@@ -248,15 +216,22 @@ function hasBlock(source: Catalog, entityId: string) {
   );
 }
 
+/** Whether other records count this type's quantities (`progressTypes`). */
+const isCounted = (source: Catalog, entityId: string) =>
+  progressTypes(source as never).has(entityId);
+
 /** Record types offered for "Add to this record type: Time entries". */
 export function timeEntriesTargets(source: Catalog) {
   return source.entities.flatMap((entity) => {
     const entityId = String(entity.entityId);
-    if (!blockHost(source, entityId)) return [];
+    const host = blockHost(source, entityId);
+    if (!host) return [];
     return [
       {
         entityId,
         label: String(entity.label),
+        ...(host.parent && { lineOf: host.parent.label }),
+        ...(isCounted(source, entityId) && { counted: true as const }),
         declared: hasBlock(source, entityId),
       },
     ];
@@ -359,6 +334,8 @@ export function applyTimeEntries(
   const words = { Type: labelOf(source, entityId) };
   const host = blockHost(source, entityId);
   if (!host) return { cause: 'notOffered', subject: entityId, words };
+  if (isCounted(source, entityId))
+    return { cause: 'counted', subject: entityId, words };
   if (
     hasBlock(source, entityId) ||
     previous.some((p) => p.kind === 'addTimeEntries' && p.entityId === entityId)
@@ -372,7 +349,7 @@ export function applyTimeEntries(
     c.permissions.correct !== null
   )
     return { cause: 'later', subject: patch.blockId, words };
-  const ids = host.ids;
+  const ids = timeEntriesIds(entityId);
   if (
     patch.blockId !== ids.blockId ||
     canonicalize({
@@ -448,6 +425,8 @@ export function applyTimeEntries(
     {
       ...host.update,
       permissionId: c.permissions.clock,
+      // Stored designs are applied again: these words may never change
+      // ("Jobss" included). `clockPermissionWords` is what people read.
       label: 'Clock in on ' + words.Type + 's',
     },
     {
@@ -617,21 +596,55 @@ export function timeClockRulesSentence(rules: TimeClockRulesChoices): string {
 export function timeEntriesSentences(typeLabel: string): readonly string[] {
   return [
     `Adds to the ${typeLabel} page: Clock in, Clock out and a Time list.`,
-    `New permissions: Clock in on ${typeLabel}s; See ${typeLabel} time. Roles with every permission receive them; no other role does.`,
+    `New permissions: Clock in on ${plural(typeLabel)}; See ${typeLabel} time. Roles with every permission receive them; no other role does.`,
     'People clock in as the worker their sign-in is linked to. Link sign-ins on the Staff page.',
   ];
 }
 
+/** Whether `to` bills or costs the time of a record for the first time. */
+function newUseOfTime(
+  from: TimeDesign,
+  to: TimeDesign,
+  entityId: string,
+): boolean {
+  // By identity: a change that takes one use off and adds another is new.
+  const uses = (design: TimeDesign): readonly Row[] => [
+    ...(design.operations ?? []).filter(
+      (operation) =>
+        (operation.timeClock as Row | undefined)?.operation === 'setRate' &&
+        (operation.timeClock as Row).entityId === entityId,
+    ),
+    ...((design.documentGenerations ?? []) as readonly Row[]).filter(
+      (generation) => {
+        const made = generation.target as Row | undefined;
+        return (
+          generation.sourceEntityId === entityId &&
+          made?.kind === 'bill' &&
+          (made.lines as Row | undefined)?.kind === 'time'
+        );
+      },
+    ),
+  ];
+  const before = new Set(uses(from).map((use) => use.operationId));
+  return uses(to).some((use) => !before.has(use.operationId));
+}
+interface TimeDesign {
+  readonly operations?: readonly Row[];
+  readonly documentGenerations?: readonly object[] | undefined;
+}
+
 /** The change summary's time lines: new blocks, then changed rules. */
 export function timeClockChangeSentences(
-  from: { readonly operations?: readonly Row[]; timeClockRules?: unknown },
-  to: {
-    readonly operations?: readonly Row[];
-    readonly entities: readonly Row[];
-    timeClockRules?: unknown;
-  },
+  from: TimeDesign & { timeClockRules?: unknown },
+  to: TimeDesign &
+    Omit<LineHoursSource, 'operations' | 'entities'> & {
+      readonly entities: readonly Row[];
+      timeClockRules?: unknown;
+    },
 ): string[] {
   const out: string[] = [];
+  // LINE-HOST-1: whose lines are clocked, and what their record then shows.
+  const onLines = clockedLines(to);
   for (const operation of to.operations ?? []) {
     const binding = operation.timeClock as Row | undefined;
     if (
@@ -649,7 +662,17 @@ export function timeClockChangeSentences(
         ),
       ),
     );
+    const lines = onLines.find((one) => one.entityId === entityId);
+    if (lines) out.push(...clockedLineSentences(lines));
   }
+  for (const lines of onLines)
+    if (newUseOfTime(from, to, lines.parent.entityId)) {
+      const said = LINE_HOURS_SENTENCES.notBilled(
+        lines.label,
+        lines.parent.label,
+      );
+      if (!out.includes(said)) out.push(said);
+    }
   const rules = TimeClockRulesSchema.safeParse(to.timeClockRules);
   if (
     rules.success &&

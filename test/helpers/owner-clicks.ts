@@ -54,6 +54,8 @@ export interface ShownPreview {
 
 const escaped = (value: string) =>
   value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+/** LINE-HOST-1: "Open line" alone in its cell. */
+const ONLY_WAY_IN = 'a.line-open:only-child';
 const exactly = (value: string) =>
   new RegExp('^\\s*' + escaped(value) + '\\s*$', 'u');
 // A field label may carry the required asterisk after its text.
@@ -161,7 +163,11 @@ export function ownerClicks(
   // the navigation cuts it, and nobody sees it (BATCH-250B).
   const listRefresh = (request: Request) =>
     request.method() === 'GET' && request.headers()['accept'] === 'text/html';
+  // SIGN-HOSTED-PROOF-1: a generated file's own answer, read by its status
+  // only (`generate`), which the browser drops with the page.
+  const unread = new Set<Request>();
   const onFailed = (request: Request) => {
+    if (unread.has(request)) return;
     if (
       request.failure()?.errorText === 'net::ERR_ABORTED' &&
       ['fetch', 'xhr'].includes(request.resourceType()) &&
@@ -384,6 +390,22 @@ export function ownerClicks(
       assert.deepEqual(problems, [], 'the browser reported problems ' + where);
     },
     problems: () => [...problems],
+    /**
+     * BOOKING-EDGES-1: a step that must be refused with a sentence. What the
+     * browser reports of it is taken out only when every report is that 422,
+     * and there has to be one.
+     */
+    async refused(run: () => Promise<void>) {
+      const before = problems.length;
+      await run();
+      const reports = problems.splice(before);
+      assert.ok(reports.length > 0, 'the step was not refused');
+      for (const report of reports)
+        assert.match(
+          report,
+          /^answered 422 |^console error: Failed to load resource: the server responded with a status of 422 /u,
+        );
+    },
     /** The ERP requests the page sent since the last call, as method + path. */
     takeRequests() {
       return sent.splice(0);
@@ -439,6 +461,45 @@ export function ownerClicks(
       });
     },
 
+    /**
+     * OWNER-REPAIR-1: an address a person was handed (as an invitation link
+     * is handed over), typed into the address bar of this page.
+     */
+    async visit(address: string) {
+      note('visit ' + address);
+      assert.equal(new URL(address).origin, origin, 'not this ERP: ' + address);
+      await navigation(() => {
+        addressed++;
+        return page.goto(address);
+      });
+    },
+
+    /** OWNER-REPAIR-1: the account menu's link named `name`. */
+    async account(name: string) {
+      note('account menu ' + name);
+      await settled();
+      await page.getByLabel('Account and diagnostics', { exact: true }).click();
+      const link = await one(
+        page.getByRole('link', { name, exact: true }),
+        'account menu entry ' + name,
+      );
+      await navigation(() => link.click());
+    },
+
+    /** OWNER-REPAIR-1: whether the main region has a button or link `name`. */
+    async offers(name: string) {
+      await settled();
+      return (
+        (await main
+          .locator('button, a')
+          .filter({ hasText: exactly(name) })
+          .count()) > 0
+      );
+    },
+
+    /** The address of this page, as a person copies it. */
+    address: () => page.url(),
+
     /** OWNER-JOURNEYS-5: open the same page again (the browser's reload). */
     async reload() {
       note('reload');
@@ -449,19 +510,24 @@ export function ownerClicks(
      * A sidebar entry by its visible name. A collapsed group that holds it
      * is opened first by clicking the group's heading, as a person does.
      */
-    async sidebar(name: string) {
+    /**
+     * `local`: STARTER-INSTALL-1, where a built-in list has the same name
+     * (it stays in the menu): the part of the link that is the list's own.
+     */
+    async sidebar(name: string, local?: string) {
       note('sidebar ' + name);
       await settled();
       const sidebar = page.getByRole('navigation', {
         name: 'Release navigation',
       });
-      const entry = sidebar.locator('a').filter({
+      const own = local ? 'a[href*="' + local + '"]' : 'a';
+      const entry = sidebar.locator(own).filter({
         hasText: new RegExp('^\\s*' + escaped(name) + '\\s*›?\\s*$', 'u'),
       });
       assert.equal(await entry.count(), 1, 'the sidebar has no ' + name);
       // `has` is matched inside each group, so it is not rooted at the nav.
       const groups = sidebar.locator('details').filter({
-        has: page.locator('a').filter({
+        has: page.locator(own).filter({
           hasText: new RegExp('^\\s*' + escaped(name) + '\\s*›?\\s*$', 'u'),
         }),
       });
@@ -475,7 +541,7 @@ export function ownerClicks(
           await group.locator('summary').first().click();
       }
       const link = await one(
-        sidebar.getByRole('link', { name, exact: true }),
+        local ? entry : sidebar.getByRole('link', { name, exact: true }),
         'sidebar entry ' + name,
       );
       await navigation(() => link.click());
@@ -533,6 +599,82 @@ export function ownerClicks(
     },
 
     /**
+     * OWNER-PURCHASE-2: press `name` where the ERP must answer with a refusal
+     * page; what that page says. Only this one page's own 422 (and the
+     * browser's console line about it) is taken off the list of problems:
+     * any other status, or no refusal at all, still fails.
+     */
+    async pressRefused(name: string) {
+      const before = problems.length;
+      await api.press(name);
+      await settled();
+      const refused = problems.splice(before);
+      // Reported by the page and by its DevTools session, each in its words.
+      const own = (line: string) =>
+        /^answered 422 \(document\): /iu.test(line) &&
+        line.endsWith('): ' + page.url());
+      assert.ok(refused.some(own), name + ' was not refused');
+      assert.deepEqual(
+        refused.filter(
+          (line) =>
+            !own(line) &&
+            !/^console error: Failed to load resource: .* 422 /u.test(line),
+        ),
+        [],
+        'the browser reported more than the refusal of ' + name,
+      );
+      return text(await main.innerText());
+    },
+
+    /**
+     * OWNER-REPAIR-1: a task that opens in a window over the page (a record
+     * page's own button, such as Add role): press it, fill the window's
+     * fields by their labels, press `submit` in the window, and wait until
+     * the window is gone and the page says "<name>: done". The page's
+     * script answers in place, so no page load is waited for.
+     */
+    async taskWindow(
+      name: string,
+      values: Readonly<Record<string, string>>,
+      submit = name,
+    ) {
+      note('task window ' + name);
+      await settled();
+      const opener = await one(
+        main
+          .locator('button, a')
+          .filter({ visible: true, hasText: exactly(name) }),
+        '"' + name + '"',
+      );
+      await opener.click();
+      const open = page.locator('dialog[open]');
+      await until(
+        async () => (await open.count()) === 1 && inflight.size === 0,
+        'the window of ' + name + ' did not open',
+      );
+      for (const [label, value] of Object.entries(values))
+        await api.fill(label, value, open);
+      await (
+        await one(
+          open
+            .locator('button')
+            .filter({ visible: true, hasText: exactly(submit) }),
+          '"' + submit + '" in the window of ' + name,
+        )
+      ).click();
+      await until(
+        async () =>
+          (await open.count()) === 0 &&
+          inflight.size === 0 &&
+          loads >= pending() &&
+          text(await main.innerText()).includes(name + ': done'),
+        name + ' did not finish',
+      );
+      note('  shows ' + (await heading()));
+      return text(await main.innerText());
+    },
+
+    /**
      * OWNER-JOURNEYS-5: the form a person recognises by its submit button
      * (`button`), to find a field among several forms with the same labels.
      */
@@ -540,6 +682,11 @@ export function ownerClicks(
       return main.locator('form').filter({
         has: page.locator('button').filter({ hasText: exactly(button) }),
       });
+    },
+
+    /** BUILDER-EXISTING-1: the hidden control naming what a form is for. */
+    valued(name: string, value: string): Locator {
+      return page.locator(`input[name="${name}"][value="${value}"]`);
     },
 
     /** OWNER-JOURNEYS-5: open the folded section whose heading is `summary`. */
@@ -566,7 +713,7 @@ export function ownerClicks(
         within
           .locator('label')
           .filter({ hasText: exactly(label) })
-          .locator('input[type=checkbox]'),
+          .locator('input[type=checkbox], input[type=radio]'),
         'box "' + label + '"',
       );
       await box.check();
@@ -606,6 +753,38 @@ export function ownerClicks(
         'link "' + name + '" on the request line ' + title,
       );
       await navigation(() => link.click());
+    },
+
+    /**
+     * SIGN-HOSTED-PROOF-1: press Generate PDF in the open Files section and
+     * wait until the page says the file is attached. The page never reads
+     * the body of that one answer, so the browser keeps the request open
+     * until the page goes; once it was answered 201 it is not waited for.
+     */
+    async generate() {
+      note('generate PDF');
+      await settled();
+      const button = await one(
+        main.getByRole('button', { name: 'Generate PDF', exact: true }),
+        '"Generate PDF"',
+      );
+      const [answer] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            response.request().method() === 'POST' &&
+            new URL(response.url()).searchParams.get('mode') === 'generate',
+          { timeout: STEP_WAIT },
+        ),
+        button.click(),
+      ]);
+      assert.equal(answer.status(), 201, 'the PDF was not generated');
+      unread.add(answer.request());
+      inflight.delete(answer.request());
+      await main
+        .locator('[data-documents-status]')
+        .filter({ hasText: 'PDF attached.' })
+        .waitFor({ timeout: STEP_WAIT });
+      await settled();
     },
 
     /** The link on a list or page whose visible text is `name`. */
@@ -843,7 +1022,15 @@ export function ownerClicks(
         const body = table.locator('tbody tr');
         for (let r = 0; r < (await body.count()); r++)
           rows.push(
-            (await body.nth(r).locator('td, th').allInnerTexts()).map(text),
+            // LINE-HOST-1: the cell that holds only the way to a line is a
+            // control, not a figure; `open('Open line')` presses it.
+            (
+              await body
+                .nth(r)
+                .locator('td, th')
+                .filter({ hasNot: page.locator(ONLY_WAY_IN) })
+                .allInnerTexts()
+            ).map(text),
           );
         all.push({
           caption: text(
@@ -879,7 +1066,13 @@ export function ownerClicks(
       const body = table.locator('tbody tr');
       for (let r = 0; r < (await body.count()); r++)
         rows.push(
-          (await body.nth(r).locator('td, th').allInnerTexts()).map(text),
+          (
+            await body
+              .nth(r)
+              .locator('td, th')
+              .filter({ hasNot: page.locator(ONLY_WAY_IN) })
+              .allInnerTexts()
+          ).map(text),
         );
       return {
         columns: (await table.locator('thead th').allInnerTexts()).map(text),

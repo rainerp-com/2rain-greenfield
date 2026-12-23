@@ -40,7 +40,7 @@ export function stockReceipts(w: World, supplier: string) {
   const header = (
     company: string,
     order: string,
-    kind: 'initial' | 'reversal' | 'correction',
+    kind: 'initial' | 'reversal' | 'correction' | 'supplier_return',
     effectiveAt: string,
     supersedes?: string,
   ) =>
@@ -152,12 +152,13 @@ export function stockReceipts(w: World, supplier: string) {
     lines: readonly { orderLine: number; movement: string; quantity: string }[],
     company: string,
     kind: 'reversal' | 'correction' = 'reversal',
+    effectiveAt = new Date().toISOString(),
   ) => {
     const receipt = await header(
       company,
       original.order,
       kind,
-      new Date().toISOString(),
+      effectiveAt,
       original.receipt,
     );
     for (const [index, line] of lines.entries())
@@ -167,6 +168,37 @@ export function stockReceipts(w: World, supplier: string) {
         original.orderLines[line.orderLine]!,
         index,
         { quantity: line.quantity, unitCost: null },
+        line.movement,
+      );
+    return { recordId: receipt.recordId, expectedRevision: receipt.revision };
+  };
+  /** A draft return to the supplier of chosen original movements, at their
+   * cost. The quantity is what goes back; the line states it as a minus. */
+  const supplierReturn = async (
+    original: Draft,
+    lines: readonly {
+      orderLine: number;
+      movement: string;
+      quantity: string;
+      unitCost: string;
+    }[],
+    company: string,
+    effectiveAt = new Date().toISOString(),
+  ) => {
+    const receipt = await header(
+      company,
+      original.order,
+      'supplier_return',
+      effectiveAt,
+      original.receipt,
+    );
+    for (const [index, line] of lines.entries())
+      await receiptLine(
+        company,
+        receipt.recordId,
+        original.orderLines[line.orderLine]!,
+        index,
+        { ...line, quantity: `-${line.quantity}` },
         line.movement,
       );
     return { recordId: receipt.recordId, expectedRevision: receipt.revision };
@@ -227,6 +259,7 @@ export function stockReceipts(w: World, supplier: string) {
   return {
     draft,
     reversal,
+    supplierReturn,
     submit,
     receive,
     confirm,

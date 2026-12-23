@@ -50,6 +50,8 @@ import {
   LineFillRefusal,
 } from '../../canonical-model/src/line-fill.js';
 import {
+  LINE_STOCK_APPROVAL,
+  LINE_STOCK_APPROVAL_ALTERNATIVE,
   LINE_STOCK_CANCEL_KEEPS,
   LINE_STOCK_CANCEL_KEEPS_ALTERNATIVE,
   LINE_STOCK_SECOND_HOLD,
@@ -133,12 +135,13 @@ import {
 } from './conformance.js';
 import { compilerDiagnostic, finalizeDiagnostics } from './diagnostics.js';
 import { billingBindingProblem } from './billing.js';
+import { dueAgainProblem } from '../../canonical-model/src/due-again.js';
 import { documentGenerationProblems } from '../../canonical-model/src/document-generation.js';
 import {
   WorkflowGrantBindingError,
   WorkflowTriggerBindingError,
 } from './workflows.js';
-import { compileDocuments } from './documents.js';
+import { compileDocuments, lockedStageRefusal } from './documents.js';
 import { requiredFormulaValidationOperationReader } from '../../canonical-model/src/formula-validation-reader.js';
 import {
   hasRecordTemplateBinding,
@@ -156,6 +159,7 @@ import {
   FILTERED_AGGREGATE_OPERATION_READER,
   FILTERED_AGGREGATE_QUERY_READER,
   NESTED_AGGREGATE_QUERY_READER,
+  LINE_TIME_TOTAL_QUERY_READER,
   TIME_TOTAL_QUERY_READER,
   DERIVED_CHAIN_OPERATION_READER,
   DERIVED_TOTAL_QUERY_READER,
@@ -205,7 +209,13 @@ import {
 import { postingReaderMatches } from '../../canonical-model/src/document-posting-engines.js';
 import { timeClockDeclarationProblem } from '../../canonical-model/src/time-clock.js';
 import { workLogDeclarationProblem } from '../../canonical-model/src/work-log.js';
+import { stockCostDeclarationProblem } from '../../canonical-model/src/stock-cost.js';
 import { linkedStepProblem } from './linked-step-admission.js';
+import { guardableMachineIds } from './workflows.js';
+import { openedStagesProblem } from '../../canonical-model/src/opened-stages.js';
+import { pairWaits } from '../../canonical-model/src/record-hold.js';
+import { moveConditionProblem } from '../../canonical-model/src/move-condition.js';
+import { openedRecordsProblem } from '../../canonical-model/src/opened-record.js';
 import {
   compileLiteralFormulaRules,
   FORMULA_RULE_PAYLOAD_VERSION,
@@ -672,6 +682,23 @@ function compileApplicationInternal(
       ],
       maximumDiagnostics,
     );
+  // FREIGHT-COST-1: a cost comes only from a supplier bill that posts.
+  const stockCostProblem = stockCostDeclarationProblem(packageRevision);
+  if (stockCostProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.operations',
+            stockCostProblem.subject,
+          ),
+          rule: stockCostProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
   // WORK-LOG: the blocks a release declares and their log reads.
   const workLogProblem = workLogDeclarationProblem(packageRevision);
   if (workLogProblem)
@@ -740,6 +767,23 @@ function compileApplicationInternal(
             generationProblem.operationId,
           ),
           rule: generationProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // SERVICE-DUE-1: the same check Customize apply calls.
+  const dueProblem = dueAgainProblem(packageRevision);
+  if (dueProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            `$.${dueProblem.block}`,
+            dueProblem.subject,
+          ),
+          rule: dueProblem.message,
         },
       ],
       maximumDiagnostics,
@@ -1032,6 +1076,96 @@ function compileApplicationInternal(
             meaningProblem.subject,
           ),
           rule: meaningProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // BOOKING-EDGES-1: a move's condition is one the state writer can decide.
+  const conditionProblem = moveConditionProblem(
+    packageRevision,
+    guardableMachineIds(packageRevision),
+  );
+  if (conditionProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.stateMachines.transitions.conditions',
+            conditionProblem.subject,
+          ),
+          rule: conditionProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // GREEN-TAG-1: a step opens only a record that can be made whole.
+  const openedProblem = openedRecordsProblem(packageRevision);
+  if (openedProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.operations.opens',
+            openedProblem.subject,
+          ),
+          rule: openedProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // GREEN-TAG-1 (review B1): what was settled is never edited afterwards.
+  const openedStages = openedStagesProblem(packageRevision);
+  if (openedStages)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.operations.precondition',
+            openedStages.subject,
+          ),
+          rule: openedStages.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // BOOKING-EDGES-1: no record waits for one that waits for it. A design with
+  // only the older guard rules may be live: Customize refuses a new one, and
+  // the compiler does not stop that company's other changes.
+  const mutualWait = pairWaits(packageRevision).find((one) => !one.older);
+  if (mutualWait)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.stateMachines.transitions',
+            mutualWait.subject,
+          ),
+          rule: mutualWait.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // BOOKED-STAGES-1: a stage that stops edits really stops them.
+  const editedWhileLocked = lockedStageRefusal(packageRevision);
+  if (editedWhileLocked)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.stateMachines.states.editing',
+            editedWhileLocked.subjectId,
+          ),
+          rule: editedWhileLocked.message,
         },
       ],
       maximumDiagnostics,
@@ -2132,6 +2266,7 @@ function decorateV3ProjectionPlans(
         filteredAggregates,
         nestedAggregates,
         timeAggregates,
+        lineTimeAggregates,
       } = lineTotalsOf(packageRevision);
       const rollupsOf = (query: (typeof packageRevision.queries)[number]) => {
         const declared = readsRollups(query)
@@ -2188,6 +2323,7 @@ function decorateV3ProjectionPlans(
                   filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
                   nestedAggregates ? NESTED_AGGREGATE_QUERY_READER : 0,
                   timeAggregates ? TIME_TOTAL_QUERY_READER : 0,
+                  lineTimeAggregates ? LINE_TIME_TOTAL_QUERY_READER : 0,
                 ),
               },
             }
@@ -2903,6 +3039,9 @@ function verifyCompleteness(
       ? NESTED_AGGREGATE_QUERY_READER
       : 0,
     lineTotalsOf(packageRevision).timeAggregates ? TIME_TOTAL_QUERY_READER : 0,
+    lineTotalsOf(packageRevision).lineTimeAggregates
+      ? LINE_TIME_TOTAL_QUERY_READER
+      : 0,
     lineTotalsOf(packageRevision).derivedTotals.size > 0
       ? DERIVED_TOTAL_QUERY_READER
       : 0,
@@ -3155,6 +3294,9 @@ function verifyCompleteness(
       }),
       ...(documentPostingProblem?.reason === LINE_STOCK_CANCEL_KEEPS && {
         acceptedAlternative: LINE_STOCK_CANCEL_KEEPS_ALTERNATIVE,
+      }),
+      ...(documentPostingProblem?.reason === LINE_STOCK_APPROVAL && {
+        acceptedAlternative: LINE_STOCK_APPROVAL_ALTERNATIVE,
       }),
     });
   }

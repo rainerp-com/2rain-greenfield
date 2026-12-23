@@ -193,12 +193,27 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="submit" form="${escapeHtml(taskLookupFormId(context.surfac': 1,
     anchored: 3,
     // Includes separate refund preview, draft and review controls, and the
-    // same three for a staff role (ROLE-PUBLISH-SIGNED-1).
-    '<button type="submit">': 18,
+    // same three for a staff role (ROLE-PUBLISH-SIGNED-1), three for the
+    // booked record and price rule forms (RENTAL-FORMS-1), and the preview of
+    // bookings that move stock (UNIT-STOCK-2).
+    // BUILDER-EXISTING-1: + Preview additions, on Add to a record type.
+    // AI-NEW-RECORD-1: "Fill in the form" on the Builder; it saves nothing.
+    // STARTER-INSTALL-1 adds one: Preview step on the starter app's panel.
+    // AGEING-STATEMENTS-1 adds Show, on the open accounts page.
+    // OWNER-PURCHASE-2 adds one: Preview credit note.
+    // APPROVAL-FORM-1, -2: + preview, draft and review of a move's approval.
+    // SHARED-NAMES-1: Search on the names page of a shared record type.
+    // SERVICE-DUE-1: one of these is the Due page's Show.
+    // RETURN-CREDIT-1: on a return's page, the button of the record its goods
+    // came back from; it opens that record's own Task.
+    // SUPPLIER-CREDIT-1: + Preview goods back, on Add to a record type.
+    '<button type="submit">': 34,
     '<button class="secondary-action" type="submit">': 1,
     // STAFF-APPROVAL-MERGE-1: "Withdraw" a pending review request; a
     // data-changing command owed an anchor (listed by BATCH-248).
-    '<button type="submit" class="secondary-action">': 1,
+    // MERGE-RECORDS-1: + Search for the record that stays, and the one Merge.
+    '<button type="submit" class="secondary-action">': 2,
+    '<button type="submit" class="primary-action">': 1,
     '<button type="button" data-documents-more hidden>': 1,
     '<button type="button">': 1,
     '<button>': 5,
@@ -212,7 +227,9 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button name="taskStage" value="requestApproval">': 1,
     // TASKS-SURVIVE-1: the refused-journal review keeps Edit and Confirm;
     // an unfinished Task's Finish on its record page.
-    '<button class="secondary-action" name="taskStage" value="edit">': 3,
+    // UNIT-EXCHANGE-1 adds one: Edit inputs beside a refused exchange, which
+    // saves nothing.
+    '<button class="secondary-action" name="taskStage" value="edit">': 4,
     '<button name="taskStage" value="confirm">': 2,
     '<button name="taskStage" value="finish">': 1,
     // TASKS-SURVIVE-3 (M3): Dismiss on the record page's unfinished-task box
@@ -220,28 +237,41 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button class="secondary-action" name="taskStage" value="dismiss">': 1,
     '<button name="taskStage" value="dismissConfirm">': 1,
     '<button name="taskStage" value="retry">': 2,
+    // FILL-FROM-FILE-2: fill, undo and the mark on a filled field; none saves.
+    '<button type="button" class="secondary-action" data-fill-pick>': 1,
+    '<button type="button" class="link-action" data-fill-undo hidden>': 1,
+    '<button type="button" class="form-fill__mark" data-fill-mark>': 1,
     '<button type="submit" class="secondary-action" name="taskStage" value="f': 1,
     '<button type="submit" class="sr-only" name="taskStage" value="${stage}" ': 1,
     '<button name="decision" value="APPROVED">': 1,
     '<button name="decision" value="DECLINED">': 1,
     '<button name="taskStage" value="${stage}">': 1,
-    '<button type="submit">': 1,
+    // LOT-SERIAL-2: and Find on "Where did this number go".
+    '<button type="submit">': 2,
   },
   'apps/web/src/surface-runtime.ts': {
     '<button>': 3,
     '<button name="everywhere" value="true">': 1,
     // BUILDER-UNAPPLY-FORM-1: one Release per verified applied row.
-    '<button type="submit">': 2,
+    // RENTAL-FORMS-1: one price review per price rule of the record.
+    // MARK-SENT-1 adds two: Mark as sent, and Review not sent after all.
+    // BILL-AT-CAP-1: the press of Ready to bill and, on a held record, Bill
+    // this again; neither is a step of a declared Task, so no tour names it.
+    '<button type="submit" class="secondary-action" name="${PICK}${row.record': 1,
+    '<button type="submit">': 6,
     '<button name="cardRecover" value="\' + escapeHtml(r.inbox) + \'">': 1,
     '<button name="cardQueue" value="next-\' + String(offset + 64) + \'">': 1,
     anchored: 1,
     '<button type="submit" name="\' + name + \'" value="\' + escapeHtml(value) +': 1,
     '<button class="secondary-action" name="lineFill" value="\' + escapeHtml(f': 1,
     // Review the selected balance and amount before the separate confirmation.
-    '<button type="submit" class="primary-action">': 1,
+    // CREDIT-PART-1: + Review held money, one per held amount.
+    '<button type="submit" class="primary-action">': 2,
     // Choose a credit for review, then confirm on a separate page.
     // TASKS-SURVIVE-1: Review again on an expired review.
-    '<button class="primary-action" type="submit">': 3,
+    // OWNER-REPAIR-1: + Ask for approval, on a move that needs one.
+    // MONEY-TO-BANK-1: + Review, after picking the cash account.
+    '<button class="primary-action" type="submit">': 5,
     '<button name="action" value="retry">': 1,
     '<button name="action" value="cancel">': 1,
     '<button name="action" value="approve">': 1,
@@ -256,7 +286,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
   'apps/web/src/document-editor.ts': {
     '<button form="draft-editor-form" class="link-action draft-line__remove" ': 1,
     '<button form="draft-editor-form" name="draftAction" value="${buffer.pend': 1,
-    '<button form="draft-editor-form" class="secondary-action" name="draftAct': 2,
+    '<button form="draft-editor-form" class="secondary-action" name="draftAct': 3,
     '<button form="draft-editor-form" name="draftAction" value="saveThen">': 1,
     '<button form="draft-editor-form" name="draftAction" value="save">': 1,
     '<button class="sr-only" name="draftAction" value="refresh" tabindex="-1"': 1,
@@ -322,6 +352,41 @@ test('LEARN-1 S2 conformance: every button in the shell renderers is anchored or
     resolve('apps/web/src/component-registry.ts'),
     'utf8',
   );
+  const design = registry.slice(
+    registry.indexOf('function bookedRecordForm('),
+    registry.indexOf('function starterStepForm('),
+  );
+  assert.deepEqual(
+    [
+      ...[...design.matchAll(/<button type="submit">([^<$]+)<\/button>/gu)].map(
+        (match) => match[1],
+      ),
+      ...[...design.matchAll(/^\s+'(Save draft|Send for review)',$/gmu)].map(
+        (match) => match[1],
+      ),
+    ],
+    [
+      'Preview booking record',
+      'Preview price rule',
+      'Preview additions',
+      // SUPPLIER-CREDIT-1: goods of an arrival can go back to the supplier.
+      'Preview goods back',
+      'Save draft',
+      'Send for review',
+    ],
+    'the Builder must list each distinct booking and price rule decision',
+  );
+  const starter = registry.slice(
+    registry.indexOf('function starterStepForm('),
+    registry.indexOf('function refundForm('),
+  );
+  assert.deepEqual(
+    [...starter.matchAll(/<button type="submit">([^<]+)<\/button>/gu)].map(
+      (match) => match[1],
+    ),
+    ['Preview step'],
+    'the starter app adds one button; saving and sending stay the Builder’s',
+  );
   const refund = registry.slice(
     registry.indexOf('function refundForm('),
     registry.indexOf('function roleForm('),
@@ -343,6 +408,18 @@ test('LEARN-1 S2 conformance: every button in the shell renderers is anchored or
     ),
     ['Preview role', 'Save draft', 'Send for review'],
     'the Builder must list three distinct staff role decisions',
+  );
+  // APPROVAL-FORM-2: preview, save and review are separate decisions.
+  const approval = registry.slice(
+    registry.indexOf('export function approvalForm('),
+    registry.indexOf('const designOptions = ('),
+  );
+  assert.deepEqual(
+    [...approval.matchAll(/<button type="submit">([^<]+)<\/button>/gu)].map(
+      (match) => match[1],
+    ),
+    ['Preview approval', 'Save draft', 'Send for review'],
+    'the Builder must list three distinct approval decisions',
   );
   assert.match(
     registry,

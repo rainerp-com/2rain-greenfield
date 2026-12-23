@@ -756,6 +756,12 @@ export function orderEntrySurfaces(
           'To location',
           location,
         ),
+        // LOT-SERIAL-2: one number to a line; the same product again on
+        // another line for another number.
+        field(
+          'inventory_transaction_line_tracking_number',
+          'Lot or serial number',
+        ),
         field('inventory_transaction_line_quantity', 'Quantity'),
         // The posting kernel takes the product's base unit and no other.
         field('inventory_transaction_line_unit_id', 'Unit', {
@@ -905,6 +911,8 @@ export function orderEntrySurfaces(
             ],
           },
         }),
+        // LOT-SERIAL-2: each number of a followed product is a line of its own.
+        field('stock_count_line_tracking_number', 'Lot or serial number'),
         field('stock_count_line_physical_quantity', 'Physical count'),
         // The posting kernel takes the product's base unit and no other.
         field('stock_count_line_unit_id', 'Unit', {

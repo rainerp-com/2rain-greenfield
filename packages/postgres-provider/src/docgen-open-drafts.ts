@@ -1,0 +1,446 @@
+import type { PoolClient } from 'pg';
+import type { StorageTargetPayloadV1 } from '@north-star/compiler';
+
+import { DOCGEN_CAPABILITY } from '../../canonical-model/src/document-generation.js';
+import { decimalUnits } from '../../canonical-model/src/line-stock.js';
+import {
+  loweredCredits,
+  openAmounts,
+  partOfLine,
+} from '../../canonical-model/src/return-credit.js';
+import {
+  plainDecimal,
+  type AmountCredit,
+} from '../../canonical-model/src/taken-billing-words.js';
+import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  fulfillmentTable,
+  quoteFulfillmentIdentifier as identifier,
+} from './fulfillment.js';
+import { LineStockStorage } from './line-stock-guard.js';
+import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import {
+  suppliedClaims,
+  suppliedLineStates,
+  type OpenItemIssueBinding,
+  type SuppliedClaims,
+} from './open-item-capability-executor.js';
+
+interface Scope {
+  readonly tenantId: string;
+  readonly environmentId: string;
+}
+
+/**
+ * One Issue per invoice type of the release with lines, the button's own type
+ * first. What one record was billed for may stand on any of them: a button
+ * can be moved to another type.
+ */
+export function invoiceTypesOf(
+  operationPayload: unknown,
+  documentEntityId: string,
+): readonly OpenItemIssueBinding[] {
+  const issues = parsePinnedOperationCatalog(operationPayload)
+    .flatMap((o) => ('openItem' in o && o.openItem ? [o.openItem] : []))
+    .filter(isOpenItemIssue)
+    .filter((binding) => binding.item.lines !== undefined);
+  const types = new Map(
+    [...issues].reverse().map((issue) => [issue.item.entityId, issue]),
+  );
+  const own = types.get(documentEntityId);
+  return [
+    ...(own ? [own] : []),
+    ...issues.filter(
+      (issue) =>
+        issue.item.entityId !== documentEntityId &&
+        types.get(issue.item.entityId) === issue,
+    ),
+  ];
+}
+
+export interface LineElsewhere {
+  readonly binding: OpenItemIssueBinding;
+  /** Its line and its draft are both still there. */
+  readonly live: boolean;
+}
+
+/**
+ * Draft lines the button's own invoice type does not hold, looked up in every
+ * other type: on a live draft they stay billed there; on a removed one, or as
+ * a removed line, they are free again. A line found nowhere is left out.
+ */
+export async function draftedElsewhere(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  others: readonly OpenItemIssueBinding[],
+  scope: Scope,
+  lineIds: readonly string[],
+  claims: SuppliedClaims,
+): Promise<ReadonlyMap<string, LineElsewhere>> {
+  const found = new Map<string, LineElsewhere>();
+  for (const binding of others) {
+    const asked = lineIds.filter((id) => !found.has(id));
+    if (!asked.length) break;
+    for (const [id, at] of await suppliedLineStates(
+      client,
+      storage,
+      binding,
+      scope,
+      asked,
+      claims,
+    ))
+      found.set(id, {
+        binding,
+        live: at.documentDraft && !at.documentArchived && !at.archived,
+      });
+  }
+  return found;
+}
+
+/** This application has a credit note of these bills that takes back a quantity. */
+export const creditsByQuantity = (
+  operationPayload: unknown,
+  documentEntityId: string,
+): boolean =>
+  invoiceTypesOf(operationPayload, '').some(
+    ({ item: { credits } }) =>
+      credits?.quantityFieldId !== undefined &&
+      credits.invoice.entityId === documentEntityId,
+  );
+
+/** The credit notes that take back lines of bills, of any kind of bill. */
+export const creditTypesOf = (operationPayload: unknown) =>
+  invoiceTypesOf(operationPayload, '').filter(
+    ({ item }) => item.credits !== undefined,
+  );
+
+/** One live credit of a bill line, as `open_item_supplied_by_key_prefix` has it. */
+export interface ClaimCredit {
+  readonly credit: string;
+  readonly amountMinor: string;
+  /** Null: an amount whose goods nobody stated. */
+  readonly quantity: string | null;
+  /** When it was issued, as text that sorts. */
+  readonly at: string;
+}
+
+/** The claims of ONE record line as the lines of its bills, for the one rule
+ * about credits without a quantity (`loweredCredits`). */
+const billedLines = (claims: readonly CreditedRow[]) =>
+  claims.map(({ line_id, quantity, amount_minor, credits }) => ({
+    lineId: line_id,
+    invoiceId: '',
+    quantity: quantity === null ? null : decimalUnits(plainDecimal(quantity)),
+    cents: BigInt(amount_minor ?? '0'),
+    credits: credits.map((c) => ({
+      stored: c,
+      quantity:
+        c.quantity === null ? null : decimalUnits(plainDecimal(c.quantity)),
+      cents: BigInt(c.amountMinor),
+      issued: c.at,
+    })),
+  }));
+export interface CreditedRow {
+  readonly line_id: string;
+  readonly quantity: string | null;
+  readonly amount_minor: string | null;
+  readonly credits: readonly ClaimCredit[];
+}
+
+/**
+ * The amounts without a quantity on one bill line that are still open: `open`
+ * lowered no credit yet, `partly` lowered one and has the rest left. `claims`:
+ * every live claim on the same record line, because an amount counts for that.
+ */
+export function openCredits(
+  row: CreditedRow,
+  claims: readonly CreditedRow[],
+  /** What came back of this bill line and is not credited. */
+  back = 0n,
+): {
+  readonly open: readonly ClaimCredit[];
+  readonly partly: readonly ClaimCredit[];
+  /** To void, in this order, before `back` can be credited by quantity: the
+   * line has nothing left, or what is open there covers it. Else empty. */
+  readonly voids: readonly ClaimCredit[];
+  /** Open on another bill of the record line. */
+  readonly elsewhere: readonly ClaimCredit[];
+} {
+  const lines = billedLines(claims);
+  const amounts = openAmounts(lines);
+  const isHere = (credit: (typeof amounts)[number]['credit']) =>
+    row.credits.includes(credit.stored);
+  const here = amounts.filter(({ credit }) => isHere(credit));
+  const own = lines.find((line) => line.lineId === row.line_id);
+  const total = (of: readonly bigint[]) => of.reduce((n, one) => n + one, 0n);
+  const stuck =
+    back > 0n &&
+    !!own?.quantity &&
+    (total(own.credits.map((c) => c.cents)) >= own.cents ||
+      total(here.map((c) => c.left)) >=
+        partOfLine(
+          own.cents,
+          own.quantity,
+          total(own.credits.map((c) => c.quantity ?? 0n)),
+          back,
+        ));
+  // One that was lowered goes before the amount that lowered it; where none
+  // was, the credits of the line themselves took too much.
+  const pairs = loweredCredits(lines).filter(({ by }) => isHere(by));
+  const voids = pairs.length
+    ? [
+        ...pairs.map(({ lowered }) => lowered.stored).reverse(),
+        ...pairs.map(({ by }) => by.stored),
+      ]
+    : [...row.credits].reverse();
+  return {
+    voids: stuck
+      ? voids.filter(
+          (one, k) => voids.findIndex((v) => v.credit === one.credit) === k,
+        )
+      : [],
+    elsewhere: amounts
+      .filter((c) => !c.used && !isHere(c.credit))
+      .map(({ credit }) => credit.stored),
+    open: here.filter((c) => !c.used).map(({ credit }) => credit.stored),
+    partly: here
+      .filter((c) => c.used && c.left > 0n)
+      .map(({ credit, left }) => ({
+        ...credit.stored,
+        amountMinor: left.toString(),
+      })),
+  };
+}
+
+/** Those of them that name no quantity. */
+export const unmeasuredOf = ({ credits }: Pick<CreditedRow, 'credits'>) =>
+  credits.filter((c) => c.quantity === null);
+
+/**
+ * The numbers of those credits, looked up only in the kinds of credit note in
+ * `types`: the caller names those the person may read, lines included.
+ */
+export const creditNumbers = (
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  types: readonly OpenItemIssueBinding[],
+  scope: Scope,
+  credits: readonly Pick<ClaimCredit, 'credit'>[],
+): Promise<ReadonlyMap<string, string>> =>
+  recordNumbers(
+    client,
+    storage,
+    types,
+    scope,
+    credits.map(({ credit }) => credit),
+  );
+
+/** The same for any kind of numbered bill or credit note in `types`. */
+export async function recordNumbers(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  types: readonly OpenItemIssueBinding[],
+  scope: Scope,
+  records: readonly string[],
+): Promise<ReadonlyMap<string, string>> {
+  const numbers = new Map<string, string>();
+  if (!records.length) return numbers;
+  for (const { item } of types) {
+    const entity = storage.entities.find((e) => e.entityId === item.entityId);
+    const number = entity?.columns.find(
+      (c) => c.canonicalFieldId === item.numberFieldId,
+    )?.physicalName;
+    if (!entity || !number)
+      throw new Error(`credits: storage is missing ${item.entityId}`);
+    const { rows } = await withModuleRuntimeRole(client, () =>
+      client.query<{ id: string; number: string | null }>(
+        `SELECT record_id::text AS id, ${identifier(number)}::text AS number
+           FROM ${fulfillmentTable(entity)}
+          WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])`,
+        [scope.tenantId, scope.environmentId, records],
+      ),
+    );
+    for (const row of rows) if (row.number) numbers.set(row.id, row.number);
+  }
+  return numbers;
+}
+
+/** Of these bill lines, those a live credit note takes something back of. */
+export async function creditedBillLines(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  types: readonly OpenItemIssueBinding[],
+  scope: Scope,
+  company: string,
+  lineIds: readonly string[],
+): Promise<ReadonlySet<string>> {
+  const found = new Set<string>();
+  if (!lineIds.length) return found;
+  const at = new LineStockStorage(storage);
+  for (const { item } of types) {
+    if (!item.credits || !item.lines) continue;
+    const head = at.entity(item.entityId);
+    const line = at.entity(item.lines.entityId);
+    const bill = at.relation(line, item.credits.lineRelationId);
+    const { rows } = await withModuleRuntimeRole(client, () =>
+      client.query<{ bill: string }>(
+        `SELECT DISTINCT l.${bill}::text AS bill
+           FROM ${at.table(line)} l JOIN ${at.table(head)} h
+             ON (h.tenant_id, h.environment_id, h.${at.id(head)})
+              = (l.tenant_id, l.environment_id, l.${at.relation(line, item.lines!.relationId)})
+          WHERE l.tenant_id=$1 AND l.environment_id=$2 AND h.${at.company(head)}=$3::uuid
+            AND l.${bill} = ANY($4::uuid[]) AND h.${at.column(head, item.stateFieldId)} = ANY($5)
+            AND l.${at.archived(line)} IS NULL AND h.${at.archived(head)} IS NULL`,
+        [
+          scope.tenantId,
+          scope.environmentId,
+          company,
+          lineIds,
+          [item.states.open, item.states.partiallySettled, item.states.settled],
+        ],
+      ),
+    );
+    for (const row of rows) found.add(row.bill);
+  }
+  return found;
+}
+
+/** The credits of one bill line, in the words of `amountCreditSentence`. */
+export const amountsOf = (
+  credits: readonly ClaimCredit[],
+  numbers: ReadonlyMap<string, string>,
+): readonly AmountCredit[] => {
+  const sums = new Map<string, bigint>();
+  for (const { credit, amountMinor } of credits)
+    sums.set(credit, (sums.get(credit) ?? 0n) + BigInt(amountMinor));
+  return [...sums].map(([credit, cents]) => {
+    const number = numbers.get(credit);
+    return number === undefined
+      ? { number: null, cents: null }
+      : { number, cents };
+  });
+};
+
+/** What a person must be able to read to be told what a draft comes to. */
+export const draftReads = ({ item }: OpenItemIssueBinding) => [
+  item.entityId,
+  ...(item.lines ? [item.lines.entityId] : []),
+];
+
+/** A live draft, as a person finds it in its list: kind, number and total. */
+export async function draftWords(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  { item }: OpenItemIssueBinding,
+  scope: Scope,
+  draftId: string,
+): Promise<string> {
+  const missing = (id: string): never => {
+    throw new Error(`open drafts: storage is missing ${id}`);
+  };
+  const entityOf = (id: string) =>
+    storage.entities.find((e) => e.entityId === id) ?? missing(id);
+  const column = (entity: ReturnType<typeof entityOf>, fieldId: string) =>
+    identifier(
+      entity.columns.find((c) => c.canonicalFieldId === fieldId)
+        ?.physicalName ?? missing(fieldId),
+    );
+  const document = entityOf(item.entityId);
+  const lines = item.lines ?? missing(item.entityId);
+  const lineEntity = entityOf(lines.entityId);
+  const parent =
+    storage.relations.find((x) => x.relationId === lines.relationId)
+      ?.relationColumn.physicalName ?? missing(lines.relationId);
+  const { rows } = await withModuleRuntimeRole(client, () =>
+    client.query<{
+      number: string | null;
+      currency: string | null;
+      total: string;
+    }>(
+      `SELECT h.${column(document, item.numberFieldId)}::text AS number,
+              h.${column(document, item.currencyFieldId)}::text AS currency,
+              (SELECT coalesce(sum(l.${column(lineEntity, lines.amountFieldId)}),0)::numeric(38,2)::text
+                 FROM ${fulfillmentTable(lineEntity)} l
+                WHERE l.tenant_id=h.tenant_id AND l.environment_id=h.environment_id
+                  AND l.${identifier(parent)}=h.record_id AND l.archived_at IS NULL) AS total
+         FROM ${fulfillmentTable(document)} h
+        WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.record_id=$3`,
+      [scope.tenantId, scope.environmentId, draftId],
+    ),
+  );
+  const row = rows[0];
+  const named = row?.number || null;
+  const kind = item.entityId
+    .slice(item.entityId.indexOf(':entity.') + 8)
+    .replace(/^custom_/u, '')
+    .replace(/_/gu, ' ');
+  return `the draft ${kind} ${named ? `“${named}” ` : ''}of ${row?.currency ?? ''} ${row?.total ?? '0.00'}${named ? '' : ' (it has no number yet)'}`;
+}
+
+/**
+ * HOURS-TO-BILL-1: the open draft invoice another button of the same record
+ * already filled, so a record billed by two buttons gets one invoice. Same
+ * invoice type, customer, currency and company; the record is the fourth part
+ * of the supply key. Every kind of line is asked for, whichever button asks:
+ * `[type]` its lines, `['$taken', type]` what they took (BILL-TAKEN-1),
+ * `['$time', type]` its clocked time.
+ */
+export async function openDraftsOf(
+  client: PoolClient,
+  asked: {
+    readonly storage: StorageTargetPayloadV1;
+    readonly issue: OpenItemIssueBinding;
+    readonly view: SuppliedClaims['view'];
+    readonly tenantId: string;
+    readonly environmentId: string;
+    readonly company: string;
+    readonly entityId: string;
+    readonly recordId: string;
+    readonly counterpartyId: string;
+    readonly currency: string;
+  },
+): Promise<string | undefined> {
+  const { rows } = await client.query<{
+    line_id: string;
+    item_id: string;
+    line_revision: string;
+  }>(
+    `SELECT line_id::text, item_id::text, line_revision::text
+       FROM unnest($3::text[]) k(prefix)
+      CROSS JOIN LATERAL platform.open_item_supplied_by_key_prefix($1,$2,k.prefix)
+      WHERE NOT released AND NOT issued AND supply_key::jsonb->>3 = $4`,
+    [
+      DOCGEN_CAPABILITY,
+      asked.company,
+      [
+        [asked.entityId],
+        ['$taken', asked.entityId],
+        ['$time', asked.entityId],
+      ].map((start) => `${JSON.stringify(start).slice(0, -1)},`),
+      asked.recordId,
+    ],
+  );
+  const states = await suppliedLineStates(
+    client,
+    asked.storage,
+    asked.issue,
+    asked,
+    rows.map((row) => row.line_id),
+    suppliedClaims(asked.view, rows),
+  );
+  return rows
+    .filter((row) => {
+      const now = states.get(row.line_id);
+      return (
+        now?.documentDraft &&
+        !now.documentArchived &&
+        !now.archived &&
+        now.counterpartyId === asked.counterpartyId &&
+        now.currency === asked.currency &&
+        now.company === asked.company
+      );
+    })
+    .map((row) => row.item_id)
+    .sort()[0];
+}

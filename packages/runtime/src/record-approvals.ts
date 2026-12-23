@@ -1,3 +1,6 @@
+import type { DescribeStepDraft } from './semantic-operation-gateway.js';
+import type { StepFigures } from './step-actions.js';
+import type { ApprovalLinkedStep } from './approval-linked-step.js';
 import type {
   ImmutableJsonValue,
   RequestRuntimeView,
@@ -45,6 +48,14 @@ export interface RecordApprovalRequest {
     readonly fieldLabels: Readonly<Record<string, string>>;
   };
   readonly resolvedDateTimes?: Readonly<Record<string, ImmutableJsonValue>>;
+  /** ONE-DOOR-1: the step the action also does, as this reader may know it. */
+  readonly linkedSteps?: readonly ApprovalLinkedStep[];
+  /** STEPS-2: the figures the asker read, for the decision; shown to a reader
+   * only through `linkedSteps`, where they may read what is posted. */
+  readonly stepFigures?: readonly (StepFigures & {
+    readonly stepId: string;
+    readonly shown: string;
+  })[];
   readonly status: 'PENDING' | 'APPROVED' | 'DECLINED' | 'CONSUMED';
   readonly decidedBy: string | null;
   readonly decisionReason: string | null;
@@ -58,9 +69,10 @@ export interface RecordApprovalRequest {
   /**
    * BATCH-250A fix (review M2-c): why the values are hidden. `policy` (current
    * policy refused the read) is "may not read"; `unavailable` is any other
-   * failure to read it, said apart and never as "may not read".
+   * failure to read it, said apart and never as "may not read"; `undeclared`
+   * (READ-RIGHT-1): nothing in the release reads a record of this type.
    */
-  readonly readRefused?: 'policy' | 'unavailable';
+  readonly readRefused?: 'policy' | 'undeclared' | 'unavailable';
   /** OWNER-APPROVER-1: the database would take a decision from this viewer now. */
   readonly viewerMayDecide?: true;
   /**
@@ -86,7 +98,7 @@ export interface RecordApprovalRequest {
    * OWNER-APPROVER-1 (B1): an approved move whose approval no longer counts
    * under the named approver. `release`: the design changed since, so it can
    * only be asked for again. `another`: the owner decided alone and someone
-   * else holds the right now. `decider`: its decider may no longer approve.
+   * else holds the right, or is in the named role, now. `decider`: its decider may no longer approve.
    */
   readonly lapsed?: 'release' | 'another' | 'decider';
 }
@@ -114,8 +126,11 @@ export function approvalDeciderSentence(
     const why = {
       release:
         'the application changed after it was given, so it must be asked for again.',
+      // An empty role holds nobody: someone holds the right another way.
       another:
-        'someone else holds the right to approve now, so the owner alone is not enough.',
+        request.approver?.nobody && request.approver.nobody.because !== 'empty'
+          ? 'someone else is in the role that approves now, so the owner alone is not enough.'
+          : 'someone else holds the right to approve now, so the owner alone is not enough.',
       decider: `${request.decidedByName ?? 'the person who approved it'} may no longer approve it.`,
     }[request.lapsed];
     const next = whoDecides(request, 'replace it');
@@ -165,10 +180,10 @@ function whoDecides(
   if (nobody) {
     const names = nobody.names ?? [];
     const cause = {
-      earlier: `: ${names.join(' and ')} ${names.length > 1 ? 'hold' : 'holds'} ${role} from before it could approve this. Give it to them again.`,
+      earlier: `: ${names.join(' and ')} ${names.length > 1 ? 'hold' : 'holds'} ${role} from before it could approve this. Give it to them again. Or name another role as the approver in Customize.`,
       asker: `: the only person in ${company} who holds ${role} is the one who asked. Give ${role} to someone else.`,
       empty: `: no one in ${company} holds ${role}. Give it to someone other than the person who asked.`,
-      other: '.',
+      other: '. Name another role as the approver in Customize.',
     }[nobody.because];
     return `Nobody can approve this now${cause}`;
   }
@@ -194,11 +209,16 @@ export function approvalFormOffered(
 
 /** What a list shown to a person carries for a record they may not read. */
 export function withoutHiddenValues(
-  request: RecordApprovalRequest,
+  asked: RecordApprovalRequest,
 ): RecordApprovalRequest {
+  // STEPS-2: a reader is told figures only step by step, where they may read
+  // what is posted (`approvalLinkedSteps`); never the asker's copy of them.
+  const { stepFigures, ...request } = asked;
+  void stepFigures;
   if (!request.valuesHidden) return request;
-  const { reviewedLine, resolvedDateTimes, ...rest } = request;
+  const { reviewedLine, resolvedDateTimes, linkedSteps, ...rest } = request;
   void reviewedLine;
+  void linkedSteps;
   void resolvedDateTimes;
   return { ...rest, input: null };
 }
@@ -209,6 +229,9 @@ export interface RecordApprovalGateway {
     operationId: string,
     input: Readonly<Record<string, ImmutableJsonValue>>,
     companyId?: string | null,
+    /** STEPS-2: how the asker's own page reads what a list drafts, for the
+     * approver of an invoice the list issues; never anything that was sent. */
+    describe?: DescribeStepDraft,
   ): Promise<string>;
   worklist(view: RequestRuntimeView): Promise<readonly RecordApprovalRequest[]>;
   history(
@@ -232,6 +255,8 @@ export interface RecordApprovalGateway {
     | 'stale'
     | 'readRequired'
     | 'readUnavailable'
+    | 'readUndeclared'
+    | 'linkedReadRequired'
   >;
 }
 
@@ -250,6 +275,18 @@ export const APPROVAL_READ_REQUIRED_SENTENCE =
 export const APPROVAL_READ_UNAVAILABLE_SENTENCE =
   'This record could not be read just now, so this request cannot be approved. Try again in a moment.';
 
+/** READ-RIGHT-1: nothing reads a record of this type, so nobody is guessed to. */
+export const APPROVAL_READ_UNDECLARED_SENTENCE =
+  'This application has nothing that reads a record of this type for a person, so nobody can approve this request. Trying again does not help: the owner can ask the assistant in Customize to take the approval off.';
+
+/**
+ * READ-RIGHT-1: who can change it that a person may not read what waits for
+ * their approval, and that nothing is lost meanwhile. Shown beside the
+ * refusal, on a request that waits.
+ */
+export const APPROVAL_READ_CHANGE_SENTENCE =
+  'To change this, the owner adds the permission to read the record to your staff role in Customize, and then gives you that role again. The request waits until somebody decides it.';
+
 /**
  * BATCH-250A fix (review M2-a, M2-c): the one sentence a person who cannot
  * approve a request for want of its read is shown, true for this request.
@@ -262,6 +299,10 @@ export function approvalReadSentence(
   requesterMayDecide: boolean,
 ): string {
   const waiting = request.status === 'PENDING';
+  if (request.readRefused === 'undeclared')
+    return waiting
+      ? `${APPROVAL_READ_UNDECLARED_SENTENCE} You can decline it.`
+      : APPROVAL_READ_UNDECLARED_SENTENCE;
   if (request.readRefused !== 'policy')
     return waiting
       ? `${APPROVAL_READ_UNAVAILABLE_SENTENCE} You can decline it.`

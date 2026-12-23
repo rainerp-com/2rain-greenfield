@@ -1,0 +1,136 @@
+{
+  "version": 1,
+  "packet": "BATCH-263",
+  "entries": [
+    {
+      "name": "batch-263-job-stands-now",
+      "claim": "A Return that also moves another record is named while that record can still be moved. The mutant does not look where it stands: the rental ends in silence with its loader out.",
+      "file": "packages/postgres-provider/src/record-finish.ts",
+      "original": "mustGiveBack(catalog, move, given.writer, has, links)",
+      "replacement": "mustGiveBack(catalog, move, given.writer, has)",
+      "test": {
+        "files": ["test/postgres/has-now-lists.test.ts"],
+        "namePattern": "^(?:a way back that also moves the job is named while the job can still be moved)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/has-now-lists.test.ts",
+          "name": "a way back that also moves the job is named while the job can still be moved",
+          "expected": "the rental ended in silence with its loader out, though Wrap up is there"
+        }
+      ]
+    },
+    {
+      "name": "batch-263-own-clock-stops-itself",
+      "claim": "An action whose own list clocks the person out is not refused for that very clock, or it could never be done in one press.",
+      "file": "packages/postgres-provider/src/record-finish.ts",
+      "original": "      !(one.mine && one.holder.recordId === recordId && stops.has(one.by)),",
+      "replacement": "      stops !== undefined,",
+      "test": {
+        "files": ["test/unit/record-finish-lists.test.ts"],
+        "namePattern": "^(?:the clock the pressing person stops with the same list stops nothing, everybody else’s does)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-finish-lists.test.ts",
+          "name": "the clock the pressing person stops with the same list stops nothing, everybody else’s does",
+          "expected": "Close is refused for the very clock it is about to stop"
+        }
+      ]
+    },
+    {
+      "name": "batch-263-opened-check-lets-go",
+      "claim": "A record a step opened lets go of its unit when it finishes, so finishing it is not refused for that unit.",
+      "file": "packages/postgres-provider/src/record-finish.ts",
+      "original": "new Set([...own, ...handsOn(catalog, writer)])",
+      "replacement": "own",
+      "test": {
+        "files": ["test/unit/record-finish-lists.test.ts"],
+        "namePattern": "^(?:a check a step opened ends without a step, because it lets go of its unit by itself|an end that opens a record about its unit hands the unit on to it)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-finish-lists.test.ts",
+          "name": "a check a step opened ends without a step, because it lets go of its unit by itself",
+          "expected": "Fail is refused and told to press Pass"
+        },
+        {
+          "file": "test/unit/record-finish-lists.test.ts",
+          "name": "an end that opens a record about its unit hands the unit on to it",
+          "expected": "the hire is told to give back what the record it opens takes over"
+        }
+      ]
+    },
+    {
+      "name": "batch-263-line-clock-unseen",
+      "claim": "Who is clocked in on a line counts for its record: a rule that waits for the clocks, and Close, are refused. The mutant looks at the record alone.",
+      "file": "db/migrations/0269_record_has_now.sql",
+      "original": "      mine := mine || coalesce(found, '{}'); END LOOP;",
+      "replacement": "      found := NULL; END LOOP;",
+      "test": {
+        "files": ["test/postgres/line-host.test.ts"],
+        "namePattern": "^(?:a record waits for whoever is clocked in on a line of it: Close, and an action with the rule)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-host.test.ts",
+          "name": "a record waits for whoever is clocked in on a line of it: Close, and an action with the rule",
+          "expected": "the rule does not see who is clocked in on a line"
+        }
+      ]
+    },
+    {
+      "name": "batch-263-line-clock-beside-close",
+      "claim": "A clock-in on a line locks its record after the line, so a close comes before it or after it. The mutant holds the line alone: the record closes with a running clock.",
+      "file": "db/migrations/0271_line_clock_locks_record.sql",
+      "original": "record_id=$3 FOR SHARE',\n          spec->>'physicalTableName') USING t,e,owner;",
+      "replacement": "record_id=$3',\n          spec->>'physicalTableName') USING t,e,owner;",
+      "test": {
+        "files": ["test/postgres/line-host.test.ts"],
+        "namePattern": "^(?:closing the record while somebody clocks in on its line: one comes after the other)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-host.test.ts",
+          "name": "closing the record while somebody clocks in on its line: one comes after the other",
+          "expected": "the record closed beside a clock-in on its line"
+        }
+      ]
+    },
+    {
+      "name": "batch-263-hours-read-inside-a-write",
+      "claim": "An engine's button in a list of steps reads its record back inside the action's write, which is no snapshot. The mutant asks for the clocked hours there, and the whole list is refused on every record that shows them.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (clocked.length && insideRecordWrite())",
+      "replacement": "    if (clocked.length < 0 && insideRecordWrite())",
+      "test": {
+        "files": ["test/postgres/line-host.test.ts"],
+        "namePattern": "^(?:an action of another record clocks its person in on the line it names)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-host.test.ts",
+          "name": "an action of another record clocks its person in on the line it names",
+          "expected": "the list is refused because the task shows clocked hours"
+        }
+      ]
+    },
+    {
+      "name": "batch-263-made-step-read-in-approval",
+      "claim": "An action that needs an approval and posts what its own list makes can be installed and approved: what is not made yet is not looked for. The mutant looks for it, and the whole design cannot go live.",
+      "file": "packages/postgres-provider/src/approval-linked-step.ts",
+      "original": "    if (step.madeBy) {\n      now.push(",
+      "replacement": "    if (step.madeBy === '') {\n      now.push(",
+      "test": {
+        "files": ["test/postgres/step-posting-approval.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-posting-approval.test.ts",
+          "name": "an approval of an action that posts covers its figures",
+          "expected": "the release with the approved list is not installed"
+        }
+      ]
+    }
+  ]
+}

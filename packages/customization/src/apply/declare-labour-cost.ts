@@ -3,6 +3,7 @@ import {
   TIME_ENTRY_BINDING_VERSION,
 } from '@north-star/canonical-model';
 import type { SingleCustomizationPatch } from '../patch.js';
+import { clockedLines, LINE_HOURS_SENTENCES } from '../line-hours.js';
 import { linkTarget, recordComposition } from './editor.js';
 import {
   type Json,
@@ -140,6 +141,14 @@ export function applyLabourCost(
   const entity = labourCostHosts(authored).find(
     (candidate) => candidate.entityId === patch.entity,
   );
+  // LINE-HOST-1: say why, when people clock on the lines of a record.
+  const lines = clockedLines(authored as never).find(
+    (one) => one.entityId === patch.entity,
+  );
+  if (!entity && lines)
+    return fail(
+      LINE_HOURS_SENTENCES.notBilled(lines.label, lines.parent.label),
+    );
   if (!entity)
     return fail(LABOUR_COST_SENTENCES.notOffered + ' (' + patch.entity + ')');
   const Type = String(entity.label);

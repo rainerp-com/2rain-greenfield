@@ -40,19 +40,19 @@
     },
     {
       "name": "worker-skips-inventory-scope-move",
-      "claim": "A release the worker makes live moves every inventory scope to it, so stock posts on the new release instead of refusing INVENTORY_POSTING_RELEASE_MISMATCH.",
+      "claim": "Publishing a release moves every inventory scope to it in the publish step itself, so stock posts on the new release instead of refusing INVENTORY_POSTING_RELEASE_MISMATCH. The activation worker also repairs scopes around each pass, so this is proved on a publish with no worker.",
       "file": "packages/postgres-provider/src/customization-service.ts",
       "original": "    await this.options.afterSwapBeforeScope?.();\n    const releaseRoot = await reconcileInventoryScopeToPointer(\n      admin,\n      this.connection.identities.runtime,\n      pointer,\n    );\n",
       "replacement": "    await this.options.afterSwapBeforeScope?.();\n    const releaseRoot: string | null = activated.releaseId;\n",
       "test": {
-        "files": ["test/postgres/staff-owner-activation.test.ts"],
-        "namePattern": "independently approved owner design goes live"
+        "files": ["test/postgres/customization-world.test.ts"],
+        "namePattern": "a request becomes a live record type in under ten minutes"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-owner-activation.test.ts",
-          "name": "an independently approved owner design goes live through the activation worker and posts a bill",
-          "expected": "INVENTORY_POSTING_RELEASE_MISMATCH"
+          "file": "test/postgres/customization-world.test.ts",
+          "name": "a request becomes a live record type in under ten minutes, first-party postings pass under it, and it rolls back",
+          "expected": "every inventory scope names the active release"
         }
       ]
     },

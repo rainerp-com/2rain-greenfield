@@ -3,6 +3,7 @@ import type {
   VersionedNormalizedApplicationPackage,
 } from './schemas.js';
 import { CanonicalModelError, diagnostic } from './diagnostics.js';
+import { totalFieldsOf } from './surface-list.js';
 import { pickerEligibilityProblem } from './picker-eligibility.js';
 import { compiledApprovalBindings } from './move-approval.js';
 import { MAXIMUM_LINE_RELATIONS } from './line-rows.js';
@@ -148,10 +149,11 @@ export function validateSurfaceCompositions(
         model.languageVersion === 'v6' &&
         ownerQuery?.queryType === 'get'
       ) {
-        for (const total of model.rollups ?? []) {
-          if (total.entityId === ownerQuery.sourceEntity.targetId)
-            fields.add(total.fieldId);
-        }
+        for (const total of totalFieldsOf(
+          model,
+          ownerQuery.sourceEntity.targetId,
+        ))
+          fields.add(total);
       }
       // LINE-ROWS-1: a dataset row's own to-one link (a line's unit), shown
       // as the label its target's List joins under that List's policy.
@@ -234,6 +236,45 @@ export function validateSurfaceCompositions(
       }
     };
     columns(composition.fields, surface.dataSource.targetId, true);
+    // TOTALS-SHOWN-1: totals under a dataset are declared columns of the
+    // record that show its totals, each in one place on the page.
+    const under = composition.children.flatMap((child) => child.totals ?? []);
+    if (under.length) {
+      const totals = totalFieldsOf(
+        model,
+        String(recordQuery?.sourceEntity.targetId),
+      );
+      const shown = composition.presentation;
+      unique(
+        [
+          ...under,
+          ...(shown
+            ? [
+                shown.header.title,
+                ...shown.header.subtitle,
+                ...shown.header.facts,
+                ...(shown.header.status ? [shown.header.status] : []),
+                ...(shown.print?.totals ?? []),
+                ...(shown.blocks ?? []).flatMap((block) => block.columns),
+              ]
+            : []),
+        ],
+        surface.surfaceId,
+      );
+      if (
+        composition.children.some(
+          (child) => child.totals && child.presentation?.rail,
+        ) ||
+        under.some((id) => {
+          const column = composition.fields.find((c) => c.columnId === id);
+          return !column || !totals.has(column.field);
+        })
+      )
+        fail(
+          surface.surfaceId,
+          'totals under a dataset are declared columns that show totals of the record',
+        );
+    }
     // The record's get states at most four related records per read.
     if (
       new Set(
@@ -842,7 +883,8 @@ export function validateSurfaceCompositions(
           if (
             !['quantity', 'text'].includes(input.type) ||
             (input.defaultFrom && input.defaultFrom.source !== 'selected') ||
-            (input.presentation && input.presentation.kind !== 'derived') ||
+            (input.presentation &&
+              !['derived', 'stockNumbers'].includes(input.presentation.kind)) ||
             (input.presentation && fill)
           )
             fail(
@@ -924,6 +966,30 @@ export function validateSurfaceCompositions(
             surface.surfaceId,
             'only reference inputs default from a declared record field',
           );
+        // BOOKING-EDGES-1: an interval starts from two dates the page's own
+        // record read shows.
+        if (input.periodFrom) {
+          const dated = new Set(
+            (
+              (model as { dateTimeFields?: readonly { fieldId: string }[] })
+                .dateTimeFields ?? []
+            ).map((field) => field.fieldId),
+          );
+          const { start, end } = input.periodFrom;
+          if (
+            input.type !== 'interval' ||
+            start === end ||
+            ![start, end].every(
+              (field) =>
+                dated.has(field) &&
+                fieldsFor(surface.dataSource.targetId).has(field),
+            )
+          )
+            fail(
+              surface.surfaceId,
+              'only an interval input starts from two date-and-time fields the record page reads',
+            );
+        }
         if (input.defaultFrom?.source === 'selected') {
           const from = input.defaultFrom;
           const dataset = children.get(
@@ -967,6 +1033,49 @@ export function validateSurfaceCompositions(
             fail(
               surface.surfaceId,
               'choice inputs require unique values, a listed default and a declared record default',
+            );
+        }
+        if (presented.kind === 'stockNumbers') {
+          // The row's own item and quantity; the place from the row, the
+          // record or a header input, never from nowhere.
+          const { item, location } = presented;
+          // Asked once, it takes one number for the line the Task is on.
+          const from = input.perRow ? action.rows?.datasetId : action.datasetId;
+          const rowField = (value: typeof item) =>
+            value.source === 'selected' &&
+            (value.datasetId ?? from) === from &&
+            fieldsFor(children.get(from ?? '')?.query.targetId ?? '').has(
+              value.field,
+            );
+          if (
+            input.required ||
+            !action.inputs.some(
+              (other) =>
+                other.inputId === presented.quantity &&
+                Boolean(other.perRow) === Boolean(input.perRow) &&
+                (other.type === 'quantity' ||
+                  other.presentation?.kind === 'derived'),
+            ) ||
+            !rowField(item) ||
+            (location &&
+              !rowField(location) &&
+              !(
+                location.source === 'record' &&
+                fieldsFor(surface.dataSource.targetId).has(location.field)
+              ) &&
+              !(
+                location.source === 'input' &&
+                action.inputs.some(
+                  (other) =>
+                    other.inputId === location.inputId &&
+                    !other.perRow &&
+                    other.type === 'reference',
+                )
+              ))
+          )
+            fail(
+              surface.surfaceId,
+              'stock numbers name their row quantity and item, and a declared place when chosen',
             );
         }
         if (presented.kind === 'derived') {

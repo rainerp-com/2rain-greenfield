@@ -1,3 +1,4 @@
+import { DOCUMENT_SEND_REFUSALS } from '../../canonical-model/src/document-send.js';
 import {
   BOOKING_OWNER_CANCELLED,
   CANCEL_EFFECT_SENTENCES,
@@ -41,11 +42,24 @@ export interface BookingRefusalWords {
   readonly handedOverAt?: string | null;
   /** BOOKING-SLOT-UI slice 3: the owner states a role's limit allows. */
   readonly states?: string | null;
+  /** BOOKING-TIMES-1: the person stated when it happened. */
+  readonly stated?: boolean;
 }
+const sentenceCase = (words: string) =>
+  words.slice(0, 1).toUpperCase() + words.slice(1);
+/** What a step that moves a unit's stock is called in a refusal. */
+const moving = (w: BookingRefusalWords) =>
+  w.verb === 'exchange' ? 'exchanging it for' : 'handing over or returning';
+/** Said by the page before the engine, and by the engine (0059). */
+export const LATE_RECORD_NOTE = 'Recording this late needs a note saying why.';
+
 interface RefusalRow {
   readonly sentence: (w: BookingRefusalWords) => string;
   /** T6: return to "1 · Enter details" keeping the inputs. */
   readonly returnsToEntry: boolean;
+  /** BOOKING-TIMES-1: a refusal of the time itself. When the person stated
+   * one, the Task returns to it, with the sentence beside the field. */
+  readonly ofStatedTime?: true;
 }
 /**
  * §3.5, one row per code. Rows with `returnsToEntry` are the catalog marks
@@ -57,6 +71,18 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
     'booking.noLongerAvailable': {
       sentence: (w) =>
         `${w.unit} was taken for part of these hours while you were choosing. Choose another unit or other hours.`,
+      returnsToEntry: true,
+    },
+    // UNIT-STOCK-2: met on the owner's own clicks; both had no words, so the
+    // page said the booking might have been made.
+    'booking.startInPast': {
+      sentence: () =>
+        'The start has already passed. Choose a start that is still to come.',
+      returnsToEntry: true,
+    },
+    'booking.elapsedInterval': {
+      sentence: () =>
+        'These hours are already over, or they end before they start. Choose hours that are still to come.',
       returnsToEntry: true,
     },
     'booking.staleRevision': {
@@ -132,11 +158,24 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
         'Those times do not fit the business calendar. Check Start and End.',
       returnsToEntry: true,
     },
+    // UNIT-EXCHANGE-1: the other unit chosen is the one the booking has.
+    'booking.invalidSwap': {
+      sentence: (w) =>
+        `${w.unit} is the one this booking has already, or this booking has none to exchange. Choose another one.`,
+      returnsToEntry: true,
+    },
+    // BOOKING-EDGES-1: nothing brings the other one to the stage of this record's.
+    'booking.exchangeNoStage': {
+      sentence: (w) =>
+        `${w.unit} cannot take over the stage of the one this record has: no action that can be pressed here goes there from where it stands. Choose another one, or return the first one and book ${w.unit} by itself.`,
+      returnsToEntry: true,
+    },
     // BOOKING-SLOT-2: the hand-over (Start) and the return.
     'booking.invalidStart': {
       sentence: (w) =>
         `${w.unit} can be handed over only during its booked hours, once the booking is confirmed.`,
       returnsToEntry: false,
+      ofStatedTime: true,
     },
     'booking.capacityTaken': {
       sentence: (w) =>
@@ -147,10 +186,51 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
       sentence: () =>
         'That time is too far back for this role, or in the future. Nothing was changed.',
       returnsToEntry: false,
+      ofStatedTime: true,
     },
     'booking.backdateReasonRequired': {
-      sentence: () => 'Recording this late needs a note saying why.',
+      sentence: () => LATE_RECORD_NOTE,
       returnsToEntry: false,
+      ofStatedTime: true,
+    },
+    // BOOKING-TIMES-1: a time a person states for a hand-over or a return.
+    'booking.invalidEffectiveTime': {
+      sentence: () =>
+        'That is not a date and time that can be recorded. Nothing was changed.',
+      returnsToEntry: false,
+      ofStatedTime: true,
+    },
+    'booking.inconsistentTimeline': {
+      sentence: (w) =>
+        w.verb === 'return'
+          ? `${w.unit} went out after that time, so it cannot have come back then. Nothing was changed.`
+          : 'That time does not fit what is already recorded on this booking. Nothing was changed.',
+      returnsToEntry: false,
+      ofStatedTime: true,
+    },
+    'booking.historicalOverlap': {
+      sentence: (w) =>
+        `${w.unit} was out on, or kept for, another booking at that time. Nothing was changed.`,
+      returnsToEntry: false,
+      ofStatedTime: true,
+    },
+    'booking.stockPeriodClosed': {
+      sentence: () =>
+        'Stock is closed for that time, so nothing can be moved then. Nothing was changed.',
+      returnsToEntry: false,
+      ofStatedTime: true,
+    },
+    'booking.beforeBooksStart': {
+      sentence: () =>
+        "That is before the day this company's books start, so its stock cannot move then. Nothing was changed.",
+      returnsToEntry: false,
+      ofStatedTime: true,
+    },
+    'booking.stockShortThen': {
+      sentence: (w) =>
+        `Moving ${w.unit}'s stock at that time would leave less than nothing where it moves from. Nothing was changed.`,
+      returnsToEntry: false,
+      ofStatedTime: true,
     },
     // BOOKING-START-GUARD-1: a booking handed over keeps its start; the end
     // can still move. Correcting the hand-over changes when the unit actually
@@ -187,12 +267,39 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
     // UNIT-STOCK-1: a unit that is also stock.
     'booking.stockNotPermitted': {
       sentence: (w) =>
-        `Handing over or returning ${w.unit} also moves its stock, and your role may not move it. Ask whoever manages roles.`,
+        `${sentenceCase(moving(w))} ${w.unit} also moves its stock, and your role may not move it. Ask whoever manages roles.`,
       returnsToEntry: false,
     },
     'booking.stockSameLocation': {
       sentence: (w) =>
         `${w.unit} has the same location for when it is available and when it is out. Give it two different locations first.`,
+      returnsToEntry: false,
+    },
+    // UNIT-LINK-LATER-1: a link of the unit that its hand-over reads is empty.
+    'booking.stockItemEmpty': {
+      sentence: (w) =>
+        `${w.unit} does not say which item it is in stock. Nothing was changed. It can be handed over once its link to an Item is filled in.`,
+      returnsToEntry: false,
+    },
+    'booking.stockLocationEmpty': {
+      sentence: (w) =>
+        `${w.unit} does not say where it sits when it is available. Nothing was changed. It can be handed over once that link to a Location is filled in.`,
+      returnsToEntry: false,
+    },
+    'booking.stockOutLocationEmpty': {
+      sentence: (w) =>
+        `${w.unit} does not say where it is when it is out. Nothing was changed. It can be handed over once that link to a Location is filled in.`,
+      returnsToEntry: false,
+    },
+    // LOT-SERIAL-2: its item is followed by number, and the unit has none.
+    'booking.stockNumberNotLinked': {
+      sentence: (w) =>
+        `The item of ${w.unit} is followed by lot or serial number, and this app does not say which field of it is its own number. Nothing was changed. Ask whoever changes the app to choose that field under “Stock moved” in Customize.`,
+      returnsToEntry: false,
+    },
+    'booking.stockNumberEmpty': {
+      sentence: (w) =>
+        `The item of ${w.unit} is followed by lot or serial number, and ${w.unit} has no number of its own. Nothing was changed. Fill it in first.`,
       returnsToEntry: false,
     },
     'booking.stockTransferRequired': {
@@ -203,6 +310,17 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
     'booking.stockLinkRemoved': {
       sentence: (w) =>
         `${w.unit} left as stock, and this app has since been changed so that its role no longer moves stock. Nothing was changed. Ask whoever changes the app to link the role to stock again, then return it.`,
+      returnsToEntry: false,
+    },
+    // UNIT-STOCK-2: the confirmation is for one item, from one place to another.
+    'booking.stockReviewChanged': {
+      sentence: (w) =>
+        `What ${moving(w)} ${w.unit} moves in stock changed after you reviewed it: its item, where it sits or where it goes. Nothing was changed. Review it again before you confirm.`,
+      returnsToEntry: true,
+    },
+    'booking.stockReviewRequired': {
+      sentence: (w) =>
+        `${sentenceCase(moving(w))} ${w.unit} also moves its stock, so the item and both places must be reviewed first. Nothing was changed. Use ${w.verb === 'exchange' ? 'Exchange' : 'Hand over or Return'} on the record.`,
       returnsToEntry: false,
     },
     'booking.stockLinkedRole': {
@@ -230,7 +348,12 @@ export function bookingRefusal(
   operation: string,
   words: BookingRefusalWords,
   refusedAt: number,
-): { readonly sentence: string; readonly returnsToEntry: boolean } | null {
+): {
+  readonly sentence: string;
+  readonly returnsToEntry: boolean;
+  /** The refusal is of the time the person stated: it goes beside it. */
+  readonly besideTime?: true;
+} | null {
   if (code === 'booking.closed') {
     const ranOut =
       words.pinnedDeadline !== null &&
@@ -254,9 +377,11 @@ export function bookingRefusal(
           returnsToEntry: false,
         };
   const row = BOOKING_REFUSALS[code];
-  return row
-    ? { sentence: row.sentence(words), returnsToEntry: row.returnsToEntry }
-    : null;
+  if (!row) return null;
+  const sentence = row.sentence(words);
+  return words.stated && row.ofStatedTime
+    ? { sentence, returnsToEntry: true, besideTime: true }
+    : { sentence, returnsToEntry: row.returnsToEntry };
 }
 
 const CAUSE_DEPTH = 4;
@@ -331,6 +456,8 @@ export function personFacingRefusal(
   const code = refusalCode(error);
   if (!code) return null;
   const details = refusalDetails(error);
+  const supply = supplyRefusalSentence(error);
+  if (supply) return { code, sentence: supply, details };
   if (code.startsWith('booking.')) {
     const operation = context.operation ?? '';
     const found = bookingRefusal(
@@ -349,7 +476,8 @@ export function personFacingRefusal(
     );
     return found ? { code, sentence: found.sentence, details } : null;
   }
-  return null;
+  const send = DOCUMENT_SEND_REFUSALS[code];
+  return send ? { code, sentence: send, details } : null;
 }
 
 /** The verb a booking operation reads as in a sentence. */
@@ -360,7 +488,30 @@ export function bookingVerb(operation: string): string {
         changeInterval: 'change',
         start: 'hand over',
         return: 'return',
+        swap: 'exchange',
       } as Record<string, string>
     )[operation] ?? operation
   );
+}
+
+/**
+ * BILL-TAKEN-1: the database's refusals of a billed stock quantity (supplied_quantity_claims), in
+ * plain words. They name no record: the press names the line and the bill
+ * itself when it can see the reason before it writes.
+ */
+export const SUPPLY_REFUSALS: Readonly<Record<string, string>> = Object.freeze({
+  'openItem.supplyOverTaken':
+    'Some of what this bill charges for has come back to stock. Press the billing button on the record it came from again, then issue the bill.',
+  'openItem.supplyReturnedUnsettled':
+    'Goods already billed on this line came back, and their bill still charges for them. Press the button again: it says how that is corrected before more of the line is billed.',
+  'openItem.supplyBilledOtherWay':
+    'This line is already billed another way, in full or by what was taken. Void that bill first.',
+  'openItem.creditVoidBilledSince':
+    'After this credit, more of the same order line was billed or drafted in its place. Void that bill first; while it is still a draft, issue it and then void it. If that draft was removed, press the billing button first. After that this credit can be voided.',
+});
+
+export function supplyRefusalSentence(error: unknown): string | null {
+  return error instanceof Error && Object.hasOwn(SUPPLY_REFUSALS, error.message)
+    ? SUPPLY_REFUSALS[error.message]!
+    : null;
 }

@@ -24,14 +24,17 @@ import type {
 import {
   RECEIVING_CAPABILITY_ID,
   RECEIVING_CAPABILITY_VERSION,
+  SUPPLIER_RETURN_CAPABILITY_ID,
   receiptBinding,
   receiptColumn,
   receiptLineColumn,
+  receiptLineNumber,
   receiptError,
   receiptOption,
   receiptRelation,
   receiptTable,
   quoteReceiptIdentifier as q,
+  RECEIPT_KIND_OPTIONS,
   type GoodsReceiptCommand,
   type ReceiptBinding,
 } from './goods-receipt.js';
@@ -98,9 +101,32 @@ export function inboundActionSets<B extends Targets>(
   return bindOrderActionSets(namespace, actionRoles, sets);
 }
 
-type ActionLookup = NonNullable<
+type OrderActions = NonNullable<
   ReturnType<typeof inboundActions<ReceiptBinding>>
 >;
+type OrderRoute = NonNullable<ReturnType<OrderActions>>;
+type ActionLookup = (
+  operationId: string,
+  sourceEntityId: string,
+) =>
+  | OrderRoute
+  | (Omit<OrderRoute, 'action' | 'role'> & {
+      readonly action: 'return';
+      readonly role: 'receipt';
+    })
+  | null;
+
+/** SUPPLIER-RETURN-1: the one operation of its own capability. It is not a
+ * member of the order action set, so binding that set keeps its meaning. */
+function supplierReturnAction(binding: ReceiptBinding): ActionLookup {
+  const entityId = binding.receipt.entityId;
+  const operationId =
+    entityId.split(':')[0] + ':operation.goods_receipt_return';
+  return (operation, source) =>
+    operation === operationId && source === entityId
+      ? { action: 'return', role: 'receipt', binding, entityId, operationId }
+      : null;
+}
 
 interface PreparedReceiving {
   readonly route: NonNullable<ReturnType<ActionLookup>>;
@@ -112,11 +138,12 @@ interface PreparedReceiving {
 }
 
 class ReceivingCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
-  readonly capabilityId = RECEIVING_CAPABILITY_ID;
   readonly #actions: ActionLookup;
   readonly #posting: PostgresInventoryPostingService;
   readonly #prepared = new WeakMap<object, PreparedReceiving>();
   constructor(
+    readonly capabilityId:
+      typeof RECEIVING_CAPABILITY_ID | typeof SUPPLIER_RETURN_CAPABILITY_ID,
     private readonly context: PostgresCapabilityOperationExecutorContext,
     storage: StorageTargetPayloadV1,
     storageContentHash: string,
@@ -127,10 +154,13 @@ class ReceivingCapabilityExecutor implements RegisteredCapabilityOperationExecut
         'INVENTORY_POSTING_STORAGE_INVALID',
         'Receiving storage is absent',
       );
-    const actions = inboundActions(
-      binding,
-      context.projection(PROJECTION_FAMILY_IDS.operationCatalog).payload,
-    );
+    const actions =
+      capabilityId === SUPPLIER_RETURN_CAPABILITY_ID
+        ? supplierReturnAction(binding)
+        : inboundActions(
+            binding,
+            context.projection(PROJECTION_FAMILY_IDS.operationCatalog).payload,
+          );
     if (!actions)
       throw receiptError(
         'INVENTORY_POSTING_STORAGE_INVALID',
@@ -267,12 +297,13 @@ class ReceivingCapabilityExecutor implements RegisteredCapabilityOperationExecut
       );
     }
     // A released order is cancelled here so its receipts can refuse the cancel.
-    if (prepared.route.action !== 'post')
+    const action = prepared.route.action;
+    if (action !== 'post' && action !== 'return')
       return executeReceivingOrderState(
         this.context,
         prepared.route.binding,
         request,
-        prepared.route.action,
+        action,
         prepared.legalEntityId,
       );
     if (
@@ -326,15 +357,29 @@ class ReceivingCapabilityExecutor implements RegisteredCapabilityOperationExecut
               );
             const field = (name: string) =>
               header[receiptColumn(binding.receipt, `goods_receipt_${name}`)];
-            const kind = (['initial', 'correction', 'reversal'] as const).find(
-              (candidate) =>
-                field('kind') ===
-                receiptOption(binding.receipt, 'goods_receipt_kind', candidate),
+            const stored = String(field('kind'));
+            const kind = (
+              Object.keys(
+                RECEIPT_KIND_OPTIONS,
+              ) as (keyof typeof RECEIPT_KIND_OPTIONS)[]
+            ).find((candidate) =>
+              stored.endsWith(
+                ':option.goods_receipt_kind_' + RECEIPT_KIND_OPTIONS[candidate],
+              ),
             );
             if (!kind)
               throw receiptError(
                 'INVENTORY_POSTING_INPUT_INVALID',
                 'Receipt kind is not supported',
+              );
+            // Each operation posts only its own document, so the right to
+            // receive is never the right to send goods back.
+            if ((kind === 'supplierReturn') !== (action === 'return'))
+              throw receiptError(
+                'SUPPLIER_RETURN_INVALID',
+                kind === 'supplierReturn'
+                  ? 'A supplier return is posted only by Return to supplier.'
+                  : 'Return to supplier posts only a supplier return.',
               );
             const legalEntityId = String(
               header[binding.receipt.legalEntity!.column],
@@ -435,6 +480,10 @@ class ReceivingCapabilityExecutor implements RegisteredCapabilityOperationExecut
                   currency: value('currency') as string | null,
                   reversalOfMovementId: value('reversal_of_movement_id') as
                     string | null,
+                  ...((number) =>
+                    number === null ? {} : { trackingNumber: number })(
+                    receiptLineNumber(binding, row),
+                  ),
                 };
               }),
             };
@@ -546,18 +595,45 @@ export const RECEIVING_CAPABILITY_EXECUTOR_FACTORY = Object.freeze({
       throw error;
     }
   },
-  create(context) {
-    const projection = context.projection(PROJECTION_FAMILY_IDS.storageTarget);
-    const storage = projection.payload as StorageTargetPayloadV1;
-    if (storage.kind !== 'storageTargetPayload')
-      throw receiptError(
-        'INVENTORY_POSTING_STORAGE_INVALID',
-        'Expected active storage target',
-      );
-    return new ReceivingCapabilityExecutor(
-      context,
-      storage,
-      projection.contentHash,
+  create: (context) => receivingExecutor(RECEIVING_CAPABILITY_ID, context),
+} satisfies PostgresCapabilityOperationExecutorFactory);
+
+function receivingExecutor(
+  capabilityId: ConstructorParameters<typeof ReceivingCapabilityExecutor>[0],
+  context: PostgresCapabilityOperationExecutorContext,
+) {
+  const projection = context.projection(PROJECTION_FAMILY_IDS.storageTarget);
+  const storage = projection.payload as StorageTargetPayloadV1;
+  if (storage.kind !== 'storageTargetPayload')
+    throw receiptError(
+      'INVENTORY_POSTING_STORAGE_INVALID',
+      'Expected active storage target',
     );
-  },
+  return new ReceivingCapabilityExecutor(
+    capabilityId,
+    context,
+    storage,
+    projection.contentHash,
+  );
+}
+
+/**
+ * SUPPLIER-RETURN-1. Explicit-only: nobody holds it until the owner names it
+ * on a role. The engine grant is the operation's own permission, so holding
+ * the operation gives nothing further.
+ */
+export const SUPPLIER_RETURN_CAPABILITY_EXECUTOR_FACTORY = Object.freeze({
+  capabilityId: SUPPLIER_RETURN_CAPABILITY_ID,
+  verificationRefusal:
+    RECEIVING_CAPABILITY_EXECUTOR_FACTORY.verificationRefusal,
+  explicitRoleOnly: true,
+  engineGrants: Object.freeze([
+    Object.freeze({
+      action: 'transition',
+      permissionId: 'northstar.app:permission.goods_receipt_return',
+      resourceId: 'northstar.app:entity.goods_receipt',
+    }),
+  ]),
+  create: (context) =>
+    receivingExecutor(SUPPLIER_RETURN_CAPABILITY_ID, context),
 } satisfies PostgresCapabilityOperationExecutorFactory);

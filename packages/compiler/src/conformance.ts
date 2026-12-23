@@ -495,6 +495,8 @@ const INVENTORY_MOVEMENT_MODULE_FIELD_RULES = Object.freeze([
       kind: 'enum',
       options: [
         { label: 'v1', optionLocalId: 'stock_dimension_set_version_v1' },
+        // LOT-SERIAL-1 (ADR-0016 v2): adds the tracking-number member.
+        { label: 'v2', optionLocalId: 'stock_dimension_set_version_v2' },
       ],
     },
     storage: inventoryMovementStorageRule(),
@@ -595,6 +597,10 @@ const INVENTORY_MOVEMENT_MODULE_FIELD_RULES = Object.freeze([
           label: 'reBaseline',
           optionLocalId: 'inventory_posting_role_re_baseline',
         },
+        {
+          label: 'supplierReturn',
+          optionLocalId: 'inventory_posting_role_supplier_return',
+        },
       ],
     },
     storage: inventoryMovementStorageRule(),
@@ -617,6 +623,15 @@ const INVENTORY_MOVEMENT_MODULE_FIELD_RULES = Object.freeze([
     shape: { kind: 'text', maximumLength: 80 },
     storage: inventoryMovementStorageRule(),
   },
+  // LOT-SERIAL-1 (ADR-0016 v2): the tracking-number member. Empty exactly on a
+  // v1 movement (its stamp resolves the member to unspecified); the posting
+  // kernel requires it on every v2 movement.
+  {
+    fieldLocalId: 'inventory_movement_tracking_number',
+    presence: 'optional',
+    shape: { kind: 'text', maximumLength: 80 },
+    storage: inventoryMovementStorageRule({ defaultSemantics: 'nullable' }),
+  },
   {
     fieldLocalId: 'inventory_movement_reversal_of_movement_id',
     presence: 'optional',
@@ -624,6 +639,20 @@ const INVENTORY_MOVEMENT_MODULE_FIELD_RULES = Object.freeze([
     storage: inventoryMovementStorageRule({ defaultSemantics: 'nullable' }),
   },
 ] as const satisfies readonly InventoryMovementStorageModuleFieldRule[]);
+const INVENTORY_TRACKING_FIELD_LOCAL_ID = 'inventory_movement_tracking_number';
+/** The v1 version field, as every revision before the tracking member declared it. */
+const INVENTORY_MOVEMENT_VERSION_V1_RULE: InventoryMovementStorageModuleFieldRule =
+  {
+    fieldLocalId: 'inventory_movement_stock_dimension_set_version',
+    presence: 'required',
+    shape: {
+      kind: 'enum',
+      options: [
+        { label: 'v1', optionLocalId: 'stock_dimension_set_version_v1' },
+      ],
+    },
+    storage: inventoryMovementStorageRule(),
+  };
 const INVENTORY_MOVEMENT_MODULE_RELATION_RULES = Object.freeze([
   {
     archiveBehavior: 'restrict',
@@ -698,7 +727,13 @@ const POSTED_STOCK_BALANCE_MODULE_FIELD_RULES = Object.freeze([
     },
   },
 ] as const satisfies readonly PostedStockBalanceModuleFieldRule[]);
+/**
+ * LOT-SERIAL-2: the lot or serial a count line counts. A recorded revision
+ * from before it compiles without it; one that declares it has this shape.
+ */
+const STOCK_COUNT_NUMBER_FIELD = 'stock_count_line_tracking_number';
 const STOCK_COUNT_WORKFLOW_FIELDS = new Set([
+  STOCK_COUNT_NUMBER_FIELD,
   'stock_count_count_type',
   'stock_count_counting_mode',
   'stock_count_line_physical_quantity',
@@ -867,6 +902,11 @@ const STOCK_COUNT_LINE_MODULE_FIELD_RULES = Object.freeze([
     fieldLocalId: 'stock_count_line_physical_quantity',
     presence: 'optional',
     shape: { kind: 'decimal', precision: 38, scale: 18 },
+  },
+  {
+    fieldLocalId: STOCK_COUNT_NUMBER_FIELD,
+    presence: 'optional',
+    shape: { kind: 'text', maximumLength: 80 },
   },
 ] as const satisfies readonly InventoryMovementModuleFieldRule[]);
 const INVENTORY_MOVEMENT_CANDIDATE_FIELDS = Object.freeze([
@@ -1257,19 +1297,33 @@ function inventoryMovementFieldShapeMatches(
         fieldType.scale === rule.shape.scale &&
         fieldType.representation === 'canonicalString'
       );
-    case 'enum':
-      return (
-        fieldType.kind === 'enumFieldType' &&
+    case 'enum': {
+      if (fieldType.kind !== 'enumFieldType') return false;
+      const observed = fieldType.options.map(
+        (option) => `${option.label}|${option.optionId}`,
+      );
+      const matches = (options: typeof rule.shape.options) =>
         sameStringArray(
-          fieldType.options.map(
-            (option) => `${option.label}|${option.optionId}`,
-          ),
-          rule.shape.options.map(
+          observed,
+          options.map(
             (option) =>
               `${option.label}|${namespace}:option.${option.optionLocalId}`,
           ),
-        )
+        );
+      // SUPPLIER-RETURN-1: a release from before returns keeps the exact list
+      // it was written with. It has no such role, and the kernel refuses one.
+      return (
+        matches(rule.shape.options) ||
+        (rule.fieldLocalId === 'inventory_movement_posting_role' &&
+          matches(
+            rule.shape.options.filter(
+              (option) =>
+                option.optionLocalId !==
+                'inventory_posting_role_supplier_return',
+            ),
+          ))
       );
+    }
     case 'integer':
       return (
         fieldType.kind === 'integerFieldType' &&
@@ -1361,10 +1415,25 @@ function validatePinnedInventoryMovementEntity(
   const fields = packageRevision.fields.filter(
     (field) => field.entity.targetId === entityId,
   );
+  // LOT-SERIAL-1 (ADR-0016 v2): a recorded revision from before the tracking
+  // member compiles under the v1 shape (no member, version exactly v1); a
+  // revision that declares the member must also declare v2. Never a mixture.
+  const declaresTracking = fields.some(
+    (field) =>
+      canonicalFieldLocalId(field.fieldId) ===
+      INVENTORY_TRACKING_FIELD_LOCAL_ID,
+  );
   const rules = new Map<string, InventoryMovementStorageModuleFieldRule>(
-    INVENTORY_MOVEMENT_MODULE_FIELD_RULES.map((rule) => [
+    INVENTORY_MOVEMENT_MODULE_FIELD_RULES.filter(
+      (rule) =>
+        declaresTracking ||
+        rule.fieldLocalId !== INVENTORY_TRACKING_FIELD_LOCAL_ID,
+    ).map((rule) => [
       rule.fieldLocalId,
-      rule,
+      !declaresTracking &&
+      rule.fieldLocalId === 'inventory_movement_stock_dimension_set_version'
+        ? INVENTORY_MOVEMENT_VERSION_V1_RULE
+        : rule,
     ]),
   );
   const observed = new Set<string>();
@@ -1417,7 +1486,7 @@ function validatePinnedInventoryMovementEntity(
       );
     }
   }
-  for (const rule of INVENTORY_MOVEMENT_MODULE_FIELD_RULES) {
+  for (const rule of rules.values()) {
     if (observed.has(rule.fieldLocalId)) continue;
     valid = false;
     const fieldId = `${packageRevision.package.namespace}:field.${rule.fieldLocalId}`;
@@ -1718,7 +1787,11 @@ function validatePinnedInventoryCountEntity(
     }
   }
   for (const rule of rules) {
-    if (observed.has(rule.fieldLocalId)) continue;
+    if (
+      observed.has(rule.fieldLocalId) ||
+      rule.fieldLocalId === STOCK_COUNT_NUMBER_FIELD
+    )
+      continue;
     diagnostics.push(
       inventoryModuleDiagnostic(
         'INVENTORY_COUNT_EVIDENCE_INVALID',
@@ -3144,8 +3217,11 @@ export function validateInventoryMovementCandidate(
   }
 
   const stock = nestedRecord(compiled.release.contract, ['stockDimensionSet']);
-  const v1 = stock ? nestedRecord(stock, ['v1']) : undefined;
-  const allowedVersions = v1?.allowedVersions;
+  // LOT-SERIAL-1: a candidate may stamp any version the newest declared set allows.
+  const newest = stock
+    ? (nestedRecord(stock, ['v2']) ?? nestedRecord(stock, ['v1']))
+    : undefined;
+  const allowedVersions = newest?.allowedVersions;
   const dimensions = stock?.dimensions;
   const version = candidateRecord.stockDimensionSetVersion;
 
@@ -3853,6 +3929,37 @@ function validateStockDimensionSet(
     'structurallyUnreachable',
     'INVENTORY_STOCK_DIMENSION_UNSPECIFIED_FORBIDDEN',
   );
+  // LOT-SERIAL-1 (ADR-0016 v2): the one added member and how v1 resolves it.
+  expectInventoryLiteral(
+    diagnostics,
+    definition,
+    ['stockDimensionSet', 'v2', 'addedMember'],
+    'trackingNumber',
+  );
+  expectInventoryStringArray(
+    diagnostics,
+    definition,
+    ['stockDimensionSet', 'v2', 'allowedVersions'],
+    ['v1', 'v2'],
+  );
+  expectInventoryLiteral(
+    diagnostics,
+    definition,
+    ['stockDimensionSet', 'v2', 'membersRequiredAtPosting'],
+    true,
+  );
+  expectInventoryLiteral(
+    diagnostics,
+    definition,
+    ['stockDimensionSet', 'v2', 'unspecifiedMember'],
+    'northstar.stock-tracking-number:unspecified',
+  );
+  expectInventoryLiteral(
+    diagnostics,
+    definition,
+    ['stockDimensionSet', 'v2', 'unspecifiedMembers'],
+    'resolvedFromVersionStamp',
+  );
   expectInventoryLiteral(
     diagnostics,
     definition,
@@ -3986,7 +4093,7 @@ function validateMovementContract(
     isRecord(versionField) && isRecord(versionField.valueShape)
       ? versionField.valueShape
       : undefined;
-  if (!sameStringArray(versionShape?.allowedValues, ['v1'])) {
+  if (!sameStringArray(versionShape?.allowedValues, ['v1', 'v2'])) {
     diagnostics.push(
       inventoryDiagnostic(
         'INVENTORY_STOCK_DIMENSION_VERSION_UNKNOWN',

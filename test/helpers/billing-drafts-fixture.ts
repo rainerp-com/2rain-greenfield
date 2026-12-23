@@ -180,6 +180,7 @@ const agreementPatches = (
   waiver: boolean,
   possession = false,
   handBuilt = false,
+  atEnd = false,
 ) => [
   ...roleBindingPatches.filter(
     (patch) =>
@@ -192,6 +193,7 @@ const agreementPatches = (
     ratePlan: {
       ...(waiver ? waiverPlan : weeklyPlan),
       ...(possession && { serviceUnit: POSSESSION_UNIT }),
+      ...(atEnd && { schedule: { kind: 'onServiceEnd' } }),
     },
   },
   ...(possession ? [equipmentType] : []),
@@ -243,6 +245,13 @@ export interface BillingDraftsOptions {
   /** BILLING-BINDINGS 1a: the package before any binding (plan unbound). */
   readonly unbound?: boolean;
   /**
+   * RUNNING-CHARGE-2: the member-bound agreement list also gets a saved view,
+   * CHARGE_VIEW, showing each row's charge so far (`member` implied).
+   */
+  readonly chargeColumn?: boolean;
+  /** RUNNING-CHARGE-2: the time plan bills once, when the service ends. */
+  readonly atEnd?: boolean;
+  /**
    * BILLING-BINDINGS 1b: every member through Customize. The agreement books
    * an Equipment unit on a role made by declareBookingSlot (tracked unless
    * stated), and bindRatePlan bills its possession (`member` implied).
@@ -253,6 +262,9 @@ export interface BillingDraftsOptions {
     /** Fix round 3: a Job type with its own Equipment role, a kit Hold from
      * a Job over both roles, and the agreement role's recordExisting. */
     readonly handBuilt?: boolean;
+    /** BOOKED-STOCK-1: the role's exchange (the engine's `swap`), which no
+     * Customize member makes yet, as a hand-built release has it. */
+    readonly exchange?: boolean;
     /** BILLING-MANY-1: a second tracked role on the agreement, Attachment. */
     readonly attachment?: boolean;
     /** LINKED-STEP-S2: a Pickup linked to its agreement, whose Complete also
@@ -360,6 +372,22 @@ export const pickupPatches = () => [
 ];
 const AGREEMENT_ID = `${NS}:entity.custom_agreement`;
 
+/** BOOKED-STOCK-1: the engine's exchange, cloned from the role's hand-over. */
+export const EXCHANGE = operation('agreement_equipment_exchange');
+function addExchangeOperation(authored: Authored) {
+  const operations = authored.operations as Authored[];
+  const start = operations.find(
+    (o) => o.operationId === operation('agreement_equipment_start'),
+  );
+  assert.ok(start, 'missing the hand-over');
+  operations.push({
+    ...start,
+    operationId: EXCHANGE,
+    label: 'Exchange equipment',
+    booking: { ...start.booking, operation: 'swap' },
+  });
+}
+
 /** The hand-built kit Hold and recordExisting, cloned from the members' own
  * operations (the dispatch-definition precedent). */
 function addHandBuiltOperations(authored: Authored) {
@@ -394,6 +422,27 @@ function addHandBuiltOperations(authored: Authored) {
       booking: { ...start.booking, operation: 'recordExisting' },
     },
   );
+}
+
+/** RUNNING-CHARGE-2: the agreement list's surface and its charge view. */
+export const AGREEMENT_LIST = `${NS}:surface.custom_agreement_list`;
+export const CHARGE_VIEW = `${NS}:list_view.custom_custom_agreement_list_charges`;
+
+/** The saveListView that shows each agreement's charge so far. */
+export function chargeSoFarView(authored: Authored) {
+  const list = customization
+    .customizationTargets(authored as never)
+    .lists.find((candidate) => candidate.surfaceId === AGREEMENT_LIST);
+  assert.ok(list?.savedView, 'the agreement list takes a saved view');
+  return {
+    kind: 'saveListView',
+    surface: AGREEMENT_LIST,
+    label: 'Charges',
+    columns: list.savedView.columns.map((column) => column.columnId),
+    sort: [],
+    filters: [],
+    chargeSoFar: true,
+  };
 }
 
 /** The bindRatePlan member that binds the weekly plan as this fixture does. */
@@ -440,6 +489,7 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
       options.waiver ?? false,
       options.possession !== undefined,
       options.possession?.handBuilt ?? false,
+      options.atEnd ?? false,
     ),
     ...(options.tax && { tax: options.tax }),
     ...(options.posting && { posting: true }),
@@ -462,7 +512,12 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
     bindings = [...slotted.permissionBindings];
   }
   if (options.unbound) return withPostingMap(authored, bindings, options);
-  if (options.member || options.possession || options.fees) {
+  if (
+    options.member ||
+    options.possession ||
+    options.fees ||
+    options.chargeColumn
+  ) {
     const bound = customization.applyCustomizationPatches(authored, [
       customization.CustomizationPatchSchema.parse(bindRatePlanMember(options)),
       ...(options.fees
@@ -476,6 +531,9 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
           ]
         : []
       ).map((patch) => customization.CustomizationPatchSchema.parse(patch)),
+      ...(options.chargeColumn ? [chargeSoFarView(authored)] : []).map(
+        (patch) => customization.CustomizationPatchSchema.parse(patch),
+      ),
       ...(options.possession?.pickup ? pickupPatches() : []).map((patch) =>
         customization.CustomizationPatchSchema.parse(patch),
       ),
@@ -484,6 +542,8 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
     bindings = [...bound.permissionBindings];
     if (options.possession?.handBuilt)
       addHandBuiltOperations(bound.authored as Authored);
+    if (options.possession?.exchange)
+      addExchangeOperation(bound.authored as Authored);
     return withPostingMap(bound.authored as Authored, bindings, options);
   }
   bindPlan(authored, bindings, WEEKLY_PLAN, 'agreement', headerInterval);

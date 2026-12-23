@@ -55,6 +55,8 @@ import {
   tip,
   type Authored,
 } from '../helpers/line-stock-fixture.js';
+import { STOCK_NUMBER_OPERATION_READER } from '../../packages/canonical-model/src/inventory-document-posting.js';
+import { withoutLineNumbers } from '../helpers/without-line-numbers.js';
 
 type Row = Record<string, unknown> & {
   operationId?: string;
@@ -107,6 +109,7 @@ const EXPECTED_ISSUE = {
     item: rel('repair_order_lines_stock_slip_lines_item'),
     location: rel('repair_order_lines_stock_slip_lines_location'),
     costObject: rel('repair_order_lines_stock_slip_repair_order'),
+    trackingNumber: fld('repair_order_lines_stock_slip_lines_lot_or_serial'),
   },
   options: {},
   effect: 'issue',
@@ -453,7 +456,7 @@ test('the change summary says what the block does in plain words', () => {
   const text = rendered.lines.join('\n');
   assert.match(
     text,
-    /Lines of "Repair order" take stock: "Take parts from stock" prepares a slip from every line with a stocked item, and a person confirms the slip before anything leaves stock\. Quantity only, without cost\./u,
+    /Lines of "Repair order" take stock: "Take parts from stock" offers what is still to take of every line with a stocked item, the person chooses how much per line, and a person confirms the slip before anything leaves stock\. Quantity only, without cost\./u,
   );
   assert.match(
     text,
@@ -529,6 +532,7 @@ const slipLine = (
     itemId: string;
     slipState: 'waiting' | 'taken' | 'discarded';
     returned: boolean;
+    returnedQuantity: string;
     slipId: string;
   }> = {},
 ) => ({
@@ -536,6 +540,9 @@ const slipLine = (
   slipName: 'RP-4/1',
   slipState: over.slipState ?? 'taken',
   returned: over.returned ?? false,
+  ...(over.returnedQuantity !== undefined && {
+    returnedQuantity: over.returnedQuantity,
+  }),
   hostLineId,
   itemId: over.itemId ?? 'hose',
   quantity,
@@ -579,12 +586,12 @@ test('a slip limit must be a distinct required decimal on the source line and fi
   fields.push(limit);
   assert.equal(hasLineStockLimit(a), false);
   assert.ok(
-    !postingOperationReaderFloors(a).includes(120),
+    !postingOperationReaderFloors(withoutLineNumbers(a)).includes(120),
     'a prior stock release changed reader floors',
   );
   stock.host.limitPerSlip = limit.fieldId;
   assert.ok(
-    postingOperationReaderFloors(a).includes(120),
+    postingOperationReaderFloors(withoutLineNumbers(a)).includes(120),
     'a reader that takes all stock could ignore a slip limit',
   );
   assert.equal(
@@ -657,6 +664,33 @@ test('§4.3: outstanding is the line quantity less what Taken slips hold, return
   assert.equal(less.settled, false);
 });
 
+test('RETURN-PART-1: a part put back leaves the rest out, still to take and still to put back', () => {
+  const line = [hostLine('l1', '7')];
+  const p = lineStockPosition(line, [
+    slipLine('l1', '7', { returnedQuantity: '2' }),
+  ]);
+  assert.deepEqual(p.lines[0]!.status, {
+    kind: 'toTake',
+    quantity: '2',
+    taken: '5',
+  });
+  assert.equal(p.allBack, false);
+  const all = lineStockPosition(line, [
+    slipLine('l1', '7', { returnedQuantity: '7' }),
+  ]);
+  assert.equal(all.lines[0]!.out, '0');
+  assert.equal(all.allBack, true);
+  // Of another item by now: only what is still out is to put back.
+  const stray = lineStockPosition(
+    [hostLine('l1', '7', 'hose16')],
+    [slipLine('l1', '7', { returnedQuantity: '2' })],
+  );
+  assert.deepEqual(
+    stray.strays.map((s) => s.quantity),
+    ['5'],
+  );
+});
+
 test('C3, C21 (A9): no item, a non-stocked item, or a quantity of zero or less is not from stock', () => {
   const p = lineStockPosition(
     [
@@ -724,7 +758,15 @@ test('noneWaiting: a waiting slip shows on its stock lines and nothing else is s
 
 test('the compiled binding: the release asks for reader rung 92, and the declaration check refuses a bad binding', () => {
   const a = repairOrder();
-  assert.equal(postingOperationReaderFloors(a)[0], LINE_STOCK_OPERATION_READER);
+  // LOT-SERIAL-2: a slip line that names its lot or serial needs its own rung.
+  assert.equal(
+    postingOperationReaderFloors(a)[0],
+    STOCK_NUMBER_OPERATION_READER,
+  );
+  assert.equal(
+    postingOperationReaderFloors(withoutLineNumbers(a))[0],
+    LINE_STOCK_OPERATION_READER,
+  );
   assert.equal(LINE_STOCK_OPERATION_READER, 92);
   const guardable = guardableMachineIds(a as never);
   assert.equal(lineStockDeclarationProblem(a, guardable), null);

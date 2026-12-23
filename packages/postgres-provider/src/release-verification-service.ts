@@ -146,7 +146,7 @@ import {
 import { runThenCleanup } from './run-then-cleanup.js';
 import { lineStockBindings } from '../../canonical-model/src/line-stock.js';
 import { quantityEntries } from '../../canonical-model/src/quantity-entry.js';
-import { fulfillmentBinding } from './fulfillment.js';
+import { stockHoldBinding } from './fulfillment.js';
 import {
   archiveInDependencyOrder,
   cleanupReports,
@@ -2419,12 +2419,14 @@ class SemanticVerificationExecutor {
   #stockHolds(): CleanupFacts['stockHolds'] {
     const holding = lineStockBindings(this.view.projections.operation.payload)
       .map(({ binding }) => binding)
-      .filter((binding) => binding.host.hold !== undefined);
+      .filter(
+        ({ host }) => host.hold !== undefined || host.orderedOn !== undefined,
+      );
     if (!holding.length) return [];
     let reservation: string | null = null;
     try {
       reservation =
-        fulfillmentBinding(this.#storage)?.reservation.entityId ?? null;
+        stockHoldBinding(this.#storage)?.reservation.entityId ?? null;
     } catch {
       reservation = null;
     }
@@ -3299,12 +3301,18 @@ class SemanticVerificationExecutor {
     // LINKED-STEP-MOVE (note §8 Witness): a move step on a fresh record has
     // an empty link, so its line stops; it never moves a B.
     const moveLines = reviewed.review.moveLines ?? [];
+    // STEPS-1 (c): an engine action is not run here, so it reviews to no
+    // token: its own operation is verified by its own scenario.
+    const actionLines = reviewed.review.actionLines ?? [];
     if (
       ordinary ||
       otherChannel ||
       reviewed.grant !== undefined ||
       reviewed.review.linkedSteps !== undefined ||
-      !(reviewed.review.lines.length + moveLines.length) ||
+      !(reviewed.review.lines.length + moveLines.length + actionLines.length) ||
+      actionLines.some(
+        (line) => line.outcome !== 'refused' && line.outcome !== 'linkEmpty',
+      ) ||
       reviewed.review.lines.some(
         (line) =>
           !(
@@ -3319,9 +3327,11 @@ class SemanticVerificationExecutor {
         'a move with a linked step must refuse an ordinary grant and a review through any channel but the page, and review to no token on a record without a booking',
       );
     return {
-      positiveProbe: [...reviewed.review.lines, ...moveLines].map(
-        (line) => line.outcome,
-      ),
+      positiveProbe: [
+        ...reviewed.review.lines,
+        ...moveLines,
+        ...actionLines,
+      ].map((line) => line.outcome),
     };
   }
 
@@ -3343,6 +3353,29 @@ class SemanticVerificationExecutor {
         'a move approval scenario names a move of its record type',
       );
     const record = await this.#create(scenario.entityId, token);
+    // ONE-DOOR-1: a move that also does a step takes no ordinary grant (the
+    // linked step witness proves that), so the refusal is witnessed where a
+    // person meets it: the review asks the very function the confirm asks,
+    // says that no approval covers the fresh record, and makes no token.
+    if ((effect as { linkedSteps?: readonly unknown[] }).linkedSteps?.length) {
+      const reviewed = await this.operationGateway.prepareMoveReview(
+        this.view,
+        this.mediation.issueInvocation(this.view, 'UI'),
+        operation.operationId,
+        record.recordId,
+        record.legalEntityId ?? '',
+      );
+      if (
+        reviewed.review.needsApproval !== true ||
+        reviewed.grant !== undefined ||
+        reviewed.review.linkedSteps !== undefined
+      )
+        throw failure(
+          'VERIFICATION_MOVE_APPROVAL_INVALID',
+          'a move with a linked step that needs an approval must review to no token on a record nobody approved',
+        );
+      return { positiveProbe: MOVE_APPROVAL_REQUIRED };
+    }
     const argumentFields = operation.inputContract.fields;
     const entity = this.#requiredStorageEntity(scenario.entityId);
     const args = Object.fromEntries(

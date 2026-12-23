@@ -11,20 +11,37 @@ import { CostingRefused } from '../../canonical-model/src/costing/refusal.js';
 import { canonicalizeAndHash } from '@north-star/canonical-model';
 import {
   add,
+  ADDED_COST_SOURCE,
   compareCostMovements,
   divide,
   exact,
   fraction,
+  itemCostFigures,
+  laterCostHeld,
+  laterCostWords,
   multiply,
   neg,
   replayInventoryValue,
   zero,
   type CostMovement,
+  type FrozenCostBook,
   type Fraction,
   type ReceiptCost,
   type ValuationEffect,
 } from './inventory-valuation.js';
-import { InventoryPostingError } from './inventory-posting-error.js';
+import {
+  backCost,
+  RETURN_VALUE_SENTENCE,
+  type BackPosition,
+} from './document-stock-back-cost.js';
+import {
+  laterCostStays,
+  stockCostSentence,
+} from '../../canonical-model/src/stock-cost.js';
+import {
+  InventoryPostingError,
+  type InventoryPostingErrorCode,
+} from './inventory-posting-error.js';
 
 export interface Rational {
   n: string;
@@ -54,8 +71,7 @@ export interface BookInputs {
 }
 const wire = (v: Fraction): Rational => ({ n: String(v.n), d: String(v.d) });
 const read = (r: Rational) => fraction(BigInt(r.n), BigInt(r.d));
-const inverse = (r: Rational) => wire(neg(read(r)));
-function exponent(inputs: BookInputs, currency: string) {
+function exponent(inputs: Pick<BookInputs, 'minorUnits'>, currency: string) {
   const scale = inputs.minorUnits[currency];
   if (scale === undefined)
     throw new InventoryPostingError(
@@ -85,15 +101,41 @@ function storedEffect(cost: FrozenCost): ValuationEffect {
     pools,
   };
 }
-function mirror(original: FrozenCost): FrozenCost {
+/** What a return brings back of one issued movement, at the cost it went out
+ * at: its exact share, and in cents the amount due for everything back so far
+ * (half up) less the cents already back, so the last part takes exactly the
+ * rest. A whole return is the exact opposite of the issue. */
+function putBack(
+  original: FrozenCost,
+  issued: Fraction,
+  returned: Fraction,
+  earlier: readonly { quantity: Fraction; cost: FrozenCost | undefined }[],
+): FrozenCost {
+  const share = divide(returned, issued);
+  const part = (r: Rational) => wire(multiply(read(r), neg(share)));
+  const due = divide(
+    earlier.reduce((sum, e) => add(sum, e.quantity), returned),
+    issued,
+  );
   return {
     ...original,
-    unvaluedQuantityDelta: inverse(original.unvaluedQuantityDelta),
+    unvaluedQuantityDelta: part(original.unvaluedQuantityDelta),
     components: original.components.map((c) => ({
       ...c,
-      coveredQuantityDelta: inverse(c.coveredQuantityDelta),
-      valueDelta: inverse(c.valueDelta),
-      minorDelta: String(-BigInt(c.minorDelta)),
+      coveredQuantityDelta: part(c.coveredQuantityDelta),
+      valueDelta: part(c.valueDelta),
+      minorDelta: String(
+        rounded(multiply(fraction(-BigInt(c.minorDelta)), due)) -
+          earlier.reduce(
+            (sum, e) =>
+              sum +
+              BigInt(
+                e.cost?.components.find((x) => x.currency === c.currency)
+                  ?.minorDelta ?? badEarlier(),
+              ),
+            0n,
+          ),
+      ),
     })),
   };
 }
@@ -107,11 +149,28 @@ function unknown(q: Fraction, reason: string): FrozenCost {
 }
 const invalidPool = 'invalid cost pool';
 const absent = 'receipt cost absent';
+/** The exact opposite: what a merge brings into the part that stays. */
+const inverse = (r: Rational) => wire(neg(read(r)));
+function mirror(original: FrozenCost): FrozenCost {
+  return {
+    ...original,
+    unvaluedQuantityDelta: inverse(original.unvaluedQuantityDelta),
+    components: original.components.map((c) => ({
+      ...c,
+      coveredQuantityDelta: inverse(c.coveredQuantityDelta),
+      valueDelta: inverse(c.valueDelta),
+      minorDelta: String(-BigInt(c.minorDelta)),
+    })),
+  };
+}
 const badReturn = () =>
   new InventoryPostingError(
     'INVENTORY_DOCUMENT_COST_POOL_INVALID',
     'The stored return cannot restore a valid cost pool.',
   );
+const badEarlier = (): never => {
+  throw badReturn();
+};
 interface Relief {
   id: string;
   item: string;
@@ -160,7 +219,7 @@ function checkCostOrder(inputs: BookInputs, proposed: CostMovement[]) {
     )
       throw new InventoryPostingError(
         'INVENTORY_DOCUMENT_COST_ORDER',
-        'Valued stock must follow its existing cost facts.',
+        'Stock of this item has already moved at a later date and time, and its cost is fixed. Enter a date and time after that, then try again.',
       );
   }
   return affected;
@@ -265,29 +324,99 @@ export function freezeReceiptCosts(
   return Object.fromEntries(costs);
 }
 
-export function freezeStockCosts(inputs: BookInputs, proposed: CostMovement[]) {
+/** FREIGHT-COST-1: cents added to one received line after it arrived
+ * (freight, duty), as the database hands them over: a value with no quantity,
+ * at its own place in the item's book. */
+export interface AddedCost {
+  id: string;
+  addition: string;
+  movement: string;
+  item: string;
+  effectiveAt: string;
+  recordedAt: string;
+  currency: string;
+  minorScale: number;
+  minorDelta: string;
+}
+
+/** The added cents as entries of the same book: one movement of nothing with
+ * its stored cost each, so the one replay carries them. */
+export function addedCostEntries(added: readonly AddedCost[]): {
+  movements: CostMovement[];
+  facts: [string, FrozenCost][];
+} {
+  const none = wire(zero);
+  return {
+    movements: added.map((a) => ({
+      id: a.id,
+      item: a.item,
+      unit: '',
+      quantity: '0',
+      effectiveAt: a.effectiveAt,
+      recordedAt: a.recordedAt,
+      sourceType: ADDED_COST_SOURCE,
+      sourceId: a.addition,
+      sourceLine: a.movement,
+      role: 'cost',
+      reversal: null,
+    })),
+    facts: added.map((a) => [
+      a.id,
+      {
+        disposition: 'complete',
+        coverageReason: null,
+        unvaluedQuantityDelta: none,
+        components: [
+          {
+            currency: a.currency,
+            minorScale: a.minorScale,
+            coveredQuantityDelta: none,
+            unitCost: none,
+            valueDelta: wire(
+              fraction(BigInt(a.minorDelta), power(a.minorScale)),
+            ),
+            minorDelta: a.minorDelta,
+          },
+        ],
+      },
+    ]),
+  };
+}
+
+/** The stored costs as the replay reads them, in the currency's minor unit:
+ * one reading for the posting kernel and for the inventory value page. */
+export function frozenCostBook(
+  facts: ReadonlyMap<string, FrozenCost>,
+  minorUnits: BookInputs['minorUnits'],
+) {
+  return {
+    stored: new Map([...facts].map(([id, c]) => [id, storedEffect(c)])),
+    poisoned: new Set(
+      [...facts]
+        .filter(([, c]) => c.coverageReason === invalidPool)
+        .map(([id]) => id),
+    ),
+    round: (v: Fraction, currency: string) => {
+      const scale = power(exponent({ minorUnits }, currency));
+      return fraction(rounded(multiply(v, fraction(scale))), scale);
+    },
+  } satisfies FrozenCostBook;
+}
+
+export function freezeStockCosts(
+  inputs: BookInputs,
+  proposed: CostMovement[],
+  /** SUPPLIER-CREDIT-1: goods sent back or taken in again, by source line. */
+  positions?: ReadonlyMap<string, BackPosition>,
+) {
   const ordered = [...proposed].sort(compareCostMovements);
   const first = ordered[0]!;
   const affected = checkCostOrder(inputs, ordered);
   const prior = inputs.history.filter(
     (m) => affected.has(m.item) && compareCostMovements(m, first) < 0,
   );
-  const stored = new Map(
-    [...inputs.facts].map(([id, c]) => [id, storedEffect(c)]),
-  );
-  const poisoned = new Set(
-    [...inputs.facts]
-      .filter(([, c]) => c.coverageReason === invalidPool)
-      .map(([id]) => id),
-  );
-  const book = {
-    stored,
-    poisoned,
-    round: (v: Fraction, currency: string) => {
-      const scale = power(exponent(inputs, currency));
-      return fraction(rounded(multiply(v, fraction(scale))), scale);
-    },
-  };
+  const book = frozenCostBook(inputs.facts, inputs.minorUnits);
+  const { stored, poisoned } = book;
   const base = replayInventoryValue(
     prior,
     inputs.receipts,
@@ -305,8 +434,23 @@ export function freezeStockCosts(inputs: BookInputs, proposed: CostMovement[]) {
     quantities.set(m.item, after);
     if (m.reversal) {
       const original = inputs.facts.get(m.reversal);
-      if (!original) throw badReturn();
-      const cost = mirror(original);
+      const issued = inputs.history.find((h) => h.id === m.reversal);
+      if (!original || !issued || !exact(issued.quantity).n) throw badReturn();
+      const position = positions?.get(m.sourceLine);
+      if (positions && !position) throw badReturn();
+      const cost = position
+        ? backCost(original, exact(issued.quantity), q, position)
+        : putBack(
+            original,
+            neg(exact(issued.quantity)),
+            q,
+            inputs.history
+              .filter((h) => h.reversal === m.reversal && h.id !== m.id)
+              .map((h) => ({
+                quantity: exact(h.quantity),
+                cost: inputs.facts.get(h.id),
+              })),
+          );
       costs[m.sourceLine] = cost;
       stored.set(m.id, storedEffect(cost));
       if (cost.coverageReason === invalidPool) poisoned.add(m.id);
@@ -380,10 +524,136 @@ export function freezeStockCosts(inputs: BookInputs, proposed: CostMovement[]) {
   );
   for (const m of ordered) {
     if (!invalidAfter.has(m.id)) continue;
+    if (positions && base.get(m.item)?.complete)
+      throw new InventoryPostingError(
+        'INVENTORY_STOCK_ACCOUNTING_REFUSED',
+        // FREIGHT-COST-1: a later cost, not undone since, is what would stay behind.
+        prior.reduce(
+          (sum, one) =>
+            one.item === m.item && one.sourceType === ADDED_COST_SOURCE
+              ? [...stored.get(one.id)!.pools.values()].reduce(
+                  (total, pool) => add(total, pool.value),
+                  sum,
+                )
+              : sum,
+          zero,
+        ).n !== 0n
+          ? stockCostSentence('stockCost.returnLeavesCost')!
+          : RETURN_VALUE_SENTENCE,
+      );
     if (m.reversal) throw badReturn();
     costs[m.sourceLine] = unknown(exact(m.quantity), invalidPool);
   }
   return costs;
+}
+
+/**
+ * MERGE-RECORDS-1: the whole stock of one item becomes another's. What leaves
+ * is relieved exactly as an issue of it would be; what enters is the opposite,
+ * so not a cent is made or lost. Refused when either value is not known to be
+ * whole, and, in a company whose stock is in its books, when any of it has no
+ * cost or the two parts are valued in different currencies.
+ */
+export function freezeMergeCosts(
+  inputs: BookInputs,
+  proposed: CostMovement[],
+  /** The line that enters, to the line it left. */
+  pairs: ReadonlyMap<string, string>,
+  booked: boolean,
+): Record<string, FrozenCost> {
+  const refuse = (code: InventoryPostingErrorCode, message: string): never => {
+    throw new InventoryPostingError(code, message);
+  };
+  const outgoing = proposed.filter((m) => !pairs.has(m.sourceLine));
+  const incoming = proposed.filter((m) => pairs.has(m.sourceLine));
+  if (!outgoing.length || outgoing.length !== incoming.length)
+    return refuse(
+      'INVENTORY_MERGE_LINES_INVALID',
+      'Each line of a merge leaves one item and enters the other.',
+    );
+  const moves = [...outgoing, ...incoming];
+  checkCostOrder(inputs, moves);
+  const costs = freezeStockCosts(inputs, outgoing);
+  for (const m of incoming)
+    costs[m.sourceLine] = mirror(costs[pairs.get(m.sourceLine)!]!);
+  const book = frozenCostBook(inputs.facts, inputs.minorUnits);
+  for (const m of moves)
+    book.stored.set(m.id, storedEffect(costs[m.sourceLine]!));
+  const invalidAfter = new Set<string>();
+  const first = [...proposed].sort(compareCostMovements)[0]!;
+  const { items } = replayInventoryValue(
+    [
+      ...inputs.history.filter((m) => compareCostMovements(m, first) < 0),
+      ...proposed,
+    ],
+    inputs.receipts,
+    inputs.charges,
+    { ...book, invalidAfter },
+  );
+  const left = items.get(outgoing[0]!.item);
+  const kept = items.get(incoming[0]!.item);
+  if (
+    proposed.some(
+      (m) =>
+        invalidAfter.has(m.id) ||
+        ![null, absent].includes(costs[m.sourceLine]!.coverageReason),
+    ) ||
+    !left?.complete ||
+    !kept?.complete ||
+    left.quantity.n !== 0n ||
+    left.unvalued.n !== 0n ||
+    [...left.pools.values()].some((p) => p.quantity.n || p.value.n)
+  )
+    return refuse(
+      'INVENTORY_MERGE_COST_UNKNOWN',
+      'The value of this stock is not known exactly, so it cannot be moved.',
+    );
+  if (booked) {
+    if (kept.unvalued.n || kept.pools.size === 0)
+      return refuse(
+        'INVENTORY_MERGE_COST_UNKNOWN',
+        'Some of this stock has no cost, and this company keeps stock in its books.',
+      );
+    if ([...kept.pools.values()].filter((p) => p.quantity.n).length > 1)
+      return refuse(
+        'INVENTORY_MERGE_CURRENCY',
+        'The stock of these two items was bought in different currencies.',
+      );
+  }
+  return costs;
+}
+
+/** Quantity, value and average of each item once these movements are in. */
+export function stockLeft(
+  inputs: BookInputs,
+  proposed: readonly CostMovement[],
+  costs: Record<string, FrozenCost>,
+): { item: string; figures: string }[] {
+  const movements = [...inputs.history, ...proposed];
+  const { items, effects } = replayInventoryValue(
+    movements,
+    inputs.receipts,
+    inputs.charges,
+    frozenCostBook(
+      new Map([
+        ...inputs.facts,
+        ...proposed.map((m) => [m.id, costs[m.sourceLine]!] as const),
+      ]),
+      inputs.minorUnits,
+    ),
+  );
+  const later = laterCostHeld(movements, effects);
+  return [...new Set(proposed.map((m) => m.item))].map((item) => {
+    const f = itemCostFigures(items.get(item));
+    const stays = laterCostWords(later.get(item));
+    return {
+      item,
+      figures:
+        `${f.on_hand}, worth ${f.inventory_value ?? 'an amount not stated'}` +
+        (f.average_cost ? `, on average ${f.average_cost} each` : '') +
+        (stays ? `, and ${laterCostStays(stays, f.on_hand!)}` : ''),
+    };
+  });
 }
 export function costDigest(input: unknown, costs: Record<string, FrozenCost>) {
   return canonicalizeAndHash({ input, costs }).contentHash;

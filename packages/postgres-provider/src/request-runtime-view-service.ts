@@ -85,6 +85,7 @@ import {
   FILTERED_AGGREGATE_OPERATION_READER,
   FILTERED_AGGREGATE_QUERY_READER,
   NESTED_AGGREGATE_QUERY_READER,
+  LINE_TIME_TOTAL_QUERY_READER,
   TIME_TOTAL_QUERY_READER,
   DERIVED_CHAIN_OPERATION_READER,
   DERIVED_TOTAL_QUERY_READER,
@@ -668,6 +669,8 @@ export class PostgresRequestRuntimeViewService implements RequestRuntimeDefiniti
   async #fillAndPublish(
     context: TrustedRequestContext,
   ): Promise<LoadedRequestRuntimeDefinition> {
+    // GO-LIVE-WAIT-1: true once two reads of this fill saw different releases.
+    let moved = false;
     for (let attempt = 0; attempt < maximumFillAttempts; attempt += 1) {
       const definition = await withTrustedRequestTransaction(
         this.pool,
@@ -677,7 +680,10 @@ export class PostgresRequestRuntimeViewService implements RequestRuntimeDefiniti
       await this.#beforeCachePublication?.(definition);
 
       const authority = await this.#readPointerAuthority(context);
-      if (!definitionMatchesAuthority(definition, authority)) continue;
+      if (!definitionMatchesAuthority(definition, authority)) {
+        moved = true;
+        continue;
+      }
       const highestInvalidatedFence = this.#invalidationFences.highestFence(
         authority.pointerId,
       );
@@ -700,6 +706,13 @@ export class PostgresRequestRuntimeViewService implements RequestRuntimeDefiniti
       }
       return definition;
     }
+    // A pointer that stood still below an invalidation already heard of (a
+    // database restored under a running process) is not a release going live.
+    if (!moved)
+      throw loadError(
+        'INVALIDATION_AHEAD_OF_AUTHORITY',
+        'invalidation fence is ahead of the authoritative pointer',
+      );
     throw loadError(
       'POINTER_CHANGED_DURING_LOAD',
       'active release pointer did not stabilize during request entry',
@@ -1437,6 +1450,7 @@ function definitionFromSnapshotRows(
     lineTotals.filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
     lineTotals.nestedAggregates ? NESTED_AGGREGATE_QUERY_READER : 0,
     lineTotals.timeAggregates ? TIME_TOTAL_QUERY_READER : 0,
+    lineTotals.lineTimeAggregates ? LINE_TIME_TOTAL_QUERY_READER : 0,
     lineTotals.derivedTotals ? DERIVED_TOTAL_QUERY_READER : 0,
     hasBookingWindow(query.payload) ? BOOKING_WINDOW_QUERY_READER : 0,
     hasBookingAvailability(query.payload)

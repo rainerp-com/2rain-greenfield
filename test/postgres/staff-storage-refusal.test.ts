@@ -1,4 +1,4 @@
-// postgres-suite: postgres-160 (estimate 420 s)
+// postgres-suite: postgres-299 (estimate 420 s)
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
@@ -43,7 +43,7 @@ const ns = 'northstar.app:';
 //     still leaves its column; the storage checker accounts for it, so a
 //     different field is prepared and goes live, and the raced field drafted
 //     again reuses the inert column (BATCH-248A; was STORAGE_REFUSED).
-//  4. Until then the ERP's default (STAFF_ERP_DRAFTING=no-storage) does not
+//  4. An ERP set to STAFF_ERP_DRAFTING=no-storage does not
 //     send a change that adds storage for review, with a sentence for the
 //     author; a staff role is sent.
 test('a storage change refused before staging leaves nothing behind; an upgrade never stages beside a waiting field; the post-staging residual is explicit', async () => {
@@ -312,7 +312,8 @@ test('a storage change refused before staging leaves nothing behind; an upgrade 
       await goesLive(racedAgain.patchId);
 
       // 4. Orchestrator ruling 4: the ERP drafting service as staff-main
-      // opens it by default.
+      // opens it with STAFF_ERP_DRAFTING=no-storage (explicit since
+      // STORAGE-ON-1; the default sends every change).
       const releaseFiles = await readStaffRelease(
         'apps/web/release/app.authored.json',
         'apps/web/release/app.compiled',
@@ -366,7 +367,7 @@ test('a storage change refused before staging leaves nothing behind; an upgrade 
 });
 
 // STAFF-APPROVAL-MERGE-1 (review r2 R4), one press on a fixture configured as
-// `staff erp` is by default (STAFF_ERP_DRAFTING=no-storage). Before the fix
+// `staff erp` with STAFF_ERP_DRAFTING=no-storage. Before the fix
 // the field screen offered "Send for review" after a save, and the press
 // ended in an error page without the sentence (measured: 403 "Access denied",
 // as the record says; the r2 read expected the generic "could not be opened"

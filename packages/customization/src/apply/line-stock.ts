@@ -12,7 +12,8 @@
  * Apply says in a sentence what the compiler would refuse; the compiler and
  * the kernel's declaration checks stay the authority.
  */
-import { COMPANY_ACCESS_INDEX } from '@north-star/canonical-model';
+import { COMPANY_ACCESS_INDEX, itemFlowsOf } from '@north-star/canonical-model';
+import { orderedOnDerived } from './ordered-on.js';
 import { INVENTORY_DOCUMENT_POSTING_ENGINE } from '../../../canonical-model/src/inventory-document-posting.js';
 import {
   CUSTOMER_DECISION_STOCK_REFUSAL,
@@ -43,6 +44,7 @@ import {
   statePrecondition,
 } from './editor.js';
 import { declareEnteredUnits } from './entered-units.js';
+import { addField } from './field.js';
 import { declareLifecycle } from './lifecycle.js';
 import { addLineTable } from './line-table.js';
 import { addLink } from './link.js';
@@ -134,6 +136,18 @@ export const LINE_STOCK_SENTENCES = Object.freeze({
   // APPROVAL-COMPOSES-1 (review round 5, ruling 1).
   secondHold: (record: string, held: string, lines: string) =>
     `${record} already holds stock for its ${held}. For now a record type holds stock for one lines table only, so ${lines} cannot hold stock too; leave the hold out for ${lines}.`,
+  enteredUnits:
+    'To enter another unit, the lines need a required decimal for the stock quantity, an optional text field for the stock unit, and their own optional decimal and text fields for what the person enters.',
+  // RETURN-PART-2
+  partReturnsAlready: (record: string) =>
+    `Part of a ${record} slip can already be put back.`,
+  // PART-FOR-JOB-1
+  orderedOnAlready: (record: string) =>
+    `What a ${record} is short of can already be ordered for it.`,
+  orderedOnTarget: (record: string) =>
+    `Choose another record type you built whose lines count as On order, to order what a ${record} is short of.`,
+  orderedOnLifecycle: (record: string) =>
+    `${record} needs a lifecycle first: what arrives for it is held until a move ends or cancels it.`,
   tooManyActions: (record: string) =>
     `The ${record} page already shows the most actions it can; taking stock needs one more.`,
 });
@@ -188,7 +202,11 @@ export function declareLineStock(
   // cost link to an issue taken with cost; anything else stays refused below.
   const recorded = recordedLineStock(authored, patch.lines);
   if (recorded) {
-    const edit = addCostObjectLink(authored, patch, recorded, recordLabel);
+    const edit = patch.orderedOn
+      ? upgradeToOrderedOn(authored, patch, recorded, recordLabel)
+      : patch.partReturns
+        ? upgradeToPartReturns(authored, patch, recorded, recordLabel)
+        : addCostObjectLink(authored, patch, recorded, recordLabel);
     if (edit !== undefined) return edit;
   }
   // ---- L3
@@ -425,13 +443,12 @@ export function declareLineStock(
     return refusal('CUSTOMIZE_DUPLICATE_LABEL', `${collision} already exists.`);
 
   const work = structuredClone(authored);
-  // INVENTORY-FOR-CUSTOM-APPS-1: a line entered in any unit stores the stock
-  // quantity in the item's own base unit, which is all a slip copies.
+  // STOCK-DIMENSIONS-1: the person's quantity in any unit; the existing
+  // exact conversion writes the stock quantity and the item's own unit,
+  // which are what the draft step copies onto the slip.
   if (patch.enteredUnits) {
     if (patch.unit === undefined)
-      return invalid(
-        'Choose an optional unit field on these lines for the stock unit the conversion writes.',
-      );
+      return invalid(LINE_STOCK_SENTENCES.enteredUnits);
     const entered = declareEnteredUnits(
       work,
       namespace,
@@ -449,28 +466,37 @@ export function declareLineStock(
     hostLineLabel: String(lineEntity.label),
   });
   if (outcome) return outcome;
-  // HOLD-WRITERS-1 (review, lower): a customer decision link already makes
-  // a move this binding now holds, releases or leaves a take step on. Said
-  // here, when the hold is saved, with the sentence compile would give.
+  if (patch.orderedOn) {
+    const problem = addOrderedOn(work, patch, recordLabel);
+    if (problem) return problem;
+  }
+  const decided = customerDecisionProblem(work, patch.recordType);
+  if (decided) return invalid(decided);
+  for (const key of Object.keys(work)) authored[key] = work[key];
+  return null;
+}
+
+/**
+ * HOLD-WRITERS-1 (review, lower): a customer decision link already makes a
+ * move this binding now holds, releases or leaves a take step on. Said here,
+ * when the hold is saved, with the sentence compile would give.
+ */
+function customerDecisionProblem(
+  work: Json,
+  recordType: string,
+): string | null {
   for (const link of work.customerLinks ? list(work, 'customerLinks') : []) {
     const purpose = (link.purpose ?? {}) as Json;
-    if (purpose.kind !== 'decide' || link.entityId !== patch.recordType)
-      continue;
+    if (purpose.kind !== 'decide' || link.entityId !== recordType) continue;
     if (
       [purpose.approveOperationId, purpose.declineOperationId].some(
         (operationId) =>
-          customerDecisionStaffOnly(
-            work,
-            patch.recordType,
-            String(operationId),
-          ) === 'stock',
+          customerDecisionStaffOnly(work, recordType, String(operationId)) ===
+          'stock',
       )
     )
-      return invalid(
-        `${String(link.label)} lets a customer make one of these moves. ${CUSTOMER_DECISION_STOCK_REFUSAL} Choose other moves, or change that link first.`,
-      );
+      return `${String(link.label)} lets a customer make one of these moves. ${CUSTOMER_DECISION_STOCK_REFUSAL} Choose other moves, or change that link first.`;
   }
-  for (const key of Object.keys(work)) authored[key] = work[key];
   return null;
 }
 
@@ -495,7 +521,7 @@ export function heldLinesLabel(
         host !== undefined &&
         host !== null &&
         typeof host === 'object' &&
-        Object.hasOwn(host, 'hold') &&
+        (Object.hasOwn(host, 'hold') || Object.hasOwn(host, 'orderedOn')) &&
         host.entity === recordType &&
         host.lines !== lines,
     )?.lineEntity;
@@ -622,10 +648,37 @@ function addCostObjectLink(
   recorded: { take: Json; issue: Json },
   recordLabel: string,
 ): Outcome | null | undefined {
-  const host = (recorded.take.lineStock as Json).host as Json;
   const binding = recorded.issue.documentPosting as Json;
+  if (!repeatsRecorded(patch, recorded) || patch.costObjectLink === undefined)
+    return undefined;
+  if (binding.costObjectLink !== undefined)
+    return invalid(LINE_STOCK_SENTENCES.duplicate);
+  if (
+    patch.costing !== 'withCost' ||
+    binding.costing !== 'movingAverage' ||
+    !((authored.costObjects ?? []) as Json[]).some(
+      (c) => c.entityId === patch.recordType,
+    )
+  )
+    return invalid(LINE_STOCK_SENTENCES.costObjectLink(recordLabel));
+  const work = structuredClone(authored);
+  const issue = list(work, 'operations').find(
+    (o) => o.operationId === recorded.issue.operationId,
+  )!;
+  const posting = issue.documentPosting as Json;
+  posting.costObjectLink = (posting.roles as Json).costObject;
+  for (const key of Object.keys(work)) authored[key] = work[key];
+  return null;
+}
+
+/** The member repeats every recorded choice and asks for nothing else. */
+function repeatsRecorded(
+  patch: DeclareLineStock,
+  recorded: { take: Json; issue: Json },
+): boolean {
+  const host = (recorded.take.lineStock as Json).host as Json;
   const location = host.location as Json;
-  const same =
+  return (
     host.entity === patch.recordType &&
     host.item === patch.item &&
     host.quantity === patch.quantity &&
@@ -649,28 +702,385 @@ function addCostObjectLink(
     (patch.settledOn?.length ?? 0) === 0 &&
     patch.putBackOn.length === 0 &&
     (patch.ids === undefined ||
-      patch.ids.issueOperationId === recorded.issue.operationId);
-  if (!same || patch.costObjectLink === undefined) return undefined;
-  if (binding.costObjectLink !== undefined)
-    return invalid(LINE_STOCK_SENTENCES.duplicate);
+      patch.ids.issueOperationId === recorded.issue.operationId)
+  );
+}
+
+/**
+ * RETURN-PART-2: a published design whose slips come back whole gains part
+ * returns, only by this member and with every recorded choice repeated. What
+ * is taken, held or charged does not change, and returns confirmed before
+ * stay what they were: everything on their slip.
+ */
+function upgradeToPartReturns(
+  authored: Json,
+  patch: DeclareLineStock,
+  recorded: { take: Json; issue: Json },
+  recordLabel: string,
+): Outcome | null | undefined {
+  const issue = recorded.issue.documentPosting as Json;
   if (
-    patch.costing !== 'withCost' ||
-    binding.costing !== 'movingAverage' ||
-    !((authored.costObjects ?? []) as Json[]).some(
-      (c) => c.entityId === patch.recordType,
-    )
+    !repeatsRecorded(patch, recorded) ||
+    patch.costing !==
+      (issue.costing === 'movingAverage' ? 'withCost' : 'quantityOnly') ||
+    (patch.costObjectLink !== undefined) !==
+      (issue.costObjectLink !== undefined)
   )
-    return invalid(LINE_STOCK_SENTENCES.costObjectLink(recordLabel));
+    return undefined;
+  if (hasPartReturns(authored, recorded))
+    return invalid(LINE_STOCK_SENTENCES.partReturnsAlready(recordLabel));
   const work = structuredClone(authored);
-  const issue = list(work, 'operations').find(
-    (o) => o.operationId === recorded.issue.operationId,
-  )!;
-  const posting = issue.documentPosting as Json;
-  posting.costObjectLink = (posting.roles as Json).costObject;
+  const problem = addPartReturns(
+    work,
+    patch,
+    patch.ids ?? deriveLineStockIds(lineEntityOfRelation(patch.lines)),
+    String((recorded.take.lineStock as Json).noun),
+    recordLabel,
+  );
+  if (problem) return problem;
   for (const key of Object.keys(work)) authored[key] = work[key];
   return null;
 }
 
+/**
+ * PART-FOR-JOB-1: lines that already take stock can be ordered for, only by
+ * this member and with every recorded choice repeated. What is taken, held or
+ * charged does not change.
+ */
+function upgradeToOrderedOn(
+  authored: Json,
+  patch: DeclareLineStock,
+  recorded: { take: Json; issue: Json },
+  recordLabel: string,
+): Outcome | null | undefined {
+  const issue = recorded.issue.documentPosting as Json;
+  if (
+    !repeatsRecorded(patch, recorded) ||
+    patch.partReturns !== undefined ||
+    patch.costing !==
+      (issue.costing === 'movingAverage' ? 'withCost' : 'quantityOnly') ||
+    (patch.costObjectLink !== undefined) !==
+      (issue.costObjectLink !== undefined)
+  )
+    return undefined;
+  if (((recorded.take.lineStock as Json).host as Json).orderedOn !== undefined)
+    return invalid(LINE_STOCK_SENTENCES.orderedOnAlready(recordLabel));
+  const work = structuredClone(authored);
+  const problem = addOrderedOn(work, patch, recordLabel);
+  if (problem) return problem;
+  const decided = customerDecisionProblem(work, patch.recordType);
+  if (decided) return invalid(decided);
+  for (const key of Object.keys(work)) authored[key] = work[key];
+  return null;
+}
+
+/** The line table of a record type whose lines count as On order, or null. */
+export function orderLineEntity(
+  authored: Readonly<Json>,
+  recordType: string,
+): string | null {
+  const found = itemFlowsOf(authored).flatMap((flow) => {
+    const parent =
+      flow.direction === 'supply'
+        ? list(authored as Json, 'relations').find(
+            (r) =>
+              active(r) &&
+              r.relationId === flow.parentRelationId &&
+              targetOf(r.targetEntity) === recordType,
+          )
+        : undefined;
+    return parent ? [String(targetOf(parent.sourceEntity))] : [];
+  });
+  return found.length === 1 ? found[0]! : null;
+}
+
+/**
+ * PART-FOR-JOB-1: the order's lines gain an optional link to these lines, its
+ * record a date when asked for, and the binding names both with what the
+ * lifecycle derives (`lineStockArrivals`). The link and the date are ordinary
+ * ones: the order's own form shows them.
+ */
+function addOrderedOn(
+  work: Json,
+  patch: DeclareLineStock,
+  recordLabel: string,
+): Outcome | null {
+  const { recordType: order, expected } = patch.orderedOn!;
+  const recorded = recordedLineStock(work, patch.lines);
+  if (!recorded) return invalid(LINE_STOCK_SENTENCES.catalog);
+  const type = list(work, 'entities').find((e) => e.entityId === order);
+  const orderLine = orderLineEntity(work, order);
+  if (
+    !active(type) ||
+    !isTenantId(order) ||
+    type.companyOwnership !== 'entityOwned' ||
+    order === patch.recordType ||
+    !orderLine
+  )
+    return invalid(LINE_STOCK_SENTENCES.orderedOnTarget(recordLabel));
+  const lineEntityId = lineEntityOfRelation(patch.lines);
+  const labelOf = (entityId: string) =>
+    String(
+      list(work, 'entities').find((e) => e.entityId === entityId)?.label ??
+        entityId,
+    );
+  const held = heldLinesLabel(work, patch.recordType, patch.lines);
+  if (held !== undefined)
+    return invalid(
+      LINE_STOCK_SENTENCES.secondHold(recordLabel, held, labelOf(lineEntityId)),
+    );
+  const host = (recorded.take.lineStock as Json).host as Json;
+  const derived = orderedOnDerived(work, patch.recordType, host);
+  if (!derived)
+    return invalid(LINE_STOCK_SENTENCES.orderedOnLifecycle(recordLabel));
+  const before = new Set(list(work, 'relations').map((r) => r.relationId));
+  const linked = addLink(work, {
+    kind: 'addLink',
+    entity: orderLine,
+    target: lineEntityId,
+    label: `For ${recordLabel}`,
+  });
+  if (linked) return linked;
+  const relation = list(work, 'relations').find(
+    (r) => !before.has(r.relationId),
+  )!;
+  // What was ordered stays ordered: it never keeps the line it was for.
+  relation.archiveBehavior = 'retainReference';
+  const expectedId = `${order.replace(':entity.', ':field.')}_expected_on`;
+  if (
+    expected &&
+    !list(work, 'fields').some((f) => f.fieldId === expectedId && active(f))
+  ) {
+    const dated = addField(
+      work,
+      {
+        kind: 'addField',
+        entity: order,
+        field: { label: 'Expected on', type: 'date' },
+      },
+      [],
+    );
+    if (dated) return dated;
+  }
+  host.orderedOn = {
+    relation: relation.relationId,
+    ...(expected && { expected: expectedId }),
+    ...derived,
+  };
+  return null;
+}
+
+/** Whether the return these lines use already has lines of its own. */
+export function hasPartReturns(
+  authored: Readonly<Json>,
+  recorded: { take: Json },
+): boolean {
+  const back = (recorded.take.lineStock as Json).return as Json;
+  const posting = list(authored, 'operations').find(
+    (o) => o.operationId === back.returnOperation,
+  )?.documentPosting as Json | undefined;
+  return posting?.lines !== undefined;
+}
+
+/**
+ * RETURN-PART-2: gives the return its own lines (one per slip line, with the
+ * quantity that comes back), the answer to "Send them again?" and, where
+ * locations carry an inventory status, a place for goods that are not to be
+ * offered again. A new design and an upgraded one get exactly the same parts.
+ */
+function addPartReturns(
+  work: Json,
+  patch: DeclareLineStock,
+  ids: RecordedLineStockIds,
+  noun: string,
+  recordLabel: string,
+): Outcome | null {
+  const namespace = namespaceOf(work);
+  const back = ids.returnEntityId;
+  const lines = `${back}_lines`;
+  const returnLocal = localOf(back);
+  const slipLocal = localOf(ids.slipEntityId);
+  const operation = (operationId: string) =>
+    list(work, 'operations').find((o) => o.operationId === operationId);
+  const issue = operation(ids.issueOperationId)?.documentPosting as
+    Json | undefined;
+  const posting = operation(ids.returnOperationId);
+  const take = operation(ids.takeOperationId);
+  const quantity = list(work, 'fields').find(
+    (f) => f.fieldId === (issue?.roles as Json | undefined)?.quantity,
+  )?.fieldType as Json | undefined;
+  if (
+    !issue ||
+    !posting?.documentPosting ||
+    !take?.lineStock ||
+    quantity?.kind !== 'exactDecimalFieldType'
+  )
+    return invalid(LINE_STOCK_SENTENCES.catalog);
+  const before = new Set(list(work, 'relations').map((r) => r.relationId));
+  const slipLine = String(ids.slipLineEntityId);
+  const place = `${namespace}:entity.location`;
+  const heldBack = list(work, 'fields').some(
+    (f) =>
+      f.fieldId === `${namespace}:field.location_status` &&
+      f.lifecycle !== 'retired',
+  );
+  const sendAgain = `${namespace}:field.${returnLocal}_send_them_again`;
+  const problem =
+    addField(
+      work,
+      {
+        kind: 'addField',
+        entity: back,
+        field: {
+          label: 'Send them again',
+          type: 'choice',
+          options: ['Yes', 'No'],
+        },
+      },
+      [],
+    ) ??
+    addLineTable(work, {
+      kind: 'addLineTable',
+      entity: back,
+      label: 'Lines',
+      fields: [
+        // Exactly what a slip line can state, so a rest can always come back.
+        {
+          label: 'Quantity',
+          type: 'exactDecimal',
+          precision: Number(quantity.precision),
+          scale: Number(quantity.scale),
+          required: true,
+        },
+        { label: 'Unit', type: 'text', required: true },
+        // Of that, what the order no longer owes: written at confirm.
+        {
+          label: 'Not sent again',
+          type: 'exactDecimal',
+          precision: Number(quantity.precision),
+          scale: Number(quantity.scale),
+        },
+      ],
+    }) ??
+    addLink(work, {
+      kind: 'addLink',
+      entity: lines,
+      label: 'Slip line',
+      target: slipLine,
+      required: true,
+    }) ??
+    // On the new line, never on the return: a link added later to a type in
+    // use must not point to a record every company shares.
+    (heldBack
+      ? addLink(work, {
+          kind: 'addLink',
+          entity: lines,
+          label: 'Put in',
+          target: place,
+        })
+      : null);
+  if (problem) return problem;
+  const made = list(work, 'relations').filter((r) => !before.has(r.relationId));
+  const link = (source: string, target: string) => {
+    const relation = made.find(
+      (r) =>
+        targetOf(r.sourceEntity) === source &&
+        targetOf(r.targetEntity) === target,
+    );
+    if (relation && relation.ownership !== 'parentScopedChild')
+      relation.archiveBehavior = 'restrict';
+    return relation && String(relation.relationId);
+  };
+  const relation = link(lines, back);
+  const originalLine = link(lines, slipLine);
+  const putIn = heldBack ? link(lines, place) : undefined;
+  const answer = (label: string) =>
+    (
+      (
+        list(work, 'fields').find((f) => f.fieldId === sendAgain)?.fieldType as
+          Json | undefined
+      )?.options as Json[] | undefined
+    )?.find((o) => o.label === label)?.optionId;
+  const yes = answer('Yes');
+  const no = answer('No');
+  if (!relation || !originalLine || !yes || !no || (heldBack && !putIn))
+    return invalid(LINE_STOCK_SENTENCES.catalog);
+  const binding = posting.documentPosting as Json;
+  posting.documentPosting = {
+    ...binding,
+    bindingVersion: 'documentStock/v7',
+    lines: {
+      entity: lines,
+      relation,
+      originalLine,
+      quantity: `${lines.replace(':entity.', ':field.')}_quantity`,
+      ...(putIn && { place: putIn }),
+    },
+  };
+  const stock = take.lineStock as Json;
+  take.lineStock = {
+    ...stock,
+    return: {
+      ...(stock.return as Json),
+      sendAgain: {
+        field: sendAgain,
+        yes,
+        no,
+        closed: `${lines.replace(':entity.', ':field.')}_not_sent_again`,
+      },
+    },
+  };
+  // Nobody makes or edits a return by hand, its lines included.
+  scrubSurfaces(work, new Set(), [returnLocal]);
+  ownedByHost(work, patch.recordType, [returnLocal]);
+
+  // ---- the button on the slip's page, there already or not
+  const slipDetail = list(work, 'surfaces').find(
+    (s) => s.surfaceId === `${namespace}:surface.${slipLocal}_detail`,
+  );
+  const actionId = ids.putBackOperationId.replace(':operation.', ':action.');
+  const button = () =>
+    (
+      (slipDetail?.composition as Json | undefined)?.actions as
+        Json[] | undefined
+    )?.find((a) => a.actionId === actionId);
+  if (!button()) {
+    const shown = addReturnPanel(
+      work,
+      {
+        ids,
+        noun,
+        slipHost: String((stock.slip as Json).host),
+        returnSlip: String((binding.roles as Json).originalIssue),
+        takenAt: String((issue.roles as Json).effectiveAt),
+        returnedAt: String((binding.roles as Json).effectiveAt),
+      },
+      `${recordLabel} ${noun} slip`,
+    );
+    if (shown) return shown;
+  }
+  const shown = button();
+  if (!shown) return invalid(LINE_STOCK_SENTENCES.catalog);
+  shown.label = 'Put back';
+  shown.description =
+    'Say how many of each line come back. Stock changes only after you confirm the return. Nothing is credited by it.';
+  return null;
+}
+
+/** The pages of a record's stock documents belong to the record's workspace. */
+function ownedByHost(work: Json, hostType: string, locals: readonly string[]) {
+  const hostList = `${namespaceOf(work)}:surface.${localOf(hostType)}_list`;
+  for (const surface of list(work, 'surfaces')) {
+    const workspace = surface.workspace as Json | undefined;
+    if (
+      workspace?.ownerSurfaceId !== undefined &&
+      locals.some((local) =>
+        String(workspace.ownerSurfaceId).includes(`.${local}_`),
+      )
+    )
+      workspace.ownerSurfaceId = hostList;
+  }
+}
 /**
  * The first thing other than the record's own generic moves that moves its
  * machine. APPROVAL-COMPOSES-1: an approval is not one. It gates a generic
@@ -822,6 +1232,9 @@ function mint(
         required: true,
       },
       { label: 'Unit', type: 'text', required: true },
+      // LOT-SERIAL-2: one slip line takes one lot or serial of its item;
+      // several of them are several lines. Empty for an item without one.
+      { label: 'Lot or serial', type: 'text' },
     ],
   });
   if (madeLines) return madeLines;
@@ -930,17 +1343,7 @@ function mint(
   scrubSurfaces(work, removedOperations, [slipLocal, returnLocal]);
   // The slip and return pages belong to the record's workspace: they are
   // reached from its panel, never from the menu (§4.2 item 10).
-  const hostList = id('surface', `${localOf(patch.recordType)}_list`);
-  for (const surface of list(work, 'surfaces')) {
-    const workspace = surface.workspace as Json | undefined;
-    if (
-      workspace?.ownerSurfaceId !== undefined &&
-      [slipLocal, returnLocal].some((local) =>
-        String(workspace.ownerSurfaceId).includes(`.${local}_`),
-      )
-    )
-      workspace.ownerSurfaceId = hostList;
-  }
+  ownedByHost(work, patch.recordType, [slipLocal, returnLocal]);
 
   // One fixed method for both operations. A return restores the same
   // components that were frozen by its issue.
@@ -1031,6 +1434,7 @@ function mint(
           item: lineItem,
           location: lineLocation,
           costObject: slipHost,
+          trackingNumber: slipFieldId('lot_or_serial'),
         },
         options: {},
         effect: 'issue',
@@ -1148,13 +1552,6 @@ function mint(
   const actions = composition.actions as Json[];
   if (actions.length + 2 > RECORD_ACTION_DISPLAY_LIMIT)
     return invalid(LINE_STOCK_SENTENCES.tooManyActions(recordLabel));
-  const draftStep = (operationId: string) => ({
-    stepId: operationId.replace(':operation.', ':step.'),
-    operation: ref('operationReference', operationId),
-    bindings: [
-      { path: ['recordId'], value: { source: 'record', field: 'recordId' } },
-    ],
-  });
   actions.push({
     actionId: ids.takeOperationId.replace(':operation.', ':action.'),
     label: sentenceCase(`take ${noun} from stock`),
@@ -1164,99 +1561,22 @@ function mint(
     inputs: [],
     steps: [draftStep(ids.takeOperationId)],
   });
-  // Both panels list the documents that point to the current record. A
-  // row opens the selected document for review, never the parent record.
-  const addPanel = (parent: Json, kind: 'slip' | 'return') => {
-    const isReturn = kind === 'return';
-    const local = isReturn ? returnLocal : slipLocal;
-    const actions = parent.actions as Json[];
-    const children = (parent.children ??= []) as Json[];
-    const datasetId = id('dataset', `${local}_panel`);
-    actions.push({
-      actionId: id('action', `${local}_open`),
-      presentation: { placement: 'row' },
-      label: isReturn ? 'Open return' : sentenceCase(`open ${noun} slip`),
-      description: isReturn
-        ? 'Open the return to review, confirm or discard it.'
-        : 'Open the slip to take it from stock or discard it.',
-      orderKey: nextOrder(actions),
-      datasetId,
-      conditions: [],
-      inputs: [],
-      steps: [],
-      navigate: {
-        surface: ref('surfaceReference', id('surface', `${local}_detail`)),
-        query: ref('queryReference', id('query', `${local}_get`)),
-        record: { source: 'selected', field: 'recordId' },
-      },
-    });
-    const column = (
-      suffix: string,
-      label: string,
-      field: string,
-      role: string,
-      priority: number,
-    ) => ({
-      columnId: id('column', `${local}_panel_${suffix}`),
-      label,
-      orderKey: priority,
-      field,
-      presentation: { role, priority },
-    });
-    children.push({
-      datasetId,
-      label: isReturn ? 'Returns' : sentenceCase(`${noun} from stock`),
-      orderKey: nextOrder(children),
-      query: ref('queryReference', id('query', `${local}_list`)),
-      parent: {
-        relationId: isReturn ? returnSlip : slipHost,
-        value: { source: 'record', field: 'recordId' },
-        ownership: 'reference',
-      },
-      presentation: { selection: 'none', compact: 'scrollTable' },
-      columns: [
-        column(
-          'name',
-          isReturn ? 'Return' : 'Slip',
-          id('field', `${local}_name`),
-          'primary',
-          10,
-        ),
-        column('state', 'State', stateField(local), 'secondary', 20),
-        isReturn
-          ? column('returned_at', 'Prepared', returnedAt, 'detail', 30)
-          : column('taken_at', 'Prepared', takenAt, 'detail', 30),
-      ],
-    });
+  const panels: StockPanels = {
+    ids,
+    noun,
+    slipHost,
+    returnSlip,
+    takenAt,
+    returnedAt,
   };
-  addPanel(composition, 'slip');
+  addPanel(work, panels, composition, 'slip');
   if (patch.returnPanel) {
-    const slipDetail = list(work, 'surfaces').find(
-      (s) => s.surfaceId === id('surface', `${slipLocal}_detail`),
-    );
-    if (!slipDetail || slipDetail.surfaceRole !== 'record')
-      return invalid(LINE_STOCK_SENTENCES.catalog);
-    const slip = recordComposition(work, slipDetail, ids.slipEntityId);
-    const slipActions = slip.actions as Json[];
-    if (slipActions.length + 2 > RECORD_ACTION_DISPLAY_LIMIT)
-      return invalid(LINE_STOCK_SENTENCES.tooManyActions(slipLabel));
-    slipActions.push({
-      actionId: ids.putBackOperationId.replace(':operation.', ':action.'),
-      label: 'Prepare return',
-      description:
-        'Prepare a return for every item on this slip. Stock changes only after you confirm the return.',
-      orderKey: nextOrder(slipActions),
-      conditions: [
-        {
-          value: { source: 'record', field: stateField(slipLocal) },
-          operator: 'equals',
-          compare: state(slipLocal, 'taken'),
-        },
-      ],
-      inputs: [],
-      steps: [draftStep(ids.putBackOperationId)],
-    });
-    addPanel(slip, 'return');
+    const problem = addReturnPanel(work, panels, slipLabel);
+    if (problem) return problem;
+  }
+  if (patch.partReturns) {
+    const problem = addPartReturns(work, patch, ids, noun, recordLabel);
+    if (problem) return problem;
   }
   const requirements = list(work, 'capabilityRequirements');
   if (!requirements.some((r) => r.capabilityId === LINE_STOCK_DRAFT_CAPABILITY))
@@ -1278,6 +1598,144 @@ function mint(
       schemaVersion: version,
       supportStatus: 'supported',
     });
+  return null;
+}
+
+/** What the two panels of a record's stock documents name. */
+interface StockPanels {
+  readonly ids: RecordedLineStockIds;
+  readonly noun: string;
+  readonly slipHost: string;
+  readonly returnSlip: string;
+  readonly takenAt: string;
+  readonly returnedAt: string;
+}
+
+const draftStep = (operationId: string) => ({
+  stepId: operationId.replace(':operation.', ':step.'),
+  operation: ref('operationReference', operationId),
+  bindings: [
+    { path: ['recordId'], value: { source: 'record', field: 'recordId' } },
+  ],
+});
+
+// Both panels list the documents that point to the current record. A
+// row opens the selected document for review, never the parent record.
+function addPanel(
+  work: Json,
+  panels: StockPanels,
+  parent: Json,
+  kind: 'slip' | 'return',
+) {
+  const { ids, noun, slipHost, returnSlip, takenAt, returnedAt } = panels;
+  const namespace = namespaceOf(work);
+  const id = (k: string, local: string) => `${namespace}:${k}.${local}`;
+  const stateField = (local: string) =>
+    `${namespace}:derived_state_field.machine.${local}`;
+  const isReturn = kind === 'return';
+  const local = localOf(isReturn ? ids.returnEntityId : ids.slipEntityId);
+  const actions = parent.actions as Json[];
+  const children = (parent.children ??= []) as Json[];
+  const datasetId = id('dataset', `${local}_panel`);
+  actions.push({
+    actionId: id('action', `${local}_open`),
+    presentation: { placement: 'row' },
+    label: isReturn ? 'Open return' : sentenceCase(`open ${noun} slip`),
+    description: isReturn
+      ? 'Open the return to review, confirm or discard it.'
+      : 'Open the slip to take it from stock or discard it.',
+    orderKey: nextOrder(actions),
+    datasetId,
+    conditions: [],
+    inputs: [],
+    steps: [],
+    navigate: {
+      surface: ref('surfaceReference', id('surface', `${local}_detail`)),
+      query: ref('queryReference', id('query', `${local}_get`)),
+      record: { source: 'selected', field: 'recordId' },
+    },
+  });
+  const column = (
+    suffix: string,
+    label: string,
+    field: string,
+    role: string,
+    priority: number,
+  ) => ({
+    columnId: id('column', `${local}_panel_${suffix}`),
+    label,
+    orderKey: priority,
+    field,
+    presentation: { role, priority },
+  });
+  children.push({
+    datasetId,
+    label: isReturn ? 'Returns' : sentenceCase(`${noun} from stock`),
+    orderKey: nextOrder(children),
+    query: ref('queryReference', id('query', `${local}_list`)),
+    parent: {
+      relationId: isReturn ? returnSlip : slipHost,
+      value: { source: 'record', field: 'recordId' },
+      ownership: 'reference',
+    },
+    presentation: { selection: 'none', compact: 'scrollTable' },
+    columns: [
+      column(
+        'name',
+        isReturn ? 'Return' : 'Slip',
+        id('field', `${local}_name`),
+        'primary',
+        10,
+      ),
+      column('state', 'State', stateField(local), 'secondary', 20),
+      isReturn
+        ? column('returned_at', 'Prepared', returnedAt, 'detail', 30)
+        : column('taken_at', 'Prepared', takenAt, 'detail', 30),
+    ],
+  });
+}
+
+/** The slip page's "Prepare return" button and its list of returns. */
+function addReturnPanel(
+  work: Json,
+  panels: StockPanels,
+  slipLabel: string,
+): Outcome | null {
+  const { ids } = panels;
+  const namespace = namespaceOf(work);
+  const id = (k: string, local: string) => `${namespace}:${k}.${local}`;
+  const state = (local: string, name: string) =>
+    id('state', `${local}_${name}`);
+  const slipLocal = localOf(ids.slipEntityId);
+  const slipDetail = list(work, 'surfaces').find(
+    (s) => s.surfaceId === id('surface', `${slipLocal}_detail`),
+  );
+  if (!slipDetail || slipDetail.surfaceRole !== 'record')
+    return invalid(LINE_STOCK_SENTENCES.catalog);
+  const slip = recordComposition(work, slipDetail, ids.slipEntityId);
+  const slipActions = slip.actions as Json[];
+  if (slipActions.length + 2 > RECORD_ACTION_DISPLAY_LIMIT)
+    return invalid(LINE_STOCK_SENTENCES.tooManyActions(slipLabel));
+  slipActions.push({
+    actionId: ids.putBackOperationId.replace(':operation.', ':action.'),
+    label: 'Prepare return',
+    description:
+      'Prepare a return for every item on this slip. Stock changes only after you confirm the return.',
+    orderKey: nextOrder(slipActions),
+    conditions: [
+      {
+        value: {
+          source: 'record',
+          field: `${namespace}:derived_state_field.machine.${slipLocal}`,
+        },
+        operator: 'equals',
+        compare: state(slipLocal, 'taken'),
+      },
+    ],
+    inputs: [],
+    steps: [draftStep(ids.putBackOperationId)],
+  });
+  addPanel(work, panels, slip, 'return');
   return null;
 }
 

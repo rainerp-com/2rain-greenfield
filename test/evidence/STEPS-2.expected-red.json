@@ -1,0 +1,407 @@
+{
+  "version": 1,
+  "packet": "STEPS-2",
+  "entries": [
+    {
+      "name": "step-field-own-change-written-over",
+      "claim": "What somebody else changed on the pressed record since the review stops the press before a field is written. The mutant compares nothing; the date another person typed is replaced and the ticket closes.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        if (revision !== request.expectedRevision)\n",
+      "replacement": "        if (revision === request.expectedRevision + 0.5)\n",
+      "test": {
+        "files": ["test/postgres/step-field.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-field.test.ts",
+          "name": "F3: what somebody else changed since the review stops everything, on the linked record and on the ticket itself",
+          "expected": "a change of the ticket was written over"
+        }
+      ]
+    },
+    {
+      "name": "step-field-linked-change-written-over",
+      "claim": "What somebody else changed on the linked record since the review stops the press before a field is written there. The mutant does not compare the linked records.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          recordId,\n          true,\n        );\n        if (revision === null)\n",
+      "replacement": "          recordId,\n          false,\n        );\n        if (revision === null)\n",
+      "test": {
+        "files": ["test/postgres/step-field.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-field.test.ts",
+          "name": "F3: what somebody else changed since the review stops everything, on the linked record and on the ticket itself",
+          "expected": "a change of the job was written over"
+        }
+      ]
+    },
+    {
+      "name": "step-field-repeated-press",
+      "claim": "The very press that was carried out before writes nothing again and says done. The mutant forgets it; a person whose answer was lost is told that the ticket changed, and does it again.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        if (before.rowCount) return 'done';\n",
+      "replacement": "        if (before.rowCount === -1) return 'done';\n",
+      "test": {
+        "files": ["test/postgres/step-field.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-field.test.ts",
+          "name": "F1: the review names the day and the crew and writes nothing; one yes sets both, starts the job and closes the ticket; the same request again changes nothing more",
+          "expected": "linkedStep\\.stale"
+        },
+        {
+          "file": "test/postgres/step-field.test.ts",
+          "name": "F4: two people press at once, and one person’s request arrives twice at once: it is done once",
+          "expected": "linkedStep\\.stale"
+        }
+      ]
+    },
+    {
+      "name": "step-field-older-runtime",
+      "claim": "An older runtime refuses a design that sets a field. The mutant asks for the rung of a list only; that runtime would press Edit without a value.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "    declared.push(LINKED_STEP_FIELD_OPERATION_READER);\n",
+      "replacement": "    declared.push(LINKED_STEP_LIST_OPERATION_READER);\n",
+      "test": {
+        "files": ["test/unit/step-field.test.ts"],
+        "namePattern": "^(?:fields are set first, wherever the owner adds them, and an older runtime refuses the design)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-field.test.ts",
+          "name": "fields are set first, wherever the owner adds them, and an older runtime refuses the design",
+          "expected": "an older runtime would read a design that sets a field"
+        }
+      ]
+    },
+    {
+      "name": "step-field-never-an-amount",
+      "claim": "A step sets no amount and no quantity. The mutant lets the owner fix a number; a figure the books read would then change without anybody typing it.",
+      "file": "packages/canonical-model/src/linked-step.ts",
+      "original": "    dateFieldType: 'date',\n",
+      "replacement": "    dateFieldType: 'date',\n    integerFieldType: 'text',\n    exactDecimalFieldType: 'text',\n    quantityFieldType: 'text',\n    moneyFieldType: 'text',\n",
+      "test": {
+        "files": ["test/unit/step-field.test.ts"],
+        "namePattern": "^(?:a step sets no amount, no quantity and no value that does not fit)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-field.test.ts",
+          "name": "a step sets no amount, no quantity and no value that does not fit",
+          "expected": "must be of type string|undefined"
+        }
+      ]
+    },
+    {
+      "name": "step-post-figures-moved",
+      "claim": "Exactly the figures the person read are posted. The mutant posts whatever the button works out at the press; the invoice goes to an account nobody read.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "              else if (draft.digest !== told.shown)\n",
+      "replacement": "              else if (draft.digest === `${told.shown}-`)\n",
+      "test": {
+        "files": ["test/postgres/step-posting-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-posting-books.test.ts",
+          "name": "B2: another account between the review and the press: nothing is posted, and the person reads the new one",
+          "expected": "posted to an account nobody read"
+        }
+      ]
+    },
+    {
+      "name": "step-post-without-approval",
+      "claim": "A list that posts and needs an approval posts nothing without one; only the rehearsal, which can never commit, runs without. The mutant lets the press through as well.",
+      "file": "packages/postgres-provider/src/record-writer-transaction.ts",
+      "original": "  rehearsing() &&\n  postsWhatItMakes(",
+      "replacement": "  (rehearsing() || !rehearsing()) &&\n  postsWhatItMakes(",
+      "test": {
+        "files": ["test/postgres/step-posting-approval.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-posting-approval.test.ts",
+          "name": "A4: the approval no longer stands when the action is confirmed: nothing is posted",
+          "expected": "it was posted without a standing approval"
+        }
+      ]
+    },
+    {
+      "name": "step-post-approval-figures",
+      "claim": "An approval covers the figures the approver read. The mutant binds the steps only; an approval of one figure would cover another.",
+      "file": "packages/postgres-provider/src/move-approval.ts",
+      "original": "typeof shown === 'string' ? shown : null",
+      "replacement": "typeof shown === 'string' ? '' : null",
+      "test": {
+        "files": ["test/unit/step-posting.test.ts"],
+        "namePattern": "^(?:an approval covers the figures of what is posted, and an approval of any other list keeps its bytes)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-posting.test.ts",
+          "name": "an approval covers the figures of what is posted, and an approval of any other list keeps its bytes",
+          "expected": "an approval would cover figures nobody read"
+        }
+      ]
+    },
+    {
+      "name": "step-post-figures-told",
+      "claim": "An approver who may not read what is posted is told that there are figures, never which. The mutant shows them.",
+      "file": "packages/postgres-provider/src/approval-linked-step.ts",
+      "original": "        ...(access === 'read' && said\n",
+      "replacement": "        ...(said\n",
+      "test": {
+        "files": ["test/postgres/step-posting-approval.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-posting-approval.test.ts",
+          "name": "A1: without an approval the figures are read and no yes is offered; who may not read what is posted cannot approve it and is shown none of it",
+          "expected": "a figure was told to a person who may not read it"
+        }
+      ]
+    },
+    {
+      "name": "step-post-older-runtime",
+      "claim": "An older runtime refuses a design that posts by a step. The mutant asks for the rung only where a field is set.",
+      "file": "packages/canonical-model/src/linked-step.ts",
+      "original": "step.setField !== undefined || step.madeBy !== undefined",
+      "replacement": "step.setField !== undefined",
+      "test": {
+        "files": ["test/unit/step-posting.test.ts"],
+        "namePattern": "^(?:a posting step names the step that makes what it posts, in the owner’s order, and an older runtime refuses it)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-posting.test.ts",
+          "name": "a posting step names the step that makes what it posts, in the owner’s order, and an older runtime refuses it",
+          "expected": "an older runtime would read a design that posts by a step"
+        }
+      ]
+    },
+    {
+      "name": "step-post-by-machine",
+      "claim": "Only a person on the page confirms a list that posts. The mutant drops the check of the press; an automation that holds a yes would post.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "  if (!LINKED_STEP_CHANNELS.has(request.channel) && !request.namedFirstMove)\n    throw new LinkedStepRefusalError('refused', first, 'linkedStep.channel');",
+      "replacement": "  if (LINKED_STEP_CHANNELS.size === 0 && !request.namedFirstMove)\n    throw new LinkedStepRefusalError('refused', first, 'linkedStep.channel');",
+      "test": {
+        "files": ["test/postgres/step-posting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-posting.test.ts",
+          "name": "P5: an automation and the assistant cannot press it, not even with the yes of a person: nothing is posted",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "step-issue-dates-told",
+      "claim": "The person who confirms reads the customer, the document date and the due date of the invoice a list issues. The mutant tells the total only; a draft dated by hand is posted into an earlier month and nobody knows.",
+      "file": "apps/web/src/step-actions.ts",
+      "original": "line.figures ? issuedWords(line.figures) : ''",
+      "replacement": "line.figures ? '' : ''",
+      "test": {
+        "files": ["test/postgres/step-posting-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-posting-words.test.ts",
+          "name": "W1: a draft dated and due by hand: the review says the customer, both dates, the month it counts in and that it is overdue; a due date changed since is named and nothing is done",
+          "expected": "the person posts on a day nobody told"
+        },
+        {
+          "file": "test/postgres/step-posting-words.test.ts",
+          "name": "W2: a blank due date is said",
+          "expected": "did not match the regular expression /Document date"
+        },
+        {
+          "file": "test/postgres/step-posting-words.test.ts",
+          "name": "W6: an approved list that issues: the approver reads the customer, the dates and the lines; a date moved since is asked again; approved again, it is issued once",
+          "expected": "did not match the regular expression /Customer: Acme"
+        },
+        {
+          "file": "test/postgres/step-posting-words.test.ts",
+          "name": "W7: the owner adds the step the sentence names: a new job is dated the day it is confirmed, and Done",
+          "expected": "did not match the regular expression /Document date"
+        }
+      ]
+    },
+    {
+      "name": "step-issue-approver-told",
+      "claim": "The approver reads the customer and the dates too. The mutant leaves them out of what is told; an approval would cover a month nobody read.",
+      "file": "packages/postgres-provider/src/approval-linked-step.ts",
+      "original": "...(said.issued ? { issued: said.issued } : {}),",
+      "replacement": "...(said.issued ? {} : {}),",
+      "test": {
+        "files": ["test/postgres/step-posting-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-posting-words.test.ts",
+          "name": "W6: an approved list that issues: the approver reads the customer, the dates and the lines; a date moved since is asked again; approved again, it is issued once",
+          "expected": "the approver is not told the dates"
+        }
+      ]
+    },
+    {
+      "name": "step-issue-lines-right",
+      "claim": "Whoever may not read the lines of the invoice cannot approve it. The mutant asks for the header only.",
+      "file": "packages/postgres-provider/src/approval-linked-step.ts",
+      "original": "...(said?.lines?.queryIds ?? []),",
+      "replacement": "...(said?.lines ? [] : []),",
+      "test": {
+        "files": ["test/postgres/step-posting-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-posting-words.test.ts",
+          "name": "W6: an approved list that issues: the approver reads the customer, the dates and the lines; a date moved since is asked again; approved again, it is issued once",
+          "expected": "it is approved without its lines being read"
+        }
+      ]
+    },
+    {
+      "name": "step-undo-still-stands",
+      "claim": "“How to undo it” names only what still stands. The mutant names a void invoice again.",
+      "file": "packages/postgres-provider/src/step-postings.ts",
+      "original": "return [open, partiallySettled, settled].includes(rows[0]?.state);",
+      "replacement": "return [open, partiallySettled, settled].length > 0;",
+      "test": {
+        "files": ["test/postgres/step-posting-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-posting-words.test.ts",
+          "name": "W5: a job finished by another action claims nothing; one finished by the list names its own invoice and slip, until they are undone",
+          "expected": "a void invoice is voided again"
+        }
+      ]
+    },
+    {
+      "name": "step-number-series-first",
+      "claim": "A list takes the turn of the number series before it posts anything, as Issue by hand does. The mutant takes it late; opening a review and Issue by hand stop each other.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        issuedSequences(request.view, all),",
+      "replacement": "        issuedSequences(request.view, []),",
+      "test": {
+        "files": ["test/postgres/step-posting-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "L2: somebody opens the review of such a list while another person issues an invoice of the same customer: the invoice is issued, and the review answers",
+          "expected": "stopped each other"
+        }
+      ]
+    },
+    {
+      "name": "step-undated-issue-warned",
+      "claim": "An owner who adds an issue step that no step dates reads it before saving. The mutant says nothing; every press of that action is refused.",
+      "file": "packages/customization/src/linked-step.ts",
+      "original": "!dated && undated(move, step)",
+      "replacement": "!dated && !step.dates && undated(move, step)",
+      "test": {
+        "files": ["test/unit/step-posting-words.test.ts"],
+        "namePattern": "^(?:a list that issues without a date step: the owner reads which step is missing, is offered it, and the approver reads the same)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-posting-words.test.ts",
+          "name": "a list that issues without a date step: the owner reads which step is missing, is offered it, and the approver reads the same",
+          "expected": "nobody told the owner that no step dates it"
+        }
+      ]
+    },
+    {
+      "name": "step-never-a-currency",
+      "claim": "No step sets a field that says what a figure means. The mutant offers the currency; CAD 150.50 would be issued as USD 150.50.",
+      "file": "packages/canonical-model/src/linked-step.ts",
+      "original": "field.numbering !== undefined || meaning.has(field.fieldId)",
+      "replacement": "field.numbering !== undefined || meaning.has(`${field.fieldId}-`)",
+      "test": {
+        "files": ["test/unit/step-posting-words.test.ts"],
+        "namePattern": "^(?:no step sets a currency, a tax code or another field that says what a figure means, not even in a design that did not come from the form)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-posting-words.test.ts",
+          "name": "no step sets a currency, a tax code or another field that says what a figure means, not even in a design that did not come from the form",
+          "expected": "the same digits become other money"
+        }
+      ]
+    },
+    {
+      "name": "step-refusal-has-a-way",
+      "claim": "A refusal of a step on what the list makes says what to do. The mutant sends the person to a record that was undone with the list.",
+      "file": "apps/web/src/step-actions.ts",
+      "original": "  if (names.inList && names.press)\n",
+      "replacement": "  if (names.inList && names.press && plain)\n",
+      "test": {
+        "files": ["test/unit/step-posting-words.test.ts"],
+        "namePattern": "^(?:each refusal of Issue inside a list says what to do, and none opens a record that the list gave back)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-posting-words.test.ts",
+          "name": "each refusal of Issue inside a list says what to do, and none opens a record that the list gave back",
+          "expected": "openItemPost|no document date"
+        }
+      ]
+    },
+    {
+      "name": "step-stock-commits-alone",
+      "claim": "The stock engine joins the transaction of the list. The mutant lets it commit by itself; the parts are gone although the last step was refused.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "      if (joined) return;\n      committing = true;",
+      "replacement": "      if (joined?.after) return;\n      committing = true;",
+      "test": {
+        "files": ["test/postgres/step-posting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-posting.test.ts",
+          "name": "P4: without the right to issue nothing is taken or drafted, the review says so, and no number is lost",
+          "expected": "the parts are gone although the invoice was refused"
+        }
+      ]
+    },
+    {
+      "name": "step-same-request-twice",
+      "claim": "The same request sent again says what it did and posts nothing more. The mutant forgets that the press was carried out; the person whose answer was lost reads that nothing can be done, and does it again.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "    if (maker.before) return {};\n",
+      "replacement": "    if (maker.before && !maker.recordIds) return {};\n",
+      "test": {
+        "files": ["test/postgres/step-posting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-posting.test.ts",
+          "name": "P1: the review shows the slip and the invoice as their own buttons do and leaves nothing; one yes does all of it, and the same request again does nothing more",
+          "expected": "done"
+        }
+      ]
+    },
+    {
+      "name": "step-approve-reads-figures",
+      "claim": "The decision itself asks whether the approver may read the lines and the customer of the invoice, not only the page. The mutant decides without them.",
+      "file": "packages/postgres-provider/src/move-approval-service.ts",
+      "original": "            input.stepFigures,\n",
+      "replacement": "            undefined,\n",
+      "test": {
+        "files": ["test/postgres/step-posting-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-posting-words.test.ts",
+          "name": "W6: an approved list that issues: the approver reads the customer, the dates and the lines; a date moved since is asked again; approved again, it is issued once",
+          "expected": "approved by a person who may not read its lines"
+        }
+      ]
+    }
+  ]
+}

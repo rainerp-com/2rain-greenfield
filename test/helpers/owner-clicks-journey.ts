@@ -108,6 +108,8 @@ export function assertBrowserOnly(
   browser: readonly string[],
   /** Searches dropped during a fast pick: they may never reach the ERP. */
   aborted: readonly string[] = [],
+  /** Whose log `listener` is, for the message. */
+  service = 'ERP',
 ) {
   assert.ok(browser.length > 0, 'the browser sent nothing');
   const received = listener.map(
@@ -116,12 +118,12 @@ export function assertBrowserOnly(
   assert.deepEqual(
     without(received, browser),
     [],
-    'a request reached the ERP beside the browser',
+    `a request reached the ${service} beside the browser`,
   );
   assert.deepEqual(
     without(without(browser, received), aborted),
     [],
-    'a request the browser sent never reached the ERP listener',
+    `a request the browser sent never reached the ${service} listener`,
   );
 }
 
@@ -154,7 +156,8 @@ export async function companyTask(
 
 export const STARTER_CHART = Object.freeze({
   'Starter (canada)': 'canada',
-  'Starter version (2 includes inventory and customer credits)': '2',
+  'Starter version (3 includes inventory, customer credits and Price difference)':
+    '3',
   'Country or province (CA, or CA-BC, CA-SK, CA-MB)': 'CA',
 });
 
@@ -228,6 +231,10 @@ export async function clickSupply(
     amount: string;
     arrival: string;
     cost: string;
+    /** Received at, typed when reached; noon `receivedDaysAgo` when absent. */
+    receivedAt?: () => Promise<string>;
+    /** Whole days before today; one unless said. */
+    receivedDaysAgo?: number;
   },
 ) {
   await o.sidebar('Source requests');
@@ -269,9 +276,14 @@ export async function clickSupply(
   await o.press('New');
   await o.fill('Name', spec.arrival);
   await o.fill('Currency', 'CAD');
-  const yesterday = new Date();
-  yesterday.setUTCDate(yesterday.getUTCDate() - 1);
-  await o.fill('Received at', yesterday.toISOString().slice(0, 10) + 'T12:00');
+  const received = new Date();
+  received.setUTCDate(received.getUTCDate() - (spec.receivedDaysAgo ?? 1));
+  await o.fill(
+    'Received at',
+    spec.receivedAt
+      ? await spec.receivedAt()
+      : received.toISOString().slice(0, 10) + 'T12:00',
+  );
   await o.choose('Location', 'North', 'North depot');
   await o.choose('Source', spec.request.split(' ')[0]!, spec.request);
   await o.fill('Line 1 description', spec.line);

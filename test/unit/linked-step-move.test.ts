@@ -137,7 +137,8 @@ test('LINKED-MOVE-REDO-1: the Customize form and the assistant list the move and
   ]);
   assert.equal(applied.status, 'applied');
   assert.equal(compiledLinkedSteps(applied.authored as never).problem, null);
-  // A Visit move that needs an approval is not offered (M2).
+  // LINKED-STEP-MOVE-2 (M2 lifted): a Visit move that needs an approval is
+  // offered, and the choice says so.
   const approved = applyCustomizationPatches(base, [
     ...before,
     {
@@ -147,11 +148,16 @@ test('LINKED-MOVE-REDO-1: the Customize form and the assistant list the move and
     } as CustomizationPatch,
   ]);
   assert.equal(approved.status, 'applied');
-  assert.ok(
-    !linkedStepTargets(approved.authored)
+  assert.deepEqual(
+    linkedStepTargets(approved.authored)
       .flatMap((t) => t.steps)
-      .some((s) => s.operation === sendOutOp),
-    'a move that needs an approval was offered as a step',
+      .filter((s) => s.operation === sendOutOp)
+      .map((s) => s.needsApproval),
+    [true],
+  );
+  assert.ok(
+    offered.every((s) => s.needsApproval === undefined),
+    'a move with no approval was said to need one',
   );
 });
 
@@ -185,7 +191,7 @@ function problemOf(
   })?.rule;
 }
 
-test('admission M1-M4: a move a person confirms on the linked type, no approval, no values, no step of its own', () => {
+test('admission M1-M4: a move a person confirms on the linked type, with or without its own approval, no values, no step of its own', () => {
   assert.equal(
     problemOf((d) => {
       sendOutTransition(d).approval = {
@@ -198,7 +204,9 @@ test('admission M1-M4: a move a person confirms on the linked type, no approval,
         schemaVersion: 'v6',
       };
     }),
-    'A move that needs an approval cannot be a linked step yet.',
+    // Admitted past M2 (LINKED-STEP-MOVE-2); the next rule needs storage,
+    // which this helper does not pass.
+    'A linked step needs stored record types.',
   );
   assert.equal(
     problemOf((d) => {
@@ -399,7 +407,10 @@ test("B's state names the outcome; B's by-hand refusals map to the step's reason
   assert.equal(refusalForMoveCode('MODULE_TRANSITION_GUARD_REFUSED'), 'rule');
   assert.equal(refusalForMoveCode('LINE_STOCK_SLIP_WAITING'), 'rule');
   // Amendment 12: B's declared by-hand refusals that name no rule.
-  assert.equal(refusalForMoveCode('MODULE_MOVE_APPROVAL_REQUIRED'), 'refused');
+  assert.equal(
+    refusalForMoveCode('MODULE_MOVE_APPROVAL_REQUIRED'),
+    'needsApproval',
+  );
   assert.equal(refusalForMoveCode('MODULE_RECORD_NOT_FOUND'), 'refused');
   // Fix round 1 item 1: anything else is no business refusal.
   assert.equal(refusalForMoveCode('MODULE_PROVIDER_FAILURE'), null);
@@ -472,6 +483,13 @@ function moveScene(
           ],
         };
       }
+      // BOOKING-EDGES-1: asked as the runtime login whether a booking of A
+      // exchanged the record it links to: none did, so it is that one still.
+      if (sql.includes('current_user')) return { rows: [{ role: 'runtime' }] };
+      if (sql.includes('record_holds_of'))
+        return {
+          rows: [{ holds: { holders: [], had: false, now: values[2] } }],
+        };
       throw new Error(`unexpected SQL ${sql}`);
     },
   };
@@ -498,7 +516,18 @@ function moveScene(
   const request = {
     input: { recordId: 'a1', expectedRevision: 1 },
     idempotencyKey: 'k1',
-    view: { release: { releaseId: 'r1' } },
+    view: {
+      release: { releaseId: 'r1' },
+      projections: {
+        operation: {
+          payload: {
+            kind: 'operationCatalogPayload',
+            operations: [],
+            schemaVersion: 'northstar.operation-catalog-payload/v0-provisional',
+          },
+        },
+      },
+    },
     linkedMoveTargets: [target],
     authorizeLinkedMove: async () => {
       calls.push(onWriteClient ? 'decide:writeClient' : 'decide:elsewhere');

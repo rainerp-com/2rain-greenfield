@@ -184,10 +184,10 @@
     },
     {
       "name": "linked-step-approval-refused",
-      "claim": "Admission rule 6: a move that declares approval cannot carry a linked step in S1.",
+      "claim": "Admission rule 6, as ONE-DOOR-1 left it: a move that needs an approval AND asks for values cannot carry a linked step.",
       "file": "packages/canonical-model/src/linked-step.ts",
-      "original": "      if (transition.approval !== undefined) {\n",
-      "replacement": "      if (transition.approval === 'linked-step-control') {\n",
+      "original": "          (record(transition.approval) &&\n            transition.approval.argumentFields !== undefined))\n",
+      "replacement": "          (record(transition.approval) &&\n            transition.approval.argumentFields === 'linked-step-control'))\n",
       "test": {
         "files": ["test/unit/linked-step.test.ts"],
         "namePattern": "^(?:admission\\ refuses\\ each\\ rule\\ by\\ its\\ own\\ sentence)$"
@@ -196,7 +196,7 @@
         {
           "file": "test/unit/linked-step.test.ts",
           "name": "admission refuses each rule by its own sentence",
-          "expected": "cannot also do a linked step"
+          "expected": "asks for values cannot also do a linked step yet"
         }
       ]
     },

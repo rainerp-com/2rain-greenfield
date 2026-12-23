@@ -1,0 +1,523 @@
+{
+  "version": 1,
+  "packet": "EARLY-OUT-1",
+  "entries": [
+    {
+      "name": "eo1-hour-before-start-charged",
+      "claim": "A rule that charges from the agreed start never charges the time before it (silent harm: the customer pays for time nobody agreed to).",
+      "file": "packages/domain/src/billing/service-use.ts",
+      "original": "  if (earlyHandOver !== 'handOver') return agreedStart;",
+      "replacement": "  if (earlyHandOver === undefined) return agreedStart;",
+      "test": {
+        "files": ["test/unit/early-out.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/early-out.test.ts",
+          "name": "an hour early and still out after 28 days: billed under either choice, refused as before without one",
+          "expected": "billed too soon"
+        },
+        {
+          "file": "test/unit/early-out.test.ts",
+          "name": "the hour before the start is charged only when the rule says so",
+          "expected": "10000"
+        },
+        {
+          "file": "test/unit/early-out.test.ts",
+          "name": "back before the agreed start: the hand-over is charged, the agreed start says there is no time to charge",
+          "expected": "Missing expected exception"
+        },
+        {
+          "file": "test/unit/early-out.test.ts",
+          "name": "voided and billed again: the same time and the same amount",
+          "expected": "2026-05-04T14:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "name": "eo2-start-not-moved",
+      "claim": "Without the one place that moves the start, a rule that charges from the hand-over does not drop the early time in silence: the review refuses it by name (a loud failure; the time is then not billed at all).",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "    startService(evidence, use, options);\n",
+      "replacement": "    void startService;\n",
+      "test": {
+        "files": ["test/unit/early-out.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/early-out.test.ts",
+          "name": "an hour early and still out after 28 days: billed under either choice, refused as before without one",
+          "expected": "billing.possessionBeforeStart: The booked unit was handed over on 4 May"
+        },
+        {
+          "file": "test/unit/early-out.test.ts",
+          "name": "the hour before the start is charged only when the rule says so",
+          "expected": "billing.possessionBeforeStart: The booked unit was handed over on 4 May"
+        },
+        {
+          "file": "test/unit/early-out.test.ts",
+          "name": "back before the agreed start: the hand-over is charged, the agreed start says there is no time to charge",
+          "expected": "billing.possessionBeforeStart: The booked unit was handed over on 4 May"
+        },
+        {
+          "file": "test/unit/early-out.test.ts",
+          "name": "month by month, each billed month keeps its own price when the start moves",
+          "expected": "billing.possessionBeforeStart: The booked unit was handed over on 4 May"
+        },
+        {
+          "file": "test/unit/early-out.test.ts",
+          "name": "after a correction one press still bills the next period",
+          "expected": "billing.possessionBeforeStart: The booked unit was handed over on 4 May"
+        },
+        {
+          "file": "test/unit/early-out.test.ts",
+          "name": "voided and billed again: the same time and the same amount",
+          "expected": "billing.possessionBeforeStart: The booked unit was handed over on 4 May"
+        },
+        {
+          "file": "test/unit/early-out.test.ts",
+          "name": "a recurring fee whose periods a corrected hand-over moved is refused with a way out that works",
+          "expected": "billing.possessionBeforeStart: The booked unit was handed over on 4 May"
+        },
+        {
+          "file": "test/unit/early-out.test.ts",
+          "name": "a rule made again with the other choice does not count billed time anew",
+          "expected": "billing.possessionBeforeStart: The booked unit was handed over on 4 May"
+        }
+      ]
+    },
+    {
+      "name": "eo2-refusals-left-out",
+      "claim": "A rule approved before the choice refuses an early hand-over because the review asks for it (silent harm: without that question the time before the start is dropped without a word).",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "    serviceUseRefusal(use, evidence);\n",
+      "replacement": "    void serviceUseRefusal;\n",
+      "test": {
+        "files": ["test/unit/early-out.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/early-out.test.ts",
+          "name": "an hour early and still out after 28 days: billed under either choice, refused as before without one",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "eo3-old-rule-clamped",
+      "claim": "A rule approved before the choice still refuses an early hand-over (silent harm: its time before the start is dropped without a word).",
+      "file": "packages/domain/src/billing/service-use.ts",
+      "original": "    earlyHandOver === 'agreedStart'\n      ? Math.max",
+      "replacement": "    earlyHandOver !== 'handOver'\n      ? Math.max",
+      "test": {
+        "files": ["test/unit/early-out.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/early-out.test.ts",
+          "name": "an hour early and still out after 28 days: billed under either choice, refused as before without one",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "eo4-no-choice-becomes-a-choice",
+      "claim": "A price rule drafted without the choice is the rule it always was, byte for byte (silent harm: old changes are rebuilt with another charge).",
+      "file": "packages/customization/src/booked-record-draft.ts",
+      "original": "(choice.slot && choice.earlyStart) || 'ask'",
+      "replacement": "(choice.slot && choice.earlyStart) || 'agreedStart'",
+      "test": {
+        "files": ["test/unit/early-out.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/early-out.test.ts",
+          "name": "the form drafts each choice, the worker rebuilds it, and no choice is the rule as it was",
+          "expected": "earlyHandOver: 'agreedStart'"
+        },
+        {
+          "file": "test/unit/early-out.test.ts",
+          "name": "the preview, the approver and the assistant say what each choice does",
+          "expected": "goes out earlier"
+        }
+      ]
+    },
+    {
+      "name": "eo5-moved-months-priced-anew",
+      "claim": "When a start moves, each billed month keeps the price it was billed at (silent harm: billed time is asked for again at new prices).",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "  if (options?.billedFrom && evidence.termPins)",
+      "replacement": "  if (options?.billedFrom?.length === 0 && evidence.termPins)",
+      "test": {
+        "files": ["test/unit/early-out.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/early-out.test.ts",
+          "name": "month by month, each billed month keeps its own price when the start moves",
+          "expected": "billed months were priced anew"
+        }
+      ]
+    },
+    {
+      "name": "eo6-old-reader-admits",
+      "claim": "A program older than the choice refuses a release that states it (silent harm: a release passed that should be refused).",
+      "file": "packages/canonical-model/src/billing.ts",
+      "original": "    plan.bindings.arrearsSource.earlyHandOver !== undefined",
+      "replacement": "    plan.bindings.arrearsSource.earlyHandOver === null",
+      "test": {
+        "files": ["test/unit/early-out.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/early-out.test.ts",
+          "name": "a rule that chose nothing keeps its bytes, and an older program refuses one that chose",
+          "expected": "54 !== 165"
+        }
+      ]
+    },
+    {
+      "name": "eo7-approver-not-told",
+      "claim": "The text an approver is bound to says what an early hand-over charges (silent harm: a person approves a charge for time before the signed start unread).",
+      "file": "packages/customization/src/render.ts",
+      "original": "    if (possession.earlyHandOver)\n",
+      "replacement": "    if (possession.earlyHandOver === undefined)\n",
+      "test": {
+        "files": ["test/unit/early-out.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/early-out.test.ts",
+          "name": "the preview, the approver and the assistant say what each choice does",
+          "expected": "the approver is not told what an early hand-over charges"
+        }
+      ]
+    },
+    {
+      "name": "eo8-rule-remade-with-other-start",
+      "claim": "A rule made again under its own name with the other choice finds the charges counted from the other start (silent harm: billed time is counted and priced again).",
+      "file": "packages/canonical-model/src/billing-charge-set.ts",
+      "original": "!line.released && (line.fence.startedAt !== undefined) !== fromHandOver",
+      "replacement": "!line.released && line.fence.startedAt !== undefined && !fromHandOver",
+      "test": {
+        "files": ["test/unit/early-out.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/early-out.test.ts",
+          "name": "a rule made again with the other choice does not count billed time anew",
+          "expected": "0 !== 1"
+        }
+      ]
+    },
+    {
+      "name": "eo9-start-not-kept-with-line",
+      "claim": "Generate keeps with each line of a rule that charges from the hand-over the start it was counted from. This proves that a line without it is refused at the next Generate, loudly; that billed time is not priced again when a start moves is eo5, eo11 and eo12.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "      ? { startedAt: anchor }",
+      "replacement": "      ? {}",
+      "test": {
+        "files": ["test/postgres/early-out.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/early-out.test.ts",
+          "name": "corrected across the agreed start after a bill, prices raised since: the billed prices stay and no time is billed twice",
+          "expected": "under an earlier form of this rule"
+        },
+        {
+          "file": "test/postgres/early-out.test.ts",
+          "name": "exchanged after a bill, then its first hand-over corrected: charged from the first unit out, as without the exchange",
+          "expected": "under an earlier form of this rule"
+        }
+      ]
+    },
+    {
+      "name": "eo10-line-silent",
+      "claim": "The page and the invoice line say since when it is out and from when it is charged.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "said && time.has(line.componentId) ? said : ''",
+      "replacement": "said && !time.has(line.componentId) ? said : ''",
+      "test": {
+        "files": ["test/postgres/early-out.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/early-out.test.ts",
+          "name": "still out after 28 days, charged from the agreed start: billed",
+          "expected": "does not say from when it is charged"
+        },
+        {
+          "file": "test/postgres/early-out.test.ts",
+          "name": "still out after 28 days, charged from the hand-over: billed",
+          "expected": "does not say from when it is charged"
+        },
+        {
+          "file": "test/postgres/early-out.test.ts",
+          "name": "still out after 28 days, charged with one price, from the agreed start: billed",
+          "expected": "does not say from when it is charged"
+        }
+      ]
+    },
+    {
+      "name": "eo11-only-the-first-start-carried",
+      "claim": "Billed time keeps its price when the start moves a second time or is put back: the prices of every start a live line was counted from are carried (silent harm: 2,500.00 more for the same 56 days).",
+      "file": "packages/canonical-model/src/billing-charge-set.ts",
+      "original": "  return [...starts].map(([at, through]) => ({",
+      "replacement": "  return [...starts].slice(0, 1).map(([at, through]) => ({",
+      "test": {
+        "files": ["test/unit/early-out-moved.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/early-out-moved.test.ts",
+          "name": "one price: a start moved a second time, further or back, asks nothing more for billed time",
+          "expected": "billed time was priced again: 810000 for 560000"
+        },
+        {
+          "file": "test/unit/early-out-moved.test.ts",
+          "name": "one hourly price: a start moved a second time, further or back, asks nothing more for billed time",
+          "expected": "billed time was priced again: 4860000 for 3360000"
+        },
+        {
+          "file": "test/unit/early-out-moved.test.ts",
+          "name": "month by month: a start moved a second time, further or back, asks nothing more for billed time",
+          "expected": "billed time was priced again: 300000 for 200000"
+        },
+        {
+          "file": "test/unit/early-out-moved.test.ts",
+          "name": "two and three moves at random, some of days, bills issued, credited, drafted and voided: billed time keeps its prices",
+          "expected": "priced again: "
+        },
+        {
+          "file": "test/unit/early-out-moved.test.ts",
+          "name": "a price list each month and starts moved by hours: every month keeps the price it was first billed at",
+          "expected": "a month changed its price"
+        }
+      ]
+    },
+    {
+      "name": "eo12-agreed-start-edited-prices-anew",
+      "claim": "Under any rule an edited agreed start keeps the prices of the billed time (silent harm: 420.00 more on 2,100.00 for one price, 200.00 more on 1,000.00 month by month).",
+      "file": "packages/canonical-model/src/billing-charge-set.ts",
+      "original": "billedStarts(oldest, coverage.lines);",
+      "replacement": "billedStarts(\n    oldest.filter((line) => line.fence.startedAt),\n    coverage.lines,\n  );",
+      "test": {
+        "files": ["test/postgres/early-out-moves.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/early-out-moves.test.ts",
+          "name": "the agreed start edited a second time, then put back: nothing more",
+          "expected": "the page asks for billed time again, start 2026-05-04T07:00"
+        },
+        {
+          "file": "test/postgres/early-out-moves.test.ts",
+          "name": "a rule older than the choice, one price or month by month, the agreed start corrected by an hour: nothing more",
+          "expected": "the page asks for billed time again, start 08:00"
+        }
+      ]
+    },
+    {
+      "name": "eo13-billed-period-loses-its-checkpoint",
+      "claim": "A billed period whose end moved past this moment keeps its checkpoint: the next press bills the next period instead of saying that nothing is due.",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "      options.billedFrom &&\n      !hasBillingPriceReached(plan)\n",
+      "replacement": "      options.billedFrom &&\n      hasBillingPriceReached(plan)\n",
+      "test": {
+        "files": ["test/unit/early-out.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/early-out.test.ts",
+          "name": "after a correction one press still bills the next period",
+          "expected": "280000 !== 560000"
+        }
+      ]
+    },
+    {
+      "name": "eo14-two-prices-guessed",
+      "claim": "Days billed at two prices that fall into one pricing month after a start moved by a day or more are refused, never priced at one of the two (silent harm: billed days asked for at the dearer price).",
+      "file": "packages/domain/src/billing/moved-start.ts",
+      "original": "    if (new Set(held.map((pin) => pricesOf(evidence, pin))).size > 1)",
+      "replacement": "    if (new Set(held.map((pin) => pricesOf(evidence, pin))).size > held.length)",
+      "test": {
+        "files": ["test/unit/early-out-moved.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/early-out-moved.test.ts",
+          "name": "days billed at two prices in one pricing month: refused with a way out that works, never guessed",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "eo15-early-hours-untold",
+      "claim": "Before the yes at Hold and Hand over the person reads that time before the agreed start is charged, or that it is not (silent harm: the customer is charged for time nobody mentioned).",
+      "file": "apps/web/src/booking-early-charge.ts",
+      "original": "      return from !== null && start < from",
+      "replacement": "      return from !== null && start > from",
+      "test": {
+        "files": ["test/postgres/early-out-moves.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/early-out-moves.test.ts",
+          "name": "Hold and Hand over an hour early, charged from the agreed start: said before the yes, and nothing when it is on time",
+          "expected": "the time before is not charged"
+        },
+        {
+          "file": "test/postgres/early-out-moves.test.ts",
+          "name": "Hold and Hand over an hour early, charged from the hand-over: said before the yes, and nothing when it is on time",
+          "expected": "This time is charged from 08:00"
+        }
+      ]
+    },
+    {
+      "name": "eo16-new-month-at-old-price",
+      "claim": "After a start is moved to an earlier day, a month nobody was billed for costs the price that applies when it opens (silent harm: 8,100.00 for 6,600.00, or for 11,100.00, by when somebody presses).",
+      "file": "packages/domain/src/billing/moved-start.ts",
+      "original": "      if (nearest === undefined || Math.abs(nearest - opening) >= DAY) continue;",
+      "replacement": "      if (nearest === undefined) continue;",
+      "test": {
+        "files": ["test/unit/early-out-earlier.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/early-out-earlier.test.ts",
+          "name": "ask: the start moved to an earlier day twice, then 50.00 a day from 10 June: billed each week or in one press, the month nobody was billed for costs the new price",
+          "expected": "810000"
+        },
+        {
+          "file": "test/unit/early-out-earlier.test.ts",
+          "name": "ask: the start moved to an earlier day twice, then 200.00 a day from 10 June: billed each week or in one press, the month nobody was billed for costs the new price",
+          "expected": "810000"
+        },
+        {
+          "file": "test/unit/early-out-earlier.test.ts",
+          "name": "agreedStart: the start moved to an earlier day twice, then 50.00 a day from 10 June: billed each week or in one press, the month nobody was billed for costs the new price",
+          "expected": "810000"
+        },
+        {
+          "file": "test/unit/early-out-earlier.test.ts",
+          "name": "agreedStart: the start moved to an earlier day twice, then 200.00 a day from 10 June: billed each week or in one press, the month nobody was billed for costs the new price",
+          "expected": "810000"
+        },
+        {
+          "file": "test/unit/early-out-earlier.test.ts",
+          "name": "handOver: the start moved to an earlier day twice, then 50.00 a day from 10 June: billed each week or in one press, the month nobody was billed for costs the new price",
+          "expected": "910000"
+        },
+        {
+          "file": "test/unit/early-out-earlier.test.ts",
+          "name": "handOver: the start moved to an earlier day twice, then 200.00 a day from 10 June: billed each week or in one press, the month nobody was billed for costs the new price",
+          "expected": "910000"
+        },
+        {
+          "file": "test/unit/early-out-earlier.test.ts",
+          "name": "month by month: a month nobody was billed for costs its own price after the start moved",
+          "expected": "300000"
+        },
+        {
+          "file": "test/unit/early-out-earlier.test.ts",
+          "name": "returned in the days between the old and the new opening: those days cost the new price",
+          "expected": "570000 !== 540000"
+        },
+        {
+          "file": "test/unit/early-out-earlier.test.ts",
+          "name": "a start typed a month late and corrected: the month never billed takes its own price",
+          "expected": "420000 !== 575000"
+        },
+        {
+          "file": "test/unit/early-out-earlier.test.ts",
+          "name": "a start moved to before any price applies, with no billed day in its first month: refused by name, and both ways out work",
+          "expected": "Missing expected exception"
+        },
+        {
+          "file": "test/unit/early-out-earlier.test.ts",
+          "name": "at random: starts moved to other days, prices that apply from any day between the bills: every bill is what each day costs on its own, and one press comes to the same sum",
+          "expected": "450000 !== 678000"
+        },
+        {
+          "file": "test/unit/early-out-earlier.test.ts",
+          "name": "a fee charged once at the start and a month never billed open at the same moment: the fee keeps its price, and two different prices are refused",
+          "expected": "the month chooses its own"
+        }
+      ]
+    },
+    {
+      "name": "eo17-carried-price-not-applied-yet",
+      "claim": "A price list that billed a period stays its list when the start moves to a moment before it applies: billing goes on at that price. Without it every later press is refused, with a way out that does not work.",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "          withinValidity(at, [table, ...assignments]),",
+      "replacement": "          at,",
+      "test": {
+        "files": ["test/unit/early-out-earlier.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/early-out-earlier.test.ts",
+          "name": "prices that apply from a day between the old and the new start: billed days keep them and billing goes on",
+          "expected": "billing.movedBeforePrices"
+        }
+      ]
+    },
+    {
+      "name": "eo18-reached-line-without-its-start",
+      "claim": "A line billed at the 28-day price keeps the hand-over it was counted from beside `reached`: billing goes on after the hand-over is corrected, 7,000.00 to day 200 (without it nothing is ever billed again).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "? { ...started, reached: true }",
+      "replacement": "? { ...read, reached: true }",
+      "test": {
+        "files": ["test/postgres/early-out-earlier.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/early-out-earlier.test.ts",
+          "name": "out an hour early, billed at the 28-day price, corrected to twelve hours late: billing goes on to day 200, 7,000.00",
+          "expected": "counted it from another start"
+        }
+      ]
+    },
+    {
+      "name": "eo19-too-much-from-other-start",
+      "claim": "\"Billed too much so far\" is worked out from the start the bill is counted from: the hour before the agreed start is part of it (silent harm: another amount than the next bills take off).",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "  const now = structuredClone(evidence);",
+      "replacement": "  const now = {\n    ...structuredClone(evidence),\n    anchor: evidence.agreedStart ?? evidence.anchor,\n  };",
+      "test": {
+        "files": ["test/unit/early-out-cap.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/early-out-cap.test.ts",
+          "name": "the hand-over corrected ten days later: billed too much is said and later bills take it off; a rule without the reached price refuses",
+          "expected": "30000"
+        }
+      ]
+    },
+    {
+      "name": "eo20-hours-said-not-billable",
+      "claim": "A rule that bills an early hand-over never says that those hours can be billed only after the contract is changed (silent harm: two sentences that contradict each other before the yes).",
+      "file": "apps/web/src/booking-billing-hours.ts",
+      "original": "              refusesEarly: source.earlyHandOver === undefined,",
+      "replacement": "              refusesEarly: true,",
+      "test": {
+        "files": ["test/postgres/booked-stages-billing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "picked up an hour early: refused, changed, then billed once",
+          "expected": "a rule that bills an early hand-over says it cannot be billed"
+        },
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "extended, and charged until the agreed end: refused, changed, then billed once",
+          "expected": "The record starts at"
+        }
+      ]
+    }
+  ]
+}

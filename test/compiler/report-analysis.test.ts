@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { withoutNumberInputs } from '../helpers/without-line-numbers.js';
 import test from 'node:test';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
@@ -191,7 +192,8 @@ test('averages carry the exact ratio and their total is recomputed from sum and 
 
 // --- Releases --------------------------------------------------------------
 
-const def = composedApplicationDefinition();
+// LOT-SERIAL-2: without the later rung its number inputs need.
+const def = withoutNumberInputs(composedApplicationDefinition());
 delete def.staffRoles;
 const app = parseCompiledApplication(
   readCompiledRelease('apps/web/release/app.compiled'),

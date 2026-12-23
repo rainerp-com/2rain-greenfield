@@ -18,7 +18,10 @@ import {
   AuthenticatedRequestRuntimeEntryAdapter,
   type CurrentPolicyGateway,
 } from '../../../../packages/runtime/src/request-runtime-view.js';
-import { createSurfaceRuntimeServer } from '../../src/app-server.js';
+import {
+  createSurfaceRuntimeServer,
+  type SurfaceRuntimeServerOptions,
+} from '../../src/app-server.js';
 import { staticAsset } from '../../src/surface-assets.js';
 import { renderSurfaceDataComponent } from '../../src/component-registry.js';
 import { createDemoRequestRuntimeEntry } from '../../src/demo-runtime.js';
@@ -74,6 +77,7 @@ const CENSUS_SUBJECTS = Object.freeze({
   OPERATION_SLIP_WAITING: 'LINE_STOCK_SLIP_WAITING',
   OPERATION_STOCK_NOT_PREPARED: 'LINE_STOCK_DRAFT_REFUSED',
   OPERATION_STOCK_SHORT: 'INVENTORY_STOCK_NEGATIVE',
+  OPERATION_TRACKING_NUMBER: 'INVENTORY_TRACKING_NUMBER_REQUIRED',
   RELATION_ENUMERATION_UNAVAILABLE: CENSUS_RELATION_SUBJECT,
   REQUEST_RUNTIME_VIEW_REFUSED: CENSUS_RUNTIME_VIEW_REFUSAL_SUBJECT,
   UNSUPPORTED_COMPONENT: CENSUS_SUBJECT,
@@ -89,6 +93,7 @@ function censusMessageRef(code: SurfaceMessageCode): SurfaceMessageRef {
     case 'OPERATION_SLIP_WAITING':
     case 'OPERATION_STOCK_NOT_PREPARED':
     case 'OPERATION_STOCK_SHORT':
+    case 'OPERATION_TRACKING_NUMBER':
       return { code, subject: CENSUS_SUBJECTS[code] };
     case 'RELATION_ENUMERATION_UNAVAILABLE':
       return { code, subject: CENSUS_RELATION_SUBJECT };
@@ -348,6 +353,7 @@ async function mutatedFixtureUrl(
 async function refusingEntryUrl(
   authenticate: () => Promise<AuthenticatedIdentity | null>,
   load: () => Promise<never>,
+  pageFailed?: SurfaceRuntimeServerOptions['pageFailed'],
 ): Promise<string> {
   const policy: CurrentPolicyGateway = Object.freeze({
     async authorize() {
@@ -368,6 +374,10 @@ async function refusingEntryUrl(
         Object.freeze({ load }),
         policy,
       ),
+      undefined,
+      undefined,
+      undefined,
+      pageFailed ? { pageFailed } : {},
     ),
   );
 }
@@ -651,6 +661,19 @@ test.beforeAll(async () => {
     ),
   );
   realPathUrls.set(
+    'APP_BEING_UPDATED',
+    await refusingEntryUrl(
+      async () => identity,
+      async () => {
+        throw new RequestRuntimeViewLoadError(
+          'POINTER_CHANGED_DURING_LOAD',
+          'gate: the release moved while the page loaded',
+        );
+      },
+      async () => true,
+    ),
+  );
+  realPathUrls.set(
     'REQUEST_RUNTIME_VIEW_UNAVAILABLE',
     await refusingEntryUrl(
       async () => identity,
@@ -797,6 +820,8 @@ const REAL_PATH_DRIVERS: Readonly<
   },
   NO_ACTIVE_SURFACE: (page) =>
     page.goto(realPathUrls.get('NO_ACTIVE_SURFACE')!),
+  APP_BEING_UPDATED: (page) =>
+    page.goto(realPathUrls.get('APP_BEING_UPDATED')!),
   REQUEST_RUNTIME_VIEW_UNAVAILABLE: (page) =>
     page.goto(realPathUrls.get('REQUEST_RUNTIME_VIEW_UNAVAILABLE')!),
   REQUEST_RUNTIME_VIEW_REFUSED: (page) =>
@@ -969,6 +994,11 @@ const DECLARED_NO_REAL_PATH_DRIVER: Readonly<
     'swap commits, a two-transaction interleaving that test/postgres/' +
     'write-fence.test.ts forces against real PostgreSQL; the mapping from ' +
     'MODULE_WRITE_RELEASE_MOVED is covered by the unit mapping test.',
+  OPERATION_WAITED_TOO_LONG:
+    'Write path. Needs a second transaction holding a row the write waits ' +
+    'for, which test/postgres/staff-signin.test.ts arranges against real ' +
+    'PostgreSQL; the mapping from 55P03 is covered there and by the unit ' +
+    'mapping test in surface-runtime-contract.test.ts.',
   OPERATION_REVIEW_EXPIRED:
     'Write path. Needs a review issued by one server and confirmed on another, ' +
     'or after its time, which test/postgres/staff-receipt-payable.test.ts ' +
@@ -991,6 +1021,10 @@ const DECLARED_NO_REAL_PATH_DRIVER: Readonly<
     'Write path. Needs a stock posting refused by the kernel ' +
     '(INVENTORY_STOCK_NEGATIVE), which test/postgres/line-stock.test.ts and the ' +
     'inventory suites drive against real PostgreSQL.',
+  OPERATION_TRACKING_NUMBER:
+    'Write path. Needs a stock posting whose lot or serial number the kernel ' +
+    'refuses (INVENTORY_TRACKING_*), which test/postgres/stock-tracking.test.ts ' +
+    'drives against real PostgreSQL.',
   OPERATION_UNAVAILABLE:
     'Write path, same gateway fixture, plus an executor that fails the ' +
     'operation after it is accepted. Reached through the residual branch of ' +

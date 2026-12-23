@@ -1,0 +1,703 @@
+import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
+import {
+  PROJECTION_FAMILY_IDS,
+  type StorageTargetPayloadV1,
+} from '@north-star/compiler';
+import { setImmediate as nextTurn } from 'node:timers/promises';
+
+import type { Pool } from 'pg';
+
+import {
+  billingEvidenceQuery,
+  hasBillingPriceReached,
+  MOST_PERIODS,
+} from '../../canonical-model/src/billing.js';
+import { BillingReviewRefusal } from '../../canonical-model/src/billing-evidence.js';
+import { chargeStagesOf } from '../../canonical-model/src/charge-stages.js';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  goneForDays,
+  liveCoverage,
+  unknownCoveragePlans,
+} from '../../canonical-model/src/billing-charge-set.js';
+import { reading } from '../../canonical-model/src/billing-refusals.js';
+import {
+  chargeSoFarOf,
+  type ChargeSoFar,
+  type ChargesSoFar,
+} from '../../canonical-model/src/billing-running-charge.js';
+import { RUNNING_CHARGE_PAGE_LIMIT } from '../../canonical-model/src/surface-list.js';
+import {
+  trustedContextForRequestRuntimeView,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
+import {
+  registeredSemanticQueryFromPinnedView,
+  type SemanticQueryGateway,
+} from '../../runtime/src/semantic-query-gateway.js';
+import { nextDueWords } from '../../customization/src/rate-price-words.js';
+import {
+  bindingRefusal,
+  chargeGroup,
+  isChargeStopped,
+  stoppedSentence,
+  pressedOnList,
+  untilNothingIsDue,
+  type DraftedPeriod,
+  quoteBindings,
+  receivableIssue,
+  refuseChargedBefore,
+  reviewChargeBinding,
+  storedCharges,
+  type ChargeReviewReads,
+  type CoverageRow,
+  type StoredCharge,
+  type StoredCoverage,
+} from './billing-generate.js';
+import { billingPageFacts } from './billing-page-facts.js';
+import { billingPlansIn, upcomingCharge } from './billing-quote.js';
+import { readPageRows } from './charge-page.js';
+import {
+  joinOrOpenReadSnapshot,
+  ReadSnapshotIntegrityError,
+  ReadSnapshotPolicyChangedError,
+  ReadSnapshotScopeError,
+  withTrustedRequestRead,
+} from './request-context.js';
+
+/**
+ * RUNNING-CHARGE-2: what each record on a page has been charged so far. Every
+ * row runs the review Generate charges runs (`reviewChargeBinding`), under the
+ * viewer's own grants, against the coverage Generate would read; this file
+ * works out no amount. It posts, drafts and locks nothing: the page is one
+ * read-only snapshot, so the billed part and the unbilled part of a row are
+ * of one moment and the same time is never in both.
+ * (A failed database read drops the snapshot; later rows then read a newer one,
+ * each still of one moment.)
+ *
+ * Who sees it: a person who may read every price rule's quote AND the invoice
+ * its charges are drafted onto, with its lines. Anyone else gets `withheld`.
+ */
+const CONCURRENCY = 4;
+/** The most unbilled periods one row is followed through, over all its rules,
+ * so one record left unbilled for years cannot hold up the page; past it the
+ * row says so. */
+const PERIODS = MOST_PERIODS;
+/** What a page works out: every row's first few periods, then, one row at a
+ * time in the page's order, this many more together. A row that finds none
+ * left says so: the part worked out by then is never shown. It is no less
+ * than one row's own limit, so the record's page never sends anyone on. */
+const PERIODS_OF_EVERY_ROW = 3;
+const PERIODS_SHARED = 120;
+/** `platform.billing_charges_page` reads at most this many plans. */
+const PLANS_OF_ONE_READ = 16;
+/** How long a page works out charges before the rows left say so. A year of
+ * hours that cost nearly a day takes most of a second for one record. */
+const PAGE_MS = 2_000;
+
+/** The storage plan of a release, by content hash: it never changes. */
+const storagePlans = new Map<string, Promise<StorageTargetPayloadV1>>();
+
+export function storageOf(
+  pool: Pool,
+  view: RequestRuntimeView,
+): Promise<StorageTargetPayloadV1> {
+  const key = view.release.contentHash;
+  const known = storagePlans.get(key);
+  if (known) return known;
+  const load = withTrustedRequestRead(
+    pool,
+    trustedContextForRequestRuntimeView(view),
+    async (client) => {
+      const found = await client.query<{ body: string }>(
+        `SELECT convert_from(blob.canonical_bytes,'UTF8') AS body
+           FROM platform.tenant_release_projection_links p
+           JOIN platform.tenant_release_chunk_links l USING (tenant_id,environment_id,release_id,projection_instance_id)
+           JOIN platform.read_tenant_release_artifacts($1) blob
+             ON blob.content_hash=l.chunk_hash AND blob.artifact_kind='projectionChunk'
+          WHERE (p.tenant_id,p.environment_id,p.release_id,p.projection_family_id)=($2,$3,$1,$4)`,
+        [
+          view.release.releaseId,
+          view.tenantId,
+          view.environmentId,
+          PROJECTION_FAMILY_IDS.storageTarget,
+        ],
+      );
+      if (found.rows.length !== 1)
+        throw new Error('The release has no single storage plan');
+      return JSON.parse(found.rows[0]!.body) as StorageTargetPayloadV1;
+    },
+  );
+  if (storagePlans.size >= 8)
+    storagePlans.delete(storagePlans.keys().next().value!);
+  storagePlans.set(key, load);
+  load.catch(() => storagePlans.delete(key));
+  return load;
+}
+
+/** The one Generate that drafts the plan this quote belongs to. */
+function generateOf(view: RequestRuntimeView, quoteQueryId: string) {
+  const plan = billingPlansIn(view.projections.surface.payload).find(
+    (p) => p.bindings?.quoteQueryId === quoteQueryId,
+  );
+  const drafts = plan?.bindings?.drafts;
+  const quote = registeredSemanticQueryFromPinnedView(view, quoteQueryId);
+  return drafts && quote ? { drafts, quote } : null;
+}
+
+/** Every query one price rule's review reads through: its quote, the billed
+ * record, a parent it takes values from, and the use it bills by. */
+function ruleReads(
+  view: RequestRuntimeView,
+  bindings: NonNullable<ReturnType<typeof billingPlansIn>[number]['bindings']>,
+): string[] {
+  const quote = registeredSemanticQueryFromPinnedView(
+    view,
+    bindings.quoteQueryId,
+  );
+  const use = billingEvidenceQuery(bindings.arrearsSource);
+  return [
+    bindings.quoteQueryId,
+    bindings.evidenceQueryId,
+    ...(quote && 'readModel' in quote
+      ? Object.values(quote.readModel?.queries ?? {})
+      : []
+    ).flatMap((query) => (query ? [query.targetId] : [])),
+    ...(use ? [use.queryId] : []),
+  ];
+}
+
+const refusedCell = (
+  reason: string,
+  kind?: 'later' | 'stopped',
+  leaves?: 'nothing' | 'credit',
+): ChargeSoFar => ({
+  status: 'refused',
+  reason,
+  ...(kind && { kind }),
+  ...(leaves && { leaves }),
+});
+
+/**
+ * MERGE-RECORDS-1: a refusal that is an answer. In a stage no charge is made in
+ * nothing more is owed; nor for a unit that was back before the agreed start
+ * under a rule that charges from it, except that invoices issued for it have to
+ * be credited. With a second price rule the refusal covers that rule's charge
+ * too, which may be owed, so nothing is known then; nor when the rule charges
+ * something beside its time (`parts`). A limit that this program cannot read
+ * stops every charge and says nothing of what is owed.
+ */
+export function leftOpen(
+  error: unknown,
+  rules: number,
+  charges: readonly Pick<StoredCharge, 'issued' | 'released'>[],
+  limitRead = true,
+): 'nothing' | 'credit' | undefined {
+  if (isChargeStopped(error)) return limitRead ? 'nothing' : undefined;
+  // BATCH-260: the engine's own answer that too much was issued.
+  if (
+    rules === 1 &&
+    error instanceof Error &&
+    error.message === 'billing.negativeDifference'
+  )
+    return 'credit';
+  if (
+    rules > 1 ||
+    !(error instanceof BillingReviewRefusal) ||
+    error.code !== 'billing.returnedBeforeStart'
+  )
+    return undefined;
+  return stillIssued(charges) ? 'credit' : 'nothing';
+}
+const stillIssued = (
+  charges: readonly Pick<StoredCharge, 'issued' | 'released'>[],
+) => charges.some((charge) => charge.issued && !charge.released);
+/** What one price rule charges for: its time, and each part beside it. */
+export const partsOf = ({
+  components,
+}: {
+  readonly components: readonly { readonly kind: string }[];
+}) => {
+  // A percentage of the rule's own parts is nothing by itself.
+  const own = components.filter(({ kind }) => kind !== 'percentage');
+  return own.every(({ kind }) => kind === 'time') ? 1 : own.length + 1;
+};
+
+/** A row's reason, in words a person can read; never an internal message. */
+export function reasonOf(error: unknown, rule: string | null): string {
+  const stopped = stoppedSentence(error);
+  if (stopped !== null) return stopped;
+  if (
+    error instanceof BillingReviewRefusal &&
+    error.code === 'billing.coverageUnknown' &&
+    error.sentence
+  )
+    return error.sentence.replace(/^Nothing was drafted\. /u, '');
+  if (error instanceof TooManyPeriodsError) return error.message;
+  const why = bindingRefusal(error);
+  if (why === null) return 'The charge could not be worked out.';
+  const sentence = `${why.charAt(0).toUpperCase()}${why.slice(1).replace(/\.$/u, '')}.`;
+  return rule === null ? sentence : `Price rule “${rule}”: ${sentence}`;
+}
+
+/** Since when a drafted period is due, and why, in words. */
+function dueSince({ due, reviewed }: DraftedPeriod): string | null {
+  if (reviewed.evidence.owed !== undefined)
+    return (
+      due?.quote.timeWindows
+        ?.flatMap((w) => (w.reached ? [w.reached.since] : []))
+        .sort()
+        .at(-1) ?? reviewed.evidence.asOf
+    );
+  if (due?.cycle) return due.cycle.end;
+  const opened =
+    due && 'advance' in due ? due.advance.map((cycle) => cycle.start) : [];
+  return opened.sort()[0] ?? null;
+}
+function whyDue(period: DraftedPeriod): string[] {
+  const { due, plan, reviewed, set, reasons } = period;
+  if (!set.lines.length) return [];
+  const day = reading(plan.bindings!.agreedInterval!.zone);
+  const ended =
+    due?.cycle && reviewed.evidence.owed === undefined
+      ? [`${day(due.cycle.start)} to ${day(due.cycle.end)} has ended.`]
+      : [];
+  return [...ended, ...reasons.values()];
+}
+
+class TooManyPeriodsError extends Error {}
+/** The page's own bound was used up, not the record's. */
+class LaterError extends TooManyPeriodsError {}
+
+/** The bounded work of one page: `row()` counts one row's periods. */
+function pageWork(now: () => number) {
+  const until = now() + PAGE_MS;
+  // The time began before the page's own reads: the first row is always
+  // worked out, so that asking again always gets further.
+  let first: object | null = null;
+  let shared = PERIODS_SHARED;
+  let turn: Promise<void> = Promise.resolve();
+  return {
+    row() {
+      let periods = 0;
+      let release: (() => void) | undefined;
+      const self = {};
+      return {
+        /** Before a row's charges are worked out: other people's requests are
+         * served first, and past the page's time it is not begun. */
+        async admit() {
+          await nextTurn();
+          const late = now() > until;
+          first ??= self;
+          if (late && first !== self)
+            throw new LaterError(
+              'The records on this page take too long to work out together. Open this record to see its charge.',
+            );
+        },
+        async onePeriod() {
+          periods += 1;
+          if (periods > PERIODS)
+            throw new TooManyPeriodsError(
+              `More than ${String(PERIODS)} billing periods are not billed yet. Generate charges first.`,
+            );
+          if (periods > PERIODS_OF_EVERY_ROW) {
+            if (!release) {
+              const before = turn;
+              turn = new Promise((resolve) => {
+                release = resolve;
+              });
+              await before;
+            }
+            if (shared === 0)
+              throw new LaterError(
+                'The records on this page have too many billing periods not billed yet to work out together. Open this record to see its charge.',
+              );
+            shared -= 1;
+          }
+          // Other people's requests are served between two periods.
+          await nextTurn();
+        },
+        /** Lets the next row take its turn; called however the row ended. */
+        done: () => release?.(),
+      };
+    },
+  };
+}
+
+export function chargesSoFar(
+  pool: Pool,
+  queryGateway: SemanticQueryGateway,
+  /** A clock that only goes forward. */
+  now: () => number = () => performance.now(),
+) {
+  /** Every read the figure rests on must be the viewer's own to make: asked
+   * here, before any is made, so a page never records a denial per row. */
+  async function maySee(
+    view: RequestRuntimeView,
+    queries: readonly string[],
+    documentTypes: readonly string[],
+    company: string,
+  ): Promise<boolean> {
+    const eligible = async (queryId: string) =>
+      (await queryGateway.previewEligibility(view, queryId, company)) ===
+      'eligible';
+    for (const query of queries) if (!(await eligible(query))) return false;
+    // READ-RIGHT-1: the query that reads the type. Any other it has (its
+    // bookings) says nothing about who may see its amounts.
+    for (const entityId of documentTypes) {
+      const read = pinnedRecordReadQuery(view, entityId);
+      if (!read?.legalEntityScope || !(await eligible(read.queryId)))
+        return false;
+    }
+    return true;
+  }
+
+  async function readPage(
+    view: RequestRuntimeView,
+    input: {
+      readonly quoteQueryId: string;
+      readonly records: readonly {
+        readonly recordId: string;
+        readonly revision: number;
+      }[];
+      readonly company: string | null;
+      /** "Ready to bill": also since when, why, and what holds it back. */
+      readonly due?: boolean;
+      /** What is not billed, also in a stage that is never billed. */
+      readonly anyStage?: boolean;
+      /** MERGE-RECORDS-1: these records are finished. A refusal also says what
+       * it leaves open, where that is known. */
+      readonly finished?: boolean;
+    },
+  ): Promise<ChargesSoFar> {
+    const { company, records } = input;
+    const found = generateOf(view, input.quoteQueryId);
+    if (!found) throw new Error('A charge so far reads a drafting price rule');
+    const revisions = new Map(records.map((r) => [r.recordId, r.revision]));
+    if (
+      records.length > RUNNING_CHARGE_PAGE_LIMIT ||
+      revisions.size !== records.length
+    )
+      throw new Error(
+        `A page of charges is at most ${String(RUNNING_CHARGE_PAGE_LIMIT)} distinct records`,
+      );
+    // Each quote and each invoice is one company's: a page of several shows
+    // no figure rather than one company's.
+    if (company === null) return { status: 'withheld' };
+    const plans = billingPlansIn(view.projections.surface.payload);
+    const issued = receivableIssue(view, found.drafts.documentEntityId);
+    const reads = plans.flatMap((p) =>
+      p.bindings?.drafts?.generateOperationId ===
+      found.drafts.generateOperationId
+        ? ruleReads(view, p.bindings)
+        : [],
+    );
+    if (!(await maySee(view, [...new Set(reads)], [], company)))
+      return { status: 'withheld' };
+    // Whoever may read the prices but not the invoices gets no figure, only
+    // that too much is billed, where a rule could leave that unsaid.
+    const unseen = !(await maySee(
+      view,
+      [],
+      [found.drafts.documentEntityId, issued.item.lines!.entityId],
+      company,
+    ));
+    // An ordinary list has no place to say it, so nothing is worked out there.
+    if (
+      unseen &&
+      ((!input.due && records.length > 1) ||
+        !plans.some(
+          (p) =>
+            p.bindings?.drafts?.generateOperationId ===
+              found.drafts.generateOperationId && hasBillingPriceReached(p),
+        ))
+    )
+      return { status: 'withheld' };
+    if (!records.length) return { status: 'read', cells: {} };
+    const storage = await storageOf(pool, view);
+    const { group, entity } = chargeGroup(
+      plans,
+      storage,
+      found.drafts.generateOperationId,
+      input.quoteQueryId,
+      found.quote.sourceEntityId,
+    );
+    const context = trustedContextForRequestRuntimeView(view);
+    /** The page's stored charges under some plans. */
+    const chargesUnder = (planIds: readonly string[]) =>
+      withTrustedRequestRead(
+        pool,
+        context,
+        async (client) =>
+          (
+            await client.query<
+              CoverageRow & {
+                record: string;
+                plan: string;
+                state: StoredCoverage;
+              }
+            >('SELECT * FROM platform.billing_charges_page($1,$2,$3,$4)', [
+              company,
+              entity.entityId,
+              [...revisions.keys()],
+              planIds,
+            ])
+          ).rows,
+      );
+    const drafted = group.map(({ plan }) => plan);
+    const { precondition } =
+      parsePinnedOperationCatalog(view.projections.operation.payload).find(
+        (o) => o.operationId === found.drafts.generateOperationId,
+      ) ?? {};
+    const covered = await chargesUnder(drafted.map((plan) => plan.id));
+    // BILLING-FOLLOWUPS-1: also the charges of plans no longer drafted.
+    const others = unknownCoveragePlans(
+      covered.flatMap((row) => row.state.livePlans),
+      new Set(drafted.map((plan) => plan.id)),
+    );
+    for (let k = 0; k < others.length; k += PLANS_OF_ONE_READ)
+      covered.push(
+        ...(await chargesUnder(others.slice(k, k + PLANS_OF_ONE_READ))),
+      );
+    const coverageOf = new Map(
+      covered.map((row) => [`${row.record} ${row.plan}`, row]),
+    );
+    const storedOf = new Map<string, StoredCharge[]>();
+    for (const row of covered)
+      storedOf.set(row.record, [
+        ...(storedOf.get(row.record) ?? []),
+        ...storedCharges(row.state, row.plan),
+      ]);
+    const facts =
+      input.due && !unseen
+        ? await withTrustedRequestRead(pool, context, (client) =>
+            billingPageFacts(
+              client,
+              view,
+              storage,
+              issued,
+              { tenantId: view.tenantId, environmentId: view.environmentId },
+              {
+                company,
+                entityId: entity.entityId,
+                records: [...revisions.keys()],
+                zone: group[0]!.b.agreedInterval!.zone,
+              },
+            ),
+          )
+        : null;
+    const work = pageWork(now);
+    const readRow = async (
+      recordId: string,
+      anyStage = input.anyStage,
+    ): Promise<ChargeSoFar> => {
+      let rule: string | null = null;
+      const row = work.row();
+      const charges = storedOf.get(recordId) ?? [];
+      const reads: ChargeReviewReads = {
+        pool,
+        queryGateway,
+        view,
+        storage,
+        issued,
+        entity,
+        company,
+        recordId,
+        expectedRevision: revisions.get(recordId)!,
+        tenantScope: {
+          tenantId: view.tenantId,
+          environmentId: view.environmentId,
+        },
+        days: charges.some((charge) => goneForDays(charge, drafted)),
+        precondition,
+        ...(anyStage && { anyStage: true }),
+        // One record by itself is always worked out.
+        ...(records.length > 1 && { admit: row.admit }),
+        onClient: (run) => withTrustedRequestRead(pool, context, run),
+      };
+      try {
+        // Every rule's first review comes before any row takes its turn: the
+        // terms are read once for the page, when all its rows have asked.
+        const firsts = [];
+        await refuseChargedBefore(reads, charges, drafted);
+        for (const binding of quoteBindings(view, group, recordId, company)) {
+          rule = group.length > 1 ? binding.plan.id : null;
+          const held = coverageOf.get(`${recordId} ${binding.plan.id}`);
+          if (!held) throw new Error('A record has no coverage read');
+          const review = await reviewChargeBinding(
+            reads,
+            binding,
+            held,
+            held.state,
+          );
+          firsts.push(review);
+        }
+        const reviews = [];
+        for (const review of firsts) {
+          rule = group.length > 1 ? review.plan.id : null;
+          const { periods, next } = await untilNothingIsDue(
+            review,
+            row.onePeriod,
+            input.due,
+          );
+          reviews.push({
+            ...review,
+            next,
+            periods,
+            drafting: periods.flatMap((period) => period.set.lines),
+            reasons: periods.flatMap((period) => [...period.reasons.values()]),
+          });
+        }
+        const first = reviews[0]!;
+        if (
+          reviews.some(
+            (r) =>
+              r.customerId !== first.customerId ||
+              r.current.revision !== first.current.revision,
+          )
+        )
+          throw new Error('billing.sourceChanged');
+        // The same answer Generate gives, over every period it would draft.
+        rule = null;
+        await refuseChargedBefore(reads, charges, drafted, {
+          reviews: reviews.map((r) => ({
+            plan: r.plan,
+            quantity: r.quantity,
+            presses: r.presses,
+            runs: r.runs,
+            lines: r.drafting,
+            withdraw: r.set.status === 'draft' ? r.set.withdraw : [],
+          })),
+          current: first.current,
+        });
+        const charge = chargeSoFarOf(
+          reviews.map((r) => ({
+            live: liveCoverage(r.coverage, r.current).live,
+            drafting: r.drafting,
+            reasons: r.reasons,
+            ...(r.next && { waits: nextDueWords(r.plan, r.next) }),
+            ...(r.overBilled !== undefined && { overBilled: r.overBilled }),
+            currency: r.plan.currency,
+            asOf: r.reviewed.evidence.asOf,
+            reviewStatus: r.reviewStatus,
+            charged: r.coverage.chargeSets.length > 0,
+            waitsForEnd:
+              r.plan.schedule.kind === 'onServiceEnd' &&
+              !r.due?.cycle &&
+              r.coverage.chargeSets.length === 0,
+            upcoming: upcomingCharge(r.plan, r.reviewed.evidence, r.next),
+          })),
+        );
+        const fact = facts?.get(recordId);
+        if (charge.status !== 'charge' || !fact) return charge;
+        const billed = reviews
+          .flatMap((r) => r.periods)
+          .filter((period) => period.set.lines.length);
+        return {
+          ...charge,
+          due: {
+            ...fact,
+            drafts: fact.drafts.map((draft) => ({
+              ...draft,
+              entityId: found.drafts.documentEntityId,
+            })),
+            zone: group[0]!.b.agreedInterval!.zone,
+            customerId: first.customerId,
+            since:
+              billed.flatMap((period) => dueSince(period) ?? []).sort()[0] ??
+              null,
+            why: billed.flatMap(whyDue),
+            ...(!billed.length &&
+              fact.drafts.length > 0 &&
+              firsts.some(
+                ({ set }) => set.status === 'draft' && set.withdraw.length,
+              ) && { outdated: true as const }),
+          },
+        };
+      } catch (error) {
+        // A page that lost its snapshot has no figure at all.
+        if (
+          error instanceof ReadSnapshotPolicyChangedError ||
+          error instanceof ReadSnapshotIntegrityError ||
+          error instanceof ReadSnapshotScopeError
+        )
+          throw error;
+        // BATCH-260: stopped, and nothing more is charged. An invoice that
+        // stands may still ask too much (back early, then cancelled): the
+        // same question without the stage says whether a credit is owed.
+        if (input.finished && isChargeStopped(error) && stillIssued(charges)) {
+          row.done();
+          const asked = await readRow(recordId, true);
+          return asked.status === 'charge'
+            ? refusedCell(
+                reasonOf(error, rule),
+                undefined,
+                asked.overBilled ? 'credit' : 'nothing',
+              )
+            : asked;
+        }
+        return refusedCell(
+          reasonOf(error, rule),
+          !input.due
+            ? undefined
+            : error instanceof LaterError
+              ? 'later'
+              : isChargeStopped(error)
+                ? 'stopped'
+                : undefined,
+          input.finished
+            ? leftOpen(
+                error,
+                group.reduce((sum, { plan }) => sum + partsOf(plan), 0),
+                charges,
+                chargeStagesOf(precondition) !== undefined,
+              )
+            : undefined,
+        );
+      } finally {
+        row.done();
+      }
+    };
+    const rows = await readPageRows(
+      [...revisions.keys()],
+      CONCURRENCY,
+      readRow,
+    );
+    if (unseen) {
+      const overBilled = [...rows].flatMap(([recordId, cell]) =>
+        cell.status === 'charge' && cell.overBilled ? [recordId] : [],
+      );
+      return {
+        status: 'withheld',
+        ...(overBilled.length > 0 && { overBilled }),
+      };
+    }
+    return { status: 'read', cells: Object.fromEntries(rows) };
+  }
+
+  return {
+    /** The quote that names the Generate billing this record type, if any. */
+    quoteFor(view: RequestRuntimeView, entityId: string): string | null {
+      for (const plan of billingPlansIn(view.projections.surface.payload)) {
+        const quoteQueryId = plan.bindings?.quoteQueryId;
+        if (
+          quoteQueryId !== undefined &&
+          generateOf(view, quoteQueryId)?.quote.sourceEntityId === entityId
+        )
+          return quoteQueryId;
+      }
+      return null;
+    },
+    /** The Generate charges that drafts what this record type owes. */
+    generateFor(view: RequestRuntimeView, quoteQueryId: string): string | null {
+      return generateOf(view, quoteQueryId)?.drafts.generateOperationId ?? null;
+    },
+    /** One record's Generate, pressed on a list of several. */
+    pressedOnList,
+    read: (
+      view: RequestRuntimeView,
+      input: Parameters<typeof readPage>[1],
+    ): Promise<ChargesSoFar> =>
+      joinOrOpenReadSnapshot(pool, () => readPage(view, input)),
+  };
+}

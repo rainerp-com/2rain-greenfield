@@ -120,6 +120,33 @@ export function ciMatrixOrder(shards) {
     .map((shard) => shard.number);
 }
 
+/**
+ * BATCH-258: one GitHub matrix holds at most 256 jobs. With more, GitHub leaves
+ * out ALL of them and the run has no database shard at all (run 51253024542).
+ * So the shards stand in two jobs, and regen-shared refuses a longer matrix.
+ */
+export const MATRIX_LIMIT = 250;
+export const CI_SHARD_JOBS = Object.freeze(['postgres', 'postgres-b']);
+
+/** The shards of each CI job: dealt in turn from the longest-first order, so
+ * each job has about half of them and starts with its longest. */
+export function ciShardJobs(shards) {
+  const order = ciMatrixOrder(shards);
+  return CI_SHARD_JOBS.map((job, k) => ({
+    job,
+    shards: order.filter((_, at) => at % CI_SHARD_JOBS.length === k),
+  }));
+}
+
+/** Refuses a matrix GitHub would leave out. */
+export function checkMatrixSize(job, shards) {
+  if (shards.length > MATRIX_LIMIT)
+    throw new Error(
+      `ci.yml: the matrix of ${job} would hold ${String(shards.length)} shards, above ${String(MATRIX_LIMIT)}: GitHub runs none of a matrix above 256. Add a job to CI_SHARD_JOBS (scripts/postgres-shards.mjs).`,
+    );
+  return shards;
+}
+
 /** The general shards the inventory developer aggregate runs, by number. */
 export function inventoryShardNumbers(shards) {
   return shards
@@ -153,23 +180,36 @@ export const inventoryAggregate = (shards) =>
 
 const GENERIC_STEP =
   '        run: corepack pnpm test:postgres:${{ matrix.shard }}\n';
-const MATRIX = /^ {8}shard:\n {10}\[\n((?: {12}\d+,\n)+) {10}\]$/mu;
+const MATRIX = /^ {8}shard:\n {10}\[\n((?: {12}\d+,\n)+) {10}\]$/gmu;
 
 /**
- * The workflow with the one generic shard step written out once per matrix
- * shard, for checks that read `run: corepack pnpm <script>` lines: every
- * shard the matrix lists is a CI-invoked `test:postgres:<n>`, and nothing
+ * The workflow with each generic shard step written out once per shard of its
+ * own job's matrix, for checks that read `run: corepack pnpm <script>` lines:
+ * every shard a matrix lists is a CI-invoked `test:postgres:<n>`, and nothing
  * else is. A workflow without the generic step is returned unchanged.
  */
 export function expandPostgresShardStep(workflow) {
-  if (!workflow.includes(GENERIC_STEP)) return workflow;
-  const block = MATRIX.exec(workflow)?.[1];
-  if (block === undefined)
-    throw new Error('ci.yml has the generic shard step but no shard matrix');
-  const numbers = [...block.matchAll(/(\d+),/gu)].map((match) => match[1]);
-  return workflow.replace(GENERIC_STEP, () =>
-    numbers
-      .map((number) => `        run: corepack pnpm test:postgres:${number}\n`)
-      .join(''),
+  const parts = workflow.split(GENERIC_STEP);
+  if (parts.length === 1) return workflow;
+  const last = parts.pop();
+  return (
+    parts
+      .map((part) => {
+        const block = [...part.matchAll(MATRIX)].at(-1)?.[1];
+        if (block === undefined)
+          throw new Error(
+            'ci.yml has the generic shard step but no shard matrix',
+          );
+        return (
+          part +
+          [...block.matchAll(/(\d+),/gu)]
+            .map(
+              ([, number]) =>
+                `        run: corepack pnpm test:postgres:${number}\n`,
+            )
+            .join('')
+        );
+      })
+      .join('') + last
   );
 }

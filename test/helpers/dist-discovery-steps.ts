@@ -140,7 +140,7 @@ export const STEPS: readonly Step[] = [
     build: () => ({ kind: 'changeSet', patches: [
       addField(ITEM, { label: 'Pack size', type: 'number' }),
       addField(ITEM, { label: 'Hazmat', type: 'yesNo' }),
-      addField(ITEM, { label: 'Tracking', type: 'choice', options: ['None', 'Lot', 'Serial'] }),
+      addField(ITEM, { label: 'Tracked how', type: 'choice', options: ['None', 'Lot', 'Serial'] }),
     ] }) },
   { id: 'M02 customer: account type and tax exempt', kind: 'addField', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
     build: () => ({ kind: 'changeSet', patches: [

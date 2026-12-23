@@ -12,7 +12,11 @@ import type { BrowserStaffFixture } from './staff-browser-fixture.js';
  * approved designs live. The test sends it no attempt, patch or command; it
  * only waits for what the worker stored.
  */
-export function startStaffWorkerProcess(f: BrowserStaffFixture) {
+export function startStaffWorkerProcess(
+  f: BrowserStaffFixture,
+  /** GO-LIVE-WAIT-1: seconds between regular looks (a deployment has 30). */
+  intervalSeconds = 1,
+) {
   const { review, realm } = f;
   assert.ok(review);
   const child = spawn(
@@ -31,7 +35,7 @@ export function startStaffWorkerProcess(f: BrowserStaffFixture) {
         ),
         STAFF_PUBLISHING_DATABASE_URL: review.databaseUrl('postgres'),
         STAFF_SERVICES: 'worker',
-        STAFF_WORKER_INTERVAL_SECONDS: '1',
+        STAFF_WORKER_INTERVAL_SECONDS: String(intervalSeconds),
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     },
@@ -66,7 +70,7 @@ export function startStaffWorkerProcess(f: BrowserStaffFixture) {
   };
   review.onClose(async () => {
     await stop();
-  });
+  }, 'the staff worker process');
   return {
     output: () => output,
     stop,

@@ -62,3 +62,15 @@ export function documentGenerateOperation(entityId: string): string {
   const [namespace, local] = entityId.split(':entity.');
   return `${namespace}:operation.document_generate_${local}`;
 }
+
+/**
+ * The first character the PDF renderer's built-in WinAnsi fonts cannot print,
+ * or null. The renderer refuses such a text; a drafter asks here first.
+ */
+export function unprintableInPdf(text: string): string | null {
+  return (
+    /[^\n\x20-\x7e\xa0-\xff\u0152\u0153\u0160\u0161\u0178\u017d\u017e\u2013\u2014\u2018\u2019\u201a\u201c\u201d\u201e\u2020\u2021\u2022\u2026\u2030\u2039\u203a\u20ac\u2122]/u.exec(
+      text.normalize('NFC').replaceAll('\u202f', '\u00a0'),
+    )?.[0] ?? null
+  );
+}

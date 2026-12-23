@@ -1,6 +1,7 @@
 import {
   DocumentPostingBinding,
   STOCK_RECEIVE_BINDING_VERSION,
+  STOCK_SEND_BACK_BINDING_VERSION,
   STOCK_PRICED_RECEIVE_BINDING_VERSION,
 } from './document-posting-schema.js';
 import {
@@ -243,7 +244,60 @@ function receiptSettlementRead(
     slipHostRelationId: match.headerRelation,
     slipStateFieldId: receipt.state.field,
     takenState: receipt.state.to,
+    ...goodsBackRead(ops, operationId),
   });
+}
+
+/** SUPPLIER-CREDIT-1: the return, and the goods taken in again, of an arrival. */
+function goodsBackRead(
+  ops: Row[],
+  receiveOperation: string,
+): { sentBack?: GoodsBackRead; takenBack?: GoodsBackRead } {
+  const blocks = ops.flatMap((op) => {
+    const parsed = DocumentPostingBinding.safeParse(op.documentPosting);
+    return parsed.success &&
+      parsed.data.bindingVersion === STOCK_SEND_BACK_BINDING_VERSION
+      ? [{ operationId: String(op.operationId), block: parsed.data }]
+      : [];
+  });
+  const tables = (block: (typeof blocks)[number]['block']): GoodsBackRead =>
+    Object.freeze({
+      queryId: listQuery(block.header.entity),
+      entityId: block.header.entity,
+      stateFieldId: block.state.field,
+      postedState: block.state.to,
+      lineQueryId: listQuery(block.lines.entity),
+      lineEntityId: block.lines.entity,
+      parentRelationId: block.lines.relation,
+      originalLineRelationId: block.lines.originalLine,
+      quantityFieldId: block.lines.quantity,
+    });
+  const sent = blocks.find(
+    ({ block }) =>
+      'receiveOperation' in block &&
+      block.receiveOperation === receiveOperation,
+  );
+  if (!sent) return {};
+  const again = blocks.find(
+    ({ block }) =>
+      'sendBackOperation' in block &&
+      block.sendBackOperation === sent.operationId,
+  );
+  return {
+    sentBack: tables(sent.block),
+    ...(again ? { takenBack: tables(again.block) } : {}),
+  };
+}
+export interface GoodsBackRead {
+  readonly queryId: string;
+  readonly entityId: string;
+  readonly stateFieldId: string;
+  readonly postedState: string;
+  readonly lineQueryId: string;
+  readonly lineEntityId: string;
+  readonly parentRelationId: string;
+  readonly originalLineRelationId: string;
+  readonly quantityFieldId: string;
 }
 
 /** Resolve all stock reads from the released action, never from list input.
@@ -309,6 +363,31 @@ export function stockSettlementRead(catalog: unknown, operationId: string) {
   )
     return null;
   const lineEntityId = slipEntityId + '_lines';
+  // RETURN-PART-1: a return with its own lines puts back what they state; one
+  // without any (and every whole return, which has no such key) puts back all
+  // that was still out.
+  const { lines: backLines } = reversal;
+  if (
+    backLines !== undefined &&
+    (!record(backLines) ||
+      typeof backLines.entity !== 'string' ||
+      typeof backLines.relation !== 'string' ||
+      typeof backLines.originalLine !== 'string' ||
+      typeof backLines.quantity !== 'string')
+  )
+    return null;
+  const returnLine = record(backLines)
+    ? Object.freeze({
+        queryId: listQuery(String(backLines.entity)),
+        entityId: String(backLines.entity),
+        parentRelationId: String(backLines.relation),
+        originalLineRelationId: String(backLines.originalLine),
+        quantityFieldId: String(backLines.quantity),
+        // RETURN-PART-2: of it, what is back and not owed again: the line
+        // stays settled for that much.
+        ...(back.sendAgain ? { closedFieldId: back.sendAgain.closed } : {}),
+      })
+    : undefined;
   return Object.freeze({
     direction: 'demand' as const,
     operationId,
@@ -334,6 +413,7 @@ export function stockSettlementRead(catalog: unknown, operationId: string) {
     returnHostRelationId: back.host,
     returnStateFieldId,
     returnedState,
+    ...(returnLine ? { returnLine } : {}),
   });
 }
 export type StockSettlementRead = NonNullable<

@@ -99,6 +99,7 @@ export function sharedListBindingDigest(
     | 'relatedFilter'
     | 'progress'
     | 'figures'
+    | 'sending'
     | 'beforeFilters'
     | 'viewerFilters'
     | 'relationLabels'
@@ -124,6 +125,8 @@ export function sharedListBindingDigest(
     ...(query.progress ? { progress: query.progress } : {}),
     // A window over items short of stock is not a window over all of them.
     ...(query.figures ? { figures: query.figures } : {}),
+    // A window over documents not sent is not a window over all of them.
+    ...(query.sending ? { sending: query.sending } : {}),
     ...(query.beforeFilters ? { beforeFilters: query.beforeFilters } : {}),
     // A window over "my rows" is not a window over a different binding.
     ...(query.viewerFilters ? { viewerFilters: query.viewerFilters } : {}),

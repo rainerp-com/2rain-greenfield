@@ -635,15 +635,26 @@ function applyRefusal(
     const to =
       patch.target.kind === 'create'
         ? [patch.target.entity]
-        : patch.target.kind === 'bill'
+        : patch.target.kind === 'credit'
           ? [patch.target.document]
-          : patch.target.sources.flatMap((src) => [
-              src.entity,
-              // RATED-SOURCES-1: a retired looked-up table refuses the replay too.
-              ...('lookups' in src.price
-                ? (src.price.lookups ?? []).map((l) => l.table)
-                : []),
-            ]);
+          : patch.target.kind === 'bill'
+            ? [
+                patch.target.document,
+                // HOURS-TO-BILL-1: a retired rate table refuses the replay too.
+                ...(patch.target.lines.kind === 'time' &&
+                'table' in patch.target.lines.rate
+                  ? [patch.target.lines.rate.table]
+                  : []),
+              ]
+            : patch.target.kind === 'words'
+              ? []
+              : patch.target.sources.flatMap((src) => [
+                  src.entity,
+                  // RATED-SOURCES-1: a retired looked-up table refuses the replay too.
+                  ...('lookups' in src.price
+                    ? (src.price.lookups ?? []).map((l) => l.table)
+                    : []),
+                ]);
     const retired = [patch.source, ...to].find((entityId) => !live(entityId));
     if (retired)
       return {
@@ -788,11 +799,36 @@ function applyRefusal(
   // CROSS-RECORD-RULES S1: a guardMove replays by labels; a retired record
   // type or linked type is absent, anything else is a changed contract.
   if (patch.kind === 'guardMove') {
+    const { requires } = patch;
+    // SIGNED-MOVE-1: the slot it waits for is gone or retired, or the
+    // record type is; anything else is a changed contract.
+    if (requires.kind === 'signed') {
+      const live = (target.entities as Member[]).some(
+        (e) => e.entityId === patch.entity && e.lifecycle !== 'retired',
+      );
+      const slot = (target.documentFields as Member[] | undefined)?.some(
+        (field) =>
+          field.fieldId === requires.field && field.lifecycle !== 'retired',
+      );
+      return {
+        code: live && slot ? 'INCOMPATIBLE_TYPE' : 'RETIRED_TARGET',
+        subject: live ? requires.field : patch.entity,
+        expected: { action: patch.action, requires },
+        observed: outcome.message,
+      };
+    }
+    const link = 'link' in requires ? requires.link : undefined;
     const relation = (target.relations as Member[] | undefined)?.find(
-      (r) => r.relationId === patch.requires.link,
+      (r) => link !== undefined && r.relationId === link,
     );
     const linked = relation
-      ? String((relation.targetEntity as Member).targetId)
+      ? String(
+          (
+            relation[
+              requires.kind === 'linkedHereIn' ? 'sourceEntity' : 'targetEntity'
+            ] as Member
+          ).targetId,
+        )
       : undefined;
     const retired = [patch.entity, linked].find(
       (entityId) =>
@@ -802,9 +838,10 @@ function applyRefusal(
         ),
     );
     return {
-      code: retired || !relation ? 'RETIRED_TARGET' : 'INCOMPATIBLE_TYPE',
-      subject: retired ?? patch.requires.link,
-      expected: { action: patch.action, requires: patch.requires },
+      code:
+        retired || (link && !relation) ? 'RETIRED_TARGET' : 'INCOMPATIBLE_TYPE',
+      subject: retired ?? link ?? patch.entity,
+      expected: { action: patch.action, requires },
       observed: outcome.message,
     };
   }

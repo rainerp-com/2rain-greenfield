@@ -79,6 +79,7 @@ import {
   FILTERED_AGGREGATE_OPERATION_READER,
   FILTERED_AGGREGATE_QUERY_READER,
   NESTED_AGGREGATE_QUERY_READER,
+  LINE_TIME_TOTAL_QUERY_READER,
   TIME_TOTAL_QUERY_READER,
   DERIVED_CHAIN_OPERATION_READER,
   DERIVED_TOTAL_QUERY_READER,
@@ -155,7 +156,14 @@ import {
   RECORD_TEMPLATE_OPERATION_READER,
 } from '@north-star/canonical-model';
 import { recordTemplateDeclarationProblem } from './record-template-admission.js';
-import { billingReleaseMismatch } from '../../canonical-model/src/billing.js';
+import {
+  billingReleaseMismatch,
+  RUNNING_CHARGE_SURFACE_READER,
+} from '../../canonical-model/src/billing.js';
+import {
+  listNeedsRunningChargeReader,
+  surfacesShowTotals,
+} from '../../canonical-model/src/surface-list.js';
 import { billingRoleBindings } from '../../canonical-model/src/billing-role-sources.js';
 import {
   popupDeclarationProblem,
@@ -198,6 +206,7 @@ import {
   STAFF_ROLES_SURFACE_READER,
   VIEWER_FILTER_SURFACE_READER,
   LIST_FILTER_SURFACE_READER,
+  SHOWN_TOTAL_SURFACE_READER,
   listNeedsListFilterReader,
   isViewerOperand,
   UNIQUE_SCOPE_SURFACE_READER,
@@ -864,6 +873,37 @@ function verifyCompiledRelease(
     throw integrity(
       'LIST_FILTER_READER_MISMATCH',
       'The list-filter declaration and surface reader floor disagree.',
+    );
+  // RUNNING-CHARGE: a running charge column needs the reader that reads it.
+  const hasRunningCharge =
+    isRecord(layoutDefinition) &&
+    Array.isArray(layoutDefinition.surfaces) &&
+    layoutDefinition.surfaces.some(
+      (surface: unknown) =>
+        isRecord(surface) && listNeedsRunningChargeReader(surface.list),
+    );
+  if (
+    hasRunningCharge
+      ? surfaceFloor < RUNNING_CHARGE_SURFACE_READER
+      : surfaceFloor === RUNNING_CHARGE_SURFACE_READER
+  )
+    throw integrity(
+      'RUNNING_CHARGE_READER_MISMATCH',
+      'The running charge declaration and surface reader floor disagree.',
+    );
+  // TOTALS-SHOWN-1: a shown total needs the reader that reads it.
+  const showsTotals =
+    isRecord(layoutDefinition) &&
+    Array.isArray(layoutDefinition.surfaces) &&
+    surfacesShowTotals(layoutDefinition.surfaces);
+  if (
+    showsTotals
+      ? surfaceFloor < SHOWN_TOTAL_SURFACE_READER
+      : surfaceFloor === SHOWN_TOTAL_SURFACE_READER
+  )
+    throw integrity(
+      'SHOWN_TOTAL_READER_MISMATCH',
+      'The shown totals and the surface reader floor disagree.',
     );
   if (
     hasOpenItemAccounts(layoutDefinition)
@@ -1923,6 +1963,7 @@ function verifyFormulaProjectionReference(
           filteredAggregates: false,
           nestedAggregates: false,
           timeAggregates: false,
+          lineTimeAggregates: false,
           aggregateGates: false,
         };
   const catalogQueryFloor = Math.max(
@@ -1936,6 +1977,7 @@ function verifyFormulaProjectionReference(
     lineTotals.filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
     lineTotals.nestedAggregates ? NESTED_AGGREGATE_QUERY_READER : 0,
     lineTotals.timeAggregates ? TIME_TOTAL_QUERY_READER : 0,
+    lineTotals.lineTimeAggregates ? LINE_TIME_TOTAL_QUERY_READER : 0,
     lineTotals.derivedTotals ? DERIVED_TOTAL_QUERY_READER : 0,
     hasBookingWindow(normalized) ? BOOKING_WINDOW_QUERY_READER : 0,
     hasBookingAvailability(normalized)
@@ -2639,6 +2681,7 @@ function lineTotalsFloors(
   readonly filteredAggregates: boolean;
   readonly nestedAggregates: boolean;
   readonly timeAggregates: boolean;
+  readonly lineTimeAggregates: boolean;
   readonly aggregateGates: boolean;
 } {
   const floors = lineTotalsReaderFloors(definition);

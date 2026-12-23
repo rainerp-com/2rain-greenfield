@@ -1,4 +1,4 @@
-// postgres-suite: postgres-146 (estimate 70 s)
+// postgres-suite: postgres-235 (estimate 70 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -378,12 +378,16 @@ test(
               `SELECT string_agg(quote_ident(attname),',' ORDER BY attnum) AS columns FROM pg_attribute
                 WHERE attrelid='platform.inventory_movement_facts'::regclass AND attnum>0 AND NOT attisdropped AND attgenerated=''`,
             );
+            // An undamaged return: the subtest above damaged one on purpose, and
+            // that one is refused as a mismatch before anything is summed.
             await assert.rejects(
               pool.query(`INSERT INTO platform.inventory_movement_facts (${columns})
                 SELECT ${columns} FROM (SELECT (jsonb_populate_record(NULL::platform.inventory_movement_facts,to_jsonb(m)||jsonb_build_object(
                   'movement_id',gen_random_uuid(),'transaction_id',gen_random_uuid()))).*
-                FROM platform.inventory_movement_facts m WHERE effect='return' LIMIT 1) another_mirror`),
-              { code: '23505', constraint: 'inventory_one_movement_return' },
+                FROM platform.inventory_movement_facts m WHERE effect='return' AND EXISTS (SELECT FROM platform.inventory_movement_facts i
+                  WHERE i.movement_id=m.reversal_of_movement_id AND i.cost_object_record_id IS NOT DISTINCT FROM m.cost_object_record_id)
+                ORDER BY movement_id LIMIT 1) another_mirror`),
+              { code: 'P0001', message: 'inventory.returnExceedsIssue' },
               'duplicate movement mirror was accepted',
             );
           },

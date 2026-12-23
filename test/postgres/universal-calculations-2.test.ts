@@ -1,4 +1,4 @@
-// postgres-suite: postgres-144 (estimate 67 s)
+// postgres-suite: postgres-198 (estimate 67 s)
 /**
  * UNIVERSAL-CALCULATIONS-2 (a) on PostgreSQL: a formula reads a number of
  * the record its record links to (the client's discount percent and rebate
@@ -358,6 +358,26 @@ test(
               );
               assert.equal(saved.outcome, 'succeeded', JSON.stringify(saved));
               assert.equal(await eighth(), '19.24');
+              // BATCH-260: two equal lines under the stored total are not two
+              // records to merge: refused, and nothing leaves the total.
+              const third = await addLine('3', '40.35');
+              const fourth = await addLine('4', '40.35');
+              // 3 x 153.94 = 461.82 / 8 = 57.7275 -> 57.73
+              assert.equal(await eighth(), '57.73');
+              assert.deepEqual(
+                await world.runtime.entry.run(
+                  { headers: { cookie: 'northstar-demo-actor=manager' } },
+                  (view) =>
+                    world.runtime.recordMerges.preview(view, {
+                      entityId: `${NS}:entity.custom_rental_contract_lines`,
+                      duplicateId: fourth,
+                      keepId: third,
+                    }),
+                ),
+                { kind: 'refused', reason: 'unavailable' },
+                'a line was offered for a merge under its stored total',
+              );
+              assert.equal(await eighth(), '57.73');
             },
           );
 

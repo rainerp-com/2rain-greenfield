@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "BATCH-255",
+  "entries": [
+    {
+      "name": "b255-credit-note-to-the-bank",
+      "claim": "A credit note moves no money: it can never be drafted so that it posts straight to the bank account.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "      creditRole !== undefined ||\n      (receipt.goesTo as string)",
+      "replacement": "      (receipt.goesTo as string)",
+      "test": {
+        "files": ["test/unit/credit-note-draft.test.ts"],
+        "namePattern": "^a credit note never takes cash, stock or the other direction’s account$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/credit-note-draft.test.ts",
+          "name": "a credit note never takes cash, stock or the other direction’s account",
+          "expected": "a credit note was drafted straight to the bank account"
+        }
+      ]
+    },
+    {
+      "name": "b255-draft-total-told",
+      "claim": "The total of another draft invoice, the sum of its lines, is told only to somebody who may read those lines.",
+      "file": "packages/postgres-provider/src/docgen-open-drafts.ts",
+      "original": "  item.entityId,\n  ...(item.lines ? [item.lines.entityId] : []),\n];",
+      "replacement": "  item.entityId,\n];",
+      "test": {
+        "files": ["test/postgres/time-billing-invoice-type.test.ts"],
+        "namePattern": "^time drafted onto an invoice type the button no longer uses is not lost, and never billed twice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-billing-invoice-type.test.ts",
+          "name": "time drafted onto an invoice type the button no longer uses is not lost, and never billed twice",
+          "expected": "Time of this record is already on another draft invoice"
+        }
+      ]
+    },
+    {
+      "name": "b255-assumed-signer-unsaid",
+      "claim": "When the assistant fills in what the signer signs as, the person who asked is told.",
+      "file": "packages/customization/src/ai-draft.ts",
+      "original": "      req.capacityLabel === undefined\n",
+      "replacement": "      req.capacityLabel === null\n",
+      "test": {
+        "files": ["test/unit/signature-slot-form.test.ts"],
+        "namePattern": "^sign-slot-drafter: the assistant drafts the slot and its link; the revision is the server’s$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/signature-slot-form.test.ts",
+          "name": "sign-slot-drafter: the assistant drafts the slot and its link; the revision is the server’s",
+          "expected": "the assumed words are not said"
+        }
+      ]
+    },
+    {
+      "name": "b255-reason-lost-to-names",
+      "claim": "A line that is not billed says why, however long its name and its record’s name are.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "  if (!said.length) {\n    const end",
+      "replacement": "  if (said.length > refusals.length) {\n    const end",
+      "test": {
+        "files": ["test/unit/priced-supply.test.ts"],
+        "namePattern": "^one line with very long names still says why it was not billed$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/priced-supply.test.ts",
+          "name": "one line with very long names still says why it was not billed",
+          "expected": "1 more like this"
+        }
+      ]
+    }
+  ]
+}

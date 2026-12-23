@@ -71,6 +71,7 @@ test('every receipt clearing account reconciles against its journal lines', asyn
           settled_minor: '0',
           unbilled_minor: '0',
           expected_minor: '0',
+          credit_expected_minor: '0',
           difference: '0',
           unmatched_count: '0',
           first_unmatched: null,

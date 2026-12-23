@@ -237,6 +237,7 @@ test('owner ruling 1: no rule may post retained earnings or any system-controlle
     'opening_balance',
     'inventory_asset',
     'cost_of_sales',
+    'purchase_price_variance',
     'tax_payable',
   ])
     assert.equal(
