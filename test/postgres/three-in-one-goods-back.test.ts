@@ -16,9 +16,9 @@ import {
 import { minuteAfter } from '../helpers/owner-clicks-distribution.js';
 import {
   applyTo,
+  billShipment,
   buy,
   issue,
-  issueDraftInvoice,
   issueFrom,
   money,
   move,
@@ -30,7 +30,6 @@ import {
   shipWhole,
   stockOf,
   takeBack,
-  task,
   trialBalance,
   withThreeInOne,
 } from '../helpers/three-in-one.js';
@@ -61,9 +60,14 @@ test('a shipment comes back at what it left at and its money goes back', async (
       cost: '3.1',
       receivedAt: () => minuteAfter(Date.now()),
     });
-    await o.visit(order);
-    await task(o, 'Bill lines');
-    const invoice = await issueDraftInvoice(o, 'Customer A', 'Order 1, whole');
+    // Typed: "Bill lines" names neither the invoice nor its line, and a credit
+    // is pointed at both by name (gap found by BATCH-256).
+    const invoice = await billShipment(
+      o,
+      'Order 1, whole',
+      '35',
+      'Kits of Order 1',
+    );
     const payment = await money(o, 'Customer payments', {
       name: 'Transfer 1',
       customer: 'Customer A',
@@ -84,12 +88,6 @@ test('a shipment comes back at what it left at and its money goes back', async (
     // is paid, so the credit is the customer's, and it is paid back from it.
     // PLACE FOR RETURN-PART-1 slice 3: a confirmed return offers this credit
     // with its lines and amounts filled in; here they are typed.
-    // What the invoice calls the line is what the credit's picker calls it.
-    await o.visit(invoice.address);
-    const line = (await o.tables())
-      .flatMap((table) => table.rows.flat())
-      .find((cell) => cell.includes('Goods of Order 1'));
-    assert.ok(line, 'the invoice does not name the order line it bills');
     await ownList(o, 'Credit notes');
     await o.press('New');
     await o.fill('Name', 'Kits back');
@@ -99,7 +97,7 @@ test('a shipment comes back at what it left at and its money goes back', async (
     await o.choose('Invoice', 'whole', 'Order 1, whole');
     await o.fill('Line 1 item', ITEM);
     await o.fill('Line 1 amount', '35');
-    await o.choose('Line 1 invoice line', 'Goods of', line);
+    await o.choose('Line 1 invoice line', 'Kits', 'Kits of Order 1');
     await o.press('Save draft');
     const credit = o.record();
     assert.deepEqual(

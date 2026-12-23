@@ -848,21 +848,48 @@ export async function move(o: OwnerClicks, label: string) {
 }
 
 /** Date and issue the customer's draft invoice; its record and rows. */
-export async function issueDraftInvoice(
-  o: OwnerClicks,
-  customer: string,
-  /** A drafted invoice has no name, and a credit's picker shows only names. */
-  name?: string,
-) {
+export async function issueDraftInvoice(o: OwnerClicks, customer: string) {
   await ownList(o, 'Customer invoices');
   await o.openRow(customer, 'Draft');
   const record = o.record();
   await o.press('Edit');
-  if (name) await o.fill('Name', name);
   await o.fill('Document date', companyToday());
   await o.press('Save draft');
   const address = o.address();
   return { record, address, ...(await issue(o)) };
+}
+
+/**
+ * PLACE FOR BILL-TAKEN-1 / PRICED-SUPPLY-1: billing exactly what a slip took.
+ * Until it joins, "Bill lines" bills the whole order whatever was shipped, so
+ * the invoice of one shipment is typed by hand (gap table, row D3).
+ */
+export async function billShipment(
+  o: OwnerClicks,
+  name: string,
+  amount: string,
+  /** The line's own words, by which a credit's picker finds it. */
+  words: string,
+) {
+  await ownList(o, 'Customer invoices');
+  await o.press('New');
+  await o.fill('Name', name);
+  await o.fill('Currency', 'CAD');
+  await o.fill('Document date', companyToday());
+  await o.choose('Customer', 'Customer', 'Customer A');
+  await o.fill('Line 1 item', words);
+  await o.fill('Line 1 amount', amount);
+  await o.press('Save draft');
+  const record = o.record();
+  const { rows, number } = await issue(o);
+  assert.deepEqual(
+    rows.map((row) => [row[0], row.at(-2), row.at(-1)]),
+    [
+      ['1100 Accounts receivable', amount + '.00', ''],
+      ['4000 Revenue', '', amount + '.00'],
+    ],
+  );
+  return { record, number };
 }
 
 /** Issue of the document on screen: what its review showed, its number. */
