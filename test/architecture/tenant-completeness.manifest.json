@@ -1,7 +1,7 @@
 {
   "schemaVersion": "northstar.tenant-completeness-manifest/v1",
   "tenantIndependentDefinition": "A table is tenant-independent only when its rows represent a database-wide kernel mechanism or immutable content deliberately shared across tenants; business records are never tenant-independent, and absence of a tenant column is not evidence.",
-  "expectedTableCount": 330,
+  "expectedTableCount": 331,
   "tables": [
     {
       "schema": "north_star_internal",
@@ -655,6 +655,12 @@
       "classification": "tenant-independent",
       "reasonCode": "shared-immutable-catalog",
       "reason": "Migrations define the engine grants each registered capability needs, for every deployment. Seat and role grants derived from it carry the tenant and environment."
+    },
+    {
+      "schema": "north_star_internal",
+      "table": "staff_workflow_decision_openings",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
     },
     {
       "schema": "platform",

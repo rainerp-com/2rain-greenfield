@@ -11873,7 +11873,7 @@ async function assertWorkflowWriteFence(
           ],
         )
         .catch((error: unknown) => {
-          // SIGNIN-YES-1: the step's signed yes is asked again here (0293).
+          // SIGNIN-YES-1: the step's signed yes is asked again there.
           if ((error as { code?: unknown }).code !== 'PZ002') throw error;
           throw failure(
             'WORKFLOW_APPROVAL_LAPSED',
