@@ -517,6 +517,21 @@
           "file": "test/postgres/merge-returns.test.ts",
           "name": "a slip put back whole after the merge comes in as the part that stayed",
           "expected": "a whole return did not reach the part that stayed"
+        },
+        {
+          "file": "test/postgres/merge-returns-books.test.ts",
+          "name": "the person reads where the goods come in before they confirm",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/merge-returns-books.test.ts",
+          "name": "a return that waits for a merge to commit is asked to be read again, and then lands",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/merge-returns.test.ts",
+          "name": "goods do not come back into a part that is kept by number since",
+          "expected": "Missing expected rejection"
         }
       ]
     },
