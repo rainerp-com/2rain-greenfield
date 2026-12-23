@@ -55,6 +55,11 @@
           "file": "test/postgres/staff-workflow-decision.test.ts",
           "name": "many waiting steps never push another decision off the list",
           "expected": "waiting steps pushed another decision off the list"
+        },
+        {
+          "file": "test/postgres/staff-workflow-decision.test.ts",
+          "name": "the person sees the exact step, and only in its own company",
+          "expected": "the oldest waiting step is not listed"
         }
       ]
     },

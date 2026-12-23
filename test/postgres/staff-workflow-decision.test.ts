@@ -643,6 +643,7 @@ test(
                       row.target === steps.yes.run &&
                       row.company === COMPANY,
                   ),
+                  'the oldest waiting step is not listed',
                 );
                 const { terms } = await review(choice(steps.yes.run));
                 const [step] = (terms as { targets: Record<string, unknown>[] })
