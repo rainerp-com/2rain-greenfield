@@ -1,3 +1,4 @@
+import { declaresChargeStages } from './charge-stages.js';
 import {
   LOCKED_STAGE_OPERATION_READER,
   declaresLockedStages,
@@ -341,8 +342,8 @@ export function postingOperationReaderFloors(
   // move's evidence.
   if (declaresSignedMove(revision)) declared.push(SIGNED_MOVE_OPERATION_READER);
   // BOOKED-STAGES-1: a runtime below this rung does not know that a stage
-  // stops edits.
-  if (declaresLockedStages(revision))
+  // stops edits, nor that charges are generated only in some stages.
+  if (declaresLockedStages(revision) || declaresChargeStages(revision))
     declared.push(LOCKED_STAGE_OPERATION_READER);
   // SHARED-NAMES-1: a runtime below this rung would not show the reviewer, nor
   // decide, that a role sees the names every company shares.

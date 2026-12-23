@@ -31,6 +31,10 @@ const id = (suffix: string) => 'northstar.app:' + suffix;
 const ZONE = 'America/Edmonton';
 const WAY =
   /It cannot be edited in its present stage: press “Change the contract” first\./u;
+const ONLY =
+  /^SEMANTIC_OPERATION_INPUT_INVALID: Nothing was drafted\. Charges are generated only while this record is “Contracted” or “Closed”; it is /u;
+const FROM_QUOTE =
+  /it is “Quote”\. Press “Approve”, then “Contract” first, each with the approval or signature it asks for\.$/u;
 type Booking = { bookingId: string; revision: number; state: string };
 
 /** Wall time in the business zone, `days` from today at `hour`. */
@@ -183,7 +187,7 @@ test(
             { customer: f.morgan },
           )
         ).recordId;
-      const contract = async (local: string, record: string) => {
+      const approve = async (local: string, record: string) => {
         const login = new URL(f.databaseUrl);
         login.username = 'north_star_runtime';
         const pool = new pg.Pool({ connectionString: login.href });
@@ -218,6 +222,9 @@ test(
           await pool.end();
         }
         assert.equal(await move(local, record, 'approve'), 'succeeded');
+      };
+      const contract = async (local: string, record: string) => {
+        await approve(local, record);
         assert.equal(await move(local, record, 'contract'), 'succeeded');
       };
       const publish = async (local: string, rate: string) => {
@@ -323,7 +330,7 @@ test(
           reason: null,
         });
       };
-      const generate = async (local: string, record: string) => {
+      const generateOf = async (local: string) => {
         const operation = await f.app.runtime.entry.run({}, (view) => {
           const { billingPlans } = view.projections.surface.payload as {
             readonly billingPlans: readonly {
@@ -341,7 +348,20 @@ test(
             )!.bindings!.drafts!.generateOperationId,
           );
         });
-        return said(invoke(operation.split(':operation.')[1]!, local, record));
+        return operation.split(':operation.')[1]!;
+      };
+      const generate = async (local: string, record: string) =>
+        said(invoke(await generateOf(local), local, record));
+      /** Refused in this stage, with the way on, and nothing drafted. */
+      const notBilledHere = async (
+        local: string,
+        record: string,
+        way: RegExp,
+      ) => {
+        const answer = await generate(local, record);
+        assert.match(answer, ONLY, 'charges are generated in this stage');
+        assert.match(answer, way);
+        assert.deepEqual(await billed(record), []);
       };
       const billed = async (record: string) =>
         (
@@ -370,6 +390,39 @@ test(
             ),
           ),
         );
+      };
+
+      const pageOf = (local: string, record: string) => {
+        const page = new URL('/', f.app.baseUrl);
+        page.searchParams.set('surface', id(`surface.${local}_detail`));
+        page.searchParams.set('record', record);
+        page.searchParams.set(
+          id(`parameter.${local}_get_legal_entity_scope`),
+          company,
+        );
+        return page;
+      };
+      /** What the page says before a person confirms the action. */
+      const confirming = async (
+        local: string,
+        record: string,
+        action: string,
+      ) => {
+        const page = pageOf(local, record);
+        const answer = await fetch(page, {
+          method: 'POST',
+          redirect: 'manual',
+          headers: {
+            origin: page.origin,
+            cookie: 'northstar-demo-actor=manager',
+          },
+          body: new URLSearchParams({
+            operationId: id(`operation.${local}_action_${action}`),
+            recordId: record,
+            expectedRevision: String(await revisionOf(local, record)),
+          }),
+        });
+        return answer.text();
       };
 
       await t.test(
@@ -416,31 +469,16 @@ test(
             await edit(visit, record, 'starts_at', at(real[0])),
             'succeeded',
           );
-          await contract(visit, record);
-          // Closing now would leave the time unbilled: the page says so.
-          const page = new URL('/', f.app.baseUrl);
-          page.searchParams.set('surface', id(`surface.${visit}_detail`));
-          page.searchParams.set('record', record);
-          page.searchParams.set(
-            id(`parameter.${visit}_get_legal_entity_scope`),
-            company,
+          await notBilledHere(visit, record, FROM_QUOTE);
+          await approve(visit, record);
+          await notBilledHere(
+            visit,
+            record,
+            /it is “Approved”\. Press “Contract” first, with the approval or signature it asks for\.$/u,
           );
-          const closing = async () => {
-            const answer = await fetch(page, {
-              method: 'POST',
-              redirect: 'manual',
-              headers: {
-                origin: page.origin,
-                cookie: 'northstar-demo-actor=manager',
-              },
-              body: new URLSearchParams({
-                operationId: id(`operation.${visit}_action_close`),
-                recordId: record,
-                expectedRevision: String(await revisionOf(visit, record)),
-              }),
-            });
-            return answer.text();
-          };
+          assert.equal(await move(visit, record, 'contract'), 'succeeded');
+          // Closing now would leave the time unbilled: the page says so.
+          const closing = () => confirming(visit, record, 'close');
           assert.match(
             await closing(),
             /Not billed yet: CAD 45\.00 before tax\. Generate charges first, or after this\. You can still confirm\./u,
@@ -477,11 +515,93 @@ test(
             await edit(trip, record, 'ends_at', at(real[1])),
             'succeeded',
           );
+          await notBilledHere(trip, record, FROM_QUOTE);
           await contract(trip, record);
           assert.equal(await generate(trip, record), 'succeeded');
           assert.deepEqual(await billed(record), ['18000']);
         },
       );
+
+      await t.test(
+        'Generate and Change the contract at the same moment: nothing is drafted from the Quote, then billed once',
+        async () => {
+          const own = [wall(-8, 9), wall(-5, 9)] as const;
+          const record = await make(visit, 'Same moment', ...own);
+          await contract(visit, record);
+          const booking = await booked(visit, 'tool', record, own, own);
+          await outAndBack(visit, 'tool', record, booking, own[0], wall(-7, 9));
+          assert.match(
+            await confirming(visit, record, 'cancel_contract'),
+            /Not billed yet: CAD 45\.00 before tax\. Generate charges first: after this they can no longer be generated\. You can still confirm\./u,
+          );
+          // The move waits first for the record's row, Generate behind it.
+          const holder = await f.pool.connect();
+          const waiting = async (count: number) => {
+            for (let k = 0; k < 200; k += 1) {
+              const { rows } = await f.pool.query<{ n: number }>(
+                "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'",
+              );
+              if (rows[0]!.n >= count) return;
+              await new Promise((done) => setTimeout(done, 50));
+            }
+            assert.fail(`${String(count)} requests never waited for the row`);
+          };
+          const table = (
+            await f.pool.query<{ name: string }>(
+              `SELECT format('%I.%I',n.nspname,c.relname) AS name FROM pg_class c
+                 JOIN pg_namespace n ON n.oid=c.relnamespace
+                 JOIN pg_attribute a ON a.attrelid=c.oid AND a.attname='record_id'
+                 JOIN pg_attribute k ON k.attrelid=c.oid AND k.attname='archived_at'
+                WHERE c.relkind='r'`,
+            )
+          ).rows;
+          await holder.query('BEGIN');
+          let change: Promise<string>;
+          let charge: Promise<string>;
+          try {
+            let held = 0;
+            for (const { name } of table)
+              held +=
+                (
+                  await holder.query(
+                    `SELECT 1 FROM ${name} WHERE record_id=$1 FOR UPDATE`,
+                    [record],
+                  )
+                ).rowCount ?? 0;
+            assert.ok(held > 0, 'the record has no row to wait for');
+            change = move(visit, record, 'change_the_contract');
+            await waiting(1);
+            charge = generate(visit, record);
+            await waiting(2);
+          } finally {
+            await holder.query('ROLLBACK');
+            holder.release();
+          }
+          assert.equal(await change, 'succeeded');
+          assert.match(await charge, /SEMANTIC_OPERATION_INPUT_INVALID/u);
+          assert.deepEqual(await billed(record), []);
+          await notBilledHere(visit, record, FROM_QUOTE);
+          assert.match(
+            await confirming(visit, record, 'cancel_quote'),
+            /Not billed yet: CAD 45\.00 before tax\. Charges are generated only while this record is “Contracted” or “Closed”: after this it can never be billed\. You can still confirm\./u,
+          );
+          await contract(visit, record);
+          assert.equal(await generate(visit, record), 'succeeded');
+          assert.deepEqual(await billed(record), ['4500']);
+          assert.equal(await generate(visit, record), 'succeeded');
+          assert.deepEqual(await billed(record), ['4500']);
+        },
+      );
+
+      await t.test('a cancelled record is never billed', async () => {
+        const record = await make(visit, 'Gone', wall(-8, 9), wall(-5, 9));
+        assert.equal(await move(visit, record, 'cancel_quote'), 'succeeded');
+        await notBilledHere(
+          visit,
+          record,
+          /it is “Cancelled”\. No action takes it to such a stage, so its charges can no longer be generated\.$/u,
+        );
+      });
     });
   },
 );

@@ -50,6 +50,14 @@ import {
   type DraftingModel,
   type PriceRuleChoice,
 } from '../../packages/customization/src/index.js';
+import {
+  chargeStagesOf,
+  declaresChargeStages,
+  isGenerateCharges,
+} from '../../packages/canonical-model/src/charge-stages.js';
+import { LOCKED_STAGE_OPERATION_READER } from '../../packages/canonical-model/src/locked-stages.js';
+import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
+import { renderReleaseDiff } from '../../packages/customization/src/render.js';
 import { editLimitChanges } from '../../packages/customization/src/signed-terms.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 
@@ -457,6 +465,90 @@ test('one design carries stock, stages, an approval, the booking limit and amoun
   assert.match(words, /Hand over moves one from the first place/u);
   assert.match(words, /Agreed price, Fee, Deposit/u);
   assert.doesNotMatch(words, /does not move stock/u);
+});
+
+const generateOf = (d: Row) =>
+  (d.operations as Row[]).filter((o) => isGenerateCharges(o));
+
+test('review B2: charges are generated only where the unit is booked, and once it is closed', () => {
+  const billed = stored(
+    staged.authored,
+    draftPriceRule(staged.authored, rule()),
+  );
+  const [generate, ...others] = generateOf(billed.authored);
+  assert.ok(generate && !others.length);
+  assert.deepEqual(
+    chargeStagesOf(generate.precondition)?.states.map(
+      (s) => s.split('service_visits_')[1],
+    ),
+    ['contracted', 'closed'],
+    'charges can be generated in other stages',
+  );
+  // An older program would ignore the limit, so it refuses the release, also
+  // when no stage is locked.
+  const unlocked = structuredClone(
+    normalizeApplicationPackage(billed.authored),
+  ) as unknown as Row;
+  for (const machine of unlocked.stateMachines as Row[])
+    for (const state of machine.states as Row[]) delete state.editing;
+  assert.ok(
+    postingOperationReaderFloors(unlocked as never).includes(
+      LOCKED_STAGE_OPERATION_READER,
+    ),
+    'an older program would charge in every stage',
+  );
+  const said =
+    /“Generate charges” works only while a Service visits is “Contracted” or “Closed”; while it is “Quote” or “Approved” or “Cancelled” it is refused\./u;
+  assert.match(
+    priceRuleSentences(staged.authored, rule()).join('\n'),
+    said,
+    'the author is not told',
+  );
+  assert.match(
+    renderReleaseDiff({
+      diff: { changes: [] } as never,
+      from: normalizeApplicationPackage(staged.authored) as never,
+      to: normalizeApplicationPackage(billed.authored) as never,
+      storage: [],
+    }).text,
+    said,
+    'the approver is not told',
+  );
+  // The staff worker refuses the same rule with the limit left out, or
+  // with another stage in it.
+  assert.ok(matchesPriceRule(staged.authored, billed.patch));
+  for (const change of [
+    (m: Row) => delete m.stages,
+    (m: Row) => (m.stages as { states: string[] }).states.pop(),
+  ]) {
+    const open = structuredClone(billed.patch);
+    change(members(open).at(-1) as unknown as Row);
+    assert.ok(
+      !matchesPriceRule(staged.authored, open),
+      'a rule without the limit is admitted',
+    );
+  }
+  // A second rule joins the one Generate and leaves its limit.
+  const joined = stored(
+    billed.authored,
+    draftPriceRule(billed.authored, fee()),
+  );
+  assert.deepEqual(
+    generateOf(joined.authored)[0]?.precondition,
+    generate.precondition,
+  );
+  assert.equal(generateOf(joined.authored).length, 1);
+});
+
+test('without stages a price rule limits nothing and keeps its bytes', () => {
+  const [generate] = generateOf(second.authored);
+  assert.ok(generate && !('precondition' in generate));
+  assert.equal(declaresChargeStages(second.authored), false);
+  assert.ok(!('stages' in members(second.patch).at(-1)!));
+  assert.doesNotMatch(
+    priceRuleSentences(first.authored, rule()).join('\n'),
+    /works only while/u,
+  );
 });
 
 test('each choice stands alone and in every combination, and is admitted by the rebuild', () => {

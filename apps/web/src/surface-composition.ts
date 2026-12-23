@@ -1,4 +1,5 @@
 import { resolveTypedEntry } from '../../../packages/canonical-model/src/date-time-field.js';
+import { isGenerateCharges } from '../../../packages/canonical-model/src/charge-stages.js';
 import { hoursNotBillable } from './booking-billing-hours.js';
 import { availablePopups } from '../../../packages/runtime/src/popup-actions.js';
 import type { CompiledPopup } from '../../../packages/canonical-model/src/popup-actions.js';
@@ -771,6 +772,9 @@ export function firstStepGuardHolds(
   ).find((candidate) => candidate.operationId === step.operation.targetId);
   const entityId = surfaceSourceEntityId(view, surface);
   if (!operation || entityId === null) return true;
+  // BOOKED-STAGES-1: Generate charges stays offered in a stage it refuses:
+  // its own review says why, and which action comes first.
+  if (isGenerateCharges(operation)) return true;
   // TAKE-OFFER-1: Take reads back its slip, so its declared record steps are
   // asked here, before the read-back test below would pass it unasked.
   if (

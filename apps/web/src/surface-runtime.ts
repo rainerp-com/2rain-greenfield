@@ -1,3 +1,6 @@
+import { isGenerateCharges } from '../../../packages/canonical-model/src/charge-stages.js';
+import { chargeStageRefusal } from '../../../packages/runtime/src/charge-stages.js';
+import { wayToEdit } from '../../../packages/runtime/src/way-to-edit.js';
 import { isDeepStrictEqual } from 'node:util';
 import type {
   RecordAdditionOffers,
@@ -8410,14 +8413,47 @@ async function moveUnbilledWarning(
     .catch(() => null);
   if (!read)
     return 'Whether everything is billed could not be shown. Check the charges before you go on.';
+  // Whether its charges can be generated where it stands, and after the move.
+  const generate = catalog.find(
+    (o) =>
+      isGenerateCharges(o) &&
+      registeredSemanticQueryFromPinnedView(view, o.readBackQueryId)
+        ?.sourceEntityId === entity,
+  );
+  const stopped = (state: string) =>
+    generate
+      ? chargeStageRefusal(view, entity, generate.precondition, state)
+      : null;
+  const [here, after] = [
+    stopped(effect.fromStateId),
+    stopped(effect.toStateId),
+  ];
   const charge = read.status === 'read' ? read.cells[recordId] : undefined;
-  if (!charge) return undefined;
-  if (charge.status === 'refused')
-    return `What is not billed yet could not be worked out: ${charge.reason} You can still confirm.`;
+  if (!charge)
+    return after
+      ? 'Whether everything is billed is not shown to you. After this nothing more can be billed for this record. You can still confirm.'
+      : undefined;
+  if (charge.status === 'refused') {
+    const editable = (state: string) =>
+      wayToEdit(view, entity, { [effect.stateFieldId]: state });
+    const lost = after
+      ? 'After this nothing more can be billed for this record. '
+      : editable(effect.toStateId)?.length === 0 &&
+          editable(effect.fromStateId)?.length !== 0
+        ? 'After this the record can no longer be changed; if it has to be changed to be billed, do that first. '
+        : '';
+    return `What is not billed yet could not be worked out: ${charge.reason} ${lost}You can still confirm.`;
+  }
   return /^0(?:\.0+)?$/u.test(charge.unbilled) ||
     charge.unbilled.startsWith('-')
     ? undefined
-    : `Not billed yet: ${charge.currency} ${charge.unbilled} before tax. Generate charges first, or after this. You can still confirm.`;
+    : `Not billed yet: ${charge.currency} ${charge.unbilled} before tax. ${
+        here
+          ? `Charges are generated only while this record is ${here.allowed}: after this it can never be billed.`
+          : after
+            ? 'Generate charges first: after this they can no longer be generated.'
+            : 'Generate charges first, or after this.'
+      } You can still confirm.`;
 }
 
 /** DEPOSIT-HOLD-1: issued holds only; null when any figure is missing. */

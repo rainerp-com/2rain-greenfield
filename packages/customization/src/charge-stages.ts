@@ -1,0 +1,118 @@
+import {
+  bookingStatesPrecondition,
+  bookingStatesTargets,
+} from './booking-states.js';
+import { chargeStagesOf } from '../../canonical-model/src/charge-stages.js';
+
+/**
+ * BOOKED-STAGES-1 (review B2): in which stages of a record its charges may be
+ * generated. Where a booking is limited to stages, the record is agreed only
+ * there: the charges are generated there and in the stages after it that do
+ * not lead back to booking (a record closed after its booking). Never in a
+ * stage before it, whichever way the record came there, and never in one that
+ * only a cancelling action reaches. With no such limit nothing is limited.
+ */
+type Row = Record<string, unknown>;
+const rows = (source: unknown, key: string): Row[] => {
+  const value = (source as Row | null)?.[key];
+  return Array.isArray(value) ? (value as Row[]) : [];
+};
+const target = (value: unknown) =>
+  String((value as Row | undefined)?.targetId ?? '');
+
+export interface ChargeStages {
+  readonly stateField: string;
+  readonly states: readonly string[];
+}
+
+const machineOf = (source: unknown, entityId: string) =>
+  rows(source, 'stateMachines').find(
+    (m) => m.lifecycle !== 'retired' && target(m.entity) === entityId,
+  );
+
+/** The stages, in the lifecycle's own order; null when nothing limits them,
+ * none when the stages of its bookings lead to no common one. */
+export function chargeStagesFor(
+  source: unknown,
+  entityId: string,
+): ChargeStages | null {
+  const limits = bookingStatesTargets(source).filter(
+    (t) => t.ownerEntity === entityId && t.current,
+  );
+  const [first] = limits;
+  if (!first) return null;
+  const machine = machineOf(source, entityId);
+  const moves = rows(machine, 'transitions')
+    .filter((t) => t.meaning !== 'cancels')
+    .map((t) => ({ from: target(t.fromState), to: target(t.toState) }));
+  const reach = (from: readonly string[]) => {
+    const seen = new Set(from);
+    for (const state of seen)
+      for (const move of moves) if (move.from === state) seen.add(move.to);
+    return seen;
+  };
+  // Several roles: only the stages every one of them allows.
+  const allowed = limits.map(({ current }) => {
+    const booking = current!;
+    const after = reach(booking);
+    return (state: string) =>
+      booking.includes(state) ||
+      (after.has(state) &&
+        ![...reach([state])].some((next) => booking.includes(next)));
+  });
+  const states = rows(machine, 'states')
+    .map((s) => String(s.stateId))
+    .filter((state) => allowed.every((allows) => allows(state)));
+  return { stateField: first.stateField, states };
+}
+
+/** The limit as the operation carries it. */
+export const chargeStagesPrecondition = (stages: ChargeStages) =>
+  bookingStatesPrecondition({
+    stateField: stages.stateField,
+    states: [...stages.states],
+  });
+
+/** Whether a stored limit names the lifecycle the record has. */
+export function chargeStagesKnown(
+  source: unknown,
+  entityId: string,
+  stages: ChargeStages,
+): boolean {
+  const machine = machineOf(source, entityId);
+  const known = rows(machine, 'states').map((s) => String(s.stateId));
+  const [space, local] = String(machine?.machineId).split(':');
+  const field =
+    (machine?.stateField as Row | undefined)?.fieldId ??
+    `${space}:derived_state_field.${local}`;
+  return (
+    field === stages.stateField &&
+    new Set(stages.states).size === stages.states.length &&
+    stages.states.every((state) => known.includes(state))
+  );
+}
+
+/** What the author, the approver and the assistant's reader are told. */
+export function chargeStagesSentence(
+  source: unknown,
+  entityId: string,
+  label: string,
+  generate: string,
+  precondition: unknown,
+): string | null {
+  const limit = chargeStagesOf(precondition);
+  if (!limit) return null;
+  const machine = machineOf(source, entityId);
+  const names = (states: readonly string[]) =>
+    rows(machine, 'states')
+      .filter((s) => states.includes(String(s.stateId)))
+      .map((s) => `“${String(s.label)}”`)
+      .join(' or ');
+  const others = rows(machine, 'states')
+    .map((s) => String(s.stateId))
+    .filter((state) => !limit.states.includes(state));
+  return (
+    `“${generate}” works only while a ${label} is ${names(limit.states)}` +
+    (others.length ? `; while it is ${names(others)} it is refused.` : '.')
+  );
+}

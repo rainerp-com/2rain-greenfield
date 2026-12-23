@@ -14,6 +14,7 @@ import {
   draftBookableResource,
   draftBookingSlot,
 } from './booking-slot.js';
+import { chargeStagesSentence } from './charge-stages.js';
 import { slotStockTargets } from './booking-slot-stock.js';
 import { draftBookingStates } from './booking-states.js';
 import {
@@ -1108,8 +1109,8 @@ export function bookedRecordSentences(
           `Each of the ${label} starts as a Quote. ${approvalWords(authored, choice.approval)} Then Contract, then Close. An approved one can go back to Quote with Revise, and any of them can be cancelled before it is closed.`,
           `${booked} can be held, confirmed or moved only while the record is Contracted. While one is held, confirmed or out, the record cannot be closed or cancelled.`,
           `The fields of ${label} can be edited only while it is a Quote. To change an approved one, press Revise: it is a Quote again, the approval no longer counts, and it has to be approved again.`,
-          `To change a contracted one, press ${BOOKED_STAGES.change}: it is a Quote again and has to be approved${choice.contract ? ' and signed' : ''} again. That is refused while ${booked} is held, confirmed or out. If the hours really used differ from the record’s own dates, change the record this way once ${booked} is back; only then can those hours be billed.`,
-          `One can be closed while time is not billed yet or a deposit is still held for it. The confirmation says so; it does not refuse.`,
+          `To change a contracted one, press ${BOOKED_STAGES.change}: it is a Quote again and has to be approved${choice.contract ? ' and signed' : ''} again. That is refused while ${booked} is held, confirmed or out. If the hours really used differ from the record’s own dates, change the record this way once ${booked} is back; only then can those hours be billed. Until it is Contracted again its charges cannot be generated.`,
+          `One can be closed while time is not billed yet or a deposit is still held for it. The confirmation says so; it does not refuse. A closed one can still be billed, a cancelled one never.`,
           ...(choice.contract
             ? [
                 `${choice.contract.title.trim()} can be made and sent only while the record is Approved. After Revise, one that was sent can no longer be signed, and one that was signed no longer counts: void that signature before you ask again.`,
@@ -1174,8 +1175,35 @@ export function priceRuleSentences(
       : `Its charges go onto a draft ${invoice}.`,
     `A person presses Generate charges on the record. That drafts every price rule of ${record} onto one ${invoice}, and never the same time or fee twice. Issuing the invoice is a separate step.`,
     ...(units.length > 1 ? [reasonSentence(authored, choice, invoice)] : []),
+    ...chargeStageWords(authored, choice, record),
     `This sets no price. After it is live, publish ${units.length === 1 ? 'the price' : 'all its prices together'} on one of the records${priceStages(authored, choice.record)}.`,
   ];
+}
+
+/** In which stages its charges are generated, read from the change itself. */
+function chargeStageWords(
+  authored: unknown,
+  choice: PriceRuleChoice,
+  record: string,
+): string[] {
+  const change = draftPriceRule(authored, choice);
+  if (change.kind !== 'changeSet') return [];
+  const made = applied(authored, change.patches).authored;
+  const plan = ((made.billingPlans ?? []) as Json[]).find(
+    ({ id }) => id === choice.name.trim(),
+  );
+  const drafts = (plan?.bindings as Json | undefined)?.drafts;
+  const generate = (made.operations as Json[]).find(
+    (o) => o.operationId === (drafts as Json | undefined)?.generateOperationId,
+  );
+  const said = chargeStagesSentence(
+    made,
+    choice.record,
+    record,
+    String(generate?.label),
+    generate?.precondition,
+  );
+  return said ? [said] : [];
 }
 
 /** A price is published from a record that can still be edited: the price's

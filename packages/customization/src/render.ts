@@ -1,3 +1,4 @@
+import { chargeStagesSentence } from './charge-stages.js';
 import {
   BY_NAME_COPIES_SENTENCE,
   BY_NAME_SENTENCE,
@@ -2636,6 +2637,17 @@ function billingBindingSentence(
     parts.push(
       `Once this is live and priced, “${generate}” on an existing “${billedLabel}” drafts these charges for its earlier dates too.${billedBefore}`,
     );
+  // BOOKED-STAGES-1: where Generate is limited to stages, its approver reads it.
+  const stages =
+    generate &&
+    chargeStagesSentence(
+      to,
+      billed,
+      billedLabel,
+      generate,
+      generates?.precondition,
+    );
+  if (stages) parts.push(stages);
   if (beside.length) {
     const plans = (list: typeof beside) => listed(list.map((p) => `“${p.id}”`));
     parts.push(
