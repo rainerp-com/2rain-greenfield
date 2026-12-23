@@ -1,60 +1,64 @@
-Verdict: REVISE
-2e185492aa1c0ca5a43f1c24741e56f37a4312a6
+Verdict: ACCEPT
+c20747de6e061bcbfe56d987af7eb4f09cf0e748
 
-Independent review, round 3 (rounds 1 and 2 are kept as `.r1.md` and `.r2.md`). Range: 972595809, 2aa52e79d, f8788630c, 84747da9b, cdc21e493, 3c6775d22, 8555b7f45 and 2e185492a. The tip had not moved when I finished. Nothing foreign was merged since round 2: the branch still carries RETURN-CREDIT-1 b30e1ad74, and that join is owed.
+Independent review, round 4. The verdict is for part 1 (c20747de6). Part 2, the join, is judged apart below: it is nearly whole at the tip 24c500730, but it is not closed. The tip had not moved when I finished. Rounds 1 to 3 are kept as `.r1.md`, `.r2.md` and `.r3.md`.
 
-Both defects of round 2 are cured as the ruling words them, and the money holds. One defect remains: round 2's defect 1, for a rental rule with several prices. The fix is one line, and the branch needs another commit for the join anyway.
+## 1. Part 1: ACCEPT, no blocking defect
+Round 3's defect is cured at its cause, not at its symptom.
+- Every supplier must now state whether its words name the billed thing (`ReplacedLine.names`, never optional): Bill lines and Collect yes, Bill time yes (as ruled), Generate no, Bill what was taken no. Where they do not, the billed record itself is compared (texts, numbers, dates, choices, links).
+- A unit exchanged during a hire leaves the record as it was. Generate now asks the bookings' own history since the draft (`serviceUseSameThings`). An exchange, another booking, or more history than one page counts as another thing. A return, a pause or a changed time leaves the words.
+- I rebuilt my own random model for the new rule and ran it on the tip's code: 6,077 presses over five kinds of button. Never did words about one thing stay on another, never were typed words lost without being quoted, and no line was missing or doubled. The 11 cases it did list are my model writing "2.0" for "2": the words went and were quoted, the safe side.
+- A stored cursor of another kind cannot reach the history question: Customize cannot change what a live price rule reads.
 
-## Blocking
+Small, for the record, none blocking:
+- A booking for a class that gets its unit after the draft reads as another unit: words quoted, not lost.
+- A record of two bookings of which the first is cancelled after the draft, at the same quantity, reads as the same thing: words about the cancelled unit stay. Rare.
+- More than 1 MB of booking changes since the draft makes the press fail (`booking.usageLimit`) instead of answering "another". Practically out of reach.
+- Two items with the same name and no code are not told apart by Bill lines and Collect. Known and listed.
 
-**Under a price rule with several prices (day, week, four weeks), typed words that name another machine stay on the invoice, and nothing says so.** `open-item-capability-executor.ts`, `keepTypedWords` (`says`); `billing-generate.ts`, `replacedCharge`.
-- The rule is now: where the button writes nothing, look at the whole billed record; where it writes something, compare only its words. For Generate with two or more prices the button does write, but only which rates it used and why (`timeChargeWords`). Those words never name the record. So they are "the same" when the record bills another machine, and nothing else is asked: `bills` is only the quantity.
-- Scenario, by ordinary pages: a hire "Loader 7" with day, week and four-week prices. Generate drafts 1,000.00. The person types "Loader 7, first four weeks". The hire is corrected to Loader 8, same dates and prices. Issue refuses and says to use the button again. Generate drafts the line again with "Loader 7, first four weeks" and no note. Issue succeeds: invoice, PDF and customer link name the wrong machine.
-- Run: the real `writeSuppliedDraft` of this SHA on a stand-in database. One price: line blank, words quoted. Several prices, same steps: "Loader 7, first four weeks" stored, nothing said. That Generate really drafts the line again after such an edit is from reading; the lane's one-price test shows the same path.
-- Fairness: the ruling says "where the button wrote nothing", so its letter is met, and the record lists "a typed addition that only another text of the record contradicts stays". For "Lamp" with a serial number that is a fair limit. Here the button says nothing at all about what is hired, which is why the one-price rule was put on the list. Round 2 (and so the ruling) named only the one-price case. Several prices are the usual rental rule, and the lane's own new test types "First four weeks, tower 3" on one.
-- Fix: `says` may count only words that name what is billed. Let the supplier state it (required, like `replaces`): yes for Bill lines and Collect, no for Generate. "Bill what was taken" writes only quantity and slip, so no there too, if simple. Not for Bill time: its claim keeps no revision, so every press would drop the words.
-- Tests: the one-price test of `invoice-words-charges` once more on a rule with several prices: another name, another linked record; and a stage or a form saved as it was keeps the words. One control that lets rate words count as naming.
+## 2. A changed link
+Done. `invoice-words-other-link.test.ts` changes the link through a real operation with its change document. The control `invoice-words-another-link` takes the links out of the comparison, and the test then finds the old words.
 
-## 1. Round 2's defects
-- **Defect 1, a button that writes nothing: cured** for Bill lines, a name not found or not readable, Collect and one-price rules. Any text, link, number, date or choice of the billed row that changed blanks the line and quotes the words; a stage, a yes/no or the line's place does not. A revision without a change document counts as a change, which is the safe side.
-- **Defect 2, "Ready to bill": cured.** The list shows the press's notes beside the amount, escaped; who may not read invoice lines gets the sentence without the words.
-- **Small ones: cured.** No name in a field that must be unique, and the preview says so. "Drafted anew" and "went with the lines that were taken off it" are two sentences, and equal words are not quoted.
-- **My own model.** The packet's real writer, claim record, change check and sentences on a stand-in database; the oracle is mine and does not use the packet's rules. Random orders of draft, type (two text fields), clear, change the source (ten kinds of change), change an amount by hand, take a line off, remove the source, switch the button between words and none, draft again. Five kinds of button, about 75,000 presses. No words of another thing kept, none lost unsaid, no line missing or double, every amount right. With the new comparison taken out, the same model reports 1,558 cases, so it can see the defect. For slips, time and charges the oracle knew only what those buttons compare; the case above was tried by itself.
-- Issue, void and credit were not in the model; that code is unchanged since round 2. After a void or credit a line is drafted without a predecessor, so it gets the button's words.
+## 3. Part 2, point by point (24c500730)
+| Point of the ruling | State |
+|---|---|
+| Merge of RETURN-CREDIT-1 | Done up to e1a45e308. Its round 4 (tip b24f89289) is NOT in |
+| Own copy of 0255 deleted | Done. `0261_supplied_quantity_claims.sql` is the only one |
+| Reader above every family | Done for its own tree (179), but the number must change, see 4 |
+| `asDrafted` with the real claims, and a test | Done and right. Test in `bill-stages`, control `invoice-words-corrected-still-drafted`. The stock position and the open drafts pass real claims too |
+| All lines looked at before one reason is said | Done and right |
+| A stage before "changed", also for Collect | Done and right, one test each, control `invoice-words-stage-before-change` |
+| BILL-LINES-STAGE-1's words after it | Done. The stage is said once, and named only to a person who may read such records |
+| One test for each order | Mostly: stage before changed, removed before stage. No test for an edited line or a changed customer together with a stage |
+| Merge of duplicates against a press, two connections | Done, both orders, no circle. In both orders the merge ends as "look again", so a merge that goes through is not raced |
+| Last commit `review round 3 done`, record closed, gates of the joined tree | MISSING |
 
-## 2. Who sees a name
-Right as in round 2. The new code copies no new value into a line. A quote goes only to who may read the invoice's lines, on the list too. Texts of the billed record are compared inside the database; no value comes back.
+One choice to confirm. The ruling puts the stage before a changed OR REMOVED source. The lane puts what a person did to the invoice (line edited, line taken off, customer changed) before the stage. That follows BATCH-260-NOTES. On the page nothing is lost, both sentences stand there. The assistant says only the first: for a cancelled order with a line taken off by hand it says "use Bill order again", and only that press then says "Reopen first". I find it acceptable.
 
-## 3. Issued invoices
-Their words are stored on the line. Nothing in this range writes an issued line. A renamed or merged item does not change them.
+## 4. What part 2 still needs, exactly
+1. Merge RETURN-CREDIT-1 as it stands now (b24f89289, or later). A trial merge has no conflict. It brings two fixes: round 4 part 1 (2b9839756) and a merge that no longer tells of a return to a person without the invoice right (3c2b51bf3).
+2. Merge BATCH-260 as it stands now (bbdf07244). Conflicts only in `ci.yml`, `package.json` and `run-matrix.sh`. It changes `billing-generate.ts` ("a credit already given is not owed again"). That merges silently and does not touch the words, but run `invoice-words-rates` and `invoice-words-charges` after it.
+3. Reader 179 to 183 if it joins batch 261 as planned: SERVICE-DUE-1 keeps 179, RETURN-CREDIT-1 takes 180 to 182. Git shows no conflict for this, since the constants stand in different files. FREIGHT-COST-1 holds 176 today and moves above it.
+4. Shards again by the script, and the matrix lists.
+5. Gates on the joined tree. The record names none: only part 1 was run. At the least: typecheck, lint, `bill-stages`, `invoice-words` with its four sister files, `merge-owed`, `bill-taken`, `bill-taken-credits`, `time-billing`, `ready-to-bill`, unit and architecture suites.
+6. Controls run red on the joined tree: the two new ones, `-line-named-to-readers-only`, and the older ones whose text was moved (`bls-refusal-reason-hidden`, `taken-line-total-listed`, `s3b-issue-fence`). The record also lists 11 of this packet's controls as not run again since round 2.
+7. The closing commit, and Status in the record.
 
-## 4. Nothing right was broken; the controls
-- Bill time: a line whose time is now part of a longer one counts as drafted anew. If two old lines become one, the second is quoted as "gone". Harmless.
-- All 23 controls find their text exactly once and remove what they name. So do all 197 controls of the repository on the files this round touched.
-- **One gap:** both tests of a changed LINK write it by SQL without a change document, so they pass by the rule "a revision nobody told of". Taking the links out of `describedFields` would turn no test red. The code is right (my model changes links with a document). Change the link through the real operation in one of them.
+Good to have: an edited line, and a changed customer, each together with a stage.
 
-## Not blocking
-1. "1 line does not say what is billed ... Type the words on the draft" is still said for a line whose typed words were kept (listed).
-2. A period that is drafted again with another end is quoted as "taken off", though a new line stands for it. The words are quoted, so nothing is lost.
-3. Listed and still true: words of a line taken off by hand are gone unsaid; "007" and "7" are the same when words are kept.
+## 5. The merges: nothing lost
+- BILL-TAKEN-1, BILL-LINES-STAGE-1, TOTALS-SHOWN-1, TOTALS-KEPT-1 and ONE-DOOR-1 are whole ancestors of the tip. I read every line that the tip removes against its merged parent e1a45e308: each is replaced by this packet's own form of it. No test title of theirs is gone, and no conflict mark is left.
+- A cancelled order's line that is taken off still quotes its typed words.
+- `bill-stages`' older test of a line taken off by hand now expects this packet's sentence, as the notes rule.
+- The page's "Issue unavailable" uses the wider list of plain sentences. That list includes the ledger ones, so none is lost.
 
-## 5. Join notes (trial merges with RETURN-CREDIT-1 c3f93c66d, which holds most of BATCH-260, and with PART-FOR-JOB-1 2c129ea17)
-**New, in no note yet**
-- **The stage's own kind is not enough at one place.** `#suppliedFence` first compares the source's revision and only in a second loop asks the stage (`hold`). For Bill lines the source is the order's line, so the stage is found in the second loop. For Collect the source is the record itself: a stage move raises its revision, and the first loop has already said "changed ... use the button again". Ask the hold before `source` for the same record. The refusal also stops at the first bad line: to let `edited`, `removed` and `header` speak first on the whole draft, go through all lines before choosing.
-- **The old migration stays beside the new one.** Git reports rename against rename and leaves both `0255_supplied_quantity_claims.sql` and `0260_...`. Delete 0255. They are no longer equal: 0260 returns `credits` where this branch's 0255 returns `credited_unmeasured`, and the merged code reads only `credits`.
-- **Readers.** RETURN-CREDIT-1 now holds 174 (operation), 175 and 176 (surface). 169 merges in silently; it becomes the next number above the highest of any family, 177 today.
-- **Shards** 271 and 272 are taken by RETURN-CREDIT-1 (it goes to 275).
+## 6. GENERAL RULE and controls
+- No stricter compile check on anything that could be live before. Every new refusal looks only at `words` or at `draftNameFieldId`, both new in this packet. The rule on required fields of a collected line became looser. A button without words keeps its digest and its payload.
+- Controls: all 5,904 with a text in the evidence folder were counted at the tip. Every original stands exactly once (two point to files outside my copy). No name is used twice. The six new ones of this packet break what they claim, by reading.
 
-**In the notes, checked against the merged code**
-- `suppliedLineStates` in `asDrafted` (`unbilled-lines-read.ts`) has no `claims`: git is silent, the typecheck is not. Pass `suppliedClaims(view, drafted)`. An empty stand-in compiles, and then every corrected line counts as no longer as drafted: Cancel, the list of unbilled lines and the words before Issue would be wrong.
-- `surface-runtime.ts`: still true. The branch on `openItem.lineSourceChanged` answers with `stoppedOfDraft` and never shows `error.sentence`. Sentence first, then only the words on stage and cancellation. `session.ts` gives the assistant only this packet's sentence.
-- `covered.add` is `unitId` in all four places on RETURN-CREDIT-1's tip: done. A line withdrawn from a cancelled order quotes its words as gone: right.
-- `billing-generate.ts`: keep `replacedCharge` and `chargesFromHandOver`. `open-item-capability-executor.ts`: keep `told`, then this branch's `const mutation = new PostgresTrustService(` without `await`.
-- `lineBillingMember` takes an object `{ total, states }` now: add `words` to it; the taken button passes none. The same clash in `lineBillingDiscounts`, `ai-draft.ts` and `ai-draft-kinds.ts`: `whenStates` AND `billWords`.
-- `g16-linked-reads-s2.test.ts` names files by place: keep both blocks and correct the numbers.
-- The extra key `said` in a claim's first source disturbs none of the functions in migrations 0253 to 0260: they ask for `recordId`, `entityId` or `entries`.
-- PART-FOR-JOB-1: conflicts only in shared lists, `plain-refusals.ts`, `record-additions.ts`, `component-registry.ts`, `app-server.ts` and `open-item-capability-executor.ts`; I found no clash with the words.
-- MERGE-RECORDS-1, ONE-DOOR-1 and TOTALS-KEPT-1: the notes stand. New with this round: a write that raises a billed line's revision without a change document also costs typed words where the button names nothing. They are quoted, so it is loud.
+## 7. Join notes
+- FREIGHT-COST-1: `open-item-capability-executor.ts` conflicts only in the import list; also `plain-refusals.ts` and `surface-composition.ts`. SERVICE-DUE-1 and READ-RIGHT-1: shared lists and test files only.
+- A write that raises a billed line's revision without a change document makes Issue refuse corrected words. It is loud, never silent.
 
 ## Not verified
-Nothing ran on PostgreSQL or in a browser; the lane's gates were still running. My stand-in repeats three SQL comparisons as I read them, so the SQL itself was only read. The controls were counted and read, not run red. The merges were tried as text and not typechecked. The race of a merge against a press, and two people at once, are read only.
+The typecheck of the ten source files joined by hand, with all they import, is clean at the tip; test files were not typechecked. Nothing ran on PostgreSQL or in a browser. The booking history and the race of a merge against a press were read only, and no control was run red by me. Merges with the neighbours were tried as text.
