@@ -11,7 +11,15 @@ import test from 'node:test';
 
 import { pressNotes } from '../../apps/web/src/press-notes.js';
 import { buildBookingCommand } from '../../packages/postgres-provider/src/booking-capability-executor.js';
-import { edge, jobMessage } from '../helpers/step-edges-fixture.js';
+import { openCustomizeService } from '../../apps/api/src/composition-root.js';
+import { COMPANY } from '../agent/agent-world.js';
+import { automationDesk } from '../helpers/happened-world.js';
+import {
+  edge,
+  JOB,
+  jobMessage,
+  stepEdgesRelease,
+} from '../helpers/step-edges-fixture.js';
 import { stepEdgesWorld } from '../helpers/step-edges-world.js';
 
 let opened: ReturnType<typeof stepEdgesWorld> | undefined;
@@ -305,4 +313,59 @@ test('E7: two links that name one record, with two different moves: the review s
     [await w.stateOf('job', job), await w.stateOf('job', other)],
     ['started', 'waiting'],
   );
+});
+
+test('E8: an automation that hears a job start runs once for each of the two jobs of one list', async () => {
+  const w = await world();
+  const { databaseUrl, tenantSlug, runtime } = w.world;
+  const customize = await openCustomizeService({
+    databaseUrl,
+    tenantSlug,
+    compiledApplication: stepEdgesRelease(),
+  });
+  const desk = await automationDesk(
+    w.admin,
+    databaseUrl,
+    runtime.identity,
+    customize.service,
+  );
+  try {
+    await desk.automate({
+      workflowId: 'job-started',
+      trigger: {
+        kind: 'recordTransitioned',
+        triggerVersion: 'v1',
+        recordTypeId: JOB,
+        fromStateId: 'northstar.app:state.custom_job_waiting',
+        toStateId: 'northstar.app:state.custom_job_started',
+      },
+      name: 'Check the job',
+      key: 'recordId',
+    });
+    const jobs = [await w.job('J-E8a'), await w.job('J-E8b')];
+    const round = await w.create(
+      'round',
+      { name: 'E8' },
+      { first_job: jobs[0]!, second_job: jobs[1]! },
+    );
+    const prepared = await w.review('round', 'complete', round);
+    const key = randomUUID();
+    for (const time of ['first', 'second'])
+      assert.equal(
+        (await w.confirm('round', 'complete', prepared, key)).outcome,
+        'done',
+        time,
+      );
+    await desk.work();
+    await desk.work();
+    for (const job of jobs)
+      assert.deepEqual(
+        await desk.runs(job),
+        [['job-started', 'COMPLETED', COMPANY]],
+        'the automation did not run once for each job',
+      );
+  } finally {
+    await desk.close();
+    await customize.close();
+  }
 });

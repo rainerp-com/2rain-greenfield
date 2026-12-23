@@ -203,6 +203,7 @@ export function edgesBefore(base: Row): Row {
       },
     },
     type('Docket'),
+    type('Follow up'),
     ...docgenBillTypes().patches,
     link(ORDER, 'Job', JOB),
     type('Trip'),
