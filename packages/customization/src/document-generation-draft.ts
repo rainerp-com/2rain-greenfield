@@ -1264,7 +1264,7 @@ export function draftDocumentGenerationFromInput(
   const parsed = BillingDraft.safeParse(input);
   if (!parsed.success)
     throw new Error(
-      'A billing button has only kind, label, billMapping (a listed billing key, copied exactly) billDiscounts (one answer for each listed discount field) and billTotal (one of the listed line totals).',
+      'A billing button has only kind, label, billMapping (a listed billing key, copied exactly), billDiscounts (one answer for each listed discount field) and billTotal (one of the listed line totals).',
     );
   return draftLineBilling(
     targets.lineBilling ?? [],
