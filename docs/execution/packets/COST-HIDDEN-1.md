@@ -41,11 +41,11 @@ Item list page 83.9 ms (82.8 before), contacts list 77.1 (74.2). One item read o
 cost-hidden-every-read, -same-company, -not-asked, -named-by-a-link, -after-a-write, -form-keeps-it, -price-by-its-writer, -in-reports, -narrowed-list, -saved-list.
 
 ## Gates (sandbox, Node 22.22.2, PostgreSQL 16 through fake-docker, vendored zone data)
-- **On the last merge `b96282762`:** `item-cost-hidden` 16, clicked `item-cost-hidden-clicks` 1, `shared-names-owner-built` 4; web, gateway and unit files that name what changed 264; typecheck, eslint and prettier on touched files, `regen-shared --check`, `check-expected-red` (5563 entries).
+- **On the last merge `b96282762`:** `item-cost-hidden` 16, clicked `item-cost-hidden-clicks` 1, `shared-names-owner-built` 4, `releases` 30; web, gateway and unit files that name what changed 264; typecheck, eslint and prettier on touched files, `regen-shared --check`, `check-expected-red` (5563 entries).
 - **Architecture** 409: six reds are the sandbox-only ones earlier lanes name; one was mine (shard budget), fixed and green.
-- **Before that merge, green:** `shared-names` 9, `shared-names-role` 1, `shared-list-names` 6, `replenishment` 1, `customization-display` 1, `item-stock` 1, `price-picker-browser` 1, `link-grouped-views` 2; `check:boundaries`, `check:release-lineage`, `check:app-release`.
-- @@UNIT@@
-- **Not verified:** full CI, the browser spec suites, `releases`, other PostgreSQL files, phone width, AI employees and scheduled work (code only). The staff login in the tests is the demo buyer with smaller roles, not an invited person with a passkey. Tests create no dated documents, except the fixture's opening stock.
+- **Before that merge, green:** `shared-names` 9, `shared-names-role` 1, `shared-list-names` 6, `replenishment` 1, `customization-display` 1, `item-stock` 1, `price-picker-browser` 1, `link-grouped-views` 2; production build (`tsconfig.build.json`), `check:boundaries`, `check:release-lineage`, `check:app-release`.
+- **Whole unit, integration and agent suites** on `aa378856f` (before that merge): 4464 tests, 4461 green, 2 skipped, 1 red: `inventory-definition`, "X9 compiles a quantity-only issue …", a pinned digest. **BATCH-258 `fa2fb21e9` alone gives the same wrong digest** (`6d0bc231…`): the integrator re-pins it.
+- **Not verified:** full CI, the browser spec suites, other PostgreSQL files, phone width, AI employees and scheduled work (code only). The staff login in the tests is the demo buyer with smaller roles, not an invited person with a passkey. Tests create no dated documents, except the fixture's opening stock.
 
 ## Test it yourself
 1. As the owner, give an item a standard cost and add that column to Items in Customize.
