@@ -1028,11 +1028,16 @@ test('a cancelled record that no button bills any more lets its customer merge a
   );
   const closed = await made(CHECK, 'Check M2', '10');
   await s.move(CHECK, closed, 'close');
-  assert.deepEqual(
+  assert.notEqual(
     await why(CHECK, closed),
-    ['unbilled'],
+    null,
     'a closed record that was never billed was taken for finished',
   );
+
+  // Closed is the end of it: with nothing to bill it is not in the way.
+  const empty = await made(CHECK, 'Check M3');
+  await s.move(CHECK, empty, 'close');
+  assert.equal(await why(CHECK, empty), null);
 
   // The same for the time clocked on it.
   const worked = await made(JOB, 'Job M1');

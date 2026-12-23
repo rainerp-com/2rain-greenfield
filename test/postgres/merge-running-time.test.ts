@@ -350,7 +350,9 @@ const hire = async (
           ).enter({});
         };
         const { revision } = await world.read(local, recordId);
-        const approvalId = await app.runtime.entry.run(manager, async (view) =>
+        // Asked by one person, answered by another.
+        const buyer = { headers: { cookie: 'northstar-demo-actor=buyer' } };
+        const approvalId = await app.runtime.entry.run(buyer, async (view) =>
           approvals.request(view, await entered(view), {
             operationId,
             recordId,
