@@ -53,9 +53,11 @@ Each line links the INVOICE LINE, holds the amount, and the credit's own Quantit
 
 ## Controls (`test/evidence/RETURN-CREDIT-1.expected-red.json`, 36)
 @@CONTROLS@@
+**Round 3's lane: 16 ran red, each for its own reason, and green when restored:** the six new ones here (`-second-draft-beside-a-lowered-one`, `-draft-too-low-beside-an-open-one`, `-refused-credit-advised`, `-merged-away-untold`, `-merge-changed-meanwhile`, `-merge-amount-withheld`), `-merge-taken-finished`; BILL-TAKEN-1's four new ones, `taken-line-total-listed` and the repaired `taken-credit-frees-its-quantity`; `batch-260-cancelled-lines-hold-customer`, `bls-changed-line-stays`, `merge-history-rewritten`. `-second-draft-beside-a-lowered-one` no longer names `return-credit-rest-whole`: there the rule about the open bill holds the line by itself.
 
 ## Gates (sandbox PostgreSQL 16 en_US.UTF-8, Chromium, Node 22.22.2)
 @@GATES@@
+**Round 3's lane, before round 4's code.** On 3ea51a69c, PostgreSQL, 20 files, 111 tests, 0 failed: `return-credit`, `-one-draft`, `-rest`, `-rest-whole`, `-money`, `-discount`, `-edges`, `-left-out`; `bill-taken`, `-credits`, `-credits-walk`, `-drafts`, `taken-claims`, `taken-stages`, `merge-taken`, `merge-credits-owed`, `bill-stages` ("Cancel and Bill lines at the same moment" in it); clicked `owner-clicks-return-credit`, `-bill-stages`, `-merge-customer`. Before that merge, 0 failed: `return-credit-slips`, `-numbers`, `staff-return-credit`, eight more `merge-*`, `docgen-bill`, `docgen-raise`, `time-billing`, `line-stock` and eleven neighbours; unit suites 1 (1,190) and 2 (1,181); the production build. **Never finished: `owner-clicks-distribution`**, twice: the browser was killed for want of memory beside other runs, before it reached billing; run it alone. **Not run:** unit 3, walkthroughs, compiler, integration, agent, architecture whole; `open-item-*`, `supplier-credit`, `owner-clicks-sale`, `-purchase`, `-add-boxes`. A sandbox here sorts the two `attest_booking_approval` functions the other way round than main's schema picture; main's order is kept.
 
 ## Not verified
 Hosted CI and the full matrix; a real model drafting the box. Two invoices of one line billed whole, a changed line and another company's invoice are fixture states.
