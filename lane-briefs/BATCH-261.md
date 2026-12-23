@@ -36,3 +36,6 @@ DATABASE PICTURE: make the sandbox cluster with `initdb --locale=en_US.utf8` bef
 CONTROLS: when you point an older control at another file or add a test beside one, run it once: a control that also stops a new test must declare it, and an entry keeps its `namePattern`.
 
 GITHUB LIMIT: one matrix holds at most 256 jobs and silently drops the whole matrix above that. Batch 258 split the database shards into two jobs: keep each at 250 or fewer.
+
+
+FOR THE LANE (20:36Z): the orchestrator pushed 62c4a32ad (last control, two files moved to the posting job). Push NOTHING more to packet/BATCH-261: every push restarts its full run. The record is finished by the orchestrator. Your work is done, thank you.
