@@ -1,0 +1,222 @@
+// postgres-suite: postgres-107 (estimate 90 s)
+/**
+ * MANY-MAKERS-1 (a) on PostgreSQL: a work order bills its Hours by one button
+ * and its Costs by another, onto one type of invoice, and raises a supply
+ * request from each. 3 hours at 90.00 are 270.00; the costs are 40.00 and
+ * 15.50. Whatever the order of the presses, every line is billed once.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+import { withManyMakers } from '../helpers/many-makers-world.js';
+
+const HOURS = [['3', '90']] as const;
+const COSTS = ['40', '15.5'] as const;
+const all = (name: string) => [
+  [`${name} cost 1`, '40.00'],
+  [`${name} cost 2`, '15.50'],
+  [`${name} work 1`, '270.00'],
+];
+
+test(
+  'MANY-MAKERS-1: two buttons bill two tables of one record, each line once',
+  { timeout: 600_000 },
+  async (t) => {
+    await withManyMakers('many-makers', async (w) => {
+      await t.test('either order puts all on one draft, once', async () => {
+        for (const [name, one, two] of [
+          ['A', 'hours', 'costs'],
+          ['B', 'costs', 'hours'],
+        ] as const) {
+          const order = await w.order(name, HOURS, COSTS);
+          await w.pressed(one, order.id);
+          await w.pressed(two, order.id);
+          assert.deepEqual(await w.shown(name), [['draft', ...all(name)]]);
+          for (const again of [one, two])
+            assert.match(
+              await w.refusal(w.pressed(again, order.id)),
+              /Nothing new to bill/u,
+            );
+          assert.deepEqual(await w.shown(name), [['draft', ...all(name)]]);
+        }
+      });
+
+      await t.test(
+        'after the first bill is issued the second table gets its own',
+        async () => {
+          const before = BigInt(await w.revenue());
+          const order = await w.order('C', HOURS, COSTS);
+          await w.pressed('hours', order.id);
+          await w.issue((await w.invoices('C'))[0]!.id, '270.00');
+          await w.pressed('costs', order.id);
+          const [first, second] = await w.invoices('C');
+          assert.deepEqual(first!.lines, [['C work 1', '270.00']]);
+          assert.deepEqual(second!.lines, all('C').slice(0, 2));
+          await w.issue(second!.id, '55.50');
+          assert.equal(BigInt(await w.revenue()) - before, 32550n);
+          for (const again of ['hours', 'costs'] as const)
+            assert.match(
+              await w.refusal(w.pressed(again, order.id)),
+              /Nothing new to bill/u,
+            );
+          // Undo: voiding the hours' bill frees the hours, and only them.
+          await w.voidInvoice(first!.id);
+          assert.match(
+            await w.refusal(w.pressed('costs', order.id)),
+            /Nothing new to bill/u,
+          );
+          await w.pressed('hours', order.id);
+          const third = (await w.invoices('C')).filter(
+            (i) => i.state === 'draft',
+          );
+          assert.deepEqual(
+            third.map(({ lines }) => lines),
+            [[['C work 1', '270.00']]],
+          );
+          assert.equal(BigInt(await w.revenue()) - before, 5550n);
+        },
+      );
+
+      await t.test(
+        'one button never takes the other one’s lines off',
+        async () => {
+          const order = await w.order('D', HOURS, COSTS);
+          await w.pressed('hours', order.id);
+          await w.pressed('costs', order.id);
+          await w.edit('work_order_costs', order.costs[0]!, { amount: '41' });
+          await w.archive('work_order_costs', order.costs[1]!);
+          assert.match(
+            await w.refusal(w.pressed('hours', order.id)),
+            /Nothing new to bill/u,
+          );
+          assert.deepEqual(await w.shown('D'), [['draft', ...all('D')]]);
+          await w.pressed('costs', order.id);
+          assert.deepEqual(await w.shown('D'), [
+            ['draft', ['D cost 1', '41.00'], ['D work 1', '270.00']],
+          ]);
+        },
+      );
+
+      await t.test(
+        'the same press twice, and both buttons at once',
+        async () => {
+          const order = await w.order('E', HOURS, COSTS);
+          const key = randomUUID();
+          const at = await w.revision('work_order', order.id);
+          const twice = await Promise.allSettled([
+            w.pressed('hours', order.id, key, at),
+            w.pressed('hours', order.id, key, at),
+            w.pressed('hours', order.id, randomUUID(), at),
+            w.pressed('costs', order.id, randomUUID(), at),
+            w.pressed('costs', order.id, randomUUID(), at),
+          ]);
+          assert.ok(twice.some(({ status }) => status === 'fulfilled'));
+          // One that met the other's locks is pressed again by its person.
+          for (const button of ['hours', 'costs'] as const)
+            await w.refusal(w.pressed(button, order.id));
+          const lines = (await w.invoices('E')).flatMap((i) => i.lines);
+          assert.deepEqual(
+            lines.sort(([a], [b]) => a.localeCompare(b)),
+            all('E'),
+          );
+        },
+      );
+
+      await t.test('a request from each table, each once', async () => {
+        const order = await w.order('F', HOURS, COSTS);
+        const lines = async () =>
+          (await w.requests(order.id)).map((r) => r.lines);
+        const help = [['F work 1'], ['F cost 1', 'F cost 2']];
+        await w.pressed('requestHours', order.id);
+        await w.pressed('requestCosts', order.id);
+        assert.deepEqual(await lines(), help);
+        for (const again of ['requestHours', 'requestCosts'] as const)
+          assert.match(
+            await w.refusal(w.pressed(again, order.id)),
+            /this record already raised one/u,
+          );
+        // Taking one away frees that button alone; a restore takes it back.
+        const [first] = await w.requests(order.id);
+        await w.dropRequest(first!.id);
+        assert.match(
+          await w.refusal(w.pressed('requestCosts', order.id)),
+          /this record already raised one/u,
+        );
+        await w.archive('supply_request', first!.id, true);
+        assert.match(
+          await w.refusal(w.pressed('requestHours', order.id)),
+          /this record already raised one/u,
+        );
+        await w.dropRequest(first!.id);
+        await w.pressed('requestHours', order.id);
+        assert.notEqual(
+          await w.refusal(w.archive('supply_request', first!.id, true)),
+          'accepted',
+        );
+        assert.deepEqual((await lines()).sort(), [...help].sort());
+      });
+
+      await t.test(
+        'two people press one raise at once: one record',
+        async () => {
+          const order = await w.order('G', HOURS, COSTS);
+          const at = await w.revision('work_order', order.id);
+          const pressed = await Promise.allSettled(
+            (['requestCosts', 'requestCosts', 'requestHours'] as const).map(
+              (button) => w.pressed(button, order.id, randomUUID(), at),
+            ),
+          );
+          assert.equal(
+            pressed.filter(({ status }) => status === 'fulfilled').length,
+            2,
+          );
+          assert.equal((await w.requests(order.id)).length, 2);
+        },
+      );
+
+      await t.test(
+        'a record raised before the table was kept counts for its own button',
+        async () => {
+          const order = await w.order('H', HOURS, COSTS);
+          await w.pressed('requestHours', order.id);
+          await w.pool.query(
+            'ALTER TABLE platform.docgen_raised_records DISABLE TRIGGER ALL',
+          );
+          const older = await w.pool.query(
+            'UPDATE platform.docgen_raised_records SET source_table=NULL WHERE source_record_id=$1',
+            [order.id],
+          );
+          await w.pool.query(
+            'ALTER TABLE platform.docgen_raised_records ENABLE TRIGGER ALL',
+          );
+          assert.equal(older.rowCount, 1);
+          assert.match(
+            await w.refusal(w.pressed('requestHours', order.id)),
+            /this record already raised one/u,
+          );
+          await w.pressed('requestCosts', order.id);
+          assert.equal((await w.requests(order.id)).length, 2);
+          // Its button is gone: nobody can tell, so nothing is raised again.
+          await w.pool.query(
+            'ALTER TABLE platform.docgen_raised_records DISABLE TRIGGER ALL',
+          );
+          const lost = await w.order('I', HOURS, COSTS);
+          await w.pressed('requestHours', lost.id);
+          await w.pool.query(
+            `UPDATE platform.docgen_raised_records SET source_table=NULL, operation_id='northstar.app:operation.custom_gone'
+            WHERE source_record_id=$1`,
+            [lost.id],
+          );
+          await w.pool.query(
+            'ALTER TABLE platform.docgen_raised_records ENABLE TRIGGER ALL',
+          );
+          assert.match(
+            await w.refusal(w.pressed('requestCosts', lost.id)),
+            /this record already raised one/u,
+          );
+        },
+      );
+    });
+  },
+);

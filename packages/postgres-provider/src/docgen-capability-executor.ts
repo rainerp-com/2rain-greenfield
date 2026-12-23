@@ -481,11 +481,26 @@ function docgenExecutor(
             target_entity_id: string;
             target_record_id: string;
             request_key: string;
+            operation_id: string;
+            source_table: string | null;
           }>(
-            'SELECT source_line_id::text, target_entity_id, target_record_id::text, request_key::text FROM platform.docgen_raised_for($1,$2)',
+            'SELECT source_line_id::text, target_entity_id, target_record_id::text, request_key::text, operation_id, source_table FROM platform.docgen_raised_for($1,$2)',
             [company, sourceId],
           )
         ).rows.filter((x) => x.target_entity_id === target.entityId);
+      // MANY-MAKERS-1: a button that copies a line table answers for that
+      // table; another button's record never stops it.
+      const copiedTable = target.lines?.fromRelationId ?? null;
+      const raisedHere = (
+        row: Awaited<ReturnType<typeof raisedRows>>[number],
+      ) =>
+        row.source_line_id === null &&
+        (row.source_table === copiedTable ||
+          // Raised before the store kept the table: it counts for its own
+          // button, and for any where that button is no longer there.
+          (row.source_table === null &&
+            (row.operation_id === generation.operationId ||
+              !generations.some((g) => g.operationId === row.operation_id))));
       // Fix round (P5): the press's receipt is the target create's, under the
       // press key. It is looked up BEFORE planning, so a retry of a made
       // press replays it: the plan neither refuses ("nothing new") nor
@@ -961,7 +976,7 @@ function docgenExecutor(
         }
         // Q: once means once, while a live raised record stands (the store;
         // pre-tenant, no record was raised before it, so nothing else is read).
-        if (raisedLines.has(null))
+        if (stored.some((x) => live.has(x.target_record_id) && raisedHere(x)))
           refused(
             target.backLinkRelationId
               ? `${generation.label}: this record already raised one; open it from the link on that record.`
@@ -983,6 +998,7 @@ function docgenExecutor(
                   targetRecordId: recordId,
                   operationId: r.definition.operationId,
                   requestKey: r.idempotencyKey,
+                  sourceTable: line ? null : copiedTable,
                 })),
               ),
             ]);
