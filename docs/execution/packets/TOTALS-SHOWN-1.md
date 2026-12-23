@@ -34,7 +34,12 @@ In a company with no records: an order type with lines and a percent-off price r
 `totals-shown-old-change-keeps-bytes`, `-withheld-named`, `-hidden-column`, `-own-currency`, `-own-type-only`, `-reader-floor`, `-assistant-same-change`. The older `link-later-places-in-arranged-layouts` follows its lines into `place-field.ts`; red and restored.
 
 ## Gates (Node 22.22.2, PostgreSQL 16, own Chromium)
-@@GATES@@
+- PostgreSQL, each run here: `totals-shown` 3/0 (about 320 s, database 181 MB), `time-totals` 14/0, `filtered-aggregates` 6/0, `derived-chains-customize` 2/0, `totals-kept` 1/0, `customization-display` 1/0, `unit-link-later` 1/0.
+- Unit, compiler and integration, every file: green in three parts, about 4,500 tests. The first parts ran on earlier commits of this branch; what changed after them was run again. `totals-shown` 10/0. `compile-perf-combined` gives the same bytes at all 63 steps. The two compile budget tests need an idle machine; run alone, 7/0.
+- Architecture 403/6: the six need real Docker or a non-root user (four matrix locks, two leases), as earlier records say.
+- Typecheck, declaration build, eslint, prettier, boundaries, `regen-shared --check`, `expected-red` (5,570 entries live): clean. Language coverage: the four new kinds are decided; the rest of that check needs CI's run token.
+- Two recorded files follow: the golden pages (only the stylesheet's address changed) and the builder/assistant matrix (two forms added).
+- `time-totals` went red once here: a plain total lost its trailing zero. Fixed in the product; the test is unchanged.
 
 ## Not verified
 Full CI, the browser spec suites. COST-HIDDEN-1 (batch 259) is not in this base: its withheld fields travel in the same `withheldFieldIds` this packet reads, but the two were not run together.

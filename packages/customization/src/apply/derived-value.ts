@@ -97,10 +97,9 @@ export function addDerivedValue(
   };
   switch (value.kind) {
     case 'show': {
-      const total = [
-        ...computed('rollups'),
-        ...computed('derivedTotals'),
-      ].find((entry) => entry.fieldId === byLabel(value.label));
+      const total = [...computed('rollups'), ...computed('derivedTotals')].find(
+        (entry) => entry.fieldId === byLabel(value.label),
+      );
       if (!total)
         return refusal(
           'CUSTOMIZE_TARGET_NOT_FOUND',

@@ -1,8 +1,6 @@
 import { changeMemberTitle } from '../change-member.js';
 import { recordLink } from '../../../canonical-model/src/record-expansion.js';
-import {
-  MAXIMUM_LINE_RELATIONS,
-} from '@north-star/canonical-model';
+import { MAXIMUM_LINE_RELATIONS } from '@north-star/canonical-model';
 import type {
   CustomizationPatch,
   SingleCustomizationPatch,
