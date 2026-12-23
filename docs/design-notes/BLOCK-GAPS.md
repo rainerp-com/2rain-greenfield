@@ -13,9 +13,9 @@ automations now work together, and the counts below say so. Paths: `CU/` = `pack
 block on almost any record type they built. But a block is started by its own button, tells almost nobody that
 something happened, and shows its figures on its own page. So each connection was built as a private wire.
 
-- 22 blocks, 231 pairs: **166 work together** (82 of them with a limit), **37 are refused**, **28 do nothing and
+- 22 blocks, 231 pairs: **168 work together** (83 of them with a limit), **36 are refused**, **27 do nothing and
   nobody says so**, none breaks.
-- Yes, much less can be taught one by one. 58 of the 65 gaps have **seven** causes. The other seven wait for the
+- Yes, much less can be taught one by one. 56 of the 63 gaps have **seven** causes. The other seven wait for the
   owner (2) or are apart on purpose (5).
 - The three facts that explain most of it:
   1. **An automation can only make a new record** (`PG/workflow-gateway.ts:310`). It cannot move,
@@ -73,7 +73,7 @@ condition on two fields. A meter is not a block of its own.
 | 1 Records and fields|·|t|t|t|T|T|t|t|t|t|t|t|T|T|t|t|t|t|t|T|t|T |
 | 2 Links|t|·|t|t|t|S|t|S|t|t|T|t|t|t|T|T|t|R|t|t|S|T |
 | 3 Lines|t|t|·|t|T|S|R|t|t|t|t|R|T|T|R|R|R|T|t|t|T|T |
-| 4 Stages and actions|t|t|t|·|t|T|t|T|t|t|t|t|R|T|S|S|t|t|t|T|t|T |
+| 4 Stages and actions|t|t|t|·|t|T|t|T|t|t|t|t|R|T|S|t|t|t|t|T|t|T |
 | 5 Rules|T|t|T|t|·|T|T|t|R|S|S|S|R|T|S|S|t|T|t|T|T|T |
 | 6 Approvals|T|S|S|T|T|·|t|R|t|t|R|T|R|T|S|t|t|t|T|t|t|T |
 | 7 Linked steps|t|t|R|t|T|t|·|t|R|R|R|R|R|R|T|R|R|T|t|T|T|R |
@@ -85,7 +85,7 @@ condition on two fields. A meter is not a block of its own.
 | 13 Money owed, held and credited|T|t|T|R|R|R|R|T|T|T|T|t|·|T|T|T|t|t|R|T|T|t |
 | 14 Books and tax|T|t|T|T|T|T|R|T|t|T|T|T|T|·|t|S|R|R|t|T|T|T |
 | 15 Costs|t|T|R|S|S|S|T|R|T|T|T|T|T|t|·|T|S|S|S|t|T|T |
-| 16 Clocked time and work log|t|T|R|S|S|t|R|S|T|R|T|t|T|S|T|·|S|S|t|S|T|R |
+| 16 Clocked time and work log|t|T|R|t|S|t|R|S|T|R|T|t|T|S|T|·|S|S|t|S|T|R |
 | 17 Documents, signatures and customer links|t|t|R|t|t|t|R|S|R|S|T|t|t|R|S|S|·|R|R|R|T|t |
 | 18 Automations, due dates and conditions|t|R|T|t|T|t|T|t|R|R|R|R|t|R|S|S|R|·|t|R|T|T |
 | 19 Calculations and totals|t|t|t|t|t|T|t|S|t|S|T|S|R|t|S|t|R|t|·|t|T|T |
@@ -93,8 +93,8 @@ condition on two fields. A meter is not a block of its own.
 | 21 Roles|t|S|T|t|T|t|T|T|t|T|T|T|T|T|T|T|T|T|T|T|·|T |
 | 22 Assistant|T|T|T|T|T|T|R|T|t|T|T|T|t|T|T|R|t|T|T|T|T|· |
 
-The most connected blocks are Records, Roles and the Assistant. The least connected are Linked steps and Documents (11
-gaps each), and Clocked time (10).
+The most connected blocks are Records, Roles and the Assistant. The least connected are Documents (11
+gaps), Linked steps (10) and Clocked time (9).
 
 **None breaks any more.** Linked steps + Bookings did: of two jobs that took the same unit out of service, the first to
 finish freed it for both. Since BOOKING-EDGES-1 who has a unit is stored, and it is free when both let it go
@@ -113,8 +113,8 @@ finish freed it for both. Since BOOKING-EDGES-1 who has a unit is stored, and it
   their stage). FACTS-1 should start from that, not build it again.
 
 **The silent ones that can cost money today**, worst first:
-1. Closing or cancelling a record does not stop its clock, and people can still clock in on it. Only an archived record
-   refuses (`db/migrations/0133_time_entries.sql:289`).
+1. People can still clock in on a closed or cancelled record. Only an archived record refuses
+   (`db/migrations/0133_time_entries.sql:289`). Closing one while a clock runs is refused (HAS-NOW-1).
 2. "Bill lines" bills a line once and whole, whatever left stock. `packet/BILL-TAKEN-1` closes it for slips.
 3. A record's link to a unit and the unit it booked are never compared.
 4. A booked technician who never clocks in, or clocks twice the booked hours, is seen by nobody.
@@ -154,7 +154,7 @@ Each gap names exactly one cause in `CAUSES` (same file); the test holds the two
 |---|---|---|---|---|---|
 | **1. Several doors move a record.** A linked move already runs rules, approval (and uses it up), stock hold, calculation, totals and booking release, through the same function as a press (`#runLinkedMove`). It lacks three things: the posting rule, counting, steps of its own. ONE-DOOR-1 built the one function and lifted the first refusal: an action that needs an approval may do a step. Engines run approval and bookings only. The customer's yes is its own SQL and runs none | 6, and half of paper + automations | **One door**: one function for what follows a move (totals, posting rule, counting, steps), called by the press and the linked move. It extends what exists: the one check before every stage change, `PG/record-state-move.ts`, and its census, `test/architecture/record-state-writers.test.ts` | One refusal at a time: approval + step is done (`CM/linked-step.ts`), then counting, then books. The customer's yes last, after a design read of its own. The live bodies are `contact_decide` in **0203** and `contact_decision_edge` in **0205**; 0127 is history, and starting from it would undo two fixes | Medium | High: it is the kernel's edge. The compile refusal and the run-time refusal are two locks: lift both in one commit or neither. M9 and an engine's edge with a step stay refused |
 | **2. A step starts from its own button only** | 14 | **One catalogue of steps.** Each engine action declares once: the record it acts on, what is reviewed before the yes, its right, its refusals. An action then starts a list of steps, on its own record or a linked one, all or nothing. An automation prepares one and a person confirms it | `linkableBooking`, `linkableMove` and the runner's two branches (`PG/linked-step-runner.ts`, 1,070 lines); most "coming soon" sentences; the special case "this move also hands over" in the assistant | Large | High for money: a step that posts needs the same reviewed figures as its button. Start with steps that make drafts |
-| **3. Nobody records who has a thing now.** Bookings, reservations, stages of a unit, open clocks and held money each keep their own | 4 | **One shared record**: this record has this thing, from, until, by which step. Taking writes it, giving back ends it, the thing is free when nobody has it | The rule that guesses a hold from stages (never merged, four review rounds); separate checks before Close for bookings and held money | Medium | Medium: locks. The booking and stock engines stay the judges of time and quantity; the record points to them |
+| **3. Nobody records who has a thing now.** Bookings, reservations, stages of a unit, open clocks and held money each keep their own. HAS-NOW-1 built it for steps, bookings and clocks: one reader, and one question before a record finishes | 3 | **One shared record**: this record has this thing, from, until, by which step. Taking writes it, giving back ends it, the thing is free when nobody has it | The rule that guesses a hold from stages (never merged, four review rounds); separate checks before Close for bookings and held money | Medium | Medium: locks. The booking and stock engines stay the judges of time and quantity; the record points to them |
 | **4. Quantity has several meanings.** Counting (`0114`), supplied invoice lines (`0082`), closed quantity of a slip (`0231`), credit lines (`0241`), and received and shipped on built-in orders | 6 | **One account of quantity per line**: asked, booked, taken, billed, credited, returned, each with its source and its unit. "Still to bill" is a subtraction, not a table | `PG/line-stock-owed.ts`, `PG/progress-remaining.ts`, `PG/docgen-invoiced-guard.ts`, `PG/received-quantity-projection.ts` (about 1,000 lines) become readers of it; "bill it one way" becomes "never more than taken" | Large | High: double billing. Write beside the old figures and compare before switching |
 | **5. A figure is read on its own page only** | 17 | **One list of facts about a record** that rules, approvals, formulas, papers, filters and conditions may all name: quantity open, booked from and to, hours, cost, signed, billed, held | Kinds of requirement added one at a time to `guardMove` (GREEN-TAG-1 has five: that list is the start of this one); the four readers' private lists of what they can read | Medium | Medium: a hidden figure must stay hidden in a rule's words and on paper. Facts carry their read right |
 | **6. Nobody hears that something happened** | 4, after HAPPENED-1 | **Every engine says it**, in its own transaction, as booking does today: taken, received in full, clocked in and out, signed, issued, fallen due, below the wanted stock; for a record or a line | The receipt-only trigger; the note "a payment is unsupported" given to the assistant | Small per engine: the port exists (`CM/engine-facts.ts`) | Low while automations only make records; with cause 2, loops need the limit that exists for starts |
@@ -167,7 +167,7 @@ Three things follow from the numbers.
   starts. The single way asked for in the brief is: an engine says it (6), the owner hangs steps on it (2), every step
   goes through one door (1). Cause 2 alone would add new private wires, because each engine would need its own door.
 - **Cause 5 closes the most gaps (17) and is the least dangerous**: it only reads.
-- Causes 3 and 4 are the "shared record" and the "one meaning of quantity" of the brief. They close 10 gaps, and they
+- Causes 3 and 4 are the "shared record" and the "one meaning of quantity" of the brief. They close 9 gaps, and they
   are where wrong money and double use come from.
 
 ### Built-in screens (cause d of the brief)

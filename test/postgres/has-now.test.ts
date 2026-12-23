@@ -1,4 +1,4 @@
-// postgres-suite: postgres-276 (estimate 200 s)
+// postgres-suite: postgres-276 (estimate 120 s)
 /**
  * HAS-NOW-1 on PostgreSQL: one place says who has what now, whichever block
  * handed it over, and a record does not finish while it still has something a
@@ -23,6 +23,7 @@ const shared = () => (opened ??= hasNowWorld('has-now'));
 after(async () => {
   await (await opened)?.close().catch(() => undefined);
 });
+const NOBODY = { who: [], has: [], waiting: 0, zone: 'America/Edmonton' };
 const refusal = async (run: Promise<unknown>) =>
   run.then(
     () => null,
@@ -32,11 +33,7 @@ const refusal = async (run: Promise<unknown>) =>
 test('a booking hands over and takes back: one answer, since when, until when, and who waits', async () => {
   const w = await shared();
   const unit = await w.trailer();
-  assert.deepEqual(await w.now(TRAILER, unit), {
-    who: [],
-    has: [],
-    waiting: 0,
-  });
+  assert.deepEqual(await w.now(TRAILER, unit), NOBODY);
   const hire = await booked(w, HIRE, 'Hire booked', unit);
   assert.deepEqual(holders(await w.now(TRAILER, unit)), []);
   assert.equal((await w.now(TRAILER, unit)).waiting, 1);
@@ -61,11 +58,7 @@ test('a booking hands over and takes back: one answer, since when, until when, a
   assert.deepEqual((await w.now(HIRE, hire.id)).has, out.who);
   assert.equal(out.waiting, 0);
   await hire.giveBack();
-  assert.deepEqual(await w.now(TRAILER, unit), {
-    who: [],
-    has: [],
-    waiting: 0,
-  });
+  assert.deepEqual(await w.now(TRAILER, unit), NOBODY);
 });
 
 test('given back by one block it is not free while another block still has it', async () => {
@@ -74,10 +67,14 @@ test('given back by one block it is not free while another block still has it', 
   const hire = await booked(w, HIRE, 'Hire both', unit);
   await hire.handOver();
   await hire.act('start');
-  assert.deepEqual(holders(await w.now(TRAILER, unit)), [
-    ['booking', hire.id],
-    ['step', hire.id],
-  ]);
+  assert.deepEqual(
+    holders(await w.now(TRAILER, unit)),
+    [
+      ['booking', hire.id],
+      ['step', hire.id],
+    ],
+    'what one of the two blocks handed over is missing from the one answer',
+  );
   await hire.giveBack();
   assert.deepEqual(
     holders(await w.now(TRAILER, unit)),
@@ -259,8 +256,76 @@ test('what was out before the migration is read; a step it cannot know stays unk
   await w.admin.query(fill[0]);
   await w.admin.query(fill[0]);
   assert.deepEqual(await w.now(TRAILER, unit), before);
-  await hire.giveBack();
+  // A row nobody closed, as an older program could leave one: the booking says
+  // it is over, so the unit is free.
+  const heed = (what: 'ENABLE' | 'DISABLE') =>
+    w.admin.query(
+      `ALTER TABLE platform.booking_commitments ${what} TRIGGER record_hold_booking`,
+    );
+  await heed('DISABLE');
+  try {
+    await hire.giveBack();
+  } finally {
+    await heed('ENABLE');
+  }
+  assert.deepEqual(
+    holders(await w.now(TRAILER, unit)),
+    [],
+    'a row whose booking is over still holds the unit',
+  );
+});
+
+test('an archived hire lets go of what its step took, and never stops a clock', async () => {
+  const w = await shared();
+  const { time } = w;
+  const unit = await w.trailer();
+  const hire = await w.hire(unit);
+  await w.step(hire, 'lend');
+  const entry = await time.clockIn(time.ana, HIRE, hire);
+  await w.world.invoke(`${HIRE}_archive`, {
+    recordId: hire,
+    expectedRevision: (await w.world.read(HIRE, hire)).revision,
+  });
   assert.deepEqual(holders(await w.now(TRAILER, unit)), []);
+  assert.deepEqual(
+    holders(await w.now('party', time.ana.worker)),
+    [['clock', hire]],
+    'the archive ended a hold whose clock still runs',
+  );
+  await time.clockOut(time.ana, HIRE, hire, String(entry.entryId), 1);
+  assert.deepEqual(holders(await w.now('party', time.ana.worker)), []);
+});
+
+test('the pages say who has it; somebody who may not see the bookings learns only that it is held', async () => {
+  const w = await shared();
+  const unit = await w.trailer();
+  const hire = await booked(w, HIRE, 'Hire on the page', unit);
+  assert.doesNotMatch(await w.page(TRAILER, unit), /data-who-has/u);
+  await hire.handOver();
+  const when = String.raw`\d{4}-\d\d-\d\d \d\d:\d\d`;
+  assert.match(
+    await w.page(TRAILER, unit),
+    new RegExp(
+      `data-who-has><h2>Who has it now</h2><p><a href="[^"]*${hire.id}[^"]*">Hire on the page</a> has it since ${when}, until it is given back \\(agreed until ${when}\\)\\.</p></section>`,
+      'u',
+    ),
+  );
+  assert.match(
+    await w.page(HIRE, hire.id),
+    /data-still-has><h2>What this record has now<\/h2><p><a [^>]*>Loader \d+<\/a> since /u,
+  );
+  await w.without(`${HIRE}_bookings`, async () => {
+    const page = await w.page(TRAILER, unit);
+    const said = /<section class="panel" data-who-has>.*?<\/section>/u.exec(
+      page,
+    )?.[0];
+    assert.equal(
+      said,
+      '<section class="panel" data-who-has><h2>Who has it now</h2><p>A record that is not shown to you has it.</p></section>',
+      'a person who may not see the bookings is told who has the unit',
+    );
+  });
+  await hire.giveBack();
 });
 
 test('two people take one unit at one moment: exactly one gets it', async () => {

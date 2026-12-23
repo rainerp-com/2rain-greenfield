@@ -44,6 +44,8 @@ export const HasNow = z.strictObject({
   has: z.array(Has),
   /** How many other records hold or confirmed a booking of this one. */
   waiting: z.number().int().nonnegative(),
+  /** The business's own time zone, in which a page writes the times. */
+  zone: z.string().nullable(),
 });
 export type HasNow = z.infer<typeof HasNow>;
 

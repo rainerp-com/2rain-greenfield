@@ -1,0 +1,204 @@
+{
+  "version": 1,
+  "packet": "HAS-NOW-1",
+  "entries": [
+    {
+      "name": "hn-hand-over-not-told",
+      "file": "db/migrations/0263_record_has_now.sql",
+      "claim": "A unit a booking hands over is written in the booking's own transaction: were the trigger silent, the one answer would call a unit free that is out.",
+      "original": "NEW.slot_id, NEW.state = 'inUse');",
+      "replacement": "NEW.slot_id, false);",
+      "test": {
+        "files": ["test/postgres/has-now.test.ts"],
+        "namePattern": "a booking hands over and takes back: one answer, since when, until when, and who waits"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/has-now.test.ts",
+          "name": "a booking hands over and takes back: one answer, since when, until when, and who waits",
+          "expected": "the hand-over is not in the one answer"
+        }
+      ]
+    },
+    {
+      "name": "hn-clock-not-told",
+      "file": "db/migrations/0263_record_has_now.sql",
+      "claim": "A running clock is written as the clock starts: were it not, a record somebody works on would close.",
+      "original": "NEW.block_id, NEW.state = 'open');",
+      "replacement": "NEW.block_id, false);",
+      "test": {
+        "files": ["test/postgres/has-now.test.ts"],
+        "namePattern": "a hire with a running clock does not close or get called off; clocked out, it does"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/has-now.test.ts",
+          "name": "a hire with a running clock does not close or get called off; clocked out, it does",
+          "expected": "the running clock is not in the one answer"
+        }
+      ]
+    },
+    {
+      "name": "hn-exchange-forgets-the-booking",
+      "file": "db/migrations/0263_record_has_now.sql",
+      "claim": "An exchange closes the row of the unit that came back and opens one for the other: were the first kept, the wrong unit would read as out.",
+      "original": "AND NOT (has AND (h.held_entity, h.held_id) = (held_type, held));",
+      "replacement": "AND NOT has;",
+      "test": {
+        "files": ["test/postgres/has-now.test.ts"],
+        "namePattern": "an exchange passes it on in both blocks at once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/has-now.test.ts",
+          "name": "an exchange passes it on in both blocks at once",
+          "expected": "the unit that went out is not the one the hire has"
+        }
+      ]
+    },
+    {
+      "name": "hn-row-believed-without-its-engine",
+      "file": "db/migrations/0263_record_has_now.sql",
+      "claim": "A row that points to a booking counts only while that booking is out: were it believed by itself, a unit given back under an older program would be held for ever.",
+      "original": "(h.tenant_id, h.environment_id, h.engine_id, 'inUse')",
+      "replacement": "(h.tenant_id, h.environment_id, h.engine_id, f.state)",
+      "test": {
+        "files": ["test/postgres/has-now.test.ts"],
+        "namePattern": "what was out before the migration is read; a step it cannot know stays unknown"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/has-now.test.ts",
+          "name": "what was out before the migration is read; a step it cannot know stays unknown",
+          "expected": "a row whose booking is over still holds the unit"
+        }
+      ]
+    },
+    {
+      "name": "hn-archive-ends-the-clock",
+      "file": "db/migrations/0263_record_has_now.sql",
+      "claim": "Archiving a record ends what its steps took, never what an engine has: else a person whose clock runs would read as free.",
+      "original": "    AND o.engine_id IS NULL ORDER BY o.held_id LOOP",
+      "replacement": "    ORDER BY o.held_id LOOP",
+      "test": {
+        "files": ["test/postgres/has-now.test.ts"],
+        "namePattern": "an archived hire lets go of what its step took, and never stops a clock"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/has-now.test.ts",
+          "name": "an archived hire lets go of what its step took, and never stops a clock",
+          "expected": "the archive ended a hold whose clock still runs"
+        }
+      ]
+    },
+    {
+      "name": "hn-one-block-frees-for-all",
+      "file": "db/migrations/0263_record_has_now.sql",
+      "claim": "The one answer joins every block: were step holds left out of it, a unit returned by its booking would read as free while the hire still has it.",
+      "original": "  RETURN jsonb_strip_nulls(jsonb_build_object('source', h.source,",
+      "replacement": "  IF h.relation_id IS NOT NULL THEN RETURN NULL; END IF;\n  RETURN jsonb_strip_nulls(jsonb_build_object('source', h.source,",
+      "test": {
+        "files": ["test/postgres/has-now.test.ts"],
+        "namePattern": "given back by one block it is not free while another block still has it"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/has-now.test.ts",
+          "name": "given back by one block it is not free while another block still has it",
+          "expected": "what one of the two blocks handed over is missing from the one answer"
+        }
+      ]
+    },
+    {
+      "name": "hn-closed-with-the-unit-out",
+      "file": "packages/postgres-provider/src/record-finish.ts",
+      "claim": "A record does not finish while its unit is handed over: were the booking not asked, it would close and nobody would look for the unit.",
+      "original": "  if (still.bookings.length) {",
+      "replacement": "  if (still.bookings.length < 0) {",
+      "test": {
+        "files": ["test/postgres/has-now.test.ts"],
+        "namePattern": "a hire with its unit handed over does not close; returned, it does"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/has-now.test.ts",
+          "name": "a hire with its unit handed over does not close; returned, it does",
+          "expected": "the hire closed while its unit is out"
+        }
+      ]
+    },
+    {
+      "name": "hn-closed-with-a-clock",
+      "file": "packages/postgres-provider/src/record-finish.ts",
+      "claim": "A record does not finish while a clock runs on it: were it not asked, hours would go on being counted on closed work.",
+      "original": "  if (still.clocks.length)",
+      "replacement": "  if (still.clocks.length < 0)",
+      "test": {
+        "files": ["test/postgres/has-now.test.ts"],
+        "namePattern": "a hire with a running clock does not close or get called off; clocked out, it does"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/has-now.test.ts",
+          "name": "a hire with a running clock does not close or get called off; clocked out, it does",
+          "expected": "the hire finished while a clock runs on it"
+        }
+      ]
+    },
+    {
+      "name": "hn-ended-with-the-step-hold",
+      "file": "packages/postgres-provider/src/record-finish.ts",
+      "claim": "A record does not end by an action that keeps what its own step took while another action gives it back.",
+      "original": "          return action === null ? [] : [{ has: one, action }];",
+      "replacement": "          return action !== null ? [] : [{ has: one, action: '' }];",
+      "test": {
+        "files": ["test/postgres/has-now.test.ts"],
+        "namePattern": "what a step took is given back first where an action does it; where none does, the record still finishes"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/has-now.test.ts",
+          "name": "what a step took is given back first where an action does it; where none does, the record still finishes",
+          "expected": "the hire ended and kept the unit"
+        }
+      ]
+    },
+    {
+      "name": "hn-clock-nobody-can-stop",
+      "file": "packages/postgres-provider/src/record-finish.ts",
+      "claim": "A clock whose person can no longer sign in never stops a record: were it asked too, the record could not finish for good.",
+      "original": "        one.canEnd &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/has-now.test.ts"],
+        "namePattern": "a hire with a running clock does not close or get called off; clocked out, it does"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/has-now.test.ts",
+          "name": "a hire with a running clock does not close or get called off; clocked out, it does",
+          "expected": "a clock nobody can stop locks the hire for good"
+        }
+      ]
+    },
+    {
+      "name": "hn-holder-named-to-a-stranger",
+      "file": "packages/postgres-provider/src/who-has-read.ts",
+      "claim": "The page names a holder only to somebody who may see that record's bookings.",
+      "original": "      const name = allowed\n",
+      "replacement": "      const name = allowed || list\n",
+      "test": {
+        "files": ["test/postgres/has-now.test.ts"],
+        "namePattern": "the pages say who has it; somebody who may not see the bookings learns only that it is held"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/has-now.test.ts",
+          "name": "the pages say who has it; somebody who may not see the bookings learns only that it is held",
+          "expected": "a person who may not see the bookings is told who has the unit"
+        }
+      ]
+    }
+  ]
+}

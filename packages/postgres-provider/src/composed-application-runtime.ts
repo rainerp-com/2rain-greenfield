@@ -164,6 +164,7 @@ import {
   composedTaskInputReview,
 } from './bank-completion-review.js';
 import { chargesSoFar } from './charge-so-far.js';
+import { whoHasRead } from './who-has-read.js';
 import { unbilledLinesRead } from './unbilled-lines-read.js';
 import { documentSendReader } from './document-send.js';
 import {
@@ -322,6 +323,7 @@ export interface ComposedApplicationRuntime {
   readonly unbilledLines: ReturnType<typeof unbilledLinesRead>;
   /** PART-FOR-JOB-1: what was ordered for a record, and what an order is for. */
   readonly orderedFor: ReturnType<typeof orderedForRead>;
+  readonly whoHas: ReturnType<typeof whoHasRead>;
   /** COST-MANY-1: figures of the cost-collecting records that link here. */
   readonly linkedFigures: ReturnType<typeof recordLinkedFiguresRead>;
   /** LOT-SERIAL-2: the lot and serial switch, and the item page's note. */
@@ -668,6 +670,7 @@ export async function createComposedApplicationRuntime(
       raisedFrom: raisedFromRead(queryGateway, storedInvoiceLinks(runtimePool)),
       unbilledLines: unbilledLinesRead(runtimePool, queryGateway),
       orderedFor: orderedForRead(queryGateway, runtimePool),
+      whoHas: whoHasRead(runtimePool, queryGateway),
       linkedFigures: recordLinkedFiguresRead(
         queryGateway,
         recordInvoicedRead(queryGateway, storedInvoiceLinks(runtimePool)),

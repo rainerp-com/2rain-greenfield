@@ -1,10 +1,11 @@
 /**
- * HAS-NOW-1: the three-in-one company with two more types an owner built.
+ * HAS-NOW-1: the shipped application with two types an owner built.
  * Trailers stand Available or Out. A hire can book one, take one by its own
  * step, and is clocked on. "Drop" ends a hire without giving anything back;
  * "Write off" is the only way on for one that was lent.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import pg from 'pg';
 
@@ -18,26 +19,24 @@ import {
   hasNow,
   type HasNow,
 } from '../../packages/postgres-provider/src/who-has.js';
-import { NS } from '../agent/agent-world.js';
-import { edgesRelease, edgesWorld, op } from './booking-edges-world.js';
-import type { World } from './booking-slot-ui-world.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
+import { nextPlatformRelease } from './application-before-stock-count-workflow.js';
+import { renderSurfaceRuntimeWithData } from '../../apps/web/src/surface-runtime.js';
+import { COMPANY, NS } from '../agent/agent-world.js';
+import { edgesWorld, op } from './booking-edges-world.js';
+import { manager, type World } from './booking-slot-ui-world.js';
 import { timeWorld } from './time-clock-world.js';
-import { composeThreeInOne } from './three-in-one-setup.js';
 
 type Patch = customization.CustomizationPatch;
 export const TRAILER = 'custom_trailers';
 export const HIRE = 'custom_hires';
 const entity = (type: string) => `${NS}:entity.${type}`;
 
-function changes(): Patch[] {
-  const { base, changes: own } = composeThreeInOne();
+function changes(base: Readonly<Record<string, unknown>>): Patch[] {
   const more: Patch[] = [];
   const add = (...patches: unknown[]) => more.push(...(patches as Patch[]));
   const now = () => {
-    const applied = customization.applyCustomizationPatches(base, [
-      ...own.map((change) => change.patch),
-      ...more,
-    ]);
+    const applied = customization.applyCustomizationPatches(base, more);
     assert.ok(applied.status === 'applied', JSON.stringify(applied));
     return applied.authored as never;
   };
@@ -98,12 +97,6 @@ function changes(): Patch[] {
     target: entity(TRAILER),
     required: false,
   });
-  const time = customization.draftTimeEntries(
-    now(),
-    { entityId: entity(HIRE) },
-    more,
-  );
-  add(...time);
   const resource = customization.draftBookableResource(
     customization.bookableResourceTargets(now()),
     {
@@ -129,6 +122,14 @@ function changes(): Patch[] {
     [resource],
   );
   add(resource, slot);
+  // After the role: a type with a clock has two rights to change it, and the
+  // role's form then asks which one is meant (BLOCK-GAPS, section 2).
+  const time = customization.draftTimeEntries(
+    now(),
+    { entityId: entity(HIRE) },
+    more,
+  );
+  add(...time);
   add(
     customization.draftResourceBlock(bookingRuleTargets(now()), {
       kind: 'declareResourceBlock',
@@ -163,9 +164,26 @@ function changes(): Patch[] {
 }
 
 export async function hasNowWorld(name: string) {
-  const release = edgesRelease(changes());
+  const base = JSON.parse(
+    readFileSync('apps/web/release/app.authored.json', 'utf8'),
+  ) as Record<string, unknown>;
+  const applied = customization.applyCustomizationPatches(base, changes(base));
+  assert.ok(applied.status === 'applied', JSON.stringify(applied));
+  const authored = applied.authored as Record<string, unknown>;
+  // Installed as the application's own release, as the time clock's world is.
+  authored.package = base.package;
+  const release = nextPlatformRelease(
+    readCompiledRelease('apps/web/release/app.compiled') as never,
+    authored,
+    customization.customPermissionBindings(authored),
+  );
   const w = await edgesWorld(name, release);
-  const time = await timeWorld(name, release, w.world as World);
+  // The container of the edges world closes the database; the clock's hook
+  // would come after it.
+  const time = await timeWorld(name, release, {
+    ...w.world,
+    close: () => Promise.resolve(),
+  } as World);
   await time.link(time.ana);
   await time.link(time.ben);
   const admin = new pg.Pool({ connectionString: w.world.databaseUrl });
@@ -201,9 +219,23 @@ export async function hasNowWorld(name: string) {
     /** One of a hire's own actions that also moves the trailer. */
     step: async (hire: string, action: string) =>
       w.confirm(HIRE, action, await w.review(HIRE, hire, action)),
+    /** The record's own page, as the manager opens it. */
+    page: (type: string, recordId: string) =>
+      w.world.runtime.entry.run(manager, async (view) => {
+        const { queryGateway, operationGateway, operationMediation, whoHas } =
+          w.world.runtime;
+        const scope = `${NS}:parameter.${type}_get_legal_entity_scope`;
+        const page = await renderSurfaceRuntimeWithData(
+          view,
+          `/?surface=${encodeURIComponent(`${NS}:surface.${type}_detail`)}&record=${recordId}&${encodeURIComponent(scope)}=${COMPANY}`,
+          { queryGateway, operationGateway, operationMediation, whoHas },
+        );
+        return page.html;
+      }),
     async close() {
       await admin.end();
       await time.close();
+      await w.world.close();
     },
   };
 }

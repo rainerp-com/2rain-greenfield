@@ -153,7 +153,8 @@ DECLARE app jsonb; storage jsonb; link jsonb; spec jsonb; found uuid[]; mine uui
       AND (f.state = 'confirmed' AND upper(f.occupied_interval) > north_star_internal.booking_now()
         OR f.state = 'hold' AND f.deadline > north_star_internal.booking_now())
       AND NOT EXISTS (SELECT FROM jsonb_array_elements(who) w WHERE w#>>'{holder,recordId}' = o.record_id::text);
-  RETURN jsonb_build_object('who', who, 'has', has, 'waiting', waiting); END $$;
+  RETURN jsonb_build_object('who', who, 'has', has, 'waiting', waiting,
+    'zone', (SELECT c.time_zone FROM platform.inventory_tenant_calendars c WHERE c.tenant_id = t)); END $$;
 REVOKE ALL ON FUNCTION north_star_internal.record_has_now(uuid, uuid, uuid, text, uuid) FROM PUBLIC;
 
 -- 0262's body with the first question marked HAS-NOW-1, and pointing rows left out of the

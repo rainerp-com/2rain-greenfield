@@ -730,10 +730,10 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     ],
     [
       'time',
-      'silent',
-      'People can clock in on a closed or cancelled record; only an archived one is refused, and closing does not end an open clock.',
-      'db/migrations/0133_time_entries.sql',
-      'timeClock.recordArchived',
+      'together',
+      'An action after which no other leads on, or one marked as cancelling, waits until everybody has clocked out. Limit: people can still clock in on a record that is closed already; only an archived one refuses.',
+      T + 'has-now.test.ts',
+      'a hire with a running clock does not close or get called off; clocked out, it does',
     ],
     [
       'paper',
@@ -1888,7 +1888,7 @@ export const CAUSES = {
   },
   now: {
     label: 'No shared record of who has a thing now',
-    pairs: ['link+booking', 'stage+time', 'booking+cost', 'booking+time'],
+    pairs: ['link+booking', 'booking+cost', 'booking+time'],
   },
   quantity: {
     label:

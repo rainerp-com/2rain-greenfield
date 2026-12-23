@@ -126,7 +126,7 @@ export function giveBackAction(
 
 const asks = new WeakMap<Catalog, boolean>();
 /** Whether anything in this release can be had at all. */
-function anythingHeld(catalog: Catalog): boolean {
+export function anythingHeld(catalog: Catalog): boolean {
   const known = asks.get(catalog);
   if (known !== undefined) return known;
   const answer =
