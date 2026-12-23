@@ -3,12 +3,12 @@ d8177b5ffc06ebdcada213490f3ea9d22fd91716
 
 Round 4. Read: the packet's own commits after 5ba039185 (d9e013679, 38f6e569c, 20c69e7e8, 31fa83721, ea295b0c4, d8177b5ff); merges left out. "Running" in the record is known and no defect. "Ran" means pure functions of this commit (`holdSteps`, `recordHoldProblem`, `holderTypes`, `moveStepOn`, Customize and the compiler) with node in a folder of my own; no database.
 
-Round 3's own two stories are closed: a return through a check with an undo holds only while On hire, and "Start hire" on an Available unit is refused. But the rule still guesses, silently, for ordinary neighbours. At 5ba039185 the repair of A held while In work, the hire of B could be ended, and nothing of C was refused (the rule of that commit, run on A and B): the harm is new.
+Round 3's own two stories are closed: a return through a check with an undo holds only while On hire, and "Start hire" on an Available unit is refused. But the rule still guesses, silently, for ordinary neighbours. At 5ba039185 the repair of A held while In work, the hire of B could be ended, and nothing of C was refused (that commit's hold rule was run on A and B, its runner read): the harm is new.
 
 ## My own model
-Written before I looked at the packet's test: each stage of a record has a meant unit stage, a move's step follows from the two, and a record has the unit after a step into a stage of its own (Prepared, Out for a hire; In repair for a repair). 2 to 6 stages, up to 3 more moves (back, skip, write-off without a step, cancel with and without a step), through a check or direct.
+Written from the ruling, with its own generator (I had read the packet's test first, but share no code or design list with it): each stage of a record has a meant unit stage, a move's step follows from the two, and a record has the unit after a step into a stage of its own (Prepared, Out for a hire; In repair for a repair). 2 to 6 stages, up to 3 more moves (back, skip, write-off without a step, cancel with and without a step), through a check or direct.
 - Rule alone, 6 seeds, 135,000 to 157,000 different designs each. Repairs that take a unit from a stopped stage: about 5% are accepted although a working record holds nothing (7,126 of 134,889; 7,593 of 145,312; 8,246 of 157,333). Hires: 33 to 36 per seed.
-- Presses, two records and two units, every order to the end and not only 6 presses: 64,078 pairs of designs with one way back per unit stage: in 2,865 a unit is reached that nobody can ever free (B). Where the rule reads the holds rightly, no press and no hand frees a held unit: the runner is sound, the rule is not.
+- Presses, two records and two units, every order to the end and not only 6 presses: 64,078 pairs of designs with one way back per unit stage: in 2,865 a unit is reached that nobody can ever free without changing the link (B). Where the rule reads the holds rightly, no press and no hand frees a held unit: the runner is sound, the rule is not.
 
 ## Blocking
 
