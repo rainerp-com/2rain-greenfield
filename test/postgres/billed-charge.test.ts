@@ -1,3 +1,4 @@
+// postgres-suite: postgres-302 (estimate 430 s)
 /**
  * BILLED-CHARGE-1 on PostgreSQL, through the same operations a person, an
  * import and the assistant use: a record that an invoice was made from cannot
@@ -625,10 +626,12 @@ test(
             async () => {
               const on = day(-18);
               const jobId = await job('Unlocked lines', on);
+              let n = 0;
               const line = (amount: string) =>
                 create(
                   'job_lines',
                   {
+                    [f('job_lines_line_number')]: String(++n),
                     [f('job_lines_item')]: 'Labour',
                     [f('job_lines_done_on')]: on,
                     [f('job_lines_amount')]: amount,
