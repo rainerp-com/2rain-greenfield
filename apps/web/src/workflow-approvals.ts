@@ -29,7 +29,7 @@ export interface ApprovalPlan extends ApprovalSelection {
    * gateway refused it: `policy` may not read, `unavailable` could not be
    * read. The summary is then hidden too.
    */
-  readonly readRefused?: 'policy' | 'unavailable';
+  readonly readRefused?: 'policy' | 'undeclared' | 'unavailable';
 }
 
 const ownerBuilt = (id: string | null) =>
@@ -66,7 +66,6 @@ export async function workflowStepReadState(
     recordType,
     recordId: typeof recordId === 'string' ? recordId : null,
     companyId: plan.companyId,
-    readBackQueryId: operation.readBackQueryId,
   });
 }
 

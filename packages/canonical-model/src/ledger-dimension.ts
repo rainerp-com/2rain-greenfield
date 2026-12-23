@@ -1,3 +1,4 @@
+import { recordReadAmong } from './record-read-query.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 
 /** ME-3a: a release declaring ledger dimension kinds or a v3 journal binding. */
@@ -33,19 +34,24 @@ export function ledgerDimensionCatalog(
   function read(entityId: string | undefined) {
     const isShared = shared(entityId);
     if (isShared === null) return null;
-    const q = revision.queries.find(
-      (q) =>
-        q.lifecycle === 'active' &&
-        q.queryType === 'get' &&
-        q.tier === 'q0' &&
-        !('readModel' in q && q.readModel) &&
-        q.sourceEntity.targetId === entityId &&
-        q.filter.kind === 'booleanPredicate' &&
-        q.filter.value &&
-        (isShared
-          ? !('legalEntityScope' in q && q.legalEntityScope)
-          : 'legalEntityScope' in q &&
-            q.legalEntityScope?.cardinality === 'exactlyOne'),
+    // READ-RIGHT-1: the query that reads the type, not the first that fits.
+    const q = recordReadAmong(
+      revision,
+      entityId ?? '',
+      revision.queries.filter(
+        (q) =>
+          q.lifecycle === 'active' &&
+          q.queryType === 'get' &&
+          q.tier === 'q0' &&
+          !('readModel' in q && q.readModel) &&
+          q.sourceEntity.targetId === entityId &&
+          q.filter.kind === 'booleanPredicate' &&
+          q.filter.value &&
+          (isShared
+            ? !('legalEntityScope' in q && q.legalEntityScope)
+            : 'legalEntityScope' in q &&
+              q.legalEntityScope?.cardinality === 'exactlyOne'),
+      ),
     );
     const p =
       q &&

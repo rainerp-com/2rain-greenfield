@@ -264,6 +264,7 @@ export const reachabilityProducers = [
     'test/unit/billing-followups.test.ts',
     'test/unit/approved-linked-step.test.ts',
     'test/unit/record-move-after.test.ts',
+    'test/unit/record-read-query.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',

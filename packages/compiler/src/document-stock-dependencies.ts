@@ -1,3 +1,4 @@
+import { recordReadAmong } from '../../canonical-model/src/record-read-query.js';
 import {
   orderStockFieldId,
   orderStockLines,
@@ -177,16 +178,21 @@ function unitRead(
         p.action === 'read' &&
         entityId === p.resource.targetId,
     );
-  const query = revision.queries.find(
-    (q) =>
-      q.sourceEntity.targetId === entityId &&
-      q.queryType === 'get' &&
-      q.lifecycle === 'active' &&
-      q.tier === 'q0' &&
-      !('readModel' in q && q.readModel) &&
-      q.filter.kind === 'booleanPredicate' &&
-      q.filter.value === true &&
-      permissionOf(q.permission.targetId),
+  // READ-RIGHT-1: the query that reads the type, not the first that fits.
+  const query = recordReadAmong(
+    revision,
+    entityId ?? '',
+    revision.queries.filter(
+      (q) =>
+        q.sourceEntity.targetId === entityId &&
+        q.queryType === 'get' &&
+        q.lifecycle === 'active' &&
+        q.tier === 'q0' &&
+        !('readModel' in q && q.readModel) &&
+        q.filter.kind === 'booleanPredicate' &&
+        q.filter.value === true &&
+        permissionOf(q.permission.targetId),
+    ),
   );
   const permission = query && permissionOf(query.permission.targetId);
   return {
@@ -309,18 +315,22 @@ export function documentStockDependencies(
         ),
       ]);
       const reads = [...targets].sort().map((entityId) => {
-        const query = revision.queries.find(
-          (q) =>
-            q.sourceEntity.targetId === entityId &&
-            q.queryType === 'get' &&
-            q.lifecycle === 'active' &&
-            q.tier === 'q0' &&
-            !('readModel' in q) &&
-            (entityId !== b.header.entity ||
-              q.queryId === operation.readBack.targetId) &&
-            (!original ||
-              entityId !== (named?.header.entity ?? issue.header.entity) ||
-              q.queryId === original.readBack.targetId),
+        const query = recordReadAmong(
+          revision,
+          entityId ?? '',
+          revision.queries.filter(
+            (q) =>
+              q.sourceEntity.targetId === entityId &&
+              q.queryType === 'get' &&
+              q.lifecycle === 'active' &&
+              q.tier === 'q0' &&
+              !('readModel' in q) &&
+              (entityId !== b.header.entity ||
+                q.queryId === operation.readBack.targetId) &&
+              (!original ||
+                entityId !== (named?.header.entity ?? issue.header.entity) ||
+                q.queryId === original.readBack.targetId),
+          ),
         );
         const permission =
           query &&

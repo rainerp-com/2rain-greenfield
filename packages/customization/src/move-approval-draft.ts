@@ -3,6 +3,7 @@ import {
   normalizeApplicationPackage,
   type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
+import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
 import { slug } from '../../canonical-model/src/record-field.js';
 import { moveApprovalProblem } from '../../compiler/src/move-approvals.js';
 import { applyCustomizationPatches } from './apply.js';
@@ -33,8 +34,8 @@ export interface MoveApprovalChoice {
 export interface MoveApprovalTarget {
   readonly entity: string;
   readonly label: string;
-  /** The get queries of the record type: whoever may not read it is not offered it. */
-  readonly queries: readonly string[];
+  /** The query that reads the record type: whoever may not read it is not offered it. */
+  readonly queryId: string;
   readonly moves: readonly {
     readonly action: string;
     /** Present while the move needs an approval. */
@@ -132,20 +133,13 @@ export function moveApprovalTargets(
     .flatMap((machine): MoveApprovalTarget[] => {
       const entity = machine.entity.targetId;
       const type = source.entities.find((one) => one.entityId === entity);
-      const queries = source.queries
-        .filter(
-          (query) =>
-            query.queryType === 'get' &&
-            query.lifecycle !== 'retired' &&
-            query.sourceEntity.targetId === entity,
-        )
-        .map(({ queryId }) => queryId);
+      const read = recordReadQuery(source, entity);
       if (
         machine.lifecycle === 'retired' ||
         !type ||
         type.lifecycle === 'retired' ||
         lines.has(entity) ||
-        !queries.length
+        !read
       )
         return [];
       const uses = new Map<string, number>();
@@ -166,7 +160,7 @@ export function moveApprovalTargets(
           }),
         }));
       return moves.length
-        ? [{ entity, label: type.label, queries, moves }]
+        ? [{ entity, label: type.label, queryId: read.queryId, moves }]
         : [];
     })
     .sort((a, b) => a.label.localeCompare(b.label, 'en'));

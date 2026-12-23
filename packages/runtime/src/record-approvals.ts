@@ -61,9 +61,10 @@ export interface RecordApprovalRequest {
   /**
    * BATCH-250A fix (review M2-c): why the values are hidden. `policy` (current
    * policy refused the read) is "may not read"; `unavailable` is any other
-   * failure to read it, said apart and never as "may not read".
+   * failure to read it, said apart and never as "may not read"; `undeclared`
+   * (READ-RIGHT-1): nothing in the release reads a record of this type.
    */
-  readonly readRefused?: 'policy' | 'unavailable';
+  readonly readRefused?: 'policy' | 'undeclared' | 'unavailable';
   /** OWNER-APPROVER-1: the database would take a decision from this viewer now. */
   readonly viewerMayDecide?: true;
   /**
@@ -239,6 +240,7 @@ export interface RecordApprovalGateway {
     | 'stale'
     | 'readRequired'
     | 'readUnavailable'
+    | 'readUndeclared'
     | 'linkedReadRequired'
   >;
 }
@@ -258,6 +260,18 @@ export const APPROVAL_READ_REQUIRED_SENTENCE =
 export const APPROVAL_READ_UNAVAILABLE_SENTENCE =
   'This record could not be read just now, so this request cannot be approved. Try again in a moment.';
 
+/** READ-RIGHT-1: nothing reads a record of this type, so nobody is guessed to. */
+export const APPROVAL_READ_UNDECLARED_SENTENCE =
+  'This application has nothing that reads a record of this type for a person, so nobody can approve this request. Trying again does not help: the owner takes the approval off in Customize.';
+
+/**
+ * READ-RIGHT-1: who can change it that a person may not read what waits for
+ * their approval, and that nothing is lost meanwhile. Shown beside the
+ * refusal, on a request that waits.
+ */
+export const APPROVAL_READ_CHANGE_SENTENCE =
+  'To change this, the owner adds the permission to read the record to your staff role in Customize, and then gives you that role again. The request waits until somebody decides it.';
+
 /**
  * BATCH-250A fix (review M2-a, M2-c): the one sentence a person who cannot
  * approve a request for want of its read is shown, true for this request.
@@ -270,6 +284,10 @@ export function approvalReadSentence(
   requesterMayDecide: boolean,
 ): string {
   const waiting = request.status === 'PENDING';
+  if (request.readRefused === 'undeclared')
+    return waiting
+      ? `${APPROVAL_READ_UNDECLARED_SENTENCE} You can decline it.`
+      : APPROVAL_READ_UNDECLARED_SENTENCE;
   if (request.readRefused !== 'policy')
     return waiting
       ? `${APPROVAL_READ_UNAVAILABLE_SENTENCE} You can decline it.`

@@ -9,6 +9,7 @@ import {
   type MoveApprovalChoice,
   type MoveApprovalTarget,
 } from '@north-star/customization';
+import { approversWithoutRead } from '../../compiler/src/move-approvals.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import {
   trustedContextForRequestRuntimeView,
@@ -124,15 +125,17 @@ export function staffApprovalDraft(
       !(await readable([target.queryId]))
     )
       return null;
-    const types: Omit<MoveApprovalTarget, 'queries'>[] = [];
-    for (const { queries: ids, ...type } of moveApprovalTargets(definition))
-      if (await readable(ids)) types.push(type);
+    const types: Omit<MoveApprovalTarget, 'queryId'>[] = [];
+    for (const { queryId, ...type } of moveApprovalTargets(definition))
+      if (await readable([queryId])) types.push(type);
     const offer = {
       types,
       roles: (definition.languageVersion === 'v6'
         ? (definition.staffRoles ?? [])
         : []
       ).map(({ roleKey, label }) => ({ roleKey, label })),
+      // READ-RIGHT-1: roles of the live design that may approve, not read.
+      blind: approversWithoutRead(definition),
     };
     const offered = (choice: MoveApprovalChoice) =>
       types.some(

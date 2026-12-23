@@ -11,10 +11,7 @@ import type { CompiledLinkedStep } from '../../canonical-model/src/linked-step.j
 import type { ApprovalLinkedStep } from '../../runtime/src/approval-linked-step.js';
 import { recordReadState } from '../../runtime/src/record-read-state.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
-import {
-  parsePinnedOperationCatalog,
-  type RegisteredOperationDefinition,
-} from '../../runtime/src/semantic-operation-gateway.js';
+import type { RegisteredOperationDefinition } from '../../runtime/src/semantic-operation-gateway.js';
 import { readLinkedRecord } from './linked-step-runner.js';
 
 /** The compiled steps of an approved move; empty for every other operation. */
@@ -41,9 +38,6 @@ export async function approvalLinkedSteps(
   const steps = approvedSteps(definition);
   const effect = definition.effect;
   if (!steps.length || effect.kind !== 'transitionStateEffect') return [];
-  const operations = parsePinnedOperationCatalog(
-    view.projections.operation.payload,
-  );
   const told: ApprovalLinkedStep[] = [];
   for (const step of steps) {
     const design = {
@@ -67,24 +61,13 @@ export async function approvalLinkedSteps(
       told.push({ ...design, access: 'empty' });
       continue;
     }
-    // Asked as the reader, of the linked type's own record read, in the
-    // record's company (a linked step stays in one company). A type may have
-    // other get queries with rights of their own (its bookings), so the read
-    // is the one its create reads back; without one nothing is readable.
-    const readBackQueryId = operations.find(
-      ({ lifecycle, effect: made }) =>
-        lifecycle === 'active' &&
-        made.kind === 'createRecordEffect' &&
-        made.entity.targetId === step.targetEntityId,
-    )?.readBackQueryId;
-    const access = readBackQueryId
-      ? await recordReadState(queries, view, {
-          recordType: step.targetEntityId,
-          recordId: source.target,
-          companyId: source.company,
-          readBackQueryId,
-        })
-      : 'unavailable';
+    // Asked as the reader, of the query that reads the linked type, in the
+    // record's company (a linked step stays in one company).
+    const access = await recordReadState(queries, view, {
+      recordType: step.targetEntityId,
+      recordId: source.target,
+      companyId: source.company,
+    });
     told.push({
       ...design,
       access,

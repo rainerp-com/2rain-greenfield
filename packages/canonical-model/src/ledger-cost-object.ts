@@ -1,3 +1,4 @@
+import { recordReadAmong } from './record-read-query.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 
 export const COST_OBJECT_OPERATION_READER = 29;
@@ -32,17 +33,22 @@ export function ledgerCostObjectCatalog(
   if (revision.languageVersion !== 'v6' || !revision.costObjects)
     return undefined;
   function read(entityId: string | undefined) {
-    const q = revision.queries.find(
-      (q) =>
-        q.lifecycle === 'active' &&
-        q.queryType === 'get' &&
-        q.tier === 'q0' &&
-        !('readModel' in q && q.readModel) &&
-        q.sourceEntity.targetId === entityId &&
-        q.filter.kind === 'booleanPredicate' &&
-        q.filter.value &&
-        'legalEntityScope' in q &&
-        q.legalEntityScope?.cardinality === 'exactlyOne',
+    // READ-RIGHT-1: the query that reads the type, not the first that fits.
+    const q = recordReadAmong(
+      revision,
+      entityId ?? '',
+      revision.queries.filter(
+        (q) =>
+          q.lifecycle === 'active' &&
+          q.queryType === 'get' &&
+          q.tier === 'q0' &&
+          !('readModel' in q && q.readModel) &&
+          q.sourceEntity.targetId === entityId &&
+          q.filter.kind === 'booleanPredicate' &&
+          q.filter.value &&
+          'legalEntityScope' in q &&
+          q.legalEntityScope?.cardinality === 'exactlyOne',
+      ),
     );
     const p =
       q &&

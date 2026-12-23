@@ -1,3 +1,4 @@
+import { recordReadAmong } from './record-read-query.js';
 import { z } from 'zod';
 import { canonicalize } from './canonicalize.js';
 import { lineFillSchema, type LineFill } from './line-fill-schema.js';
@@ -347,14 +348,19 @@ function bind(pkg: Pkg, fill: LineFill) {
   const update = writer(fill.targetEntity, 'updateRecordEffect');
   const create = writer(targetLineEntity, 'createRecordEffect');
   const reads = [...readEntities].sort().map((entity) => {
-    const query = pkg.queries.find(
-      (q) =>
-        q.lifecycle === 'active' &&
-        q.queryType === 'get' &&
-        q.tier === 'q0' &&
-        q.sourceEntity.targetId === entity &&
-        (entity !== fill.targetEntity ||
-          q.queryId === update.readBack.targetId),
+    // READ-RIGHT-1: the query that reads the type, not the first that fits.
+    const query = recordReadAmong(
+      pkg,
+      entity,
+      pkg.queries.filter(
+        (q) =>
+          q.lifecycle === 'active' &&
+          q.queryType === 'get' &&
+          q.tier === 'q0' &&
+          q.sourceEntity.targetId === entity &&
+          (entity !== fill.targetEntity ||
+            q.queryId === update.readBack.targetId),
+      ),
     );
     const requiredFields = [
       ...(entity === fill.targetEntity ? [fill.scale.targetQuantityField] : []),

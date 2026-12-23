@@ -31,6 +31,7 @@ import {
   byNameOnlyPermissions,
   selectionHolds,
 } from '../../canonical-model/src/permission-by-name.js';
+import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
 import { compiledCapabilityDeclarations } from '../../canonical-model/src/capability-moves.js';
 import {
   blockMovedMachines,
@@ -51,32 +52,77 @@ type Machine = Omit<
   }[];
 };
 
-/**
- * The read permission of each record type a move's linked step acts on: the
- * one of the query the type's create reads back (a type may have other get
- * queries, such as its bookings, with rights of their own).
- */
-function linkedReads(
+/** The permission of the query that reads a record of this type, if any does. */
+function readPermission(
   revision: VersionedNormalizedApplicationPackage,
-  operationId: string,
-): readonly (string | undefined)[] {
-  const steps =
-    compiledLinkedSteps(
-      revision as unknown as Parameters<typeof compiledLinkedSteps>[0],
-    ).moves.get(operationId) ?? [];
-  return steps.map(({ targetEntityId }) => {
-    const create = revision.operations.find(
-      ({ lifecycle, effect }) =>
-        lifecycle !== 'retired' &&
-        effect.kind === 'createRecordEffect' &&
-        effect.entity.targetId === targetEntityId,
-    );
-    return (
-      (revision.queries ?? []).find(
-        ({ queryId }) => queryId === create?.readBack?.targetId,
-      ) as { readonly permission?: { readonly targetId: string } } | undefined
-    )?.permission?.targetId;
-  });
+  entityId: string,
+): string | undefined {
+  return (
+    recordReadQuery(revision, entityId) as
+      { readonly permission?: { readonly targetId: string } } | undefined
+  )?.permission?.targetId;
+}
+
+/**
+ * What whoever approves this action or these edits must be able to read: the
+ * record, and (ONE-DOOR-1) every linked record the action's step changes.
+ * READ-RIGHT-1: asked of the query that reads the type, never of another
+ * query it has, such as its bookings.
+ */
+function approverReads(
+  revision: VersionedNormalizedApplicationPackage,
+  subject: string,
+  entityId: string,
+) {
+  return [
+    entityId,
+    ...(
+      compiledLinkedSteps(
+        revision as unknown as Parameters<typeof compiledLinkedSteps>[0],
+      ).moves.get(subject) ?? []
+    ).map(({ targetEntityId }) => targetEntityId),
+  ].map((id) => ({ id, permissionId: readPermission(revision, id) }));
+}
+
+/**
+ * READ-RIGHT-1: the staff roles of a design that hold the right to approve
+ * something but not to read it, one sentence each, for the owner's Customize
+ * page. A live design may have them: nobody in such a role can approve, and
+ * what they are asked waits. A role named as the approver is refused when a
+ * design is saved (below); this also names it while it is still live.
+ */
+export function approversWithoutRead(
+  revision: VersionedNormalizedApplicationPackage,
+): readonly string[] {
+  const bound = compiledApprovalBindings(revision as Revision);
+  if (bound.problem) return [];
+  const byName = byNameOnlyPermissions(revision);
+  const typeLabel = (id: string) =>
+    revision.entities.find((one) => one.entityId === id)?.label ?? id;
+  const permissionLabel = (id: string) =>
+    (
+      revision.permissions.find((one) => one.permissionId === id) as
+        { readonly label?: string } | undefined
+    )?.label ?? id;
+  const said = new Set<string>();
+  for (const role of (revision.languageVersion === 'v6'
+    ? revision.staffRoles
+    : undefined) ?? [])
+    for (const [subject, approval] of [...bound.moves, ...bound.changes]) {
+      const holds = (id: string) =>
+        selectionHolds(role.applicationPermissions, id, byName);
+      if (!holds(approval.deciderPermissionId)) continue;
+      for (const { id, permissionId } of approverReads(
+        revision,
+        subject,
+        approval.deciderResourceId,
+      ))
+        if (permissionId !== undefined && !holds(permissionId))
+          said.add(
+            `The staff role “${role.label}” holds “${permissionLabel(approval.deciderPermissionId)}” on “${typeLabel(approval.deciderResourceId)}” but may not read a “${typeLabel(id)}”, so people in it cannot approve: what they are asked waits. Add “${permissionLabel(permissionId)}” (${permissionId}) to the role, then give it again to everyone who has it.`,
+          );
+    }
+  return [...said];
 }
 
 type Revision = Parameters<typeof compiledApprovalBindings>[0] &
@@ -124,24 +170,21 @@ function namedApproverProblem(
     const operation = revision.operations.find(
       (one) => one.operationId === subject,
     );
-    const gets = (revision.queries ?? []).filter(
-      (query) =>
-        query.lifecycle !== 'retired' &&
-        'queryType' in query &&
-        query.queryType === 'get' &&
-        query.sourceEntity.targetId === entity.entityId,
-    );
-    const view =
-      gets.find((query) => query.queryId === operation?.readBack?.targetId) ??
-      gets[0];
+    const read = approverReads(revision, subject, entity.entityId);
+    const unread = read.find(({ permissionId }) => permissionId === undefined);
+    if (unread)
+      return {
+        subject,
+        rule: `The staff role “${role.label}” is named as the approver of “${entity.label}”, but this application has nothing that reads a “${
+          revision.entities.find((one) => one.entityId === unread.id)?.label ??
+          unread.id
+        }” record for a person, so nobody could approve. Take the approval off.`,
+      };
     const needed = [
       approval.deciderPermissionId,
-      (view as { permission?: { targetId: string } } | undefined)?.permission
-        ?.targetId,
+      read[0]!.permissionId,
       ...('stateIds' in approval ? [operation?.permission?.targetId] : []),
-      // ONE-DOOR-1: they approve the action's linked step too, and whoever
-      // may not read the linked record cannot approve it.
-      ...linkedReads(revision, subject),
+      ...read.slice(1).map(({ permissionId }) => permissionId),
     ].filter((id) => id !== undefined);
     const missing = needed.filter(
       (id) => !selectionHolds(role.applicationPermissions, id, byName),
