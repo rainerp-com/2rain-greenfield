@@ -1,4 +1,4 @@
-// postgres-suite: postgres-286 (estimate 260 s)
+// postgres-suite: postgres-300 (estimate 260 s)
 /**
  * BOOKING-EDGES-1, round 8. A rent takes a trailer out by its own action, its
  * booking exchanges it for another, and the booking is returned or cancelled

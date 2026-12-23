@@ -168,6 +168,12 @@ Each gap names exactly one cause in `CAUSES` (same file); the test holds the two
 | Who: a right is for a role | 2 | The person a record names may approve; "my records only" as a right | - | - | **Owner decides**: access |
 | On purpose | 7 | None (section 7) | - | - | - |
 
+**Correction to cause 4 (QUANTITY-1).** The account exists (`CM/line-account.ts`, `PG/line-account-read.ts`) and the
+order's page reads it. The four files named above are not four counts: `line-stock-owed.ts` already asks Take's own rule,
+`docgen-invoiced-guard.ts` answers yes or no, `received-quantity-projection.ts` is the independent check of the built-in
+receipts, and `progress-remaining.ts` calls the database's count of matched lines, a source the account does not read yet.
+So no pair of cause 4 is closed by the account alone: each needs a connection that reads it.
+
 Three things follow from the numbers.
 - **Causes 1, 2 and 6 are one wire seen from three sides** (21 gaps): something happens, a door runs it, a step
   starts. The single way asked for in the brief is: an engine says it (6), the owner hangs steps on it (2), every step

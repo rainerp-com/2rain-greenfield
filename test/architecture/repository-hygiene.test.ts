@@ -212,6 +212,7 @@ const suiteDefinitions = [
       'test/unit/ledger-dimensions.test.ts',
       'test/unit/ledger-posting-coverage.test.ts',
       'test/unit/ledger-report.test.ts',
+      'test/unit/line-account.test.ts',
       'test/unit/line-fill-append.test.ts',
       'test/unit/line-fill-member.test.ts',
       'test/unit/line-fill.test.ts',

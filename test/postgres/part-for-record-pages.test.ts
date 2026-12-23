@@ -24,6 +24,7 @@ import {
   withOrderingFor,
 } from '../helpers/part-for-record-designs.js';
 import { extraSentences, supplyWords } from '../../apps/web/src/ordered-for.js';
+import { orderDifferences } from '../helpers/line-account-beside.js';
 import { partForRecordWorld } from '../helpers/part-for-record-world.js';
 import {
   seatStaffAccount,
@@ -74,8 +75,23 @@ test(
           return supply;
         };
         /** Owed, held, still to order. */
-        const row = async (recordId: string) =>
-          (await page(recordId)).lines.map((l) => [l.owed, l.held, l.toOrder]);
+        const row = async (recordId: string) => {
+          const supply = await page(recordId);
+          // QUANTITY-1: the line's one account says the same, at every step.
+          assert.deepEqual(
+            await as((view) =>
+              orderDifferences(
+                view,
+                reader,
+                COMPANY,
+                { entityId: entity(JOB), recordId },
+                supply,
+              ),
+            ),
+            [],
+          );
+          return supply.lines.map((l) => [l.owed, l.held, l.toOrder]);
+        };
         const offer = (recordId: string) =>
           as((view) =>
             orderedFor.offer(view, COMPANY, entity(ORDER), {

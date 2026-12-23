@@ -221,15 +221,31 @@ export const unmeasuredOf = ({ credits }: Pick<CreditedRow, 'credits'>) =>
  * The numbers of those credits, looked up only in the kinds of credit note in
  * `types`: the caller names those the person may read, lines included.
  */
-export async function creditNumbers(
+export const creditNumbers = (
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   types: readonly OpenItemIssueBinding[],
   scope: Scope,
   credits: readonly Pick<ClaimCredit, 'credit'>[],
+): Promise<ReadonlyMap<string, string>> =>
+  recordNumbers(
+    client,
+    storage,
+    types,
+    scope,
+    credits.map(({ credit }) => credit),
+  );
+
+/** The same for any kind of numbered bill or credit note in `types`. */
+export async function recordNumbers(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  types: readonly OpenItemIssueBinding[],
+  scope: Scope,
+  records: readonly string[],
 ): Promise<ReadonlyMap<string, string>> {
   const numbers = new Map<string, string>();
-  if (!credits.length) return numbers;
+  if (!records.length) return numbers;
   for (const { item } of types) {
     const entity = storage.entities.find((e) => e.entityId === item.entityId);
     const number = entity?.columns.find(
@@ -242,11 +258,7 @@ export async function creditNumbers(
         `SELECT record_id::text AS id, ${identifier(number)}::text AS number
            FROM ${fulfillmentTable(entity)}
           WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])`,
-        [
-          scope.tenantId,
-          scope.environmentId,
-          credits.map(({ credit }) => credit),
-        ],
+        [scope.tenantId, scope.environmentId, records],
       ),
     );
     for (const row of rows) if (row.number) numbers.set(row.id, row.number);
