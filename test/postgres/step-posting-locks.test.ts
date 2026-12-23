@@ -500,7 +500,13 @@ test('a list with a costed slip and an invoice, beside Issue by hand', async (t)
         const list = confirm('work_order', 'write_off', prepared);
         await waitsFor(writer);
         await writer.query('COMMIT');
-        const done = await list;
+        const done = await Promise.race([
+          list,
+          waitsFor(taker).then(
+            () => ({ outcome: 'it waits for that stock', why: '' }),
+            () => ({ outcome: 'never', why: '' }),
+          ),
+        ]);
         assert.equal(
           done.outcome,
           'MODULE_LINKED_STEP_REFUSED:tryAgain',
