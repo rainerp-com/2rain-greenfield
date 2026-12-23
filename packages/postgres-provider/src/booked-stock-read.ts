@@ -44,6 +44,7 @@ const MOST_NAMES = 100;
 /** Shown in a sentence with a fixed limit, whatever the record is called. */
 const LONGEST_NAME = 60;
 const DAY = 86_400_000;
+type Unit = { entityId: string; recordId: string; out: boolean };
 
 const UNAVAILABLE = 'BOOKED_STOCK_UNAVAILABLE';
 const unavailable = (): never => {
@@ -342,12 +343,42 @@ export function bookedNumbersRead(
   return read;
 }
 
+/** One place where bookings hold something of an item, and how many units. */
+export interface BookedPlace {
+  readonly itemId: string;
+  readonly locationId: string;
+  readonly count: number;
+}
+
 export function bookedStockRead(
   queries: Pick<SemanticQueryGateway, 'invoke'>,
   clock: () => number = Date.now,
 ) {
+  /**
+   * PART-FOR-JOB-1: only how many units bookings hold at each place, by the
+   * same read. Null when no record type is also stock; `withheld` when this
+   * person may not read the units, or they could not be read.
+   */
+  const places = async (
+    view: RequestRuntimeView,
+    company: string,
+  ): Promise<readonly BookedPlace[] | 'withheld' | null> => {
+    const types = unitTypes(view);
+    if (!types.size) return null;
+    try {
+      const held = await placesOf(
+        view,
+        readsOf(queries, view, company),
+        null,
+        types,
+      );
+      return [...held.places.values()];
+    } catch {
+      return 'withheld';
+    }
+  };
   /** Null when no record type of this application is also stock. */
-  return async (
+  const stock = async (
     view: RequestRuntimeView,
     company: string,
     itemId: string | null,
@@ -360,16 +391,15 @@ export function bookedStockRead(
       return { status: isDenied(error) ? 'withheld' : 'failed' };
     }
   };
+  return Object.assign(stock, { places });
 
-  async function stockOf(
+  /** What bookings hold, by item and place, over every type of unit. */
+  async function placesOf(
     view: RequestRuntimeView,
-    company: string,
+    reads: ReturnType<typeof readsOf>,
     itemId: string | null,
     types: ReadonlyMap<string, string>,
-  ): Promise<BookedStock> {
-    const reads = readsOf(queries, view, company);
-    const { one, list } = reads;
-    type Unit = { entityId: string; recordId: string; out: boolean };
+  ) {
     const places = new Map<
       string,
       { itemId: string; locationId: string; count: number; units: Unit[] }
@@ -398,6 +428,18 @@ export function bookedStockRead(
         );
       }
     }
+    return { places, uncounted };
+  }
+
+  async function stockOf(
+    view: RequestRuntimeView,
+    company: string,
+    itemId: string | null,
+    types: ReadonlyMap<string, string>,
+  ): Promise<BookedStock> {
+    const reads = readsOf(queries, view, company);
+    const { one, list } = reads;
+    const { places, uncounted } = await placesOf(view, reads, itemId, types);
 
     let names = MOST_NAMES;
     /** Null: over the limit, or a unit this person may not read. */

@@ -10,16 +10,13 @@
  * Hires and tools are a test case only (rule 17).
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-item.js';
 import {
   RequestWorkMeter,
   runWithRequestWorkMeter,
 } from '../../packages/postgres-provider/src/request-work-meter.js';
 import { COMPANY } from '../agent/agent-world.js';
-import { previewPosting } from '../helpers/billing-drafts-world.js';
 import {
   HIRE_INVOICE,
   hireInvoices,
@@ -60,7 +57,6 @@ const FIRST = {
 const REMADE = { ...HIRES, later: true } as const satisfies HireRule;
 const AGREED = '2026-05-04T10:00';
 const REACHED = 15 * DAY + 4 * HOUR;
-const CREDIT = 'custom_hire_credit';
 const ended = (amount: string) =>
   `Billed ${amount} more than the time costs; no later bill can take it off, so credit it.`;
 
@@ -119,66 +115,6 @@ test(
               .map((m) => m[0])
               .find((one) => one.includes(on.recordId)) ?? '',
           );
-        /** A credit note that takes `amount` of one invoice line back. */
-        const credit = async (
-          party: string,
-          billed: { readonly invoice: string; readonly line: string },
-          amount: string,
-        ) => {
-          const id = randomUUID();
-          const line = randomUUID();
-          const field = (name: string) => `${NS}field.${CREDIT}_${name}`;
-          await books.invoke(CREDIT + '_create', {
-            recordId: id,
-            legalEntityId: COMPANY,
-            values: {
-              [field('name')]: 'Too much',
-              [field('currency')]: 'CAD',
-              [field('document_date')]: '2026-06-20',
-            },
-            relations: {
-              [`${NS}relation.${CREDIT}_customer`]: party,
-              [`${NS}relation.${CREDIT}_invoice`]: billed.invoice,
-            },
-          });
-          await books.invoke(CREDIT + '_lines_create', {
-            recordId: line,
-            legalEntityId: COMPANY,
-            values: {
-              [field('lines_amount')]: amount,
-              [field('lines_line_number')]: '1',
-            },
-            relations: {
-              [`${NS}relation.${CREDIT}_lines_parent`]: id,
-              [`${NS}relation.${CREDIT}_lines_invoice_line`]: billed.line,
-            },
-          });
-          const issue = async () => {
-            const operation = CREDIT + '_action_issue';
-            const { postingDigest } = await previewPosting(
-              pool,
-              world,
-              operation,
-              id,
-            );
-            await books.invoke(operation, {
-              recordId: id,
-              expectedRevision: await books.revision(CREDIT, id),
-              arguments: {
-                total: amount,
-                postingDigest,
-                lineSetDigest: openItemLineSetDigest([
-                  {
-                    recordId: line,
-                    revision: await books.revision(CREDIT + '_lines', line),
-                  },
-                ]),
-              },
-            });
-          };
-          return { id, issue };
-        };
-
         await t.test(
           'a hire that ended: credits lower what is too much, and end it',
           async () => {
@@ -216,12 +152,14 @@ test(
               assert.match(review, /Nothing new to charge\./u);
             };
             await says('500.00');
-            const part = await credit(party, line!, '200');
+            const part = await books.credit(party, line!, '200', '2026-06-20');
             // A draft credits nothing yet.
             await says('500.00');
             await part.issue();
             await says('300.00');
-            await (await credit(party, line!, '300')).issue();
+            await (
+              await books.credit(party, line!, '300', '2026-06-20')
+            ).issue();
             await says(null);
           },
         );

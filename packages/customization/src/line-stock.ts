@@ -159,6 +159,17 @@ export const DeclareLineStockSchema = z
      * member with every recorded choice repeated adds it; nothing else does.
      */
     partReturns: z.literal(true).optional(),
+    /**
+     * PART-FOR-JOB-1: what these lines are short of can be ordered for them on
+     * a record type whose lines count as On order (`recordType`). Its lines
+     * gain an optional link to these lines, and with `expected` its record a
+     * date; what a confirmed receipt brings in for a line is held for it. On
+     * lines that already take stock, the same member with every recorded
+     * choice repeated adds it; nothing else does.
+     */
+    orderedOn: z
+      .strictObject({ recordType: id, expected: z.literal(true).optional() })
+      .optional(),
     /** Moves that need every line settled first (slice 2). */
     settledOn: z.array(id).optional(),
     /** Moves that need everything back first (slice 4). */

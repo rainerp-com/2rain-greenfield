@@ -306,6 +306,8 @@ export async function timeBillingWorld(
   return {
     w,
     customer,
+    location,
+    product,
     invoke,
     made,
     clocked,

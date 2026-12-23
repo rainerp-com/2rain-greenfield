@@ -110,8 +110,9 @@ export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       updates: 4,
       upserts: 1,
       machines: ['sales_order_lifecycle'],
+      namesChoice: true,
       reason:
-        'Close and cancel of a sales order; the other three write reservation_state, a choice field; the upsert writes a fulfilment balance projection.',
+        'Close and cancel of a sales order; the other three write reservation_state, a choice field; the upsert writes a fulfilment balance projection. PART-FOR-JOB-1: Release of a hold an arrival made names its move, as every other release of a hold does.',
     },
     'packages/postgres-provider/src/settlement-capability-executor.ts': {
       updates: 1,
@@ -152,10 +153,10 @@ export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
         'PARTS-FROM-STOCK: the draft step readies the slip it made and discards a stale Ready slip or return, each a declared capability move (assertRecordStateMove) applied only from its from-state (recordTransitions).',
     },
     'packages/postgres-provider/src/line-stock-hold.ts': {
-      updates: 3,
+      updates: 4,
       namesChoice: true,
       reason:
-        'CUSTOM-RESERVATION-SOURCE-1: a hold (a supplied reservation row) moves Active -> Released only from Active, by a release move of its record or by the posting that takes it; each release names its move (recordTransitions). APPROVAL-COMPOSES-1 (review round 4, rule C): the third changes only the reason of holds already Released by a declined approval, once a later move has answered it; no state moves.',
+        'CUSTOM-RESERVATION-SOURCE-1: a hold (a supplied reservation row) moves Active -> Released only from Active, by a release move of its record or by the posting that takes it; each release names its move (recordTransitions). APPROVAL-COMPOSES-1 (review round 4, rule C): the third changes only the reason of holds already Released by a declined approval, once a later move has answered it; no state moves. PART-FOR-JOB-1: the fourth lowers the quantity of a hold that stays Active, when its line needs less.',
     },
     'packages/postgres-provider/src/fulfillment-projections.ts': {
       updates: 1,
@@ -616,9 +617,9 @@ test('every state writer says how a posting rule cannot be skipped or doubled (P
  */
 const EXECUTOR_CALLERS: Readonly<Record<string, string>> = Object.freeze({
   '#executeOperation':
-    'The press: postRuleStep after the write (post, reverse, or the edit guard).',
+    'The press: recordMoveAfter posts after the write (post, reverse, or the edit guard).',
   '#runLinkedMove':
-    'A linked move: linkedMoveBypassesRule refuses a ruled step before the write (and the compile refuses it first).',
+    'A linked move: recordMoveAfter, built before the write, refuses a ruled step (linkedMoveBypassesRule; the compile refuses it first).',
 });
 
 test('every caller of the shared executor names how it meets a posting rule (POSTING-RULES-3, review M-2)', () => {
@@ -640,11 +641,37 @@ test('every caller of the shared executor names how it meets a posting rule (POS
     Object.keys(EXECUTOR_CALLERS).sort(),
     'a caller of the shared executor has no posting-rule line',
   );
-  const linked = source.slice(source.indexOf('  async #runLinkedMove('));
-  const refusal = linked.indexOf('linkedMoveBypassesRule(');
-  const write = linked.indexOf('await executeMutationOnClient(');
-  assert.ok(
-    refusal > 0 && refusal < write,
-    'the linked move writes before its posting-rule refusal',
+  // ONE-DOOR-1: both callers build the one door before they write, and run its
+  // stages after; nobody posts or refreshes totals beside it.
+  for (const [method, door] of [
+    ['  async #executeOperation(', "door: 'press'"],
+    ['  async #runLinkedMove(', "door: 'linkedMove'"],
+  ] as const) {
+    const start = source.indexOf(method);
+    const body = source.slice(start, source.indexOf('\n  }\n', start));
+    let at = 0;
+    for (const call of [
+      'recordMoveAfter({',
+      door,
+      'await executeMutationOnClient(',
+      'after.totals({',
+      'after.engines(',
+    ]) {
+      const found = body.indexOf(call, at);
+      assert.ok(found > 0, `${method.trim()} does not reach ${call} in order`);
+      at = found;
+    }
+  }
+  assert.equal(source.match(/recordMoveAfter\(\{/gu)?.length, 2);
+  assert.doesNotMatch(
+    source,
+    /postRuleStep\(|'SELECT platform\.posting_rule_step/u,
+    'the interpreter posts beside the one door',
   );
+  const door = readFileSync(
+    'packages/postgres-provider/src/record-move-after.ts',
+    'utf8',
+  );
+  assert.match(door, /linkedMoveBypassesRule\(/u);
+  assert.doesNotMatch(door, /UPDATE |INSERT /u, 'the door writes no record');
 });

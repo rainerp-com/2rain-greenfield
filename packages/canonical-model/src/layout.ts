@@ -230,6 +230,8 @@ export function baseLayout(
       ...(header?.subtitle ?? []),
       ...(header?.facts ?? []),
       ...(c.presentation?.print?.totals ?? []),
+      // TOTALS-SHOWN-1: these stand under their dataset, in its block.
+      ...c.children.flatMap((child) => child.totals ?? []),
     ]);
     const groups = new Map<string, Field[]>();
     for (const group of c.presentation?.blocks ?? []) {

@@ -1,0 +1,351 @@
+import { decimalUnits, unitsDecimal } from './line-stock.js';
+
+/**
+ * PART-FOR-JOB-1: what was ordered for the lines of one record, and what one
+ * order's lines are for. Types and arithmetic only: every figure is read with
+ * the signed-in person's own rights (`ordered-for-read.ts`).
+ */
+export interface OrderedForLine {
+  readonly orderId: string;
+  readonly order: string;
+  /** `draft`: its form can still change it; `waiting`: at a step between that
+   * and On order; `open`: counts as On order; `closed`: what has not come will
+   * not come on it. */
+  readonly status: 'draft' | 'waiting' | 'open' | 'closed';
+  /** Why it can bring nothing for the line as the line stands now: another
+   * item, unit or place, or it names lines of two records. */
+  readonly misfit: 'item' | 'unit' | 'place' | 'two' | null;
+  readonly ordered: string;
+  readonly received: string;
+  /** The date the order is expected on, where its design keeps one. */
+  readonly expected: string | null;
+}
+export interface RecordSupplyLine {
+  readonly lineId: string;
+  readonly lineNumber: number;
+  readonly item: string | null;
+  readonly unit: string | null;
+  /** False when its item is not kept in stock: nothing of it is on a shelf,
+   * held or taken; what orders bring for it is all there is. */
+  readonly fromStock: boolean;
+  /** Still to take, never below zero; still to come where not from stock. */
+  readonly owed: string;
+  /** Held for this line now; null when the person may not read holds. */
+  readonly held: string | null;
+  /** Still to take and neither held, free on the shelf nor ordered. */
+  readonly toOrder: string;
+  /** Followed by lot or serial number: nothing is held by itself. */
+  readonly followed: boolean;
+  /** The holds a person may let go here; empty where a move does it. */
+  readonly letGo: readonly {
+    readonly recordId: string;
+    readonly quantity: string;
+  }[];
+  readonly orders: readonly OrderedForLine[];
+}
+/** What is left of a line when the person may not read what went back to the
+ * supplier: neither what is here of it nor what is still to order. */
+export type RecordSupplyLineInPart = Pick<
+  RecordSupplyLine,
+  'lineId' | 'lineNumber' | 'item' | 'unit' | 'held' | 'letGo'
+> & { readonly orders: readonly Omit<OrderedForLine, 'received'>[] };
+export type RecordSupply = {
+  readonly orderEntityId: string;
+  /** An order can be made for this record now. */
+  readonly offered: boolean;
+} & (
+  | { readonly status: 'withheld' }
+  | {
+      readonly status: 'inPart';
+      readonly lines: readonly RecordSupplyLineInPart[];
+    }
+  | {
+      readonly status: 'ready';
+      /** What is free on the shelf was read and taken off `toOrder`. */
+      readonly shelfRead: boolean;
+      readonly lines: readonly RecordSupplyLine[];
+      /** Orders still in draft that more can be added to. */
+      readonly drafts: readonly {
+        readonly recordId: string;
+        readonly name: string;
+      }[];
+    }
+);
+
+/** What one line of an order is bought for. */
+export interface OrderLinePurpose {
+  readonly lineId: string;
+  readonly lineNumber: number;
+  readonly item: string | null;
+  /** Whether what this line orders is kept in stock. */
+  readonly stocked: boolean;
+  /** The record and its line; null when the person may not open it. */
+  readonly record: {
+    readonly entityId: string;
+    readonly recordId: string;
+    readonly name: string;
+    readonly lineNumber: number;
+  } | null;
+  readonly says:
+    /** All that still comes on it is held for the line. */
+    | { readonly kind: 'waits' }
+    /** Everything on it came, or the order is closed: nothing more comes. */
+    | { readonly kind: 'done' }
+    /** The person may not read what the line still needs. */
+    | { readonly kind: 'upTo' }
+    /** Its item is followed by lot or serial number. */
+    | { readonly kind: 'followed' }
+    /** Its item is not kept in stock: nothing is held. `coming` on every
+     * order for the line, this one too; `needs` is what has not come. Both
+     * null when the person may not read what the line still needs. */
+    | {
+        readonly kind: 'notStocked';
+        readonly needs: string | null;
+        readonly coming: string | null;
+      }
+    /** It names another unit or place, or the line names no place. */
+    | { readonly kind: 'otherUnit' | 'otherPlace' | 'noPlace' }
+    /** Other orders bring for the same line too, `coming` with this one. What
+     * comes first is held, so of this one between `least` and `most` is. */
+    | {
+        readonly kind: 'shared';
+        readonly needs: string;
+        readonly coming: string;
+        readonly least: string;
+        readonly most: string;
+      }
+    | { readonly kind: 'hidden' }
+    /** The need is gone: the record is at `state`, or its line was removed. */
+    | { readonly kind: 'over'; readonly state: string | null }
+    /** The line still needs less than comes: what is above is free stock. */
+    | { readonly kind: 'less'; readonly needs: string }
+    | { readonly kind: 'otherItem' }
+    /** It names lines of two records, so nothing is held for either. */
+    | { readonly kind: 'two' };
+}
+export type OrderPurposes =
+  | { readonly status: 'withheld' }
+  | { readonly status: 'ready'; readonly lines: readonly OrderLinePurpose[] };
+
+/** One line of the order's form, filled for a record's short line. */
+export interface OfferedOrderLine {
+  readonly lineNumber: number;
+  readonly quantity: string;
+  /** Field and link IDs of the order's line to their values. */
+  readonly values: Readonly<Record<string, string>>;
+}
+export interface OrderOffer {
+  /** The record's own name, for the notice above the form. */
+  readonly record: string;
+  readonly lines: readonly OfferedOrderLine[];
+  /** Links of the order itself that follow from the record (its place). */
+  readonly header: Readonly<Record<string, string>>;
+}
+
+const positive = (units: bigint) => (units > 0n ? units : 0n);
+
+/** What is still to come on one order for a line, and can be for it. */
+export const comingOn = (
+  order: Pick<OrderedForLine, 'status' | 'misfit' | 'ordered' | 'received'>,
+): bigint =>
+  order.status === 'closed' || order.misfit !== null
+    ? 0n
+    : positive(decimalUnits(order.ordered) - decimalUnits(order.received));
+
+/** What a line still needs beyond what is held for it. */
+export const stillNeeded = (line: {
+  readonly owed: string;
+  readonly held: string;
+}): bigint =>
+  positive(positive(decimalUnits(line.owed)) - decimalUnits(line.held));
+
+/** What of `mine` is held when it comes: whatever comes first is held, up to
+ * what the line still needs, so other orders for it leave a range. */
+export function heldOnArrival(
+  needs: bigint,
+  mine: bigint,
+  others: bigint,
+): { readonly least: bigint; readonly most: bigint } {
+  const most = mine < needs ? mine : needs;
+  const left = positive(needs - others);
+  return { least: left < mine ? left : mine, most };
+}
+
+/**
+ * What an order's line of `quantity` brings beyond what its record's line
+ * still has to be ordered, when something covers that line already: it is
+ * held, taken, or on another order. Null when nothing does, or nothing is over.
+ * `came` is what this order's line brought already; it covers the line, and
+ * is not still to come.
+ */
+export function orderedBeyond(
+  line: {
+    readonly needed: string;
+    readonly owed: string;
+    readonly held: string;
+  },
+  quantity: string,
+  others: bigint,
+  came = '0',
+): { readonly needs: bigint; readonly extra: bigint } | null {
+  const needs = stillNeeded(line);
+  const covered = others > 0n || needs < positive(decimalUnits(line.needed));
+  const extra =
+    positive(decimalUnits(quantity) - decimalUnits(came)) -
+    positive(needs - others);
+  return covered && extra > 0n ? { needs, extra } : null;
+}
+
+/**
+ * What each line still has to be ordered: what it owes, less what is held for
+ * it, less what is coming on orders, drafts included, less what is free where
+ * it is taken from. Lines that share an item and a place share what is free,
+ * the first line first, so the same free stock never covers two of them.
+ *
+ * Of an item that is not kept in stock no shelf counts. Whether it is bought
+ * at all (a service) or done here (own work), nobody said until an order
+ * names the line; until then nothing is offered.
+ */
+export function stillToOrder(
+  lines: readonly {
+    readonly fromStock: boolean;
+    readonly owed: string;
+    readonly held: string;
+    readonly orders: readonly OrderedForLine[];
+    /** The item and place that share free stock; null when unknown. */
+    readonly shelf: string | null;
+  }[],
+  free: ReadonlyMap<string, string>,
+): string[] {
+  const left = new Map(
+    [...free].map(([key, quantity]) => [key, positive(decimalUnits(quantity))]),
+  );
+  return lines.map(({ shelf: at, ...line }) => {
+    if (!line.fromStock && !line.orders.length) return '0';
+    const shelf = line.fromStock ? at : null;
+    const open = positive(
+      stillNeeded(line) -
+        line.orders.reduce((sum, order) => sum + comingOn(order), 0n),
+    );
+    const here = shelf === null ? 0n : (left.get(shelf) ?? 0n);
+    const used = here < open ? here : open;
+    if (shelf !== null) left.set(shelf, here - used);
+    return unitsDecimal(open - used);
+  });
+}
+
+/** One line of an order's form, about to be saved. */
+export interface OrderLineToSave {
+  /** The stored line; null when it is new. */
+  readonly lineId: string | null;
+  /** The form takes the stored line off the order. */
+  readonly removed?: boolean;
+  readonly values: Readonly<Record<string, unknown>>;
+}
+/** A line that would order more for a record's line than it still needs. */
+export interface ExtraOrdered {
+  readonly record: string;
+  readonly lineNumber: number;
+  readonly item: string | null;
+  readonly fromStock: boolean;
+  /** What the line still needs beyond what is held for it. */
+  readonly needs: string;
+  readonly held: string;
+  /** What comes for it on other orders and other lines of this one. */
+  readonly others: string;
+  readonly orders: readonly string[];
+  /** Other lines of this order bring for it too. */
+  readonly onThisOrder: boolean;
+  readonly quantity: string;
+  readonly extra: string;
+}
+
+/** What is asked before an order's lines are saved, and what a yes, or no
+ * question at all, lets the writes do. */
+export interface OrderLinesAsked {
+  readonly extras: readonly ExtraOrdered[];
+  /** One key for each write that would ask by itself: the lines are saved one
+   * after the other, so in between figures stand that are not the last ones. */
+  readonly keys: readonly string[];
+}
+
+/** One line of a form that is for one record's line, in the order the writes
+ * run. `ordered` is null when the form takes it off the order. */
+export interface FormOrderLine {
+  /** The stored order line; null when it is new. */
+  readonly lineId: string | null;
+  readonly ordered: string | null;
+  /** As it will stand it can bring something for the record's line. */
+  readonly fits: boolean;
+}
+interface FormStep {
+  /** Which of the form's lines. */
+  readonly index: number;
+  readonly needs: bigint;
+  readonly others: bigint;
+  readonly extra: bigint;
+}
+
+/**
+ * The lines of one form that are for one line of a record. `asks`: what the
+ * order AS IT WILL BE SAVED brings beyond the need, each new or raised line
+ * after the lines before it. `steps`: what each write finds when it runs, with
+ * the lines after it still as they were stored.
+ */
+export function orderedByForm(
+  line: {
+    readonly needed: string;
+    readonly owed: string;
+    readonly held: string;
+    readonly orders: readonly (OrderedForLine & {
+      readonly orderLineId: string;
+    })[];
+  },
+  form: readonly FormOrderLine[],
+): { readonly asks: readonly FormStep[]; readonly steps: readonly FormStep[] } {
+  const stored = new Map(line.orders.map((o) => [o.orderLineId, o]));
+  const mine = form.map((f, index) => {
+    const before = f.lineId === null ? undefined : stored.get(f.lineId);
+    const came = before?.received ?? '0';
+    return {
+      ...f,
+      index,
+      came,
+      key: f.lineId ?? `new ${String(index)}`,
+      comes:
+        f.ordered !== null && f.fits && before?.status !== 'closed'
+          ? positive(decimalUnits(f.ordered) - decimalUnits(came))
+          : 0n,
+      /** The write asks of a line that is new or orders more than before. */
+      more:
+        f.ordered !== null &&
+        f.fits &&
+        before?.status !== 'closed' &&
+        (before === undefined ||
+          decimalUnits(f.ordered) > decimalUnits(before.ordered)),
+    };
+  });
+  const walk = (coming: Map<string, bigint>) =>
+    mine.flatMap((f): FormStep[] => {
+      coming.delete(f.key);
+      const others = [...coming.values()].reduce((sum, n) => sum + n, 0n);
+      coming.set(f.key, f.comes);
+      const beyond = f.more
+        ? orderedBeyond(line, f.ordered!, others, f.came)
+        : null;
+      return beyond ? [{ index: f.index, others, ...beyond }] : [];
+    });
+  const before = line.orders.map((o) => [o.orderLineId, comingOn(o)] as const);
+  const formLines = new Set(mine.map((f) => f.key));
+  return {
+    asks: walk(
+      new Map([
+        ...before.filter(([id]) => !formLines.has(id)),
+        ...mine
+          .filter((f) => !f.more)
+          .map((f): [string, bigint] => [f.key, f.comes]),
+      ]),
+    ),
+    steps: walk(new Map(before)),
+  };
+}

@@ -11,6 +11,7 @@
  * step holds the record FOR UPDATE while it makes and readies a slip, so the
  * two serialize: whichever commits second sees the other.
  */
+import type { stockSettlementRead } from '../../canonical-model/src/item-flow.js';
 import type { PoolClient } from 'pg';
 
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
@@ -703,3 +704,83 @@ export const customerDecisionHeldBySlip = (
   slip: string,
 ) =>
   `${link}: the customer cannot ${choice} while ${noun} slip ${slip} is waiting, and a customer who tries is refused. Take or discard the slip, then the customer can decide.`;
+
+/** An arrival's own read: its receipt, and what of it went back or came again. */
+export type SupplyRead = Extract<
+  NonNullable<ReturnType<typeof stockSettlementRead>>,
+  { readonly direction: 'supply' }
+>;
+
+/**
+ * PART-FOR-JOB-1: what came on the order line `orderLine` (an SQL ID) in its
+ * company and is still here for it: what its receipts brought, less what went
+ * back to the supplier (SUPPLIER-CREDIT-1), plus what of that was taken in
+ * again. Each counts once its own document is posted.
+ */
+export function cameOnOrderLineSql(
+  storage: LineStockStorage,
+  read: SupplyRead,
+  orderLine: string,
+  company: string,
+  /** Binds one value and gives its place in the statement. */
+  bind: (value: string) => string,
+): string {
+  const received = storage.entity(read.lineEntityId);
+  /** The posted lines `l` of one document type that name `of`. */
+  const sum = (
+    lineEntityId: string,
+    headerEntityId: string,
+    parent: string,
+    quantity: string,
+    stateField: string,
+    posted: string,
+    of: (line: StorageEntity) => string,
+  ) => {
+    const line = storage.entity(lineEntityId);
+    const header = storage.entity(headerEntityId);
+    return `(SELECT coalesce(sum(l.${storage.column(line, quantity)}), 0)
+          FROM ${storage.table(line)} l
+          JOIN ${storage.table(header)} h
+            ON h.${storage.id(header)} = l.${storage.relation(line, parent)}
+           AND h.${storage.company(header)} = l.${storage.company(line)}
+         WHERE ${of(line)}
+           AND l.${storage.company(line)} = ${company}
+           AND l.${storage.archived(line)} IS NULL
+           AND h.${storage.column(header, stateField)} = ${bind(posted)})`;
+  };
+  const receipts = `SELECT r.${storage.id(received)} FROM ${storage.table(received)} r
+           WHERE r.${storage.relation(received, read.lineOriginRelationId)} = ${orderLine}
+             AND r.${storage.company(received)} = ${company}`;
+  const { sentBack, takenBack } = read;
+  const sent = sentBack && storage.entity(sentBack.lineEntityId);
+  const moved = (own: NonNullable<typeof sentBack>, originals: string) =>
+    sum(
+      own.lineEntityId,
+      own.entityId,
+      own.parentRelationId,
+      own.quantityFieldId,
+      own.stateFieldId,
+      own.postedState,
+      (line) =>
+        `l.${storage.relation(line, own.originalLineRelationId)} IN (${originals})`,
+    );
+  return `(${sum(
+    read.lineEntityId,
+    read.slipEntityId,
+    read.lineParentRelationId,
+    read.lineQuantityFieldId,
+    read.slipStateFieldId,
+    read.takenState,
+    (line) =>
+      `l.${storage.relation(line, read.lineOriginRelationId)} = ${orderLine}`,
+  )}${sentBack ? ` - ${moved(sentBack, receipts)}` : ''}${
+    sent && takenBack
+      ? ` + ${moved(
+          takenBack,
+          `SELECT s.${storage.id(sent)} FROM ${storage.table(sent)} s
+            WHERE s.${storage.relation(sent, sentBack.originalLineRelationId)} IN (${receipts})
+              AND s.${storage.company(sent)} = ${company}`,
+        )}`
+      : ''
+  })`;
+}

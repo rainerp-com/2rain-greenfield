@@ -13,9 +13,9 @@ automations now work together, and the counts below say so. Paths: `CU/` = `pack
 block on almost any record type they built. But a block is started by its own button, tells almost nobody that
 something happened, and shows its figures on its own page. So each connection was built as a private wire.
 
-- 22 blocks, 231 pairs: **164 work together** (79 of them with a limit), **37 are refused**, **29 do nothing and
+- 22 blocks, 231 pairs: **165 work together** (80 of them with a limit), **36 are refused**, **29 do nothing and
   nobody says so**, **1 breaks**.
-- Yes, much less can be taught one by one. 60 of the 67 gaps have **seven** causes. The other seven wait for the
+- Yes, much less can be taught one by one. 59 of the 66 gaps have **seven** causes. The other seven wait for the
   owner (2) or are apart on purpose (5).
 - The three facts that explain most of it:
   1. **An automation can only make a new record** (`PG/workflow-gateway.ts:310`). It cannot move,
@@ -75,8 +75,8 @@ condition on two fields. A meter is not a block of its own.
 | 3 Lines|t|t|·|t|T|S|R|t|t|t|t|R|T|T|R|R|R|T|t|t|T|T |
 | 4 Stages and actions|t|t|t|·|t|T|t|T|t|t|t|t|R|T|S|S|t|t|t|T|t|T |
 | 5 Rules|T|t|T|t|·|T|T|S|R|S|S|S|R|T|S|S|t|T|t|T|T|T |
-| 6 Approvals|T|S|S|T|T|·|R|R|t|t|R|T|R|T|S|t|t|t|T|t|t|T |
-| 7 Linked steps|t|t|R|t|T|R|·|B|R|R|R|R|R|R|T|R|R|T|t|T|T|R |
+| 6 Approvals|T|S|S|T|T|·|t|R|t|t|R|T|R|T|S|t|t|t|T|t|t|T |
+| 7 Linked steps|t|t|R|t|T|t|·|B|R|R|R|R|R|R|T|R|R|T|t|T|T|R |
 | 8 Bookings|t|S|t|T|S|R|B|·|t|R|S|t|T|T|R|S|S|t|S|T|T|T |
 | 9 Stock by lines|t|t|t|t|R|t|R|t|·|t|T|S|T|t|T|T|R|R|t|T|t|t |
 | 10 Counted and matched quantity|t|t|t|t|S|t|R|R|t|·|S|S|T|T|T|R|S|R|S|t|T|T |
@@ -93,7 +93,7 @@ condition on two fields. A meter is not a block of its own.
 | 21 Roles|t|S|T|t|T|t|T|T|t|T|T|T|T|T|T|T|T|T|T|T|·|T |
 | 22 Assistant|T|T|T|T|T|T|R|T|t|T|T|T|t|T|T|R|t|T|T|T|T|· |
 
-The most connected blocks are Records, Roles and the Assistant. The least connected are Linked steps (12
+The most connected blocks are Records, Roles and the Assistant. The least connected are Linked steps (11
 gaps), Clocked time and Documents (11 each), and Bookings and Automations (10 each).
 
 **The one that breaks** (Linked steps + Bookings). Two jobs take the same unit out of service. The first job to finish
@@ -102,15 +102,14 @@ brings it back, and it can be booked while the second job still says "Unit in re
 fixing it.
 
 **What compiling the "together" pairs showed** (review round 1; none was in the first version):
-- **A total can disappear from reach.** Once a type has a price rule, moves a unit's stock, or is a receipt or invoice,
-  neither its lines nor any type that links to it can be totalled (`CM/filtered-aggregates.ts`, `CM/capability-inserts.ts`:
-  an engine that does not say what it writes counts as writing everything). In the three-in-one company jobs, rentals and
-  their lines cannot be totalled; sales orders can.
-- **A total is seen on its record's page only**: no list column, filter, card, document or automation has it.
+- **A total could disappear from reach** once a type had a price rule, moved a unit's stock or was a receipt. TOTALS-KEPT-1
+  cured it: each of these engines now says what it writes (`CM/capability-inserts.ts`). It still holds for invoices, slips,
+  the stock books and the supplied orders, for types that link to one, and for a total by a stage that a posting moves.
+- **A total is seen on its record's page and in the list** (TOTALS-SHOWN-1): no filter, sorting, card, document or automation has it.
 - **A type that counts lines, or whose lines are counted, is closed to other engines**: no booking, clock or work log.
   Where a price rule exists too, the owner reads `BILLING_DRAFT_TARGET_INVALID`, which blames the wrong block.
-- **An approval on a type that takes stock** is offered by the form and then refused as `lineStock.approval`, a code
-  without a sentence, until the owner has said in which stages Take works.
+- **An approval on a type that takes stock** was refused as `lineStock.approval`, a code without a sentence, until the owner
+  had said in which stages Take works; the form now says that in words (TOTALS-KEPT-1).
 - **A rule on an action can already read a count of the records that link here** (typed change only, by their fields, not
   their stage). FACTS-1 should start from that, not build it again.
 
@@ -154,7 +153,7 @@ Each gap names exactly one cause in `CAUSES` (same file); the test holds the two
 
 | Cause | Gaps | General change | Replaces, and what could be deleted | Cost | Risk |
 |---|---|---|---|---|---|
-| **1. Several doors move a record.** A linked move already runs rules, approval (and uses it up), stock hold, calculation, totals and booking release, through the same function as a press (`#runLinkedMove`). It lacks three things: the posting rule, counting, steps of its own. Engines run approval and bookings only. The customer's yes is its own SQL and runs none | 7, and half of paper + automations | **One door**: one function for what follows a move (totals, posting rule, counting, steps), called by the press and the linked move. It extends what exists: the one check before every stage change, `PG/record-state-move.ts`, and its census, `test/architecture/record-state-writers.test.ts` | One refusal at a time: first approval + step (`CM/linked-step.ts`), then counting, then books. The customer's yes last, after a design read of its own. The live bodies are `contact_decide` in **0203** and `contact_decision_edge` in **0205**; 0127 is history, and starting from it would undo two fixes | Medium | High: it is the kernel's edge. The compile refusal and the run-time refusal are two locks: lift both in one commit or neither. M9 and an engine's edge with a step stay refused |
+| **1. Several doors move a record.** A linked move already runs rules, approval (and uses it up), stock hold, calculation, totals and booking release, through the same function as a press (`#runLinkedMove`). It lacks three things: the posting rule, counting, steps of its own. ONE-DOOR-1 built the one function and lifted the first refusal: an action that needs an approval may do a step. Engines run approval and bookings only. The customer's yes is its own SQL and runs none | 6, and half of paper + automations | **One door**: one function for what follows a move (totals, posting rule, counting, steps), called by the press and the linked move. It extends what exists: the one check before every stage change, `PG/record-state-move.ts`, and its census, `test/architecture/record-state-writers.test.ts` | One refusal at a time: approval + step is done (`CM/linked-step.ts`), then counting, then books. The customer's yes last, after a design read of its own. The live bodies are `contact_decide` in **0203** and `contact_decision_edge` in **0205**; 0127 is history, and starting from it would undo two fixes | Medium | High: it is the kernel's edge. The compile refusal and the run-time refusal are two locks: lift both in one commit or neither. M9 and an engine's edge with a step stay refused |
 | **2. A step starts from its own button only** | 14 | **One catalogue of steps.** Each engine action declares once: the record it acts on, what is reviewed before the yes, its right, its refusals. An action then starts a list of steps, on its own record or a linked one, all or nothing. An automation prepares one and a person confirms it | `linkableBooking`, `linkableMove` and the runner's two branches (`PG/linked-step-runner.ts`, 1,070 lines); most "coming soon" sentences; the special case "this move also hands over" in the assistant | Large | High for money: a step that posts needs the same reviewed figures as its button. Start with steps that make drafts |
 | **3. Nobody records who has a thing now.** Bookings, reservations, stages of a unit, open clocks and held money each keep their own | 5 | **One shared record**: this record has this thing, from, until, by which step. Taking writes it, giving back ends it, the thing is free when nobody has it | The rule that guesses a hold from stages (never merged, four review rounds); separate checks before Close for bookings and held money | Medium | Medium: locks. The booking and stock engines stay the judges of time and quantity; the record points to them |
 | **4. Quantity has several meanings.** Counting (`0114`), supplied invoice lines (`0082`), closed quantity of a slip (`0231`), credit lines (`0241`), and received and shipped on built-in orders | 6 | **One account of quantity per line**: asked, booked, taken, billed, credited, returned, each with its source and its unit. "Still to bill" is a subtraction, not a table | `PG/line-stock-owed.ts`, `PG/progress-remaining.ts`, `PG/docgen-invoiced-guard.ts`, `PG/received-quantity-projection.ts` (about 1,000 lines) become readers of it; "bill it one way" becomes "never more than taken" | Large | High: double billing. Write beside the old figures and compare before switching |
@@ -165,7 +164,7 @@ Each gap names exactly one cause in `CAUSES` (same file); the test holds the two
 | On purpose | 5 | None (section 7) | - | - | - |
 
 Three things follow from the numbers.
-- **Causes 1, 2 and 6 are one wire seen from three sides** (27 gaps): something happens, a door runs it, a step
+- **Causes 1, 2 and 6 are one wire seen from three sides** (26 gaps): something happens, a door runs it, a step
   starts. The single way asked for in the brief is: an engine says it (6), the owner hangs steps on it (2), every step
   goes through one door (1). Cause 2 alone would add new private wires, because each engine would need its own door.
 - **Cause 5 closes the most gaps (18) and is the least dangerous**: it only reads.
@@ -207,7 +206,7 @@ Read against the code; not built or run.
 | 4 | The technician sees today's visits, in order, on the phone; "On my way"; arrives | **Half** | List "mine", stages, clock | "Mine" follows a link, not the booking (cause 3). Arriving does not start the clock (cause 2) |
 | 5 | Find the fault; write it down with two photos | **Half** | Work log; a files field for photos | Photos in the log itself |
 | 6 | Quote at the door; the customer says yes on the phone's screen; the job goes on | **Half** | Lines, a paper, the customer link "Approve" | The yes moves only a type without stock hold, approval or step (cause 1), so quote and job are two records and a person starts the second |
-| 7 | Take the pump from the van, or order it; when it arrives, plan the second visit | **Half** | The van as a location, Take, a button that makes an order | "The part has arrived" is heard by nobody (cause 6) and starts nothing |
+| 7 | Take the pump from the van, or order it; when it arrives, plan the second visit | **Half** | The van as a location, Take, a button that makes an order; an order made for the job, whose parts are held when they arrive (PART-FOR-JOB-1) | "The part has arrived" is heard by nobody (cause 6) and starts nothing |
 | 8 | Close the job only when every visit is finished and nobody is clocked in | **No** | A rule on one linked record | All records that link here, by stage, in a form; the clock as a fact (cause 5). A typed change can count visits by a yes/no field "Finished" |
 | 9 | Call-out fee, 45 minutes, one pump, on one bill, signed and paid by card at the door | **Half** | Lines and hours go onto one draft; signature; payment | The bill is not "what was taken" (cause 4). The card works only with the platform's declared receipt, and three presses are three pages (cause 2) |
 | 10 | In the evening: unused parts back, hours, what the day earned; call the customer in two days | **Yes** | Put back, time totals, profit per record, an automation that makes a follow-up record on a date | A list of the day's clock entries (cause 5) |
@@ -234,10 +233,10 @@ Why this order: the first three share no source file. ONE-DOOR-1 comes first bec
 value and only reads. HAPPENED-1 does not wait for STEPS-1: "parts were taken, so make the follow-up record" is useful
 today. Signatures stay out of it: the person behind that event would be the customer. HAS-NOW-1 repairs the only break.
 QUANTITY-1 is after BILL-TAKEN-1 is joined: its "never billed beyond what is out" is the first half. All eight close 62
-gaps; the first three close 31.
+gaps; the first three close 31. (Counted before ONE-DOOR-1 joined: it closed its first, approvals + linked steps.)
 
-Small and outside the order: a sentence for `lineStock.approval`; billing passes on the reason another block gave; each
-engine states what it writes, so that totals come back.
+Small and outside the order: billing passes on the reason another block gave; the engines still marked `unknown` in
+`CM/capability-inserts.ts` state what they write.
 
 **Reserved for the owner, not in the list:** the person a record names as approver, and "only my own records" as a
 right (both change who may see or do what); on whose authority a customer's yes may hold stock, post or start anything; which
