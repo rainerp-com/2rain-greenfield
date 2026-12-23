@@ -44,7 +44,7 @@ Branch `packet/LINE-HOST-1` from `packet/BATCH-261` b6ec2c682; the first lane me
 
 ## Join notes for batch 263
 - **The same fault in the other engine buttons, not cured here:** "Bill lines", "Make a ..." and slips also read their source record back (`readBackDefinition` in `docgen-*.ts` and others). As a step of a list, on a record with a total of clocked time, they should be refused in the same way ("Clocked totals require the authorized snapshot"). Read, not run. Example: Close a job that also bills its lines, on a job that shows hours. Red first there.
-- J1: query reader 192 is above STEPS-2's 191; look again when STEPS-2, HAS-NOW-1 or QUANTITY-1 take numbers. J6: shards 300 to 303.
+- J1: query reader 192 is above STEPS-2's 191; look again when STEPS-2, HAS-NOW-1 or QUANTITY-1 take numbers. J6: shards 300 and 301.
 - J2, the dangerous one: `booking_move_open` and FACTS-1's clock fact count clocks on the record only. "Only when nobody is clocked in" passes while somebody is clocked in on a line. Count the lines, with a test.
 - J3, J4: `record_has_now` walks the lines; its sentence must say on which line, to who may read it; `mustGiveBack` keeps `one.part` out for bookings only. A control for the finish is owed.
 - J5: a line as the target of a step over a link: one test, or refuse it. J7: read by hand `surface-composition.ts`, `customize-screen.ts`, `targets.ts`, `render.ts`, provider `time-clock.ts`, the counts in `block-pairs.ts`. J8: QUANTITY-1 also edits `line-totals.ts`.

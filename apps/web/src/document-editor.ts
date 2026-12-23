@@ -6,8 +6,11 @@ import {
   type CompanyCivilDays,
 } from '../../../packages/runtime/src/civil-date.js';
 import { addressFromForm } from './address-field.js';
-import { renderLayoutSection, surfaceHref } from './component-registry.js';
-import { lineRemovalWords } from './surface-composition.js';
+import {
+  lineRemovalWords,
+  renderLayoutSection,
+  surfaceHref,
+} from './component-registry.js';
 import { plainRefusalSentence } from './plain-refusals.js';
 import {
   extraSentences,
