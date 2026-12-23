@@ -103,16 +103,16 @@ export const button = (
   },
 });
 
+/** Shares of the same lines onto another kind of bill. */
+export const shareButton = () =>
+  button(
+    { ...SHARE, describe: f('share_bill_lines_item') },
+    'Share phases',
+    `${NS}entity.custom_share_bill`,
+  );
 export const shares = () => ({
   kind: 'changeSet',
-  patches: [
-    button(SHARE),
-    button(
-      { ...SHARE, describe: f('share_bill_lines_item') },
-      'Share phases',
-      `${NS}entity.custom_share_bill`,
-    ),
-  ],
+  patches: [button(SHARE), shareButton()],
 });
 
 /** Customize refuses it beside the others; a design from before may have it. */
@@ -152,6 +152,18 @@ export function sharesInCustomize() {
   if (applied.status !== 'applied') throw new Error(JSON.stringify(applied));
   const authored = applied.authored as Json;
   const definition = (of: Json) => normalizeApplicationPackage(of as never);
+  /** What saving one more button says, as Customize asks it. */
+  const saving = (more: unknown) =>
+    customization.applyCustomizationPatches(
+      authored,
+      [
+        customization.preparePatchForRecording(
+          customization.CustomizationPatchSchema.parse(more),
+        ),
+      ],
+      undefined,
+      true,
+    );
   const refusal = (lines: object) => {
     const target = button(SHARE).target;
     const outcome = apply(without, {
@@ -166,6 +178,7 @@ export function sharesInCustomize() {
     without,
     authored,
     definition,
+    saving,
     compiled: compileOpenItems(
       authored as never,
       customPermissionBindings(authored as never),

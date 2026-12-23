@@ -4462,7 +4462,7 @@ function documentGenerationSentence(
       twins
         .map(
           (g) =>
-            ` ${lineTable(lines.relationId)} lines are also billed onto ${entity((g.target as { documentEntityId: string }).documentEntityId)} by “${g.label}”; a line stands on one of the two, never on both.`,
+            ` ${lineTable(lines.relationId)} lines are also billed onto ${entity((g.target as { documentEntityId: string }).documentEntityId)} by “${g.label}”; ${lines.share && g.target.kind === 'bill' && g.target.lines.kind === 'relation' && g.target.lines.share ? 'both bill shares, and together never more than 100 % of a line' : 'a line stands on one of the two, never on both'}.`,
         )
         .join('') +
       ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the record. A person confirms each press, also when the assistant proposes it.'

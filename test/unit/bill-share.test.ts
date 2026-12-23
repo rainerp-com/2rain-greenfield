@@ -27,7 +27,11 @@ import {
   lineBillingKey,
   renderReleaseDiff,
 } from '../../packages/customization/src/index.js';
-import { sharesInCustomize } from '../helpers/billed-shares-fixture.js';
+import {
+  shareButton,
+  sharesInCustomize,
+  wholeButton,
+} from '../helpers/billed-shares-fixture.js';
 
 const up = (percent: string) => percentUnits(percent)!;
 const line = (agreedMinor: bigint, upTo: string, depositMinor?: bigint) => ({
@@ -177,6 +181,23 @@ test('Customize lists it, the approver reads it, the binder refuses what it cann
     'A “Phases” line on an issued invoice cannot be archived, or changed in what was billed, until that invoice is void.',
   ])
     assert.ok(text.includes(words), words);
+  // One more button of these lines onto another kind of bill.
+  const second = c.saving(shareButton());
+  assert.ok(second.status === 'applied', JSON.stringify(second));
+  assert.match(
+    renderReleaseDiff({
+      diff: { changes: [] } as never,
+      from: c.definition(c.authored) as never,
+      to: c.definition(second.authored as never) as never,
+      storage: [],
+    }).text,
+    /both bill shares, and together never more than 100 % of a line\./u,
+  );
+  assert.match(
+    JSON.stringify(c.saving(wholeButton())),
+    /onto another type of invoice, and a line is billed once/u,
+    'a line may be billed whole beside its shares',
+  );
   assert.match(c.refusals.depositIsAmount, /Choose another amount of Phases/u);
   assert.match(c.refusals.noText, /Choose a text field of/u);
   // An older runtime refuses the release instead of billing the line whole.
