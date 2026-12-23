@@ -238,6 +238,7 @@ const suiteDefinitions = [
       'test/unit/purchasing-definition.test.ts',
       'test/unit/query-catalog-memo.test.ts',
       'test/unit/rate-card.test.ts',
+      'test/unit/rate-other-form.test.ts',
       'test/unit/rate-prices.test.ts',
       'test/unit/rate-start-lengths.test.ts',
       'test/unit/rate-start-search.test.ts',

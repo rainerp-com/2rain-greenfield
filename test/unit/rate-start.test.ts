@@ -12,11 +12,6 @@ import {
   billingReleaseTerms,
 } from '../../packages/canonical-model/src/billing.js';
 import {
-  EMPTY_BILLING_COVERAGE,
-  otherFormLines,
-  usablePins,
-} from '../../packages/canonical-model/src/billing-charge-set.js';
-import {
   pricePlan,
   timeChargeWords,
 } from '../../packages/customization/src/index.js';
@@ -249,68 +244,6 @@ test('a corrected hand-over keeps the prices that were billed, whatever was publ
       }),
     /Only a continuous pricing window keeps billed prices/u,
   );
-});
-
-test('a rule made again in its other form sees the time its earlier form billed', () => {
-  const agreed = at('2026-05-04T09:00');
-  const fence = { recordId: 'hire', revision: 1, cursor: '1' };
-  for (const late of [0, HOUR])
-    for (const eachPeriod of [false, true]) {
-      const use = {
-        prices: FOUR,
-        agreed,
-        out: agreed + late,
-        back: agreed + late + 21 * DAY,
-      };
-      const first = atOnce({ ...use, eachPeriod });
-      const line = {
-        lineId: 'l',
-        documentId: 'd',
-        chargeSetId: 's',
-        componentId: 'time_rates',
-        occurrence: first.lines[0]!.occurrence,
-        periodStart: new Date(agreed).toISOString(),
-        periodEnd: first.lines[0]!.servicePeriodEnd,
-        cents: first.lines[0]!.entitlementCents,
-        issued: true,
-        released: false,
-        // As Generate keeps it with the line.
-        fence: {
-          ...fence,
-          ...(first.pricedAt && { pricedAt: first.pricedAt }),
-        },
-      };
-      const own = planFor(FOUR, 'end', eachPeriod).plan;
-      const other = planFor(FOUR, 'end', !eachPeriod).plan;
-      assert.deepEqual(otherFormLines([line], own), []);
-      assert.deepEqual(
-        otherFormLines([line], other),
-        [line],
-        'time billed under the other form of the rule was not seen',
-      );
-      assert.deepEqual(
-        otherFormLines([{ ...line, released: true }], other),
-        [],
-      );
-      // A fee beside the time was never priced by a window.
-      const fee = { ...line, componentId: 'fee', fence };
-      assert.deepEqual(otherFormLines([fee], own), []);
-      assert.deepEqual(otherFormLines([fee], other), []);
-
-      // The pins of the earlier form stay while a line is live, and go with
-      // the last one: the rule cannot read the prices they name.
-      const coverage = (released: boolean) => ({
-        ...EMPTY_BILLING_COVERAGE,
-        termPins: first.terms,
-        lines: [{ ...line, released }],
-      });
-      const pins = (released: boolean, tables: typeof first) =>
-        usablePins(coverage(released), fence, tables.inputs.evidence.tables);
-      const again = atOnce({ ...use, eachPeriod: !eachPeriod });
-      assert.deepEqual(pins(false, again), first.terms);
-      assert.deepEqual(pins(true, again), []);
-      assert.deepEqual(pins(true, first), first.terms);
-    }
 });
 
 test('one price keeps its plan and its months, and older plans their reader', () => {
