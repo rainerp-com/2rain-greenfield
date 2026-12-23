@@ -86,9 +86,12 @@ export const DAY_NUMBER = (day: string) =>
 
 /**
  * Steps of a statement (CTEs) over the readings named `from`, each step's name
- * starting with `as`: `special` (days with a new meter or a reason), `beside`
- * (every reading of those days), `known` (the last reading of an earlier day)
- * and `doubtful`, the days on which `READING_ORDER` cannot be known.
+ * starting with `as`: `latest` (the last reading of each meter), `special`
+ * (days with a new meter or a reason), `beside` (every reading of those days),
+ * `placed` (the last reading before such a day), `after` (the first later day
+ * with a reading below each figure of `starts`, a query of `owner_id, day,
+ * mark, figure`) and
+ * `doubtful`, the days on which `READING_ORDER` cannot be known.
  *
  * Beside a new meter an ordinary reading lower than the one of the earlier
  * day can only be from the new meter, and one lower than the new meter's first
@@ -98,34 +101,56 @@ export const DAY_NUMBER = (day: string) =>
  * - a reading higher than the one with a reason, unless it is lower than the
  *   one of the earlier day: then it can only have come after;
  * - an earlier day that itself has such company, for what was last then.
- * Only such days are looked at, so a long history costs one pass over it.
+ *
+ * However long the history and however many ask, the readings are gone
+ * through twice: once for each meter, once for the days that matter. Those
+ * days are asked for from the tables themselves and not from a step, so that
+ * PostgreSQL may share that pass among its workers.
  */
-export const placedReadings = (from: string, as: string): string =>
-  `${as}special AS MATERIALIZED (SELECT owner_id, day,
+export const placedReadings = (
+  from: string,
+  as: string,
+  starts?: string,
+): string =>
+  `${as}latest AS MATERIALIZED (SELECT owner_id, max(ARRAY[${DAY_NUMBER('day')}, value]) AS last
+    FROM ${from} GROUP BY owner_id),
+  ${as}passed AS MATERIALIZED (SELECT m.owner_id, m.day, m.mark, m.special,
+      max(ARRAY[${DAY_NUMBER('r.day')}, r.value]) FILTER (WHERE m.special AND r.day < m.day) AS last,
+      min(r.day) FILTER (WHERE r.day > m.day AND r.value < m.figure) AS below,
+      array_agg(r.value) FILTER (WHERE m.special AND r.day = m.day) AS told,
+      array_agg(r.fresh) FILTER (WHERE m.special AND r.day = m.day) AS begun,
+      array_agg(r.reasoned) FILTER (WHERE m.special AND r.day = m.day) AS explained
+    FROM (SELECT owner_id, day, record_id AS mark, true AS special, NULL::numeric AS figure FROM ${from} WHERE noted AND (fresh OR reasoned)${
+      starts
+        ? ` UNION ALL SELECT owner_id, day, mark, false, figure FROM (${starts}) asked`
+        : ''
+    }) m JOIN ${from} r ON r.owner_id = m.owner_id
+   GROUP BY m.owner_id, m.day, m.mark, m.special),
+  ${as}placed AS MATERIALIZED (SELECT DISTINCT ON (owner_id, day) * FROM ${as}passed WHERE special ORDER BY owner_id, day, mark),
+  ${as}after AS MATERIALIZED (SELECT mark, below FROM ${as}passed WHERE NOT special AND below IS NOT NULL),
+  ${as}beside AS MATERIALIZED (SELECT p.owner_id, p.day, x.value, x.fresh, x.reasoned, cardinality(p.told) AS company
+    FROM ${as}placed p, unnest(p.told, p.begun, p.explained) AS x(value, fresh, reasoned)),
+  ${as}special AS MATERIALIZED (SELECT owner_id, day,
       count(*) FILTER (WHERE fresh) AS news,
       count(*) FILTER (WHERE reasoned AND NOT fresh) AS whys,
       min(value) FILTER (WHERE fresh) AS new_value,
       min(value) FILTER (WHERE reasoned AND NOT fresh) AS why_value
-    FROM ${from} WHERE fresh OR reasoned GROUP BY owner_id, day),
-  ${as}beside AS MATERIALIZED (SELECT r.owner_id, r.day, r.value, r.fresh, r.reasoned,
-      count(*) OVER (PARTITION BY r.owner_id, r.day) AS company
-    FROM ${from} r JOIN ${as}special s ON s.owner_id = r.owner_id AND s.day = r.day),
-  ${as}crowded AS MATERIALIZED (SELECT DISTINCT owner_id, day FROM ${as}beside WHERE company > 1),
-  ${as}known AS MATERIALIZED (SELECT s.owner_id, s.day, max(ARRAY[${DAY_NUMBER('r.day')}, r.value]) AS last
-    FROM ${as}special s JOIN ${from} r ON r.owner_id = s.owner_id AND r.day < s.day
-   WHERE s.news > 0 OR (s.owner_id, s.day) IN (SELECT owner_id, day FROM ${as}crowded)
-   GROUP BY s.owner_id, s.day),
+    FROM ${as}beside GROUP BY owner_id, day),
   ${as}doubtful AS MATERIALIZED (SELECT DISTINCT b.owner_id, b.day
     FROM ${as}beside b
     JOIN ${as}special s ON s.owner_id = b.owner_id AND s.day = b.day
-    LEFT JOIN ${as}known k ON k.owner_id = b.owner_id AND k.day = b.day
-    LEFT JOIN ${as}crowded c ON c.owner_id = b.owner_id AND ${DAY_NUMBER('c.day')} = k.last[1]
+    LEFT JOIN ${as}placed k ON k.owner_id = b.owner_id AND k.day = b.day
+    LEFT JOIN ${as}placed c ON c.owner_id = b.owner_id AND ${DAY_NUMBER('c.day')} = k.last[1] AND cardinality(c.told) > 1
    WHERE b.company > 1 AND (s.news + s.whys > 1 OR c.day IS NOT NULL
       OR (NOT b.fresh AND NOT b.reasoned AND CASE WHEN s.news = 1
             THEN (k.last IS NULL OR b.value >= k.last[2]) = (b.value >= s.new_value)
             ELSE b.value > s.why_value AND (k.last IS NULL OR b.value >= k.last[2]) END)))`;
 
-/** Every live reading of a meter, one row each; `where` narrows by owner. */
+/**
+ * Every live reading of a meter, one row each; `where` narrows by owner.
+ * `noted` holds for every reading that is `fresh` or `reasoned`, in terms
+ * PostgreSQL has counts for: it then knows how few they are.
+ */
 export function readingRows(
   storage: StorageTargetPayloadV1,
   sources: readonly BoundMeterReading[],
@@ -139,7 +164,8 @@ export function readingRows(
            r.${at.column(source.dayFieldId)}::date AS day,
            r.${at.column(source.readingFieldId)}::numeric AS value,
            ${source.newMeterFieldId === undefined ? 'false' : `COALESCE(r.${at.column(source.newMeterFieldId)}, false)`} AS fresh,
-           (COALESCE(btrim(r.${at.column(source.reasonFieldId)}), '') <> '') AS reasoned
+           (COALESCE(btrim(r.${at.column(source.reasonFieldId)}), '') <> '') AS reasoned,
+           (${source.newMeterFieldId === undefined ? '' : `r.${at.column(source.newMeterFieldId)} IS TRUE OR `}r.${at.column(source.reasonFieldId)} IS NOT NULL) AS noted
          FROM ${at.table} r
         WHERE ${at.live('r')} AND ${owner} IS NOT NULL
           AND r.${at.column(source.dayFieldId)} IS NOT NULL
@@ -325,8 +351,8 @@ export async function requireMeterReading(
       const { rows: found } = await client.query<Found>(
         `WITH stored AS MATERIALIZED (${rows}),
           planned AS MATERIALIZED (
-            SELECT owner_id, record_id, entity_id, day, value, fresh, reasoned FROM stored WHERE record_id <> $3::uuid
-            UNION ALL SELECT $2::uuid, $3::uuid, $4::text, $5::date, $6::numeric, $7::boolean, $8::boolean WHERE $9::boolean),
+            SELECT owner_id, record_id, entity_id, day, value, fresh, reasoned, noted FROM stored WHERE record_id <> $3::uuid
+            UNION ALL SELECT $2::uuid, $3::uuid, $4::text, $5::date, $6::numeric, $7::boolean, $8::boolean, true WHERE $9::boolean),
           ${placedReadings('planned', 'planned_')},
           before AS (SELECT record_id, NOT fresh AND NOT reasoned AND value < lag(value) OVER (ORDER BY ${READING_ORDER}) AS lower FROM stored),
           steps AS (SELECT *, lag(record_id) OVER told AS last_id, lag(entity_id) OVER told AS last_entity,

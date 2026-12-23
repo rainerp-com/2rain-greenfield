@@ -11,6 +11,7 @@ import {
   DUE_AGAIN_OPERATION_READER,
   bindDueAgain,
   canonicalize,
+  nameLocal,
   dueAgainProblem,
   postingOperationReaderFloors,
 } from '../../packages/canonical-model/src/index.js';
@@ -24,6 +25,7 @@ import { BUILD_CASES, dueDraftProblem } from '../agent/build-eval-cases.js';
 import {
   DUE,
   applyDueChain,
+  checkDue,
   createJob,
   dueAuthored,
   dueChain,
@@ -228,6 +230,120 @@ test('a button that creates it only once is refused, in both orders', () => {
     dueAgainProblem((later as { authored: Json }).authored)?.message ??
       'accepted',
     words,
+  );
+});
+
+test('two rules that one finished record would clear are refused', () => {
+  const words =
+    /One finished Job would count for both “Service” and “Grease” of the Plan.*Use one record for each kind of work/u;
+  assert.match(
+    refusal(dueAuthored(), serviceDue({ label: 'Grease' })) ?? 'accepted',
+    words,
+  );
+  // The other order, and a definition written without the form.
+  const grease = dueAuthored([
+    types,
+    jobReading(),
+    plainReading(),
+    serviceDue({ label: 'Grease' }),
+  ]);
+  assert.match(
+    refusal(grease, serviceDue()) ?? 'accepted',
+    /for both “Grease” and “Service”/u,
+  );
+  const both = dueAuthored();
+  const [rule] = both.dueRules as Json[];
+  (both.dueRules as Json[]).push({
+    ...rule,
+    id: 'northstar.app:due.custom_plan_grease',
+    label: 'Grease',
+  });
+  assert.match(dueAgainProblem(both)?.message ?? 'accepted', words);
+  // One name twice is no way round it, and other stages are.
+  (both.dueRules as Json[])[1]!.label = ' service ';
+  assert.match(dueAgainProblem(both)?.message ?? 'accepted', /already has/u);
+  assert.equal(
+    refusal(
+      dueAuthored(),
+      serviceDue({
+        label: 'Grease',
+        doneStates: [DUE.state('job_cancelled')],
+      }),
+    ),
+    null,
+  );
+});
+
+test('a name is known whole, in any script', () => {
+  const names = [
+    'Замена масла',
+    'Осмотр',
+    'Replace the hydraulic oil and the filter, left',
+    'Replace the hydraulic oil and the filter, right',
+  ];
+  const stages = ['job_working', 'job_done', 'job_cancelled'];
+  let design = withReadings;
+  for (const [at, label] of names.slice(0, 2).entries()) {
+    const applied = applyDueChain(
+      [serviceDue({ label, doneStates: [DUE.state(stages[at]!)] })],
+      structuredClone(design),
+    );
+    assert.equal(applied.status, 'applied', JSON.stringify(applied));
+    design = (applied as { authored: Json }).authored;
+  }
+  assert.deepEqual(
+    (design.dueRules as Json[]).map((r) => r.label),
+    names.slice(0, 2),
+    'the second name replaced the first',
+  );
+  assert.equal(new Set(names.map(nameLocal)).size, names.length);
+  assert.equal(nameLocal('Yearly  check '), nameLocal('yearly check'));
+  assert.equal(nameLocal('Yearly check'), 'yearly_check');
+  for (const meter of ['Часы', 'Пробег']) {
+    const applied = applyDueChain(
+      [{ ...jobReading(), meter }],
+      structuredClone(before),
+    );
+    assert.equal(applied.status, 'applied');
+  }
+  assert.notEqual(nameLocal('Часы'), nameLocal('Пробег'));
+});
+
+test('a cancelled stage that can be opened again holds nothing up', () => {
+  const design = structuredClone(dueAuthored());
+  const machine = (design.stateMachines as Json[]).find(
+    (m) => (m.entity as Json).targetId === DUE.job,
+  )!;
+  const moves = machine.transitions as Json[];
+  const cancel = moves.find(
+    (t) => (t.toState as Json).targetId === DUE.state('job_cancelled'),
+  )!;
+  moves.push({
+    ...cancel,
+    transitionId: 'northstar.app:transition.custom_job_reopen',
+    fromState: cancel.toState,
+    toState: cancel.fromState,
+  });
+  const open = () => bindDueAgain(design).rules[0]!.followUp.openStateIds;
+  assert.ok(open().includes(DUE.state('job_cancelled')));
+  cancel.meaning = 'cancels';
+  assert.deepEqual(
+    open(),
+    [DUE.state('job_open'), DUE.state('job_working')],
+    'a cancelled job still holds the button',
+  );
+});
+
+test('the approver reads that any such record counts for the thing itself', () => {
+  const from = dueAuthored();
+  const applied = applyDueChain([checkDue()], structuredClone(from));
+  assert.equal(applied.status, 'applied', JSON.stringify(applied));
+  assert.match(
+    dueAgainChangeSentences(
+      from,
+      (applied as { authored: Json }).authored,
+    ).join(' '),
+    /Every such Job counts, whatever work it was made for, also one made for a Plan\./u,
   );
 });
 

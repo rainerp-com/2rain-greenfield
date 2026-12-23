@@ -1,4 +1,4 @@
-// postgres-suite: postgres-237 (estimate 200 s)
+// postgres-suite: postgres-268 (estimate 200 s)
 /**
  * SERVICE-DUE-1 clicked in a real browser, from Customize to the last page: a
  * person says which numbers are readings of a meter and when a plan line is
@@ -93,6 +93,61 @@ test('SERVICE-DUE-1 clicks', { timeout: 900_000 }, async (t) => {
         const choose = (name: string, label: string) =>
           page.locator(`select[name="${name}"]`).selectOption({ label });
 
+        const save = async () => {
+          await page.locator('button[data-record-form-save]').click();
+          await page.waitForLoadState('load');
+        };
+        /** Adds one record on the type's own form. */
+        const add = async (
+          type: string,
+          values: Record<string, string>,
+          machine?: string,
+        ) => {
+          await page.goto(
+            `${app.baseUrl}/?surface=${DUE_NS}:surface.custom_${type}_form&${DUE_NS}:parameter.custom_${type}_get_legal_entity_scope=${COMPANY}`,
+          );
+          for (const [name, value] of Object.entries(values))
+            await page.locator(field(type, name)).fill(value);
+          if (machine)
+            await page
+              .locator(
+                `[name="relation:${DUE_NS}:relation.custom_${type}_machine"]`,
+              )
+              .selectOption({ label: machine });
+          await save();
+        };
+
+        /** Opens a stored record's edit page, renames it, saves every box. */
+        const rename = async (type: string, from: string, to: string) => {
+          const list = () =>
+            page.goto(
+              `${app.baseUrl}/?surface=${DUE_NS}:surface.custom_${type}_list`,
+            );
+          await list();
+          await page
+            .locator('main a[href*="record="]', { hasText: from })
+            .first()
+            .click();
+          await page
+            .getByRole('link', { name: 'Edit', exact: true })
+            .first()
+            .click();
+          await page.locator(field(type, 'name')).fill(to);
+          await save();
+          const answer = await said();
+          await list();
+          assert.match(
+            await said(),
+            new RegExp(to, 'u'),
+            `it was not saved: ${answer.slice(0, 600)}`,
+          );
+        };
+
+        await t.test('a job from before the meter was one', async () => {
+          await add('machine', { name: 'Old press' });
+          await add('job', { name: 'Without a day', hours: '40' }, 'Old press');
+        });
+
         await t.test('the readings, then what is due again', async () => {
           for (const [type, day] of [
             ['Job', 'Done on'],
@@ -122,30 +177,6 @@ test('SERVICE-DUE-1 clicks', { timeout: 900_000 }, async (t) => {
           });
         });
 
-        const save = async () => {
-          await page.locator('button[data-record-form-save]').click();
-          await page.waitForLoadState('load');
-        };
-        /** Adds one record on the type's own form. */
-        const add = async (
-          type: string,
-          values: Record<string, string>,
-          machine?: string,
-        ) => {
-          await page.goto(
-            `${app.baseUrl}/?surface=${DUE_NS}:surface.custom_${type}_form&${DUE_NS}:parameter.custom_${type}_get_legal_entity_scope=${COMPANY}`,
-          );
-          for (const [name, value] of Object.entries(values))
-            await page.locator(field(type, name)).fill(value);
-          if (machine)
-            await page
-              .locator(
-                `[name="relation:${DUE_NS}:relation.custom_${type}_machine"]`,
-              )
-              .selectOption({ label: machine });
-          await save();
-        };
-
         await t.test('a machine, a plan line and its readings', async () => {
           await add('machine', { name: 'Press 7' });
           const read = (name: string, day: string, hours: string) =>
@@ -166,6 +197,29 @@ test('SERVICE-DUE-1 clicks', { timeout: 900_000 }, async (t) => {
           // A lower one is refused on the page, in words.
           await read('Slip', today, '306');
           assert.match(await said(), /360 on .*Say why in Reason/u);
+        });
+
+        await t.test('correcting a name asks nothing', async () => {
+          await add('machine', { name: 'Press 8' });
+          const day = plusDays(today, -2);
+          await add(
+            'reading',
+            { name: 'Morning', read_on: day, hours: '500' },
+            'Press 8',
+          );
+          await add(
+            'reading',
+            { name: 'Evening', read_on: day, hours: '510' },
+            'Press 8',
+          );
+          await add(
+            'reading',
+            { name: 'Noon', read_on: day, hours: '505' },
+            'Press 8',
+          );
+          await rename('reading', 'Morning', 'Early');
+          // Stored with hours and no day before a job was a reading.
+          await rename('job', 'Without a day', 'Corrected name');
         });
 
         await t.test('from the Due page to a finished job', async () => {

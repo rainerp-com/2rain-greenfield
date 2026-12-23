@@ -1,4 +1,4 @@
-// postgres-suite: postgres-235 (estimate 240 s)
+// postgres-suite: postgres-266 (estimate 240 s)
 /**
  * SERVICE-DUE-1 on PostgreSQL: a meter that never goes backwards without a
  * word, and what is due again worked out when it is read, against this file's
@@ -12,7 +12,16 @@ import test from 'node:test';
 
 import type { DueRow } from '../../packages/canonical-model/src/due-again.js';
 import { DUE } from '../helpers/due-fixture.js';
+import {
+  history,
+  seeded,
+  trueUse,
+  type Moment,
+} from '../helpers/due-histories.js';
 import { plusDays, withDueWorld } from '../helpers/due-world.js';
+
+/** Machines with a history of nine readings each; about 40 s. */
+const HISTORIES = 40;
 
 const companyDay = () =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Edmonton' }).format(
@@ -74,6 +83,7 @@ test(
             left?: string | null;
             dueAt?: string | null;
             gap?: string | null;
+            bad?: string;
           };
         }[] = [
           {
@@ -157,6 +167,93 @@ test(
             want: { status: 'later', used: '20', left: '230', dueAt: '350' },
           },
           {
+            // 100 to 500 is 400, then 0, 3 and 40: 440 of 750.
+            name: 'a second reading on the day the meter is changed',
+            plan: { every_hours: '750', last_done: ago(90), last_hours: '100' },
+            readings: [
+              [ago(90), '100'],
+              [ago(31), '500'],
+              [ago(30), '0', { new_meter: true }],
+              [ago(30), '3'],
+              [ago(3), '40'],
+            ],
+            want: { status: 'later', used: '440', left: '310', dueAt: '350' },
+          },
+          {
+            // 900 stands for 90. The next reading says why it is lower, and
+            // much later the meter has passed 900: still not known.
+            name: 'a first figure typed too high',
+            plan: { every_hours: '250', last_done: ago(50), last_hours: '900' },
+            readings: [
+              [ago(40), '120'],
+              [ago(3), '950'],
+            ],
+            want: { status: 'unknown', used: null, gap: 'readingHigher' },
+          },
+          {
+            // Nothing read since: 0 used, whatever was read before.
+            name: 'last done after the last reading',
+            plan: { every_hours: '250', last_done: ago(5), last_hours: '180' },
+            readings: [[ago(90), '100']],
+            want: { status: 'later', used: '0', left: '250', dueAt: '430' },
+          },
+          {
+            // 180 at last done, then a new meter to 40: the old one's 100 of
+            // long before takes nothing away.
+            name: 'a new meter after the first figure',
+            plan: { every_hours: '250', last_done: ago(50), last_hours: '180' },
+            readings: [
+              [ago(90), '100'],
+              [ago(30), '0', { new_meter: true }],
+              [ago(3), '40'],
+            ],
+            want: { status: 'later', used: '40', left: '210', dueAt: '250' },
+          },
+          {
+            // The new meter began at 5, was typed 50, and 8 says why.
+            name: 'a new meter typed too high',
+            plan: { every_hours: '250', last_done: ago(90), last_hours: '100' },
+            readings: [
+              [ago(60), '300'],
+              [ago(30), '50', { new_meter: true }],
+              [ago(20), '8', { reason: 'It began at 5' }],
+              [ago(3), '60'],
+            ],
+            want: { status: 'unknown', used: null, gap: 'newMeterHigher' },
+          },
+          {
+            name: 'first figure and new meter on one day',
+            plan: { every_hours: '250', last_done: ago(30), last_hours: '300' },
+            readings: [
+              [ago(60), '100'],
+              [ago(30), '0', { new_meter: true }],
+            ],
+            want: { status: 'unknown', used: null, gap: 'newMeterThatDay' },
+          },
+          {
+            // An interval of 0 months is not "nothing filled in".
+            name: 'an interval nothing can be due after',
+            plan: {
+              months: '0',
+              every_hours: '250',
+              last_done: ago(5),
+              last_hours: '100',
+            },
+            readings: [[ago(3), '120']],
+            want: { status: 'unknown', used: '20', bad: 'Months 0' },
+          },
+          {
+            name: 'an interval out of range beside a use that is over',
+            plan: {
+              months: '10000',
+              every_hours: '250',
+              last_done: ago(5),
+              last_hours: '100',
+            },
+            readings: [[ago(3), '360']],
+            want: { status: 'overdue', used: '260', bad: 'Months 10000' },
+          },
+          {
             // Last done between two readings, at 180: 300 - 180 = 120.
             name: 'last done between two readings',
             plan: { every_hours: '250', last_done: ago(50), last_hours: '180' },
@@ -218,6 +315,9 @@ test(
             left: row.use?.left ?? null,
             dueAt: row.use?.dueAt ?? null,
             gap: row.gap,
+            bad: row.badIntervals
+              .map(({ field, value }) => `${field} ${value}`)
+              .join(),
           };
           assert.deepEqual(
             Object.fromEntries(Object.keys(one.want).map((k) => [k, got[k]])),
@@ -289,6 +389,124 @@ test(
         );
         // Another field of an old record is not the reading.
         await w.edit('reading', next, { name: 'Weekly walk' });
+      });
+
+      await t.test('a day the order cannot tell is refused', async () => {
+        // The old meter's 500, the new one's 0 and a service at 3, one day.
+        const day = plusDays(today, -10);
+        const m = await machine('One day');
+        const closing = await read(m, day, '500');
+        await assert.rejects(
+          read(m, day, '0', { new_meter: true }),
+          refusedWith(
+            /another reading, .*old meter's last reading an earlier/u,
+          ),
+        );
+        // The way out: the old meter's last reading a day earlier.
+        await w.edit('reading', closing, { read_on: plusDays(day, -1) });
+        await read(m, day, '0', { new_meter: true });
+        const p = await plan(m, { every_hours: '250' });
+        const finish = async (hours: string, on = day) => {
+          let job = await w.add(
+            'job',
+            { done_on: on, hours },
+            { machine: m.recordId, plan: p.recordId },
+          );
+          job = await w.press('custom_job_action_start', job);
+          return w.press('custom_job_action_finish', job);
+        };
+        await finish('3');
+        const row = await rowOf(p);
+        assert.deepEqual(
+          [row.status, row.use?.used, row.use?.dueAt],
+          ['later', '0', '253'],
+        );
+        // 520 can be the old meter's or the new one's; 2 only the new one's.
+        await assert.rejects(
+          read(m, day, '520'),
+          refusedWith(/began on a new meter, .*earlier day .* later one/u),
+        );
+        await read(m, day, '2');
+        await assert.rejects(
+          read(m, day, '1', { new_meter: true }),
+          refusedWith(/another reading/u),
+        );
+        // A lower one and its reason beside a higher one of the same day.
+        const n = await machine('One day, twice');
+        await read(n, plusDays(day, -5), '100');
+        const slip = await read(n, day, '900');
+        await assert.rejects(
+          read(n, day, '120', { reason: 'Typed wrong' }),
+          refusedWith(/Correct the wrong reading itself/u),
+        );
+        await w.edit('reading', slip, { hours: '120' });
+        // A new meter that begins above a reading stored after it.
+        await read(n, plusDays(day, 4), '140');
+        await assert.rejects(
+          read(n, plusDays(day, 2), '150', { new_meter: true }),
+          refusedWith(/later reading of Hours is lower.*later reading its/u),
+        );
+      });
+
+      await t.test('a reading too high on the finished job', async () => {
+        const m = await machine('Slip when done');
+        await read(m, plusDays(today, -60), '10');
+        const p = await plan(m, { every_hours: '250' });
+        let job = await w.add(
+          'job',
+          { name: 'June', done_on: plusDays(today, -30), hours: '900' },
+          { machine: m.recordId, plan: p.recordId },
+        );
+        job = await w.press('custom_job_action_start', job);
+        job = await w.press('custom_job_action_finish', job);
+        await read(m, plusDays(today, -20), '120', {
+          reason: 'Typed wrong last time',
+        });
+        const unknown = async (at: string) => {
+          const row = await rowOf(p);
+          assert.deepEqual(
+            [row.status, row.gap, row.use?.used, row.gapAt?.title],
+            ['unknown', 'readingHigher', null, 'June'],
+            at,
+          );
+        };
+        await unknown('120 - 900 is below zero');
+        // Once the meter has passed 900 the figure is above zero, and wrong.
+        await read(m, plusDays(today, -2), '1000');
+        await unknown('1000 - 900 is 100, really 910');
+        await w.edit('job', job, { hours: '90' });
+        const row = await rowOf(p);
+        // 1000 - 90 = 910 of 250.
+        assert.deepEqual([row.status, row.use?.used], ['overdue', '910']);
+      });
+
+      await t.test('a finished job that is not counted is said', async () => {
+        // The follow-up of the machine's plan has no meter here: a job without
+        // a machine is no reading, so its day is not asked.
+        const m = await machine('Undated');
+        const p = await plan(m, {
+          months: '6',
+          last_done: plusDays(today, -9),
+        });
+        for (const [name, done_on] of [
+          ['No day', null],
+          ['Next week', plusDays(today, 7)],
+        ] as const) {
+          let job = await w.add(
+            'job',
+            { name, ...(done_on && { done_on }) },
+            { plan: p.recordId },
+          );
+          job = await w.press('custom_job_action_start', job);
+          await w.press('custom_job_action_finish', job);
+        }
+        const row = await rowOf(p);
+        assert.equal(row.lastDay, plusDays(today, -9));
+        assert.deepEqual(
+          [row.notCounted?.title, row.notCounted?.day, row.notCounted?.more],
+          ['No day', null, 1],
+          'a finished job was left out without a word',
+        );
       });
 
       await t.test('taking a reading away never hides a drop', async () => {
@@ -441,6 +659,113 @@ test(
           );
         },
       );
+
+      await t.test('histories of a meter, told by people', async (one) => {
+        const seen = { right: 0, unknown: 0, unseen: 0, refused: 0 };
+        for (let seed = 1; seed <= HISTORIES; seed += 1) {
+          const { first, told, inOrder } = history(seed, today);
+          const any = seeded(seed * 7919);
+          const m = await machine(`History ${String(seed)}`);
+          const p = await plan(m, {
+            every_hours: '250',
+            last_done: plusDays(today, -60),
+            last_hours: String(first),
+          });
+          const stored = new Map<
+            Moment,
+            { type: string; record: { recordId: string; revision: number } }
+          >();
+          const log: string[] = [];
+          /** Tells one thing; a refusal in words leaves everything as it was. */
+          const tell = async (what: string, act: () => Promise<void>) => {
+            const refused = await act().then(
+              () => null,
+              (error: Error & { code?: string }) => {
+                if (error.code !== 'MODULE_METER_READING_REFUSED') throw error;
+                return error.message;
+              },
+            );
+            log.push(`${what}${refused === null ? '' : ` REFUSED ${refused}`}`);
+            if (refused !== null) seen.refused += 1;
+            const use = trueUse(first, [...stored.keys()]);
+            const row = await rowOf(p);
+            if (row.use?.used == null) seen.unknown += stored.size ? 1 : 0;
+            else if (use === null) seen.unseen += 1;
+            else {
+              assert.equal(
+                row.use.used,
+                String(use),
+                `a wrong figure, seed ${String(seed)}:\n${log.join('\n')}`,
+              );
+              seen.right += 1;
+            }
+            return refused;
+          };
+          for (const x of told) {
+            const type = x.job ? 'job' : 'reading';
+            const begins =
+              x.meter > 0 &&
+              ![...stored.keys()].some((s) => s.meter === x.meter);
+            const write = async (reason?: string) => {
+              let record = await w.add(
+                type,
+                {
+                  [x.job ? 'done_on' : 'read_on']: x.day,
+                  hours: String(x.typed),
+                  ...(begins && { new_meter: true }),
+                  ...(reason && { reason }),
+                },
+                {
+                  machine: m.recordId,
+                  ...(x.job && { plan: p.recordId }),
+                },
+              );
+              if (x.job) {
+                record = await w.press('custom_job_action_start', record);
+                record = await w.press('custom_job_action_finish', record);
+              }
+              stored.set(x, { type, record });
+            };
+            const words = `${String(x.at)}: ${type} ${x.day} meter ${String(x.meter)} ${String(x.typed)}${x.typed === x.truth ? '' : ` (really ${String(x.truth)})`}${begins ? ' new' : ''}`;
+            const refused = await tell(words, () => write());
+            // A person says why only when that is so: the one before it on this
+            // meter was typed too high.
+            const last = [...stored.keys()]
+              .filter((s) => s.at < x.at && s.meter === x.meter)
+              .sort((a, b) => b.at - a.at)[0];
+            if (refused?.includes('Say why') && last && last.typed > x.typed)
+              await tell(`${words} with a reason`, () => write('Typed wrong'));
+            const chance = any(6);
+            const known = [...stored];
+            const [some, at] = known[any(Math.max(1, known.length))] ?? [];
+            if (!some || !at) continue;
+            if (chance === 0 && some.typed !== some.truth)
+              await tell(`${String(some.at)} corrected`, async () => {
+                at.record = await w.edit(at.type, at.record, {
+                  hours: String(some.truth),
+                });
+                some.typed = some.truth;
+              });
+            else if (
+              chance === 1 &&
+              // Nobody takes away the reading that says the meter is new
+              // while others of that meter stand, or are told later.
+              (some.meter === 0 ||
+                (inOrder &&
+                  !known.some(([s]) => s !== some && s.meter === some.meter)))
+            )
+              await tell(`${String(some.at)} taken away`, async () => {
+                await w.press(`custom_${at.type}_archive`, at.record);
+                stored.delete(some);
+              });
+          }
+        }
+        one.diagnostic(JSON.stringify(seen));
+        assert.ok(
+          seen.right > 2 * seen.unknown && seen.right > HISTORIES * 4,
+          `too little was told to prove anything: ${JSON.stringify(seen)}`,
+        );
+      });
 
       await t.test('another company sees and counts only its own', async () => {
         const second = await w.secondCompany();

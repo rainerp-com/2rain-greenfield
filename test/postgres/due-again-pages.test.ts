@@ -1,4 +1,4 @@
-// postgres-suite: postgres-236 (estimate 120 s)
+// postgres-suite: postgres-267 (estimate 120 s)
 /**
  * SERVICE-DUE-1 on the pages, over HTTP: the Due page and its choices, the
  * Due part of a record, the note beside a booking, and how long the page
@@ -105,6 +105,7 @@ test('what is due again on the pages', { timeout: 900_000 }, async (t) => {
         );
       });
 
+      const hires: string[] = [];
       await t.test('beside a booking: due before it ends', async () => {
         const book = async (unit: string, from: number, to: number) => {
           const hire = await w.add('hire', {});
@@ -122,6 +123,7 @@ test('what is due again on the pages', { timeout: 900_000 }, async (t) => {
             },
           });
           assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+          hires.push(hire.recordId);
           return recordPage('hire', hire.recordId);
         };
         const { dueOn } = (
@@ -138,6 +140,26 @@ test('what is due again on the pages', { timeout: 900_000 }, async (t) => {
           text(late),
           new RegExp(`Mill is booked until ${dueOn!}\\. .*Belts`, 'u'),
         );
+        // Its hours are not known, its months end inside the booking.
+        const lathe = await w.add('machine', { name: 'Lathe' });
+        const both = await w.add(
+          'plan',
+          {
+            name: 'Chain',
+            months: '1',
+            every_hours: '250',
+            last_done: plusDays(today, -10),
+          },
+          { machine: lathe.recordId },
+        );
+        assert.equal(
+          (await w.list({ record: { entityId: DUE.plan, id: both.recordId } }))
+            .rows[0]!.status,
+          'unknown',
+        );
+        const chain = await book(lathe.recordId, 1, daysTo + 5);
+        assert.match(chain, note, 'a day inside the booking was left out');
+        assert.match(text(chain), new RegExp(`Chain .*${dueOn!}`, 'u'));
         // Overdue is said whatever the booking's end.
         assert.match(text(await book(press.recordId, 1, 1)), /22\.5 over/u);
         assert.equal(HIRE, `${DUE_NS}:entity.custom_hire`);
@@ -170,6 +192,21 @@ test('what is due again on the pages', { timeout: 900_000 }, async (t) => {
           [done.status, done.daysLeft, done.use?.used, done.use?.left],
           ['soon', 5, '490', '10.5'],
         );
+      });
+
+      await t.test('what is not counted is said on the page', async () => {
+        const drill = await w.add('machine', { name: 'Drill' });
+        const p = await w.add(
+          'plan',
+          { months: '0', last_done: plusDays(today, -9) },
+          { machine: drill.recordId },
+        );
+        let job = await w.add('job', { name: 'May' }, { plan: p.recordId });
+        job = await w.press('custom_job_action_start', job);
+        await w.press('custom_job_action_finish', job);
+        const html = text(await recordPage('plan', p.recordId));
+        assert.match(html, /“May” is finished but not counted: it has no day/u);
+        assert.match(html, /“Months” is 0: nothing can be due again after/u);
       });
 
       await t.test('ten thousand records in under a second', async () => {
@@ -232,8 +269,9 @@ test('what is due again on the pages', { timeout: 900_000 }, async (t) => {
           overdue: used.filter((u) => u > 100).length + 1,
           soon: used.filter((u) => u >= 75 && u <= 100).length + 1,
           later: used.filter((u) => u < 75).length + 1,
-          // The machine's own rule: nobody said when any was last checked.
-          unknown: RECORDS + 2,
+          // The machine's own rule: nobody said when any was last checked. And
+          // Lathe and Drill, with a plan line each that cannot be told.
+          unknown: RECORDS + 6,
         };
         const timed = async (label: string) => {
           const times: number[] = [];
@@ -263,6 +301,19 @@ test('what is due again on the pages', { timeout: 900_000 }, async (t) => {
           Math.max(fresh, settled) < 1000,
           `the Due page took ${String(Math.round(Math.max(fresh, settled)))} ms`,
         );
+      });
+
+      await t.test('a booking says when an answer is withheld', async () => {
+        const { rowCount } = await w.admin.query(
+          `UPDATE platform.current_policy_permission_grants g SET revoked_at = transaction_timestamp()
+             FROM platform.current_policy_roles r
+            WHERE (r.tenant_id, r.environment_id, r.role_id) = (g.tenant_id, g.environment_id, g.role_id)
+              AND g.permission_id = '${DUE_NS}:permission.custom_plan_read'`,
+        );
+        assert.ok(rowCount);
+        const html = await recordPage('hire', hires.at(-1)!);
+        assert.match(html, /data-due-booked/u, 'nothing was said');
+        assert.match(text(html), /you may not open every list/u);
       });
     },
     dueRelease(dueBookingChain()),

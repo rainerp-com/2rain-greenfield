@@ -97,9 +97,10 @@ function dueSteps(
     values.push(value);
     return '$' + String(FIXED + values.length);
   };
-  const steps = rules.map((rule, at) =>
-    subjectStep(storage, rule, `r${String(at)}_`, asked, bind),
+  const found = rules.map((rule, at) =>
+    ruleRows(storage, readings, rule, at, asked, bind),
   );
+  const steps = found.map(({ steps: own }) => own);
   // Rules that count on one meter share its readings.
   const meters = new Map<string, { as: string; rules: number[] }>();
   for (const [at, { use, about, entityId }] of rules.entries()) {
@@ -113,54 +114,86 @@ function dueSteps(
     meters.set(key, meter);
   }
   const whole = !asked.record && !asked.subjects;
-  const meterOf = new Map<number, string>();
   for (const { as, rules: users } of meters.values()) {
     const { about, entityId, use } = rules[users[0]!]!;
-    for (const at of users) meterOf.set(at, as);
     const wanted = users
       .map((at) => `SELECT meter_id FROM r${String(at)}_subject`)
       .join(' UNION ');
-    steps.push(meterSteps(
-      readingRows(
-        storage,
-        sourcesOf(readings, about?.entityId ?? entityId, use!.meter),
-        whole ? undefined : (owner) => `${owner} IN (${wanted})`,
+    const starts = users.map((at) => firstFigures(storage, rules[at]!, asked));
+    steps.push(
+      meterSteps(
+        readingRows(
+          storage,
+          sourcesOf(readings, about?.entityId ?? entityId, use!.meter),
+          whole ? undefined : (owner) => `${owner} IN (${wanted})`,
+        ),
+        as,
+        // Only a first figure on the record itself is no reading.
+        starts.filter((query) => query !== null).join(' UNION ALL ') ||
+          undefined,
       ),
-      as,
-    ));
-  }
-  const rows = rules.map((rule, at) => {
-    const { steps: own, rows: found } = ruleRows(
-      storage,
-      readings,
-      rule,
-      at,
-      meterOf.get(at),
-      bind,
+      ...users.map((at) => useSteps(`r${String(at)}_`, as)),
     );
-    steps.push(own);
-    return found;
-  });
-  return { steps: steps.join(',\n'), rows: rows.join('\nUNION ALL\n') };
+  }
+  return {
+    steps: steps.join(',\n'),
+    rows: found.map(({ rows }) => rows).join('\nUNION ALL\n'),
+  };
 }
 
 /** One meter: its readings until today, the last one, and each new meter. */
-const meterSteps = (readings: string, as: string) => `
+const meterSteps = (readings: string, as: string, starts?: string) => `
   ${as}readings AS NOT MATERIALIZED (SELECT * FROM (${readings}) every_reading WHERE day <= $2::date),
-  ${placedReadings(`${as}readings`, as)},
-  ${as}latest AS MATERIALIZED (SELECT owner_id, max(ARRAY[${DAY_NUMBER('day')}, value]) AS last
-    FROM ${as}readings GROUP BY owner_id),
+  ${placedReadings(`${as}readings`, as, starts)},
   ${as}changes AS MATERIALIZED (SELECT s.owner_id, s.day, s.new_value,
       COALESCE(b.value, k.last[2]) AS old_value,
       CASE WHEN b.value IS NULL THEN DATE '2000-01-01' + k.last[1]::integer ELSE s.day END AS old_day,
       lead(s.day) OVER (PARTITION BY s.owner_id ORDER BY s.day) AS until_day
     FROM ${as}special s
-    LEFT JOIN ${as}known k ON k.owner_id = s.owner_id AND k.day = s.day
-    LEFT JOIN LATERAL (SELECT max(value) AS value FROM ${as}beside
-       WHERE owner_id = s.owner_id AND day = s.day AND NOT fresh AND value < s.new_value) b ON true
+    LEFT JOIN ${as}placed k ON k.owner_id = s.owner_id AND k.day = s.day
+    LEFT JOIN (SELECT o.owner_id, o.day, max(o.value) AS value
+        FROM ${as}beside o JOIN ${as}special n ON n.owner_id = o.owner_id AND n.day = o.day
+       WHERE NOT o.fresh AND o.value < n.new_value GROUP BY o.owner_id, o.day) b
+      ON b.owner_id = s.owner_id AND b.day = s.day
    WHERE s.news > 0)`;
 
 const COUNTED = 'BETWEEN 1 AND 9999';
+
+/** Which records a request narrows a rule to. */
+function askedOnly(
+  due: ReturnType<typeof dueStorage>,
+  rule: BoundDueRule,
+  aboutId: string,
+  asked: DueRequest,
+): string {
+  const only = [
+    asked.record &&
+      (asked.record.entityId === rule.entityId
+        ? `d.${due.id} = $3::uuid`
+        : `${aboutId} = $3::uuid`),
+    asked.subjects && `COALESCE(${aboutId}, d.${due.id}) = ANY($4::uuid[])`,
+  ].filter(Boolean);
+  return only.map((term) => ' AND ' + String(term)).join('');
+}
+
+/** The first figure each record itself holds, with its day; none is null. */
+function firstFigures(
+  storage: StorageTargetPayloadV1,
+  rule: BoundDueRule,
+  asked: DueRequest,
+): string | null {
+  const { start } = rule;
+  if (start?.readingFieldId === undefined) return null;
+  const due = dueStorage(storage, rule.entityId);
+  const aboutId = rule.aboutRelationId
+    ? 'd.' + due.column(rule.aboutRelationId)
+    : 'NULL::uuid';
+  const day = `d.${due.column(start.dayFieldId)}::date`;
+  return `SELECT ${rule.about ? aboutId : `d.${due.id}`} AS owner_id, ${day} AS day, d.${due.id} AS mark, d.${due.column(start.readingFieldId)}::numeric AS figure
+      FROM ${due.table} d
+     WHERE ${due.live('d')}${askedOnly(due, rule, aboutId, asked)}
+       AND ${day} IS NOT NULL AND d.${due.column(start.readingFieldId)} IS NOT NULL`;
+}
 
 /** The records one rule is about, with its interval and first date. */
 function subjectStep(
@@ -185,13 +218,6 @@ function subjectStep(
     : use.amountFieldId === undefined
       ? `${bind(use.amount)}::numeric`
       : `d.${due.column(use.amountFieldId)}::numeric`;
-  const only = [
-    asked.record &&
-      (asked.record.entityId === rule.entityId
-        ? `d.${due.id} = $3::uuid`
-        : `${aboutId} = $3::uuid`),
-    asked.subjects && `COALESCE(${aboutId}, d.${due.id}) = ANY($4::uuid[])`,
-  ].filter(Boolean);
   return `${as}subject AS MATERIALIZED (
       SELECT d.${due.id} AS record_id, d.${due.column(rule.titleFieldId)}::text AS title,
              ${aboutId} AS about_id, ${rule.about ? aboutId : `d.${due.id}`} AS meter_id,
@@ -202,7 +228,7 @@ function subjectStep(
              CASE WHEN NOT ${count} ${COUNTED} THEN ${count} END AS bad_count,
              CASE WHEN ${amount} <= 0 THEN ${amount} END AS bad_use
         FROM ${due.table} d
-       WHERE ${due.live('d')}${only.map((term) => ' AND ' + String(term)).join('')})`;
+       WHERE ${due.live('d')}${askedOnly(due, rule, aboutId, asked)})`;
 }
 
 /** One rule's own steps and its rows. */
@@ -211,7 +237,7 @@ function ruleRows(
   readings: readonly BoundMeterReading[],
   rule: BoundDueRule,
   at: number,
-  meter: string | undefined,
+  asked: DueRequest,
   bind: (value: unknown) => string,
 ): { readonly steps: string; readonly rows: string } {
   const as = `r${String(at)}_`;
@@ -230,7 +256,7 @@ function ruleRows(
   const title = `f.${job.column(rule.followUp.titleFieldId)}::text`;
   const state = `f.${job.column(rule.followUp.stateFieldId)}`;
   const done = bind(rule.done.stateIds);
-  const steps = `
+  const steps = `${subjectStep(storage, rule, as, asked, bind)},
       ${as}finished AS MATERIALIZED (SELECT DISTINCT ON (due_id) * FROM (
         SELECT ${dueId} AS due_id, f.${job.id} AS id, ${title} AS title, ${day} AS day,
                ${own ? `f.${job.column(own.readingFieldId)}::numeric` : 'NULL::numeric'} AS value,
@@ -252,14 +278,12 @@ function ruleRows(
              GREATEST(s.start_day, f.day) AS last_day,
              CASE WHEN f.day >= COALESCE(s.start_day, '-infinity'::date)
                THEN CASE WHEN f.meter_id = s.meter_id THEN f.value END ELSE s.start_reading END AS base
-        FROM ${as}subject s LEFT JOIN ${as}finished f ON f.due_id = s.record_id)${
-          meter ? ',' + useSteps(as, meter) : ''
-        }`;
+        FROM ${as}subject s LEFT JOIN ${as}finished f ON f.due_id = s.record_id)`;
   const rows = `(WITH facts AS (SELECT b.*, ${about ? `a.${about.column(rule.about!.titleFieldId)}::text` : 'NULL::text'} AS about_title,
              w.id AS open_id, w.title AS open_title,
              n.id AS missed_id, n.title AS missed_title, n.day AS missed_day, n.n AS missed,
              ${
-               meter
+               use
                  ? 'u.used, u.reading, u.reading_day, u.use_gap, u.gap_day'
                  : 'NULL::numeric AS used, NULL::numeric AS reading, NULL::date AS reading_day, NULL::text AS use_gap, NULL::date AS gap_day'
              }
@@ -267,7 +291,7 @@ function ruleRows(
         LEFT JOIN ${as}waiting w ON w.due_id = b.record_id
         LEFT JOIN ${as}uncounted n ON n.due_id = b.record_id
         ${about ? `LEFT JOIN ${about.table} a ON ${about.live('a')} AND a.${about.id} = b.about_id` : ''}
-        ${meter ? `LEFT JOIN ${as}used u ON u.record_id = b.record_id` : ''}),
+        ${use ? `LEFT JOIN ${as}used u ON u.record_id = b.record_id` : ''}),
       counted AS (SELECT *,
              ${time ? `(last_day + ${time.unit === 'day' ? 'every_count' : 'make_interval(months => every_count)'})::date` : 'NULL::date'} AS due_on
         FROM facts),
@@ -320,12 +344,11 @@ const useSteps = (as: string, meter: string) => `
           LEFT JOIN ${as}since c ON c.record_id = b.record_id
          WHERE c.first_day IS NULL OR e.day < c.first_day
         UNION
-        -- the record's own first figure is no reading: the next one tells
-        SELECT n.record_id FROM (SELECT b.record_id, b.base, min(ARRAY[${DAY_NUMBER('r.day')}, r.value]) AS next
-            FROM ${as}based b JOIN ${meter}readings r ON r.owner_id = b.meter_id AND r.day > b.last_day
-           WHERE b.done_by IS NULL AND b.base IS NOT NULL GROUP BY b.record_id, b.base) n
-          LEFT JOIN ${as}since c ON c.record_id = n.record_id
-         WHERE n.next[2] < n.base AND (c.first_day IS NULL OR n.next[1] < ${DAY_NUMBER('c.first_day')})),
+        -- the record's own first figure is no reading: any later one tells
+        SELECT b.record_id FROM ${as}based b
+          JOIN ${meter}after n ON n.mark = b.record_id 
+          LEFT JOIN ${as}since c ON c.record_id = b.record_id
+         WHERE b.done_by IS NULL AND (c.first_day IS NULL OR n.below < c.first_day)),
       ${as}began AS MATERIALIZED (SELECT b.record_id, max(c.day) AS day
         FROM ${as}based b JOIN ${meter}changes c ON c.owner_id = b.meter_id AND c.day >= b.last_day
         JOIN ${meter}beside e ON e.owner_id = c.owner_id AND e.reasoned AND NOT e.fresh
@@ -507,9 +530,12 @@ export function createDueAgainGateway(options: {
         await client.query("SELECT set_config('jit','off',true)");
         // A whole company is joined by hashing. Its steps are worked out in
         // the statement, so the planner has no counts for them and would
-        // otherwise compare every record with every reading, one by one.
+        // otherwise compare every record with every reading, one by one, or
+        // sort every reading to meet a few days.
         if (!asked.record && !asked.subjects)
-          await client.query("SELECT set_config('enable_nestloop','off',true)");
+          await client.query(
+            "SELECT set_config('enable_nestloop','off',true), set_config('enable_mergejoin','off',true), set_config('work_mem','64MB',true)",
+          );
         const today = (await companyAccountHorizon(client, asked.company))
           .businessDate;
         const values: unknown[] = [];
@@ -690,7 +716,9 @@ function rowOf(rule: BoundDueRule, row: Stored): DueRow {
     badIntervals: [
       ...(row.bad_count === null
         ? []
-        : [{ field: rule.time?.countLabel ?? '', value: plain(row.bad_count) }]),
+        : [
+            { field: rule.time?.countLabel ?? '', value: plain(row.bad_count) },
+          ]),
       ...(row.bad_use === null
         ? []
         : [{ field: rule.use?.amountLabel ?? '', value: plain(row.bad_use) }]),
