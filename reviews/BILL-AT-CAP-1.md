@@ -1,108 +1,118 @@
 Verdict: REVISE
-cac39212af73ecbbcecd051fc08b781924e4bcd3
+796f490a4f968aa74a637e003e2b0ab3e65eb9d0
 
-First round. Only the packet's own commits (base 844167145). The amounts are right: no hire was billed twice, too much, or too
-little in about 27,000 random hires against my own price search. Two findings block. Both are small, and B1 may be settled by
-an owner's answer plus true words.
+Round 2. Only the packet's own commits after cac39212a, merges left out. The new periods are right: round 1's two findings are
+closed at the cause. Two findings block, and a third, rarer one belongs to the same few lines. All three are in `arrears.ts`
+and need a correction, a pause or an early return; an ordinary hire is billed right.
+
+## How it was checked
+My own price search and my own period model against the program's functions, pressed at random moments (about 63,000 presses,
+7,000 hires, 11 seeds; nine price sets; late, early and corrected hand-over; late and open pauses; returns; extensions;
+quantity 1 and 2; voids; both clock changes).
+- Without corrections: 24,854 presses, every amount and every moment equal to my model.
+- With corrections, pauses and voids: no NEW bill ever takes the bills above what is owed at that moment. What is wrong is
+  silence about bills already made (B1), a crash (B2), and an owed period not offered (B3).
 
 ## Blocking
 
-**B1. A hire handed over 13 days or more after its agreed start is not billed when its 28-day price is reached.**
-`packages/domain/src/billing/arrears.ts:184` (`runningPeriod`) and `:214` (`reachedPeriod`).
-- The price is counted from the hand-over, the 28-day bills from the AGREED start. `reachedPeriod` asks only whether the price
-  of the running invoice period is final, never whether the hire's own first 28 days have reached the 28-day price.
-- Run with the program's own functions, prices 25/100/400/1,000, unit still out, pressed every hour. Days from the hand-over:
+**B1. A customer can be billed too much for weeks or months, the program knows it, and nobody is told.**
+`packages/domain/src/billing/arrears.ts:373-383` (the `takesBack` loop; line 383 returns "not due" without a word). Prices
+25/100/400/1,000, bills issued.
+- Example 1 (business allows 31 days back). Billed 1,000 on 19 May, 16 June and 14 July. On day 76 a standstill since day 45
+  is recorded, and it goes on. The time costs 2,000, billed is 3,000. Days 76 to 111 the page says "needs a credit". From
+  day 112 it says only "Nothing more is due now." for as long as the standstill lasts. Nothing changed but the date.
+- Example 2 (the default, 2 days back). Second bill on day 43.3, total 2,000. A standstill from day 42.5 is recorded on day
+  44.5: the time costs 1,900. For as long as it lasts the page says not due yet, "can be billed from" a date that moves on
+  every day. It never says that 100.00 too much is billed.
+- Example 3 (a rule with no early-return choice, agreed for 90 days, returned on day 42, recorded day 44.5): told at first,
+  silent from day 84 to 90. Agreed for 120 days with a pause at the return: silent from day 60 to 120, 900.00 too much.
+- "Ready to bill" does not show such a record at all. The largest case found: 5,388.00; the longest: 70 days.
+- Why it blocks: ADR-0083 (line 134) wants the reduction kept "as a visible unresolved correction", `chargeSetOf` says it
+  "stays visible", and rules without the setting do say it. The record's own sentence, "only the end of the hire asks for a
+  credit", is not what happens either (example 1, day 76), and "Limits" names only the ended hire.
+- Fix: do not stop the billing again. Return the amount with the answer and say it in one sentence that stays the same every
+  day, on the record page and in "Ready to bill" (own group): "Billed 3,000.00; the time until now costs 2,000.00. Nothing
+  more is billed until it costs more, or give a credit of 1,000.00." Drop "can be billed from" while this stands.
+- Test: example 1 on days 76, 112 and 160 and example 2 on days 45 and 80 say the same words and amounts; a hire that catches
+  up is billed only the difference. One control that removes the sentence.
 
-  | Late by | First bill | Next bill |
-  |---|---|---|
-  | 0 to 12 days | day 15.2: 1,000 | day 43.2: 1,000 |
-  | 13 days | day 14.2: 900 | day 42.2: 1,000 |
-  | 14 or 17 days | day 10.2: 800 | day 38.2: 1,000 |
-  | 19 days | day 8.2: 600 | day 36.2: 1,000 |
-  | 22 days | day 3.2: 400 | day 31.2: 1,000 |
+**B2. An ordinary short hire that comes back early cannot be billed at all until its agreed end ("Invalid billing prefix").**
+`arrears.ts:248-271` (`rate`), reached from `:242`; thrown at `packages/domain/src/billing/quote.ts:474`. New in 11b8abd88.
+- Rule with "Charge until the agreed end" (offered on the form), agreed for 21 days, handed over 10 minutes late. 1,000.00 is
+  billed on day 15.4 for a block that ends on day 28 plus 10 minutes. The unit comes back on day 18.4. From then until the
+  agreed end every review throws, because the next block begins after the hire's last moment.
+- The page says the charge could not be worked out. Generate fails as a system error and drafts nothing, so any OTHER price
+  rule of that record (delivery, a deposit) cannot be billed either. On time, or with "Charge only until it is returned": fine.
+- Fix: first line of `rate`: `if (periods[0]!.start >= end) return null;`. Tried in my copy: gone, nothing else moved.
+- Test: that hire on day 18.5 is "nothing due"; a second rule on the record is still billed. Same with no early-return choice.
 
-- Scenario: agreed 4 May, handed over 23 May (19 days late, the example RATE-START-1 is built on). 600.00 is billed on 31 May.
-  On 7 June the 28-day price is reached and the customer owes 1,000.00 for certain, but the other 400.00 is not offered until
-  28 June (or the return). The owner's rule is "as soon as we know the cheapest rental is 28 days ... generate and send".
-- "At least every 28 days" holds and the sum is right in the end. The bill is late, and nothing says so: the record lists no
-  such limit, and the form, preview and drafter promise "as soon as the 28-day price is reached"
-  (`booked-record-draft.ts:106`, `component-registry.ts:2434`, `ai-draft-kinds.ts:337`).
-- Fix, one of two: (a) under this setting also owe the running total when the price of the first (then each next) 28 days
-  counted from the hand-over is reached; or (b) keep the periods on the agreed start, put this table's 19-day case under "For
-  the owner", and say in the form, preview and waiting sentence that the 28 days count from the agreed start.
-- Test: hand-over 19 days late, still out, asked at day 15 and 4 hours. (a) expects 400.00 more; (b) expects nothing and the
-  sentence that says why. The packet's late hand-over tests check the invoice period's price only, so they cannot see this.
+**B3 (rare, silent, same function). A period that has ended is owed but not offered, and its draft goes away.**
+`arrears.ts:355-373`: a press that finds nothing new still stores a checkpoint, and it stays when the draft before it goes.
+- Handed over one day late; first press on day 29.5 drafts 1,000.00 and an empty charge set behind it. On day 30 the hand-over
+  is corrected to 20 hours late. The draft is withdrawn, nothing takes its place, and the page says "2 June to 30 June: not due
+  yet". The 1,000.00 waits until day 43 or 44, then comes as one line of 2,000.00 named 2 June to 30 June. Voiding the first
+  invoice and "Bill this again" would show the same nothing.
+- Needs 31 days back for a hand-over; with the default 2 days, a pause at days 27 to 27.5 taken off on day 28.4 is enough. 2
+  to 4 in each run of about 8,000 presses. It breaks the owner's 28 days and the record's claim 2 ("none certain waits past the next press").
+- Fix: when `early` is set and there is no cycle, review the last closed period of `early.periodsOf(...)` first and put
+  `evidence.periodStart` there. Tried with B2's line: seeds 12, 13, 23, 24 again, 32,683 presses, none under, no errors.
+- Test: this hire, and the void before the correction.
 
-**B2. "Ready to bill" says something is due on records where that is not known.**
-`apps/web/src/surface-runtime.ts:3997` and `:4023`, in `renderReadyPage`.
-- The count adds `left.length`, and `left` also holds every refused row: a price not published, or "take too long to work out
-  together". The next sentence repeats it: a record under "Not billed from here" "is one of them".
-- Scenario: 25 records, 3 due, 4 not reached within the 2 seconds. The page says "Something is due now on 7 of them", while
-  those 4 show "No figure" and may owe nothing.
-- Fix: count only rows whose charge is due; say apart "N could not be worked out here: open them".
-- Test: one due row and one refused row; expect "on 1 of them" and the other sentence.
+## Round 1
+- Its B1 (hand-over 13 days or more late): closed. 19 days late: 600.00 on day 8.2, 400.00 on day 15.2, then day 43.2.
+- Its B2 ("due" counted unknown records): closed; only `due` is counted, the others are said apart; control bc14.
+- The missing tests are there: hold, touched draft and amount under the lock, a half-way failure, another company, a closed month.
 
-## Non-blocking
-1. The 2-second bound (`charge-so-far.ts:78, 207, 420`) covers every page of several records, old rules too, and its clock
-   includes the database reads. The order never changes, so on a slow page the same last rows may never get a figure on the
-   list. They are named and can be opened, so nothing is hidden. Starting with the rows left over last time would end it.
-2. The list leaves out archived records (`includeArchived: false`) and does not say so.
-3. A draft that went stale (after the return, for example) is offered again as "Due now" for its full amount. The press
-   refreshes it and nothing doubles, but the page does not say a draft exists.
-4. "Bill this again" leaves no mark in the receipt or audit row that a hold was lifted on purpose.
-5. An ordinary Generate on the record also ends the hold, even if it bills only one of two voided periods again.
-6. The form accepts this schedule for several prices without a 4-week price; "the 28-day price is reached" is then untrue.
-7. A rule on agreed time without recorded use bills a short hire before its agreed end once its price is reached. The amount
-   is right; say it in the preview.
-8. "Due since" is shown in UTC, the reason beside it in the business's zone. They can name two different days.
-9. The income date is honest and issue is allowed on the day of the review, as listed for the owner. Closed month: I found no
-   test that issues an early draft after its month was closed; add one or name the test that covers it.
+## Not blocking
+- "Work out the rest": the 2 seconds start before the database reads, and a page of two or more can admit no row, so pressing
+  again may never get further on a slow day. Always admit the first row.
+- A standing draft that is no longer owed is not on the list (its amount is 0.00 now). It can still be issued, too high.
+- "Needs a credit" while the hire goes on: a credit frees no charge, so the credited part is never billed later. Say so there.
+- `CHARGE_STOPS`: on the list and the charge so far the stop's own sentence is lost. `bindingRefusal` turns it into "they could
+  not be worked out from this record" (`billing-generate.ts:185`); Generate and the press keep it. Use the stop's message.
+- 28 days at 5,000: billed day 25, not 28; and early income counts on the day it is made. Both are listed for the owner. Right.
+- Rules without the setting: the new code runs only when `early` is set; byte, reader and identity tests are unchanged; an old
+  program refuses the setting. An old rule keeps "needs a credit" even once the time costs more again: older, not this packet.
 
-## Tests and controls
-- All nine controls name text that occurs exactly once in its file, and no older control of a touched file went stale.
-- Missing control: the checks under the lock in Generate (`billing-generate.ts:1198` hold, `:1199` touched, `:1225` amount
-  changed). bc7 breaks only the page's own check, bc8 and bc9 the shared reader, so by my reading (not run) those three lines could go and all stays green.
-- I found no test for: another company's record in a press; one record failing in the middle through a real error; a later
-  period added to an existing untouched draft.
-- The packet's sum test compares the engine with itself. My independent model agrees with it, see below.
-- The `todo` test is honest. Alone, this tip bills a corrected hand-over again at the dearer price. With RATE-START-1 at
-  7854c738e ("review round 1 done") merged in my own folder it passes, and so do the other 11. **Before going live:** that
-  merge, the mark removed, the test green in CI. A pick-up before the agreed start stays unbilled until EARLY-OUT-1.
+## Controls
+All 14 name text that occurs once, and each removes the protection it names; bc5 and bc10 still do after they were re-pointed.
+The other 141 older controls on files changed here also occur once each. None found that is not genuine. Missing: B1, B2, B3.
+The five PostgreSQL ones and the three moved older ones are "running" in the record: wait for their counts.
 
-## What I ran (pure functions, my own price search)
-- This tip: 6,405 hires, 28,007 presses, 2,906 early bills, 0 differences. At each press: never before the period's price is
-  reached, never missed after it (by the packet's own period, see B1); at the end the sum is the price of the whole hire. Ten
-  price sets, late hand-over to 40 days, both clock changes, pauses, unit swaps, quantity 1 and 3, prices published in between.
-- With RATE-START-1 merged: 4,963 more hires, 0 differences. 4,682 hires with corrected hand-over, pause or return and doubled
-  prices published in between (and 2,237 on this tip without new prices): the right sum, or the spoken "needs a credit" refusal.
-- With random voids, extensions, early-return rules, and 7-day, 28-day, monthly and calendar-month bills: 9,600 hires, all equal (17 more refused: collected after their agreed end, so no use to bill).
-- By reading: once reached, the price cannot fall through a later pause, return, swap or extension, because every block of the
-  cheapest cover has begun. Only a correction of past time lowers it, and that is refused in words.
-- One search with its reasons for a hire of 730 days: 0.1 to 0.5 s, also where an hour costs about 1/21 of a day.
-- 0237 only reads, checks tenant, environment and company grant, takes at most 50 records and is closed to PUBLIC. No finding.
-  Rules without the setting keep their bytes and their reader (unit test run).
-
-## Join notes for BATCH-257
-- **Numbers.** Migration 0237 is taken (256 goes to 0242; SCHED-3A and BILL-TAKEN-1 bring their own 0237). Readers clash
-  SILENTLY: 148 here is `DOCGEN_PRICED` there, 147 is `LAYOUT_FILL`, 149 to 152 are taken, BOOKED-STAGES-1 takes 153. Go above
-  and correct the test text that names 147 and 148. Shards: BOOKED-STAGES-1 uses 252 to 257; 222 to 224 here must move.
-- **RATE-START-1 (7854c738e).** Conflicts only in ci.yml, package.json, run-matrix.sh, rate-hires.ts, reachability-producers.ts.
-- **BILLING-FOLLOWUPS-1 (255).** `options.owed = owedThrough(plan, evidence)` is set after the point where the reached path
-  returns: set it there too, and drop `owed: 'priceReached'` from the evidence given to it, or every earlier moment is refused
-  and the line counts as covering every day. `refuseChargedBefore` must run for each period of `untilNothingIsDue`, on the list
-  too. Test: billed early to day 28, back on day 20, beside a retired rule's charge.
-- **BOOKED-STAGES-1.** Its stage refusal stands in Generate, so a press is refused, but the list and its amounts do not know it:
-  a cancelled or quoted record with used time would stand under "Due now", ticked, for ever. The list must use
-  `chargeStageRefusal` and show such rows apart. The record's sentence that its charges "are not time prices" does not cover
-  this. Test: a record in a refused stage is not under "Due now".
-- **GENERATE-POOL-1.** It replaces `withinHeldStaffSession` with `readsOnHeldConnection`; the list press's own
-  `untilNothingIsDue` call must use it too, or each further period asks for a second connection.
-- **256.** `quoteBillingCycle` gains `explained`; keep it beside `spare`. `untilNothingIsDue` moved here from charge-so-far.ts to
-  billing-generate.ts: delete the old copy. `against` is restated by both sides (`presses`, `owed`, `together`).
-- **SCHED-3A.** Generate names no company in its audit row, so a run without a person is refused until BILL-RUN-A adds it.
-- **CREDIT-PART-1:** a credit holds nothing; right as built. **HOURS-TO-BILL-1:** shared lists only. **BILL-TAKEN-1:** also
-  charge-so-far.ts and the open-item executor; keep both sides.
+## Join notes for BATCH-258 (BATCH-257 e6a60db35, tried with git merge-tree only)
+1. Text conflicts in 15 files. By meaning: `arrears.ts`, `quote.ts`, `billing-generate.ts` (4 places), `charge-so-far.ts` (5),
+   `billing.ts`, `render.ts`, `surface-runtime.ts`, `component-registry.ts`; the rest is lists (regen-shared).
+2. Migration 0237 is taken; 0247 is the last there: take 0248 or later. DAILY-STEP holds 0246 and BILL-TAKEN-1 0243, both must
+   move as well. Snapshot again.
+3. Reader 148 is `DOCGEN_PRICED_SURFACE_READER` there, 147 `LAYOUT_FILL`, 145 and 146 are taken too. The top is 156 there and in
+   BILL-TAKEN-1. RATE-START-1's 147, this 148, EARLY-OUT-1's 154, BOOKED-STAGES-1's 153 and BILL-TAKEN-1's each need their own
+   number above 156, this one above RATE-START-1's. Test that no two readers share a number. Shards there go up to 257.
+4. GENERATE-POOL-1: every read under the coverage lock must be in `readsOnHeldConnection(ctx.pool, r.context, client, ...)`. The
+   press's `untilNothingIsDue` here still uses `withinHeldStaffSession` and would take a second connection: change it, and run
+   GENERATE-POOL-1's pool test with presses from the list. `refuseStoppedCharge` must read there as well.
+5. BILLING-FOLLOWUPS-1 (in 257): `refuseChargedBefore` is given only the first period of each rule; for a list press it must
+   see ALL periods in `drafting`. `owedThrough` spreads this evidence: take `owed: 'priceReached'` out of it, or a
+   PriceNotReached reads as "days not known" and the line covers the whole hire. Its reason for the days must see the FINAL
+   evidence (after the loop at :373). Test: billed early on day 15, the rule replaced on day 20: refused by name, not twice.
+6. RATE-START-1 48c013864: `otherFormLines`, `usablePins` and `formUnknown` merge as text. Its refusal must come before this
+   packet's review in `reviewChargeBinding`, and in the list as well. Conflicts only in lists.
+7. BOOKED-STAGES-1: its `refuseChargeStage` takes the transaction's client and one more argument, the action's precondition, and
+   sits in `execute` only. Make it one entry of `CHARGE_STOPS`, reading through `onClient`, and keep the check under the lock.
+   Fix the lost sentence first (above). Test: a quote is under "Not charged now" with its own words.
+8. EARLY-OUT-1: `startService` must run before `reachedPeriod`. Its `movedPeriodStart` and `movedTermPins` (`moved-start.ts`) use
+   the agreed 28-day grid; under this setting the periods come from `reachedPeriods`, and a corrected hand-over with a pause would
+   land on the wrong one. Give it the same periods, then run its corrected-hand-over test with this setting on.
+9. BILL-TAKEN-1: keep both sides in `charge-so-far.ts` and the open-item executor. A draft can then hold goods and time: the
+   amount on the list is the time's only, so name the draft's total beside it, and check that "touched" ignores its lines.
+10. MARK-SENT-1: an invoice made here is a plain issued document, and its table keeps sends apart from the document; it refuses a
+    draft and a void. Nothing to change. Add one walk: list, issue, mark as sent, then the list still shows nothing due.
+11. CREDIT-PART-1: with B1's words, a credit already given must be taken off "too much billed", or it is asked for twice.
+12. DAILY-STEP, to do this by itself later (owner's yes first): X is `billingPageFacts` with the charge so far, 25 at a time,
+    without the 2 seconds; Y is Generate through `pressedOnList` with the amount just read, never "again". Hold, touched, stopped
+    and B1's records end as "needs a person", with the reason. It also needs the company named in Generate's audit row, a
+    standing authority instead of a person, and issuing and sending as steps of their own. A daily run is enough: up to one day late.
 
 ## Not verified
-Nothing was run on PostgreSQL or in a browser. The controls were read, not run. Locks, two people at once, page speed with 25
-real records and the full CI were judged by reading only. The joins with 255 and 256 were looked at as conflicts, not built.
+- No database, no browser, no suite was run. The list, press, void and lock tests were read, not run. Of the packet's tests I
+  ran only `bill-at-cap-late` (3 of 3); `ready-to-bill` (unit) could not load here (a font package is missing in my copy).
+- Item 4's second connection and items 5 and 8 come from reading. Full CI and the fresh-tenant replay have not run.
