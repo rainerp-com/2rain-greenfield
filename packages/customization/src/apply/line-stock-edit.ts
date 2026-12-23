@@ -41,12 +41,11 @@ import {
   lineStockUnheldTakePath,
 } from '../../../canonical-model/src/line-stock.js';
 import type { LineStockMoveRole } from '../patch.js';
+import { orderedOnDerived, withOrderedOn } from './ordered-on.js';
 import {
   LINE_STOCK_SENTENCES,
   heldLinesLabel,
   moveLabelOf,
-  orderedOnDerived,
-  withOrderedOn,
   recordMoves,
   reopenMoves,
   stockGateProblem,

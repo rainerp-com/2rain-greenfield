@@ -13,13 +13,12 @@
  * the kernel's declaration checks stay the authority.
  */
 import { COMPANY_ACCESS_INDEX, itemFlowsOf } from '@north-star/canonical-model';
+import { orderedOnDerived } from './ordered-on.js';
 import { INVENTORY_DOCUMENT_POSTING_ENGINE } from '../../../canonical-model/src/inventory-document-posting.js';
 import {
   CUSTOMER_DECISION_STOCK_REFUSAL,
   customerDecisionStaffOnly,
   lineStockApprovalGate,
-  lineStockArrivals,
-  lineStockKeptReleases,
   lineStockCancellingMoves,
   lineStockEndingMoves,
   lineStockLeaveMoves,
@@ -869,49 +868,6 @@ function addOrderedOn(
     ...derived,
   };
   return null;
-}
-
-/** What the record's lifecycle says of `orderedOn` now; null without one.
- * `ended`: moves that ended the record until this change; they go on letting
- * go, as those the binding already keeps do. */
-export function orderedOnDerived(
-  work: Json,
-  recordType: string,
-  host: Json,
-  ended: readonly string[] = [],
-):
-  | (ReturnType<typeof lineStockArrivals> & {
-      readonly keptReleases?: string[];
-    })
-  | null {
-  const machine = list(work, 'stateMachines').find(
-    (m) => targetOf(m.entity) === recordType && m.lifecycle !== 'retired',
-  );
-  const operations = list(work, 'operations');
-  const releases = (block: unknown, key: string) =>
-    ((block as Json | undefined)?.[key] as string[] | undefined) ?? [];
-  const declared = releases(host.hold, 'releaseMoves');
-  const kept = lineStockKeptReleases(machine, operations, declared, [
-    ...releases(host.orderedOn, 'keptReleases'),
-    ...ended,
-  ]);
-  const derived = lineStockArrivals(machine, operations, [
-    ...declared,
-    ...kept,
-  ]);
-  return derived.arrivalStates.length
-    ? { ...derived, ...(kept.length && { keptReleases: kept }) }
-    : null;
-}
-
-/** The block with what was derived now, and nothing derived before. */
-export function withOrderedOn(
-  orderedOn: Json,
-  derived: NonNullable<ReturnType<typeof orderedOnDerived>>,
-): Json {
-  const { keptReleases: _before, ...stated } = orderedOn;
-  void _before;
-  return { ...stated, ...derived };
 }
 
 /** Whether the return these lines use already has lines of its own. */

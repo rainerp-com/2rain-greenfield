@@ -10,7 +10,7 @@
  * when the hold is declared and when the meaning is declared later on an
  * existing move) and compile requires it there (`lineStock.cancelKeepsHold`).
  */
-import { orderedOnDerived, withOrderedOn } from './line-stock.js';
+import { orderedOnDerived, withOrderedOn } from './ordered-on.js';
 import {
   CUSTOMER_DECISION_STOCK_REFUSAL,
   customerDecisionStaffOnly,

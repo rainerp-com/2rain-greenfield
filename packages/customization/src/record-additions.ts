@@ -6,9 +6,9 @@ import { isLineEntity, linkTarget } from './apply/editor.js';
 import {
   hasPartReturns,
   orderLineEntity,
-  orderedOnDerived,
   recordedLineStock,
 } from './apply/line-stock.js';
+import { orderedOnDerived } from './apply/ordered-on.js';
 import { orderedOnSentence } from './ordered-on-words.js';
 import {
   billingCautions,
