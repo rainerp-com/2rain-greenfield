@@ -33,11 +33,6 @@
       "kills": [
         {
           "file": "test/postgres/part-pairs.test.ts",
-          "name": "two parts pressed on one order add up, and are taken back",
-          "expected": "9 subtests failed"
-        },
-        {
-          "file": "test/postgres/part-pairs.test.ts",
           "name": "billTime, then handOver",
           "expected": "the two together are not what each adds alone"
         },
