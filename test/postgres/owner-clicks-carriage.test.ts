@@ -99,7 +99,7 @@ test('an owner alone adds a carrier’s bill to what the goods cost by clicking'
             design === COST_BILL_DESIGN
               ? [
                   /can move an amount an issued Carrier bill charged to an expense account into the cost of received goods\./u,
-                  /“Add Carrier bill costs to stock” [^.]*\.[^.]*as given by name only/u,
+                  /Adds “Add Carrier bill costs to stock” .* as given by name only\./u,
                 ]
               : [],
           );

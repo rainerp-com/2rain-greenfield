@@ -72,12 +72,7 @@ test(
           const at = items[item]!;
           const quantity = BigInt(1 + pick(9));
           const cost = BigInt(1 + pick(99_999));
-          await p.receive(at.id, [
-            [
-              String(quantity),
-              decimal(cost),
-            ],
-          ]);
+          await p.receive(at.id, [[String(quantity), decimal(cost)]]);
           const id = (await c.received(at.id)).at(-1)!;
           const cents = at.model.receive(id, quantity, cost);
           books.clearing -= cents;

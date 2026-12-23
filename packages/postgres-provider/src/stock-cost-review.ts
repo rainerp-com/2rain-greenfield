@@ -397,7 +397,10 @@ export function stockCostTaskInputReview(pool: Pool) {
         kind: 'reviewed',
         inputs: bind,
         shown,
-        table: { summary: additionSummary(plan), ...additionTable(answer, plan) },
+        table: {
+          summary: additionSummary(plan),
+          ...additionTable(answer, plan),
+        },
       };
     },
   };

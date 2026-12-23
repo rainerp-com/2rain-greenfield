@@ -25,11 +25,7 @@ export async function clickCostBillDesign(o: OwnerClicks) {
   await o.fill('Bill number prefix', 'CR', form());
   await o.fill('Payment record name', 'Carrier payment', form());
   await o.fill('Payment number prefix', 'CP', form());
-  await o.fill(
-    'Payment application record name',
-    'Carrier allocation',
-    form(),
-  );
+  await o.fill('Payment application record name', 'Carrier allocation', form());
   await o.tick(STOCK_COST_BOX, form());
   await o.press('Preview bills and payments');
   assert.match(
