@@ -1145,7 +1145,7 @@ export class SemanticOperationMediationAuthority {
   ): string {
     assertRequestRuntimeView(view);
     // SCHED-3A (BILL-RUN read, change 13): this token is a person's yes, signed
-    // with the process's own key. With nobody present there is none to sign.
+    // with the server's own key. With nobody present there is none to sign.
     if (standingAuthorityOf(trustedContextForRequestRuntimeView(view)))
       throw new SemanticOperationConfirmationRequiredError(operationId);
     const definition = readPinnedOperationCatalog(view).find(
