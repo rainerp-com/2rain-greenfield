@@ -1,7 +1,7 @@
 # FREIGHT-COST-1 — Freight and other costs of getting goods in become part of what the items cost
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by batch 261; that run and what followed it: BATCH-261.md)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51420974503
 Base `packet/BATCH-260` d2f8f94f5, merged (it holds PART-FOR-JOB-1, TOTALS-SHOWN-1 and batches 258 and 259). It joins batch 261. Tier Critical. Joined there with migration `0261_stock_cost_additions` and operation reader **180** (176 in this lane; SERVICE-DUE-1 holds 179); shards packed again. No workflow dispatched, no dependency, no grant to any role.
 
 ## Review round 3 (REVISE at 62feba3b5): the void of a wrong arrival, red first on PostgreSQL
