@@ -369,6 +369,7 @@ const suiteDefinitions = [
       'test/unit/work-log-web.test.ts',
       'test/unit/workflow-condition-replay.test.ts',
       'test/unit/workflow-conditions.test.ts',
+      'test/unit/workflow-happened.test.ts',
       'test/unit/workflow-triggers.test.ts',
       'test/unit/workspace-contract.test.ts',
       'test/unit/x3-guarded-moves.test.ts',

@@ -1253,10 +1253,10 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     ],
     [
       'auto',
-      'refused',
-      'A posted receipt starts an automation. A slip that takes parts does not: its move to Ready is unknown to the check. Nor does low stock.',
-      CO + 'workflows.ts',
-      'Workflow trigger machine has a transition no admitted writer performs.',
+      'together',
+      'A posted receipt, a slip taken and a return put back start an automation. Limit: it can only make a record, and low stock starts nothing.',
+      T + 'workflow-happened-stock.test.ts',
+      'taking parts from stock starts an automation that makes one follow-up',
     ],
     [
       'calc',
@@ -1685,7 +1685,13 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'The entries and the work log cannot be printed for the customer.',
       ...PRINTED,
     ],
-    ['auto', 'silent', 'Clocking in or out starts nothing.', ...ONE_FACT],
+    [
+      'auto',
+      'together',
+      'Clocking in and clocking out start an automation. Limit: it can only make a record, which tells that somebody left and when, not who.',
+      T + 'workflow-happened-clock.test.ts',
+      'a clock out starts one run in its record’s own company',
+    ],
     [
       'calc',
       'together',
@@ -1878,14 +1884,7 @@ export const CAUSES = {
   },
   happened: {
     label: 'Most blocks do not say that something happened',
-    pairs: [
-      'link+auto',
-      'stock+auto',
-      'count+auto',
-      'cost+auto',
-      'time+auto',
-      'paper+auto',
-    ],
+    pairs: ['link+auto', 'count+auto', 'cost+auto', 'paper+auto'],
   },
   now: {
     label: 'No shared record of who has a thing now',
@@ -2000,13 +1999,14 @@ export const CHOICES = {
     goodsReceiptPosted: ['stock+auto'],
     recordCreated: ['record+auto', 'line+auto', 'raise+auto'],
     recordTransitioned: ['stage+auto', 'owed+auto', 'stock+auto', 'paper+auto'],
-    engineFactChanged: ['booking+auto'],
+    engineFactChanged: ['booking+auto', 'time+auto'],
     scheduledOnField: ['record+auto', 'price+auto'],
     conditionOnRecord: ['auto+calc', 'link+auto', 'count+auto'],
   },
   /** Which engines say that something happened (`registerEngineFactProvider`). */
   'engine says': {
     'packages/canonical-model/src/booking.ts': ['booking+auto'],
+    'packages/canonical-model/src/time-clock.ts': ['time+auto'],
   },
   /** What a button makes. */
   'button makes': {

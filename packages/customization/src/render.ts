@@ -132,6 +132,7 @@ import {
   PRICING_WINDOW_WORDS,
 } from './pricing-window-words.js';
 import { sharedNamesOpens } from './shared-name-words.js';
+import { workflowStartWords } from './workflow-start-words.js';
 
 /**
  * The plain-language release diff an approver reads (plan §11.9 item 9). It is
@@ -1239,7 +1240,8 @@ export function renderReleaseDiff(input: {
     );
     if (
       previous?.bodyDigest === workflow.bodyDigest &&
-      JSON.stringify(previous.grants) === JSON.stringify(workflow.grants)
+      JSON.stringify(previous.grants) === JSON.stringify(workflow.grants) &&
+      JSON.stringify(previous.trigger) === JSON.stringify(workflow.trigger)
     )
       continue;
     const operations = workflow.grants.operations.map((operationId) =>
@@ -1250,7 +1252,7 @@ export function renderReleaseDiff(input: {
       ),
     );
     const summary = [
-      `${previous ? 'Updates' : 'Adds'} workflow “${workflow.workflowId}”. A posted goods receipt starts it.`,
+      `${previous ? 'Updates' : 'Adds'} workflow “${workflow.workflowId}”. ${workflowStartWords(workflow.trigger, to)}`,
       ...(operations.length
         ? [`Operations it may request: ${operations.join(', ')}.`]
         : []),
@@ -1267,7 +1269,9 @@ export function renderReleaseDiff(input: {
       )
     )
       lines.push(
-        `Removes workflow “${workflow.workflowId}” from future receipt events.`,
+        typeof workflow.trigger === 'string'
+          ? `Removes workflow “${workflow.workflowId}” from future receipt events.`
+          : `Removes workflow “${workflow.workflowId}”. Nothing starts it from now on.`,
       );
   }
   lines.push(

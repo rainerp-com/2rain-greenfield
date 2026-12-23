@@ -382,6 +382,7 @@ export const reachabilityProducers = [
     'test/unit/bill-at-cap-over.test.ts',
     'test/unit/early-out-earlier.test.ts',
     'test/unit/early-out-sums.test.ts',
+    'test/unit/workflow-happened.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
