@@ -1052,6 +1052,8 @@ async function handleRequest(
         'previewPartReturns',
         'previewRecordCost',
         'previewTimeEntries',
+        // SIGNIN-KEY-1: the assistant filled this form in; it decides nothing.
+        'previewAssisted',
       ].some(
         (box) => form[box] !== undefined && (form[box] !== 'yes' || !document),
       ) ||
@@ -1089,6 +1091,7 @@ async function handleRequest(
           (form.previewPartReturns === undefined ? 0 : 1) +
           (form.previewRecordCost === undefined ? 0 : 1) +
           (form.previewTimeEntries === undefined ? 0 : 1) +
+          (form.previewAssisted === undefined ? 0 : 1) +
           extra.invoiceFields +
           (charge ? (charge.product ? 3 : 2) : 0) +
           (form.chargePrefix === undefined ? 0 : 1) +
@@ -1146,6 +1149,7 @@ async function handleRequest(
       base: form.previewBase,
       label: form.previewLabel,
       ...(document && { document }),
+      ...(form.previewAssisted === 'yes' && { assisted: true as const }),
       ...(charge && { charge }),
       ...(chain && { chain }),
       ...(booking && { booking }),
@@ -2254,6 +2258,7 @@ const lineControlNames = [
   'previewPartReturns',
   'previewRecordCost',
   'previewTimeEntries',
+  'previewAssisted',
   'previewInvoice',
   'previewInvoiceAmount',
   'previewInvoicePrice',

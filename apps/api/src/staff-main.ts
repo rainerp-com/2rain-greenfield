@@ -12,6 +12,7 @@ import {
   compiledReleaseDirectoryFrom,
 } from '../../web/scripts/compiled-release-files.js';
 import { StaffServicesRefusal } from './staff-services.js';
+import { takeProviderSettings } from './provider-settings.js';
 import { contactHandler } from './contact-http.js';
 import { contactUploads } from './contact-upload-http.js';
 import { stagedScannerClient } from './staged-scanner-client.js';
@@ -70,6 +71,8 @@ async function main() {
   // database connection; the sentence names the fix.
   refuseStaleNodeZoneData();
   const mode = process.argv[2];
+  // SIGNIN-KEY-1: no mode but the ERP keeps the AI provider's key.
+  const provider = takeProviderSettings(process.env);
   // The old setting stops every mode that reads or supervises it, before any
   // service or database connection opens.
   // STAFF-APPROVAL-MERGE-1: `erp` reads it too since STAFF-DRAFTS-1 (drafting).
@@ -82,7 +85,7 @@ async function main() {
     // OWNER-ACTIVATION-2: the deployment composition; each service is its own
     // process with only its own database credentials.
     const { superviseStaffServices } = await import('./staff-services.js');
-    await superviseStaffServices();
+    await superviseStaffServices({ ...process.env, ...provider });
     return;
   }
   if (mode === 'scanner') {
@@ -426,6 +429,18 @@ async function main() {
     }
     return;
   }
+  if (mode === 'assistant-limit') {
+    // SIGNIN-KEY-1: what the assistant may cost this company in a month.
+    const { setStaffAssistantLimit } = await import('./staff-assistant.js');
+    const revision = await setStaffAssistantLimit(
+      await databaseSetting('STAFF_INSTALLER_DATABASE_URL'),
+      realm,
+      setting('STAFF_ASSISTANT_MONTHLY_LIMIT_USD'),
+      setting('STAFF_ASSISTANT_LIMIT_RULING'),
+    );
+    process.stdout.write(`STAFF_ASSISTANT_LIMIT_SET ${String(revision)}\n`);
+    return;
+  }
   if (mode === 'bootstrap' || mode === 'recover-owner') {
     const { bootstrapStaff } = await import('./staff-identity.js');
     const name = setting('STAFF_OWNER_NAME'),
@@ -514,15 +529,21 @@ async function main() {
           )
         : undefined;
     // AI-NEW-RECORD-1: off unless the deployment asks for it and holds a key.
-    const assistantSetting = process.env.STAFF_ERP_ASSISTANT ?? 'off';
-    check(assistantSetting === 'on' || assistantSetting === 'off');
-    const assistantModel =
-      drafts && assistantSetting === 'on'
-        ? await (await import('./staff-assistant.js')).staffAssistantModel()
+    const { onOffSetting, openStaffAssistant } =
+      await import('./staff-assistant.js');
+    const newRecords = onOffSetting(process.env.STAFF_ERP_ASSISTANT);
+    // SIGNIN-KEY-1: every call is counted against the company's limit first.
+    const assistant =
+      drafts && newRecords
+        ? await openStaffAssistant(
+            await databaseSetting('STAFF_RUNTIME_DATABASE_URL'),
+            provider,
+            process.env.NORTH_STAR_CUSTOMIZE_MODEL,
+          )
         : undefined;
     const app = await createPilotApplication({
       ...(drafts && { drafting: drafts.drafting }),
-      ...(assistantModel && { assistantModel }),
+      ...(assistant && { assistantModel: assistant.newRecordModel }),
       realm,
       // This server installs no additional per-query filters.
       queryPolicyNarrowing: 'none',
@@ -558,7 +579,8 @@ async function main() {
     server = createServer(tls, (req, res) => {
       app.server.emit('request', req, res);
     });
-    close = () => Promise.all([app.close(), drafts?.close()]);
+    close = () =>
+      Promise.all([app.close(), drafts?.close(), assistant?.close()]);
   } else if (mode === 'contact') {
     check(contactRealm);
     const channelKey = await readFile(setting('CONTACT_CHANNEL_KEY_FILE'));

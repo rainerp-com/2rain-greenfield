@@ -10,6 +10,7 @@ import {
   type StaffInvoiceReceipt,
 } from '../../canonical-model/src/record-members.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import { AssistantSpendingStop } from './assistant-spending.js';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type {
   PostgresCustomizationService,
@@ -543,7 +544,10 @@ export function staffReviewWithdraw(
  * change, token or draft, so it cannot be saved without the form's Preview.
  */
 export type StaffDocumentProposal =
-  Awaited<ReturnType<typeof proposeLinkedDocument>> | { status: 'unavailable' };
+  | Awaited<ReturnType<typeof proposeLinkedDocument>>
+  | { status: 'unavailable' }
+  // SIGNIN-KEY-1: the company's spending limit allowed no call.
+  | { status: AssistantSpendingStop['reason'] };
 
 // Same permission predicate as staff_propose_customization. The switch checks
 // eligibility only. On opening the Builder, match the active, verified revision
@@ -575,7 +579,9 @@ export function staffFieldPreview(
    * the person's sentence and the names of the record types they may link to;
    * never a record.
    */
-  assistant?: () => Promise<DraftingModel>,
+  assistant?: (
+    actor: ReturnType<typeof trustedContextForRequestRuntimeView>,
+  ) => Promise<DraftingModel>,
 ) {
   return async (
     view: RequestRuntimeView,
@@ -591,6 +597,8 @@ export function staffFieldPreview(
        */
       readonly starter?: { readonly step: string } & StarterNames;
       readonly previewBase?: string;
+      /** SIGNIN-KEY-1: the assistant filled in the form this came from. */
+      readonly assisted?: true;
       readonly fieldType?: StaffLineValueType;
       readonly chain?: { readonly target: string; readonly nextLabel: string };
       readonly charge?: StaffChargeChoice;
@@ -897,14 +905,20 @@ export function staffFieldPreview(
           ...(assistant && {
             async propose(request: string): Promise<StaffDocumentProposal> {
               try {
-                return await proposeLinkedDocument(await assistant(), request, {
-                  definition: definition as unknown as Readonly<
-                    Record<string, unknown>
-                  >,
-                  parent: { target: entity.entityId, label: entityLabel },
-                  readable: referenceChoices,
-                });
-              } catch {
+                return await proposeLinkedDocument(
+                  await assistant(context),
+                  request,
+                  {
+                    definition: definition as unknown as Readonly<
+                      Record<string, unknown>
+                    >,
+                    parent: { target: entity.entityId, label: entityLabel },
+                    readable: referenceChoices,
+                  },
+                );
+              } catch (error) {
+                if (error instanceof AssistantSpendingStop)
+                  return { status: error.reason };
                 // The provider's own error may quote its request: not shown.
                 process.stderr.write('STAFF_ASSISTANT_UNAVAILABLE\n');
                 return { status: 'unavailable' };
@@ -1336,7 +1350,10 @@ export function staffFieldPreview(
               return 'stale' as const;
             let outcome: Awaited<ReturnType<typeof drafts.write>>;
             try {
-              outcome = await drafts.write(parsed.patch, context, generation);
+              outcome = await drafts.write(parsed.patch, context, {
+                ...generation,
+                ...(target.assisted && { assistantHelped: true as const }),
+              });
             } catch (error) {
               // BATCH-250: a save pressed while a change is going live is
               // refused under the release lock. Nothing was saved, and it is

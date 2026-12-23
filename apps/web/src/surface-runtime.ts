@@ -620,6 +620,8 @@ type FieldPreviewRequest = {
    * previewed them. The page shows the form and offers no Save.
    */
   proposed?: { readonly request: string };
+  /** SIGNIN-KEY-1: these choices began as the assistant's. */
+  assisted?: true;
 };
 
 /** AI-NEW-RECORD-1: the choices the assistant may fill the form with. */
@@ -636,7 +638,10 @@ type AssistantRequest = {
 };
 type AssistantAnswer =
   | (ProposedDocument & { readonly status: 'proposed' })
-  | { readonly status: 'unsupported' | 'invalid' | 'unavailable' };
+  | {
+      readonly status:
+        'unsupported' | 'invalid' | 'unavailable' | 'noLimit' | 'limitReached';
+    };
 
 /**
  * BUILDER-SUPPLIER-REOPEN-UI-1: the saved supplier settlement a plain Builder
@@ -3385,6 +3390,9 @@ async function renderSurfaceRuntimeWithDataInContext(
               back: link,
               base,
               entityLabel: result.entityLabel,
+              ...((proposed || asked?.assisted) && {
+                assisted: true as const,
+              }),
               ...((propose || proposed) && {
                 assistant: {
                   ...(ask && { request: ask.request }),

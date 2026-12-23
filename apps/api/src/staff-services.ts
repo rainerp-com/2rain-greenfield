@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isProviderSetting } from './provider-settings.js';
 
 /**
  * OWNER-ACTIVATION-2: the staff deployment's composition. `staff services`
@@ -168,7 +169,8 @@ export function staffServices(value: string | undefined): StaffService[] {
 /**
  * The child's environment: everything except database credentials, plus that
  * service's own. Any other `*_DATABASE_URL` (including the installer's) and
- * libpq's PG* variables are withheld.
+ * libpq's PG* variables are withheld. SIGNIN-KEY-1: so is the AI provider's
+ * key from every service but the ERP, the only one that calls a provider.
  */
 export function serviceEnvironment(
   service: StaffService,
@@ -179,6 +181,7 @@ export function serviceEnvironment(
   for (const [key, value] of Object.entries(environment)) {
     if (value === undefined) continue;
     if (isDatabaseSetting(key) && !own.has(key)) continue;
+    if (isProviderSetting(key) && service !== 'erp') continue;
     child[key] = value;
   }
   return child;

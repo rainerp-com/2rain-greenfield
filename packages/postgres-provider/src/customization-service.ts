@@ -836,6 +836,8 @@ export interface StaffPreviewBase {
   readonly pointerId: string;
   readonly releaseId: string;
   readonly fence: number;
+  /** SIGNIN-KEY-1: stored with a new draft; it decides nothing. */
+  readonly assistantHelped?: true;
 }
 
 // A reference choice depends on live query grants. The signed-in page
@@ -1025,6 +1027,8 @@ function publishedReports(candidate: ParsedRelease, patch: CustomizationPatch) {
 
 export interface PatchRecord {
   readonly compilerAcknowledgement?: AcknowledgementInput | null;
+  /** SIGNIN-KEY-1: the assistant filled in the form this was saved from. */
+  readonly assistantHelped?: true;
   readonly baseReleaseRoot: string;
   readonly channel: AuthoringChannel;
   readonly createdAt: string;
@@ -3205,13 +3209,15 @@ export class PostgresCustomizationService {
         code: 'CUSTOMIZE_DRAFT_STALE',
         message: 'Reopen the Builder and preview this change again.',
       };
-    const { pointerId, releaseId, fence, policyEpoch } = preview;
+    const { pointerId, releaseId, fence, policyEpoch, assistantHelped } =
+      preview;
     try {
       return await this.#draft(input, 'visualBuilder', signal, actor, {
         pointerId,
         releaseId,
         fence,
         ...(policyEpoch !== undefined && { policyEpoch }),
+        ...(assistantHelped && { assistantHelped }),
       });
     } catch (error) {
       if (
@@ -3657,6 +3663,7 @@ export class PostgresCustomizationService {
               normalized.normalizationProfileVersion,
             display_label: patchDisplayLabel(patch),
             compiler_acknowledgement: this.options.acknowledgement,
+            ...(preview?.assistantHelped && { assistant_helped: true }),
           };
           if (preview?.policyEpoch !== undefined)
             await checkStaffAuthor(client, context, preview.policyEpoch);
@@ -4807,9 +4814,9 @@ export class PostgresCustomizationService {
       );
       await assertExactSwapTriggerEnabled(admin);
       // The reviewers' text, bound exactly as an approval binds it.
-      const binding = withStoredSharingReport(
-        releaseDiffBinding(parent, candidate),
-        stored,
+      const binding = withAssistantNote(
+        withStoredSharingReport(releaseDiffBinding(parent, candidate), stored),
+        record,
       );
       const rows: Record<string, Readonly<Record<string, unknown>>> = {};
       const collect: PreparationRowWriter = async (row, values) => {
@@ -7298,6 +7305,7 @@ export async function openCustomizationService(
 }
 
 interface PatchRow {
+  assistant_helped: boolean | null;
   compiler_acknowledgement: AcknowledgementInput | null;
   base_release_root: string;
   channel: AuthoringChannel;
@@ -7312,7 +7320,7 @@ interface PatchRow {
   resulting_revision_id: MintedUuid;
 }
 
-const PATCH_SELECT = `SELECT patch.compiler_acknowledgement, patch.base_release_root, patch.patch_id, patch.patch_kind, patch.display_label,
+const PATCH_SELECT = `SELECT patch.assistant_helped, patch.compiler_acknowledgement, patch.base_release_root, patch.patch_id, patch.patch_kind, patch.display_label,
        patch.payload_digest, patch.channel, patch.parent_revision_id,
        patch.resulting_revision_id, patch.resulting_release_id,
        release.content_hash AS resulting_release_root, patch.created_at
@@ -7412,6 +7420,7 @@ function patchDisplayLabel(patch: CustomizationPatch): string | null {
 function patchRecord(row: PatchRow): PatchRecord {
   return Object.freeze({
     compilerAcknowledgement: row.compiler_acknowledgement,
+    ...(row.assistant_helped && { assistantHelped: true as const }),
     baseReleaseRoot: row.base_release_root,
     channel: row.channel,
     createdAt: new Date(row.created_at).toISOString(),
@@ -7611,6 +7620,24 @@ export function withStoredSharingReport<
         ...withReuseReport(binding.renderedText, patch.reuseReport),
       }
     : binding;
+}
+
+/** SIGNIN-KEY-1 (A0): what the reviewers' text says of such a change. */
+export const ASSISTANT_HELPED_SENTENCE =
+  'The assistant helped to write this change: it filled in the form, and the author checked and saved it.';
+
+function withAssistantNote<
+  B extends { readonly renderedText: string; readonly renderedDigest: string },
+>(binding: B, record: Pick<PatchRecord, 'assistantHelped'>): B {
+  if (!record.assistantHelped) return binding;
+  const renderedText = [ASSISTANT_HELPED_SENTENCE, binding.renderedText].join(
+    '\n\n',
+  );
+  return {
+    ...binding,
+    renderedText,
+    renderedDigest: renderedDiffDigest(renderedText),
+  };
 }
 
 function withReuseReport(diff: string, report?: readonly ReuseReport[]) {
