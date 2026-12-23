@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "packet": "HAPPENED-1",
+  "entries": [
+    {
+      "name": "happened-slip-moves-known",
+      "claim": "The trigger check knows the slip's and the return's moves, so Taken and Returned can be heard.",
+      "file": "packages/canonical-model/src/engine-transition-moves.ts",
+      "original": "    if (capability === LINE_STOCK_DRAFT_CAPABILITY)",
+      "replacement": "    if (capability === LINE_STOCK_DRAFT_CAPABILITY + '.off')",
+      "test": {
+        "files": ["test/unit/workflow-happened.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/workflow-happened.test.ts",
+          "name": "an automation may listen to \"Taken\" and \"Returned\", and an older runtime refuses the release",
+          "expected": "Workflow trigger does not resolve on"
+        },
+        {
+          "file": "test/unit/workflow-happened.test.ts",
+          "name": "a slip offers exactly the states somebody moves it into, each from where it comes",
+          "expected": "offers no state"
+        }
+      ]
+    },
+    {
+      "name": "happened-silent-writer-unknown",
+      "claim": "Another capability's declared moves are not read as heard: an automation never waits for an event nobody records.",
+      "file": "packages/canonical-model/src/engine-transition-moves.ts",
+      "original": "    if (capability === LINE_STOCK_DRAFT_CAPABILITY)",
+      "replacement": "    if (capability)",
+      "test": {
+        "files": ["test/unit/workflow-happened.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/workflow-happened.test.ts",
+          "name": "only the draft step is heard through its declared moves; another capability stays unknown",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "happened-older-runtime-refuses",
+      "claim": "A release whose automation hears the clock needs the new reader, so an older runtime refuses it.",
+      "file": "packages/canonical-model/src/workflow-trigger-events.ts",
+      "original": "            ? ENGINE_HAPPENED_TRIGGER_READER\n            : WORKFLOW_TRIGGER_READER[trigger.kind],",
+      "replacement": "            ? WORKFLOW_TRIGGER_READER[trigger.kind]\n            : WORKFLOW_TRIGGER_READER[trigger.kind],",
+      "test": {
+        "files": ["test/unit/workflow-happened.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/workflow-happened.test.ts",
+          "name": "an automation may listen to \"Clocked in\" and \"Clocked out\" where people clock, nowhere else",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "happened-clock-named-in-write",
+      "claim": "time_apply names each clock change in the writer's own transaction.",
+      "file": "db/migrations/0254_time_clock_facts.sql",
+      "original": "    PERFORM north_star_internal.time_emit_clock_fact(fact,storage);",
+      "replacement": "    PERFORM 1;",
+      "test": {
+        "files": ["test/postgres/workflow-happened-clock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-happened-clock.test.ts",
+          "name": "a clock out starts one run in its record’s own company; before go-live it starts none",
+          "expected": "the clock did not say what happened"
+        },
+        {
+          "file": "test/postgres/workflow-happened-clock.test.ts",
+          "name": "a request sent twice names one change and starts one run; a refused one names none",
+          "expected": "a repeated or refused request was named"
+        },
+        {
+          "file": "test/postgres/workflow-happened-clock.test.ts",
+          "name": "by clicking: a person clocks out, and a follow-up is on the list",
+          "expected": "the follow-up is not on the list"
+        }
+      ]
+    },
+    {
+      "name": "happened-clock-never-other-company",
+      "claim": "A fact is recorded only when the named record is stored in the named company.",
+      "file": "db/migrations/0077_engine_fact_occurrences.sql",
+      "original": "        AND r.legal_entity_id = $10\n",
+      "replacement": "        AND $$10::uuid IS NOT NULL\n",
+      "test": {
+        "files": ["test/postgres/workflow-happened-clock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-happened-clock.test.ts",
+          "name": "the clock can never name a record of another company",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    }
+  ]
+}

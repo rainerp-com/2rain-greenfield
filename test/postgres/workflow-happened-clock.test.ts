@@ -1,4 +1,4 @@
-// postgres-suite: postgres-117 (estimate 120 s)
+// postgres-suite: postgres-117 (estimate 180 s)
 /**
  * HAPPENED-1 (ii) on PostgreSQL: a clock out starts one run in the record's
  * own company, and a follow-up appears; a request sent twice names and starts
@@ -222,23 +222,37 @@ test('by clicking: a person clocks out, and a follow-up is on the list', async (
     port: 0,
   });
   try {
-    const before = (await desk.followUps()).length;
-    const { o, close } = await clicksOn(app.baseUrl);
+    const before = (await desk.followUps()).filter(
+      ([, company]) => company === COMPANY,
+    ).length;
+    const { o, page, close } = await clicksOn(app.baseUrl);
     try {
       await o.home();
       await o.sidebar('Repair order');
+      // Two companies: the person says which one, in the bar that asks.
+      const own = page
+        .getByRole('navigation', { name: 'Company', exact: true })
+        .getByRole('link')
+        .filter({ hasNotText: 'Company B' });
+      assert.equal(await own.count(), 1);
+      await Promise.all([page.waitForEvent('load'), own.click()]);
+      // Until then the page answers that a company must be chosen (422).
+      const asked = o.problems().length;
       await o.open('RO-CLICK');
       await task(o, 'Clock in as Ana Ruiz');
       await task(o, 'Clock out as Ana Ruiz');
       await desk.work();
-      await o.home();
       await o.sidebar('Follow up');
       assert.equal(
         await listed(o),
         before + 1,
         'the follow-up is not on the list',
       );
-      o.assertClean('while the clock runs');
+      assert.deepEqual(
+        o.problems().slice(asked),
+        [],
+        'the browser reported problems while the clock runs',
+      );
     } catch (error) {
       (error as Error).message +=
         '\n' + o.trace().slice(-8).join('\n') + '\n' + (await o.text());

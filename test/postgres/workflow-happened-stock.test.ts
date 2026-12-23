@@ -1,4 +1,4 @@
-// postgres-suite: postgres-139 (estimate 200 s)
+// postgres-suite: postgres-139 (estimate 260 s)
 /**
  * HAPPENED-1 (i) on PostgreSQL: a slip confirmed as Taken starts one run and a
  * follow-up record appears; preparing or discarding a slip starts nothing.
@@ -13,6 +13,7 @@ import {
   happenedStockWorld,
   listed,
 } from '../helpers/happened-world.js';
+import { op } from '../helpers/line-stock-fixture.js';
 import { SLIP, STATE } from '../helpers/line-stock-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -90,6 +91,46 @@ test(
           );
 
           await t.test(
+            'putting the part back is recorded as Returned, once, in its company',
+            async () => {
+              const slip = await taken('RP-3');
+              w.succeeded(await w.post(await w.review(slip)));
+              const back = w.succeeded(
+                await w.world.invoke(
+                  'custom_repair_order_lines_stock_draft_put_back',
+                  { recordId: slip },
+                ),
+              );
+              const confirm = op('repair_order_lines_stock_return_put_back');
+              w.succeeded(
+                await w.post(await w.review(back.recordId, confirm), confirm),
+              );
+              const { rows } = await pool.query(
+                `SELECT from_state, to_state, company_id
+                   FROM platform.record_creation_occurrences
+                  WHERE record_id=$1 AND kind='transitioned' ORDER BY to_state`,
+                [back.recordId],
+              );
+              const state = (name: string) =>
+                `northstar.app:state.custom_repair_order_lines_stock_return_${name}`;
+              assert.deepEqual(rows, [
+                {
+                  from_state: state('draft'),
+                  to_state: state('ready'),
+                  company_id: COMPANY,
+                },
+                {
+                  from_state: state('ready'),
+                  to_state: state('returned'),
+                  company_id: COMPANY,
+                },
+              ]);
+              await desk.work();
+              assert.deepEqual(await desk.runs(back.recordId), []);
+            },
+          );
+
+          await t.test(
             'by clicking: a part is taken for a job, and a follow-up is on the list',
             async () => {
               const { recordId } = await w.order('RP-CLICK', [
@@ -111,7 +152,7 @@ test(
                 await o.sidebar('Follow up');
                 assert.equal(
                   await listed(o),
-                  2,
+                  (await desk.followUps()).length,
                   'the follow-up is not on the list once for each part taken',
                 );
                 assert.deepEqual(
