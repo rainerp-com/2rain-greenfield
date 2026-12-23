@@ -487,3 +487,6 @@ Do not merge 262 (batch 263 does). Small: the assertion about "Incoming" or "Ope
 7. "Bills exactly what it took": NOT here. Batch 262 refuses "bill what was taken" as a step in words: write it down as TAKE-AND-BILL-1, with what it needs.
 8. Do not merge 262 (batch 263 does). Write into the record what the join must do (the review's nine points). Then record, gates, all controls red.
 If the first lane still pushes, merge it. Push the code ALONE first as `fix(STEPS-2): review round 1 code done`. Last commit `fix(STEPS-2): review round 1 done`.
+
+## LINE-HOST-1: ACCEPTED at 25145c90f (reviews/LINE-HOST-1.md on origin/claude/review-LINE-HOST-1). For its lane, to finish
+Gates and all 11 controls red; a true record; its claim that a record with live lines cannot be archived: prove or remove it. The joins with 263 are 263's (BATCH-263-NOTES.md). Last commit `fix(LINE-HOST-1): review round 1 done`.
