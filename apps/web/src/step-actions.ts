@@ -172,3 +172,47 @@ const escapeText = (value: string) =>
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;');
+
+/**
+ * STEPS-2: a finished record says how what its action posted is undone: each
+ * step by its own button, the last one first, which is the order the engines
+ * allow. Nothing undoes a whole list at once.
+ */
+export function stepUndoHtml(
+  catalog: readonly RegisteredOperationDefinition[],
+  entityId: string,
+  stateId: string | null | undefined,
+  typeLabel: (entityId: string) => string,
+): string {
+  const told = catalog.flatMap(({ effect, label, lifecycle }) => {
+    if (
+      effect.kind !== 'transitionStateEffect' ||
+      lifecycle !== 'active' ||
+      effect.entity.targetId !== entityId ||
+      effect.toStateId !== stateId
+    )
+      return [];
+    const undo = (effect.linkedSteps ?? [])
+      .filter(({ madeBy }) => madeBy !== undefined)
+      .toReversed()
+      .map((step) => {
+        const type = typeLabel(step.targetEntityId);
+        return catalog.some(
+          (op) =>
+            op.operationId === step.operationId &&
+            'openItem' in op &&
+            op.openItem !== undefined,
+        )
+          ? `Void the ${type} it issued, on the page of that ${type.toLowerCase()}, or credit it.`
+          : `Put the parts back, from the ${type.toLowerCase()} it took.`;
+      });
+    return undo.length
+      ? [
+          `<p>${escapeText(`“${label ?? 'This action'}” also posted. No button undoes all of it at once. Undo it step by step, in this order:`)}</p><ol>${undo.map((words) => `<li>${escapeText(words)}</li>`).join('')}</ol>`,
+        ]
+      : [];
+  });
+  return told.length
+    ? `<section class="linked-step-runs" data-step-undo aria-label="How to undo it"><h2>How to undo it</h2>${told.join('')}</section>`
+    : '';
+}

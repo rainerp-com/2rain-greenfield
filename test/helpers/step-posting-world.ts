@@ -133,11 +133,19 @@ export async function stepPostingWorld(
       physicalTableName: string;
       columns: { canonicalFieldId: string; physicalName: string }[];
     }[];
+    documentStock?: {
+      operations: { operationId: string; reads: { queryId: string }[] }[];
+    };
     relations: {
       relationId: string;
       relationColumn: { physicalName: string };
     }[];
   };
+  /** What the review of a stock document reads, as the release lists it. */
+  const stockReads = (operationId: string) =>
+    plan
+      .documentStock!.operations.find((one) => one.operationId === operationId)!
+      .reads.map(({ queryId }) => queryId);
   const table = (entityId: string) =>
     `north_star_module."${plan.entities.find((e) => e.entityId === entityId)!.physicalTableName}"`;
   const column = (entityId: string, fieldId: string) =>
@@ -193,6 +201,84 @@ export async function stepPostingWorld(
     invoices: await invoices(label),
     onHand: await onHand(),
   });
+  /** The company's books, one account for each role, and one 5 % tax. */
+  const books = async () => {
+    const { rows } = await admin.query<{ environment: string }>(
+      'SELECT environment_id::text AS environment FROM platform.active_release_pointers WHERE tenant_id=$1',
+      [s.tenant],
+    );
+    const at = [s.tenant, rows[0]!.environment];
+    const receipt = async (action: string) => {
+      const id = randomUUID();
+      await admin.query(
+        `INSERT INTO platform.tax_catalog_receipts(tenant_id,environment_id,receipt_id,principal_id,action,digest,details)
+         VALUES ($1,$2,$3,$4,$5,repeat('c',64),'{}')`,
+        [...at, id, randomUUID(), action],
+      );
+      return id;
+    };
+    await admin.query('SELECT north_star_internal.tax_put_code($1,$2,$3,$4)', [
+      ...at,
+      JSON.stringify({
+        code: 'TEST-GST',
+        label: 'TEST-GST (fixture)',
+        active: true,
+        version: {
+          effectiveFrom: '2026-01-01',
+          components: [
+            {
+              componentId: 'ca.gst',
+              jurisdictionId: 'ca',
+              label: 'ca.gst',
+              ratePercent: '5',
+              recoverablePercent: '100',
+            },
+          ],
+        },
+      }),
+      await receipt('putCode'),
+    ]);
+    await admin.query(
+      `INSERT INTO platform.tax_registrations(tenant_id,environment_id,registration_id,company_id,jurisdiction_id,
+         registration_number,effective_from,receipt_id) VALUES ($1,$2,gen_random_uuid(),$3,'ca','RT-0001','2026-01-01',$4)`,
+      [...at, COMPANY, await receipt('putRegistration')],
+    );
+    await admin.query(
+      `INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start) VALUES ($1,$2,$3,'2000-01-01')
+         ON CONFLICT DO NOTHING`,
+      [...at, COMPANY],
+    );
+    await admin.query(
+      'INSERT INTO platform.ledger_entry_counters(tenant_id,environment_id,company_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING',
+      [...at, COMPANY],
+    );
+    const taxAccount = randomUUID();
+    for (const [code, kind] of [
+      ['1100', 'receivable'],
+      ['4000', 'revenue'],
+      ['4500', 'other_income'],
+      ['2100', 'tax_payable'],
+    ] as const)
+      await admin.query(
+        'INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label) VALUES ($1,$2,$3,$4,$5,$6,true,$5)',
+        [
+          ...at,
+          COMPANY,
+          kind === 'tax_payable' ? taxAccount : randomUUID(),
+          code,
+          `northstar.ledger:role.${kind}`,
+        ],
+      );
+    await admin.query(
+      'INSERT INTO platform.ledger_account_maps(tenant_id,environment_id,company_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING',
+      [...at, COMPANY],
+    );
+    await admin.query(
+      `INSERT INTO platform.ledger_account_bindings(tenant_id,environment_id,company_id,role_id,qualifier,currency_code,account_id)
+       VALUES ($1,$2,$3,'northstar.ledger:role.tax_payable','ca.gst',NULL,$4)`,
+      [...at, COMPANY, taxAccount],
+    );
+  };
   const revoke = (operation: string) =>
     admin.query(
       `UPDATE platform.current_policy_permission_grants SET revoked_at=now()
@@ -212,6 +298,8 @@ export async function stepPostingWorld(
     slips,
     left,
     revoke,
+    books,
+    stockReads,
     table,
     column,
     relation,

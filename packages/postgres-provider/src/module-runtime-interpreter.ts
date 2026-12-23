@@ -190,6 +190,7 @@ import type { TrustedRequestContext } from '@north-star/runtime';
 import {
   commitConfirmedSteps,
   rehearseConfirmedSteps,
+  rehearsedForApproval,
   recordWriterAttempt,
   withConfirmedStepRequest,
   withRecordRead,
@@ -478,6 +479,7 @@ import { documentSendOf } from '../../runtime/src/document-send-operations.js';
 import { carryFault } from '../../runtime/src/operation-fault.js';
 import {
   isReviewedLinkedAction,
+  postsWhatItMakes,
   isReviewedLinkedMove,
 } from '../../canonical-model/src/linked-step.js';
 import { actionKind, stepRequestId } from '../../runtime/src/step-actions.js';
@@ -2123,6 +2125,10 @@ export class PostgresModuleRuntimeInterpreter
         return withOwnApproval(
           review,
           !request.definition.effect.approval ||
+            // Asked after the rehearsal, of the figures (`ownApprovalStands`);
+            // release verification rehearses nothing and is told at once.
+            (this.#documentNumbers !== 'verificationSentinel' &&
+              postsWhatItMakes(request.definition.effect.linkedSteps)) ||
             (await stands(
               request.definition,
               request.recordId,
@@ -2130,6 +2136,38 @@ export class PostgresModuleRuntimeInterpreter
               request.company,
             )),
         );
+      },
+    );
+  }
+
+  /**
+   * STEPS-2: whether a standing approval covers the action as it is now AND the
+   * figures its list would post. It uses none up.
+   */
+  ownApprovalStands(
+    request: Parameters<
+      NonNullable<SemanticOperationExecutor['ownApprovalStands']>
+    >[0],
+  ): Promise<boolean> {
+    const { view, definition, input, company } = request;
+    return withTrustedRequestTransaction(
+      this.pool,
+      request.context,
+      async (client) => {
+        const storage = await this.#loadPinnedStorageTarget(client, request);
+        await client.query('SAVEPOINT own_move_approval');
+        const covered = await withModuleRuntimeRole(client, () =>
+          consumeMoveApproval(
+            client,
+            storage,
+            requiredEntity(storage, definition.effect.entity.targetId),
+            { view, definition, input },
+            input.recordId as string,
+            company,
+          ),
+        );
+        await client.query('ROLLBACK TO SAVEPOINT own_move_approval');
+        return covered;
       },
     );
   }
@@ -7942,6 +7980,7 @@ async function prepareMutationBody(
     kind === 'transitionStateEffect' &&
     request.definition.effect.kind === 'transitionStateEffect' &&
     request.definition.effect.approval &&
+    !rehearsedForApproval(request.definition) &&
     !(await consumeMoveApproval(
       client,
       storage,

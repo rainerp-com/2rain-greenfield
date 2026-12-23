@@ -204,7 +204,6 @@ export function storedActionSentence(
 /** Each action whose list of two or more steps is new or changed. */
 export function stepListSentences(from: Design, to: Design): string[] {
   const lists = (design: Design) => {
-    const linkLabel = relationLabels(design as never);
     const labelOf = (
       rows: readonly Json[] | undefined,
       key: string,

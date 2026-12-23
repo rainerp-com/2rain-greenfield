@@ -24,6 +24,13 @@ export interface ApprovalLinkedStep {
   readonly setField?: StepFieldValue;
   /** STEPS-1 (c): on the approved record itself, not on a linked one. */
   readonly own?: true;
+  /** STEPS-2: it posts what an earlier step makes; the figures, when `read`. */
+  readonly posts?: true;
+  readonly figures?: {
+    readonly summary: string;
+    readonly columns: readonly string[];
+    readonly rows: readonly (readonly string[])[];
+  };
   /** Only when `read`. */
   readonly targetRecordId?: string;
   /** Its display name under the reader's own read, when it has one. */
@@ -41,16 +48,21 @@ export function approvalStepsReadable(
 
 export const APPROVAL_STEP_READ_REQUIRED_SENTENCE =
   'This action also changes a linked record that you may not read, so you cannot approve it. You can decline it; someone who may read both records approves it.';
+export const APPROVAL_FIGURES_READ_REQUIRED_SENTENCE =
+  'This action also posts figures that you may not read, so you cannot approve it. You can decline it; someone who may read them approves it.';
 export const APPROVAL_STEP_READ_UNAVAILABLE_SENTENCE =
   'This action also changes a linked record that could not be read just now, so it cannot be approved. Try again in a moment, or decline it.';
 
 /** Why Approve is not offered, or null when the steps do not stand in the way. */
 export function approvalStepRefusal(
-  steps: readonly Pick<ApprovalLinkedStep, 'access'>[] | undefined,
+  steps: readonly Pick<ApprovalLinkedStep, 'access' | 'posts'>[] | undefined,
 ): string | null {
   if (approvalStepsReadable(steps)) return null;
-  return steps!.some(({ access }) => access === 'policy')
-    ? APPROVAL_STEP_READ_REQUIRED_SENTENCE
+  const barred = steps!.filter(({ access }) => access === 'policy');
+  return barred.length
+    ? barred.every(({ posts }) => posts)
+      ? APPROVAL_FIGURES_READ_REQUIRED_SENTENCE
+      : APPROVAL_STEP_READ_REQUIRED_SENTENCE
     : APPROVAL_STEP_READ_UNAVAILABLE_SENTENCE;
 }
 
@@ -87,6 +99,10 @@ export function approvalStepSentence(
       }”`
     : `“${operation?.label ?? 'A step'}”`;
   const target = words.target;
+  if (step.posts)
+    return step.access === 'read'
+      ? `This action also does ${does} on the ${target} it makes: ${step.figures?.summary ?? 'its figures could not be shown.'} Your approval covers exactly these figures. If one of them changes before the action is confirmed, nothing is posted and an approval is asked for again.`
+      : `This action also does ${does} on the ${target} it makes, whose figures ${step.access === 'policy' ? 'you may not read' : 'could not be read just now'}. Your approval would cover them too.`;
   if (step.access === 'empty')
     return `This action also does ${does} on the ${target} it links to. It is linked to none now, so the action stops until it is, and then needs a new approval.`;
   if (step.access !== 'read')

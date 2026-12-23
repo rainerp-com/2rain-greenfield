@@ -31,6 +31,7 @@ import {
   CAPABILITY_MOVE_UNDECLARED,
   CAPABILITY_WRITE_UNBOUND,
 } from '../../canonical-model/src/capability-moves.js';
+import { rehearsedForApproval } from './record-writer-transaction.js';
 import { MOVE_APPROVAL_REQUIRED } from '../../canonical-model/src/move-approval.js';
 import {
   CANCEL_EFFECT_SENTENCES,
@@ -141,6 +142,7 @@ export async function assertRecordStateMove(
       operation.effect.toStateId !== move.toStateId
     )
       continue;
+    if (rehearsedForApproval(writer)) continue;
     const consumed = await client.query<{ consumed: boolean }>(
       'SELECT north_star_internal.move_approval_consumed_here($1, $2, $3, $4) AS consumed',
       [

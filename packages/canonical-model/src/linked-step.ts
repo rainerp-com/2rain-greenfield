@@ -979,6 +979,11 @@ export function stepListProblem(
   return undefined;
 }
 
+/** STEPS-2 (b), (c): whether a list posts to the books or the stock. */
+export const postsWhatItMakes = (
+  steps: readonly { readonly madeBy?: string | undefined }[] | undefined,
+): boolean => !!steps?.some(({ madeBy }) => madeBy !== undefined);
+
 /** STEPS-2: the record type a step acts on: the linked one, the action's own,
  * or what the step it names makes. */
 export function stepTargetOf(

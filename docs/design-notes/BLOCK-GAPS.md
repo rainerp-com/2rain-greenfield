@@ -15,9 +15,9 @@ and the order in sections 3 to 5 are as they were written. Paths: `CU/` = `packa
 block on almost any record type they built. But a block is started by its own button, tells almost nobody that
 something happened, and shows its figures on its own page. So each connection was built as a private wire.
 
-- 22 blocks, 231 pairs: **168 work together** (83 of them with a limit), **33 are refused**, **29 do nothing and
+- 22 blocks, 231 pairs: **169 work together** (84 of them with a limit), **32 are refused**, **29 do nothing and
   nobody says so**, **1 breaks**.
-- Yes, much less can be taught one by one. 56 of the 63 gaps have **seven** causes. The other seven wait for the
+- Yes, much less can be taught one by one. 55 of the 62 gaps have **seven** causes. The other seven wait for the
   owner (2) or are apart on purpose (5).
 - The three facts that explain most of it:
   1. **An automation can only make a new record** (`PG/workflow-gateway.ts:310`). It cannot move,
@@ -45,7 +45,7 @@ record type the owner built that belongs to one company.
 | 4 | Stages and actions | Any own type and its lines. Invoices have the platform's five stages | Stock hold, counting, posting rule, linked step, automations | A person; a linked step; the customer's yes; an engine |
 | 5 | Rules | Fields on save; an action. The form lets an action wait for two things only: a linked stage, a signature (`CU/guard-move.ts:37`) | Nothing: they refuse | A save or an action |
 | 6 | Approvals | An ordinary action, or edits in chosen stages. No engine action. One role approves | Nothing: they hold | A person asks |
-| 7 | Linked steps | One step per action, along one link, both in one company | A move, Hand over, Return | A person only |
+| 7 | Linked steps | Up to six steps per action, each along one link or on the record itself, all in one company | A field, a move, Hand over, Return, a slip and taking it, a record, a draft invoice and issuing it, the person's clock | A person only |
 | 8 | Bookings | Any type can be booked; any own type or line books, one live booking per role | One transfer of the unit in stock, two for an exchange; automations (not for an exchange) | A person; a linked step (out and back, never an exchange) |
 | 9 | Stock by lines | Lines with a link to the built-in Item, a place from the built-in Location | A slip, its cost, its posting | A button; holding by an action |
 | 10 | Counted and matched quantity | Lines of one type that count lines of one other type | Progress, price difference | The first action of the counting record, and straight back |
@@ -78,13 +78,13 @@ condition on two fields. A meter is not a block of its own.
 | 4 Stages and actions|t|t|t|·|t|T|t|T|t|t|t|t|R|T|S|S|t|t|t|T|t|T |
 | 5 Rules|T|t|T|t|·|T|T|S|R|S|S|S|R|T|S|S|t|T|t|T|T|T |
 | 6 Approvals|T|S|S|T|T|·|t|R|t|t|R|T|R|T|S|t|t|t|T|t|t|T |
-| 7 Linked steps|t|t|R|t|T|t|·|B|t|R|t|R|R|R|T|t|R|T|t|T|T|R |
+| 7 Linked steps|t|t|R|t|T|t|·|B|t|R|t|R|t|R|T|t|R|T|t|T|T|R |
 | 8 Bookings|t|S|t|T|S|R|B|·|t|R|S|t|T|T|R|S|S|t|S|T|T|T |
 | 9 Stock by lines|t|t|t|t|R|t|t|t|·|t|T|S|T|t|T|T|R|R|t|T|t|t |
 | 10 Counted and matched quantity|t|t|t|t|S|t|R|R|t|·|S|S|T|T|T|R|S|R|S|t|T|T |
 | 11 Buttons that make or bill a record|t|T|t|t|S|R|t|S|T|S|·|t|T|T|T|T|T|R|T|T|T|T |
 | 12 Price rules|t|t|R|t|S|T|R|t|S|S|t|·|t|T|T|t|t|R|S|T|T|T |
-| 13 Money owed, held and credited|T|t|T|R|R|R|R|T|T|T|T|t|·|T|T|T|t|t|R|T|T|t |
+| 13 Money owed, held and credited|T|t|T|R|R|R|t|T|T|T|T|t|·|T|T|T|t|t|R|T|T|t |
 | 14 Books and tax|T|t|T|T|T|T|R|T|t|T|T|T|T|·|t|S|R|R|t|T|T|T |
 | 15 Costs|t|T|R|S|S|S|T|R|T|T|T|T|T|t|·|T|S|S|S|t|T|T |
 | 16 Clocked time and work log|t|T|R|S|S|t|t|S|T|R|T|t|T|S|T|·|S|S|t|S|T|R |
@@ -95,8 +95,8 @@ condition on two fields. A meter is not a block of its own.
 | 21 Roles|t|S|T|t|T|t|T|T|t|T|T|T|T|T|T|T|T|T|T|T|·|T |
 | 22 Assistant|T|T|T|T|T|T|R|T|t|T|T|T|t|T|T|R|t|T|T|T|T|· |
 
-The most connected blocks are Records, Roles and the Assistant. The least connected are Linked steps (11
-gaps), Clocked time and Documents (11 each), and Bookings and Automations (10 each).
+The most connected blocks are Records, Roles and the Assistant. The least connected are Clocked time and
+Documents (11 gaps each), and Bookings and Automations (10 each). Linked steps had 11 and have 7 (STEPS-1, STEPS-2).
 
 **The one that breaks** (Linked steps + Bookings). Two jobs take the same unit out of service. The first job to finish
 brings it back, and it can be booked while the second job still says "Unit in repair"
@@ -133,7 +133,7 @@ fixing it.
 | **Unknown means everything**: an engine without a statement of what it writes blocks totals on its type and on all that link to it | `CM/capability-inserts.ts` | Each engine states what it inserts and moves, as buttons and bookings do |
 | **A posting seat**: an engine may act on a counting type only if it posts | `CM/progress.ts`, "requires a posting seat" | A statement that the engine changes no counted line |
 | **One link**: the form lets a rule wait for one linked record, never for "every record that links here" | `CU/guard-move.ts:37` | All, any or none of the records along a link |
-| One step per action | `CM/linked-step.ts:105` | A short list of steps, all or nothing |
+| ~~One step per action~~ (STEPS-1, STEPS-2) | `CM/linked-step.ts` | A short list of steps, all or nothing |
 | One customer per record type for every price rule | `CU/apply/billing-binding.ts:301` | A customer per rule (two payers) |
 | **One role** approves; no person, no link, no amount | `CU/apply/approval.ts:80` | A role, or the person a link names, above an amount |
 | One role per unit moves its stock, and not in a set | `CU/booking-slot-stock.ts:193` | Every role that hands it over |

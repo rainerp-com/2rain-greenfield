@@ -69,6 +69,7 @@ import {
 } from '../../runtime/src/approval-linked-step.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import { holdBusinessWriteFence } from './write-fence.js';
+import { postsWhatItMakes } from '../../canonical-model/src/linked-step.js';
 
 export type MoveApprovalDecisionOutcome =
   | 'decided'
@@ -161,7 +162,18 @@ type ReviewedLine = Omit<
   readonly referenceIds?: Readonly<Record<string, string>>;
 };
 
+/** STEPS-2: what one posting step showed the person who asked. */
+export interface AskedStepFigures {
+  readonly stepId: string;
+  readonly shown: string;
+  readonly summary: string;
+  readonly columns: readonly string[];
+  readonly rows: readonly (readonly string[])[];
+}
+
 type StagedInput = Readonly<Record<string, ImmutableJsonValue>> & {
+  readonly stepFigures?: readonly (AskedStepFigures &
+    Readonly<Record<string, ImmutableJsonValue>>)[];
   readonly resolvedDateTimes?: Readonly<Record<string, ImmutableJsonValue>>;
   readonly reviewedLine?: ReviewedLine;
 };
@@ -239,6 +251,8 @@ type ApprovalWork<T> = (
 type MoveInput = {
   recordId: string;
   expectedRevision: number;
+  /** STEPS-2: the figures' digests, for the digest of what is approved. */
+  linkedSteps?: readonly { readonly stepId: string; readonly shown: string }[];
   arguments?: Readonly<Record<string, ImmutableJsonValue>>;
 };
 
@@ -418,7 +432,7 @@ export class PostgresMoveApprovalService {
           companyNames?.rows.map(({ id, name }) => [id, name]),
         );
         return result.rows.map((row) => {
-          const { resolvedDateTimes, reviewedLine, ...input } =
+          const { resolvedDateTimes, reviewedLine, stepFigures, ...input } =
             row.staged_input ?? {};
           return {
             approvalId: row.approval_id,
@@ -430,7 +444,11 @@ export class PostgresMoveApprovalService {
               ? (names.get(row.company_id) ?? null)
               : null,
             operationId: row.operation_id,
-            input: row.staged_input ? input : null,
+            input:
+              row.staged_input && (!stepFigures || Object.keys(input).length)
+                ? input
+                : null,
+            ...(stepFigures ? { stepFigures } : {}),
             ...(row.target_id ? { targetRecordId: row.target_id } : {}),
             ...(resolvedDateTimes ? { resolvedDateTimes } : {}),
             reviewedLine,
@@ -521,7 +539,13 @@ export class PostgresMoveApprovalService {
               ({ operationId }) => operationId === row.operationId,
             );
         const linkedSteps = definition
-          ? await this.#linkedSteps(view, context, definition, row)
+          ? await this.#linkedSteps(
+              view,
+              context,
+              definition,
+              row,
+              row.stepFigures,
+            )
           : [];
         requests.push(linkedSteps.length ? { ...row, linkedSteps } : row);
         continue;
@@ -631,6 +655,7 @@ export class PostgresMoveApprovalService {
     context: TrustedRequestContext,
     definition: RegisteredOperationDefinition,
     record: { readonly recordId: string; readonly companyId: string | null },
+    figures?: readonly AskedStepFigures[],
   ): Promise<readonly ApprovalLinkedStep[]> {
     return approvalLinkedSteps(
       (run) => this.#begin(view, context, false, run),
@@ -638,6 +663,7 @@ export class PostgresMoveApprovalService {
       view,
       definition,
       record,
+      figures,
     );
   }
 
@@ -672,9 +698,17 @@ export class PostgresMoveApprovalService {
       companyId?: string | null;
       arguments?: Readonly<Record<string, ImmutableJsonValue>>;
     },
+    /** STEPS-2: from the server's own rehearsal, never from the request. */
+    figures?: readonly AskedStepFigures[],
   ): Promise<string> {
     const target = approvable(view, input.operationId);
     if (target.kind !== 'move') throw notDeclared();
+    // Without its figures nobody could approve what the list posts.
+    if (postsWhatItMakes(approvedSteps(target.definition)) && !figures?.length)
+      throw refuse(
+        'MODULE_OPERATION_PRECONDITION_REFUSED',
+        'An approval of this action covers the figures it posts; they could not be worked out.',
+      );
     const effect = target.definition.effect;
     const run: ApprovalWork<string> = async (client, storage, calendar) => {
       const entity = entityOf(storage, effect.entity.targetId);
@@ -742,7 +776,7 @@ export class PostgresMoveApprovalService {
           storage,
           entity,
           target.definition,
-          moveInput,
+          { ...moveInput, ...(figures ? { linkedSteps: figures } : {}) },
           calendar,
           record.company,
           async (companyInput) => {
@@ -761,7 +795,9 @@ export class PostgresMoveApprovalService {
               throw notFound();
           },
         ),
-        stagedInput: input.arguments ?? null,
+        stagedInput: figures?.length
+          ? { ...input.arguments, stepFigures: figures }
+          : (input.arguments ?? null),
         digest: image.digest,
         requesterResource: entity.entityId,
       });
@@ -1086,6 +1122,11 @@ export class PostgresMoveApprovalService {
       recordId: string;
       approvalId: string;
       decision: 'APPROVED' | 'DECLINED';
+      /** STEPS-2: the stored figures of the request, as the worklist has them. */
+      stepFigures?: readonly {
+        readonly stepId: string;
+        readonly shown: string;
+      }[];
       companyId?: string | null;
       arguments?: Readonly<Record<string, ImmutableJsonValue>>;
       expectedRevision?: number;
@@ -1154,6 +1195,7 @@ export class PostgresMoveApprovalService {
           : {}),
         recordId: input.recordId,
         expectedRevision: input.expectedRevision ?? record.revision,
+        ...(input.stepFigures ? { linkedSteps: input.stepFigures } : {}),
       };
       let argumentsDigest: string | null;
       try {

@@ -26,6 +26,11 @@ export function recordApprovalSteps(
   typeLabel: (entityId: string) => string,
   /** STEPS-2 (a): what a field, or a choice of it, is called. */
   fieldLabel: (id: string) => string = (id) => stateLabelFromId(id),
+  /** STEPS-2: how the page draws the figures a step posts. */
+  table?: (
+    columns: readonly string[],
+    rows: readonly (readonly string[])[],
+  ) => string,
 ): string {
   const steps = request.linkedSteps ?? [];
   // STEPS-1: the approver reads every step, in the order they run.
@@ -39,7 +44,7 @@ export function recordApprovalSteps(
             listed: steps.length > 1,
             field: fieldLabel,
           }),
-        )}</p>`,
+        )}</p>${step.figures?.rows.length && table ? table(step.figures.columns, step.figures.rows) : ''}`,
     )
     .join('');
   return steps.length > 1

@@ -57,13 +57,10 @@ test('one press takes the parts, issues the invoice and finishes the job', async
       );
       assert.equal(figures.length, 2);
       assert.match(figures[0]!.summary, /^Issue stock/u);
-      assert.deepEqual(
-        figures[0]!.rows.map((row) => row.slice(0, 3)).sort(),
-        [
-          ['Filter (FILTER-1)', 'Van one (VAN-1)', '1'],
-          ['Filter (FILTER-1)', 'Van one (VAN-1)', '2'],
-        ],
-      );
+      assert.deepEqual(figures[0]!.rows.map((row) => row.slice(0, 3)).sort(), [
+        ['Filter (FILTER-1)', 'Van one (VAN-1)', '1'],
+        ['Filter (FILTER-1)', 'Van one (VAN-1)', '2'],
+      ]);
       assert.match(figures[1]!.summary, /^Total CAD 150\.50/u);
       const key = randomUUID();
       const answers = [

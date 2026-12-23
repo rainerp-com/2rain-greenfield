@@ -27,6 +27,39 @@ export function approvedSteps(
     : [];
 }
 
+/**
+ * STEPS-2: may the approver read what a posting step posts? The record itself,
+ * and everything its button's review reads: a stored cost is told only to a
+ * person who may read what it was worked out from.
+ */
+async function mayReadPosted(
+  queries: Parameters<typeof recordReadState>[0],
+  view: RequestRuntimeView,
+  operation: RegisteredOperationDefinition | undefined,
+  company: string | null,
+  storage: StorageTargetPayloadV1,
+): Promise<'read' | 'policy' | 'unavailable'> {
+  if (!queries || !operation || company === null) return 'unavailable';
+  const eligible = queries.previewEligibility?.bind(queries);
+  if (!eligible) return 'unavailable';
+  try {
+    for (const queryId of new Set([
+      operation.readBackQueryId,
+      ...(storage.documentStock?.operations
+        .find(({ operationId }) => operationId === operation.operationId)
+        ?.reads.map(({ queryId }) => queryId) ?? []),
+    ]))
+      if (
+        !queryId ||
+        (await eligible(view as never, queryId, company)) !== 'eligible'
+      )
+        return 'policy';
+    return 'read';
+  } catch {
+    return 'unavailable';
+  }
+}
+
 export async function approvalLinkedSteps(
   /** One read under the module role, in the caller's scope. */
   read: <T>(
@@ -37,6 +70,13 @@ export async function approvalLinkedSteps(
   view: RequestRuntimeView,
   definition: RegisteredOperationDefinition,
   record: { readonly recordId: string; readonly companyId: string | null },
+  /** STEPS-2: what the asker read of each posting step. */
+  figures: readonly {
+    readonly stepId: string;
+    readonly summary: string;
+    readonly columns: readonly string[];
+    readonly rows: readonly (readonly string[])[];
+  }[] = [],
 ): Promise<readonly ApprovalLinkedStep[]> {
   const steps = approvedSteps(definition);
   const effect = definition.effect;
@@ -46,6 +86,32 @@ export async function approvalLinkedSteps(
   );
   const told: ApprovalLinkedStep[] = [];
   for (const step of steps) {
+    if (step.madeBy) {
+      const access = await mayReadPosted(
+        queries,
+        view,
+        operations.find((op) => op.operationId === step.operationId),
+        record.companyId,
+        await read((_client, storage) => Promise.resolve(storage)),
+      );
+      const said = figures.find(({ stepId }) => stepId === step.stepId);
+      told.push({
+        operationId: step.operationId,
+        targetEntityId: step.targetEntityId,
+        posts: true,
+        access,
+        ...(access === 'read' && said
+          ? {
+              figures: {
+                summary: said.summary,
+                columns: said.columns,
+                rows: said.rows,
+              },
+            }
+          : {}),
+      });
+      continue;
+    }
     const design = {
       operationId: step.operationId,
       targetEntityId: step.targetEntityId,

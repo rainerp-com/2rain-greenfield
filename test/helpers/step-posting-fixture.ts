@@ -5,7 +5,7 @@
  * Customize members; the words are of the tests only.
  *   Work order  Finish  1. set Closed on to today, 2. make the slip, 3. take
  *                       it, 4. bill the lines, 5. issue the invoice
- *               Take    1. make the slip, 2. take it
+ *               Take    1. make the slip, 2. take it; needs an approval
  */
 import assert from 'node:assert/strict';
 
@@ -89,6 +89,7 @@ export function postingBefore(more: readonly Row[] = []): Row {
       label: 'Item',
       target: 'northstar.app:entity.item',
     },
+    { kind: 'requireApproval', entity: ORDER, action: 'Take' },
     parse({
       kind: 'declareLineStock',
       schemaVersion: 'v6',
@@ -98,8 +99,16 @@ export function postingBefore(more: readonly Row[] = []): Row {
       item: id('relation', 'work_order_lines_item'),
       quantity: id('field', 'work_order_lines_qty'),
       location: { on: 'header', link: id('relation', 'work_order_take_from') },
-      take: { when: 'button' },
+      take: {
+        when: 'button',
+        inStates: [
+          id('state', 'work_order_taken'),
+          id('state', 'work_order_done'),
+        ],
+      },
       costing: 'quantityOnly',
+      // Taken needs an approval; Done does not, and the owner says so.
+      beforeApproval: { take: [id('state', 'work_order_done')], hold: [] },
     }),
     ...more,
     {

@@ -118,6 +118,7 @@ import {
   type CompiledLinkedStep,
   type LinkedStepRefusal,
   isReviewedLinkedAction,
+  postsWhatItMakes,
   ReviewedLinkedSteps,
   type ReviewedLinkedAction,
   type ReviewedStep,
@@ -596,6 +597,14 @@ export interface SemanticOperationExecutor {
   previewLinkedSteps?(
     request: LinkedStepPreviewRequest,
   ): Promise<LinkedStepPreview>;
+  /** STEPS-2: whether an approval covers the action and its figures now. */
+  ownApprovalStands?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly definition: RegisteredTransitionOperationDefinition;
+    readonly input: Readonly<Record<string, ImmutableJsonValue>>;
+    readonly company: string;
+  }): Promise<boolean>;
   /** LINKED-STEP S1: the runs a linked record shows, under its own read. */
   readLinkedStepRuns?(request: {
     readonly view: IssuedRequestRuntimeView;
@@ -1733,6 +1742,11 @@ export class SemanticOperationGateway {
     readonly review: LinkedStepPreview;
     readonly input?: Record<string, ImmutableJsonValue>;
     readonly grant?: string;
+    /** STEPS-2: with `needsApproval`: the figures an approval would cover. */
+    readonly asks?: readonly (StepFigures & {
+      readonly stepId: string;
+      readonly shown: string;
+    })[];
   }> {
     assertRequestRuntimeView(view);
     this.mediation.assertInvocation(view, invocation);
@@ -1783,6 +1797,32 @@ export class SemanticOperationGateway {
       );
     if (!review.linkedSteps) return { review };
     const input = inputOf(review);
+    // STEPS-2: an approval covers the figures too, so it is asked for once they
+    // are known; without one they are told, and no yes is offered.
+    if (
+      definition.effect.approval &&
+      postsWhatItMakes(definition.effect.linkedSteps) &&
+      !(await this.executor.ownApprovalStands?.({
+        view,
+        context: trustedContextForRequestRuntimeView(view),
+        definition,
+        input,
+        company,
+      }))
+    ) {
+      const { linkedSteps, ...told } = review;
+      return {
+        review: { ...told, needsApproval: true },
+        asks: linkedSteps.flatMap((step) => {
+          const line = told.actionLines?.find(
+            ({ stepId }) => stepId === step.stepId,
+          );
+          return line?.figures && 'shown' in step && step.shown
+            ? [{ stepId: step.stepId, shown: step.shown, ...line.figures }]
+            : [];
+        }),
+      };
+    }
     return {
       review,
       input,

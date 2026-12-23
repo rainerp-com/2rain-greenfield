@@ -262,6 +262,7 @@ import {
   setFieldNames,
   stepActionLine,
   stepFiguresHtml,
+  stepUndoHtml,
 } from './step-actions.js';
 import { pressNotes } from './press-notes.js';
 import {
@@ -2626,14 +2627,15 @@ async function renderSurfaceRuntimeWithDataInContext(
               company,
               gateways,
             ),
-            linkedStepRuns: await linkedStepRunsSection(
-              view,
-              selection.surfaces,
-              data.records[0].entityId,
-              data.records[0].recordId,
-              company,
-              gateways,
-            ),
+            linkedStepRuns:
+              (await linkedStepRunsSection(
+                view,
+                selection.surfaces,
+                data.records[0].entityId,
+                data.records[0].recordId,
+                company,
+                gateways,
+              )) + stepUndoSection(view, data.records[0]),
           };
       }
       if (
@@ -12616,7 +12618,7 @@ export function renderRecordApprovals(
         request.approver && !request.viewerMayDecide
           ? ''
           : recordApprovalForm(operations, request);
-      return `<article class="panel" data-record-approval><h2>${escapeHtml(recordApprovalLabel(operations, request))}</h2><dl class="record-fields"><div><dt>Record</dt><dd>${record}</dd></div><div><dt>Company</dt><dd>${escapeHtml(request.companyName ?? request.companyId ?? 'Tenant-wide')}</dd></div>${recordApprovalTarget(request)}${recordApprovalFacts(request, fieldLabels)}</dl>${landing.has(request.recordId) ? `<p data-lands-as>${escapeHtml(landingWords(landing.get(request.recordId)!))}</p>` : ''}${recordApprovalSteps(operations, request, (id) => recordTypeLabel(view, id), stepFieldLabels(view))}${recordApprovalDecider(request)}${form}</article>`;
+      return `<article class="panel" data-record-approval><h2>${escapeHtml(recordApprovalLabel(operations, request))}</h2><dl class="record-fields"><div><dt>Record</dt><dd>${record}</dd></div><div><dt>Company</dt><dd>${escapeHtml(request.companyName ?? request.companyId ?? 'Tenant-wide')}</dd></div>${recordApprovalTarget(request)}${recordApprovalFacts(request, fieldLabels)}</dl>${landing.has(request.recordId) ? `<p data-lands-as>${escapeHtml(landingWords(landing.get(request.recordId)!))}</p>` : ''}${recordApprovalSteps(operations, request, (id) => recordTypeLabel(view, id), stepFieldLabels(view), reviewPairs)}${recordApprovalDecider(request)}${form}</article>`;
     })
     .join('');
   const message =
@@ -13984,6 +13986,29 @@ export function linkedMoveArguments(
 export function renderLinkedStepRuns(lines: readonly string[]): string {
   if (lines.length === 0) return '';
   return `<section class="linked-step-runs" data-linked-step-runs aria-label="Linked steps"><h2>Linked steps</h2><ul>${lines.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul></section>`;
+}
+
+/** STEPS-2: how to undo what the action that led to this stage posted. */
+function stepUndoSection(
+  view: RuntimeViewContract.RequestRuntimeView,
+  record: SemanticRecordDto,
+): string {
+  const catalog = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  const stages = catalog.flatMap(({ effect }) =>
+    effect.kind === 'transitionStateEffect' &&
+    effect.entity.targetId === record.entityId
+      ? [effect.stateFieldId]
+      : [],
+  );
+  const state = stages[0] === undefined ? null : record.values[stages[0]];
+  return stepUndoHtml(
+    catalog,
+    record.entityId,
+    typeof state === 'string' ? state : null,
+    (id) => recordTypeLabel(view, id),
+  );
 }
 
 /**
