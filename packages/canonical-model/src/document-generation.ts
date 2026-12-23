@@ -1378,8 +1378,8 @@ export interface ReturnCreditTerms {
 
 /**
  * RETURN-CREDIT-1: the credit note type and the Take one `credit` target
- * joins, or the sentence that says why it cannot. `bills` answers whether a
- * button of the record bills those lines onto the invoice the credit names.
+ * joins, or the sentence that says why it cannot: a button of the record must
+ * bill those lines onto the invoice the credit names.
  */
 export function returnCreditTerms(
   items: Iterable<OpenItemTypeBinding>,
