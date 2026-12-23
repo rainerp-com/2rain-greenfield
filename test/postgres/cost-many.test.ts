@@ -428,13 +428,9 @@ test(
               )
             ).rows[0] as Json;
           /** The linked table of a page: its rows, then its words. */
-          const linkedOf = async (
-            type: string,
-            recordId: string,
-            archived = '',
-          ) => {
+          const linkedOf = async (type: string, recordId: string) => {
             const response = await fetch(
-              `${app.baseUrl}/?surface=${NS}surface.${type}_detail&record=${recordId}&${NS}parameter.${type}_get_legal_entity_scope=${COMPANY}${archived}`,
+              `${app.baseUrl}/?surface=${NS}surface.${type}_detail&record=${recordId}&${NS}parameter.${type}_get_legal_entity_scope=${COMPANY}`,
               manager,
             );
             const html = await response.text();
@@ -602,7 +598,7 @@ test(
             duplicateId: unit,
             keepId: stays,
           };
-          const kept = await linkedOf(UNIT, unit);
+          const lines = await costLines();
           const merges = runtime.recordMerges;
           const seen = await runtime.entry.run(manager, (view) =>
             merges.preview(view, pair),
@@ -620,19 +616,32 @@ test(
           );
           assert.equal(merged.kind, 'merged', JSON.stringify(merged));
           assert.deepEqual(
-            await linkedOf(UNIT, unit, '&archived=yes'),
-            kept,
-            'a merge lost what the finished records of the old name cost',
+            await costLines(),
+            lines,
+            'a merge moved a cost that was already posted',
           );
+          // Both records still say what they cost, and which unit they name.
           assert.deepEqual(
             [
               await cost(REQUEST, request.recordId),
-              (await linkedOf(UNIT, stays))?.rows.map((row) => row.join(' ')),
-            ]
-              .flat()
-              .filter((words) => /15\.00/u.test(String(words))),
-            ['15.00'],
-            'a cost was counted under both names',
+              await cost(VISIT, visit.recordId),
+            ],
+            [['15.00'], ['2.50']],
+          );
+          for (const [type, recordId] of [
+            [REQUEST, request.recordId],
+            [VISIT, visit.recordId],
+          ] as const)
+            assert.equal(
+              (await world.read(type, recordId)).relations?.[
+                `${NS}relation.${type}_unit`
+              ],
+              unit,
+            );
+          const gained = (await linkedOf(UNIT, stays))?.rows ?? [];
+          assert.ok(
+            gained.every((row) => !/15\.00|2\.50/u.test(row.join(' '))),
+            'the unit that stayed counts what the other one cost',
           );
         } finally {
           await app.close();

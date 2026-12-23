@@ -275,39 +275,9 @@ test('goods that went back keep their supplier and their part until they are cre
     });
 
     await t.test(
-      'goods do not come back into a part that is kept by number since',
-      async () => {
-        const p = await pair('X');
-        const bought = await w.buy(p.old, p.part, [
-          { quantity: '2', cost: '5' },
-        ]);
-        await finish(w, bought, '2');
-        const sale = await w.takeOut(p.part, '2');
-        await w.move(T.sale, sale, 'close');
-        await merge(PART, p.part, p.other);
-        await w.followNumbers();
-        const kept = await w.world.read('item', p.other);
-        const tracked = await w.world.invoke('item_update', {
-          recordId: p.other,
-          expectedRevision: kept.revision,
-          patch: {
-            'northstar.app:field.item_tracking':
-              'northstar.app:option.item_tracking_unit',
-          },
-        });
-        assert.equal(tracked.outcome, 'succeeded');
-        const before = await w.balances();
-        await assert.rejects(
-          w.putBack(w.slipOf(sale)),
-          /could not be taken in there: one of the two is kept by lot or serial number/u,
-        );
-        assert.deepEqual(await w.balances(), before);
-      },
-    );
-
-    await t.test(
       'a part kept by number is not merged, with nothing on hand either',
       async () => {
+        await w.followNumbers();
         const [lot, plain, serial] = [
           await w.item('L-OLD', 'batch'),
           await w.item('L-NEW'),

@@ -11,6 +11,11 @@ import test, { after, before } from 'node:test';
 
 import type { MergePair } from '../../packages/postgres-provider/src/record-merge.js';
 import { mergeEffects } from '../../apps/web/src/record-merge.js';
+import { COMPANY } from '../agent/agent-world.js';
+import {
+  seatStaffAccount,
+  switchStockTracking,
+} from '../helpers/stock-tracking-owner.js';
 import { withStockDocuments } from '../helpers/document-stock-world.js';
 
 type World = Parameters<Parameters<typeof withStockDocuments>[1]>[0];
@@ -289,6 +294,41 @@ test('a slip put back whole after the merge comes in as the part that stayed', a
     [kept],
   );
   assert.equal(minor, '2000');
+});
+
+test('goods do not come back into a part that is kept by number since', async () => {
+  const [old, kept] = [await newItem(), await newItem()];
+  const o = await order(old);
+  await o.receive('10');
+  await o.bill('20');
+  await o.close();
+  const slip = await w.draft('10', undefined, false, old);
+  assert.equal((await w.post(await w.review(slip.id))).outcome, 'succeeded');
+  await merge(pairOf(old, kept));
+  // The part that stayed never had stock, so its owner may still choose this.
+  const { tenantId, environmentId } = w.runtime.identity;
+  const at = { tenantId, environmentId };
+  await switchStockTracking(
+    w.pool,
+    at,
+    await seatStaffAccount(w.pool, at, 'staff-owner'),
+    COMPANY,
+  );
+  const tracked = await w.world.invoke('item_update', {
+    recordId: kept,
+    expectedRevision: await revision('item', kept),
+    patch: {
+      [w.ns + 'field.item_tracking']: w.ns + 'option.item_tracking_unit',
+    },
+  });
+  assert.equal(tracked.outcome, 'succeeded');
+  const putBack = w.f.fullReturn!.operation.operationId;
+  const reviewed = await w.review(await w.createReturn(slip.id), putBack);
+  await assert.rejects(
+    w.post(reviewed, randomUUID(), reviewed.grant, putBack),
+    /could not be taken in there: one of the two is kept by lot or serial number/u,
+  );
+  assert.deepEqual([await onHand(old), await onHand(kept)], ['0', '0']);
 });
 
 test('a receipt of a part merged away is not sent back on; what the refusal says to do works', async () => {
