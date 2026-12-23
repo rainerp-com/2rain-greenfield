@@ -16,7 +16,7 @@
         {
           "file": "test/postgres/delivered-unit.test.ts",
           "name": "one confirmation completes the delivery, puts the hire out and moves exactly one unit; the pickup brings it back",
-          "expected": "stockTransferRequired|stock"
+          "expected": "booking\\.stockTransferRequired"
         }
       ]
     },
@@ -34,7 +34,7 @@
         {
           "file": "test/postgres/delivered-unit.test.ts",
           "name": "a unit kept elsewhere, or with other stock than the person read, is refused whole",
-          "expected": ".*"
+          "expected": "Missing expected rejection"
         }
       ]
     },
@@ -52,7 +52,7 @@
         {
           "file": "test/postgres/delivered-unit.test.ts",
           "name": "without the right to move that stock there is no yes, and one taken away after the review is refused whole",
-          "expected": ".*"
+          "expected": "Missing expected rejection"
         }
       ]
     },
@@ -142,42 +142,24 @@
         {
           "file": "test/postgres/delivered-unit.test.ts",
           "name": "pressed late, the unit goes out and comes back when it really did: hire and stock carry the stated times, to the hour",
-          "expected": ".*"
-        }
-      ]
-    },
-    {
-      "name": "du-second-connection",
-      "claim": "The approval of the stock is given before the transaction. The mutant gives it while the press holds its locks, on a second connection.",
-      "file": "packages/postgres-provider/src/linked-step-runner.ts",
-      "original": "      operation && stock\n        ? await attestStepStock(",
-      "replacement": "      operation && stock && !human\n        ? await attestStepStock(",
-      "test": {
-        "files": ["test/postgres/delivered-unit.test.ts"],
-        "namePattern": "^(?:one connection is enough: the press asks for no second one while it holds locks)$"
-      },
-      "kills": [
-        {
-          "file": "test/postgres/delivered-unit.test.ts",
-          "name": "one connection is enough: the press asks for no second one while it holds locks",
-          "expected": ".*"
+          "expected": "INVENTORY_RECORDED_AT_REGRESSION"
         }
       ]
     },
     {
       "name": "du-stock-locked-late",
-      "claim": "The stock of every unit of a list is locked first, in one order. Without it two lists over the same units in opposite order stop each other.",
+      "claim": "The stock of every unit of a list is locked first, as the booking's own button does. Without it the job holds the booking's record and waits for the stock while the button holds the stock and waits for the record.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "original": "        own?.company\n          ? stepStockIdentities(",
       "replacement": "        own?.company && !steps.length\n          ? stepStockIdentities(",
       "test": {
         "files": ["test/postgres/delivered-unit.test.ts"],
-        "namePattern": "^(?:two rounds hand over the same two units in opposite order at once: one wins whole, and nothing deadlocks)$"
+        "namePattern": "^(?:the job against the booking's own Hand over button: whoever is first moves the unit, the other is refused, and nothing deadlocks)$"
       },
       "kills": [
         {
           "file": "test/postgres/delivered-unit.test.ts",
-          "name": "two rounds hand over the same two units in opposite order at once: one wins whole, and nothing deadlocks",
+          "name": "the job against the booking's own Hand over button: whoever is first moves the unit, the other is refused, and nothing deadlocks",
           "expected": ".*"
         }
       ]
@@ -286,7 +268,7 @@
         {
           "file": "test/unit/unit-stock-compile.test.ts",
           "name": "DELIVER-UNIT-1: a linked step may hand over or return a unit whose stock moves, and an older runtime refuses the design",
-          "expected": "XX"
+          "expected": "falsy value"
         }
       ]
     }

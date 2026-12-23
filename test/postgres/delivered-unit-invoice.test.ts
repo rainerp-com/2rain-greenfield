@@ -23,6 +23,10 @@ test('a unit, its parts at cost and the invoice in one press', async (t) => {
   await s.costedStock();
   const { admin, world, review, confirm } = s;
   const u = await unitStockWorld(world, admin);
+  // That world's booking clock stands still in 2031; the hire here is of now.
+  await admin.query(
+    'CREATE OR REPLACE FUNCTION north_star_internal.booking_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT clock_timestamp() $$',
+  );
   const supplier = (
     await admin.query<{ id: string }>(
       `SELECT record_id::text AS id FROM ${s.table(`${NS}:entity.party`)} LIMIT 1`,
@@ -43,7 +47,7 @@ test('a unit, its parts at cost and the invoice in one press', async (t) => {
   );
   /** An order of one part billed at 20.00, on a visit with a booked unit. */
   const order = async (label: string) => {
-    const v = await u.confirmedVisit(await u.unitOf(from, out), 48);
+    const v = await u.confirmedVisit(await u.unitOf(from, out));
     const id = await s.create(
       'work_order',
       { name: label, currency: 'CAD', po_number: 'PO-1' },

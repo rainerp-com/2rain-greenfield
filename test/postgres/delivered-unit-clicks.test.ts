@@ -73,11 +73,17 @@ test('the owner clicks the step together, and a person delivers and collects a u
       const said = async () =>
         (await page.locator('main').innerText()).replace(/\s+/gu, ' ');
       const press = async (name: string | RegExp) => {
-        // A move is a button or a link that opens its review.
-        const main = page.locator('main');
-        const button = main
-          .getByRole('button', { name, exact: true })
-          .or(main.getByRole('link', { name, exact: true }))
+        // By the text on it: "Next action: Complete" is what a reader hears.
+        const button = page
+          .locator('main')
+          .locator('button, a')
+          .filter({
+            visible: true,
+            hasText:
+              typeof name === 'string'
+                ? new RegExp(`^\\s*${name}\\s*$`, 'u')
+                : name,
+          })
           .first();
         await button.waitFor().catch(async () => {
           assert.fail(`no ${String(name)}: ${(await said()).slice(0, 2500)}`);
@@ -133,13 +139,13 @@ test('the owner clicks the step together, and a person delivers and collects a u
       assert.match(out, /Stock: 1 EA of .+ moves from .+ to .+\./u);
       assert.deepEqual(await u.sides(s), [1, 0], 'the review moved it');
       assert.equal((await u.booked(v.bookingId)).state, 'confirmed');
-      await press(/^Confirm/u);
+      await press(/^\s*Confirm/u);
       assert.deepEqual(await u.sides(s), [0, 1]);
       assert.equal((await u.booked(v.bookingId)).state, 'inUse');
 
       const back = await finish('pickup');
       assert.match(back, /Stock: 1 EA of .+ moves from .+ to .+\./u);
-      await press(/^Confirm/u);
+      await press(/^\s*Confirm/u);
       assert.deepEqual(await u.sides(s), [1, 0]);
       assert.equal((await u.booked(v.bookingId)).state, 'returned');
     } finally {
