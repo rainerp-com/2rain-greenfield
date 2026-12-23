@@ -688,6 +688,27 @@ function meterReadingsOf(
   );
 }
 
+/** MERGE-RECORDS-1: the civil day, in the plan's zone, on which a reviewed
+ * record can next be billed; no day while its end is unknown; null once its
+ * service has ended. `evidence` is what its review left. */
+export function upcomingCharge(
+  plan: Parameters<typeof compileRatePlan>[0],
+  evidence: BillingQuoteEvidence,
+): { readonly day: string | null } | null {
+  const next = dueArrearsCycle(compileRatePlan(plan).plan, evidence, {
+    upcoming: true,
+  });
+  return (
+    next && {
+      day:
+        next.nextBill &&
+        new Intl.DateTimeFormat('en-CA', { timeZone: evidence.zone }).format(
+          new Date(next.nextBill),
+        ),
+    }
+  );
+}
+
 async function readArrearsCycle(
   pool: Pool,
   {

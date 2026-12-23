@@ -28,7 +28,7 @@ import {
   dueNote,
   type ReviewedCharge,
 } from '../../packages/canonical-model/src/billing-running-charge.js';
-import { upcomingCharge } from '../../packages/domain/src/billing/arrears.js';
+import { dueArrearsCycle } from '../../packages/domain/src/billing/arrears.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
 import * as customization from '../../packages/customization/src/index.js';
 import {
@@ -121,13 +121,16 @@ test('MERGE-RECORDS-1: time that can still bring a charge names the day of its n
     schedule: object,
     evidence: { anchor: string; asOf: string; serviceEnd: string | null },
     components: object[] = [time],
-  ) =>
-    upcomingCharge(
+  ) => {
+    const next = dueArrearsCycle(
       { schedule, components } as unknown as Parameters<
-        typeof upcomingCharge
+        typeof dueArrearsCycle
       >[0],
-      { zone, ...evidence },
+      { zone, periodStart: evidence.anchor, ...evidence },
+      { upcoming: true },
     );
+    return next && { day: next.nextBill && next.nextBill.slice(0, 10) };
+  };
   const every28 = { kind: 'fixedDays', days: 28 };
   const start = '2026-06-01T06:00:00.000Z';
   const day20 = '2026-06-21T06:00:00.000Z';

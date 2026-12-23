@@ -28,6 +28,11 @@ import {
 export type { ServiceUseInput } from './service-use.js';
 import { withIssuedStart } from '../../../canonical-model/src/billing-refusals.js';
 
+type ServiceSpan = Pick<
+  BillingQuoteEvidence,
+  'zone' | 'anchor' | 'asOf' | 'serviceEnd'
+>;
+
 /** The service anchor survives invoice boundaries. A read cannot move the
  * accounting for prior coverage or make the next occurrence due early. */
 export function dueArrearsCycle(
@@ -39,7 +44,19 @@ export function dueArrearsCycle(
   /** s3b: `periodStart` is a coverage checkpoint; it is moved first
    * (reviewPeriodStart). */
   options?: { readonly checkpoint?: boolean },
+): { start: string; end: string } | null;
+/** MERGE-RECORDS-1: not what is due, but what can still fall due. */
+export function dueArrearsCycle(
+  plan: BillingPlan,
+  evidence: ServiceSpan & Pick<BillingQuoteEvidence, 'periodStart'>,
+  options: { readonly upcoming: true },
+): { readonly nextBill: string | null } | null;
+export function dueArrearsCycle(
+  plan: BillingPlan,
+  evidence: ServiceSpan & Pick<BillingQuoteEvidence, 'periodStart'>,
+  options?: { readonly checkpoint?: boolean; readonly upcoming?: boolean },
 ) {
+  if (options?.upcoming) return upcomingBill(plan, evidence);
   if (options?.checkpoint)
     evidence.periodStart = reviewPeriodStart(plan, evidence);
   const anchor = instant(evidence.anchor);
@@ -161,16 +178,13 @@ export function dueAdvanceCycles(
 
 /** MERGE-RECORDS-1: may time that is still to pass bring a charge under this
  * plan? Null once the service has ended by the review instant: all it owes is
- * due by then. Otherwise the civil day of the next bill, or no day when that
+ * due by then. Otherwise the instant of the next bill, or none when that
  * waits for an end nobody knows yet. `evidence` is what the review left, so
  * its service end is the one actual use set; cycles are the review's own. */
-export function upcomingCharge(
+function upcomingBill(
   plan: Pick<BillingPlan, 'schedule' | 'components'>,
-  evidence: Pick<
-    BillingQuoteEvidence,
-    'zone' | 'anchor' | 'asOf' | 'serviceEnd'
-  >,
-): { readonly day: string | null } | null {
+  evidence: ServiceSpan,
+): { readonly nextBill: string | null } | null {
   const asOf = instant(evidence.asOf);
   const anchor = instant(evidence.anchor);
   const end =
@@ -195,13 +209,7 @@ export function upcomingCharge(
       isAdvanceFee(c) ? [turns(c.occurrence.cadence, true)] : [],
     ),
   ].filter((at) => at !== null);
-  return {
-    day: next.length
-      ? new Intl.DateTimeFormat('en-CA', { timeZone: evidence.zone }).format(
-          Math.min(...next),
-        )
-      : null,
-  };
+  return { nextBill: next.length ? iso(Math.min(...next)) : null };
 }
 
 /** With service-use evidence, actual use first sets the service end, the
