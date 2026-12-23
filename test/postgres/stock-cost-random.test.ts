@@ -1,4 +1,4 @@
-// postgres-suite: postgres-207 (estimate 90 s)
+// postgres-suite: postgres-207 (estimate 120 s)
 /**
  * FREIGHT-COST-1: receive, sell, give back, freight, second freight and undo
  * in a random order, with costs in thirds of a cent. After every step the
