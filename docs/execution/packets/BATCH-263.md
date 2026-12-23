@@ -37,3 +37,34 @@ Branch `packet/BATCH-263` from `origin/packet/BATCH-262` `4b62de237`, merged aga
   - Integration 205, 206, 208, 210: an operation was looked up before the policy was asked (GREEN-TAG-1); a malformed list of operations is refused after it again. Integration 283: the test's own list was behind (an approval request also brings the words for its figures); no move ran without its yes.
   - The others (`g16-linked-reads-s2`, `owner-clicks-merge-customer`, `standing-authority`, `price-difference-account`) come cured with batches 261 and 262.
 - **The general rule (nothing stricter for a recorded change), each piece looked at:** no compile check became stricter. QUANTITY-1 reads only; HAS-NOW-1 refuses at the press; HOLDS-HOME-1 accepts more; LINE-HOST-1 allows clocks and a total refused before, and its refusals existed with other words; STEPS-2's checks ask only steps no design could hold before 193.
+
+## Gates
+@@GATES@@
+
+## Controls for GitHub (82 new, 33 whose text or place moved)
+New: BATCH-263 10, QUANTITY-1 12, HAS-NOW-1 19, HOLDS-HOME-1 7, LINE-HOST-1 12, STEPS-2 22. Moved: BOM-5 3, CANCEL-EFFECTS-1 2, CUSTOM-RESERVATION-SOURCE-1 2, FACTS-1 1, HAPPENED-1 1, PART-FOR-JOB-1 1, RESOURCE-ALLOCATION-1 1, STEPS-1 2, TIME-CLOCK-1 18, TIME-TOTALS-1 1, UNIT-STOCK-1 1. `expected-red validate`: 6,273 entries name live text, none of 262 is gone.
+- **Red and restored here:** @@CTL@@
+
+## Listed
+- **STEPS-TWO-ENTRIES-1, for the owner:** a company that keeps its stock in the books cannot take parts at their cost AND issue the invoice in one press. It is refused whole and in words, nothing wrong is posted; it works where parts are only counted. LEDGER-ENTRIES-1 is to lift it.
+- The clock rule is not offered on records whose people clock only on lines (owner's direction). Of the record itself the sentence tells how many people are clocked in, as HAS-NOW-1 has it.
+- An action whose own slip, bill or booking step may refuse promises no way back: that finish is silent. A company's bills keep the unit of a supplier's line as plain text that a step may set: it changes no amount.
+- Issue by hand of a draft that holds lines of the same job can end in "try again" on one side (STEPS-2). `record_has_now` still answers `clocks` for the older reader of 0265; nothing else reads it.
+- `hours of lines`: LINE-HOST-1's small points R2 to R4 as its review lists them.
+
+## Not verified
+- The controls not named above. The second full run. A real signed-in customer company; every browser walk but those named.
+- What each piece's own record lists.
+
+## For the owner, two sentences each
+- **One count of a line.** Ordered, taken, back, billed and credited are now counted in one place, so the page, the bill and the order advice say the same number. Nothing you see is asked of you; it only stops figures from disagreeing.
+- **Who has what now.** A unit's page says who has it, and a record does not finish while a unit is still out or somebody is clocked in: it names the button that brings it back. A clock somebody forgot does not lock the record.
+- **Parts kept for a job, without the built-in orders.** A company that does not use the built-in sales orders and shipments can hold parts for its own jobs. The parts stay kept until they are taken or let go.
+- **A clock on a line.** People can clock in on one task of a job, and the job adds up the hours. Closing the job says on which line somebody is still working.
+- **One press to finish.** An action can now also set a date or a choice, take the parts and issue the invoice, up to six steps. You read the parts, the customer, the dates and the total first, and all of it happens or nothing.
+
+## Test it yourself
+1. Open a task with "Open line" on a job, clock in, then try to close the job: it says on which line. Clock out and close it.
+2. Hand a unit over on a rental and press Close: it says that the unit is still out and which button brings it back.
+3. Customize, "A move also does a step": let Finish take the parts, bill and issue, with the date step ticked. Press Finish, read the figures, confirm; the parts are gone, the invoice has its number, and "How to undo it" stands on the job.
+4. Press the same Finish on a job without parts: it says what to press instead.
