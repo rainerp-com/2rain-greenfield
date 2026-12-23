@@ -229,6 +229,11 @@ import {
   type RecordApprovalGateway,
   type RecordApprovalRequest,
 } from '../../../packages/runtime/src/record-approvals.js';
+import {
+  nameApprovalSteps,
+  recordApprovalSteps,
+  recordApprovalStepRefusal,
+} from './approval-linked-step.js';
 
 /**
  * NARROW-SCREENS-1, BATCH-254: the rows a person reads before Confirm. A
@@ -1425,6 +1430,7 @@ export async function loadSurfaceComposition(
     : null;
   const approvals = await gateways.recordApprovals
     ?.history(view, { ...record, companyId: scope })
+    .then((requests) => nameRecordApprovals(view, gateways, requests))
     .catch(() => 'failed' as const);
   if (approvals !== undefined) data.approvals = approvals;
   if (gateways.taskJournal && journalsCanExist(surface)) {
@@ -2899,7 +2905,7 @@ export function renderCompositionChildren(
                     ' data-record-approval-decide',
                   )
                 : '';
-              return `<li><strong>${h(recordApprovalLabel(operations, request))}</strong> <span class="composition-business-status" data-status-role="${decision.role}">${decision.label}</span><dl class="record-fields">${recordApprovalTarget(request)}${recordApprovalFacts(request, fieldLabels)}</dl>${request.decisionReason ? `<div>${h(request.decisionReason)}</div>` : ''}${recordApprovalDecider(request)}${decide}</li>`;
+              return `<li><strong>${h(recordApprovalLabel(operations, request))}</strong> <span class="composition-business-status" data-status-role="${decision.role}">${decision.label}</span><dl class="record-fields">${recordApprovalTarget(request)}${recordApprovalFacts(request, fieldLabels)}</dl>${view && request.status !== 'DECLINED' && request.status !== 'CONSUMED' ? recordApprovalSteps(operations, request, (id) => recordTypeLabel(view, id)) : ''}${request.decisionReason ? `<div>${h(request.decisionReason)}</div>` : ''}${recordApprovalDecider(request)}${decide}</li>`;
             })
             .join('')}</ul></section>`,
     );
@@ -3153,6 +3159,84 @@ function resourceLabel(view: RequestRuntimeView, entityId: string): string {
       surfaceSourceEntityId(view, candidate) === entityId,
   );
   return page ? ownerLabel(page) : 'unit';
+}
+/**
+ * A record's display name through the entity's own record read (its get
+ * query and declared display field), under the viewer's grants; null when
+ * the viewer cannot read it or the type declares no display field.
+ */
+export async function recordDisplayName(
+  view: RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  gateways: { readonly queryGateway: Pick<SemanticQueryGateway, 'invoke'> },
+  entityId: string,
+  recordId: string,
+  company: string,
+): Promise<string | null> {
+  for (const surface of surfaces) {
+    let binding: ReturnType<typeof readCompiledSurfaceDataBinding>;
+    try {
+      binding = readCompiledSurfaceDataBinding(view, surface);
+    } catch {
+      continue;
+    }
+    const display = binding.displayFieldId;
+    if (
+      binding.query.queryType !== 'get' ||
+      binding.query.sourceEntityId !== entityId ||
+      !display
+    )
+      continue;
+    const scope = binding.query.legalEntityScope;
+    try {
+      const result = await gateways.queryGateway.invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: binding.query.queryId,
+        arguments: {
+          includeArchived: false,
+          recordId,
+          ...(scope && {
+            [scope.operand.parameterId]:
+              scope.cardinality === 'exactlyOne' ? company : [company],
+          }),
+        },
+      });
+      const row = result.records[0];
+      const value = row
+        ? (row.displayValues?.[display] ?? row.values[display])
+        : null;
+      return typeof value === 'string' && value.trim() !== '' ? value : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/** ONE-DOOR-1: approval requests with each linked record's name, as read. */
+export function nameRecordApprovals(
+  view: RequestRuntimeView,
+  gateways: { readonly queryGateway: Pick<SemanticQueryGateway, 'invoke'> },
+  requests: readonly RecordApprovalRequest[],
+): Promise<readonly RecordApprovalRequest[]> {
+  return nameApprovalSteps(requests, (entityId, recordId, company) =>
+    recordDisplayName(
+      view,
+      readCompiledSurfaceManifest(view).surfaces,
+      gateways,
+      entityId,
+      recordId,
+      company,
+    ),
+  );
+}
+/** The same, for a sentence about any linked record type. */
+export function recordTypeLabel(
+  view: RequestRuntimeView,
+  entityId: string,
+): string {
+  const label = resourceLabel(view, entityId);
+  return label === 'unit' ? 'linked record' : label;
 }
 const bookingZone = (data: CompositionData) =>
   data.bookings?.status === 'ready' ? data.bookings.zone : null;
@@ -7688,9 +7772,10 @@ export function recordApprovalForm(
       ?.approval?.requesterMayDecide ??
     false;
   const replacement = request.status === 'APPROVED';
+  const stepRefusal = recordApprovalStepRefusal(request);
   const buttons = `${
-    request.valuesHidden
-      ? `<p data-approval-read-required>${h(approvalReadSentence(request, requesterMayDecide))}</p>`
+    request.valuesHidden || stepRefusal
+      ? `<p data-approval-read-required>${h(stepRefusal ?? approvalReadSentence(request, requesterMayDecide))}</p>`
       : `<button name="decision" value="APPROVED">${replacement ? 'Replace approval' : 'Approve'}</button>`
   }${replacement ? '' : '<button name="decision" value="DECLINED">Decline</button>'}`;
   return `<form method="post" action="/?recordApprovals"${attribute}><input type="hidden" name="approvalId" value="${h(request.approvalId)}"><label>Reason <textarea name="reason" required maxlength="1000"></textarea></label>${buttons}</form>`;

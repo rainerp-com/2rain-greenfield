@@ -1587,7 +1587,7 @@ async function handleRequest(
           const requests = await approvalGateway.worklist(view);
           return renderRecordApprovals(
             view,
-            requests,
+            await nameRecordApprovals(view, gateways, requests),
             outcome,
             await gateways.recordMerges?.landing(
               view as never,
@@ -2923,7 +2923,7 @@ function writeHtml(
       : gzipSync(result.html, { level: 6 }),
   );
 }
-import { assistantCompany } from './surface-runtime.js';
+import { assistantCompany, nameRecordApprovals } from './surface-runtime.js';
 export { assistantCompany, type AssistantCompany } from './surface-runtime.js';
 export type { FormFillEndpoint } from './form-fill.js';
 

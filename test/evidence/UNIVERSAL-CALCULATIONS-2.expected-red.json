@@ -541,9 +541,9 @@
     {
       "name": "stored-total-refreshed-by-header-rederive",
       "claim": "Fix round 3 (1a): a header write that re-derives its lines re-reads its own stored totals over them in the same transaction; the stored total is never left at the lines' earlier values.",
-      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "                const ownTotalChanges = lineChanges.length\n",
-      "replacement": "                const ownTotalChanges = false\n",
+      "file": "packages/postgres-provider/src/record-move-after.ts",
+      "original": "      const own = lines.length ? await parts.own() : [];\n",
+      "replacement": "      const own: Changes = [];\n",
       "test": {
         "files": ["test/postgres/universal-calculations-2.test.ts"]
       },
