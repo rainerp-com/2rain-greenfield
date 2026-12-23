@@ -1,7 +1,7 @@
 # SHARED-NAMES-1 — A one-company role may see the names of records every company shares, and nothing else of them
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51229724316
 Branch `packet/SHARED-NAMES-1` from `packet/BATCH-253`, with older-controls-254, REPAIR-EDGES-1 and APPROVAL-FORM-2 `80cc687ae` merged. Design: `claude/design-SHARED-LISTS-1`, slices 3 and 4, narrowed to NAMES ONLY as the owner agreed on 2026-12-22. Critical: migration 0240 (0233 on its own branch; BATCH-256 renumbered it), operation reader 151.
 
 ## Today, missing, slice
