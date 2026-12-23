@@ -60,8 +60,8 @@
       "name": "gt-refused-part-left-out",
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
       "claim": "All or nothing: were the refusal of the opened record passed over, the unit would come back bookable with no check and nobody told.",
-      "original": "            throw partRefusal(step, plan.label, kind, error) ?? error;",
-      "replacement": "            if (!partRefusal(step, plan.label, kind, error)) throw error;",
+      "original": "            throw partRefusal(step, plan.label, kind, error, move) ?? error;",
+      "replacement": "            if (!partRefusal(step, plan.label, kind, error, move)) throw error;",
       "test": {
         "files": ["test/postgres/returned-unit-rules.test.ts"],
         "namePattern": "a return whose check cannot be opened is refused in words and changes nothing"

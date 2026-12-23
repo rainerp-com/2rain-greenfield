@@ -24,11 +24,11 @@ const wall = (minutes: number) =>
     .format(new Date(Date.now() + minutes * 60_000))
     .replace(' ', 'T');
 
-export async function returnedUnitWorld(name: string) {
-  const w = await edgesWorld(
-    name,
-    edgesRelease([], undefined, composeUnstocked()),
-  );
+export async function returnedUnitWorld(
+  name: string,
+  release = edgesRelease([], undefined, composeUnstocked()),
+) {
+  const w = await edgesWorld(name, release);
   const { world, TYPES } = w;
   const admin = async <T>(run: (pool: pg.Pool) => Promise<T>) => {
     const pool = new pg.Pool({ connectionString: world.databaseUrl, max: 2 });

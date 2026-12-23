@@ -71,6 +71,58 @@ export interface OpenedRecordHost {
   }): Promise<number>;
 }
 
+/**
+ * What a person was told a confirmation opens: the record type and its first
+ * moves. The page always shows it; any other trusted entry says so itself,
+ * and says nothing when nobody read it.
+ */
+export interface ConfirmedOpening {
+  readonly entityId: string;
+  readonly moves: readonly string[];
+}
+export const openingOf = (opens: OpenedRecordDefinition): ConfirmedOpening => ({
+  entityId: opens.entityId,
+  moves: opens.moves ?? [],
+});
+export const sameOpening = (
+  opens: OpenedRecordDefinition,
+  confirmed: ConfirmedOpening | undefined,
+): boolean =>
+  confirmed !== undefined &&
+  confirmed.entityId === opens.entityId &&
+  JSON.stringify(confirmed.moves) === JSON.stringify(opens.moves ?? []);
+
+/** What a confirmation opens besides its own step, and the first move it
+ * makes there, in words: on the page and in the assistant's plan alike. */
+export function openedRecordSentence(
+  catalog: readonly RegisteredOperationDefinition[],
+  operationIds: readonly string[],
+  label: (entityId: string) => string,
+): string | null {
+  const opens = catalog.find(
+    (op) => op.opens && operationIds.includes(op.operationId),
+  )?.opens;
+  if (!opens) return null;
+  const find = (operationId: string) =>
+    catalog.find((op) => op.operationId === operationId);
+  const moves = (opens.moves ?? []).map((operationId) => {
+    const { effect, label: name } = find(operationId) ?? {};
+    const linked =
+      effect?.kind === 'transitionStateEffect'
+        ? (effect.linkedSteps ?? []).map(
+            (step) =>
+              `“${find(step.operationId)?.label ?? 'a step'}” on the linked ${label(step.targetEntityId)}`,
+          )
+        : [];
+    return `“${name ?? 'a move'}”${linked.length ? ` (which also does ${linked.join(' and ')})` : ''}`;
+  });
+  return `The same confirmation also opens one ${label(opens.entityId)} record${opens.lines ? ', with its lines' : ''}. If it cannot be opened, nothing is recorded.${
+    moves.length
+      ? ` Its first move is made at once: ${moves.join(', or if that is not possible ')}.`
+      : ''
+  }`;
+}
+
 /** A refusal in words, as the page and the assistant already show one. */
 export function openedRecordRefusal(message: string): Error {
   return Object.assign(new Error(message), {
@@ -107,17 +159,23 @@ export function partRefusal(
   label: string,
   part: 'add' | 'line' | 'move',
   error: unknown,
+  /** The label of the first move that was refused, when there is one. */
+  move?: string,
 ): Error | null {
   if (!(error instanceof Error)) return null;
   const code = String((error as { code?: unknown }).code ?? '');
   const start = `${step} was not recorded, because it also opens a ${label} record and that was refused.`;
   if (code === 'SEMANTIC_OPERATION_POLICY_DENIED')
     return openedRecordRefusal(
-      `${start} You need permission to ${part === 'move' ? 'make its first move' : part === 'line' ? 'add its lines' : 'add one'}. Nothing was changed.`,
+      `${start} You need permission to ${part === 'move' ? `make its first move${move ? `, “${move}”` : ''}` : part === 'line' ? 'add its lines' : 'add one'}. Nothing was changed.`,
     );
   if (code === 'MODULE_LINKED_STEP_REFUSED')
     return openedRecordRefusal(
-      `${start} The record it moves changed meanwhile. Nothing was changed; try again.`,
+      ['stale', 'tryAgain'].includes(
+        String((error as { reason?: unknown }).reason),
+      )
+        ? `${start} The record it moves changed meanwhile. Nothing was changed; try again.`
+        : `${start} The record its first move also moves could not be moved. Nothing was changed.`,
     );
   if (!WORDED.has(code) || !/[.!?]\)?$/u.test(error.message.trim()))
     return null;
