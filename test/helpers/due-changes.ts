@@ -135,6 +135,23 @@ export const serviceDue = (extra: Json = {}): Json => ({
   ...extra,
 });
 
+/** A machine itself, every so many days or hours, said as numbers. */
+export const checkDue = (): Json => ({
+  kind: 'declareDue',
+  entity: DUE.machine,
+  followUp: DUE.relation('job_machine'),
+  label: DUE.yearly,
+  every: '365',
+  unit: 'day',
+  soonDays: '30',
+  meter: 'Hours',
+  useAmount: '500.5',
+  useSoon: '10',
+  doneStates: [DUE.state('job_done')],
+  doneDay: DUE.field('job_done_on'),
+  startDay: DUE.field('machine_last_checked'),
+});
+
 /** Types, readings, the button, then the rule; each its own change. */
 export const dueChain = (): Json[] => [
   { kind: 'changeSet', patches: dueTypes() },

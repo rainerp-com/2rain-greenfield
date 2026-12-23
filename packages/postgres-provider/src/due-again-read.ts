@@ -343,6 +343,9 @@ export function createDueAgainGateway(options: {
         await client.query("SELECT set_config('statement_timeout',$1,true)", [
           String(REPORT_READER_POLICY.statementMs),
         ]);
+        // One statement of many short steps: compiling it first (JIT) costs
+        // more than running it over ten thousand records.
+        await client.query("SELECT set_config('jit','off',true)");
         // A whole company is joined by hashing. Its steps are worked out in
         // the statement, so the planner has no counts for them and would
         // otherwise compare every record with every reading, one by one.

@@ -69,7 +69,7 @@ test('what is due again on the pages', { timeout: 900_000 }, async (t) => {
         const all = await page(`/?due&company=${w.company}&show=all`);
         assert.match(
           text(all),
-          /Overdue: 1 · Due soon: 0 · Not known: 0 · Not due yet: 1/u,
+          /Overdue: 1 · Due soon: 0 · Not known: 2 · Not due yet: 1/u,
         );
         // 172.5 - 100 = 72.5 used of 50: 22.5 over, due at 150.
         assert.match(text(all), /at 150 Hours, 22\.5 over/u);
@@ -77,9 +77,8 @@ test('what is due again on the pages', { timeout: 900_000 }, async (t) => {
         const now = await page(`/?due&company=${w.company}`);
         assert.match(text(now), /Grease/u);
         assert.doesNotMatch(text(now), /Belts/u);
-        const other = await page(
-          `/?due&company=${w.company}&type=${DUE.machine}`,
-        );
+        assert.match(text(now), /No day it was last done/u);
+        const other = await page(`/?due&company=${w.company}&type=${DUE.job}`);
         assert.match(other, /data-due-refusal="undeclared"/u);
         await page('/?due&show=nonsense', 404);
         const list = await page(`/?surface=${DUE_NS}:surface.custom_plan_list`);
@@ -144,6 +143,35 @@ test('what is due again on the pages', { timeout: 900_000 }, async (t) => {
         assert.equal(HIRE, `${DUE_NS}:entity.custom_hire`);
       });
 
+      await t.test('due on the thing itself, said as numbers', async () => {
+        const saw = await w.add('machine', { name: 'Saw' });
+        await w.add(
+          'reading',
+          { read_on: plusDays(today, -2), hours: '500' },
+          { machine: saw.recordId },
+        );
+        const row = async () =>
+          (
+            await w.list({
+              record: { entityId: DUE.machine, id: saw.recordId },
+            })
+          ).rows[0]!;
+        assert.equal((await row()).status, 'unknown');
+        let job = await w.add(
+          'job',
+          { done_on: plusDays(today, -360), hours: '10' },
+          { machine: saw.recordId },
+        );
+        job = await w.press('custom_job_action_start', job);
+        await w.press('custom_job_action_finish', job);
+        // 365 - 360 = 5 days, within 30. 500 - 10 = 490 of 500.5: 10.5 left.
+        const done = await row();
+        assert.deepEqual(
+          [done.status, done.daysLeft, done.use?.used, done.use?.left],
+          ['soon', 5, '490', '10.5'],
+        );
+      });
+
       await t.test('ten thousand records in under a second', async () => {
         // Copies of three stored rows, made by the test's own database login.
         const { table, column } = await w.tables();
@@ -202,9 +230,10 @@ test('what is due again on the pages', { timeout: 900_000 }, async (t) => {
         const used = Array.from({ length: RECORDS }, (_, i) => (i + 1) % 120);
         const want = {
           overdue: used.filter((u) => u > 100).length + 1,
-          soon: used.filter((u) => u >= 75 && u <= 100).length,
+          soon: used.filter((u) => u >= 75 && u <= 100).length + 1,
           later: used.filter((u) => u < 75).length + 1,
-          unknown: 0,
+          // The machine's own rule: nobody said when any was last checked.
+          unknown: RECORDS + 2,
         };
         const timed = async (label: string) => {
           const times: number[] = [];
@@ -215,7 +244,7 @@ test('what is due again on the pages', { timeout: 900_000 }, async (t) => {
             assert.match(
               text(html),
               new RegExp(
-                `Overdue: ${String(want.overdue)} · Due soon: ${String(want.soon)} · Not known: 0 · Not due yet: ${String(want.later)}`,
+                `Overdue: ${String(want.overdue)} · Due soon: ${String(want.soon)} · Not known: ${String(want.unknown)} · Not due yet: ${String(want.later)}`,
                 'u',
               ),
             );

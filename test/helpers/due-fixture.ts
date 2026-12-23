@@ -12,7 +12,7 @@ import {
   parseCustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
-import { DUE, DUE_NS, dueChain } from './due-changes.js';
+import { DUE, DUE_NS, checkDue, dueChain } from './due-changes.js';
 import { rentalApplication } from './line-totals-fixture.js';
 
 type Json = Record<string, unknown>;
@@ -52,10 +52,11 @@ export function dueRelease(chain: readonly Json[] = dueChain()) {
 }
 
 export const HIRE = `${DUE_NS}:entity.custom_hire`;
-/** The same design with a Hire that books a Machine. */
+/** The same design with a second rule and a Hire that books a Machine. */
 export function dueBookingChain(): Json[] {
   const chain: Json[] = [
     ...dueChain(),
+    checkDue(),
     {
       kind: 'addRecordType',
       label: 'Hire',
