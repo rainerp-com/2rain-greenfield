@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/RETURN-CREDIT-1` from `packet/BATCH-257` e6a60db35 (RETURN-PART-2 joined), f903acc18 merged before the last gates. Critical: money. **No migration, permission kind, role, change kind or AI exception.** Reader rung 157 and shards 258 to 262 are provisional: that branch still moves and integration renumbers them.
+Branch `packet/RETURN-CREDIT-1` from `packet/BATCH-257` e6a60db35 (RETURN-PART-2 joined), 9bf2909d5 merged at the end. Critical: money. **No migration, permission kind, role, change kind or AI exception.** Reader rung 157 is provisional: that branch still moves. The six PostgreSQL files stand in shards 214, 216, 221, 230, 250 and 251 (256 is the most a GitHub matrix holds).
 
 ## Start
 - **Exists:** "Put back" names the billed lines and says that nothing was credited (`line-position.ts`); a credit note takes back chosen invoice lines, never more than was billed (0241); a button of a record that makes another through that type's own create (`docgen-capability-executor.ts`); "Add to <type>".

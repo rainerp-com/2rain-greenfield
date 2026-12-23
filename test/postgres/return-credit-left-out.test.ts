@@ -1,4 +1,4 @@
-// postgres-suite: postgres-262 (estimate 100 s)
+// postgres-suite: postgres-250 (estimate 100 s)
 /**
  * RETURN-CREDIT-1: what is not credited, and why, in the words a person reads:
  * goods never billed, sent out again, on a line that changed since, on another
