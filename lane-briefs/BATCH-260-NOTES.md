@@ -61,3 +61,6 @@ Do not join it before its JOIN NOW line. When it comes it already contains your 
 
 ## For batch 261, from READ-RIGHT-1's review
 `booking-task.ts` `name()` in BOOKING-EDGES-1, GREEN-TAG-1 and FACTS-1 takes the first plain get, on a rental order the bookings query: after READ-RIGHT-1 use `pinnedRecordReadQuery`. New callers of `recordReadState` drop `readBackQueryId`. `approval-linked-step.ts` with STEPS-1: keep both `undeclared` and `whenRefused`.
+
+## RETURN-CREDIT-1 with BILL-TAKEN-1 brings itself onto packet/BATCH-260 (its lane runs round 3)
+Do not join it before its JOIN NOW line. READERS, a correction: ONE-DOOR-1's 173 is an OPERATION rung (not surface). From now on whoever joins 260 takes numbers above the highest of ANY family on your tip, in the order of joining; SERVICE-DUE-1, RETURN-CREDIT-1, INVOICE-WORDS-1, FREIGHT-COST-1 and PART-FOR-JOB-1 all have promised numbers below that. Write the final list into your record.
