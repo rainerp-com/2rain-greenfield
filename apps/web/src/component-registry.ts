@@ -21,6 +21,11 @@ import {
 import type { LinkedFigures } from '../../../packages/canonical-model/src/record-linked-figures.js';
 import type { RecordInvoiced } from '../../../packages/canonical-model/src/record-invoiced.js';
 import { DEFAULT_AGE_BANDS } from '../../../packages/canonical-model/src/grouped-aggregate-v2.js';
+import {
+  renderSendingFilter,
+  withSentColumn,
+  type ListSending,
+} from './document-send.js';
 import type { ContactRecordEvent } from '../../../packages/runtime/src/document-gateway.js';
 import type { RecordInquirySection } from './record-inquiries.js';
 import type { RecordInquiry } from '../../../packages/runtime/src/record-inquiry.js';
@@ -340,6 +345,8 @@ export interface DeclaredListRenderData {
    * column id. A column whose read is absent or withheld is not shown.
    */
   readonly charges?: Readonly<Record<string, ChargesSoFar>>;
+  /** MARK-SENT-1: absent on a type whose documents nobody sends. */
+  readonly sending?: ListSending;
   readonly state: DeclaredListState;
 }
 
@@ -566,6 +573,8 @@ export type SurfaceDataRenderState =
       readonly ratePrices?: string;
       /** RUNNING-CHARGE-2: what this record has been charged so far. */
       readonly chargeSoFar?: string;
+      /** MARK-SENT-1: whether this issued document was sent. */
+      readonly documentSent?: string;
       readonly bookingSetActions?: string;
       /** LINKED-STEP S1 (note §7): the linked hand-overs this record shows. */
       readonly linkedStepRuns?: string;
@@ -1379,9 +1388,14 @@ function renderDataGrid(context: SurfaceComponentContext): string {
       detail
         ? surfaceHref(detail, record.recordId, record.archived, context)
         : null;
-    const charged = withRunningCharges(
+    const sent = withSentColumn(
       context.surface.list,
       data.records,
+      data.declaredList.sending,
+    );
+    const charged = withRunningCharges(
+      sent.list,
+      sent.records,
       data.declaredList.charges ?? {},
     );
     return slotPanel(
@@ -1431,6 +1445,9 @@ function renderDataGrid(context: SurfaceComponentContext): string {
         selectionCell: hasNamedSlot(context.surface, 'bulkActions')
           ? (record, title) => selectionCell(formId, record, recordLabel, title)
           : null,
+        ...(data.declaredList.sending
+          ? { sending: data.declaredList.sending }
+          : {}),
         state: data.declaredList.state,
       })}${renderBookedStock(data.bookedStock)}`,
       'data-grid-slot',
@@ -7211,6 +7228,8 @@ export function withRunningCharges(
 
 export interface DeclaredListRenderInput {
   readonly base: URLSearchParams;
+  /** MARK-SENT-1: the "Issued, not sent" filter, on a type we send. */
+  readonly sending?: ListSending;
   /** RUNNING-CHARGE: why a row's running charge cell is blank, if it is. */
   readonly chargeRefusal?: (
     record: SemanticRecordDto,
@@ -7559,9 +7578,13 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   // What the view says about itself (who it is filtered to, what it is pinned
   // to) and Export stay outside the disclosure: a phone that never opens
   // Filter still reads why a List is empty and can still export it.
+  const sendingFilter = renderSendingFilter(
+    input.sending,
+    (change) => `/?${declaredListParameters(state, base, change).toString()}`,
+  );
   const notes =
-    viewerNotice || pinnedFilters || undeclaredPins
-      ? `<div class="list-notes">${viewerNotice}${pinnedFilters}${undeclaredPins}</div>`
+    viewerNotice || pinnedFilters || undeclaredPins || sendingFilter
+      ? `<div class="list-notes">${viewerNotice}${pinnedFilters}${undeclaredPins}${sendingFilter}</div>`
       : '';
   const controlBar = `<div class="list-bar">${notes}${controls}${exportControl}</div>`;
   const sortState = new Map(
@@ -7749,7 +7772,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     })
     .join('');
   const emptyViewHref =
-    narrowed || (activeView && !viewIsUnfiltered(activeView))
+    narrowed || state.sending || (activeView && !viewIsUnfiltered(activeView))
       ? (input.unfilteredHref ?? allRecordsHref(base, list))
       : null;
   const empty =

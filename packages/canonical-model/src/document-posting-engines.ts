@@ -29,7 +29,9 @@ import {
   LINE_COST_OBJECT_OPERATION_READER,
   CREDIT_LINES_OPERATION_READER,
   declaresCreditLines,
+  declaresDocumentSending,
   declaresTargetIssue,
+  DOCUMENT_SENDING_OPERATION_READER,
   ISSUE_APPLY_OPERATION_READER,
   TARGET_ISSUE_OPERATION_READER,
   openItemPostingReaderFloors,
@@ -344,6 +346,9 @@ export function postingOperationReaderFloors(
   // target without applying its source.
   if (declaresTargetIssue(revision))
     declared.push(TARGET_ISSUE_OPERATION_READER);
+  // MARK-SENT-1: a runtime below this rung cannot read the declared choice.
+  if (declaresDocumentSending(revision))
+    declared.push(DOCUMENT_SENDING_OPERATION_READER);
   // DEFERRED-REVENUE-1: a runtime below rung 133 would credit a line to be
   // recognized over time straight to its income role.
   if (declaresRecognition(revision))

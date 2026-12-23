@@ -76,6 +76,12 @@ export const DeclareOpenItemSchema = z.strictObject({
     minimumDigits: z.int().min(1).max(12).optional(),
     start: z.int().min(1).max(1_000_000_000).optional(),
   }),
+  /**
+   * MARK-SENT-1: "notMarked" leaves "Mark as sent" and the "Issued, not sent"
+   * filter out of this document; "marked" gives them to a supplier's one.
+   * Absent: a customer's document has them, a supplier's does not.
+   */
+  sending: z.enum(['marked', 'notMarked']).optional(),
 });
 
 export const DeclareOpenItemApplicationSchema = z.strictObject({
@@ -427,6 +433,7 @@ export function applyDeclareOpenItem(
             },
           }
         : {}),
+      ...(patch.sending === undefined ? {} : { sending: patch.sending }),
     },
   ];
   return null;

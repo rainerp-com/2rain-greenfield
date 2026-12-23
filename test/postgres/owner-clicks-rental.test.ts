@@ -365,6 +365,27 @@ test('an owner alone builds, prices and bills a booked record by clicking', asyn
         await o.press('Confirm Issue');
         assert.match(await o.text(), /Number RI-000001/u);
 
+        // MARK-SENT-1: the app sends nothing. The invoice waits on "Issued,
+        // not sent" until the owner says how it went out.
+        await o.sidebar('Rental invoice');
+        await o.press('Issued, not sent (1)');
+        await o.openRow('Customer A', 'Not sent yet');
+        await o.fill('Sent on', today);
+        await o.fill('How it was sent', 'Email');
+        await o.fill('Sent to', 'Customer A, accounts');
+        await o.press('Mark as sent');
+        assert.deepEqual((await o.preview()).rows, [
+          [today, 'Email', 'Customer A, accounts'],
+        ]);
+        await o.press('Confirm mark as sent');
+        assert.ok(
+          (await o.text()).includes(
+            `Sent on ${today}, by email, to Customer A, accounts. Recorded by `,
+          ),
+        );
+        await o.sidebar('Rental invoice');
+        assert.match(await o.text(), /Issued, not sent \(0\)/u);
+
         // Billed and issued: the order still owes nothing new.
         await o.sidebar('Rental orders');
         await o.open('Order 1');

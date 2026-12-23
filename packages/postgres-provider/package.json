@@ -13,6 +13,7 @@
     "./booking-capability-executor": "./src/booking-capability-executor.ts",
     "./time-clock": "./src/time-clock.ts",
     "./work-log": "./src/work-log.ts",
+    "./document-send": "./src/document-send.ts",
     "./composed-application-runtime": "./src/composed-application-runtime.ts",
     "./pool-client-errors": "./src/pool-client-errors.ts",
     "./connector-secrets": "./src/connector-secrets.ts",

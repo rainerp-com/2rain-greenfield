@@ -359,6 +359,7 @@ export async function startComposedApplication(
         lineStockPosition: lineStockPositionRead(runtime.queryGateway),
         bookedStock: bookedStockRead(runtime.queryGateway),
         chargesSoFar: runtime.chargesSoFar,
+        documentSends: runtime.documentSends,
         recordInvoiced: runtime.recordInvoiced,
         raisedFrom: runtime.raisedFrom,
         linkedFigures: runtime.linkedFigures,
