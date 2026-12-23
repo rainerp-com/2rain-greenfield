@@ -82,9 +82,9 @@ export interface InvoiceLinks {
 const unavailable = (): never => {
   throw new Error('RECORD_INVOICED_UNAVAILABLE');
 };
-const getOf = (entityId: string) =>
+export const getOf = (entityId: string) =>
   `${entityId.replace(':entity.', ':query.')}_get`;
-const listOf = (entityId: string) =>
+export const listOf = (entityId: string) =>
   `${entityId.replace(':entity.', ':query.')}_list`;
 
 const keyPrefix = (...parts: readonly string[]) =>
@@ -259,7 +259,7 @@ export function billedTo(
   ]);
 }
 
-async function readRecord(
+export async function readRecord(
   queries: Queries,
   view: RequestRuntimeView,
   company: string,
@@ -292,7 +292,7 @@ async function readRecord(
 }
 
 /** Every live line of one invoice, whole or not at all. */
-async function readLines(
+export async function readLines(
   queries: Queries,
   view: RequestRuntimeView,
   company: string,
@@ -349,7 +349,7 @@ async function readLines(
 }
 
 /** A stored value; one the person may not read stops the whole figure. */
-function cell(row: SemanticRecordDto, fieldId: string): string | null {
+export function cell(row: SemanticRecordDto, fieldId: string): string | null {
   if (row.withheldFieldIds?.includes(fieldId) || !(fieldId in row.values))
     return unavailable();
   const value = row.values[fieldId];

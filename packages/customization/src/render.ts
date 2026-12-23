@@ -1,4 +1,5 @@
 import { PART_RETURNS_SENTENCE } from '../../canonical-model/src/line-stock.js';
+import { billStageChanges } from './bill-stage-words.js';
 import { chargeStagesSentence } from './charge-stages.js';
 import {
   BY_NAME_COPIES_SENTENCE,
@@ -1041,6 +1042,8 @@ export function renderReleaseDiff(input: {
   }
   // BUILDER-EXISTING-1: the same for records of a type already in use.
   lines.push(...existingRecordSentences(from, to));
+  // BILL-LINES-STAGE-1: in which stages it is billed, when no one chose them.
+  lines.push(...billStageChanges(from, to));
   const activeTemplates = (definition: DiffDefinition) =>
     new Map(
       (definition.documentTemplatePointers ?? []).flatMap(

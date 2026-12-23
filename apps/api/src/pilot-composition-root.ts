@@ -20,6 +20,7 @@ import {
   staffReviewWithdraw,
 } from '../../../packages/postgres-provider/src/staff-field-preview.js';
 import { chargesSoFar } from '../../../packages/postgres-provider/src/charge-so-far.js';
+import { unbilledLinesRead } from '../../../packages/postgres-provider/src/unbilled-lines-read.js';
 import { documentSendReader } from '../../../packages/postgres-provider/src/document-send.js';
 import { stockNumberTraceRead } from '../../../packages/postgres-provider/src/stock-number-trace.js';
 import { stockNumbersRead } from '../../../packages/postgres-provider/src/stock-numbers-read.js';
@@ -267,6 +268,8 @@ export async function createPilotApplication(options: {
           storedInvoiceLinks(pool),
         ),
         raisedFrom: raisedFromRead(queryGateway, storedInvoiceLinks(pool)),
+        // BILL-LINES-STAGE-1: said before a move that ends the billing.
+        unbilledLines: unbilledLinesRead(pool, queryGateway),
         // COST-MANY-1: linked records' own figures beside this record's.
         linkedFigures: recordLinkedFiguresRead(
           queryGateway,

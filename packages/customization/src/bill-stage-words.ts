@@ -1,0 +1,124 @@
+import {
+  billStagesOf,
+  chosenBillStages,
+  listOr,
+  type BillStage,
+} from '../../canonical-model/src/bill-stages.js';
+
+/**
+ * BILL-LINES-STAGE-1: the one choice "Billed in these stages" of a button that
+ * bills lines or clocked time, for the Customize forms, the assistant, the
+ * author's preview and the approver's text. It is stored as the limit such a
+ * button could always carry (`gate`).
+ */
+export const BILL_STAGES_HINT =
+  'Tick the stages in which it is billed. A draft made in one of them can be issued only while the record is in one of them. Tick none to bill in every stage except one the record is cancelled in: a stage no action leaves, with the meaning Blocked or reached only by actions marked as cancelling.';
+
+const quoted = (stages: readonly BillStage[]) =>
+  listOr(stages.map((stage) => `“${stage.label}”`));
+
+/** The chosen stages in the lifecycle's order, or the sentence that says why not. */
+export function chosenStages(
+  stages: readonly BillStage[] | undefined,
+  chosen: readonly string[] | undefined,
+): readonly string[] | undefined {
+  if (!chosen?.length) return undefined;
+  if (chosen.some((id) => !stages?.some((stage) => stage.id === id)))
+    throw new Error(
+      stages?.length
+        ? `Choose listed stages in which it is billed: ${stages.map((s) => s.label).join(', ')}.`
+        : 'This record has no stages: it can always be billed.',
+    );
+  return stages!.filter(({ id }) => chosen.includes(id)).map(({ id }) => id);
+}
+
+/** What the author reads beside the preview; empty for a record without stages. */
+export function billStagesSentence(
+  stages: readonly BillStage[] | undefined,
+  chosen: readonly string[] | undefined,
+): string {
+  if (!stages?.length) return '';
+  if (chosen?.length)
+    return `Billed only while the record is ${quoted(stages.filter((s) => chosen.includes(s.id)))}.`;
+  const cancelled = stages.filter((s) => s.cancelled);
+  const unmarked = stages.filter((s) => s.unmarkedEnd);
+  return [
+    cancelled.length
+      ? `Billed in every stage except ${quoted(cancelled)}.`
+      : 'Billed in every stage.',
+    ...(unmarked.length ? [unmarkedWords(unmarked)] : []),
+  ].join(' ');
+}
+const unmarkedWords = (stages: readonly BillStage[]) =>
+  `No action leaves ${quoted(stages)}, and nothing says whether that is a finish or a cancellation, so it is billed there too.`;
+
+interface Definition {
+  readonly documentGenerations?:
+    | readonly {
+        readonly operationId: string;
+        readonly label: string;
+        readonly sourceEntityId: string;
+        readonly gateStateIds?: readonly string[] | undefined;
+        readonly target: { readonly kind: string };
+      }[]
+    | undefined;
+  readonly entities: readonly unknown[];
+}
+
+/** For the approver: where a change starts or stops the billing of a stage. */
+export function billStageChanges(from: Definition, to: Definition): string[] {
+  const said: string[] = [];
+  for (const button of to.documentGenerations ?? []) {
+    if (button.target.kind !== 'bill') continue;
+    const stages = billStagesOf(to, button.sourceEntityId);
+    if (!stages.length) continue;
+    const type = `“${String(
+      (
+        to.entities.find(
+          (e) =>
+            (e as { entityId?: string }).entityId === button.sourceEntityId,
+        ) as { label?: string } | undefined
+      )?.label ?? button.sourceEntityId,
+    )}”`;
+    const name = `“${button.label}”`;
+    const before = from.documentGenerations?.some(
+      (g) => g.operationId === button.operationId,
+    )
+      ? billStagesOf(from, button.sourceEntityId)
+      : null;
+    if (chosenBillStages(button)) {
+      const added = stages.filter(
+        ({ id }) =>
+          before &&
+          button.gateStateIds?.length &&
+          !button.gateStateIds.includes(id) &&
+          !before.some((s) => s.id === id),
+      );
+      if (added.length)
+        said.push(
+          `${name} does not bill a ${type} that is ${quoted(added)}: the stages it bills in were chosen before.`,
+        );
+      continue;
+    }
+    const cancelled = stages.filter((s) => s.cancelled);
+    if (!before) {
+      if (cancelled.length)
+        said.push(
+          `${name} bills a ${type} in every stage except ${quoted(cancelled)}.`,
+        );
+      const unmarked = stages.filter((s) => s.unmarkedEnd);
+      if (unmarked.length) said.push(`${name}: ${unmarkedWords(unmarked)}`);
+      continue;
+    }
+    const was = (id: string) => before.find((s) => s.id === id);
+    const stopped = cancelled.filter(({ id }) => !was(id)?.cancelled);
+    if (stopped.length)
+      said.push(
+        `${name} does not bill a ${type} that is ${quoted(stopped)}: that is a cancelled record. A draft made before stays, and what was issued stays billed.`,
+      );
+    const again = stages.filter((s) => !s.cancelled && was(s.id)?.cancelled);
+    if (again.length)
+      said.push(`${name} bills a ${type} that is ${quoted(again)} again.`);
+  }
+  return said;
+}
