@@ -79,3 +79,6 @@ BOOKING-EDGES-1 asks `unitNow` (the unit after an exchange) inside `linkedIn` in
 
 ## FREIGHT-COST-1 brings itself onto packet/BATCH-260 (its lane runs round 3)
 Do not join it before its JOIN NOW line. Its migration must stand after 0258_merged_stock and stay the last that restates stock functions; whoever restates one of those later keeps the added cents.
+
+## For 261, from BOOKING-EDGES-1's seventh review
+The join notes stand in reviews/BOOKING-EDGES-1.md on origin/claude/review-BOOKING-EDGES-1 ("Join notes for BATCH-261"). In short: ONE-DOOR-1 binds what `stepDoes` answers AND which unit is meant; GREEN-TAG-1's opening links go into `holdLinks` and `record_hold_link`, with a test that compares the two; FACTS-1 calls `unitNow` with `taking` false; STEPS-1: `typeOf`, `saySteps` and `#exchangeStage` go through ALL steps, a cancel with several steps lets go once; READ-RIGHT-1 changes `name()` and `readHolds`.
