@@ -1,6 +1,6 @@
 # EARLY-OUT-1 — a unit picked up before the agreed start is billed without waiting for it to come back
 
-Status: STOP (work in progress: the last gates of review round 1 are running)
+Status: STOP (review round 2 says REVISE at 3b99c061b; it is being fixed on this branch)
 CI tier: pending full
 Branch `packet/EARLY-OUT-1` from `packet/BATCH-256` 38bb5b898 (its final tip, merged in review round 1) with `packet/RATE-START-1` 48c013864 merged. Money: Critical. No migration, permission, grant, Customize change kind, AI exception or dependency. One surface reader rung (154, provisional).
 
@@ -59,11 +59,13 @@ Branch `packet/EARLY-OUT-1` from `packet/BATCH-256` 38bb5b898 (its final tip, me
 - **RATE-START-1**: its rung is 153 and its shards 252, 253 and 255 here; its rollback world is `billing-remade-world.ts`, because BATCH-256 has another `billing-rollback-world.ts`.
 - **DAILY-STEP**: ask the review what is due, never the agreed start.
 
-## Controls (`test/evidence/EARLY-OUT-1.expected-red.json`; CONTROLS_HERE)
+## Controls (`test/evidence/EARLY-OUT-1.expected-red.json`; all 16 and the re-pointed one red and restored in the sandbox)
 `eo1-hour-before-start-charged`, `eo2-start-not-moved`, `eo2-refusals-left-out`, `eo3-old-rule-clamped`, `eo4-no-choice-becomes-a-choice`, `eo5-moved-months-priced-anew`, `eo6-old-reader-admits`, `eo7-approver-not-told`, `eo8-rule-remade-with-other-start`, `eo9-start-not-kept-with-line`, `eo10-line-silent`, `eo11-only-the-first-start-carried`, `eo12-agreed-start-edited-prices-anew`, `eo13-billed-period-loses-its-checkpoint`, `eo14-two-prices-guessed`, `eo15-early-hours-untold`. Re-pointed: `rs1-other-form-billed-anew`; without its check a moved start is now refused too (the carried price list is not the new rule's), so its claim says that.
 
 ## Gates (round 1)
-GATES_HERE
+- PostgreSQL (Node 22.22.2, sandbox PostgreSQL 16), 48 files, 257 passed, 0 failed: `early-out-moves` 8 (new), `early-out` 8, `rate-start` 8, `-corrections` 10, `rate-rule-remade` 9, `rate-card` 18, `rate-price-form` 9, `customer-price-form` 15, all 22 `billing-*` 107, the four `charge-so-far*` 20, `booking-times` 5, `booking-slot-tracked` 2, `-ui-tasks` 4, `rental-invoice-journey` 5, `engine-role-binding` 5, `build-eval-rate-plans` 6, `staff-stored-charge` 2, `time-billing` 10, `narrow-screens-charges` 1, `owner-clicks-rental` 1, `three-in-one-rental`, `-together`, `-rates`, `-long-rates` 1 each (the last two failed first on RATE-START-1's new sentence; they now read it as BATCH-258 does).
+- Unit 3,431 (three core shards) and compile-perf 5; integration 475, compiler 236; 0 failed. Architecture 403 passed, 6 failed: the known six. The walkthrough shard did not run (it waited for the architecture lock).
+- Typecheck, production build, eslint and prettier on touched files, boundaries, app release, `regen-shared --check`, `expected-red validate` (5,408): green.
 - Before it, by the build lane at 895846d5e: 31 PostgreSQL files 201 passed, unit 3,808, integration 475, compiler 243, 0 failed; architecture 403 passed and the six that also fail on `packet/BATCH-256` in a sandbox (real Docker, a user other than root).
 
 ## Not verified
