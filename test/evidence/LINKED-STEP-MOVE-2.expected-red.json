@@ -96,8 +96,8 @@
       "name": "linked-step-exchange-said",
       "claim": "Exchanging one linked step for another on the same action is never signed as no change. The mutant compares steps by ID alone again (review B1).",
       "file": "packages/customization/src/render.ts",
-      "original": "  const same = (a: Step, b: Step) => canonicalize(a) === canonicalize(b);\n",
-      "replacement": "  const same = (a: Step, b: Step) => a.stepId === b.stepId;\n",
+      "original": "    return bare(a) === bare(b);",
+      "replacement": "    return a.stepId === b.stepId;",
       "test": {
         "files": ["test/unit/linked-move-approval.test.ts"],
         "namePattern": "^(?:exchanging the linked step of a move in one change set is said in words: another move, another booking step, another link)$"
