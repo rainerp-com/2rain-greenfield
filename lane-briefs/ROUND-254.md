@@ -470,3 +470,9 @@ Fresh gates on the final code, the red runs of all 12 controls, a true record (r
 5. For each sentence an owner or approver reads: a test that the thing it promises works when done.
 6. Part (d), the join with 262 and HAS-NOW-1 are batch 263's: write down what it needs (J1 to J8 of the review) and do NOT merge 262. Finish gates, controls, record.
 If the first lane still pushes, merge it. Push the fix ALONE first as `fix(LINE-HOST-1): review round 1 code done`. Last commit `fix(LINE-HOST-1): review round 1 done`.
+
+## HAS-NOW-1: ACCEPTED at e35be22e0 (reviews/HAS-NOW-1.md on origin/claude/review-HAS-NOW-1). For its lane, to finish
+Cure rest case (b) as the review tried it (after Return, Close has a step on the same unit that must first be brought by hand to another stage: Write off is silent), if it stays about two lines and no record is locked in; else list it. List (a): after Return the record can only end by taking something again. Real counts for `@@CTL@@` and `@@GATES@@`, a true status line, LOST-UNIT-1, claim 4 (End may close a hire whose booking is still open). All 19 controls red. Last commit `fix(HAS-NOW-1): review round 2 done`.
+
+## HOLDS-HOME-1: ACCEPTED at 6085ece26 (reviews/HOLDS-HOME-1.md on origin/claude/review-HOLDS-HOME-1). For its lane, to finish
+Do not merge 262 (batch 263 does). Small: the assertion about "Incoming" or "Open demand" in `holds-ordered-for-removed` can never fail: assert that neither "Open demand" nor "Sales orders" is there; the exit test pins an upper bound and asserts that what is left without both modules compiles; a control for 0263 and one for a list figure shown as 0; the record says `holds-equal-figures` does not compare Reserved and Available on the page, and what must happen to live sales reservations before the modules go. Gates, controls, then `docs(HOLDS-HOME-1): BUILT`.
