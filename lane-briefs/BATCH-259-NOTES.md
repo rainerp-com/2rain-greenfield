@@ -6,3 +6,10 @@ Numbers promised: SERVICE-DUE-1 reader 163, shards 266 to 268; PART-FOR-JOB-1 re
 - BOOKING-EDGES-1: not yet (round 5 is being built). GREEN-TAG-1: after it, by its own lane (ruling THE OPENED RECORD TAKES THE UNIT OVER, ROUND-254.md).
 - MERGE-RECORDS-1: accepted; its own lane brings it onto the final 258 first (ROUND 4 in ROUND-254.md).
 - EARLY-OUT-1: its lane merges 258 itself (ROUND 2 in ROUND-254.md).
+
+## BOOKED-NUMBER-1 (r2 ACCEPT at e0dac36e9; joins AFTER UNIT-EXCHANGE-1 and MERGE-RECORDS-1)
+- Migration 0248 -> the next free number (0256 if MERGE-RECORDS-1 holds 0254 and 0255). Ten controls, three code comments, the guarantees document and `test/performance/booked-number-lines.ts` name the old number.
+- UNIT-EXCHANGE-1 also replaces `booking_stock_shown`, and git shows NO conflict: the later migration must hold BOTH additions.
+- Also with UNIT-EXCHANGE-1: `booking_stock_numbers` narrows to the unit's own hand-over that has not come back (exact clauses in reviews/BOOKED-NUMBER-1.md); a test: after an exchange the new unit does not carry the old unit's number.
+- Before joining, list again which live functions GREEN-TAG-1 and BOOKING-EDGES-1 replace: `booked_stock_plan`, `booking_stock_keep`, `reservation_stock_keep`, `booking_stock_shown`.
+- All 12 controls must be red in the full run (only 2 ran after the rewrite). Take batch 258's split ci.yml and regenerate.
