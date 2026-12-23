@@ -60,9 +60,9 @@ Branch `packet/RATE-START-1` from `packet/RATE-CARD-1` c5c473640 with `packet/BA
 
 ## Gates (round 2)
 - PostgreSQL, 0 failed (node's counts): `rate-rule-remade` 9 (new; all 8 cases red before the fix), `billing-binding-rollback` 10, `rate-start-corrections` 10, `rate-start` 8, `rate-card` 18, `rate-price-form` 9, `customer-price-form` 15, `charge-so-far` 8, `-possession` 6, `-periods` 3, `-at-end` 3, `billing-drafts` 8, `billing-binding-possession` 16, `billing-many-bindings` 12, `billing-many-possession` 1, `billing-terms-compiler` 14, `-cycle-journeys` 6, `rental-invoice-journey` 5, `build-eval-rate-plans` 6; clicked: `owner-clicks-rate-card` 1, `owner-clicks-rental` 1.
-- Unit: running. Integration 472, compiler 236.
+- Unit 3,672 of 3,672 (`record-import-task` failed once because a formatting change was not yet committed; 5 of 5 on the committed tree). Integration 472, compiler 236.
 - Typecheck, production build, eslint and prettier on touched files, boundaries, app release, `regen-shared --check`, `expected-red validate` (5,195 entries).
-- Architecture: running.
+- Architecture 398 pass, 6 fail; the same six fail here on the reviewed tip 7854c738e (four need `docker ps`; two expect a lease that cannot be written).
 
 ## Not verified
 Full CI. A clock change in autumn on PostgreSQL (pure tests only). Whether the live assistant follows the guidance (no model call). `check:language-coverage` and `check:reachability` need a whole CI run. The refusal on the order page ("charge so far") was not read there: it is the same function Generate asks. The claim block covers round 2.
