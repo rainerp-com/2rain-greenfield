@@ -173,7 +173,13 @@ test('month by month, each billed month keeps its own price when the start moves
     try {
       added = cents(hire.pressAll(now + HOUR));
     } catch (error) {
-      assert.equal((error as Error).message, 'billing.negativeDifference');
+      // Two days are two days of May in June: neither price is right.
+      assert.match(
+        (error as Error).message,
+        to - from >= DAY
+          ? /^billing\.movedAcrossPrices: /u
+          : /^billing\.negativeDifference$/u,
+      );
     }
     assert.ok(
       added.reduce((a, b) => a + b, 0) <= 20000,

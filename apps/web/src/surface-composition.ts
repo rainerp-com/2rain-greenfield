@@ -98,6 +98,7 @@ import {
   pressNotesHtml,
   pressOutcomeWords,
 } from './press-notes.js';
+import { earlyHoursNotice } from './booking-early-charge.js';
 import { uncertainFailure } from './task-refusal-certainty.js';
 import {
   actionBookingSlot,
@@ -5246,6 +5247,18 @@ async function submitTaskStage(
               : ''
           }</section>`
         : '';
+      // EARLY-OUT-1: what time before the agreed start costs, before the yes.
+      const earlyNotice = earlyHoursNotice(
+        view,
+        current.action,
+        current.data.record.values,
+        {
+          inputs: collected,
+          statedAt,
+          zone: bookingZone(current.data),
+          now: Date.now(),
+        },
+      );
       const prepared = Object.freeze({
         id: randomUUID(),
         inputs:
@@ -5284,11 +5297,11 @@ async function submitTaskStage(
         ...(stepPreview && { stepShown: shownStep(stepPreview) }),
       });
       current.prepared = prepared;
-      if (apply) applyPrepared = true;
+      if (apply && !earlyNotice) applyPrepared = true;
       else
         return taskDocument(
           () =>
-            `<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${reviewed?.kind === 'reviewed' && reviewed.notice ? `<div role="alert" data-task-review-notice><p>${h(reviewed.notice)}</p></div>` : ''}${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
+            `<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${reviewed?.kind === 'reviewed' && reviewed.notice ? `<div role="alert" data-task-review-notice><p>${h(reviewed.notice)}</p></div>` : ''}${earlyNotice ? `<div role="status" data-task-early-charge><p>${h(earlyNotice)}</p></div>` : ''}${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
           inputs,
           prepared,
         );

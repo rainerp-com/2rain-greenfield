@@ -471,14 +471,14 @@ async function openHires(
         return words(shown.html);
       };
       /** The invoice lines of this hire, in the order drafted. */
-      const lines = async () =>
+      const lines = async (on: string | null = null) =>
         (
           await pool.query<{ cents: string; line: string }>(
             `SELECT l.cents::text AS cents, l.line_id::text AS line
              FROM platform.billing_charge_lines l
              JOIN platform.billing_charge_sets s USING (tenant_id,environment_id,charge_set_id)
-            WHERE s.service_record=$1 ORDER BY l.period_start, l.line_id`,
-            [recordId],
+            WHERE s.service_record=$1 AND ($2::uuid IS NULL OR s.document_id=$2) ORDER BY l.period_start, l.line_id`,
+            [recordId, on],
           )
         ).rows;
       const reasons = async () => {
@@ -530,7 +530,7 @@ async function openHires(
         ).rows[0]!.id;
       const issue = async () => {
         const id = await invoice();
-        const total = (await lines()).reduce((all, l) => all + +l.cents, 0);
+        const total = (await lines(id)).reduce((all, l) => all + +l.cents, 0);
         // The company's business day, never the UTC date.
         const { tenantId, environmentId } = app.runtime.identity;
         const today = (
@@ -549,7 +549,7 @@ async function openHires(
         });
         assert.equal(dated.outcome, 'succeeded', JSON.stringify(dated));
         const drafted = await Promise.all(
-          (await lines()).map(({ line }) =>
+          (await lines(id)).map(({ line }) =>
             world.read('custom_hire_invoice_lines', line),
           ),
         );
@@ -585,6 +585,7 @@ async function openHires(
       };
       return {
         recordId,
+        clock,
         get,
         post,
         out,
