@@ -377,8 +377,8 @@
       "name": "merge-not-due-yet",
       "claim": "Nothing due yet is not billed: a record whose time still runs blocks, with the day of its next bill. The mutant takes a zero that is due now for the whole answer.",
       "file": "packages/postgres-provider/src/record-merge.ts",
-      "original": "                ...(cell.running\n",
-      "replacement": "                ...(cell.running && Date.now() < 0\n",
+      "original": "    ...(cell.running\n",
+      "replacement": "    ...(cell.running && Date.now() < 0\n",
       "test": {
         "files": ["test/postgres/merge-running-time.test.ts"]
       },
