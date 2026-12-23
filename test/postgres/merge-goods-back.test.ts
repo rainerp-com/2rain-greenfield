@@ -105,7 +105,7 @@ test('goods that went back keep their supplier and their part until they are cre
     // What stock cost is read through an action that takes it at its cost.
     await w.setup!.enableIssue(op.takeOut);
     await w.setup!.enable(op.putBack);
-    const { blocks, preview } = mergesOf(w);
+    const { blocks, preview, merge } = mergesOf(w);
     const pair = async (name: string) => ({
       old: await w.supplier(name + '-OLD'),
       kept: await w.supplier(name + '-NEW'),
@@ -262,6 +262,16 @@ test('goods that went back keep their supplier and their part until they are cre
         words,
         /received as R-P-OLD can no longer be sent back to the supplier on their receipt\. Send back first/u,
       );
+      await merge(PART, p.part, p.other);
+      await w.agree('after the merge');
+      const late = await w.draftReturn(bought, [{ quantity: '1' }]);
+      const before = await w.balances();
+      await assert.rejects(
+        w.review(late.id, op.sendBack),
+        /was merged into another item.+these goods cannot be sent back here\./su,
+        'the person confirms a return that cannot be made',
+      );
+      assert.deepEqual(await w.balances(), before);
     });
 
     await t.test(

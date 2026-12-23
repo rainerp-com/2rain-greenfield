@@ -214,7 +214,9 @@ export class DocumentStockExecutor {
           throw new InventoryPostingError(
             'INVENTORY_ITEM_MERGED',
             itemMergedSentence(
-              await stockInBooks(client, company),
+              await withModuleRuntimeRole(client, () =>
+                stockInBooks(client, company),
+              ),
               binding.block.effect === 'sendBack',
             ),
           );
