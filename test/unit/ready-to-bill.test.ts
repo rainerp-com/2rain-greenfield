@@ -14,6 +14,8 @@ import {
   isChargeStopped,
   refuseStoppedCharge,
 } from '../../packages/postgres-provider/src/billing-generate.js';
+import { reasonOf } from '../../packages/postgres-provider/src/charge-so-far.js';
+import { overBilledWords } from '../../packages/customization/src/rate-price-words.js';
 import type {
   ChargeSoFar,
   DueNow,
@@ -164,6 +166,57 @@ test('only what is known to be due is counted; what is not known is said apart',
   assert.doesNotMatch(rest, /Work out the rest|not looked at yet/u);
 });
 
+test('a record billed too much so far stands in a group of its own, with the amount', () => {
+  const words = overBilledWords({ cents: '10000', goesOn: true });
+  assert.equal(
+    words,
+    'Billed 100.00 more than the time costs so far; it is taken off the next bills, or credit it. After a credit, bill that part by hand: the next bills still take it off.',
+  );
+  assert.equal(
+    overBilledWords({ cents: '10000', goesOn: false }),
+    'Billed 100.00 more than the time costs; no later bill can take it off, so credit it.',
+  );
+  const over = (unbilled: string, due: Partial<DueNow> = {}) => ({
+    ...(charge(unbilled, due) as Extract<ChargeSoFar, { status: 'charge' }>),
+    billed: '2000.00',
+    overBilled: [words],
+  });
+  const html = renderReadyPage(
+    'Orders',
+    pageOf([
+      row('one', over('0.00')),
+      // Another rule of the same record has something due.
+      row('two', over('50.00')),
+      row('three', charge('0.00')),
+    ]),
+    links,
+    true,
+  );
+  assert.match(html, /2 are billed too much so far\./u);
+  const group = /aria-label="Billed too much so far">[\s\S]*?<\/section>/u.exec(
+    html,
+  )?.[0];
+  assert.ok(group, 'a record billed too much is not on the list');
+  assert.equal(group.split(words).length, 3);
+  assert.ok(group.includes('/r/one') && group.includes('CAD 2,000.00'));
+  assert.doesNotMatch(group, /\/r\/three|<button|checkbox/u);
+  assert.match(html, /name="bill_two" value="50\.00"/u);
+});
+
+test('a draft made before a correction that is owed no more is named, not left out', () => {
+  const html = renderReadyPage(
+    'Orders',
+    pageOf([row('one', charge('0.00', { outdated: true }))]),
+    links,
+    true,
+  );
+  assert.match(
+    html,
+    /aria-label="Not billed from here"[\s\S]*not owed as it stands/u,
+  );
+  assert.doesNotMatch(html, /name="bill_one"/u);
+});
+
 test('a row names the draft that stands already, and its day in the business’s own zone', () => {
   const html = renderReadyPage(
     'Orders',
@@ -206,4 +259,15 @@ test('one question decides whether a record may be charged at all', async () => 
       error.message === 'Nothing was drafted. a is a quote.',
   );
   assert.ok(!isChargeStopped(new Error('other')));
+  // The list and the charge so far say the stop's own sentence, also where
+  // several rules bill the record: it is about the record, not about a rule.
+  const stopped = await refuseStoppedCharge(reads, [
+    () => Promise.resolve('This order is a quote. Approve it first.'),
+  ]).catch((error: unknown) => error);
+  for (const rule of [null, 'Time rates'])
+    assert.equal(
+      reasonOf(stopped, rule),
+      'This order is a quote. Approve it first.',
+      'the list does not say why a record is not charged',
+    );
 });

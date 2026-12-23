@@ -6932,7 +6932,7 @@ function declaredStatusRole(
 export const chargeSplit = (
   charge: Extract<ChargeSoFar, { readonly status: 'charge' }>,
 ) =>
-  `${moneyText(charge.billed)} billed, ${moneyText(charge.unbilled)} not yet billed${charge.atEnd === null ? '' : `. ${atEndNote(charge)}`}`;
+  `${moneyText(charge.billed)} billed, ${moneyText(charge.unbilled)} not yet billed${charge.atEnd === null ? '' : `. ${atEndNote(charge)}`}${charge.overBilled ? `. ${charge.overBilled.join(' ')}` : ''}`;
 
 /**
  * RUNNING-CHARGE: the List as this page shows it -- a charge column the viewer

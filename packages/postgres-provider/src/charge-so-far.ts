@@ -6,7 +6,10 @@ import { setImmediate as nextTurn } from 'node:timers/promises';
 
 import type { Pool } from 'pg';
 
-import { billingEvidenceQuery } from '../../canonical-model/src/billing.js';
+import {
+  billingEvidenceQuery,
+  hasBillingPriceReached,
+} from '../../canonical-model/src/billing.js';
 import { BillingReviewRefusal } from '../../canonical-model/src/billing-evidence.js';
 import { reading } from '../../canonical-model/src/billing-refusals.js';
 import { liveCoverage } from '../../canonical-model/src/billing-charge-set.js';
@@ -29,6 +32,7 @@ import {
   bindingRefusal,
   chargeGroup,
   isChargeStopped,
+  stoppedSentence,
   MOST_PERIODS,
   pressedOnList,
   untilNothingIsDue,
@@ -162,7 +166,9 @@ const refusedCell = (
 ): ChargeSoFar => ({ status: 'refused', reason, ...(kind && { kind }) });
 
 /** A row's reason, in words a person can read; never an internal message. */
-function reasonOf(error: unknown, rule: string | null): string {
+export function reasonOf(error: unknown, rule: string | null): string {
+  const stopped = stoppedSentence(error);
+  if (stopped !== null) return stopped;
   if (
     error instanceof BillingReviewRefusal &&
     error.code === 'billing.coverageUnknown' &&
@@ -208,18 +214,23 @@ class LaterError extends TooManyPeriodsError {}
 /** The bounded work of one page: `row()` counts one row's periods. */
 function pageWork(now: () => number) {
   const until = now() + PAGE_MS;
+  // The time began before the page's own reads: the first row is always
+  // worked out, so that asking again always gets further.
+  let first: object | null = null;
   let shared = PERIODS_SHARED;
   let turn: Promise<void> = Promise.resolve();
   return {
     row() {
       let periods = 0;
       let release: (() => void) | undefined;
+      const self = {};
       return {
         /** Before a row's charges are worked out: other people's requests are
          * served first, and past the page's time it is not begun. */
         async admit() {
           await nextTurn();
-          if (now() > until)
+          first ??= self;
+          if (first !== self && now() > until)
             throw new LaterError(
               'The records on this page take too long to work out together. Open this record to see its charge.',
             );
@@ -332,13 +343,23 @@ export function chargesSoFar(
         ? ruleReads(view, p.bindings)
         : [],
     );
+    if (!(await maySee(view, [...new Set(reads)], [], company)))
+      return { status: 'withheld' };
+    // Whoever may read the prices but not the invoices gets no figure, only
+    // that too much is billed, where a rule could leave that unsaid.
+    const unseen = !(await maySee(
+      view,
+      [],
+      [found.drafts.documentEntityId, issued.item.lines!.entityId],
+      company,
+    ));
     if (
-      !(await maySee(
-        view,
-        [...new Set(reads)],
-        [found.drafts.documentEntityId, issued.item.lines!.entityId],
-        company,
-      ))
+      unseen &&
+      !plans.some(
+        (p) =>
+          p.bindings?.drafts?.generateOperationId ===
+            found.drafts.generateOperationId && hasBillingPriceReached(p),
+      )
     )
       return { status: 'withheld' };
     if (!records.length) return { status: 'read', cells: {} };
@@ -373,22 +394,23 @@ export function chargesSoFar(
     const coverageOf = new Map(
       covered.map((row) => [`${row.record} ${row.plan}`, row]),
     );
-    const facts = input.due
-      ? await withTrustedRequestRead(pool, context, (client) =>
-          billingPageFacts(
-            client,
-            storage,
-            issued,
-            { tenantId: view.tenantId, environmentId: view.environmentId },
-            {
-              company,
-              entityId: entity.entityId,
-              records: [...revisions.keys()],
-              zone: group[0]!.b.agreedInterval!.zone,
-            },
-          ),
-        )
-      : null;
+    const facts =
+      input.due && !unseen
+        ? await withTrustedRequestRead(pool, context, (client) =>
+            billingPageFacts(
+              client,
+              storage,
+              issued,
+              { tenantId: view.tenantId, environmentId: view.environmentId },
+              {
+                company,
+                entityId: entity.entityId,
+                records: [...revisions.keys()],
+                zone: group[0]!.b.agreedInterval!.zone,
+              },
+            ),
+          )
+        : null;
     const draftedPlans = new Set(group.map(({ plan }) => plan.id));
     const work = pageWork(now);
     const readRow = async (recordId: string): Promise<ChargeSoFar> => {
@@ -459,6 +481,7 @@ export function chargesSoFar(
             drafting: r.drafting,
             reasons: r.reasons,
             ...(r.next && { waits: nextDueWords(r.plan, r.next) }),
+            ...(r.overBilled !== undefined && { overBilled: r.overBilled }),
             currency: r.plan.currency,
             asOf: r.reviewed.evidence.asOf,
             reviewStatus: r.reviewStatus,
@@ -488,6 +511,11 @@ export function chargesSoFar(
               billed.flatMap((period) => dueSince(period) ?? []).sort()[0] ??
               null,
             why: billed.flatMap(whyDue),
+            ...(!billed.length &&
+              fact.drafts.length > 0 &&
+              firsts.some(
+                ({ set }) => set.status === 'draft' && set.withdraw.length,
+              ) && { outdated: true as const }),
           },
         };
       } catch (error) {
@@ -517,6 +545,15 @@ export function chargesSoFar(
       CONCURRENCY,
       readRow,
     );
+    if (unseen) {
+      const overBilled = [...rows].flatMap(([recordId, cell]) =>
+        cell.status === 'charge' && cell.overBilled ? [recordId] : [],
+      );
+      return {
+        status: 'withheld',
+        ...(overBilled.length > 0 && { overBilled }),
+      };
+    }
     return { status: 'read', cells: Object.fromEntries(rows) };
   }
 

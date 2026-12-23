@@ -28,7 +28,7 @@ const MINUTE = 60_000;
 export type Reviewed = ReturnType<typeof review>;
 /** Cents billed above what the time costs until the review; 0n when none. */
 export const overOf = (result: Reviewed) =>
-  BigInt(('overBilledCents' in result && result.overBilledCents) || '0');
+  BigInt(('overBilled' in result && result.overBilled?.cents) || '0');
 
 export function billing(agreed: number) {
   let coverage: BillingCoverage = EMPTY_BILLING_COVERAGE;

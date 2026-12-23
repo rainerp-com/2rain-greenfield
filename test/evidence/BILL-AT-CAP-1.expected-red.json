@@ -294,6 +294,140 @@
           "expected": "an unknown charge is called due"
         }
       ]
+    },
+    {
+      "name": "bc15-too-much-unsaid",
+      "claim": "More billed than the time costs is always stated (silent harm: a customer pays 1,000.00 too much for months, the program knows it and says \"Nothing more is due now\").",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "  return overBilled ? { ...review, next: undefined, overBilled } : review;\n",
+      "replacement": "  return overBilled ? { ...review, next: undefined } : review;\n",
+      "test": {
+        "files": ["test/unit/bill-at-cap-over.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-at-cap-over.test.ts",
+          "name": "a standstill recorded after three bills: 1,000.00 too much is said every day, then the hire catches up",
+          "expected": "billed too much, and nobody is told"
+        },
+        {
+          "file": "test/unit/bill-at-cap-over.test.ts",
+          "name": "within the 2 days a correction may reach back: 100.00 too much is said for as long as it lasts",
+          "expected": "billed too much, and nobody is told"
+        },
+        {
+          "file": "test/unit/bill-at-cap-over.test.ts",
+          "name": "back before the agreed end: too much is said until the end and after it",
+          "expected": "day 44\\.5 of 90"
+        },
+        {
+          "file": "test/unit/bill-at-cap-over.test.ts",
+          "name": "a hand-over taken back after its bill: all of the bill is too much",
+          "expected": "0n !== 100000n"
+        }
+      ]
+    },
+    {
+      "name": "bc16-short-hire-fails",
+      "claim": "A hire billed early and back before its agreed end is reviewed (harm: every press fails until that end, and the other price rules of the record are not billed).",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "    if (periods[0]!.start >= end) return null;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/bill-at-cap-over.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-at-cap-over.test.ts",
+          "name": "billed early, back before the agreed end: nothing is due, and nothing goes wrong",
+          "expected": "Invalid billing prefix"
+        }
+      ]
+    },
+    {
+      "name": "bc17-withdrawn-period-waits",
+      "claim": "An ended period whose draft was withdrawn after a correction is offered at the next press (silent harm: 1,000.00 owed and not billed for two weeks, and nobody is told).",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "  if (early && !cycle) cycle = unbilledPeriod(early.periodsOf);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/bill-at-cap-over.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-at-cap-over.test.ts",
+          "name": "a draft withdrawn after a correction gives its period back at the next press",
+          "expected": "an ended period whose draft was withdrawn waits"
+        }
+      ]
+    },
+    {
+      "name": "bc18-stop-sentence-lost",
+      "claim": "The list says why a record as it stands now is not charged, in the words of what stops it.",
+      "file": "packages/postgres-provider/src/charge-so-far.ts",
+      "original": "  if (stopped !== null) return stopped;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/ready-to-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ready-to-bill.test.ts",
+          "name": "one question decides whether a record may be charged at all",
+          "expected": "the list does not say why a record is not charged"
+        }
+      ]
+    },
+    {
+      "name": "bc19-too-much-not-listed",
+      "claim": "\"Ready to bill\" shows a record billed too much so far in a group of its own, also when nothing is due on it.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "    if (charge.overBilled)\n      over.push(",
+      "replacement": "    if (charge.overBilled?.length === 0)\n      over.push(",
+      "test": {
+        "files": ["test/unit/ready-to-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ready-to-bill.test.ts",
+          "name": "a record billed too much so far stands in a group of its own, with the amount",
+          "expected": "2 are billed too much so far"
+        }
+      ]
+    },
+    {
+      "name": "bc20-reached-form-billed-on",
+      "claim": "A rule made again under its own name without billing at the reached price (or with it) never prices time its earlier form billed.",
+      "file": "packages/canonical-model/src/billing-charge-set.ts",
+      "original": "          (!line.fence.pricedAt || !!line.fence.reached !== reached)",
+      "replacement": "          (!line.fence.pricedAt || (reached && !line))",
+      "test": {
+        "files": ["test/unit/rate-other-form.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-other-form.test.ts",
+          "name": "a rule made again with or without billing at the reached price is another form",
+          "expected": "other|Expected values"
+        }
+      ]
+    },
+    {
+      "name": "bc21-unseen-too-much-untold",
+      "claim": "A person who may read the prices but not the invoices is told that too much is billed, without the figure.",
+      "file": "packages/postgres-provider/src/charge-so-far.ts",
+      "original": "        ...(overBilled.length > 0 && { overBilled }),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bill-at-cap-over.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-at-cap-over.test.ts",
+          "name": "BILL-AT-CAP-1: too much billed is said, a short hire is reviewed, a withdrawn draft gives its period back > the hand-over corrected after the bill: the page, the review and the list say how much, until it is gone",
+          "expected": "a person who may not see amounts is told nothing"
+        }
+      ]
     }
   ]
 }

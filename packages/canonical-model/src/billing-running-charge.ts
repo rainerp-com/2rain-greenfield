@@ -31,6 +31,9 @@ export type ChargeSoFar =
        * when it is, for each rule that bills a period once its price is
        * reached. */
       readonly waits?: readonly string[];
+      /** BILL-AT-CAP-1: more is billed than the time until now costs, in
+       * words with the amount, for each rule of which that is so. */
+      readonly overBilled?: readonly string[];
       /** What "Ready to bill" says beside the amount, when it asked. */
       readonly due?: DueNow;
     }
@@ -65,12 +68,19 @@ export interface DueNow {
   readonly why: readonly string[];
   readonly hold: string | null;
   readonly touched: string | null;
+  /** A draft stands that was made before a correction, and nothing is due. */
+  readonly outdated?: true;
 }
 
 /** A page's charges: `withheld` when the viewer may not read the prices or
  * the invoices (the column is left out, never shown as zero). */
 export type ChargesSoFar =
-  | { readonly status: 'withheld' }
+  | {
+      readonly status: 'withheld';
+      /** The records billed too much so far, named to a person who may read
+       * the prices but not the invoices, without any figure. */
+      readonly overBilled?: readonly string[];
+    }
   | {
       readonly status: 'read';
       readonly cells: Readonly<Record<string, ChargeSoFar>>;
@@ -101,6 +111,7 @@ export interface ReviewedCharge {
   readonly waitsForEnd: boolean;
   readonly reasons?: readonly string[];
   readonly waits?: string;
+  readonly overBilled?: string;
 }
 
 /** Every price rule of one record together, as one Generate drafts them. */
@@ -145,6 +156,9 @@ export function chargeSoFarOf(rules: readonly ReviewedCharge[]): ChargeSoFar {
     }),
     ...(rules.some((rule) => rule.waits) && {
       waits: rules.flatMap((rule) => (rule.waits ? [rule.waits] : [])),
+    }),
+    ...(rules.some((rule) => rule.overBilled) && {
+      overBilled: rules.flatMap((rule) => rule.overBilled ?? []),
     }),
   };
 }

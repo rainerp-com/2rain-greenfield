@@ -288,6 +288,7 @@ import type {
   GuideTask,
   RoleGuideOutcome,
 } from '../../../packages/customization/src/learn-guide.js';
+import { OVER_BILLED_UNSEEN } from '../../../packages/customization/src/rate-price-words.js';
 import { ROLE_GUIDE_HREF, type RoleGuidePage } from './role-guide.js';
 import {
   guideTourEndHref,
@@ -4004,11 +4005,27 @@ export function renderReadyPage(
         `<tr>${cells(row, charge, charge.due.hold)}${mayBill ? readyCell('Bill again', `<form method="post"><input type="hidden" name="billPress" value="again"><input type="hidden" name="billKey" value="${key}"><button type="submit" class="secondary-action" name="${PICK}${row.recordId}" value="${charge.unbilled}">Bill this again</button></form>`) : ''}</tr>`,
       );
     else {
+      // What another rule of the record billed too much is said here too.
+      const over =
+        charge.overBilled?.map((words) => ` ${words}`).join('') ?? '';
       cents += BigInt(charge.unbilled.replace('.', ''));
       ready.push(
-        `<tr>${mayBill ? readyCell('Pick', `<input type="checkbox" name="${PICK}${row.recordId}" value="${charge.unbilled}" aria-label="Bill ${escapeHtml(row.name)}" checked>`) : ''}${cells(row, charge, why)}</tr>`,
+        `<tr>${mayBill ? readyCell('Pick', `<input type="checkbox" name="${PICK}${row.recordId}" value="${charge.unbilled}" aria-label="Bill ${escapeHtml(row.name)}" checked>`) : ''}${cells(row, charge, why + over)}</tr>`,
       );
     }
+  }
+  const over: string[] = [];
+  for (const row of page.rows) {
+    const { charge } = row;
+    if (charge.status !== 'charge') continue;
+    if (charge.overBilled)
+      over.push(
+        `<tr>${readyCell('Record', `<a href="${escapeHtml(links.record(row.recordId))}">${escapeHtml(row.name)}</a>`)}${readyCell('Customer', escapeHtml(row.customer))}${readyCell('Billed so far, before tax', escapeHtml(`${charge.currency} ${moneyText(charge.billed)}`))}${readyCell('What is too much', escapeHtml(charge.overBilled.join(' ')))}</tr>`,
+      );
+    if (charge.due?.outdated)
+      left.push(
+        `<tr>${cells(row, charge, 'Its draft invoice was made before a correction and is not owed as it stands. Open the record and generate its charges there before anybody issues it.')}</tr>`,
+      );
   }
   for (const row of page.rows)
     if (row.charge.status === 'refused')
@@ -4055,7 +4072,7 @@ export function renderReadyPage(
           )
           .join('')}</ul></section>`
       : '') +
-    `<p>${looked}${unknown.length ? ` ${String(unknown.length)} could not be worked out here: open them${later.length ? ', or work out the rest' : ''}.` : ''}${stopped.length ? ` ${String(stopped.length)} may not be charged as they stand now.` : ''}</p><p>${more}</p>` +
+    `<p>${looked}${unknown.length ? ` ${String(unknown.length)} could not be worked out here: open them${later.length ? ', or work out the rest' : ''}.` : ''}${stopped.length ? ` ${String(stopped.length)} may not be charged as they stand now.` : ''}${over.length ? ` ${String(over.length)} ${over.length === 1 ? 'is' : 'are'} billed too much so far.` : ''}</p><p>${more}</p>` +
     (ready.length
       ? section(
           'Due now',
@@ -4065,6 +4082,20 @@ export function renderReadyPage(
                 '<p>You may see these charges but not generate them.</p>',
         )
       : section('Due now', '<p>Nothing to bill on these records.</p>')) +
+    (over.length
+      ? section(
+          'Billed too much so far',
+          readyTable(
+            [
+              'Record',
+              'Customer',
+              'Billed so far, before tax',
+              'What is too much',
+            ],
+            over,
+          ),
+        )
+      : '') +
     (held.length
       ? section(
           'Held',
@@ -4162,26 +4193,27 @@ async function readyToBill(
     gateways.queryGateway,
     route.gateway,
   );
-  if (!page)
-    return shell(
-      `<section class="panel" role="alert"><h1>Ready to bill</h1><p>This list shows prices and invoices, and you may not see both. Ask an owner of the business.</p><p><a href="${escapeHtml(surfaceHref(selected, undefined, false, context))}">Back to ${escapeHtml(selected.label)}</a></p></section>`,
-      403,
-    );
   const detail = surfaces.find(
     (surface) =>
       surface.surfaceRole === 'record' &&
       surface.lifecycle === 'active' &&
       surfaceSourceEntityId(view, surface) === binding.query.sourceEntityId,
   );
+  const recordHref = (recordId: string) =>
+    detail
+      ? surfaceHref(detail, recordId, false, context)
+      : surfaceHref(selected, undefined, false, context);
+  if ('overBilled' in page)
+    return shell(
+      `<section class="panel" role="alert"><h1>Ready to bill</h1><p>This list shows prices and invoices, and you may not see both. Ask an owner of the business.</p>${page.overBilled.length ? `<h2>Billed too much so far</h2><p>${escapeHtml(OVER_BILLED_UNSEEN)}</p><ul>${page.overBilled.map(({ recordId, name }) => `<li><a href="${escapeHtml(recordHref(recordId))}">${escapeHtml(name)}</a></li>`).join('')}</ul>` : ''}<p><a href="${escapeHtml(surfaceHref(selected, undefined, false, context))}">Back to ${escapeHtml(selected.label)}</a></p></section>`,
+      403,
+    );
   return shell(
     renderReadyPage(
       selected.label,
       page,
       {
-        record: (recordId) =>
-          detail
-            ? surfaceHref(detail, recordId, false, context)
-            : surfaceHref(selected, undefined, false, context),
+        record: recordHref,
         at: (n, rest) => readyPath(view, selected, [route.company], n, rest),
         draft: (entityId, documentId) => {
           const surface = surfaces.find(
@@ -4375,6 +4407,8 @@ async function chargeSoFarPanel(
     .catch(() => null);
   if (!read)
     return '<section class="panel" aria-label="Charge so far"><h2>Charge so far</h2><p>The charge so far cannot be shown now. Try again.</p></section>';
+  if (read.status === 'withheld' && read.overBilled?.length)
+    return `<section class="panel" aria-label="Billed too much so far"><h2>Billed too much so far</h2><p>${escapeHtml(OVER_BILLED_UNSEEN)}</p></section>`;
   const charge =
     read.status === 'read' ? read.cells[record.recordId] : undefined;
   if (!charge) return '';
@@ -4382,6 +4416,12 @@ async function chargeSoFarPanel(
     charge.status === 'refused'
       ? `<p>No figure can be shown. ${escapeHtml(charge.reason)}</p>`
       : `<table><tbody><tr><th scope="row">Already on an invoice, drafts included</th><td>${escapeHtml(`${charge.currency} ${charge.billed}`)}</td></tr><tr><th scope="row">Not yet billed</th><td>${escapeHtml(`${charge.currency} ${charge.unbilled}`)}</td></tr><tr><th scope="row">Charge so far</th><td><strong>${escapeHtml(`${charge.currency} ${charge.total}`)}</strong></td></tr></tbody></table>` +
+        (charge.overBilled ?? [])
+          .map(
+            (words) =>
+              `<p role="note"><strong>${escapeHtml(words)}</strong></p>`,
+          )
+          .join('') +
         (charge.reasons?.length
           ? `<p>How the part not yet billed is worked out:</p><ul>${charge.reasons.map((reason) => `<li>${escapeHtml(reason)}</li>`).join('')}</ul>`
           : '') +

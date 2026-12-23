@@ -53,6 +53,10 @@ export interface HireRule {
   readonly prices: readonly string[];
   /** Month by month from the agreed start, whatever the other rules are. */
   readonly eachPeriod?: boolean;
+  /** What an early return bills; the time until the return unless said. */
+  readonly early?: PriceRuleChoice['early'];
+  /** A second rule of the same record: one amount, due when it is back. */
+  readonly fee?: string;
 }
 /** Billed for its agreed time, times the units it states. */
 export const UNITS = { local: 'custom_unit_orders', tools: '' } as const;
@@ -173,13 +177,25 @@ async function openHires(
         end: `${NS}field.${type.local}_ends_at`,
         zone: ZONE,
         slot: `${NS}slot.${type.local}_${slotOf(type)}`,
-        early: 'actualEnd',
+        early: type.early ?? 'actualEnd',
         invoice:
           type === types[0]
             ? { newLabel: 'Hire invoice', prefix: 'HI' }
             : { target: NS + 'entity.custom_hire_invoice' },
       };
       add(draftPriceRule(authored, rule));
+      if (type.fee)
+        add(
+          draftPriceRule(authored, {
+            ...rule,
+            name: type.fee,
+            unit: 'atStart',
+            also: [],
+            schedule: 'end',
+            early: 'actualEnd',
+            invoice: { target: NS + 'entity.custom_hire_invoice' },
+          }),
+        );
     }
     const units = (kind: string, local: string) =>
       `${NS}${kind}.${UNITS.local}_${local}`;

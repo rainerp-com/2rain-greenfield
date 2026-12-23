@@ -70,8 +70,16 @@ export const leftOver = (page: ReadyPage): readonly string[] =>
     charge.status === 'refused' && charge.kind === 'later' ? [recordId] : [],
   );
 
-/** One page of the record list with what is due on each record; null when the
- * person may not see the prices or the invoices. */
+/** What is said to a person who may not see the prices or the invoices: at
+ * most the names of the records billed too much so far, never a figure. */
+export interface UnseenPage {
+  readonly overBilled: readonly {
+    readonly recordId: string;
+    readonly name: string;
+  }[];
+}
+
+/** One page of the record list with what is due on each record. */
 export async function readReadyPage(
   view: RequestRuntimeView,
   input: {
@@ -87,7 +95,7 @@ export async function readReadyPage(
   },
   queryGateway: SemanticQueryGateway,
   gateway: ReadyGateway,
-): Promise<ReadyPage | null> {
+): Promise<ReadyPage | UnseenPage> {
   // The records and their names only: no saved view, no figures, no filter,
   // so that no record is left out unsaid.
   const list: SurfaceList = {
@@ -137,8 +145,16 @@ export async function readReadyPage(
     company: input.company,
     due: true,
   });
-  if (read.status !== 'read') return null;
   const title = list.columns.find((column) => column.role === 'title');
+  if (read.status !== 'read')
+    return {
+      overBilled: records
+        .filter(({ recordId }) => read.overBilled?.includes(recordId))
+        .map((record) => ({
+          recordId: record.recordId,
+          name: nameOf(record, title?.field),
+        })),
+    };
   return {
     page,
     from: (page - 1) * list.pageSize,

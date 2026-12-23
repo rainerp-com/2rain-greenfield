@@ -7,7 +7,10 @@ import {
   PROJECTION_FAMILY_IDS,
   type StorageTargetPayloadV1,
 } from '@north-star/compiler';
-import { BILLING_GENERATE_CAPABILITY } from '../../canonical-model/src/billing.js';
+import {
+  BILLING_GENERATE_CAPABILITY,
+  hasBillingPriceReached,
+} from '../../canonical-model/src/billing.js';
 import {
   BillingReviewRefusal,
   type BillingQuoteEvidence,
@@ -74,6 +77,7 @@ import {
 import { planPriceUnits } from '../../customization/src/booked-record-draft.js';
 import {
   nextDueWords,
+  overBilledWords,
   timeChargeWords,
   type RatedTime,
 } from '../../customization/src/rate-price-words.js';
@@ -177,6 +181,8 @@ const REVIEW_CODES: ReadonlySet<unknown> = new Set([
 export function bindingRefusal(error: unknown): string | null {
   if (!(error instanceof Error)) return null;
   const code = (error as { code?: unknown }).code;
+  // About the whole record, in words of its own (`stoppedSentence`).
+  if (isChargeStopped(error)) return null;
   if (error instanceof SemanticQueryPolicyDeniedError)
     return 'you do not have permission to read its quote';
   if (error instanceof BillingReviewRefusal)
@@ -474,9 +480,13 @@ export interface ChargeReviewReads {
 const CHARGE_STOPS: readonly ((
   o: ChargeReviewReads,
 ) => Promise<string | null>)[] = [];
-const stoppedCharges = new WeakSet<object>();
+const stoppedCharges = new WeakMap<object, string>();
+/** Why a record as it stands now is not charged at all, in the stop's own
+ * sentence; null for any other error. */
+export const stoppedSentence = (error: unknown): string | null =>
+  (typeof error === 'object' && error && stoppedCharges.get(error)) || null;
 export const isChargeStopped = (error: unknown): boolean =>
-  typeof error === 'object' && error !== null && stoppedCharges.has(error);
+  stoppedSentence(error) !== null;
 export async function refuseStoppedCharge(
   o: ChargeReviewReads,
   stops = CHARGE_STOPS,
@@ -485,7 +495,7 @@ export async function refuseStoppedCharge(
     const sentence = await stop(o);
     if (sentence === null) continue;
     const error = refusal(`Nothing was drafted. ${sentence}`);
-    stoppedCharges.add(error);
+    stoppedCharges.set(error, sentence);
     throw error;
   }
 }
@@ -686,10 +696,20 @@ export async function reviewChargeBinding(
     if (outcome.status === 'pendingReadings')
       refused('billing.pendingReadings');
     const due = outcome.status === 'due' ? outcome : undefined;
+    // Too much is billed so far: it is said, and nothing more is billed here.
+    const overBilled = 'overBilled' in outcome ? outcome.overBilled : undefined;
     // A re-reviewed cycle is already checkpointed (fix 1).
     const closed =
-      !!due?.cycle && Date.parse(due.cycle.end) > Date.parse(prior.periodStart);
-    const set = chargeSetOf(due?.quote.lines ?? [], closed, coverage, current);
+      !overBilled &&
+      !!due?.cycle &&
+      Date.parse(due.cycle.end) > Date.parse(prior.periodStart);
+    const set = chargeSetOf(
+      due?.quote.lines ?? [],
+      closed,
+      coverage,
+      current,
+      overBilled !== undefined,
+    );
     if (set.status === 'refused') refused('billing.negativeDifference');
     return {
       plan,
@@ -716,6 +736,7 @@ export async function reviewChargeBinding(
         : new Map<string, string>(),
       reviewStatus: outcome.status,
       next: 'next' in outcome ? outcome.next : undefined,
+      overBilled: overBilled && overBilledWords(overBilled),
     };
   };
   await o.admit?.();
@@ -788,7 +809,13 @@ function lineFence(
     plan.components.find((c) => c.id === componentId)?.kind === 'time'
       ? due?.quote.pricedAt
       : undefined;
-  return pricedAt ? { ...current, pricedAt } : current;
+  return pricedAt
+    ? {
+        ...current,
+        pricedAt,
+        ...(hasBillingPriceReached(plan) && { reached: true as const }),
+      }
+    : current;
 }
 
 type ReviewedBinding = Omit<
@@ -1647,6 +1674,7 @@ class ChargesPreviewed extends Error {
           };
       readonly reasons: ReadonlyMap<string, string>;
       readonly next: Parameters<typeof nextDueWords>[1] | undefined;
+      readonly overBilled: string | undefined;
       readonly storedLines: StoredCoverage['lines'];
       readonly states: Awaited<ReturnType<typeof suppliedLineStates>>;
     }[],
@@ -1714,7 +1742,11 @@ class ChargesPreviewed extends Error {
           ? ' A line taken off was changed by hand; the amount shown is the one first drafted.'
           : '') +
         charges
-          .map(({ plan, next }) => (next ? ` ${nextDueWords(plan, next)}` : ''))
+          .map(
+            ({ plan, next, overBilled }) =>
+              (overBilled ? ` ${overBilled}` : '') +
+              (next ? ` ${nextDueWords(plan, next)}` : ''),
+          )
           .join(''),
       columns:
         rows.length || withdrawn.length

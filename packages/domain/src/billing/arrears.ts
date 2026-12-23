@@ -321,11 +321,17 @@ export function reviewArrearsCharges(
   // A bill that adds something, or nothing, is no more than the time until now
   // costs, so only the others are worked out once more.
   if (review.status === 'due' && !takesBack(review.quote)) return review;
-  const over = overBilledCents(plan, now, use);
+  const overBilled = overBilledOf(plan, now, use);
   // Nothing is billed until the time costs more, whenever that may be.
-  return over > 0n
-    ? { ...review, next: undefined, overBilledCents: String(over) }
-    : review;
+  return overBilled ? { ...review, next: undefined, overBilled } : review;
+}
+
+/** More is billed than the time until the review costs. */
+export interface OverBilled {
+  readonly cents: string;
+  /** Time after the review is charged as far as known now, so later bills can
+   * take it off; else only a credit can. */
+  readonly goesOn: boolean;
 }
 
 /**
@@ -334,42 +340,48 @@ export function reviewArrearsCharges(
  * so only time corrected since can make it more. Billing goes on, and the
  * next bills are smaller by it; it must never go unsaid.
  */
-function overBilledCents(
+function overBilledOf(
   plan: BillingPlan,
   evidence: BillingQuoteEvidence,
   use: ServiceUseInput | undefined,
-): bigint {
+): OverBilled | null {
   const billed = evidence.allocations.reduce(
     (sum, a) => sum + BigInt(a.allocatedCents) + BigInt(a.reservedCents),
     0n,
   );
-  if (billed <= 0n) return 0n;
+  if (billed <= 0n) return null;
   const through = Math.min(
     instant(evidence.asOf),
     evidence.serviceEnd === null ? Infinity : instant(evidence.serviceEnd),
   );
   // Not begun, or not handed over any more: the time costs nothing.
-  if (through <= instant(evidence.anchor) || isIdle(use)) return billed;
+  if (through <= instant(evidence.anchor) || isIdle(use))
+    return { cents: String(billed), goesOn: true };
   try {
-    const { lines } = quoteBillingCycle(
-      plan,
-      {
-        ...evidence,
-        periodStart: evidence.anchor,
-        ...(use &&
-          serviceUseCoverage(
-            use,
-            plan.serviceUnit,
-            evidence.asOf,
-            evidence.serviceEnd,
-          )),
-      },
-      iso(through),
-    );
-    return lines.reduce((sum, line) => {
+    const until = {
+      ...evidence,
+      periodStart: evidence.anchor,
+      ...(use &&
+        serviceUseCoverage(
+          use,
+          plan.serviceUnit,
+          evidence.asOf,
+          evidence.serviceEnd,
+        )),
+    };
+    const { lines } = quoteBillingCycle(plan, until, iso(through));
+    const over = lines.reduce((sum, line) => {
       const difference = BigInt(line.differenceCents);
       return difference < 0n ? sum - difference : sum;
     }, 0n);
+    if (over <= 0n) return null;
+    const goesOn = until.bands.some((band) =>
+      band.intervals.some(
+        (span) =>
+          span.end === null || instant(span.end) > instant(evidence.asOf),
+      ),
+    );
+    return { cents: String(over), goesOn };
   } catch (error) {
     throw withIssuedStart(error, use?.issuedFrom);
   }

@@ -199,6 +199,21 @@ function reachedWords(window: RatedTime, zone: string | undefined): string {
     : 'the price of all of it';
   return `W${periodWords(reached.start, reached.end, zone).slice(1)}: ${price} was reached on ${reading(zone)(reached.since)}. `;
 }
+/** BILL-AT-CAP-1: more is billed than the time until now costs. The same words
+ * on the record, before Generate charges and on "Ready to bill", every day for
+ * as long as it is so. */
+export function overBilledWords(over: {
+  readonly cents: string;
+  readonly goesOn: boolean;
+}): string {
+  const amount = centsWords(BigInt(over.cents));
+  return over.goesOn
+    ? `Billed ${amount} more than the time costs so far; it is taken off the next bills, or credit it. After a credit, bill that part by hand: the next bills still take it off.`
+    : `Billed ${amount} more than the time costs; no later bill can take it off, so credit it.`;
+}
+/** The same for a person who may not see the amounts. */
+export const OVER_BILLED_UNSEEN =
+  'More is billed than the time costs so far. Ask somebody who may see the amounts to look at it.';
 /** BILL-AT-CAP-1: why the period now running is not due, and from when. */
 export function nextDueWords(
   plan: Pick<AuthoredBillingPlan, 'bindings'>,
