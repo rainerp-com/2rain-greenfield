@@ -5,7 +5,6 @@ import type {
   DocumentGenerationDeclaration,
   DocumentGenerationLineWords,
 } from '../../canonical-model/src/document-generation.js';
-import { sameDecimal } from '../../canonical-model/src/line-totals.js';
 import {
   cutAtWord,
   lineWords,
@@ -79,25 +78,6 @@ export function lineWordFields(
   return found;
 }
 
-interface StoredChange {
-  readonly fieldId: string;
-  readonly oldState?: { readonly state: string; readonly value?: unknown };
-  readonly newState?: { readonly state: string; readonly value?: unknown };
-}
-
-/** A form sends a field again as it was: that is no change. */
-function unchanged(
-  { oldState, newState }: StoredChange,
-  text: boolean,
-): boolean {
-  if (oldState?.state !== 'VALUE' || newState?.state !== 'VALUE')
-    return oldState?.state === 'CLEARED' && newState?.state === 'CLEARED';
-  return (
-    oldState.value === newState.value ||
-    (!text && sameDecimal(oldState.value, newState.value))
-  );
-}
-
 /**
  * What people changed on each line since the revision it was supplied at. Only
  * lines whose revision moved are read; the others are not in the answer.
@@ -120,22 +100,38 @@ export async function editsSinceClaim(
   if (!moved.length) return new Map();
   const words = lineWordFields(asked.view, asked.line);
   const byAudit = new Map(
-    asked.line.columns.map((c) => [auditFieldId(c.canonicalFieldId), c]),
+    asked.line.columns.map((c) => [
+      auditFieldId(c.canonicalFieldId),
+      c.canonicalFieldId,
+    ]),
   );
+  // Only the names of the fields that changed come back, never a value. A form
+  // sends a field again as it was, perhaps with other zeros: no change.
   const { rows } = await client.query<{
     record_id: string;
     revision: string;
-    changes: readonly StoredChange[];
+    fields: readonly string[];
   }>(
-    `SELECT record_id, revision::text, changes
-       FROM platform.trust_business_change_documents
-      WHERE tenant_id=$1 AND environment_id=$2 AND record_type=$3
-        AND record_id = ANY($4::text[]) AND invocation_outcome='SUCCEEDED'`,
+    `SELECT d.record_id, d.revision::text,
+            array(SELECT c->>'fieldId' FROM jsonb_array_elements(d.changes) c
+                   WHERE c->'oldState' IS DISTINCT FROM c->'newState'
+                     AND CASE WHEN c->>'fieldId' <> ALL($5::text[])
+                               AND c#>>'{oldState,value}' ~ '^-?[0-9]+([.][0-9]+)?$'
+                               AND c#>>'{newState,value}' ~ '^-?[0-9]+([.][0-9]+)?$'
+                              THEN (c#>>'{oldState,value}')::numeric <> (c#>>'{newState,value}')::numeric
+                              ELSE true END) AS fields
+       FROM platform.trust_business_change_documents d
+      WHERE d.tenant_id=$1 AND d.environment_id=$2 AND d.record_type=$3
+        AND d.record_id = ANY($4::text[]) AND d.invocation_outcome='SUCCEEDED'`,
     [
       asked.tenantId,
       asked.environmentId,
       asked.line.entityId,
       moved.map((line) => line.lineId),
+      // A text is compared as it is written: "1.0" is another code than "1".
+      asked.line.columns
+        .filter((c) => c.fieldContract.fieldKind === 'textFieldType')
+        .map((c) => auditFieldId(c.canonicalFieldId)),
     ],
   );
   return new Map(
@@ -150,13 +146,8 @@ export async function editsSinceClaim(
       const typed = new Set<string>();
       const claimed = new Set<string>();
       let unnamed = false;
-      for (const change of since.flatMap((row) => row.changes)) {
-        const field = byAudit.get(change.fieldId);
-        const fieldId = field?.canonicalFieldId;
-        if (
-          unchanged(change, field?.fieldContract.fieldKind === 'textFieldType')
-        )
-          continue;
+      for (const name of since.flatMap((row) => row.fields)) {
+        const fieldId = byAudit.get(name);
         if (fieldId === undefined) unnamed = true;
         else if (words.has(fieldId)) typed.add(fieldId);
         else claimed.add(fieldId);

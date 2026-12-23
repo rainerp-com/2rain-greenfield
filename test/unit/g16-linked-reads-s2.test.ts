@@ -1067,6 +1067,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/docgen-time.ts',
     'packages/postgres-provider/src/inventory-posting-service.ts',
     'packages/postgres-provider/src/open-accounts.ts',
+    'packages/postgres-provider/src/supplied-line-words.ts',
     'packages/postgres-provider/src/trust/postgres-trust-service.ts',
     'packages/postgres-provider/src/verification-leftovers.ts',
     'packages/postgres-provider/src/workflow-consumer.ts',
@@ -1077,7 +1078,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
   // leftover check takes from a change document only whether it archives the
   // record (one fixed containment) and the legalEntityId it sets; the raw
   // `changes` column never comes back.
-  const verification = readFileSync(files[4]!, 'utf8');
+  const verification = readFileSync(files[5]!, 'utf8');
   assert.match(
     verification,
     /const ARCHIVES = `'\[\{"fieldId": "archiveStatus", "newState": \{"state": "VALUE", "value": true\}\}\]'::jsonb`;/u,
@@ -1112,6 +1113,20 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'the open accounts page returns more than one declared field',
   );
   assert.match(accounts, /^\s+auditFieldId\(stateFieldId\),$/mu);
+  // INVOICE-WORDS-1: the issue fence asks which fields of a drafted line
+  // changed since it was billed. The database compares the values; only the
+  // names of the changed fields come back.
+  const words = readFileSync(files[3]!, 'utf8');
+  assert.deepEqual(
+    words.match(/\.changes\b[^\n]*/gu),
+    ['.changes) c'],
+    'the issue fence reads a change document’s values elsewhere',
+  );
+  assert.match(
+    words,
+    /`SELECT d\.record_id, d\.revision::text,\n\s+array\(SELECT c->>'fieldId' FROM jsonb_array_elements\(d\.changes\) c\n/u,
+    'the issue fence returns more than the names of changed fields',
+  );
   // HOURS-TO-BILL-1: billing approved time asks when a record entered its
   // approved state: the new state of its own lifecycle field, chosen by a
   // parameter, and the second it was recorded; nothing else comes back.
