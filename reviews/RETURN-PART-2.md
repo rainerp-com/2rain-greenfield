@@ -1,75 +1,71 @@
-Verdict: REVISE
-77dd066f99cea05e7096d5ec81016d01a32c48c8
+Verdict: ACCEPT
+f34d78a2321c485d1ef0cdd3a44f31c762652669
 
-First round. Base BATCH-254 27350d567. By reading only, plus pure scripts of my own; nothing ran against a database.
-The stock quantities, the cents, the locks, the second place and the migration are right. Two things in "what is still owed" are not.
+Round 2. Read: the packet's own commits after 77dd066f9, without the merge of batch 254. By reading, plus pure scripts of my own; nothing ran against a database.
 
 ## Blocking defects
+None.
 
-### 1. "No" also closes goods that were not owed, and then swallows a later raise of the order (high)
-`packages/canonical-model/src/line-stock.ts:1744-1749`; the same rule in `module-runtime-interpreter.ts` `figureStockTotalSql` (`backAgain`) and `reservation-line-figures.ts` `shippedOf`.
-`notAgain` is always the whole returned quantity, also when the order did not owe those goods again. I ran `lineStockFigures` on it:
+## Round 1, defect by defect
+**1. "No" closed goods that were not owed: closed at the cause.** The return now stores what it really closed: at confirm the smaller of what came back and what was owed; after a lowering of the line it gives up the rest. The page, Take, hold, planning demand and the shipped figure all read that one stored number.
+- My own model (each ordered unit is open, filled or forgiven) against the packet's real `planReturnClosing`, `closeReturnedLines`, `settleEditedLine` and `lineStockPosition`, over a stand-in for the database: 100,000 random orders, four seeds, with raise, lower, change item, remove and restore, several slips, discards, drafts confirmed later, whole and part returns mixed, quantities of 0.5, 0.25 and 0.001. Every figure equal. Never owed twice, never lost, never below zero. Another 50,000 orders with one order line split over several slip rows (what LOT-SERIAL-2 will do): equal.
+- Two breaks on purpose (no settling; close the whole return as in round 1) both go red in my model.
+- Who else edits an order line: every writer in the interpreter ends in `executeMutationOnClient` or `rederiveLine`, and both settle. Restoring a line without a recalculation does not settle and does not need to. No writer missed, also not after a trial merge with BATCH-257.
+- The new tests fail without the fix: with the old rule in place `closedByReturn(2 back, 0 owed)` gives 2 instead of 0.
 
-| ordered | taken | back "No" | still owed | right |
-|---|---|---|---|---|
-| 5 | 7 | 2 | 0 | 0 |
-| then raised to 6 | 7 | 2 | **0** | 1 |
-| then raised to 7 | 7 | 2 | **0** | 2 |
-| then raised to 8 | 7 | 2 | **1** | 3 |
-
-Two ordinary ways to get there:
-- Ship 7, the customer lowers the order to 5, the page says "2 to put back". 2 come back; "No, they are no longer owed" is the only true answer.
-- Ship 7, 2 come back "No", and a person lowers the line to 5 so that the order and its bill say 5.
-
-The customer then wants 2 more and the line is raised to 7. 5 are with the customer and 7 are ordered, but the page says 0 owed, Take says "Nothing on this record is left to take from stock", planning demands 0 and nothing is held. No reader disagrees, so nobody is warned. To get 2 a person must type 9, and is then billed for 9. The record promises "take again by raising the order".
-**Fix:** only what the return really left owed may be closed. For example, store the closed quantity per return line at confirm (ordered less out after the return, never more than the part, never below zero), and settle what a later lowering of the line does to it, so that a raise after a lowering counts in full. Every reader must take the same number.
-**Test:** both paths above, then raise to 6 and 7: owed 1 and 2 on the page, in Take, demand, hold and the shipped figure. The unit test at `line-stock-part-returns.test.ts:188` stops at 5 and never raises.
-
-### 2. Rolling the change back turns every part return into a whole return (high; one click)
-`packages/postgres-provider/src/customization-service.ts:5915` (`rollback`), `line-stock-guard.ts:152-157`.
-"Roll back the latest change" keeps the rows and restores the old design. That design's return has no lines, so every reader asks only "is there a confirmed return?". The guards in `rollback` (open items, signatures, permissions) do not look at stock returns, and the added storage is of the kind that may be reversed.
-Scenario: ordered 7, taken 7, 2 back "No", then roll back. The slip now reads as wholly back. The order owes 7 again although 5 are with the customer; Take prepares 7 more, planning demands 7 and the hold takes 7. The "No" is forgotten. The other 5 can no longer come back: `inventory_return_basis` (0231:185-189) refuses a second return under a whole-return design.
-The stock ledger itself stays right; what is owed is wrong by the whole slip, silently.
-**Fix:** refuse this rollback in words once a confirmed return has its own lines (and any other route to a design without them), or let every reader count the stored lines whatever the design says. The refusal is the smaller one.
-**Test:** upgrade, part return, rollback: refused, and the figures unchanged; before any part return it still rolls back. One control that removes the refusal. The packet has no rollback test and the record does not mention rollback.
+**2. Rolling back turned part returns into whole ones: closed at the cause for a rollback.** 0238 refuses the switch in the database; the service says why before that, and the page shows the reason instead of the button.
+- A return confirmed between check and switch: the trigger reads after the pointer row is locked, at READ COMMITTED, so it sees that return. A waiting return refuses too; the way out (discard) is said and tested.
+- Not a trap: only that one change stays for good, as ruled. Later changes go live and roll back, because only operations whose `lines` differ are counted.
+- Unrelated changes: two plans are read and nothing is counted.
+- The check inside `rollback` uses the connection that holds the lock; no second connection.
+- Nothing new went wrong. One neighbouring route is still open in principle, see note 1.
 
 ## Non-blocking notes
-- **Money, please fix in the same round:** the "Bill lines" button bills each line's full stored amount. 7 x 5.00, 2 back for good, not billed yet: the invoice is 35.00 for 5 kept. This is the older rule and Customize says so, but the return review and order page say only "Nothing is credited", which reads as "nothing to do". One sentence is enough until BILL-TAKEN-1: "The order still bills the ordered quantity; change the line if fewer are to be billed." That advice is only safe after defect 1.
-- Damaged place named on an order line: Take ships it, and the hold holds it (`line-stock-hold.ts` `freeAt` does not read the status). It needs a person to choose that place on the order; no list offers it as available, no Take or re-hold moves there by itself. Medium-low, as before the packet. Own follow-up: refuse, or warn, when a sale line names a place that is not Usable.
-- A wrong "No" on a confirmed return cannot be undone, only worked around by raising the order, which raises the bill.
-- With "No" and no place, a hold can still be placed for the rest of the order, but the hold sentence is only shown for "Yes".
-- `line-stock-position-read.ts` `billedLines`: it checks the reader's right only for bill types with a button released today, while the database function returns lines on any live bill. A line on a bill of a type whose button was removed can be named to a person who may not read that type. It shows only that a bill exists; no number, amount or customer.
-- `take-quantities.ts` `placesOf` turns every read error into "no places", so the choice disappears without a word. Say that the places could not be read.
-- "The company's own places": where Location is shared by companies, all places are listed. Right for that design, but the words are wrong there.
-- After an upgrade, an old return still waiting (no lines) returns everything still out and has no answer; it counts as "owed again". Safe, and worth one sentence in the record.
-- The clicked journey installs a prepared design; the click on the change itself is covered by `staff-part-returns*.test.ts`.
+1. **Must be fixed before or with ROLLBACK-DRIFT-1 (it becomes silent and high that day).** `part_returns_unread` starts from the operations of the release that is left. Path: "Lines take stock" goes live WITH part returns; 7 out, 2 back; stock change is rolled back and stands off; then "Lines take stock" goes live again WITHOUT the box. The ids are the same and the rows are still there, the release being left has no return operation, so nothing is counted, and 2 of 7 reads as 7 back and 7 owed. Today the second go-live stops loudly with `CATALOG_DRIFT`, here and on BATCH-257. ROLLBACK-DRIFT-1 removes that stop. Fix: ask by the NEXT release: for every return operation in it, is there a confirmed part return, or a waiting one with lines, that it would not read by the same lines? Test: exactly this path, on the join.
+2. The guard compares the whole `lines` object. A later packet that adds any key to `lines` would be refused for every company that has used part returns, with the untrue words "can no longer be rolled back". Compare only entity, relation, original line and quantity, or say it in the ADR/kernel map.
+3. Lowering an order line rewrites "Not sent again" on an already confirmed return (revision + 1) without an entry of its own in that return's history; the line's own edit is recorded.
+4. A "No" while the order line is removed closes nothing; restored, the line owes those goods again. Consistent, but no sentence says so.
+5. "Change the line before billing" is only possible in a step where lines can be edited; the sentence does not say so.
+6. The test "drafted before the order changes and confirmed after" has to change the line directly in the table, because every screen refuses that edit while a return waits. The test says so; fine as it is.
 
-## Checked and right
-- **Cents**, by my own arithmetic: 23.33 for 7 in parts 2, 1, 4 = 6.67, 3.33, 13.33; 10.00 for 3 = 3.33, 3.34, 3.33; 0.01 for 3 = 0, 0.01, 0; zero cost = 0. 60,000 random issues in random parts: the parts always add up to the issue, none negative. The clicked journey: 4 left at 13.34, cost of sales 16.66. The part uses the cost it went out at, so a later cost change moves nothing; another place moves no cent.
-- **Two at once:** the draft locks the order and the slip; one return waits per order; posting locks item and place, then the order, then the original movement, and sums again under that lock. Two returns, or a return against a Take, cannot bring back more than is out. A bill or a credit moves no stock.
-- **Discarded returns** are ignored by every reader. The page, Take, demand, hold and shipped figure use the same rule in every case I computed (so all share defect 1).
-- **The other place:** another company's, archived, or Usable is refused at draft, review and posting; made Usable after the draft is refused at confirm. The database takes another place only if the confirmed return names it on that line.
-- **Migration:** both replaced functions differ from their last live bodies (0231; nothing in 0232 to 0236 restates them) only by the place. Every older clause, search path and right is kept. No new grant to a runtime role. A new design needs it, an old one runs unchanged on it.
-- **Upgrade:** old whole returns stay whole; unvalued companies take the quantity-only path; nothing is upgraded without its owner's own change and approval. No new permission. Cost is not shown on the slip or return page.
-- **The removed guard protected nothing:** both callers of `stillOut` test the state and `returned` first. Removing it is right, and the control's text occurs exactly once.
-- **Controls:** all 7 new ones have their text exactly once and break a real protection. The four re-pointed ones are the same mutation; only the file name changed. None is empty. Missing: a control for each defect above.
-- Generic: no trade word in runtime code, the assistant can draft the choice, no owner ruling was taken.
+## The billing sentences after "No"
+- Without BILL-TAKEN-1: true. "Bill lines" bills what is ordered; the sentence shows only for a line with "Not sent again" that is not on a bill yet.
+- With BILL-TAKEN-1: `asOrderedButton` accepts only a button that bills the lines themselves, not one that bills what was taken. The sentence disappears exactly where it would be false.
 
-## "Found on the way": the reading is right
-- `addForeignKey` checks the rows that are there as `north_star_module_materializer`. Row security is forced, and that role gets a read policy only on facts, company-owned tables and the company master (`module-storage-materializer.ts`, about 2367). A shared table looks empty to it, so any row that already has a value in the new link fails the check.
-- **Who:** any owner who adds a link to a shared Location, Item or Party on a type in use. A new optional link that is empty on every row should pass; it fails when a row has a value, and the release check's own probe rows are enough. It fails loudly at go-live, with nothing wrong stored. A link to the same company-owned type is not hit, which is why `customize-link-later.test.ts` is green.
-- **Narrowest cure:** give that one role the same read policy (this tenant and environment, SELECT only) on the *target* table of the link being added, from inside `addForeignKey`, and add it to the expected catalog. No right for runtime roles, no INSERT. It is a new read right for an internal role, so the owner or orchestrator must rule; its own small packet with a test on a type with rows. Do not skip the check of existing rows.
+## Designs without the box, older returns
+- I compiled the same design on the base a7000a33c and on the tip: catalog and storage are the same bytes, same release root.
+- A whole return without lines still brings back all that is out and is owed again; one confirmed or prepared before the upgrade reads the same. In the model too.
 
-## Join notes
-- **Numbers that clash with BATCH-256 (ed1214fc2):** migration 0237 is taken, next free 0241. Reader 147 is taken (`LAYOUT_FILL_SURFACE_READER`), next free 152; `reader-rungs.ts` merges without a conflict, so nobody is told. Shards 221 to 225 are taken, up to 247. Move the five controls that name the 0237 file with it.
-- **Text conflicts with BATCH-256:** `ci.yml`, `pilot-composition-root.ts`, `component-registry.ts`, `package.json`, `linked-document-draft.ts`, `record-additions.ts`, `run-matrix.sh`, `expected-red-live-target.test.ts`, `reachability-producers.ts`. Regenerate the snapshot; add up the classified-control count.
-- **Functions:** no other packet named restates `stock_return_within_issue` or `inventory_part_return_matches`. Whoever does later must keep the place clauses.
-- **CREDIT-PART-1** (in BATCH-256): do the two JOIN marks (`line-position.ts`, `owner-clicks-put-back.test.ts`). The filled-in credit draft (ROUND-254) is then owed.
-- **BILL-TAKEN-1:** shares `line-stock.ts`, `line-stock-position-read.ts`, `take-quantities.ts`, `line-position.ts`. Its `stock_line_out` must count ordered goods out less all that came back, whatever the answer. Its 0231 and readers 145, 146 are taken.
-- **LOT-SERIAL-2:** its `quantitiesOf` returns a list of parts per line, and `draftPutBack` here reads one text per line; they share that function. A part return must carry the slip line's lot or serial. Its 0237 and readers 147, 148 clash.
-- **SUPPLIER-CREDIT-1:** restates `inventory_return_basis` (0239), renames `inventory_reviewed_movements` and `stock_book_document` to `..._v7` behind a wrapper, and adds `documentStock/v8`; this packet's place stays v7 only. 0237 to 0240 and reader 147 clash.
-- **MERGE-RECORDS-1:** restates `inventory_reviewed_movements`, `stock_book_document` and `stock_books_reconcile` (0238), not the two here. If it runs after SUPPLIER-CREDIT-1 it overwrites that packet's two wrappers without an error; it must then restate the `_v7` bodies. It also re-points three RETURN-PART-1 controls in the same file as this packet. Test a part return to another place after the item was merged.
-- **BOOKED-STOCK-1:** shares `inventory-posting-service.ts` and the interpreter; its 0231 needs a new number. Set-aside goods must stay out of its holds too.
+## Controls
+All 5,096 mutations whose file exists at the tip find their text exactly once. **None found not genuine.** I read all ten of RETURN-PART-2. The four older ones that now point at 0237 changed only their file name; the text they remove is the same. The four on touched code (`stock-back-posted` and the others the record names) I checked only for text and place.
+- `lsk-c2-returns-not-subtracted`: genuine again. I ran the mutated function: a returned slip of 4 then reads "4 to put back" instead of "3 taken". The second guard that hid it is gone.
+- `put-back-over-out` and `no-closes-what-was-not-owed`: run as functions, wrong answer under the mutation.
+- `used-part-returns-rolled-back` switches off only the trigger, not the check before it, so it proves the database guard by itself.
+- `order-quietly-closed` moved with its line and still removes the same protection ("Yes" would close too).
+
+## Join notes for BATCH-257 (read at c69b4e2a9)
+- **Migrations.** 257 uses up to 0243. 0237 and 0238 here become 0244 and 0245, or the next free. No later migration replaces their functions. Re-point: this packet's two controls on 0237 and 0238, and the four older ones that follow them (`return-part-over-issued`, `return-part-race`, `return-part-slip-line`, `x9-valued-unique`).
+- **Reader 147 clashes silently.** `LINE_STOCK_RETURN_CHOICE_OPERATION_READER = 147` merges without a conflict beside `LAYOUT_FILL_SURFACE_READER = 147`. 257 is at 153: take 154 or the next free, by hand. Then check: each reader number and each migration number once.
+- **Shards** 221-229 are taken; 257 goes to 252.
+- **Text conflicts of a trial merge** (12 files): `ci.yml`, `run-matrix.sh`, `package.json`, `schema.snapshot.json`, `reachability-producers.ts`, `expected-red-live-target.test.ts` (count again), both composition roots, `component-registry.ts`, `surface-runtime.ts` (keep both reads: `bookedStock` and `slipStockPosition`), `linked-document-draft.ts` and `record-additions.ts`.
+- **`record-additions.ts`, look closely.** Keep 257's narrower rule for `declareJournalCostObject` (only when it names a relation) AND `|| m.partReturns === true`. Losing either lets a change travel alone that should not, or blocks this box.
+- **`linked-document-draft.ts`.** Keep this packet's `partReturns` check. Its `const journal` line is gone on 257's side: keep it only if the merged function still uses it.
+- **CUSTOMIZE-OPEN-1.** The merged `lineStockTargets(source, only)` keeps the `partReturns` offer, and `only` is applied before it, which is right. The offers are remembered per exact definition, so ticking the box gives a new definition and new offers. Test on the join: open Customize, add the box, go live, open again: the box is no longer offered; a second company still has it.
+- **CREDIT-PART-1: two parts.** At the join only the words: the JOIN mark in `line-position.ts:99` and in `owner-clicks-put-back.test.ts` ("credit the customer separately" may now name the credit step). The filled-in credit draft after a return, together with CREDIT-USED-ELSEWHERE-1, is **a packet of its own**: it is money, needs its own rules (which bill, which price, already credited, credit used elsewhere, void again) and its own review. Until then the page tells a person to credit separately, which is true.
+- **BOOKED-STOCK-1.** 0242 restates `stock_movement_complete` as the live body plus one line (`booking_stock_keep`). This packet does not touch that function: no clash. Whoever restates it next keeps that line.
+- **LOT-SERIAL-2 (next; join this packet first).** Twelve conflicts, among them `line-stock-draft.ts`, `take-quantities.ts`, `apply/line-stock.ts`, `document-stock.ts` and `document-stock-executor.ts`. The return already takes the number of the movement it undoes; what is missing is that a person sees it:
+  - `take-quantities.ts` `offerPutBack` (180-206): the box says "Line 1 · Kit · 1 still out". With five serials on one order line that is five equal labels, and a person puts back the wrong serial. Add the number to `itemOf` and to `SlipStockFigures` (read in `line-stock-position-read.ts`).
+  - `line-stock-draft.ts` `returnedLines` query (738-751): select the slip line's number; refuse a serial with another quantity than 1.
+  - `line-stock-draft.ts` `draftPutBack` insert (932-957): only if the return row is to show the number; then the return lines need a field, and note 2 applies if it goes into `lines` and not into `roles`.
+  - `boxLine` there cuts at `~`: the put-back boxes must keep plain line ids.
+  - Test: 5 serials out on one line, S-3 back with "No": S-3 is on hand, the others are not, "Not sent again" 1, owed 0; then a raise by 1 owes 1.
+- **BILL-TAKEN-1.** `stock_line_out` counts goods that are out, whatever the answer was: right, no change. "Still to bill" (`docgen-bill.ts` near 804, `changedLineSentence`) is ordered less claimed: it must also subtract the stored closed quantity, else after 7 ordered, 2 back "No", 5 billed it says "2 is still to bill, once it is taken". Read the stored field, do not count returns again. Test it.
+- **MERGE-RECORDS-1.** It refuses goods that come back later on a merged part, so it writes no order line's item. The day it does, order line and slip line must change together, else `settleEditedLine` reads "another item" and forgets what was closed. Its stock functions do not include this packet's two.
+- **SUPPLIER-CREDIT-1.** Its `sendBack` and `takeBack` use the same `lines` shape; guard 0238 looks only at the effect `return`, so they are neither blocked nor protected. If a design can be rolled back after a used `sendBack`, it needs the same question. It must keep `planReturnClosing` and `closeReturnedLines` around the posting.
+- **SCHED-3A, GENERATE-POOL-1.** No shared function; SCHED-3A's 0237 and both packets' shards move.
 
 ## Not verified
-No test, build, control, browser or database ran. Defect 2 and "Found on the way" are read from the code, not reproduced. The lock order of a return against a bill, a credit or a stock count at the same moment was followed in part, not proven. The other packets were read only for functions, numbers and shared files.
+- Nothing ran on PostgreSQL: the SQL texts, 0238, the two-connection race and the clicked test were read, not run. The rest of the matrix is for hosted CI.
+- The record itself says `put-back-unanswered`, `damaged-offered-for-sale` and `return-place-unconfirmed` were not run again after round 1's changes: run them in the batch.
+- `staff-stock-planning-part-1` took 540 s against 459 s on the plain base; whether planning is slower is open.
+- No person has clicked it.
