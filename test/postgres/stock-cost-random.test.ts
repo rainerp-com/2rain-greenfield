@@ -470,16 +470,8 @@ test(
           'undo',
           'squeeze',
         ];
-        for (let step = 1; step <= STEPS; step++) {
-          // The days are spread over the run, never used up at its start.
-          const due = FIRST + Math.floor(((LAST - FIRST + 1) * step) / STEPS);
-          const name =
-            clock < due && clock < LAST
-              ? 'day'
-              : order[1 + pick(order.length - 1)]!;
-          if (!(await steps[name]!())) continue;
-          count(name);
-          const where = `step ${String(step)} (${name}) of seed ${String(SEED)}`;
+        /** The books against the model, item by item and day by day. */
+        const holds = async (where: string) => {
           const total = items.reduce((sum, i) => sum + i.model.cents, 0n);
           const [balances, byDay] = await Promise.all([
             c.balances(),
@@ -521,7 +513,39 @@ test(
             assert.ok(stands >= 0n, `stock below zero on ${day} at ${where}`);
           }
           await p.agrees(`at ${where}`);
+        };
+        for (let step = 1; step <= STEPS; step++) {
+          // The days are spread over the run, never used up at its start.
+          const due = FIRST + Math.floor(((LAST - FIRST + 1) * step) / STEPS);
+          const name =
+            clock < due && clock < LAST
+              ? 'day'
+              : order[1 + pick(order.length - 1)]!;
+          if (!(await steps[name]!())) continue;
+          count(name);
+          const where = `step ${String(step)} (${name}) of seed ${String(SEED)}`;
+          await holds(where);
         }
+        // Every item is sold out, a wrong arrival of it comes in and is void: what a later cost brought in
+        // left with the goods, and the goods' own cents alone would stand below zero.
+        for (const [item, { model }] of items.entries()) {
+          if (tooEarly(item)) continue;
+          if (model.onHand > 0n) await sell(item, model.onHand);
+          const wrong = await receive(item, 1n, 100n);
+          const refused = counts.voidArrivalRefused;
+          await leave('voidArrival', wrong, 1n, true, true, () =>
+            g.takeBack(wrong.arrival, at()),
+          );
+          assert.equal(counts.voidArrivalRefused, refused);
+          if (
+            standing().some((a) =>
+              a.parts.some((x) => x.line.item === item && x.stocked > 0n),
+            )
+          )
+            count('wrongArrivalAfterCost');
+          await holds(`the wrong arrival of item ${String(item)}`);
+        }
+        assert.ok(counts.wrongArrivalAfterCost, JSON.stringify(counts));
         for (const name of [
           ...new Set(order),
           'undoRefused',
