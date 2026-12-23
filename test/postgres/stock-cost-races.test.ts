@@ -537,6 +537,17 @@ test(
               assert.equal(plan.stocked, '1080');
               t.diagnostic(`a plan over 10,000 takes: ${took.toFixed(0)} ms`);
               assert.ok(took < 10_000, `${took.toFixed(0)} ms`);
+              // An undo looks at each day of the same book.
+              const from = performance.now();
+              await db.query(
+                "SELECT north_star_internal.stock_cost_lowest($1,$2,'2000-01-01')",
+                [COMPANY, item],
+              );
+              const days = performance.now() - from;
+              t.diagnostic(
+                `every day of it, for an undo: ${days.toFixed(0)} ms`,
+              );
+              assert.ok(days < 10_000, `${days.toFixed(0)} ms`);
               throw new Error('rolled back on purpose');
             }),
             /rolled back on purpose/u,
