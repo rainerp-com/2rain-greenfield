@@ -20,6 +20,7 @@ import {
   declaresGenerationLineLink,
   DOCGEN_SHORTFALL_SURFACE_READER,
   DOCGEN_SURFACE_READER,
+  DOCGEN_TAKEN_SURFACE_READER,
   documentGenerationsOf,
 } from '../../canonical-model/src/document-generation.js';
 import {
@@ -1207,6 +1208,12 @@ export function lowerBaseProjectionPayloads(
             g.target.sources.some((src) => src.price.kind === 'calculated'),
         )
           ? DOCGEN_RATED_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // BILL-TAKEN-1: billing what lines took needs its reader.
+        generations.some(
+          (g) => g.target.kind === 'bill' && g.target.lines.kind === 'taken',
+        )
+          ? DOCGEN_TAKEN_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         // HOURS-TO-BILL-1: a bill of clocked time needs its reader.
         generations.some(

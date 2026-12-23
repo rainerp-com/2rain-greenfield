@@ -9,6 +9,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
+import { linePositionWords } from '../../apps/web/src/line-position.js';
+import { lineStockPositionRead } from '../../packages/postgres-provider/src/line-stock-position-read.js';
 import { returnCreditRead } from '../../packages/postgres-provider/src/docgen-credit.js';
 import { draftRecordAdditions } from '../../packages/customization/src/index.js';
 import { deriveLineStockIds } from '../../packages/customization/src/line-stock.js';
@@ -136,6 +138,16 @@ export async function benchOver(
             )) === 'eligible',
         )(view, f.company, record),
       ),
+    /** What the order's page says beside its stock lines. */
+    pageNotes: (recordId: string) =>
+      g.entry.run({}, async (view) => {
+        const record = { entityId: `${ns}entity.${ORDER}`, recordId };
+        const [table] = await lineStockPositionRead(
+          g.queryGateway,
+          f.review!.runtime,
+        )(view, f.company, record);
+        return linePositionWords(table!)?.notes ?? [];
+      }),
     ...returnCreditMoves({
       operationGateway: g.operationGateway,
       operationMediation: g.operationMediation,
@@ -519,8 +531,8 @@ export function returnCreditMoves(g: MovesOver) {
               h.${column(CREDIT + '_document_date')}::text AS day,
               coalesce((SELECT jsonb_agg(jsonb_build_object('line', l.${link(CREDIT + '_lines_invoice_line')},
                   'amount', trim_scale(l.${column(CREDIT + '_lines_amount')})::text,
-                  'quantity', trim_scale(l.${column(CREDIT + '_lines_quantity_back')})::text,
-                  'words', l.${column(CREDIT + '_lines_item')}) ORDER BY l.${column(CREDIT + '_lines_line_number')})
+                  'quantity', trim_scale(l.${column(CREDIT + '_lines_quantity')})::text,
+                  'words', l.${column(CREDIT + '_lines_what_came_back')}) ORDER BY l.${column(CREDIT + '_lines_line_number')})
                 FROM ${table(own + '_lines')} l
                WHERE l.${link(CREDIT + '_lines_parent')}=h.record_id AND l.archived_at IS NULL), '[]') AS lines
          FROM ${table(own)} h WHERE h.archived_at IS NULL ORDER BY h.record_id`,
@@ -545,7 +557,7 @@ export function returnCreditMoves(g: MovesOver) {
         recordId: line.id,
         expectedRevision: line.revision,
         patch: {
-          [`${ns}field.${CREDIT}_lines_quantity_back`]: to.quantity,
+          [`${ns}field.${CREDIT}_lines_quantity`]: to.quantity,
           [`${ns}field.${CREDIT}_lines_amount`]: to.amount,
         },
       }),

@@ -10,11 +10,11 @@ import test from 'node:test';
 import { decimalUnits } from '../../packages/canonical-model/src/line-stock.js';
 import { DOCGEN_CREDIT_SURFACE_READER } from '../../packages/canonical-model/src/document-generation.js';
 import {
-  creditWithoutQuantityWords,
   loweredCredits,
   returnedCredits,
   type BilledLine,
 } from '../../packages/canonical-model/src/return-credit.js';
+import { amountCreditSentence } from '../../packages/canonical-model/src/taken-billing-words.js';
 import {
   compileInSandbox,
   draftLinkedDocument,
@@ -180,11 +180,7 @@ test('a line whose billed quantity is not known is left alone', () => {
 
 test('the way out of a credit without a quantity is one sentence', () => {
   assert.equal(
-    creditWithoutQuantityWords({
-      number: 'CN-1',
-      amount: '10.00',
-      quantity: '2',
-    }),
+    amountCreditSentence([{ number: 'CN-1', cents: 1000n }], '2'),
     'CN-1 took back 10.00 without saying how many. If it was for these goods, void it and give it again with the quantity 2. If it was only a price reduction, credit the 2 by quantity.',
   );
   // The whole line given back as money: no credit is proposed any more, and
@@ -405,6 +401,29 @@ test('the box is there only where part returns and a credit by lines both are', 
     'offered where only whole slips come back',
   );
   assert.deepEqual(offer([order(), credit(orders)]), { state: 'offered' });
+  // BILL-TAKEN-1: billed by what its slips took. The credit has a Quantity of
+  // its own, so the box adds no second one.
+  const taken = order({
+    columns: [
+      { label: 'Charge', format: 'money' },
+      { label: 'Unit price', format: 'money' },
+    ],
+    invoice: {
+      label: 'Bill',
+      prefix: 'CB',
+      amountLabel: 'Charge',
+      priceLabel: 'Unit price',
+    },
+  });
+  const bySlip = [taken, credit(authored([taken]))];
+  assert.deepEqual(offer(bySlip), { state: 'offered' });
+  const added = draftRecordAdditions(authored(bySlip), ORDER, {
+    returnCredit: true,
+  });
+  assert.deepEqual(
+    (added!.patches as Row[]).map((m) => (m.field as Row | undefined)?.label),
+    ['What came back', undefined],
+  );
 });
 
 test('the box adds a number and a button, is rebuilt whole and said in words', async () => {
@@ -437,8 +456,8 @@ test('the box adds a number and a button, is rebuilt whole and said in words', a
     kind: 'credit',
     documentEntityId: `${ns}entity.custom_bill_credit`,
     takeOperationId: `${ns}operation.custom_orders_lines_stock_draft_take`,
-    quantityFieldId: `${ns}field.custom_bill_credit_lines_quantity_back`,
-    describeFieldId: `${ns}field.custom_bill_credit_lines_item`,
+    quantityFieldId: `${ns}field.custom_bill_credit_lines_quantity`,
+    describeFieldId: `${ns}field.custom_bill_credit_lines_what_came_back`,
   });
   const said = renderReleaseDiff({
     diff: { changes: [] } as never,

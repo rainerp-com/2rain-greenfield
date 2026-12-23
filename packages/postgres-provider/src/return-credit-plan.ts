@@ -29,12 +29,12 @@ import {
   type LineStockBinding,
 } from '../../canonical-model/src/line-stock.js';
 import {
-  creditWithoutQuantityWords,
   loweredCredits,
   returnedCredits,
   type LoweredCredit,
   type LineCreditTaken,
 } from '../../canonical-model/src/return-credit.js';
+import { amountCreditSentence } from '../../canonical-model/src/taken-billing-words.js';
 import { CanonicalIdSchema } from '../../canonical-model/src/schemas.js';
 import type { PressSentence } from '../../runtime/src/press-notes.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
@@ -43,6 +43,8 @@ import {
   lineStockMachines,
   type LineStockMachines,
 } from './line-stock-guard.js';
+import { billKeyPrefix } from './docgen-bill.js';
+import { DOCGEN_CAPABILITY } from '../../canonical-model/src/document-generation.js';
 import { slipLinesOf } from './line-stock-hold.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 
@@ -62,6 +64,9 @@ export interface ReturnCreditBinding extends ReturnCreditTerms {
   /** The slip line's item and its lot or serial number, when it has one. */
   readonly slipItem: string;
   readonly slipNumber: string | undefined;
+  /** BILL-TAKEN-1: how the claims of one record start; absent where its lines
+   * are billed as ordered. */
+  readonly claimsOf: ((recordId: string) => string) | undefined;
   /** The invoice line's own copy of the ordered quantity, when it has one. */
   readonly billedQuantityFieldId: string | undefined;
   /** What each credit type of the invoice stores as "came back". */
@@ -175,7 +180,8 @@ function readBindings(
     const bill = generations.find(
       (g) =>
         g.target.kind === 'bill' &&
-        g.target.lines.kind === 'relation' &&
+        (g.target.lines.kind === 'relation' ||
+          g.target.lines.kind === 'taken') &&
         g.target.lines.relationId === terms.stock.host.lines &&
         g.target.documentEntityId === terms.credit.credits.invoice.entityId,
     );
@@ -183,9 +189,14 @@ function readBindings(
       bill?.target.kind === 'bill' && bill.target.lines.kind === 'relation'
         ? (bill.target.lines.copy ?? [])
         : [];
+    const billing = bill?.target.kind === 'bill' ? bill.target : undefined;
     return {
       ...terms,
       generation,
+      claimsOf:
+        bill && billing?.lines.kind === 'taken'
+          ? (recordId) => billKeyPrefix(bill, billing, recordId)
+          : undefined,
       machines: lineStockMachines(
         catalog,
         generation.target.takeOperationId,
@@ -500,6 +511,7 @@ async function backOf(
 }
 
 interface UnitBack {
+  readonly slipLineId: string;
   readonly item: string;
   readonly unit: string;
   readonly number: string | null;
@@ -536,13 +548,14 @@ async function partsBack(
   ).documentPosting!.roles.quantity!;
   const returnedAt = `${machines.back.entityId.replace(':entity.', ':field.')}_returned_at`;
   const { rows } = await r.client.query<{
+    slipLineId: string;
     item: string;
     unit: string;
     number: string | null;
     part: string | null;
     whole: string;
   }>(
-    `SELECT i.${itemColumn('name')}::text AS item, i.${itemColumn('base_unit')}::text AS unit,
+    `SELECT sl.${s.id(slipLine)}::text AS "slipLineId", i.${itemColumn('name')}::text AS item, i.${itemColumn('base_unit')}::text AS unit,
             ${binding.slipNumber ? `sl.${s.column(slipLine, binding.slipNumber)}::text` : 'NULL::text'} AS number,
             ${
               own && ownLine
@@ -570,7 +583,7 @@ async function partsBack(
         AND sl.${s.relation(slipLine, stock.slip.hostLine)} = $4::uuid
         AND p.${s.column(slip, machines.slip.stateFieldId)} = $5
         AND b.${s.column(back, machines.back.stateFieldId)} = $6
-      ORDER BY b.${s.column(back, returnedAt)}, b.${s.id(back)}, 3, sl.${s.id(slipLine)}`,
+      ORDER BY b.${s.column(back, returnedAt)}, b.${s.id(back)}, 4, sl.${s.id(slipLine)}`,
     [
       ...r.scope,
       r.company,
@@ -622,8 +635,12 @@ interface InvoiceRow {
   readonly archived: boolean;
 }
 
-/** The live invoice lines that bill these lines of the record. */
-async function billedOn(r: Reading, hostLineIds: readonly string[]) {
+/** The live invoice lines that bill these lines of these records. */
+async function billedOn(
+  r: Reading,
+  hostLineIds: readonly string[],
+  recordIds: readonly string[],
+) {
   const { stock, credit, billedQuantityFieldId } = r.binding;
   const { invoice } = credit.credits;
   const issuedType = r.binding.items.get(invoice.entityId);
@@ -635,17 +652,41 @@ async function billedOn(r: Reading, hostLineIds: readonly string[]) {
       line: string;
       source: string | null;
       quantity: string | null;
+      slip_line: string | null;
+      out: string | null;
     }>(
       `SELECT l.id::text AS host, b.line_id::text AS line,
               (SELECT x->>'revision' FROM jsonb_array_elements(s.sources) x
                 WHERE x->>'recordId' = l.id::text LIMIT 1) AS source,
-              trim_scale((to_jsonb(s)->>'quantity')::numeric)::text AS quantity
+              NULL::text AS quantity, NULL::text AS slip_line, NULL::text AS out
          FROM unnest($1::uuid[]) l(id)
         CROSS JOIN LATERAL platform.open_item_supplied_by_source($2, l.id) b
         CROSS JOIN LATERAL platform.open_item_supplied_state(ARRAY[b.line_id]) s`,
       [hostLineIds, stock.host.lineEntity],
     )
   ).rows;
+  // A line billed by what one slip took: its own quantity, and what of that
+  // slip line is out by the stock movements themselves.
+  if (r.binding.claimsOf)
+    for (const recordId of recordIds) {
+      const { rows } = await r.client.query<{
+        line: string;
+        quantity: string;
+        slip_line: string;
+        out: string;
+      }>(
+        `SELECT s.line_id::text AS line, trim_scale(s.quantity)::text AS quantity,
+                s.quantity_line_id::text AS slip_line, trim_scale(o.quantity_out)::text AS out
+           FROM platform.open_item_supplied_by_key_prefix($1,$2,$3) s
+          CROSS JOIN LATERAL north_star_internal.stock_line_out($2, ARRAY[s.quantity_line_id]) o
+          WHERE NOT s.released AND s.quantity_line_id IS NOT NULL`,
+        [DOCGEN_CAPABILITY, r.company, r.binding.claimsOf(recordId)],
+      );
+      for (const row of rows) {
+        const claim = claims.find((one) => one.line === row.line);
+        if (claim) Object.assign(claim, row);
+      }
+    }
   return withModuleRuntimeRole(r.client, async () => {
     const lines = await r.rows(
       invoice.lines.entityId,
@@ -727,6 +768,9 @@ async function billedOn(r: Reading, hostLineIds: readonly string[]) {
                 ? null
                 : decimalUnits(plain(quantity)),
             cents: cents(line.amount ?? null),
+            slipLineId: claim.slip_line ?? undefined,
+            // More can be out than this line still bills, never less than 0.
+            ...(claim.out !== null && { out: above0(decimalUnits(claim.out)) }),
           },
         ];
       }),
@@ -1050,6 +1094,7 @@ export async function planReturnCredit(
   const billed = await billedOn(
     r,
     back.map((line) => line.lineId),
+    [recordId],
   );
   const numberOf = new Map(billed.invoices.map((i) => [i.id, i]));
   const live = liveLines(r, billed);
@@ -1089,7 +1134,7 @@ export async function planReturnCredit(
         blocked.set(id, { names: await draftNames(r, drafts), drafts });
     }
     const lines = new Map<string, CreditDraftLine[]>();
-    let again = false;
+    const again = new Set<'bySlip' | 'whole'>();
     let open = false;
     const held = new Set<string>();
     for (const line of back) {
@@ -1174,7 +1219,12 @@ export async function planReturnCredit(
         );
       }
       const parts = worked.due.length ? await partsBack(r, line.lineId) : [];
-      if (new Set(on.map((b) => b.invoiceId)).size > 1 && worked.due.length)
+      const bySlip = on.some((b) => b.out !== undefined);
+      if (
+        !bySlip &&
+        new Set(on.map((b) => b.invoiceId)).size > 1 &&
+        worked.due.length
+      )
         notes.push(
           ofInvoice(
             `${name} is on ${list(on.map((b) => numberOf.get(b.invoiceId)!.number))}. The newest is credited first, up to what it billed.`,
@@ -1216,11 +1266,19 @@ export async function planReturnCredit(
                 ...(used
                   ? []
                   : [
-                      creditWithoutQuantityWords({
-                        number: c.number,
-                        amount: centsText(c.cents),
-                        quantity: unitsDecimal(quantity),
-                      }),
+                      amountCreditSentence(
+                        [{ number: c.number, cents: c.cents }],
+                        unitsDecimal(quantity),
+                        asked.some(
+                          (line) =>
+                            line.lineId === c.invoiceLineId &&
+                            line.cents >
+                              line.credits.reduce(
+                                (sum, one) => sum + one.cents,
+                                0n,
+                              ),
+                        ),
+                      ),
                     ]),
                 makes
                   ? `${amount} is taken off the draft.${used ? '' : ` Either void ${c.number} first, or issue the draft and leave ${c.number} as it is.`}`
@@ -1253,14 +1311,24 @@ export async function planReturnCredit(
               'One invoice is credited for more because another has no more left to credit.',
             ),
           );
-        if (line.sentAgain > 0n) again = true;
+        if (line.sentAgain > 0n) again.add(bySlip ? 'bySlip' : 'whole');
         lines.set(due.invoiceId, [
           ...(lines.get(due.invoiceId) ?? []),
           {
             invoiceLineId: due.lineId,
             quantity: unitsDecimal(due.quantity),
             cents: due.cents,
-            words: wordsBack(parts, at, due.quantity),
+            words: bySlip
+              ? wordsBack(
+                  parts.filter(
+                    (part) =>
+                      part.slipLineId ===
+                      on.find((b) => b.lineId === due.lineId)!.slipLineId,
+                  ),
+                  due.before,
+                  due.quantity,
+                )
+              : wordsBack(parts, at, due.quantity),
           },
         ]);
       }
@@ -1313,11 +1381,18 @@ export async function planReturnCredit(
           lines: fitted,
         });
     }
-    if (again && drafts.length)
+    if (again.has('whole') && drafts.length)
       notes.push(
         ofInvoice(
           'Some of these goods are to be sent again. Sending them again bills nothing by itself: the line stays billed. To charge for them, add a new line.',
           'Goods that are sent again are not billed again by themselves.',
+        ),
+      );
+    if (again.has('bySlip') && drafts.length)
+      notes.push(
+        ofInvoice(
+          'Some of these goods are to be sent again. They leave on a new slip, and that slip is billed for them by the billing button.',
+          'Goods that are sent again are billed by their new slip.',
         ),
       );
     // Said to a person; the reading under the locks only compares the drafts.
@@ -1425,7 +1500,9 @@ export async function returnedQuantity(
     stated.map((line) => line.id!),
   );
   const records = await recordsOf(r, hosts);
-  const billed = await billedOn(r, hosts);
+  const billed = await billedOn(r, hosts, [
+    ...new Set(records.map((row) => row.header!)),
+  ]);
   const live = liveLines(r, billed);
   const credits = await datedCredits(
     r,
@@ -1453,19 +1530,35 @@ export async function returnedQuantity(
         );
         const before = others.reduce((sum, c) => sum + (c.quantity ?? 0n), 0n);
         const left = above0((back.get(host!)?.returned ?? 0n) - before);
-        const drafted = said(stated.filter((line) => button.has(line.id!)));
-        if (drafted > left) {
-          const count = unitsDecimal(left);
+        // By slip: what came back of the very slip a line bills.
+        const settled = (line: (typeof mine)[number]) =>
+          others
+            .filter((c) => c.invoiceLineId === line.lineId)
+            .reduce((sum, c) => sum + (c.quantity ?? 0n), 0n);
+        const ofSlip = (line: (typeof mine)[number]) =>
+          above0(line.quantity! - settled(line) - line.out!);
+        const bySlip = mine.filter((line) => line.out !== undefined);
+        const byButton = stated.filter((line) => button.has(line.id!));
+        const [drafted, count] = bySlip
+          .map(
+            (line) =>
+              [
+                said(byButton.filter((x) => x.invoice_line === line.lineId)),
+                unitsDecimal(ofSlip(line)),
+              ] as const,
+          )
+          .find(([asked], k) => asked > ofSlip(bySlip[k]!)) ?? [
+          bySlip.length ? 0n : said(byButton),
+          unitsDecimal(left),
+        ];
+        if (drafted > (bySlip.length ? 0n : left)) {
           return {
             problem: `This draft says that ${unitsDecimal(drafted)} of a line came back, and only ${count} came back and ${are(count)} not on another credit note. Lower the quantity and the amount, or empty the quantity if this credit is not for goods that came back, or remove this draft.`,
           };
         }
         for (const line of mine) {
           if (line.quantity === null) continue;
-          const taken = others
-            .filter((c) => c.invoiceLineId === line.lineId)
-            .reduce((sum, c) => sum + (c.quantity ?? 0n), 0n);
-          const room = above0(line.quantity - taken);
+          const room = above0(line.quantity - settled(line));
           const here = stated
             .filter((x) => x.invoice_line === line.lineId)
             .reduce((sum, x) => sum + decimalUnits(plain(x.quantity!)), 0n);
@@ -1474,8 +1567,19 @@ export async function returnedQuantity(
               problem: `This credit takes back ${unitsDecimal(here)} of a line, and only ${unitsDecimal(room)} of it ${are(unitsDecimal(room))} billed and not credited yet. Lower the quantity and the amount, or empty the quantity if this credit is only a price reduction.`,
             };
         }
-        if (says > left) {
-          const out = unitsDecimal(says - left);
+        const kept = bySlip.length
+          ? bySlip.reduce(
+              (sum, line) =>
+                sum +
+                above0(
+                  said(stated.filter((x) => x.invoice_line === line.lineId)) -
+                    ofSlip(line),
+                ),
+              0n,
+            )
+          : above0(says - left);
+        if (kept > 0n) {
+          const out = unitsDecimal(kept);
           const text = `This credit takes back ${unitsDecimal(says)} of a line, and ${out} of them ${are(out)} still with the customer. If they come back later, nothing more is credited for them.`;
           notes.push({ text, plain: text, about: [] });
         }
@@ -1555,7 +1659,11 @@ export async function creditVoidProblem(
   const { lines, hosts } = await ownLines(r, creditId);
   if (!hosts.length || lines.every((line) => line.quantity !== null))
     return null;
-  const live = liveLines(r, await billedOn(r, hosts));
+  const records = await recordsOf(r, hosts);
+  const live = liveLines(
+    r,
+    await billedOn(r, hosts, [...new Set(records.map((x) => x.header!))]),
+  );
   const credits = await datedCredits(
     r,
     live.map((line) => line.lineId),

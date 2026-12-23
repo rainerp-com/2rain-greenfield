@@ -21,6 +21,13 @@ export interface BilledLine {
   /** How many it billed; null when that is not known any more. */
   readonly quantity: bigint | null;
   readonly cents: bigint;
+  /**
+   * BILL-TAKEN-1: what the one slip line it bills still has out. Such a line
+   * is credited for what came back of ITS slip, also when the goods left again
+   * on another slip, because that slip is billed by itself. Absent on a line
+   * that bills the record's line whole.
+   */
+  readonly out?: bigint;
   /** Issued credits and open drafts, whichever way they were made. */
   readonly credits: readonly LineCreditTaken[];
 }
@@ -48,19 +55,6 @@ export const partOfLine = (
   before: bigint,
   part: bigint,
 ) => upTo(cents, whole, before + part) - upTo(cents, whole, before);
-
-/**
- * ONE MEANING of a credit without a quantity (ROUND-254, binding): money given
- * back whose goods nobody stated. Its amount is taken off a proposed credit
- * once, it settles no goods, and this sentence is the way out, the same
- * everywhere. JOIN (BILL-TAKEN-1 round 4): its function replaces this one.
- */
-export const creditWithoutQuantityWords = (credit: {
-  readonly number: string;
-  readonly amount: string;
-  readonly quantity: string;
-}): string =>
-  `${credit.number} took back ${credit.amount} without saying how many. If it was for these goods, void it and give it again with the quantity ${credit.quantity}. If it was only a price reduction, credit the ${credit.quantity} by quantity.`;
 
 /** CN-2 is `lowered` by cents that CN-1 (`by`) had given back before it. */
 export interface LoweredCredit<Credit> {
@@ -120,6 +114,50 @@ export function loweredCredits<Credit extends LineCreditTaken>(
   return found;
 }
 
+/** One bill line of a record's line, as the database adds up its credits. */
+export interface ClaimCredits {
+  readonly quantity: bigint;
+  readonly cents: bigint;
+  /** What live credits took back by quantity, and for how much. */
+  readonly credited: bigint;
+  readonly creditedCents: bigint;
+  /** Live credits without a quantity, the oldest first. */
+  readonly amounts: readonly {
+    readonly credit: string;
+    readonly cents: bigint;
+  }[];
+}
+
+/**
+ * BILL-TAKEN-1's own pages read sums, not single credits: which amounts
+ * without a quantity were used up in the credits by quantity of the same
+ * record's line. Nobody is told to void one of these and give it again.
+ */
+export function usedAmounts(
+  claims: readonly ClaimCredits[],
+): ReadonlySet<string> {
+  const used = new Set<string>();
+  let short = claims.reduce(
+    (sum, claim) =>
+      claim.quantity > 0n
+        ? sum +
+          upTo(
+            claim.cents,
+            claim.quantity,
+            min(claim.credited, claim.quantity),
+          ) -
+          claim.creditedCents
+        : sum,
+    0n,
+  );
+  for (const { credit, cents } of claims.flatMap((claim) => claim.amounts)) {
+    if (short <= 1n) break;
+    used.add(credit);
+    short -= cents;
+  }
+  return used;
+}
+
 const min = (left: bigint, right: bigint) => (left < right ? left : right);
 const above0 = (value: bigint) => (value > 0n ? value : 0n);
 
@@ -169,12 +207,18 @@ export function returnedCredits(
     0n,
   );
   const back = above0(moved.returned - credited);
-  const onBill = min(back, room);
-  let left = min(onBill, above0(room - moved.out));
+  /** What came back of the slip a line bills, less what is credited of it. */
+  const ofSlip = (line: (typeof lines)[number]) =>
+    above0(line.quantity - line.before - line.out!);
+  const bySlip = lines.some((line) => line.out !== undefined);
+  const onBill = bySlip
+    ? lines.reduce((sum, line) => sum + ofSlip(line), 0n)
+    : min(back, room);
+  let left = bySlip ? onBill : min(onBill, above0(room - moved.out));
   const outAgain = onBill - left;
   const parts = lines.map((line) => {
     const before = min(line.before, line.quantity);
-    const quantity = min(left, line.quantity - before);
+    const quantity = bySlip ? ofSlip(line) : min(left, line.quantity - before);
     left -= quantity;
     const taken = line.credits.reduce((sum, credit) => sum + credit.cents, 0n);
     const worth = upTo(line.cents, line.quantity, before);
@@ -231,7 +275,7 @@ export function returnedCredits(
         : [],
     ),
     credited,
-    unbilled: back - onBill,
+    unbilled: above0(back - onBill),
     outAgain,
     worth: total('worth'),
     taken: total('taken'),

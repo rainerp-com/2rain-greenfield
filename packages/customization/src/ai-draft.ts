@@ -652,6 +652,9 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
                   preselected: d.preselected ?? null,
                 })),
               }),
+              ...((t.taken?.totals.length ?? 0) > 1 && {
+                billTotal: t.taken!.totals,
+              }),
             }),
           ),
         ]

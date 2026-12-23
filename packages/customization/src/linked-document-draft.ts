@@ -32,7 +32,9 @@ import {
   catalogDefinition,
   draftLineBilling,
   lineBillingKey,
+  lineBillingMember,
   lineBillingTargets,
+  takenBillingTargets,
 } from './document-generation-draft.js';
 import { isLineEntity, linkTarget } from './apply/editor.js';
 import {
@@ -457,10 +459,13 @@ export function withLineInvoice(
     readonly party: string;
     readonly customer: string;
     readonly amount: string;
+    /** BILL-TAKEN-1: the price of one unit; bills what was taken instead. */
+    readonly price?: string;
   },
   invoice: { readonly label: string; readonly prefix: string },
 ): DraftedChange | null {
-  const { amount } = source;
+  const { amount: total, price } = source;
+  const amount = price ?? total;
   const label = invoice.label.trim();
   const bill = recordTypeEntityId(
     (authored as V6AuthoredApplicationPackage).package.namespace,
@@ -479,7 +484,9 @@ export function withLineInvoice(
   if (!model) return null;
   // Use the same eligible mappings as standalone line billing. Never
   // fall back to a different amount, customer, or an existing invoice.
-  const choices = lineBillingTargets(model).filter(
+  const choices = (
+    price === undefined ? lineBillingTargets(model) : takenBillingTargets(model)
+  ).filter(
     (t) =>
       t.source === source.entity &&
       t.document === bill &&
@@ -487,11 +494,11 @@ export function withLineInvoice(
       t.amount === amount,
   );
   if (choices.length !== 1) return null;
-  const { member } = draftLineBilling(
-    choices,
-    lineBillingKey(choices[0]!),
-    'Bill lines',
-  );
+  const member =
+    price === undefined
+      ? draftLineBilling(choices, lineBillingKey(choices[0]!), 'Bill lines')
+          .member
+      : lineBillingMember(choices[0]!, 'Bill what was taken', total);
   return { ...prior, patches: [...enlarged.patches, member] };
 }
 
@@ -513,6 +520,10 @@ export interface LinkedDocumentChoice {
   readonly invoice?: {
     readonly label: string;
     readonly amountLabel: string;
+    /** BILL-TAKEN-1: the price of one unit. Named, the order bills what
+     * it took at this price and compares it with `amountLabel`; absent, it
+     * bills each line's whole amount once (earlier proposals). */
+    readonly priceLabel?: string;
     readonly prefix: string;
     /** OWNER-REPAIR-1: the customer payment applied to this invoice. */
     readonly receipt?: StaffInvoiceReceipt;
@@ -607,7 +618,8 @@ function linkedDocumentChange(
       (document.stock !== 'demandAndTake' &&
         document.stock !== 'demandAndTakeWithCost') ||
       Object.keys(invoice).some(
-        (key) => !['label', 'amountLabel', 'prefix'].includes(key),
+        (key) =>
+          !['label', 'amountLabel', 'priceLabel', 'prefix'].includes(key),
       ) ||
       typeof invoice.label !== 'string' ||
       !invoice.label.trim() ||
@@ -618,7 +630,15 @@ function linkedDocumentChange(
       columns.filter(
         (c) =>
           c.format === 'money' && c.label.trim() === invoice.amountLabel.trim(),
-      ).length !== 1)
+      ).length !== 1 ||
+      (invoice.priceLabel !== undefined &&
+        (typeof invoice.priceLabel !== 'string' ||
+          invoice.priceLabel.trim() === invoice.amountLabel.trim() ||
+          columns.filter(
+            (c) =>
+              c.format === 'money' &&
+              c.label.trim() === invoice.priceLabel!.trim(),
+          ).length !== 1)))
   )
     return null;
   if (
@@ -1030,6 +1050,10 @@ function linkedDocumentChange(
             '_' +
             slug(headerReference.label.trim()),
           amount,
+          // BILL-TAKEN-1: with a price per unit, what was taken is billed.
+          ...(invoice.priceLabel !== undefined && {
+            price: lineAmountId(entity, invoice.priceLabel),
+          }),
         },
         invoice,
       );
@@ -1395,6 +1419,8 @@ export function openDocument(
     readonly lines: string;
     /** The credit's own line type. */
     readonly from: string;
+    /** BILL-TAKEN-1: its lines also say how much of the line comes back. */
+    readonly quantity: boolean;
   },
   /** SUPPLIER-CREDIT-1: the return and its lines a supplier credit is for. */
   goods?: { readonly entity: string; readonly lines: string },
@@ -1457,6 +1483,9 @@ export function openDocument(
               { label: 'Item', type: 'text' },
               ...(goods ? [requiredQuantity('Quantity')] : []),
               { label: 'Amount', type: 'money', currency },
+              ...(credited?.quantity
+                ? [{ label: 'Quantity', type: 'decimal', scale: 9 }]
+                : []),
             ],
           },
         ]
@@ -1523,6 +1552,7 @@ export function openDocument(
         creditsLines: {
           invoice: id('relation', 'invoice'),
           line: id('relation', 'lines_invoice_line'),
+          ...(credited.quantity && { quantity: field('lines_quantity') }),
         },
       }),
       ...(goods && {
@@ -1689,6 +1719,11 @@ interface SettlementChoice {
    * undeposited funds until a deposit takes it, as before.
    */
   readonly goesTo?: 'bank' | undefined;
+  /**
+   * BILL-TAKEN-1: false rebuilds a credit note proposed before its lines had
+   * a quantity. Every new one has it; it may be left blank on each line.
+   */
+  readonly creditQuantity?: false | undefined;
 }
 
 // Keep the customer-only builder restricted to incoming funds.
@@ -1770,6 +1805,7 @@ export function draftSettlement(
               invoice: target.target,
               lines: target.lineCredit!.lines,
               from: lineTableEntityId(entity),
+              quantity: receipt.creditQuantity !== false,
             }
           : undefined,
         goods,
@@ -2407,10 +2443,10 @@ export function matchesLinkedDocument(
       // from the bill or invoice type, the account and the names.
       // SUPPLIER-CREDIT-1: one for goods sent back has two links more, as a
       // credit of invoice lines has.
-      const [, credit, against, use, , target] =
-        rest[1]?.kind === 'addLink' && rest[2]?.kind === 'addLink'
-          ? [rest[0], ...rest.slice(3)]
-          : rest;
+      const linked = rest[1]?.kind === 'addLink' && rest[2]?.kind === 'addLink';
+      const [, credit, against, use, , target] = linked
+        ? [rest[0], ...rest.slice(3)]
+        : rest;
       if (
         credit?.kind === 'declareOpenItem' &&
         credit.side === 'credit' &&
@@ -2426,6 +2462,10 @@ export function matchesLinkedDocument(
             creditRole: credit.creditsLines
               ? CREDIT_INVOICE_LINES
               : against.defaultRoleId,
+            ...(credit.creditsLines &&
+              credit.creditsLines.quantity === undefined && {
+                creditQuantity: false as const,
+              }),
           }),
         );
         return (
@@ -2586,20 +2626,32 @@ export function matchesLinkedDocument(
       bill?.kind !== 'addRecordType' ||
       item?.kind !== 'declareOpenItem' ||
       generation?.kind !== 'declareDocumentGeneration' ||
-      generation.target.kind !== 'bill' ||
-      generation.target.lines.kind !== 'relation'
+      generation.target.kind !== 'bill'
     )
       return false;
-    const amount = generation.target.lines.amount;
-    const column = columns.find(
-      (c) =>
-        c.format === 'money' && lineAmountId(link.entity, c.label) === amount,
+    const billed = generation.target.lines;
+    if (billed.kind === 'time') return false;
+    const money = (fieldId: string | undefined) =>
+      columns.find(
+        (c) =>
+          c.format === 'money' &&
+          lineAmountId(link.entity, c.label) === fieldId,
+      );
+    const column = money(
+      billed.kind === 'taken' ? billed.total : billed.amount,
     );
+    const price = billed.kind === 'taken' ? money(billed.price) : undefined;
     const paid = receiptChoice(payment);
-    if (!column || (payment.length > 0 && !paid)) return false;
+    if (
+      !column ||
+      (billed.kind === 'taken' && !price) ||
+      (payment.length > 0 && !paid)
+    )
+      return false;
     invoice = {
       label: bill.label,
       amountLabel: column.label,
+      ...(price && { priceLabel: price.label }),
       prefix: item.numbering.prefix,
       ...(paid && { receipt: paid }),
     };

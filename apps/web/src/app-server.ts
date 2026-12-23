@@ -2130,6 +2130,7 @@ const lineControlNames = [
   'previewTimeEntries',
   'previewInvoice',
   'previewInvoiceAmount',
+  'previewInvoicePrice',
   'previewInvoicePrefix',
   'previewInvoiceReceipt',
   'previewInvoiceReceiptPrefix',
@@ -2551,8 +2552,16 @@ function previewColumns(
   const label = form.previewInvoice?.trim();
   const amountLabel = form.previewInvoiceAmount;
   const prefix = form.previewInvoicePrefix;
+  // BILL-TAKEN-1: a fourth, optional control; blank bills whole lines.
+  const price = form.previewInvoicePrice;
+  const invoiceFields = price === undefined ? 3 : 4;
   const fields = { columns, pairs, ...links, invoice: undefined };
-  if (label === undefined && amountLabel === undefined && prefix === undefined)
+  if (
+    label === undefined &&
+    amountLabel === undefined &&
+    prefix === undefined &&
+    price === undefined
+  )
     return { ...fields, invoiceFields: 0 };
   // OWNER-REPAIR-1: the payment applied to the invoice, all three or none.
   const receipt = {
@@ -2571,9 +2580,10 @@ function previewColumns(
     label === '' &&
     amountLabel === '' &&
     prefix === '' &&
+    !price &&
     !paid
   )
-    return { ...fields, invoiceFields: 3 + sent };
+    return { ...fields, invoiceFields: invoiceFields + sent };
   const matches = columns.filter((column) => column.label === amountLabel);
   if (
     !label ||
@@ -2586,6 +2596,11 @@ function previewColumns(
     !amountLabel ||
     matches.length !== 1 ||
     matches[0]?.format !== 'money' ||
+    (!previewOnly && price === '') ||
+    (price &&
+      (price === amountLabel ||
+        columns.filter((c) => c.label === price && c.format === 'money')
+          .length !== 1)) ||
     (paid &&
       (!receipt.label ||
         receipt.label.length > 80 ||
@@ -2597,10 +2612,11 @@ function previewColumns(
     return null;
   return {
     ...fields,
-    invoiceFields: 3 + sent,
+    invoiceFields: invoiceFields + sent,
     invoice: {
       label,
       amountLabel,
+      ...(price && { priceLabel: price }),
       prefix,
       ...(paid && { receipt: receipt as StaffInvoiceReceipt }),
     },

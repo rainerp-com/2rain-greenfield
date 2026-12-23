@@ -2986,6 +2986,7 @@ async function renderSurfaceRuntimeWithDataInContext(
               result.document?.stock !== stock ||
               result.document?.invoice?.label !== invoice?.label ||
               result.document?.invoice?.amountLabel !== invoice?.amountLabel ||
+              result.document?.invoice?.priceLabel !== invoice?.priceLabel ||
               result.document?.invoice?.prefix !== invoice?.prefix ||
               (['label', 'prefix', 'applicationLabel'] as const).some(
                 (key) =>

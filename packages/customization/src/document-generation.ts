@@ -40,6 +40,8 @@ const role = z.union([
 const earned = z.union([
   z.strictObject({ kind: z.literal('field'), fieldId: id }),
   z.strictObject({ kind: z.literal('pressDay') }),
+  // BILL-TAKEN-1: the day each quantity was taken; only with `taken` lines.
+  z.strictObject({ kind: z.literal('taken') }),
   // HOURS-TO-BILL-1: the last day a line's time was worked; only with `time`.
   z.strictObject({ kind: z.literal('worked') }),
 ]);
@@ -53,6 +55,22 @@ const lineSource = z.discriminatedUnion('kind', [
     copy: map.optional(),
     /** A7: refuse line edits while billed (`notOnInvoice`) or issued. */
     lock: z.enum(['notOnInvoice', 'notIssued']).optional(),
+  }),
+  /**
+   * BILL-TAKEN-1: what the lines of `relation` took from stock, once per
+   * slip line, times `price` (an amount of the line for one stock unit).
+   * `total` is the line's typed total, compared and never billed; `describe`
+   * is a text field of the invoice line that says quantity, unit and slip.
+   */
+  z.strictObject({
+    kind: z.literal('taken'),
+    relation: id,
+    price: id,
+    total: id.optional(),
+    describe: id.optional(),
+    role: role.optional(),
+    taxCode: tax.optional(),
+    copy: map.optional(),
   }),
   /**
    * HOURS-TO-BILL-1: the time people clocked on the source record, at a

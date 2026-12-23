@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import type { LineCredits } from './taken-billing-words.js';
 import route from './line-stock-route.json' with { type: 'json' };
 
 /**
@@ -1871,6 +1872,10 @@ export interface LineStockFigure {
   readonly billed?: string | null;
   /** RETURN-PART-2: a live bill this person may read bills this line. */
   readonly onBill?: true;
+  /** RETURN-CREDIT-1: a live credit note takes back something of that bill. */
+  readonly onCredit?: true;
+  /** BILL-TAKEN-1: credit notes on those bills, as `billed` counts them. */
+  readonly credit?: LineCredits;
 }
 /**
  * One line table's figures. `withheld`: a read this person may not make, or
@@ -1890,6 +1895,16 @@ export type LineStockFigures = {
       readonly waiting: string | null;
       /** Stock is out for a line that was removed or changed its item. */
       readonly strays: boolean;
+      /**
+       * BILL-TAKEN-1: per button that bills what this Take took, what a
+       * person is told before pressing it (`taken-billing-words.ts`).
+       */
+      readonly billing?: readonly {
+        readonly operationId: string;
+        /** The design compares with no line total: said on the page too. */
+        readonly unnamedTotal: string | null;
+        readonly cautions: readonly string[];
+      }[];
     }
 );
 

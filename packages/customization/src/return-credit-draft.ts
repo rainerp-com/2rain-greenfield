@@ -9,8 +9,13 @@ import { hasPartReturns, recordedLineStock } from './apply/line-stock.js';
  * number on the credit's lines (what came back) and the button.
  */
 export const RETURN_CREDIT_LABEL = 'Draft a credit for what came back';
-/** The number the button writes on each line of the credit note. */
+/** The number the button writes on each line of a credit note that has no
+ * quantity of its own (one made before BILL-TAKEN-1). */
 export const RETURNED_QUANTITY_LABEL = 'Quantity back';
+/** Beside a quantity of its own: the words "2 EA of Seal kit came back", apart
+ * from the text a person types. Stored, so the box can be sent for review by
+ * itself: a change without new storage cannot. */
+export const RETURNED_WORDS_LABEL = 'What came back';
 
 /** What the button does, the same to the author, the approver and the page. */
 export const RETURN_CREDIT_SENTENCE =
@@ -31,6 +36,8 @@ interface Offered {
   readonly quantity: string;
   readonly credit: string;
   readonly creditLines: string;
+  /** BILL-TAKEN-1: the credit's own "how much comes back". */
+  readonly own: string | undefined;
 }
 
 /** Every pair of a stock-taking line table and a credit note of its invoice. */
@@ -55,7 +62,7 @@ function offeredOn(authored: unknown, entityId: string): Offered[] {
           const lines = target.lines as Row | undefined;
           return g.sourceEntityId === entityId &&
             target.kind === 'bill' &&
-            lines?.kind === 'relation' &&
+            (lines?.kind === 'relation' || lines?.kind === 'taken') &&
             lines.relationId === relationId
             ? [target.documentEntityId]
             : [];
@@ -77,6 +84,7 @@ function offeredOn(authored: unknown, entityId: string): Offered[] {
                 quantity: String(host.quantity),
                 credit: String(item.entityId),
                 creditLines,
+                own: credits.quantityFieldId as string | undefined,
               },
             ]
           : [];
@@ -116,21 +124,26 @@ export function returnCreditMembers(
       // Another record billed onto the same invoice already stores it.
       const stored = buttons.find(
         (t) => t.kind === 'credit' && t.documentEntityId === one.credit,
-      )?.quantityFieldId;
-      const describe = `${own}item`;
+      );
+      const words =
+        one.own === undefined ? `${own}item` : `${own}what_came_back`;
       const members: Row[] = [];
       if (stored === undefined && !added.has(one.creditLines)) {
         added.add(one.creditLines);
         members.push({
           kind: 'addField',
           entity: one.creditLines,
-          field: {
-            label: RETURNED_QUANTITY_LABEL,
-            type: 'decimal',
-            scale: Number(scale ?? 0),
-          },
+          field:
+            one.own === undefined
+              ? {
+                  label: RETURNED_QUANTITY_LABEL,
+                  type: 'decimal',
+                  scale: Number(scale ?? 0),
+                }
+              : { label: RETURNED_WORDS_LABEL, type: 'text' },
         });
       }
+      const describe = stored ? stored.describeFieldId : words;
       members.push({
         kind: 'declareDocumentGeneration',
         schemaVersion: 'v6',
@@ -143,12 +156,14 @@ export function returnCreditMembers(
           kind: 'credit',
           document: one.credit,
           take: one.take,
-          quantity: stored ?? `${own}quantity_back`,
-          ...(fields.some(
-            (f) =>
-              f.fieldId === describe &&
-              (f.fieldType as Row).kind === 'textFieldType',
-          ) && { describe }),
+          quantity: stored?.quantityFieldId ?? one.own ?? `${own}quantity_back`,
+          ...((stored !== undefined || one.own !== undefined
+            ? describe !== undefined
+            : fields.some(
+                (f) =>
+                  f.fieldId === describe &&
+                  (f.fieldType as Row).kind === 'textFieldType',
+              )) && { describe }),
         },
       });
       return members;
