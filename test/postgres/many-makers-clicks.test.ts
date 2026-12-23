@@ -178,6 +178,39 @@ test('MANY-MAKERS-1 clicks', { timeout: 900_000 }, async (t) => {
         });
 
         const kept = await w.order('B', [['3', '90']], ['40', '15.5']);
+        const back = async () =>
+          assert.equal((await opened.service.rollback()).status, 'rolledBack');
+        const both = async (
+          buttons: readonly (keyof typeof PRESS)[],
+          said: RegExp,
+        ) => {
+          for (const button of buttons)
+            assert.match(await w.refusal(w.pressed(button, kept.id)), said);
+        };
+
+        await t.test(
+          'taken back and added again, no line is billed twice',
+          async () => {
+            for (const button of ['hours', 'costs'] as const)
+              await w.pressed(button, kept.id);
+            const billed = [
+              [
+                'draft',
+                ['B cost 1', '40.00'],
+                ['B cost 2', '15.50'],
+                ['B work 1', '270.00'],
+              ],
+            ];
+            await back();
+            // One billing button: the draft keeps what the other one put on it.
+            await both(['hours'], /Nothing new to bill/u);
+            assert.deepEqual(await w.shown('B'), billed);
+            await billCosts();
+            await both(['hours', 'costs'], /Nothing new to bill/u);
+            assert.deepEqual(await w.shown('B'), billed);
+          },
+        );
+
         const lines = async () =>
           (await w.requests(kept.id)).map((one) => one.lines);
         await t.test('a second button that makes a request', async () => {
@@ -185,6 +218,22 @@ test('MANY-MAKERS-1 clicks', { timeout: 900_000 }, async (t) => {
           await press('work_order', kept.id, PRESS.requestCosts);
           assert.deepEqual(await lines(), [['B cost 1', 'B cost 2']]);
         });
+
+        await t.test(
+          'taken back and added again, no request is made twice',
+          async () => {
+            await back();
+            // The first button alone is live: it answers for its own lines.
+            await w.pressed('requestHours', kept.id);
+            const made = [['B work 1'], ['B cost 1', 'B cost 2']];
+            assert.deepEqual(await lines(), made);
+            const once = /this record already raised one/u;
+            await both(['requestHours'], once);
+            await requestGoods();
+            await both(['requestHours', 'requestCosts'], once);
+            assert.deepEqual(await lines(), made);
+          },
+        );
 
         await t.test('a job for each phase, by name first', async () => {
           const review = await change(
@@ -218,59 +267,6 @@ test('MANY-MAKERS-1 clicks', { timeout: 900_000 }, async (t) => {
             ['Floor', 'Roof'],
           );
         });
-
-        await t.test(
-          'taken back and made again, nothing is made twice',
-          async () => {
-            for (const one of ['jobs', 'request'])
-              assert.equal(
-                (await opened.service.rollback()).status,
-                'rolledBack',
-                one,
-              );
-            // The first button alone is live: it answers for its own lines.
-            await w.pressed('requestHours', kept.id);
-            assert.equal((await lines()).length, 2);
-            assert.match(
-              await w.refusal(w.pressed('requestHours', kept.id)),
-              /this record already raised one/u,
-            );
-            await requestGoods();
-            for (const button of ['requestHours', 'requestCosts'] as const)
-              assert.match(
-                await w.refusal(w.pressed(button, kept.id)),
-                /this record already raised one/u,
-              );
-            assert.equal((await lines()).length, 2);
-            for (const button of ['hours', 'costs'] as const)
-              await w.pressed(button, kept.id);
-            // Back to one billing button: the draft keeps what it holds.
-            for (const one of ['request', 'costs'])
-              assert.equal(
-                (await opened.service.rollback()).status,
-                'rolledBack',
-                one,
-              );
-            assert.match(
-              await w.refusal(w.pressed('hours', kept.id)),
-              /Nothing new to bill/u,
-            );
-            await billCosts();
-            for (const button of ['hours', 'costs'] as const)
-              assert.match(
-                await w.refusal(w.pressed(button, kept.id)),
-                /Nothing new to bill/u,
-              );
-            assert.deepEqual(await w.shown('B'), [
-              [
-                'draft',
-                ['B cost 1', '40.00'],
-                ['B cost 2', '15.50'],
-                ['B work 1', '270.00'],
-              ],
-            ]);
-          },
-        );
       } finally {
         await browser.close();
         await opened.close();

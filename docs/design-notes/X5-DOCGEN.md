@@ -154,6 +154,8 @@ same `lines.relation` and `document` (`{line} already bills onto {document} thro
 for the posting role instead.`). Two line tables, or two documents, may each have their own. Two documents over one
 line table bill the same line onto two invoice types; that is the owner's choice (W3a), and the preview of the second
 says so (`Findings lines are also billed onto Service invoice by Bill findings.`).
+*Changed by MANY-MAKERS-1 (ruling of 2026-12-23): a line billed whole stands on one live bill, of whatever type. The
+database refuses the second (0273) and Customize refuses the second button when it is saved.*
 
 **Earned day (A1).** The open-item posting refuses an invoice with any live supplied line whose `earned_through` is
 blank or after the document day (`0102_ledger_cost_objects.sql:608-610`; the day is read only from `earnedPeriodEnd` or
