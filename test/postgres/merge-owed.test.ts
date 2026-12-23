@@ -1,4 +1,4 @@
-// postgres-suite: postgres-221 (estimate 180 s)
+// postgres-suite: postgres-257 (estimate 200 s)
 /**
  * MERGE-RECORDS-1, review round 1, on PostgreSQL with record types an owner
  * built: a record in its last stage is not finished while something on it can

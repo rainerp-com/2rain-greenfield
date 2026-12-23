@@ -3019,6 +3019,7 @@ test('inventory v3 targets materialize the compiled legal master, fact partition
             case 'inventory_movement_reason_code':
             case 'inventory_movement_reason_narrative':
             case 'inventory_movement_reversal_of_movement_id':
+            case 'inventory_movement_tracking_number':
               return null;
             default:
               throw new Error(`unmapped movement field ${String(localId)}`);

@@ -2,7 +2,7 @@
 
 Status: IN PROGRESS (all four pieces joined; last gates running)
 CI tier: pending full
-Branch `packet/BATCH-258` from `origin/packet/BATCH-257` `e6a60db35`, merged again up to `64de939df`. Integrator lane: no new feature. Critical: migrations 0248 to 0253 (goods sent back, the price difference account, the supplier's credit, what a billing page reads). Two permissions come with SUPPLIER-CREDIT-1 and are given by name only; BILL-AT-CAP-1's read-only function comes with its EXECUTE for the runtime, as its review accepted. No other role or grant change. Stops: none.
+Branch `packet/BATCH-258` from `origin/packet/BATCH-257` `e6a60db35`, merged again up to `adc7c418c`. Integrator lane: no new feature. Critical: migrations 0248 to 0253 (goods sent back, the price difference account, the supplier's credit, what a billing page reads). Two permissions come with SUPPLIER-CREDIT-1 and are given by name only; BILL-AT-CAP-1's read-only function comes with its EXECUTE for the runtime, as its review accepted. No other role or grant change. Stops: none.
 
 ## Merges, each its own commit
 1. SUPPLIER-CREDIT-1 `4dded635f` (first, because BOOKED-STAGES-1's last commit was not there yet). 2. RATE-START-1 `48c013864` (alone: EARLY-OUT-1 is still in review). 3. BOOKED-STAGES-1 `3dcb67898`. 4. BILL-AT-CAP-1 `5de0b980d`. UNIT-EXCHANGE-1 is accepted, but its last commit does not say BUILT yet; no other piece has a JOIN NOW line for this batch.
@@ -11,7 +11,7 @@ Branch `packet/BATCH-258` from `origin/packet/BATCH-257` `e6a60db35`, merged aga
 - **Migrations.** SUPPLIER-CREDIT-1: 0248 supplier_return_books, 0249 price_difference_account, 0250 document_send_back, 0251 supplier_credit_goods (0237 to 0240 in its lane). They run after CREDIT-PART-1's 0241, so its wrapper stands inside and this one outside. 0252 supplier_credit_rollback is this lane's own (below); 0253 billing_page_facts is BILL-AT-CAP-1's 0237.
 - **Bodies.** No migration of batch 255 to 257 restates a function this piece replaces whole. The two both touch, `open_item_post_facts` and `open_item_post_plan`, are wrapped by both and replaced by neither.
 - **Readers, each used once.** DOCGEN_LINE_LINK_SURFACE 157, STOCK_SEND_BACK_OPERATION 158, RETURNED_GOODS_OPERATION 159, BILLING_SERVICE_TERM_SURFACE 161 (RATE-START-1), LOCKED_STAGE_OPERATION 160 (BOOKED-STAGES-1), BILLING_PRICE_REACHED_SURFACE 162 (BILL-AT-CAP-1, 148 in its lane).
-- **Shards.** 265, packed by the script; the new files stand in 202 to 207, 212 and 219 to 228 beside older ones and in 258 to 265. Next free: migration 0254, reader 163, shard 266.
+- **Shards.** 264 for 552 files, packed by the script. One GitHub matrix holds at most 256 jobs, so they stand in two, `postgres` and `postgres-b`, 132 each, longest first in both. `regen-shared` writes both from the tags (the second job whole, so the steps are the same) and refuses a matrix above 250; tests compare the union of both with the tags, and the gate and the reachability check need both (two controls). Next free: migration 0254, reader 163, shard 265.
 - Tenant tables 324. The shipped release was compiled again. Both schema snapshots were generated on 253 migrations in an en_US.utf8 cluster; the full replay equals the committed file.
 
 ## Binding notes, answered
@@ -31,7 +31,6 @@ Branch `packet/BATCH-258` from `origin/packet/BATCH-257` `e6a60db35`, merged aga
 ## Found at the join
 - **A saved credit for goods sent back could not have been sent for review.** The merged reader took every credit with two links for a credit of invoice lines. It now goes by what the credit declares (SUPPLIER-CREDIT-1's own unit test showed it).
 - Two unit tests that were red on batch 257 itself (`posted-freeze`, `surface-composition`) were reported from here and are cured there.
-- `billing-terms-compiler` is red on batch 257 too: LOT-SERIAL-2's number inputs raise the shipped pages' reader to 154, above the billing readers it measures. It now measures the same pages without them, with LOT-SERIAL-2's own helper; every line it checks stays. `packet/BATCH-257` needs the same six lines if its full run shows it.
 - Two older controls no longer named one place after BILL-AT-CAP-1: `bm1-other-binding-not-drafted` and `tio-rental-billed-from-agreed-start` follow the code.
 
 ## Left
@@ -40,8 +39,8 @@ Branch `packet/BATCH-258` from `origin/packet/BATCH-257` `e6a60db35`, merged aga
 ## Gates (sandbox PostgreSQL 16, Node 22.22.2, the machine's Chromium)
 @@GATES@@
 
-## Controls for GitHub: 80 new, 40 re-pointed
-- **New.** Every entry of BATCH-258 (6), BILL-AT-CAP-1 (21), BOOKED-STAGES-1 (27), RATE-START-1 (11), SUPPLIER-CREDIT-1 (15).
+## Controls for GitHub: 82 new, 40 re-pointed
+- **New.** Every entry of BATCH-258 (8), BILL-AT-CAP-1 (21), BOOKED-STAGES-1 (27), RATE-START-1 (11), SUPPLIER-CREDIT-1 (15).
 - **Re-pointed.** BILL-CLEARING-RECONCILE-1: reconcile-company-scope, -missing-receipt, -unposted-settlement, -settlement-relief, -held-retirement, -unexplained-line. INV-BOOKS-RECEIVE: books-reconcile-names-cent, -company, -entitlement-amount, -clearing-account. ORDER-SHIPMENT-BOOKS-1: ship-books-movement-role, -zeroed, -specific. X9-RECEIVE-BOOKS-1: receipt-books-reconcile, -expense, -price, -decision, -rights-quantity, -held-mirror, -held-quantity. RENTAL-FORMS-1: rf1-existing-invoice-change-admitted, rf1-unbuilt-booked-record-admitted, rf1-built-in-type-booked. BUILDER-ISSUE-BOOKS-1: document-books-cost, document-books-mirror. SIGNED-MOVE-1: signed-move-terms-unlocked, signed-move-limit-stays. STOCK-BOOKS-CARRY-2: carry-ignores-original-take, carry-ignores-field-shape. RUNNING-CHARGE-2: rc2-every-unbilled-period, rc2-part-never-whole. One each: bm1-other-binding-not-drafted, tio-rental-billed-from-agreed-start, pay-existing-visible, line-reference-source, close-in-order-throws-at-once, rc1-weeks-cut-at-month-edge, unit-stock-link-adds-no-option, document-receive-delta, x9-return-scope.
 - **Run here, red and restored:** @@RUN@@
 

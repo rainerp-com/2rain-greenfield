@@ -226,7 +226,9 @@ const suiteDefinitions = [
       'test/unit/match-clearing.test.ts',
       'test/unit/match-variance.test.ts',
       'test/unit/merge-costs.test.ts',
+      'test/unit/merge-live-bodies.test.ts',
       'test/unit/merge-owed.test.ts',
+      'test/unit/merge-points-at.test.ts',
       'test/unit/merge-queue.test.ts',
       'test/unit/module-provider-error-mappings.test.ts',
       'test/unit/move-approval-form.test.ts',
@@ -1246,6 +1248,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
   assert.match(workflow, /^ {2}architecture:$/mu);
   assert.match(workflow, /^ {2}performance:$/mu);
   assert.match(workflow, /^ {2}postgres:$/mu);
+  assert.match(workflow, /^ {2}postgres-b:$/mu);
   assert.match(workflow, /^ {2}postgres-composed:$/mu);
   assert.match(workflow, /^ {2}postgres-composed-relation-install:$/mu);
   assert.match(workflow, /^ {2}postgres-composed-advancement:$/mu);

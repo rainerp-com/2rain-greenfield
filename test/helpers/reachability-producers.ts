@@ -1,4 +1,8 @@
 import {
+  ciShardJobs,
+  readGeneralShards,
+} from '../../scripts/postgres-shards.mjs';
+import {
   postgresGeneralShardNumbers,
   postgresSuiteFiles,
 } from './postgres-suites.js';
@@ -29,6 +33,12 @@ export const observabilityTestFiles = [
   'test/integration/observability-ci-contract.test.ts',
   'test/postgres/observability-health.test.ts',
 ] as const;
+
+const shardJobs = new Map(
+  ciShardJobs(readGeneralShards(process.cwd())).flatMap(({ job, shards }) =>
+    shards.map((number) => [number, job] as const),
+  ),
+);
 
 export const reachabilityProducers = [
   // CI-SPEED-4: the unit suite runs as parts, one ci.yml `unit` matrix job
@@ -254,6 +264,8 @@ export const reachabilityProducers = [
     'test/unit/billing-followups.test.ts',
     'test/unit/merge-costs.test.ts',
     'test/unit/merge-owed.test.ts',
+    'test/unit/merge-live-bodies.test.ts',
+    'test/unit/merge-points-at.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',
@@ -442,10 +454,11 @@ export const reachabilityProducers = [
   // `// postgres-suite: <id>` tag in the file itself (postgres-suites.ts).
   // CI-SPEED-1: so does the set of general shards -- one producer per
   // `postgres-<n>` any tag names, so a new shard is that tag line alone.
+  // BATCH-258: in the CI job that lists the shard, `postgres` or `postgres-b`.
   ...postgresGeneralShardNumbers().map((number) =>
     postgresSuiteProducer(
       `postgres-${String(number)}`,
-      'postgres',
+      shardJobs.get(number) ?? 'postgres',
       `test:postgres:${String(number)}`,
     ),
   ),

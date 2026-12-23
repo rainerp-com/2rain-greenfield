@@ -58,6 +58,11 @@
           "file": "test/postgres/supplier-credit-edges.test.ts",
           "name": "the return, the arrival, the order and the supplier say what waits",
           "expected": "a design that shows no waiting credit went live"
+        },
+        {
+          "file": "test/postgres/supplier-credit-edges.test.ts",
+          "name": "one confirmation sent twice, also after a later return, moves once",
+          "expected": "3000"
         }
       ]
     },
@@ -111,7 +116,43 @@
         {
           "file": "test/postgres/bill-at-cap-credited.test.ts",
           "name": "\"Ready to bill\" is pressed on a pool of one connection",
-          "expected": "stood still"
+          "expected": "the press on one connection billed nothing"
+        }
+      ]
+    },
+    {
+      "name": "batch-258-matrix-too-long",
+      "file": "scripts/postgres-shards.mjs",
+      "claim": "A matrix GitHub would leave out whole is never written (the full run would be green or red without one database shard, as run 51253024542).",
+      "original": "  if (shards.length > MATRIX_LIMIT)\n",
+      "replacement": "  if (shards.length > MATRIX_LIMIT * 4)\n",
+      "test": {
+        "files": ["test/unit/pack-postgres-shards.test.ts"],
+        "namePattern": "no matrix is longer than GitHub runs"
+      },
+      "kills": [
+        {
+          "file": "test/unit/pack-postgres-shards.test.ts",
+          "name": "BATCH-258: no matrix is longer than GitHub runs, and two jobs hold every shard once",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "batch-258-shard-in-no-job",
+      "file": "scripts/postgres-shards.mjs",
+      "claim": "Every database shard stands in one of the two jobs (a shard in neither is never run, and nothing in the run says so).",
+      "original": "at % CI_SHARD_JOBS.length === k",
+      "replacement": "at > 0 && at % CI_SHARD_JOBS.length === k",
+      "test": {
+        "files": ["test/unit/pack-postgres-shards.test.ts"],
+        "namePattern": "no matrix is longer than GitHub runs"
+      },
+      "kills": [
+        {
+          "file": "test/unit/pack-postgres-shards.test.ts",
+          "name": "BATCH-258: no matrix is longer than GitHub runs, and two jobs hold every shard once",
+          "expected": "a shard stands in no job"
         }
       ]
     }
