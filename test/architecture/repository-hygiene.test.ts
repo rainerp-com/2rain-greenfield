@@ -350,6 +350,7 @@ const suiteDefinitions = [
       'test/unit/staff-activation-failure-text.test.ts',
       'test/unit/staff-drafting-setting.test.ts',
       'test/unit/staff-names.test.ts',
+      'test/unit/staff-provider-key.test.ts',
       'test/unit/staff-role-selection.test.ts',
       'test/unit/staff-role-terms.test.ts',
       'test/unit/staff-services.test.ts',
