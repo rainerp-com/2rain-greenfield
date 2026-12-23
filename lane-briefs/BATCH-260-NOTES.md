@@ -82,3 +82,6 @@ Do not join it before its JOIN NOW line. Its migration must stand after 0258_mer
 
 ## For 261, from BOOKING-EDGES-1's seventh review
 The join notes stand in reviews/BOOKING-EDGES-1.md on origin/claude/review-BOOKING-EDGES-1 ("Join notes for BATCH-261"). In short: ONE-DOOR-1 binds what `stepDoes` answers AND which unit is meant; GREEN-TAG-1's opening links go into `holdLinks` and `record_hold_link`, with a test that compares the two; FACTS-1 calls `unitNow` with `taking` false; STEPS-1: `typeOf`, `saySteps` and `#exchangeStage` go through ALL steps, a cancel with several steps lets go once; READ-RIGHT-1 changes `name()` and `readHolds`.
+
+## Second integrator lane of 260 (from 11:50Z)
+The first lane went idle with ac019821d pushed and its last gates not written down (@@GATES@@, @@RUN@@, @@LATER259@@). You go on from that tip: (1) merge origin/packet/BATCH-259 a5ee243ea (record BUILT, two small test repairs); (2) join PART-FOR-JOB-1 (JOIN NOW above, with its three small repairs); (3) join whatever has a JOIN NOW line by then; TOTALS-SHOWN-1 may come into 260 too, it already contains ac019821d and its reader 187 stands above all: what joins after it goes above 187; (4) run the gates again on the final code and fill in the record. What the first lane may still push is only its record; merge it.
