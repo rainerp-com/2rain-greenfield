@@ -967,7 +967,19 @@ export async function executeBillTime(
         const row = undecided.find(
           (x) => x.supply_key === supplyKey && withdraw.includes(x.line_id),
         );
-        return row && { lineId: row.line_id, bills: 'same' };
+        return (
+          row && {
+            lineId: row.line_id,
+            billed: [
+              {
+                entityId: source.entityId,
+                recordId: sourceId,
+                revision: expectedRevision,
+              },
+            ],
+            bills: 'same',
+          }
+        );
       };
       const written = await writeSuppliedDraft(client, {
         storage,

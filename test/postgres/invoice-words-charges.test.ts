@@ -2,13 +2,16 @@
 /**
  * INVOICE-WORDS-1 on PostgreSQL, Generate charges: a person writes what a
  * drafted charge is for; Generate pressed again keeps it, Issue accepts it,
- * and an amount changed by hand is still refused, in words.
+ * and an amount changed by hand is still refused, in words. A rule of one
+ * price writes no words: typed ones go, quoted, when the record they describe
+ * is changed.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { withBillingDraftsWorld } from '../helpers/billing-drafts-world.js';
 import { line, NOTE_LINES } from '../helpers/open-item-fixture.js';
+import { field } from '../helpers/role-binding-fixture.js';
 
 test(
   'Generate charges keeps the words typed on a drafted charge, and Issue accepts only words',
@@ -63,6 +66,51 @@ test(
           'succeeded',
         );
         assert.deepEqual(await said(), [['First week', drafted.amount]]);
+
+        // The next one: the record saved as it was, then named otherwise.
+        const other = await w.service('Birch');
+        const { recordId } = other.hire;
+        const now = async () => {
+          const [only, ...rest] = await other.lines();
+          assert.deepEqual(rest, []);
+          return only!;
+        };
+        const name = async () =>
+          String(
+            (await w.world.read('custom_agreement', recordId)).values[
+              field('agreement_name')
+            ],
+          );
+        const press = async () => {
+          const { revision } = await w.world.read('custom_agreement', recordId);
+          const result = await w.world.invoke(
+            'custom_agreement_billing_generate',
+            { recordId, expectedRevision: revision },
+          );
+          assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+          // Only a press that has something to say carries a result.
+          return (
+            result.capabilityResult as { notes: readonly string[] } | undefined
+          )?.notes;
+        };
+        assert.equal(await press(), undefined);
+        const first = await now();
+        await edit(first.lineId, { item: 'Loader 7, first week' });
+        await w.updateAgreement(recordId, {
+          [field('agreement_name')]: await name(),
+        });
+        assert.equal(await press(), undefined);
+        const same = await now();
+        assert.notEqual(same.lineId, first.lineId, 'it is drafted again');
+        assert.equal(same.role, 'Loader 7, first week');
+        await w.updateAgreement(recordId, {
+          [field('agreement_name')]: 'Loader 8',
+        });
+        assert.deepEqual(await press(), [
+          'Words typed on the draft were not kept, because their lines were drafted anew from what is billed now: “Loader 7, first week”. Read the new words, and type yours again if they still fit.',
+        ]);
+        const last = await now();
+        assert.deepEqual([last.role, last.amount], [null, first.amount]);
       },
     ),
 );

@@ -1055,12 +1055,14 @@ export async function executeCollect(
           }),
           replaces: row && {
             lineId: row.line_id,
-            bills: {
-              entityId: c.entity.entityId,
-              recordId: c.recordId,
-              revision: Number(c.revision),
-              fieldIds: billedNumbers(c),
-            },
+            billed: [
+              {
+                entityId: c.entity.entityId,
+                recordId: c.recordId,
+                revision: Number(c.revision),
+              },
+            ],
+            bills: billedNumbers(c),
           },
           candidate: c,
           earned: c.cells.earned!,
@@ -1119,7 +1121,8 @@ export async function executeCollect(
       }
       const batches = [...groups.values()];
       if (!batches.length) batches.push([]);
-      const dropped: string[] = [];
+      const anew: string[] = [];
+      const gone: string[] = [];
       const claims = suppliedClaims(r.view, open);
       // Each call takes off the lines its own ones stand for; the first, the
       // rest too.
@@ -1144,11 +1147,12 @@ export async function executeCollect(
           ),
           claims,
         });
-        dropped.push(...written.wordsDropped);
+        anew.push(...written.wordsDropped.anew);
+        gone.push(...written.wordsDropped.gone);
         for (const [lineId, words] of written.said)
           saidByButton.set(lineId, words);
       }
-      notes.push(...droppedWordsNote(dropped, lineType.entityId));
+      notes.push(...droppedWordsNote({ anew, gone }, lineType.entityId));
       // 5. Each collected record, then the invoice, FOR SHARE at what was read.
       await withModuleRuntimeRole(client, async () => {
         for (const plan of plans) {

@@ -61,6 +61,8 @@ const parent = physicalNameFor(
   `${relation('invoice_lines_parent')}/target-record-id`,
 );
 
+type Value = string | boolean | null;
+
 const notKept = (...words: string[]) =>
   `Words typed on the draft were not kept, because their lines were drafted anew from what is billed now: ${words.map((x) => `“${x}”`).join(', ')}. Read the new words, and type yours again if they still fit.`;
 
@@ -121,7 +123,7 @@ async function openWorld(pool: Pool, app: App, database: string) {
   const update = async (
     local: string,
     recordId: string,
-    patch: Record<string, string | null>,
+    patch: Record<string, Value>,
   ) => {
     const result = await world.invoke(`custom_${local}_update`, {
       recordId,
@@ -139,6 +141,7 @@ async function openWorld(pool: Pool, app: App, database: string) {
       description?: string;
       quantity?: string;
       serial?: string;
+      wanted_on?: string;
       amount: string;
     }[],
     local = 'order',
@@ -709,6 +712,122 @@ test(
           );
 
           await t.test(
+            'a button that writes no words: typed ones stay only while the line they describe is as it was',
+            async () => {
+              const order = await w.order(
+                'Old 1b',
+                [
+                  { description: 'Oak door', amount: '40' },
+                  { product: w.chair, amount: '50' },
+                  { description: 'Shelf', quantity: '2', amount: '60' },
+                  { description: 'Pump', wanted_on: w.day, amount: '65' },
+                  { description: 'Crate', amount: '70' },
+                  { description: 'Lamp', amount: '75' },
+                  { description: 'Rug', amount: '80' },
+                  { description: 'Vase', amount: '85' },
+                ],
+                'old_order',
+              );
+              const { documentId } = await w.press(order);
+              const typed = [
+                'Oak door, left hinge',
+                'Hall chair',
+                'Two oak shelves',
+                'Pump for this week',
+                'Crate, unmarked',
+                'Lamp with a green shade',
+                'Rug, rolled',
+                'Vase, wrapped',
+              ];
+              const drafted = await w.lines(documentId);
+              for (const [k, item] of typed.entries())
+                await w.update('invoice_lines', drafted[k]!.id, { item });
+              const [door, seat, shelf, pump, crate, lamp, rug, vase] =
+                order.lines;
+              const line = (recordId: string, patch: Record<string, Value>) =>
+                w.update('old_order_lines', recordId, patch);
+              // A text, a link, a number, a date and a note: other goods.
+              await line(door!, { description: 'Pine door' });
+              await pool.query(
+                `UPDATE ${table('old_order_lines')} SET ${physicalNameFor('column', `${relation('old_order_lines_product')}/target-record-id`)}=$2, revision=revision+1 WHERE record_id=$1`,
+                [seat, w.table1],
+              );
+              await line(shelf!, { quantity: '4' });
+              await line(pump!, { wanted_on: '2030-01-31' });
+              await line(crate!, { site_note: 'Marked “A”' });
+              // A yes/no, a stage, and a form saved as it was: the same goods.
+              await line(lamp!, { rush: true });
+              const pack = await w.world.invoke(
+                'custom_old_order_lines_action_pack',
+                {
+                  recordId: rug!,
+                  expectedRevision: await w.revisionOf('old_order_lines', rug!),
+                },
+              );
+              assert.equal(pack.outcome, 'succeeded');
+              await line(vase!, { description: 'Vase', quantity: '1' });
+              const again = await w.press(order);
+              assert.equal(again.drafted, 8);
+              assert.deepEqual(await w.said(documentId), [
+                [null, '40'],
+                [null, '50'],
+                [null, '60'],
+                [null, '65'],
+                [null, '70'],
+                ['Lamp with a green shade', '75'],
+                ['Rug, rolled', '80'],
+                ['Vase, wrapped', '85'],
+              ]);
+              assert.equal(again.notes.length, 1);
+              for (const [k, words] of typed.entries())
+                assert.equal(again.notes[0]!.includes(`“${words}”`), k < 5);
+              // Words carried over once are asked the same at the next press.
+              await line(lamp!, { rush: false });
+              await line(rug!, { description: 'Mat' });
+              assert.deepEqual((await w.press(order)).notes, [
+                notKept('Rug, rolled'),
+              ]);
+              assert.deepEqual((await w.said(documentId)).slice(5), [
+                ['Lamp with a green shade', '75'],
+                [null, '80'],
+                ['Vase, wrapped', '85'],
+              ]);
+              assert.equal(await w.issue(documentId, '525'), 'succeeded');
+            },
+          );
+
+          await t.test(
+            'words typed where no name was written do not stay beside a changed line',
+            async () => {
+              const order = await w.order('Order 6b', [
+                { product: w.chair, amount: '40' },
+                { product: w.table1, amount: '100' },
+              ]);
+              const press = async () => {
+                const restore = await w.withhold(
+                  id('permission', 'custom_product_read'),
+                );
+                return w.press(order).finally(restore);
+              };
+              const { documentId } = await press();
+              const [chair, oak] = await w.lines(documentId);
+              await w.update('invoice_lines', chair!.id, {
+                item: 'A chair for the hall',
+              });
+              await w.update('invoice_lines', oak!.id, { item: 'A table' });
+              await w.update('order_lines', order.lines[0]!, {
+                site_note: 'Not the hall, the attic',
+              });
+              const again = await press();
+              assert.deepEqual(await w.said(documentId), [
+                [null, '40'],
+                ['A table', '100'],
+              ]);
+              assert.ok(again.notes.includes(notKept('A chair for the hall')));
+            },
+          );
+
+          await t.test(
             'a name the person pressing may not read is left out, and said',
             async () => {
               const order = await w.order('Order 6', [
@@ -842,6 +961,74 @@ test(
                 item: 'Repair at the hall',
               });
               assert.equal(await w.issue(invoice, '90'), 'succeeded');
+            },
+          );
+
+          await t.test(
+            'Collect without words: typed ones stay while the record says the same, a moved stage included',
+            async () => {
+              const errands: string[] = [];
+              const move = async (recordId: string, action: string) => {
+                const moved = await w.world.invoke(
+                  `custom_errand_action_${action}`,
+                  {
+                    recordId,
+                    expectedRevision: await w.revisionOf('errand', recordId),
+                  },
+                );
+                assert.equal(moved.outcome, 'succeeded');
+              };
+              for (const [name, hours] of [
+                ['Fetch the oak door', '1'],
+                ['Fetch the lamp', '2'],
+              ] as const) {
+                const made = await w.world.create(
+                  'custom_errand',
+                  { name, currency: 'CAD', hours, rate: '45', done_on: w.day },
+                  { client: w.client },
+                );
+                await move(made.recordId, 'finish');
+                errands.push(made.recordId);
+              }
+              const invoice = (
+                await w.world.create(
+                  'custom_invoice',
+                  {
+                    name: 'Errands',
+                    currency: 'CAD',
+                    period_from: w.day,
+                    period_to: w.day,
+                  },
+                  { client: w.client },
+                )
+              ).recordId;
+              const collect = async () => {
+                const done = await w.world.invoke(
+                  'custom_invoice_collect_generate',
+                  {
+                    recordId: invoice,
+                    expectedRevision: await w.revisionOf('invoice', invoice),
+                  },
+                );
+                assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+                return (done.capabilityResult as unknown as { notes: string[] })
+                  .notes;
+              };
+              await collect();
+              const [door, lamp] = await w.lines(invoice);
+              assert.deepEqual([door!.item, lamp!.item], [null, null]);
+              await w.update('invoice_lines', door!.id, { item: 'Oak door' });
+              await w.update('invoice_lines', lamp!.id, { item: 'Lamp' });
+              await w.update('errand', errands[0]!, {
+                name: 'Fetch the pine door',
+              });
+              await move(errands[1]!, 'check');
+              assert.deepEqual(await collect(), [notKept('Oak door')]);
+              assert.deepEqual(await w.said(invoice), [
+                [null, '45'],
+                ['Lamp', '90'],
+              ]);
+              assert.equal(await w.issue(invoice, '135'), 'succeeded');
             },
           );
 

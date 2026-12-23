@@ -30,7 +30,11 @@ const state = (local: string) => id('state', `custom_${local}`);
 const stored = { kind: 'stored', fieldLabel: 'Currency' };
 
 /** An order type whose lines name a product. */
-const order = (local: string, label: string) => [
+const order = (
+  local: string,
+  label: string,
+  more: readonly Record<string, unknown>[] = [],
+) => [
   {
     kind: 'addRecordType',
     label,
@@ -57,6 +61,7 @@ const order = (local: string, label: string) => [
       { label: 'Amount', type: 'money', currency: stored },
       { label: 'Serial', type: 'text' },
       { label: 'Site note', type: 'text' },
+      ...more,
     ],
   },
   {
@@ -66,6 +71,42 @@ const order = (local: string, label: string) => [
     target: entity('product'),
   },
 ];
+
+/** A record type collected onto an invoice, one line each. */
+const collected = (label: string) => {
+  const own = entity(label.toLowerCase());
+  return [
+    {
+      kind: 'addRecordType',
+      label,
+      companyOwnership: 'entityOwned',
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        { label: 'Currency', type: 'currency', required: true },
+        { label: 'Hours', type: 'decimal', scale: 2 },
+        { label: 'Rate', type: 'decimal', scale: 2 },
+        { label: 'Done on', type: 'date' },
+      ],
+    },
+    {
+      kind: 'addLink',
+      entity: own,
+      label: 'Client',
+      target: entity('client'),
+      required: true,
+    },
+    {
+      kind: 'declareLifecycle',
+      entity: own,
+      initial: 'Planned',
+      states: [{ label: 'Planned' }, { label: 'Done' }, { label: 'Checked' }],
+      transitions: [
+        { label: 'Finish', from: 'Planned', to: 'Done' },
+        { label: 'Check', from: 'Done', to: 'Checked' },
+      ],
+    },
+  ];
+};
 
 export const TEMPLATE = id('template', 'custom_invoice_pdf');
 
@@ -168,33 +209,8 @@ export const invoiceWordsTypes = () => [
     defaultRoleId: 'northstar.ledger:role.revenue',
     allowedRoleIds: ['northstar.ledger:role.revenue'],
   },
-  // A record collected onto an invoice, one line each.
-  {
-    kind: 'addRecordType',
-    label: 'Visit',
-    companyOwnership: 'entityOwned',
-    fields: [
-      { label: 'Name', type: 'text', required: true },
-      { label: 'Currency', type: 'currency', required: true },
-      { label: 'Hours', type: 'decimal', scale: 2 },
-      { label: 'Rate', type: 'decimal', scale: 2 },
-      { label: 'Done on', type: 'date' },
-    ],
-  },
-  {
-    kind: 'addLink',
-    entity: entity('visit'),
-    label: 'Client',
-    target: entity('client'),
-    required: true,
-  },
-  {
-    kind: 'declareLifecycle',
-    entity: entity('visit'),
-    initial: 'Planned',
-    states: [{ label: 'Planned' }, { label: 'Done' }],
-    transitions: [{ label: 'Finish', from: 'Planned', to: 'Done' }],
-  },
+  ...collected('Visit'),
+  ...collected('Errand'),
   {
     kind: 'addRecordType',
     label: 'Reminder',
@@ -209,7 +225,17 @@ export const invoiceWordsTypes = () => [
     required: true,
   },
   ...order('order', 'Order'),
-  ...order('old_order', 'Old order'),
+  ...order('old_order', 'Old order', [
+    { label: 'Wanted on', type: 'date' },
+    { label: 'Rush', type: 'yesNo' },
+  ]),
+  {
+    kind: 'declareLifecycle',
+    entity: entity('old_order_lines'),
+    initial: 'Planned',
+    states: [{ label: 'Planned' }, { label: 'Packed' }],
+    transitions: [{ label: 'Pack', from: 'Planned', to: 'Packed' }],
+  },
 ];
 
 /** The PDF of an invoice: its lines, as they are stored. */
@@ -302,26 +328,26 @@ export const reminderButton = () => ({
   },
 });
 
-/** "Collect visits" on a draft invoice, as the Customize form drafts it. */
+/** "Collect visits" on a draft invoice, as the Customize form drafts it; the
+ * errands it collects too get no words. */
 export function collectButton(words?: null) {
+  const source = (local: string, without: boolean) => ({
+    entity: entity(local),
+    counterparty: relation(`${local}_client`),
+    currency: { fieldId: field(`${local}_currency`) },
+    states: [state(`${local}_done`), state(`${local}_checked`)],
+    earned: field(`${local}_done_on`),
+    quantity: { fieldId: field(`${local}_hours`) },
+    price: { fieldId: field(`${local}_rate`) },
+    ...(without && { words: null }),
+  });
   return draftCollect(collectTargets(wordsAuthored()), 'Collect visits', {
     invoice: entity('invoice'),
     period: {
       from: field('invoice_period_from'),
       to: field('invoice_period_to'),
     },
-    sources: [
-      {
-        entity: entity('visit'),
-        counterparty: relation('visit_client'),
-        currency: { fieldId: field('visit_currency') },
-        states: [state('visit_done')],
-        earned: field('visit_done_on'),
-        quantity: { fieldId: field('visit_hours') },
-        price: { fieldId: field('visit_rate') },
-        ...(words === null && { words }),
-      },
-    ],
+    sources: [source('visit', words === null), source('errand', true)],
   });
 }
 

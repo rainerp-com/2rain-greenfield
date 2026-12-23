@@ -22,6 +22,7 @@ import {
   databaseSize,
   DAY,
   HOUR,
+  UNITS,
   withHires,
   words,
 } from '../helpers/rate-hires.js';
@@ -56,6 +57,13 @@ test(
           controls(shown.html, 'confirmationGrant'),
         );
         assert.equal(done.status, 303, words(done.html));
+        // The rule on Unit orders is priced the same.
+        const unit = await hire(UNITS, AGREED, 2);
+        const prices = await review(unit, PRICES);
+        assert.equal(
+          (await unit.post(controls(prices.html, 'confirmationGrant'))).status,
+          303,
+        );
         await publishedEarlier({ pool });
         const books = await hireInvoices({ app, pool, world });
         type Hire = Awaited<ReturnType<typeof hire>>;
@@ -303,6 +311,72 @@ test(
         );
 
         await t.test(
+          'INVOICE-WORDS-1: words that a press cannot keep are quoted on the list, to who may read the lines',
+          async () => {
+            const units = readyPages({ app, pool }, UNITS.local);
+            /** Four weeks corrected to other words, then a unit more. */
+            const corrected = async (item: string) => {
+              const on = await hire(UNITS, AGREED, 90);
+              await on.elapsed(REACHED);
+              assert.match(
+                await units.press({ [on.recordId]: '2000.00' }),
+                /draft invoice of CAD 2,000\.00 made\./u,
+              );
+              const [line] = await units.standing(on);
+              await books.invoke(HIRE_INVOICE + '_lines_update', {
+                recordId: line!.line,
+                expectedRevision: await books.revision(
+                  HIRE_INVOICE + '_lines',
+                  line!.line,
+                ),
+                patch: { [`${NS}field.${HIRE_INVOICE}_lines_item`]: item },
+              });
+              await books.invoke(UNITS.local + '_update', {
+                recordId: on.recordId,
+                expectedRevision: await books.revision(
+                  UNITS.local,
+                  on.recordId,
+                ),
+                patch: { [`${NS}field.${UNITS.local}_units`]: '3' },
+              });
+              await on.elapsed(44 * DAY);
+              const { says } = (await units.rowOf(on))!;
+              return {
+                on,
+                due: /CAD ([\d,.]+\d)/u.exec(says)![1]!.replaceAll(',', ''),
+              };
+            };
+            const said = 'Words typed on the draft were not kept';
+            const seen = await corrected('First four weeks, tower 3');
+            const answer = await units.press({ [seen.on.recordId]: seen.due });
+            assert.ok(
+              answer.includes(said) &&
+                answer.includes('“First four weeks, tower 3”'),
+              answer,
+            );
+            const unseen = await corrected('First four weeks, tower 4');
+            const permission = `${NS}permission.${HIRE_INVOICE}_lines_read`;
+            const taken = await pool.query(
+              'UPDATE platform.current_policy_permission_grants SET revoked_at=now() WHERE permission_id=$1 AND revoked_at IS NULL',
+              [permission],
+            );
+            assert.ok(taken.rowCount, 'nobody held ' + permission);
+            try {
+              const plain = await units.press({
+                [unseen.on.recordId]: unseen.due,
+              });
+              assert.ok(plain.includes(said), plain);
+              assert.doesNotMatch(plain, /tower 4/u);
+            } finally {
+              await pool.query(
+                'UPDATE platform.current_policy_permission_grants SET revoked_at=NULL WHERE permission_id=$1',
+                [permission],
+              );
+            }
+          },
+        );
+
+        await t.test(
           'who may not generate sees no press, and none is taken',
           async () => {
             const on = await out();
@@ -362,7 +436,14 @@ test(
         );
         t.diagnostic(await databaseSize(pool));
       },
-      { onTestClock: true },
+      {
+        onTestClock: true,
+        unitRates: {
+          schedule: 'days28Reached',
+          unit: 'hour',
+          also: ['day', 'week', 'fourWeek'],
+        },
+      },
     );
   },
 );

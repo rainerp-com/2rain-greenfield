@@ -1289,17 +1289,28 @@ export async function executeBill(
         return (
           row && {
             lineId: row.rowId,
+            billed: [
+              {
+                entityId: lineEntity.entityId,
+                recordId: line.record_id,
+                revision: Number(line.revision),
+              },
+              ...(unit && taken
+                ? [
+                    {
+                      entityId: taken.slipLineEntityId,
+                      recordId: unit.id,
+                      revision: Number(unit.revision),
+                    },
+                  ]
+                : []),
+            ],
             bills: unit
               ? // The same quantity at the same amount has the same price.
                 row.quantity !== null && sameDecimal(row.quantity, unit.out)
                 ? 'same'
                 : 'another'
-              : {
-                  entityId: lineEntity.entityId,
-                  recordId: line.record_id,
-                  revision: Number(line.revision),
-                  fieldIds: billedNumbers,
-                },
+              : billedNumbers,
           }
         );
       };

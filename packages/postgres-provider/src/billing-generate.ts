@@ -44,7 +44,7 @@ import {
   storedPressNotes,
 } from '../../runtime/src/press-notes.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
-import { droppedWordsNote } from './supplied-line-words.js';
+import { droppedWordsNote, type DroppedWords } from './supplied-line-words.js';
 import { zoneOffsetSeconds } from '../../canonical-model/src/date-time-field.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
 import {
@@ -85,6 +85,7 @@ import {
   recordSuppliedLines,
   suppliedLineStates,
   writeSuppliedDraft,
+  type BilledRow,
   type ReplacedLine,
   type SuppliedClaims,
   type OpenItemIssueBinding,
@@ -1083,6 +1084,7 @@ const replacedCharge = (
   withdrawn: readonly string[],
   stored: StoredCoverage['lines'],
   quantity: string | undefined,
+  billed: BilledRow,
 ): ReplacedLine | undefined => {
   const was = stored.filter(
     (x) =>
@@ -1095,6 +1097,7 @@ const replacedCharge = (
   return was.length === 1
     ? {
         lineId: was[0]!.lineId,
+        billed: [billed],
         bills: was[0]!.fence.quantity === quantity ? 'same' : 'another',
       }
     : undefined;
@@ -1698,7 +1701,7 @@ function generateExecutor(
           }
           const status = drafting.length ? 'draft' : 'nothingDue';
           let documentId: string | null = null;
-          let dropped: readonly string[] = [];
+          let dropped: DroppedWords = { anew: [], gone: [] };
           let afterReceipt;
           if (drafting.length) {
             // Fix 4: only a live draft of the same counterparty, currency and
@@ -1775,6 +1778,7 @@ function generateExecutor(
                 set,
                 storedLines,
                 quantity,
+                current,
               }) =>
                 lines.map((line) => {
                   const { roleId, taxCode } = classify(line.componentId);
@@ -1789,6 +1793,11 @@ function generateExecutor(
                       set.withdraw,
                       storedLines,
                       quantity,
+                      {
+                        entityId: entity.entityId,
+                        recordId,
+                        revision: current.revision,
+                      },
                     ),
                     ...(roleId !== undefined && { roleId }),
                     ...(taxCode !== undefined && { taxCode }),
@@ -1978,7 +1987,7 @@ function generateExecutor(
               recordId,
               status,
               documentId,
-              ...(dropped.length &&
+              ...((dropped.anew.length || dropped.gone.length) &&
                 storedPressNotes(
                   sayFor(
                     droppedWordsNote(dropped, issued.item.lines!.entityId),
