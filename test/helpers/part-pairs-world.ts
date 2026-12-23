@@ -320,7 +320,6 @@ export async function partPairsWorld(name: string) {
 export async function worldOn(
   authored: Row,
   time: Awaited<ReturnType<typeof timeWorld>>,
-  again = false,
 ) {
   await time.link(time.ana);
   const { world, admin, tenant, environment } = time;
@@ -585,7 +584,7 @@ export async function worldOn(
   const holder = await order(await party(), {
     delivery_fee_billing_proposal: proposalOf(authored, 'Delivery fee', '25'),
   });
-  if (!again) await press(ORDER, 'delivery_fee_billing_publish', holder);
+  await press(ORDER, 'delivery_fee_billing_publish', holder);
 
   // ---- What a person reads of all of it ------------------------------------
   const figures = async (on: Case): Promise<Figures> => {
@@ -757,7 +756,7 @@ export async function worldOn(
     });
     assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
   };
-  let clocked = Date.now() + (again ? 1 : -20) * 86_400_000;
+  let clocked = Date.now() - 20 * 86_400_000;
   /** The slip or return that a button prepares, by what was there before. */
   const prepared = async (local: string, prepare: () => Promise<unknown>) => {
     const ready = () =>

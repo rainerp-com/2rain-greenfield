@@ -3,12 +3,13 @@
  * No database: the product's drafting function, its apply path with the
  * checks Save makes, and the real compiler, in process.
  */
-import { createHash } from 'node:crypto';
-import nodeCrypto from 'node:crypto';
+import nodeCrypto, { createHash } from 'node:crypto';
 import { syncBuiltinESMExports } from 'node:module';
 
-import { canonicalize } from '../../packages/canonical-model/src/index.js';
-import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import {
+  canonicalize,
+  normalizeApplicationPackage,
+} from '../../packages/canonical-model/src/index.js';
 import {
   applyCustomizationPatches,
   compileCustomizationCandidate,
@@ -261,18 +262,16 @@ export function tryParts(
   return { stage: 'worked', authored, chain };
 }
 
-let parent: Parameters<typeof compileCustomizationCandidate>[0]['parent'];
 /** The compiler over the company and a chain; null when it compiles. */
 export function compiles(
   chain: readonly CustomizationPatch[],
 ): { readonly said: string; readonly crash?: true } | null {
-  parent ??= tip;
   try {
     const result = compileCustomizationCandidate({
       acknowledgement,
       base: companyAuthored(),
       chain,
-      parent,
+      parent: tip,
       sandbox: IN_PROCESS,
     });
     if (result.status === 'compiled') return null;

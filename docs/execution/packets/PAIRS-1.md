@@ -33,7 +33,7 @@ Branch `packet/PAIRS-1` from `packet/BATCH-263`, merged again at 044fefa81. Test
 
 ## Gates (Node 22.22.2, PostgreSQL 16, on the merged base)
 - `part-pairs` 106/0; `part-pairs-1..6` 60, 58, 58, 58, 58, 58, none failed; about 2 min 10 s each with three at a time.
-- PostgreSQL: `part-pairs` 43/0 in three runs, two of them on the merged base as the control's green side, database 157 MB; `part-pairs-order` 5/0.
+- PostgreSQL: `part-pairs` 43/0 in four runs, three of them on the merged base, database 157 MB; `part-pairs-order` 5/0.
 - Typecheck, eslint and prettier on the touched files, `regen-shared --check`: clean. `block-pairs` and `expected-red-live-target`: green.
 - **Red, for the integrator:** `test-reachability` 24/1, "one bounded download". Every PostgreSQL shard is full, so the two files open shard 302, and the evidence downloads ending in 2 then hold 33 (at most 32). Tried here and put back: `pack-postgres-shards --repack`, then `regen-shared --accept-removals`, gives 299 shards and 25/0. It moves 689 files, so it is the integrator's to do.
 - Red before this packet too: `repository-hygiene` 12/1, "matrix lock and legacy-process waits"; the same on the untouched 044fefa81.
