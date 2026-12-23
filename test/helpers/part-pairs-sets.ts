@@ -31,6 +31,11 @@ export const RATCHET = JSON.parse(
   readonly sets: readonly (readonly string[])[];
   /** Orders that no set holds, each tried on its own. */
   readonly alone: readonly (readonly [first: string, second: string])[];
+  /**
+   * Pairs whose design reads differently by which part came first. For every
+   * other pair the two orders give the same application, so one is tried.
+   */
+  readonly differs: readonly (readonly [one: string, other: string])[];
   readonly refused: readonly Refused[];
 };
 
@@ -91,6 +96,31 @@ export function setSays(ids: readonly string[]): string | null {
     else low = middle + 1;
   }
   return culprit(ids.slice(0, low + 1), compiles(steps[low]!.chain)!.said);
+}
+
+/** Every order that `part-pairs.json` answers. */
+export function answeredOrders(data: typeof RATCHET): ReadonlySet<string> {
+  const key = (first: string, second: string) => `${first} > ${second}`;
+  const refused = new Set(
+    data.refused.map(({ first, second }) => key(first, second)),
+  );
+  const differs = new Set(
+    data.differs.flatMap(([a, b]) => [key(a, b), key(b, a)]),
+  );
+  const answered = new Set(refused);
+  const works = (first: string, second: string) => {
+    answered.add(key(first, second));
+    if (!differs.has(key(first, second))) answered.add(key(second, first));
+  };
+  data.alone.forEach(([first, second]) => works(first, second));
+  for (const ids of data.sets)
+    ids.forEach((first, at) =>
+      ids.slice(at + 1).forEach((second) => {
+        // In a design with more parts a refused order can have what it lacks.
+        if (!refused.has(key(first, second))) works(first, second);
+      }),
+    );
+  return answered;
 }
 
 export const FILES = 6;

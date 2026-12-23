@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "packet": "PAIRS-1",
+  "entries": [
+    {
+      "name": "pairs-lost-connection-named",
+      "file": "packages/canonical-model/src/progress.ts",
+      "claim": "Two parts that worked together and stop doing so are found and named: were a button that makes a record refused again on an order whose lines are counted, the design that holds both says which two they are.",
+      "original": "      raises.has(op.operationId)\n    )",
+      "replacement": "      false\n    )",
+      "test": {
+        "files": ["test/unit/part-pairs.test.ts"],
+        "namePattern": "two parts that go together are found when they stop"
+      },
+      "kills": [
+        {
+          "file": "test/unit/part-pairs.test.ts",
+          "name": "two parts that go together are found when they stop",
+          "expected": "count.delivered, then raise.once: COMPILER_TYPE_INVALID"
+        }
+      ]
+    },
+    {
+      "name": "pairs-hours-billed-twice-over",
+      "file": "packages/postgres-provider/src/docgen-time.ts",
+      "claim": "What two parts do to the books together is exactly what each does alone: were clocked hours billed at double, every pair with them is off by 60.00.",
+      "original": "billableCents(String(seconds), price, 3600n)",
+      "replacement": "billableCents(String(seconds), price, 1800n)",
+      "test": {
+        "files": ["test/postgres/part-pairs.test.ts"],
+        "namePattern": "two parts pressed on one order add up, and are taken back"
+      },
+      "kills": []
+    }
+  ]
+}
