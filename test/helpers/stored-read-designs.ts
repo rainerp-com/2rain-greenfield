@@ -51,7 +51,7 @@ const record = (label: string, fields: readonly unknown[]) => ({
   fields: [{ label: 'Name', type: 'text' }, ...fields],
 });
 
-/** A Sheet's name may not repeat a text of the record it links to. */
+/** A Sheet's reference may not repeat a text of the record it links to. */
 const repeats = (local: string, relationId: string, fieldId: string) => ({
   kind: 'addValidation',
   rule: {
@@ -67,8 +67,8 @@ const repeats = (local: string, relationId: string, fieldId: string) => ({
     absence: { kind: 'validationThreeValued', schemaVersion: v },
     effect: 'refuse',
     existingRecords: 'grandfather',
-    message: `The name repeats a text of the ${local}.`,
-    fieldAnchors: [id('field', 'sheet_name')],
+    message: `The reference repeats a text of the ${local}.`,
+    fieldAnchors: [id('field', 'sheet_reference')],
     predicate: {
       schemaVersion: v,
       kind: 'comparison',
@@ -76,7 +76,7 @@ const repeats = (local: string, relationId: string, fieldId: string) => ({
       left: {
         schemaVersion: v,
         kind: 'field',
-        fieldId: id('field', 'sheet_name'),
+        fieldId: id('field', 'sheet_reference'),
         select: 'value',
       },
       right: {
@@ -101,7 +101,10 @@ export function bookedEverywhereAuthored(as: 'costObject' | 'dimension'): Row {
   const crew = id('entity', 'crew');
   const filled = change(bookedLinesAuthored(), [
     ...[
-      record('Sheet', [{ label: 'Ordered', type: 'decimal', scale: 2 }]),
+      record('Sheet', [
+        { label: 'Ordered', type: 'decimal', scale: 2 },
+        { label: 'Reference', type: 'text' },
+      ]),
       record('Crew', []),
       { kind: 'addLink', entity: sheet, label: 'Visit', target: visitId },
       {
