@@ -1,1 +1,532 @@
-{"shipped":"97a12e33753b0ada0dbbe52b62d60ac024848ae470b43faf4f5dd1e13aef158e","paint":{"offending":1,"changes":[{"change":{"kind":"changeSet","patches":[{"kind":"addRecordType","label":"Loaders","fields":[{"label":"Name","type":"text","required":true}],"companyOwnership":"entityOwned","companyAccessIndex":"scopeRecordId/v1"},{"kind":"declareLifecycle","entity":"northstar.app:entity.custom_loaders","initial":"Available","states":[{"label":"Available"},{"label":"In repair"},{"label":"In paint"}],"transitions":[{"label":"Send to repair","from":"Available","to":"In repair"},{"label":"Paint","from":"In repair","to":"In paint"},{"label":"Paint is dry","from":"In paint","to":"Available"}]},{"kind":"addRecordType","label":"Hires","fields":[{"label":"Name","type":"text","required":true}],"companyOwnership":"entityOwned","companyAccessIndex":"scopeRecordId/v1"},{"kind":"addRecordType","label":"Jobs","fields":[{"label":"Name","type":"text","required":true}],"companyOwnership":"entityOwned","companyAccessIndex":"scopeRecordId/v1"},{"kind":"addLink","entity":"northstar.app:entity.custom_jobs","label":"Loader","target":"northstar.app:entity.custom_loaders","required":false},{"kind":"declareLifecycle","entity":"northstar.app:entity.custom_jobs","initial":"Open","states":[{"label":"Open"},{"label":"Loader in repair"},{"label":"Painting"},{"label":"Closed"}],"transitions":[{"label":"Take loader in","from":"Open","to":"Loader in repair"},{"label":"To paint","from":"Loader in repair","to":"Painting"},{"label":"Finish","from":"Painting","to":"Closed"}]},{"kind":"addLinkedStep","entity":"northstar.app:entity.custom_jobs","action":"Take loader in","link":"northstar.app:relation.custom_jobs_loader","operation":"northstar.app:operation.custom_loaders_action_send_to_repair"},{"kind":"addLinkedStep","entity":"northstar.app:entity.custom_jobs","action":"To paint","link":"northstar.app:relation.custom_jobs_loader","operation":"northstar.app:operation.custom_loaders_action_paint"},{"kind":"addLinkedStep","entity":"northstar.app:entity.custom_jobs","action":"Finish","link":"northstar.app:relation.custom_jobs_loader","operation":"northstar.app:operation.custom_loaders_action_paint_is_dry"},{"kind":"declareBookableResource","resourceEntity":"northstar.app:entity.custom_loaders","declarationRevision":"northstar.app:revision.br_31d920869387841a6f2d02b3f5b31a87b2b33ef9c51b860b799f169aafdb9097","choices":{"resource":{"entityId":"northstar.app:entity.custom_loaders","queryId":"northstar.app:query.custom_loaders_get","readPermission":"northstar.app:permission.custom_loaders_read"},"availability":{"queryId":"northstar.app:query.custom_loaders_availability","permissionId":"northstar.app:permission.custom_loaders_availability","metricId":"northstar.app:metric.custom_loaders_availability"},"kind":"unit","unit":"each","scale":0,"holdSeconds":900}},{"kind":"declareBookingSlot","slotId":"northstar.app:slot.custom_hires_unit","slotRevision":"northstar.app:revision.bs_305928594b2452a587136ef9d85010192afd3e84654a66c0c603a6ae65c2f5f4","choices":{"owner":{"entityId":"northstar.app:entity.custom_hires","queryId":"northstar.app:query.custom_hires_get","readPermission":"northstar.app:permission.custom_hires_read","writePermission":"northstar.app:permission.custom_hires_update"},"resource":{"entityId":"northstar.app:entity.custom_loaders","declarationRevision":"northstar.app:revision.br_31d920869387841a6f2d02b3f5b31a87b2b33ef9c51b860b799f169aafdb9097","readPermission":"northstar.app:permission.custom_loaders_read"},"role":"unit","roleLabel":"Loader","fulfilment":"tracked","maxBackdateDays":31,"operationIds":{"hold":"northstar.app:operation.custom_hires_unit_hold","confirm":"northstar.app:operation.custom_hires_unit_confirm","cancel":"northstar.app:operation.custom_hires_unit_cancel","changeInterval":"northstar.app:operation.custom_hires_unit_change_interval","start":"northstar.app:operation.custom_hires_unit_start","return":"northstar.app:operation.custom_hires_unit_return"},"steward":{"permissionId":"northstar.app:permission.custom_hires_booking_steward","maxCorrectionAgeDays":31},"taskIds":{"hold":"northstar.app:action.custom_hires_unit_hold","book":null,"confirm":"northstar.app:action.custom_hires_unit_confirm","cancel":"northstar.app:action.custom_hires_unit_cancel","start":"northstar.app:action.custom_hires_unit_start","return":"northstar.app:action.custom_hires_unit_return"},"bookings":{"queryId":"northstar.app:query.custom_hires_bookings","permissionId":"northstar.app:permission.custom_hires_bookings"}}}]},"releaseRoot":"3abc15b28cd72bb624210593f08fa4d8c24639fddaf15ef16f05f65973f9acd5"},{"change":{"kind":"declareResourceBlock","targetId":"northstar.app:entity.custom_loaders","declarationRevision":"northstar.app:revision.booking_rule_e1f46eabfdfa1782ffff9b48bbe600615756214d0736433432bcc972cf4880d7","choices":{"anchors":[{"operationId":"northstar.app:operation.custom_hires_unit_cancel","declarationRevision":"northstar.app:revision.br_31d920869387841a6f2d02b3f5b31a87b2b33ef9c51b860b799f169aafdb9097","slotId":"northstar.app:slot.custom_hires_unit","slotRevision":"northstar.app:revision.bs_305928594b2452a587136ef9d85010192afd3e84654a66c0c603a6ae65c2f5f4","ownerEntity":"northstar.app:entity.custom_hires","resourceEntity":"northstar.app:entity.custom_loaders","ownerReadPermission":"northstar.app:permission.custom_hires_read","resourceReadPermission":"northstar.app:permission.custom_loaders_read","writePermission":"northstar.app:permission.custom_hires_update","ownerQueryId":"northstar.app:query.custom_hires_get"}],"availability":[{"queryId":"northstar.app:query.custom_loaders_availability","permissionId":"northstar.app:permission.custom_loaders_availability"}],"predicate":{"fieldId":"northstar.app:derived_state_field.machine.custom_loaders","values":["northstar.app:state.custom_loaders_in_paint","northstar.app:state.custom_loaders_in_repair"]}}},"releaseRoot":"5b5d2c7a6f831d82520e6ce961fc5451b738e78c2e47250d6ea30d3f9a87b6f3"},{"change":{"kind":"addField","entity":"northstar.app:entity.custom_loaders","field":{"label":"Colour","type":"text"},"screens":"record"},"releaseRoot":"1bcb0228ead4517e746182f66a888ff3f86f7533ec1c463372bafc758972a8b6"}]},"waiting":{"offending":2,"changes":[{"change":{"kind":"changeSet","patches":[{"kind":"addRecordType","label":"Jobs","fields":[{"label":"Name","type":"text","required":true}],"companyOwnership":"entityOwned","companyAccessIndex":"scopeRecordId/v1"},{"kind":"addRecordType","label":"Visits","fields":[{"label":"Name","type":"text","required":true}],"companyOwnership":"entityOwned","companyAccessIndex":"scopeRecordId/v1"},{"kind":"addLink","entity":"northstar.app:entity.custom_jobs","label":"Visit","target":"northstar.app:entity.custom_visits","required":false},{"kind":"addLink","entity":"northstar.app:entity.custom_visits","label":"Job","target":"northstar.app:entity.custom_jobs","required":false},{"kind":"declareLifecycle","entity":"northstar.app:entity.custom_jobs","initial":"Open","states":[{"label":"Open"},{"label":"Closed"}],"transitions":[{"label":"Close","from":"Open","to":"Closed"}]},{"kind":"declareLifecycle","entity":"northstar.app:entity.custom_visits","initial":"Planned","states":[{"label":"Planned"},{"label":"Finished"}],"transitions":[{"label":"Finish","from":"Planned","to":"Finished"}]}]},"releaseRoot":"0c2d31a57e19be7301659aa9047763d97cc1e4d334f45fda49305eb260d28e1f"},{"change":{"kind":"guardMove","entity":"northstar.app:entity.custom_jobs","action":"Close","requires":{"kind":"linkedIn","link":"northstar.app:relation.custom_jobs_visit","states":["Finished"]}},"releaseRoot":"29c2f6a249c7259cc3c78c51c00310b8af3bcad8074d1a499e7494df57bdcd08"},{"change":{"kind":"guardMove","entity":"northstar.app:entity.custom_visits","action":"Finish","requires":{"kind":"linkedIn","link":"northstar.app:relation.custom_visits_job","states":["Closed"]}},"releaseRoot":"1eb25ef190ab48f6f52cca0bc265ab924cb2e298919e7ce73254be62dfdbb573"},{"change":{"kind":"addField","entity":"northstar.app:entity.custom_visits","field":{"label":"Colour","type":"text"},"screens":"record"},"releaseRoot":"515114169b26c8856166c5c55b064d0d84e390ff77e950cc43ad4598d3c9f329"}]},"putRight":{"offending":1,"changes":[{"change":{"kind":"changeSet","patches":[{"kind":"addRecordType","label":"Loaders","fields":[{"label":"Name","type":"text","required":true}],"companyOwnership":"entityOwned","companyAccessIndex":"scopeRecordId/v1"},{"kind":"declareLifecycle","entity":"northstar.app:entity.custom_loaders","initial":"Available","states":[{"label":"Available"},{"label":"In repair"}],"transitions":[{"label":"Send to repair","from":"Available","to":"In repair"},{"label":"Back in service","from":"In repair","to":"Available"}]},{"kind":"addRecordType","label":"Hires","fields":[{"label":"Name","type":"text","required":true}],"companyOwnership":"entityOwned","companyAccessIndex":"scopeRecordId/v1"},{"kind":"addRecordType","label":"Jobs","fields":[{"label":"Name","type":"text","required":true}],"companyOwnership":"entityOwned","companyAccessIndex":"scopeRecordId/v1"},{"kind":"addLink","entity":"northstar.app:entity.custom_jobs","label":"Loader","target":"northstar.app:entity.custom_loaders","required":false},{"kind":"declareLifecycle","entity":"northstar.app:entity.custom_jobs","initial":"Open","states":[{"label":"Open"},{"label":"Loader in repair"},{"label":"Done"},{"label":"Closed"}],"transitions":[{"label":"Take loader in","from":"Open","to":"Loader in repair"},{"label":"Ready","from":"Loader in repair","to":"Done"},{"label":"Hand back","from":"Done","to":"Closed"}]},{"kind":"addLinkedStep","entity":"northstar.app:entity.custom_jobs","action":"Take loader in","link":"northstar.app:relation.custom_jobs_loader","operation":"northstar.app:operation.custom_loaders_action_send_to_repair"},{"kind":"addLinkedStep","entity":"northstar.app:entity.custom_jobs","action":"Hand back","link":"northstar.app:relation.custom_jobs_loader","operation":"northstar.app:operation.custom_loaders_action_back_in_service"},{"kind":"declareBookableResource","resourceEntity":"northstar.app:entity.custom_loaders","declarationRevision":"northstar.app:revision.br_31d920869387841a6f2d02b3f5b31a87b2b33ef9c51b860b799f169aafdb9097","choices":{"resource":{"entityId":"northstar.app:entity.custom_loaders","queryId":"northstar.app:query.custom_loaders_get","readPermission":"northstar.app:permission.custom_loaders_read"},"availability":{"queryId":"northstar.app:query.custom_loaders_availability","permissionId":"northstar.app:permission.custom_loaders_availability","metricId":"northstar.app:metric.custom_loaders_availability"},"kind":"unit","unit":"each","scale":0,"holdSeconds":900}},{"kind":"declareBookingSlot","slotId":"northstar.app:slot.custom_hires_unit","slotRevision":"northstar.app:revision.bs_305928594b2452a587136ef9d85010192afd3e84654a66c0c603a6ae65c2f5f4","choices":{"owner":{"entityId":"northstar.app:entity.custom_hires","queryId":"northstar.app:query.custom_hires_get","readPermission":"northstar.app:permission.custom_hires_read","writePermission":"northstar.app:permission.custom_hires_update"},"resource":{"entityId":"northstar.app:entity.custom_loaders","declarationRevision":"northstar.app:revision.br_31d920869387841a6f2d02b3f5b31a87b2b33ef9c51b860b799f169aafdb9097","readPermission":"northstar.app:permission.custom_loaders_read"},"role":"unit","roleLabel":"Loader","fulfilment":"tracked","maxBackdateDays":31,"operationIds":{"hold":"northstar.app:operation.custom_hires_unit_hold","confirm":"northstar.app:operation.custom_hires_unit_confirm","cancel":"northstar.app:operation.custom_hires_unit_cancel","changeInterval":"northstar.app:operation.custom_hires_unit_change_interval","start":"northstar.app:operation.custom_hires_unit_start","return":"northstar.app:operation.custom_hires_unit_return"},"steward":{"permissionId":"northstar.app:permission.custom_hires_booking_steward","maxCorrectionAgeDays":31},"taskIds":{"hold":"northstar.app:action.custom_hires_unit_hold","book":null,"confirm":"northstar.app:action.custom_hires_unit_confirm","cancel":"northstar.app:action.custom_hires_unit_cancel","start":"northstar.app:action.custom_hires_unit_start","return":"northstar.app:action.custom_hires_unit_return"},"bookings":{"queryId":"northstar.app:query.custom_hires_bookings","permissionId":"northstar.app:permission.custom_hires_bookings"}}},{"kind":"declareResourceBlock","targetId":"northstar.app:entity.custom_loaders","declarationRevision":"northstar.app:revision.booking_rule_e071113edad58f1e501a20ffe32385d99a2f79d4c67e67616c854e7f86aeaa05","choices":{"anchors":[{"operationId":"northstar.app:operation.custom_hires_unit_cancel","declarationRevision":"northstar.app:revision.br_31d920869387841a6f2d02b3f5b31a87b2b33ef9c51b860b799f169aafdb9097","slotId":"northstar.app:slot.custom_hires_unit","slotRevision":"northstar.app:revision.bs_305928594b2452a587136ef9d85010192afd3e84654a66c0c603a6ae65c2f5f4","ownerEntity":"northstar.app:entity.custom_hires","resourceEntity":"northstar.app:entity.custom_loaders","ownerReadPermission":"northstar.app:permission.custom_hires_read","resourceReadPermission":"northstar.app:permission.custom_loaders_read","writePermission":"northstar.app:permission.custom_hires_update","ownerQueryId":"northstar.app:query.custom_hires_get"}],"availability":[{"queryId":"northstar.app:query.custom_loaders_availability","permissionId":"northstar.app:permission.custom_loaders_availability"}],"predicate":{"fieldId":"northstar.app:derived_state_field.machine.custom_loaders","values":["northstar.app:state.custom_loaders_in_repair"]}}}]},"releaseRoot":"dad0ff99adae3abc62e4e0154d02787b8c982155d4e3b7defe1c425a2a6b8bcb"},{"change":{"kind":"guardMove","entity":"northstar.app:entity.custom_jobs","action":"Ready","requires":{"kind":"linkedIn","link":"northstar.app:relation.custom_jobs_loader","states":["Available"]}},"releaseRoot":"e6894705fab447ccf07c055f20ff0146fb241fe767407ab32645ad4c88833260"},{"change":{"kind":"addLinkedStep","entity":"northstar.app:entity.custom_jobs","action":"Hand back","remove":true},"releaseRoot":"81723a3a73b34072978881316cb5075b31277ff310fda74b91c1a3aaa2e43d34"}]}}
+{
+  "shipped": "97a12e33753b0ada0dbbe52b62d60ac024848ae470b43faf4f5dd1e13aef158e",
+  "paint": {
+    "offending": 1,
+    "changes": [
+      {
+        "change": {
+          "kind": "changeSet",
+          "patches": [
+            {
+              "kind": "addRecordType",
+              "label": "Loaders",
+              "fields": [{ "label": "Name", "type": "text", "required": true }],
+              "companyOwnership": "entityOwned",
+              "companyAccessIndex": "scopeRecordId/v1"
+            },
+            {
+              "kind": "declareLifecycle",
+              "entity": "northstar.app:entity.custom_loaders",
+              "initial": "Available",
+              "states": [
+                { "label": "Available" },
+                { "label": "In repair" },
+                { "label": "In paint" }
+              ],
+              "transitions": [
+                {
+                  "label": "Send to repair",
+                  "from": "Available",
+                  "to": "In repair"
+                },
+                { "label": "Paint", "from": "In repair", "to": "In paint" },
+                {
+                  "label": "Paint is dry",
+                  "from": "In paint",
+                  "to": "Available"
+                }
+              ]
+            },
+            {
+              "kind": "addRecordType",
+              "label": "Hires",
+              "fields": [{ "label": "Name", "type": "text", "required": true }],
+              "companyOwnership": "entityOwned",
+              "companyAccessIndex": "scopeRecordId/v1"
+            },
+            {
+              "kind": "addRecordType",
+              "label": "Jobs",
+              "fields": [{ "label": "Name", "type": "text", "required": true }],
+              "companyOwnership": "entityOwned",
+              "companyAccessIndex": "scopeRecordId/v1"
+            },
+            {
+              "kind": "addLink",
+              "entity": "northstar.app:entity.custom_jobs",
+              "label": "Loader",
+              "target": "northstar.app:entity.custom_loaders",
+              "required": false
+            },
+            {
+              "kind": "declareLifecycle",
+              "entity": "northstar.app:entity.custom_jobs",
+              "initial": "Open",
+              "states": [
+                { "label": "Open" },
+                { "label": "Loader in repair" },
+                { "label": "Painting" },
+                { "label": "Closed" }
+              ],
+              "transitions": [
+                {
+                  "label": "Take loader in",
+                  "from": "Open",
+                  "to": "Loader in repair"
+                },
+                {
+                  "label": "To paint",
+                  "from": "Loader in repair",
+                  "to": "Painting"
+                },
+                { "label": "Finish", "from": "Painting", "to": "Closed" }
+              ]
+            },
+            {
+              "kind": "addLinkedStep",
+              "entity": "northstar.app:entity.custom_jobs",
+              "action": "Take loader in",
+              "link": "northstar.app:relation.custom_jobs_loader",
+              "operation": "northstar.app:operation.custom_loaders_action_send_to_repair"
+            },
+            {
+              "kind": "addLinkedStep",
+              "entity": "northstar.app:entity.custom_jobs",
+              "action": "To paint",
+              "link": "northstar.app:relation.custom_jobs_loader",
+              "operation": "northstar.app:operation.custom_loaders_action_paint"
+            },
+            {
+              "kind": "addLinkedStep",
+              "entity": "northstar.app:entity.custom_jobs",
+              "action": "Finish",
+              "link": "northstar.app:relation.custom_jobs_loader",
+              "operation": "northstar.app:operation.custom_loaders_action_paint_is_dry"
+            },
+            {
+              "kind": "declareBookableResource",
+              "resourceEntity": "northstar.app:entity.custom_loaders",
+              "declarationRevision": "northstar.app:revision.br_31d920869387841a6f2d02b3f5b31a87b2b33ef9c51b860b799f169aafdb9097",
+              "choices": {
+                "resource": {
+                  "entityId": "northstar.app:entity.custom_loaders",
+                  "queryId": "northstar.app:query.custom_loaders_get",
+                  "readPermission": "northstar.app:permission.custom_loaders_read"
+                },
+                "availability": {
+                  "queryId": "northstar.app:query.custom_loaders_availability",
+                  "permissionId": "northstar.app:permission.custom_loaders_availability",
+                  "metricId": "northstar.app:metric.custom_loaders_availability"
+                },
+                "kind": "unit",
+                "unit": "each",
+                "scale": 0,
+                "holdSeconds": 900
+              }
+            },
+            {
+              "kind": "declareBookingSlot",
+              "slotId": "northstar.app:slot.custom_hires_unit",
+              "slotRevision": "northstar.app:revision.bs_305928594b2452a587136ef9d85010192afd3e84654a66c0c603a6ae65c2f5f4",
+              "choices": {
+                "owner": {
+                  "entityId": "northstar.app:entity.custom_hires",
+                  "queryId": "northstar.app:query.custom_hires_get",
+                  "readPermission": "northstar.app:permission.custom_hires_read",
+                  "writePermission": "northstar.app:permission.custom_hires_update"
+                },
+                "resource": {
+                  "entityId": "northstar.app:entity.custom_loaders",
+                  "declarationRevision": "northstar.app:revision.br_31d920869387841a6f2d02b3f5b31a87b2b33ef9c51b860b799f169aafdb9097",
+                  "readPermission": "northstar.app:permission.custom_loaders_read"
+                },
+                "role": "unit",
+                "roleLabel": "Loader",
+                "fulfilment": "tracked",
+                "maxBackdateDays": 31,
+                "operationIds": {
+                  "hold": "northstar.app:operation.custom_hires_unit_hold",
+                  "confirm": "northstar.app:operation.custom_hires_unit_confirm",
+                  "cancel": "northstar.app:operation.custom_hires_unit_cancel",
+                  "changeInterval": "northstar.app:operation.custom_hires_unit_change_interval",
+                  "start": "northstar.app:operation.custom_hires_unit_start",
+                  "return": "northstar.app:operation.custom_hires_unit_return"
+                },
+                "steward": {
+                  "permissionId": "northstar.app:permission.custom_hires_booking_steward",
+                  "maxCorrectionAgeDays": 31
+                },
+                "taskIds": {
+                  "hold": "northstar.app:action.custom_hires_unit_hold",
+                  "book": null,
+                  "confirm": "northstar.app:action.custom_hires_unit_confirm",
+                  "cancel": "northstar.app:action.custom_hires_unit_cancel",
+                  "start": "northstar.app:action.custom_hires_unit_start",
+                  "return": "northstar.app:action.custom_hires_unit_return"
+                },
+                "bookings": {
+                  "queryId": "northstar.app:query.custom_hires_bookings",
+                  "permissionId": "northstar.app:permission.custom_hires_bookings"
+                }
+              }
+            }
+          ]
+        },
+        "releaseRoot": "3abc15b28cd72bb624210593f08fa4d8c24639fddaf15ef16f05f65973f9acd5"
+      },
+      {
+        "change": {
+          "kind": "declareResourceBlock",
+          "targetId": "northstar.app:entity.custom_loaders",
+          "declarationRevision": "northstar.app:revision.booking_rule_e1f46eabfdfa1782ffff9b48bbe600615756214d0736433432bcc972cf4880d7",
+          "choices": {
+            "anchors": [
+              {
+                "operationId": "northstar.app:operation.custom_hires_unit_cancel",
+                "declarationRevision": "northstar.app:revision.br_31d920869387841a6f2d02b3f5b31a87b2b33ef9c51b860b799f169aafdb9097",
+                "slotId": "northstar.app:slot.custom_hires_unit",
+                "slotRevision": "northstar.app:revision.bs_305928594b2452a587136ef9d85010192afd3e84654a66c0c603a6ae65c2f5f4",
+                "ownerEntity": "northstar.app:entity.custom_hires",
+                "resourceEntity": "northstar.app:entity.custom_loaders",
+                "ownerReadPermission": "northstar.app:permission.custom_hires_read",
+                "resourceReadPermission": "northstar.app:permission.custom_loaders_read",
+                "writePermission": "northstar.app:permission.custom_hires_update",
+                "ownerQueryId": "northstar.app:query.custom_hires_get"
+              }
+            ],
+            "availability": [
+              {
+                "queryId": "northstar.app:query.custom_loaders_availability",
+                "permissionId": "northstar.app:permission.custom_loaders_availability"
+              }
+            ],
+            "predicate": {
+              "fieldId": "northstar.app:derived_state_field.machine.custom_loaders",
+              "values": [
+                "northstar.app:state.custom_loaders_in_paint",
+                "northstar.app:state.custom_loaders_in_repair"
+              ]
+            }
+          }
+        },
+        "releaseRoot": "5b5d2c7a6f831d82520e6ce961fc5451b738e78c2e47250d6ea30d3f9a87b6f3"
+      },
+      {
+        "change": {
+          "kind": "addField",
+          "entity": "northstar.app:entity.custom_loaders",
+          "field": { "label": "Colour", "type": "text" },
+          "screens": "record"
+        },
+        "releaseRoot": "1bcb0228ead4517e746182f66a888ff3f86f7533ec1c463372bafc758972a8b6"
+      }
+    ]
+  },
+  "waiting": {
+    "offending": 2,
+    "changes": [
+      {
+        "change": {
+          "kind": "changeSet",
+          "patches": [
+            {
+              "kind": "addRecordType",
+              "label": "Jobs",
+              "fields": [{ "label": "Name", "type": "text", "required": true }],
+              "companyOwnership": "entityOwned",
+              "companyAccessIndex": "scopeRecordId/v1"
+            },
+            {
+              "kind": "addRecordType",
+              "label": "Visits",
+              "fields": [{ "label": "Name", "type": "text", "required": true }],
+              "companyOwnership": "entityOwned",
+              "companyAccessIndex": "scopeRecordId/v1"
+            },
+            {
+              "kind": "addLink",
+              "entity": "northstar.app:entity.custom_jobs",
+              "label": "Visit",
+              "target": "northstar.app:entity.custom_visits",
+              "required": false
+            },
+            {
+              "kind": "addLink",
+              "entity": "northstar.app:entity.custom_visits",
+              "label": "Job",
+              "target": "northstar.app:entity.custom_jobs",
+              "required": false
+            },
+            {
+              "kind": "declareLifecycle",
+              "entity": "northstar.app:entity.custom_jobs",
+              "initial": "Open",
+              "states": [{ "label": "Open" }, { "label": "Closed" }],
+              "transitions": [
+                { "label": "Close", "from": "Open", "to": "Closed" }
+              ]
+            },
+            {
+              "kind": "declareLifecycle",
+              "entity": "northstar.app:entity.custom_visits",
+              "initial": "Planned",
+              "states": [{ "label": "Planned" }, { "label": "Finished" }],
+              "transitions": [
+                { "label": "Finish", "from": "Planned", "to": "Finished" }
+              ]
+            }
+          ]
+        },
+        "releaseRoot": "0c2d31a57e19be7301659aa9047763d97cc1e4d334f45fda49305eb260d28e1f"
+      },
+      {
+        "change": {
+          "kind": "guardMove",
+          "entity": "northstar.app:entity.custom_jobs",
+          "action": "Close",
+          "requires": {
+            "kind": "linkedIn",
+            "link": "northstar.app:relation.custom_jobs_visit",
+            "states": ["Finished"]
+          }
+        },
+        "releaseRoot": "29c2f6a249c7259cc3c78c51c00310b8af3bcad8074d1a499e7494df57bdcd08"
+      },
+      {
+        "change": {
+          "kind": "guardMove",
+          "entity": "northstar.app:entity.custom_visits",
+          "action": "Finish",
+          "requires": {
+            "kind": "linkedIn",
+            "link": "northstar.app:relation.custom_visits_job",
+            "states": ["Closed"]
+          }
+        },
+        "releaseRoot": "1eb25ef190ab48f6f52cca0bc265ab924cb2e298919e7ce73254be62dfdbb573"
+      },
+      {
+        "change": {
+          "kind": "addField",
+          "entity": "northstar.app:entity.custom_visits",
+          "field": { "label": "Colour", "type": "text" },
+          "screens": "record"
+        },
+        "releaseRoot": "515114169b26c8856166c5c55b064d0d84e390ff77e950cc43ad4598d3c9f329"
+      }
+    ]
+  },
+  "putRight": {
+    "offending": 1,
+    "changes": [
+      {
+        "change": {
+          "kind": "changeSet",
+          "patches": [
+            {
+              "kind": "addRecordType",
+              "label": "Loaders",
+              "fields": [{ "label": "Name", "type": "text", "required": true }],
+              "companyOwnership": "entityOwned",
+              "companyAccessIndex": "scopeRecordId/v1"
+            },
+            {
+              "kind": "declareLifecycle",
+              "entity": "northstar.app:entity.custom_loaders",
+              "initial": "Available",
+              "states": [{ "label": "Available" }, { "label": "In repair" }],
+              "transitions": [
+                {
+                  "label": "Send to repair",
+                  "from": "Available",
+                  "to": "In repair"
+                },
+                {
+                  "label": "Back in service",
+                  "from": "In repair",
+                  "to": "Available"
+                }
+              ]
+            },
+            {
+              "kind": "addRecordType",
+              "label": "Hires",
+              "fields": [{ "label": "Name", "type": "text", "required": true }],
+              "companyOwnership": "entityOwned",
+              "companyAccessIndex": "scopeRecordId/v1"
+            },
+            {
+              "kind": "addRecordType",
+              "label": "Jobs",
+              "fields": [{ "label": "Name", "type": "text", "required": true }],
+              "companyOwnership": "entityOwned",
+              "companyAccessIndex": "scopeRecordId/v1"
+            },
+            {
+              "kind": "addLink",
+              "entity": "northstar.app:entity.custom_jobs",
+              "label": "Loader",
+              "target": "northstar.app:entity.custom_loaders",
+              "required": false
+            },
+            {
+              "kind": "declareLifecycle",
+              "entity": "northstar.app:entity.custom_jobs",
+              "initial": "Open",
+              "states": [
+                { "label": "Open" },
+                { "label": "Loader in repair" },
+                { "label": "Done" },
+                { "label": "Closed" }
+              ],
+              "transitions": [
+                {
+                  "label": "Take loader in",
+                  "from": "Open",
+                  "to": "Loader in repair"
+                },
+                { "label": "Ready", "from": "Loader in repair", "to": "Done" },
+                { "label": "Hand back", "from": "Done", "to": "Closed" }
+              ]
+            },
+            {
+              "kind": "addLinkedStep",
+              "entity": "northstar.app:entity.custom_jobs",
+              "action": "Take loader in",
+              "link": "northstar.app:relation.custom_jobs_loader",
+              "operation": "northstar.app:operation.custom_loaders_action_send_to_repair"
+            },
+            {
+              "kind": "addLinkedStep",
+              "entity": "northstar.app:entity.custom_jobs",
+              "action": "Hand back",
+              "link": "northstar.app:relation.custom_jobs_loader",
+              "operation": "northstar.app:operation.custom_loaders_action_back_in_service"
+            },
+            {
+              "kind": "declareBookableResource",
+              "resourceEntity": "northstar.app:entity.custom_loaders",
+              "declarationRevision": "northstar.app:revision.br_31d920869387841a6f2d02b3f5b31a87b2b33ef9c51b860b799f169aafdb9097",
+              "choices": {
+                "resource": {
+                  "entityId": "northstar.app:entity.custom_loaders",
+                  "queryId": "northstar.app:query.custom_loaders_get",
+                  "readPermission": "northstar.app:permission.custom_loaders_read"
+                },
+                "availability": {
+                  "queryId": "northstar.app:query.custom_loaders_availability",
+                  "permissionId": "northstar.app:permission.custom_loaders_availability",
+                  "metricId": "northstar.app:metric.custom_loaders_availability"
+                },
+                "kind": "unit",
+                "unit": "each",
+                "scale": 0,
+                "holdSeconds": 900
+              }
+            },
+            {
+              "kind": "declareBookingSlot",
+              "slotId": "northstar.app:slot.custom_hires_unit",
+              "slotRevision": "northstar.app:revision.bs_305928594b2452a587136ef9d85010192afd3e84654a66c0c603a6ae65c2f5f4",
+              "choices": {
+                "owner": {
+                  "entityId": "northstar.app:entity.custom_hires",
+                  "queryId": "northstar.app:query.custom_hires_get",
+                  "readPermission": "northstar.app:permission.custom_hires_read",
+                  "writePermission": "northstar.app:permission.custom_hires_update"
+                },
+                "resource": {
+                  "entityId": "northstar.app:entity.custom_loaders",
+                  "declarationRevision": "northstar.app:revision.br_31d920869387841a6f2d02b3f5b31a87b2b33ef9c51b860b799f169aafdb9097",
+                  "readPermission": "northstar.app:permission.custom_loaders_read"
+                },
+                "role": "unit",
+                "roleLabel": "Loader",
+                "fulfilment": "tracked",
+                "maxBackdateDays": 31,
+                "operationIds": {
+                  "hold": "northstar.app:operation.custom_hires_unit_hold",
+                  "confirm": "northstar.app:operation.custom_hires_unit_confirm",
+                  "cancel": "northstar.app:operation.custom_hires_unit_cancel",
+                  "changeInterval": "northstar.app:operation.custom_hires_unit_change_interval",
+                  "start": "northstar.app:operation.custom_hires_unit_start",
+                  "return": "northstar.app:operation.custom_hires_unit_return"
+                },
+                "steward": {
+                  "permissionId": "northstar.app:permission.custom_hires_booking_steward",
+                  "maxCorrectionAgeDays": 31
+                },
+                "taskIds": {
+                  "hold": "northstar.app:action.custom_hires_unit_hold",
+                  "book": null,
+                  "confirm": "northstar.app:action.custom_hires_unit_confirm",
+                  "cancel": "northstar.app:action.custom_hires_unit_cancel",
+                  "start": "northstar.app:action.custom_hires_unit_start",
+                  "return": "northstar.app:action.custom_hires_unit_return"
+                },
+                "bookings": {
+                  "queryId": "northstar.app:query.custom_hires_bookings",
+                  "permissionId": "northstar.app:permission.custom_hires_bookings"
+                }
+              }
+            },
+            {
+              "kind": "declareResourceBlock",
+              "targetId": "northstar.app:entity.custom_loaders",
+              "declarationRevision": "northstar.app:revision.booking_rule_e071113edad58f1e501a20ffe32385d99a2f79d4c67e67616c854e7f86aeaa05",
+              "choices": {
+                "anchors": [
+                  {
+                    "operationId": "northstar.app:operation.custom_hires_unit_cancel",
+                    "declarationRevision": "northstar.app:revision.br_31d920869387841a6f2d02b3f5b31a87b2b33ef9c51b860b799f169aafdb9097",
+                    "slotId": "northstar.app:slot.custom_hires_unit",
+                    "slotRevision": "northstar.app:revision.bs_305928594b2452a587136ef9d85010192afd3e84654a66c0c603a6ae65c2f5f4",
+                    "ownerEntity": "northstar.app:entity.custom_hires",
+                    "resourceEntity": "northstar.app:entity.custom_loaders",
+                    "ownerReadPermission": "northstar.app:permission.custom_hires_read",
+                    "resourceReadPermission": "northstar.app:permission.custom_loaders_read",
+                    "writePermission": "northstar.app:permission.custom_hires_update",
+                    "ownerQueryId": "northstar.app:query.custom_hires_get"
+                  }
+                ],
+                "availability": [
+                  {
+                    "queryId": "northstar.app:query.custom_loaders_availability",
+                    "permissionId": "northstar.app:permission.custom_loaders_availability"
+                  }
+                ],
+                "predicate": {
+                  "fieldId": "northstar.app:derived_state_field.machine.custom_loaders",
+                  "values": ["northstar.app:state.custom_loaders_in_repair"]
+                }
+              }
+            }
+          ]
+        },
+        "releaseRoot": "dad0ff99adae3abc62e4e0154d02787b8c982155d4e3b7defe1c425a2a6b8bcb"
+      },
+      {
+        "change": {
+          "kind": "guardMove",
+          "entity": "northstar.app:entity.custom_jobs",
+          "action": "Ready",
+          "requires": {
+            "kind": "linkedIn",
+            "link": "northstar.app:relation.custom_jobs_loader",
+            "states": ["Available"]
+          }
+        },
+        "releaseRoot": "e6894705fab447ccf07c055f20ff0146fb241fe767407ab32645ad4c88833260"
+      },
+      {
+        "change": {
+          "kind": "addLinkedStep",
+          "entity": "northstar.app:entity.custom_jobs",
+          "action": "Hand back",
+          "remove": true
+        },
+        "releaseRoot": "81723a3a73b34072978881316cb5075b31277ff310fda74b91c1a3aaa2e43d34"
+      }
+    ]
+  }
+}
