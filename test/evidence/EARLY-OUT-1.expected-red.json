@@ -506,6 +506,11 @@
           "file": "test/postgres/booked-stages-billing.test.ts",
           "name": "picked up an hour early: refused, changed, then billed once",
           "expected": "a rule that bills an early hand-over says it cannot be billed"
+        },
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "extended, and charged until the agreed end: refused, changed, then billed once",
+          "expected": "The record starts at"
         }
       ]
     }
