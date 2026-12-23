@@ -1,0 +1,173 @@
+/**
+ * LEDGER-ENTRIES-1 (ADR-0093 section 6, R4): the locks of ALL journal entries
+ * one transaction is going to write, taken before its first one. After that the
+ * entry writer accepts more than one entry, but only entries whose rows are in
+ * this plan: it reads that from what the database stored, not from here
+ * (`north_star_internal.ledger_entry_planned`).
+ *
+ * `planJournalEntries` is the one way in, for any operation that writes a slip
+ * at its cost and an invoice in one transaction at READ COMMITTED. In this
+ * order the caller (1) takes the stock identity keys of what it takes, (2)
+ * locks its records, and those a new record of it names, (3) reads its lines
+ * again, (4) plans, and (5) posts through the calls that post one of them
+ * alone. After the plan it waits for nobody. A list of steps does so in
+ * `#lockStepList`, with `listEntries` and `namedRecords`, which know lists.
+ */
+import type { PoolClient } from 'pg';
+import type { StorageTargetPayloadV1 } from '@north-star/compiler';
+
+import {
+  issuePlanned,
+  postsItsRecord,
+  type CompiledLinkedStep,
+} from '../../canonical-model/src/linked-step.js';
+import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
+import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  fulfillmentTable,
+  quoteFulfillmentIdentifier as identifier,
+} from './fulfillment.js';
+import { postingRuleWriteOf } from './posting-rule-step.js';
+import {
+  generationsOf,
+  type ListedStep,
+  type Scope,
+  type StepLockRecord,
+} from './step-locks.js';
+
+/** What one transaction may write into the journal. */
+export interface PlannedEntries {
+  /** Its slips at cost: an entry each, where the company keeps
+   * its stock in the books. */
+  readonly slips: number;
+  /** The number series of each invoice it issues into the books. */
+  readonly series: readonly string[];
+}
+
+/**
+ * What a list may write into the journal, or null when it needs no plan: it
+ * writes one entry at most, or one that never stands beside another. Such a
+ * list does as it did: the first entry is written, a second one is refused.
+ */
+export function listEntries(
+  view: RequestRuntimeView,
+  action: {
+    readonly entity: { readonly targetId: string };
+    readonly transitionId?: string;
+  },
+  steps: readonly { readonly compiled: CompiledLinkedStep }[],
+): PlannedEntries | null {
+  // The action's own posting rule writes its entry before the steps.
+  const own = postingRuleWriteOf(
+    view.projections.query.payload,
+    action.entity.targetId,
+    action.transitionId ?? null,
+  );
+  if (own === 'post' || own === 'reverse') return null;
+  const catalog = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  let slips = 0;
+  const series: string[] = [];
+  for (const { compiled } of steps) {
+    if (!postsItsRecord(compiled)) continue;
+    const operation = catalog.find(
+      ({ operationId }) => operationId === compiled.operationId,
+    );
+    const binding =
+      operation && 'openItem' in operation ? operation.openItem : undefined;
+    if (isOpenItemIssue(binding)) {
+      if (!binding.item.posting) continue;
+      if (!issuePlanned(binding.item)) return null;
+      series.push(binding.item.number.sequenceId);
+    } else if (
+      operation &&
+      'documentPosting' in operation &&
+      operation.documentPosting &&
+      'costing' in operation.documentPosting &&
+      operation.documentPosting.costing !== 'quantityOnly'
+    )
+      slips += 1;
+  }
+  return slips + series.length > 1 ? { slips, series } : null;
+}
+
+/**
+ * Takes the locks, waiting at most four seconds for each (55P03: somebody else
+ * is posting, so the person tries again). Where fewer than two entries would be
+ * written it takes the number series and nothing else. A second company is refused.
+ */
+export async function planJournalEntries(
+  client: PoolClient,
+  releaseId: string,
+  entries: PlannedEntries & {
+    readonly companyId: string;
+    /** Every item those slips take, or a record made in it names. */
+    readonly items: readonly string[];
+  },
+): Promise<void> {
+  await client.query('SELECT platform.ledger_plan_entries($1,$2,$3,$4,$5,$6)', [
+    releaseId,
+    entries.companyId,
+    entries.slips,
+    [...new Set(entries.items)],
+    entries.series.length,
+    [...new Set(entries.series)],
+  ]);
+}
+
+/**
+ * The records that what a list makes will name: a bill its customer, a raised
+ * record each link of it and of its lines. The engines take them FOR SHARE
+ * when they write, which is after the plan, so the list takes them before it.
+ * It takes every link of the record a step works from, and of its lines: what
+ * is copied is one of those. Under the module role.
+ */
+export async function namedRecords(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  view: RequestRuntimeView,
+  scope: Scope,
+  steps: readonly ListedStep[],
+): Promise<readonly StepLockRecord[]> {
+  const named = new Map<string, StepLockRecord>();
+  const read = async (entityId: string, column: string, id: string) => {
+    const entity = storage.entities.find((one) => one.entityId === entityId);
+    const links = storage.relations.filter(
+      ({ sourceEntityId }) => sourceEntityId === entityId,
+    );
+    if (!entity || !links.length) return;
+    const { rows } = await client.query<{ names: (string | null)[] }>(
+      `SELECT ARRAY[${links.map(({ relationColumn }) => `${identifier(relationColumn.physicalName)}::text`).join(',')}] AS names
+         FROM ${fulfillmentTable(entity)}
+        WHERE tenant_id=$1 AND environment_id=$2 AND ${identifier(column)}=$3 AND archived_at IS NULL`,
+      [scope.tenantId, scope.environmentId, id],
+    );
+    for (const { names } of rows)
+      for (const [at, recordId] of names.entries())
+        if (recordId)
+          named.set(`${links[at]!.targetEntityId} ${recordId}`, {
+            entityId: links[at]!.targetEntityId,
+            recordId,
+          });
+  };
+  for (const { compiled, reviewed } of steps) {
+    const source = generationsOf(view).find(
+      ({ operationId }) => operationId === compiled.operationId,
+    )?.sourceEntityId;
+    if (!source) continue;
+    await read(source, 'record_id', reviewed.targetRecordId);
+    for (const line of storage.relations)
+      if (
+        line.ownership === 'parentScopedChild' &&
+        line.targetEntityId === source
+      )
+        await read(
+          line.sourceEntityId,
+          line.relationColumn.physicalName,
+          reviewed.targetRecordId,
+        );
+  }
+  return [...named.values()];
+}

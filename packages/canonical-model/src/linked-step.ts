@@ -1110,8 +1110,8 @@ export function issuedFacts(
 
 /**
  * STEPS-2: whether a posting step writes a journal entry where the company
- * keeps books: a slip at its cost, an invoice of a type that posts. The journal
- * takes one entry in a transaction (ADR-0093), and a list is one transaction.
+ * keeps books: a slip at its cost, an invoice of a type that posts. A list is
+ * one transaction; `stepEntryPlanned` says which entries go together in one.
  */
 export function stepWritesEntry(
   revision: unknown,
@@ -1139,6 +1139,36 @@ export function stepWritesEntry(
       )
     : source?.operations?.find((one) => one.operationId === operationId)
         ?.documentPosting?.costing === 'movingAverage';
+}
+
+/**
+ * LEDGER-ENTRIES-1: the invoices whose journal entry may stand beside another
+ * one in a confirmation: what a customer owes, and no credit. Issue of any
+ * other type locks more rows than the plan of locks names (migration
+ * `ledger_entry_plans`, which decides it again from what is stored).
+ */
+export const issuePlanned = (item: {
+  readonly direction?: string | undefined;
+  readonly side?: string | undefined;
+  readonly credits?: unknown;
+}): boolean =>
+  item.direction === 'receivable' &&
+  item.side === 'debit' &&
+  item.credits === undefined;
+
+/** Whether the entry of this posting step may stand beside another one. */
+export function stepEntryPlanned(
+  revision: unknown,
+  operationId: string,
+): boolean {
+  const issued = (
+    revision as {
+      readonly openItems?: readonly (Parameters<typeof issuePlanned>[0] & {
+        readonly issue?: { readonly operationId?: string };
+      })[];
+    } | null
+  )?.openItems?.find(({ issue }) => issue?.operationId === operationId);
+  return issued === undefined || issuePlanned(issued);
 }
 
 /** S2: does any active move step into a Return (rung 108)? */

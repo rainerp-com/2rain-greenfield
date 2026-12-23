@@ -173,7 +173,7 @@ function madeRefusal(
     case 'ledger.beforeBooksStart':
       return `${nothing} The document date of the ${type} is before the day the books start. Correct the date on the draft ${type}; ${again}.`;
     case 'ledger.oneEntryPerTransaction':
-      return `${nothing} “${action}” takes parts at their cost and issues the ${type}, and this company books both. The books take one entry at a time, so “${action}” can never do both here. Ask whoever may change the application to put the two on different actions in Customize. Until then take the parts, bill and issue with their own buttons, and move this ${record} with an action that does neither.`;
+      return `${nothing} “${action}” posts the ${type} together with another document, and this company books both. The books take these two only one at a time, so “${action}” can never do both here. Ask whoever may change the application to put them on different actions in Customize. Until then do the steps of “${action}” with their own buttons, and move this ${record} with an action that posts neither.`;
     case 'openItem.supplyOverTaken':
       return `${nothing} Some of what the draft ${type} charges for has come back to stock. Press “${maker}” on this ${record}, which brings the draft up to date, ${again}.`;
     case 'openItem.lineTaxCodeMissing':

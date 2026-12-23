@@ -7,6 +7,7 @@ import {
   madeTypes,
   settableFields,
   stepTargetOf,
+  stepEntryPlanned,
   stepWritesEntry,
   stepFieldProblem,
   StepFieldValue,
@@ -100,6 +101,8 @@ export interface LinkedStepMove {
     readonly madeBy?: string;
     /** STEPS-2: it writes a journal entry where the company keeps books. */
     readonly writesEntry?: true;
+    /** LEDGER-ENTRIES-1: an entry that never stands beside another one. */
+    readonly entryAlone?: true;
     /** The owner said that the action goes on without it. */
     readonly mayStayUndone?: true;
     readonly facts: ListedStepFacts;
@@ -136,6 +139,8 @@ export interface LinkedStepChoice {
   readonly makerLabel?: string;
   /** STEPS-2: it writes a journal entry where the company keeps books. */
   readonly writesEntry?: true;
+  /** LEDGER-ENTRIES-1: an entry that never stands beside another one. */
+  readonly entryAlone?: true;
   /** STEPS-2 (a): the fields the step may set, one for each step. */
   readonly fields?: readonly SettableField[];
   /** STEPS-2, B2: the date the books need on what it issues, and the Edit that
@@ -483,7 +488,10 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
                       ...(step.madeBy &&
                       !step.setField &&
                       stepWritesEntry(source, String(step.operationId))
-                        ? { writesEntry: true as const }
+                        ? {
+                            writesEntry: true as const,
+                            ...entryAlone(source, String(step.operationId)),
+                          }
                         : {}),
                       ...(step.setField
                         ? { field: (step.setField as StepFieldValue).fieldId }
@@ -672,7 +680,10 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
             ...(edits.includes(op) ? {} : datesOf(String(op.operationId))),
             ...(!edits.includes(op) &&
             stepWritesEntry(source, String(op.operationId))
-              ? { writesEntry: true as const }
+              ? {
+                  writesEntry: true as const,
+                  ...entryAlone(source, String(op.operationId)),
+                }
               : {}),
             ...(maker.link ? { link: maker.link } : {}),
             linkLabel: maker.link ? linkLabel(maker.link) : '',
@@ -1132,6 +1143,12 @@ export function linkedStepRemovalSentence(removal: LinkedStepRemoval): string {
   return `${removal.action} on a ${removal.label} no longer also does ${removal.operationLabel} on ${stepOnWords(removal)}. ${removal.operation ? 'Its other steps stay. ' : ''}Records already moved stay as they are.${removal.leavesUndated ? ` ${removal.action} still issues the ${removal.targetLabel}, and the books need its date: without this step it can issue only onto a draft that somebody dated by hand before.` : ''}`;
 }
 
+const entryAlone = (
+  source: unknown,
+  operationId: string,
+): { readonly entryAlone?: true } =>
+  stepEntryPlanned(source, operationId) ? {} : { entryAlone: true };
+
 /** The sentence the form and the drafter show for a choice. */
 export function linkedStepSentence(
   target: LinkedStepTarget,
@@ -1173,6 +1190,6 @@ export function linkedStepSentence(
           ),
       step.acts,
       step.madeBy !== undefined,
-    )}${step.link ? ' If the link is empty, the move stops.' : ''}${list}${!dated && undated(move, step) ? ` ${undatedIssueWarning(move.action, step.targetLabel, step.makerLabel!, step.dates!.label)}` : ''}${dated && step.dates ? ` This change also sets ${step.dates.label} of the ${step.targetLabel} to the day the person confirms, before it is issued.` : ''}${step.writesEntry && does.some(({ writesEntry }) => writesEntry) ? ` ${twoEntriesWarning(move.action)}` : ''}${move.needsApproval ? ` ${approvedStepSentence(target.label, move.action, step.targetLabel)}` : ''}`;
+    )}${step.link ? ' If the link is empty, the move stops.' : ''}${list}${!dated && undated(move, step) ? ` ${undatedIssueWarning(move.action, step.targetLabel, step.makerLabel!, step.dates!.label)}` : ''}${dated && step.dates ? ` This change also sets ${step.dates.label} of the ${step.targetLabel} to the day the person confirms, before it is issued.` : ''}${step.writesEntry && does.some(({ writesEntry }) => writesEntry) && [step, ...does].some((one) => one.entryAlone) ? ` ${twoEntriesWarning(move.action)}` : ''}${move.needsApproval ? ` ${approvedStepSentence(target.label, move.action, step.targetLabel)}` : ''}`;
   return `When a person moves a ${target.label} by ${move.action} (${move.from} to ${move.to}), the same confirmation also does ${step.operationLabel} on the ${step.targetLabel} its ${step.linkLabel} link names, recorded when they confirm. If the link is empty, the move stops.${list}${whenRefused ? ` ${goesOnSentence(target.label, step.targetLabel, step.operationLabel)}` : ''}${step.needsApproval && !whenRefused ? ` ${step.operationLabel} needs its own approval: without one that covers the ${step.targetLabel} as it is, neither record moves.` : ''}${move.needsApproval ? ` ${approvedStepSentence(target.label, move.action, step.targetLabel)}` : ''}${step.asksKeeps ? ` ${keepsSentence(target.label, step.targetLabel, keeps)}` : ''}`;
 }
