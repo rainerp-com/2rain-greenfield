@@ -5,6 +5,7 @@
  * count their rentals; groups count their units; goods receipts total what
  * came in; purchase orders count their receipts.
  */
+import { recordComposition } from '../../packages/customization/src/apply/editor.js';
 import { COST_STEPS, TYPES } from './three-in-one-setup.js';
 
 type Step = (typeof COST_STEPS)[number];
@@ -109,3 +110,35 @@ export const TOTALS_STEPS: readonly Step[] = [
     draft: () => ({ kind: 'changeSet', patches: Object.values(TOTALS) }),
   },
 ];
+
+/**
+ * The totals as columns of their record pages. A page that has an arrangement
+ * of its own shows only the columns in it, and no change kind adds a total to
+ * one yet (a listed follow-up), so the test places them in the design.
+ */
+export function placeTotals(authored: Record<string, unknown>) {
+  const surfaces = authored.surfaces as Record<string, unknown>[];
+  for (const made of authored.rollups as {
+    fieldId: string;
+    entityId: string;
+    label: string;
+  }[]) {
+    const detail = surfaces.find(
+      (surface) =>
+        surface.surfaceId ===
+        `${made.entityId.replace(':entity.', ':surface.')}_detail`,
+    )!;
+    const page = recordComposition(
+      authored as never,
+      detail as never,
+      made.entityId,
+    );
+    (page.fields as unknown[]).push({
+      columnId: made.fieldId.replace(':field.', ':column.'),
+      field: made.fieldId,
+      label: made.label,
+      orderKey: 900 + (page.fields as unknown[]).length,
+      showWhenEmpty: true,
+    });
+  }
+}
