@@ -543,7 +543,7 @@
     {
       "name": "be-undo-keeps-the-hold",
       "file": "packages/canonical-model/src/record-hold.ts",
-      "claim": "A return through a check ends the hold although an undo may follow: were any later step enough, a finished record would go on holding its unit, or an ordinary design would be refused.",
+      "claim": "A return through a check ends the hold although an undo may follow: were any later step enough, a finished record would go on holding its unit.",
       "original": "        const on = later.some((s) => goesOn(s.own.to));",
       "replacement": "        const on = later.length > 0;",
       "test": {
@@ -554,7 +554,7 @@
         {
           "file": "test/unit/record-hold-model.test.ts",
           "name": "a unit is free exactly when no record holds it, and no finished record holds one: every small design, every order of six presses",
-          "expected": "refused: "
+          "expected": "holds a unit it let go of"
         }
       ]
     },
