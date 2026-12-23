@@ -252,7 +252,7 @@
         {
           "file": "test/postgres/part-for-record-races.test.ts",
           "name": "two order lines raised for one line",
-          "expected": "two raised orders for one line did not see each other"
+          "expected": "the second does not wait for the line they order for"
         }
       ]
     },

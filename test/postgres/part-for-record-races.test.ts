@@ -219,10 +219,14 @@ test(
                 expectedRevision: revision,
                 patch: { [field(`${ORDER}_lines_requested`)]: '2' },
               });
-            const { ended } = await inOrder(
-              EVIDENCE,
+            const { queued, ended } = await inOrder(
+              w.table(entity(`${ORDER}_lines`)).name,
               () => raise(lines[0]!),
               () => raise(lines[1]!),
+            );
+            assert.ok(
+              queued.includes('transactionid'),
+              `the second does not wait for the line they order for: ${queued.join()}`,
             );
             assert.equal(ended[0], 'succeeded');
             assert.match(
