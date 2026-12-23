@@ -13,3 +13,9 @@ NEVER in this public repository: a name, a file or a number of any other product
 STOP AND ASK (push `docs(SEND-MAIL-1): STOP, a question`): a new or wider right, a new ledger account, tax, anything that posts or sends without a person's yes.
 NUMBERS: migration 0285 to 0287 only if needed; reader 203 only if needed. New PostgreSQL files: pack-postgres-shards, then regen-shared.
 Push early and often. Push the code alone as `fix(SEND-MAIL-1): code final`; the review starts there. Then gates, controls red, record (at most 80 lines). No PR, never main, never force.
+
+## Rulings on the design read (21:10Z)
+Migration numbers: take the next free number after the ones on your base, without a gap; the join renumbers. The design read is on claude/review-SEND-MAIL-1: GO, with every numbered change there to be built, plus:
+- One yes = one document to one customer. Several reminders on one yes: not built, the owner is asked.
+- Always a person's yes, whatever the AI settings say; the assistant never supplies or changes an address.
+- The yes uses the confirmation that documents already need today; where ADR-0088 asks the passkey, build it so (stricter wins).
