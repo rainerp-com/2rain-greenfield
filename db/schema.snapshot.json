@@ -147862,12 +147862,12 @@
     {
       "schema": "platform",
       "name": "ledger_reversals_waiting",
-      "identity_arguments": "",
+      "identity_arguments": "only_company uuid",
       "kind": "f",
       "language": "sql",
       "owner": "postgres",
       "result_type": "jsonb",
-      "definition": "CREATE OR REPLACE FUNCTION platform.ledger_reversals_waiting()\n RETURNS jsonb\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\n  WITH mine AS MATERIALIZED (SELECT o.*, row_number() OVER (ORDER BY o.reverse_on, o.company_id, o.entry_number) AS n\n      FROM north_star_internal.ledger_reversals_overdue() o\n      WHERE north_star_internal.ledger_may(o.company_id, 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal'))\n  SELECT jsonb_build_object('total', count(*),\n    'totals', north_star_internal.ledger_reversal_totals(coalesce(jsonb_agg(jsonb_build_object('currency', currency, 'amount', amount)), '[]')),\n    'journals', coalesce(jsonb_agg(jsonb_build_object('companyId', company_id, 'entryNumber', entry_number, 'reverseOn',\n      to_char(reverse_on, 'YYYY-MM-DD'), 'entityId', entity_id, 'recordId', record_id, 'currency', currency, 'amount', amount::text)\n      || north_star_internal.ledger_reversal_tried(company_id, entry_id) ORDER BY n) FILTER (WHERE n <= 20), '[]')) FROM mine\n$function$\n",
+      "definition": "CREATE OR REPLACE FUNCTION platform.ledger_reversals_waiting(only_company uuid)\n RETURNS jsonb\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\n  WITH mine AS MATERIALIZED (SELECT o.*, row_number() OVER (ORDER BY o.reverse_on, o.company_id, o.entry_number) AS n\n      FROM north_star_internal.ledger_reversals_overdue() o\n      WHERE (only_company IS NULL OR o.company_id = only_company) AND north_star_internal.ledger_may(o.company_id, 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal'))\n  SELECT jsonb_build_object('total', count(*),\n    'totals', north_star_internal.ledger_reversal_totals(coalesce(jsonb_agg(jsonb_build_object('currency', currency, 'amount', amount)), '[]')),\n    'journals', coalesce(jsonb_agg(jsonb_build_object('companyId', company_id, 'entryNumber', entry_number, 'reverseOn',\n      to_char(reverse_on, 'YYYY-MM-DD'), 'entityId', entity_id, 'recordId', record_id, 'currency', currency, 'amount', amount::text)\n      || north_star_internal.ledger_reversal_tried(company_id, entry_id) ORDER BY n) FILTER (WHERE n <= 20), '[]')) FROM mine\n$function$\n",
       "security_definer": true,
       "leakproof": false,
       "strict": false,
@@ -166252,7 +166252,7 @@
     {
       "schema": "platform",
       "name": "ledger_reversals_waiting",
-      "identity_arguments": "",
+      "identity_arguments": "only_company uuid",
       "grantor": "postgres",
       "grantee": "north_star_runtime",
       "privilege_type": "EXECUTE",
@@ -166261,7 +166261,7 @@
     {
       "schema": "platform",
       "name": "ledger_reversals_waiting",
-      "identity_arguments": "",
+      "identity_arguments": "only_company uuid",
       "grantor": "postgres",
       "grantee": "postgres",
       "privilege_type": "EXECUTE",

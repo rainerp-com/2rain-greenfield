@@ -12,6 +12,8 @@ import {
 import {
   CLOSE_BOOKS,
   JOURNAL_POST,
+  journalPage,
+  panelText,
   reversingJournalInitial,
   reversingJournals,
 } from '../helpers/staff-reversing-journal.js';
@@ -49,7 +51,79 @@ test('a journal that was to be reversed is reversed by hand, once, and the month
         sticky = true;
         return confirmed.html;
       };
-      let journal = '';
+      const journal = journalPage(f.company, draft);
+      /** The last press alone, as the ERP's login: the ledger's own checks,
+       * with nothing before them. Rolled back whatever it answers. */
+      const lastPress = async (recordId: string, reversalDigest: string) => {
+        const client = await f.pool.connect();
+        const [grant, key] = [randomUUID(), randomUUID()];
+        const { rows } = await client.query<{
+          release: string;
+          fence: string;
+          policy: string;
+        }>(
+          `SELECT p.release_id AS release, p.fence::text AS fence, e.policy_version::text AS policy
+             FROM platform.active_release_pointers p JOIN platform.current_policy_epochs e USING (tenant_id,environment_id)
+            WHERE (p.tenant_id,p.environment_id)=($1,$2)`,
+          [f.realm.tenantId, f.realm.environmentId],
+        );
+        const { release, fence, policy } = rows[0]!;
+        const { expectedRevision } = held.review.input;
+        const input = JSON.stringify({
+          recordId,
+          expectedRevision,
+          arguments: { reversalDigest },
+        });
+        try {
+          await client.query('BEGIN');
+          await client.query(
+            `SELECT platform.ledger_attest_approval($1,'northstar.ledger:capability.general_ledger',$2,$3,$4,$4,$5,$6,$7,$8,$9,'UI')`,
+            [
+              grant,
+              f.realm.tenantId,
+              f.realm.environmentId,
+              actor.principalId,
+              release,
+              fence,
+              JOURNAL_POST,
+              key,
+              input,
+            ],
+          );
+          await client.query(
+            `SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),
+                    set_config('north_star.principal_id',$3,true),set_config('north_star.request_id',$4,true)`,
+            [
+              f.realm.tenantId,
+              f.realm.environmentId,
+              actor.principalId,
+              randomUUID(),
+            ],
+          );
+          await client.query('SET LOCAL ROLE north_star_runtime');
+          await client.query(
+            `SELECT platform.ledger_apply_reversal_post($1,$2,$3,$4,$5,'UI',$6,$7)`,
+            [
+              grant,
+              release,
+              fence,
+              JOURNAL_POST,
+              key,
+              'northstar.current-policy/' + policy,
+              input,
+            ],
+          );
+          return 'posted';
+        } catch (error) {
+          return (error as Error).message;
+        } finally {
+          await client.query('ROLLBACK');
+          client.release();
+        }
+      };
+      const held = await books.review(draft);
+      const digest = (held.review.input.arguments as { reversalDigest: string })
+        .reversalDigest;
 
       await t.test(
         'the refused close names the journal and links to it',
@@ -72,8 +146,7 @@ test('a journal that was to be reversed is reversed by hand, once, and the month
             [['Journal entry 1', '2026-01-31']],
             'it does not name exactly the one journal that is due',
           );
-          journal = links[0]![0]!.replaceAll('&amp;', '&');
-          assert.ok(journal.includes(draft));
+          assert.equal(links[0]![0]!.replaceAll('&amp;', '&'), journal);
           assert.doesNotMatch(refused, /Retry same request/u);
         },
       );
@@ -96,11 +169,17 @@ test('a journal that was to be reversed is reversed by hand, once, and the month
             press(page.html, { operationId: JOURNAL_POST, recordId: draft }),
           );
           const confirmed = await books.press(taken);
+          const last = await lastPress(draft, digest);
           await ownerHolds(f.pool, f.realm, JOURNAL_RIGHT);
           assert.notEqual(
             confirmed,
             'succeeded',
             'a review taken before the right was lost still posted',
+          );
+          assert.equal(
+            last,
+            'ledger.unavailable',
+            'the last press does not ask for the right to post journals',
           );
           assert.equal((await books.stored(draft)).length, 1);
           assert.equal(page.status, 200);
@@ -116,6 +195,16 @@ test('a journal that was to be reversed is reversed by hand, once, and the month
           );
         },
       );
+
+      await t.test('the last press posts only what was read', async () => {
+        assert.equal(await lastPress(draft, digest), 'posted');
+        assert.equal(
+          await lastPress(draft, '0'.repeat(64)),
+          'ledger.previewChanged',
+          'the last press posted without the digest of what was read',
+        );
+        assert.equal((await books.stored(draft)).length, 1);
+      });
 
       await t.test(
         'the journal shows the exact mirror, and the press posts it',
@@ -174,9 +263,10 @@ test('a journal that was to be reversed is reversed by hand, once, and the month
           // The same press again, and a new look: nothing more to post.
           await visit(journal, confirm);
           assert.deepEqual(await books.stored(draft), [original, mirror]);
-          assert.doesNotMatch(
-            (await visit(journal)).html,
-            /data-journal-reversal/u,
+          assert.match(
+            panelText((await visit(journal)).html, 'data-journal-reversal') ??
+              '',
+            /was reversed on 2026-01-31 by journal entry 3, confirmed by Pilot owner\./u,
           );
         },
       );
@@ -193,7 +283,7 @@ test('a journal that was to be reversed is reversed by hand, once, and the month
         'never before its day, and by two people at once only once',
         async () => {
           assert.match(
-            (await visit(journal.replace(draft, later))).html,
+            (await visit(journalPage(f.company, later))).html,
             /data-journal-reversal="later"/u,
           );
           await assert.rejects(books.review(later), /ledger\.reversalNotDue/u);
