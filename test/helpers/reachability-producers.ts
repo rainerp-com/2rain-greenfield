@@ -274,6 +274,7 @@ export const reachabilityProducers = [
     'test/unit/early-out.test.ts',
     'test/unit/merge-live-bodies.test.ts',
     'test/unit/totals-kept.test.ts',
+    'test/unit/bill-stage-issue-words.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',
@@ -390,6 +391,7 @@ export const reachabilityProducers = [
     'test/unit/workflow-happened.test.ts',
     'test/unit/merge-owed.test.ts',
     'test/unit/approved-linked-step.test.ts',
+    'test/unit/bill-stages.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

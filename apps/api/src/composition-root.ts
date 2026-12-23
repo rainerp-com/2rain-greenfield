@@ -366,6 +366,7 @@ export async function startComposedApplication(
         documentSends: runtime.documentSends,
         recordInvoiced: runtime.recordInvoiced,
         raisedFrom: runtime.raisedFrom,
+        unbilledLines: runtime.unbilledLines,
         linkedFigures: runtime.linkedFigures,
         stockTracking: runtime.stockTracking,
         stockNumbers: runtime.stockNumbers,

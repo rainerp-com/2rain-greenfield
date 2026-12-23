@@ -1,3 +1,10 @@
+import type { BillStage } from '../../../packages/canonical-model/src/bill-stages.js';
+import {
+  BILL_STAGES_HINT,
+  billStagesSentence,
+  PLANNED_STAGES,
+  stageIdsOf,
+} from '../../../packages/customization/src/bill-stage-words.js';
 import type { CreditsWaiting } from '../../../packages/canonical-model/src/credits-waiting.js';
 import type {
   RecordAdditionOffers,
@@ -470,6 +477,8 @@ export interface StaffInvoiceChoice {
   readonly label: string;
   readonly amountLabel: string;
   readonly prefix: string;
+  /** BILL-LINES-STAGE-1: only while the record is in one of these. */
+  readonly stages?: readonly string[];
   /** OWNER-REPAIR-1: the customer payment applied to this invoice. */
   readonly receipt?: StaffInvoiceReceipt;
 }
@@ -2791,11 +2800,18 @@ function customerInvoiceTerms(terms: {
   readonly customer: string;
   readonly amount: string;
   readonly receipt: StaffInvoiceReceipt | undefined;
+  /** BILL-LINES-STAGE-1: the record's stages, and those it is billed in. */
+  readonly stages: readonly BillStage[] | undefined;
+  readonly chosen: readonly string[] | undefined;
 }): string {
   const name = escapeHtml(terms.invoice);
   const { receipt } = terms;
+  const billedIn = billStagesSentence(
+    terms.stages,
+    stageIdsOf(terms.stages, terms.chosen),
+  );
   return (
-    `<p>The customer invoice <strong>${name}</strong> uses number prefix <strong>${escapeHtml(terms.prefix)}</strong>, the <strong>${escapeHtml(terms.customer)}</strong> header link and the record’s currency. It uses the full original <strong>${escapeHtml(terms.amount)}</strong> on each unbilled line, even after a partial stock issue. New lines can be billed later. Zero amounts are skipped. Negative amounts block billing. Confirm separately to issue the invoice. This debits receivables and credits revenue. It does not collect payment.</p>` +
+    `<p>The customer invoice <strong>${name}</strong> uses number prefix <strong>${escapeHtml(terms.prefix)}</strong>, the <strong>${escapeHtml(terms.customer)}</strong> header link and the record’s currency. It uses the full original <strong>${escapeHtml(terms.amount)}</strong> on each unbilled line, even after a partial stock issue. New lines can be billed later. Zero amounts are skipped. Negative amounts block billing. ${billedIn && `${escapeHtml(billedIn)} `}Confirm separately to issue the invoice. This debits receivables and credits revenue. It does not collect payment.</p>` +
     (receipt
       ? `<p>Record a customer’s payment in <strong>${escapeHtml(receipt.label)}</strong> with number prefix <strong>${escapeHtml(receipt.prefix)}</strong>. Issuing it debits undeposited funds and credits receivables. Apply it to an issued <strong>${name}</strong> in a separate step using <strong>${escapeHtml(receipt.applicationLabel)}</strong>. The company, customer and currency must match.</p>`
       : '')
@@ -2851,6 +2867,8 @@ function recordAdditionTerms(
           customer: picked.customerLabel,
           amount: picked.amountLabel,
           receipt: invoice.receipt,
+          stages: offers.invoice.stages,
+          chosen: invoice.stages,
         }) +
         `<p>Lines on records of ${type} that exist already can be billed too, at their full amount. The system does not know what you billed another way before: check an older record before you press Bill lines.</p>` +
         offers.billingCautions
@@ -2949,6 +2967,9 @@ function recordAdditionForm(
           'previewAddBillPrefix',
           invoice?.prefix,
         ) +
+        (bill.stages
+          ? billStageBoxes('previewAddBillStage', bill.stages, invoice?.stages)
+          : '') +
         '<p>Start with a capital letter. Use up to 8 capital letters or digits.</p>' +
         '<p>To record customer payments against this invoice too, fill in all three fields below. Leave all three blank to add payments later.</p>' +
         field(
@@ -2996,29 +3017,62 @@ function goodsBackForm(
   );
 }
 
-/** The chosen boxes, carried by Save draft and Send for review. */
-function recordAdditionControls(additions: RecordAdditions): string {
-  const { invoice } = additions;
-  const receipt = invoice?.receipt;
-  return Object.entries({
-    previewAddTime: additions.timeEntries && 'yes',
-    previewAddCost: additions.recordCost && 'yes',
-    previewAddPartReturns: additions.partReturns && 'yes',
-    previewAddGoodsBack: additions.goodsBack?.label,
-    previewAddGoodsAgain: additions.goodsBack?.againLabel,
-    previewAddBill: invoice?.label,
-    previewAddBillPrefix: invoice?.prefix,
-    previewAddBillFrom: invoice && `${invoice.amount}|${invoice.customer}`,
-    previewAddReceipt: receipt?.label,
-    previewAddReceiptPrefix: receipt?.prefix,
-    previewAddApplication: receipt?.applicationLabel,
-  })
-    .map(([name, value]) =>
-      value
-        ? `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`
+/** BILL-LINES-STAGE-1: "Billed in these stages", the same on both forms. */
+function billStageBoxes(
+  name: string,
+  stages: readonly BillStage[],
+  chosen: readonly string[] | undefined,
+): string {
+  return `<fieldset><legend>Billed in these stages (optional)</legend><p>${escapeHtml(BILL_STAGES_HINT)}</p>${stages
+    .map(
+      ({ label }, i) =>
+        `<label><input type="checkbox" name="${name}${String(i)}" value="${escapeHtml(label)}"${chosen?.includes(label) ? ' checked' : ''}> ${escapeHtml(label)}</label>`,
+    )
+    .join(' ')}</fieldset>`;
+}
+/** The ticked ones, carried by Save draft and Send for review. */
+const billStageControls = (
+  name: string,
+  stages: readonly BillStage[] | undefined,
+  chosen: readonly string[] | undefined,
+): string =>
+  (stages ?? [])
+    .map(({ label }, i) =>
+      chosen?.includes(label)
+        ? `<input type="hidden" name="${name}${String(i)}" value="${escapeHtml(label)}">`
         : '',
     )
     .join('');
+
+/** The chosen boxes, carried by Save draft and Send for review. */
+function recordAdditionControls(
+  additions: RecordAdditions,
+  stages: readonly BillStage[] | undefined,
+): string {
+  const { invoice } = additions;
+  const receipt = invoice?.receipt;
+  return (
+    Object.entries({
+      previewAddTime: additions.timeEntries && 'yes',
+      previewAddCost: additions.recordCost && 'yes',
+      previewAddPartReturns: additions.partReturns && 'yes',
+      previewAddGoodsBack: additions.goodsBack?.label,
+      previewAddGoodsAgain: additions.goodsBack?.againLabel,
+      previewAddBill: invoice?.label,
+      previewAddBillPrefix: invoice?.prefix,
+      previewAddBillFrom: invoice && `${invoice.amount}|${invoice.customer}`,
+      previewAddReceipt: receipt?.label,
+      previewAddReceiptPrefix: receipt?.prefix,
+      previewAddApplication: receipt?.applicationLabel,
+    })
+      .map(([name, value]) =>
+        value
+          ? `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`
+          : '',
+      )
+      .join('') +
+    billStageControls('previewAddBillStage', stages, invoice?.stages)
+  );
 }
 
 // STARTER-INSTALL-1: the starter app's steps and the next step's form.
@@ -3750,6 +3804,8 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         customer: headerReference?.label ?? '',
         amount: invoice.amountLabel,
         receipt: paidWith,
+        stages: PLANNED_STAGES,
+        chosen: invoice.stages,
       })
     : '';
   const stockLimitName = escapeHtml(document?.stockLimitLabel ?? '');
@@ -4362,6 +4418,11 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                 '</select></label>' +
                 `<label>Invoice number prefix<input name="previewInvoicePrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" value="${invoicePrefix}"></label>` +
                 '<p>Start with a capital letter. Use up to 8 capital letters or digits.</p>' +
+                billStageBoxes(
+                  'previewInvoiceStage',
+                  PLANNED_STAGES,
+                  invoice?.stages,
+                ) +
                 '<p>To record customer payments against this invoice too, fill in all three fields below. Leave all three blank to add payments later.</p>' +
                 `<label>Payment record name<input name="previewInvoiceReceipt" maxlength="80" value="${escapeHtml(paidWith?.label ?? '')}"></label>` +
                 `<label>Payment number prefix<input name="previewInvoiceReceiptPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" value="${escapeHtml(paidWith?.prefix ?? '')}"></label>` +
@@ -4417,7 +4478,10 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         ? starterInputs(starterRequest)
         : (additions
             ? `<input type="hidden" name="previewAdd" value="${escapeHtml(additions.target)}">` +
-              recordAdditionControls(additions.boxes)
+              recordAdditionControls(
+                additions.boxes,
+                additionOffer?.invoice.stages,
+              )
             : '') +
           (charge
             ? `<input type="hidden" name="chargeTarget" value="${escapeHtml(charge.target)}"><input type="hidden" name="chargeAccount" value="${escapeHtml(charge.account)}">` +
@@ -4449,7 +4513,12 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                 : '')
             : '') +
           (invoice
-            ? `<input type="hidden" name="previewInvoice" value="${invoiceName}"><input type="hidden" name="previewInvoiceAmount" value="${invoiceAmount}"><input type="hidden" name="previewInvoicePrefix" value="${invoicePrefix}">`
+            ? `<input type="hidden" name="previewInvoice" value="${invoiceName}"><input type="hidden" name="previewInvoiceAmount" value="${invoiceAmount}"><input type="hidden" name="previewInvoicePrefix" value="${invoicePrefix}">` +
+              billStageControls(
+                'previewInvoiceStage',
+                PLANNED_STAGES,
+                invoice.stages,
+              )
             : '') +
           (paidWith
             ? `<input type="hidden" name="previewInvoiceReceipt" value="${escapeHtml(paidWith.label)}"><input type="hidden" name="previewInvoiceReceiptPrefix" value="${escapeHtml(paidWith.prefix)}"><input type="hidden" name="previewInvoiceApplication" value="${escapeHtml(paidWith.applicationLabel)}">`

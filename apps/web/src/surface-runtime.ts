@@ -1,5 +1,10 @@
 import type { StockNumbersGateway } from './stock-numbers.js';
 import type { CreditsWaiting } from '../../../packages/canonical-model/src/credits-waiting.js';
+import {
+  moveBillStopWarning,
+  stoppedSources,
+  type UnbilledLinesGateway,
+} from './bill-stage-words.js';
 import { moveUnbilledWarning } from './move-unbilled-warning.js';
 import { isDeepStrictEqual } from 'node:util';
 import type {
@@ -790,6 +795,8 @@ export interface SurfaceRuntimeGateways {
   readonly recordInvoiced?: RecordInvoicedGateway;
   /** REPAIR-EDGES-1: the records a bill or invoice was raised from. */
   readonly raisedFrom?: RaisedFromGateway;
+  /** BILL-LINES-STAGE-1: what a button that bills lines has not drafted. */
+  readonly unbilledLines?: UnbilledLinesGateway;
   /** COST-MANY-1: figures of the cost-collecting records that link here. */
   readonly linkedFigures?: LinkedFiguresGateway;
   /** BOOKED-STOCK-1: what bookings hold of one item, or of every item. */
@@ -3016,6 +3023,10 @@ async function renderSurfaceRuntimeWithDataInContext(
               result.document?.invoice?.label !== invoice?.label ||
               result.document?.invoice?.amountLabel !== invoice?.amountLabel ||
               result.document?.invoice?.prefix !== invoice?.prefix ||
+              !isDeepStrictEqual(
+                result.document?.invoice?.stages,
+                invoice?.stages,
+              ) ||
               (['label', 'prefix', 'applicationLabel'] as const).some(
                 (key) =>
                   result.document?.invoice?.receipt?.[key] !==
@@ -6044,7 +6055,7 @@ async function submitSurfaceRuntimeIntentInContext(
       binding,
       new URL(requestUrl, 'http://surface-runtime.local'),
     )[0];
-    const [money, time] = await Promise.all([
+    const [money, time, lines] = await Promise.all([
       heldMoneyOfMove(company),
       moveUnbilledWarning(view, gateways.chargesSoFar, {
         entityId: binding.query.sourceEntityId,
@@ -6054,8 +6065,15 @@ async function submitSurfaceRuntimeIntentInContext(
         revision: Number(submission.expectedRevision),
         company,
       }),
+      moveBillStopWarning(view, gateways.unbilledLines, {
+        entityId: binding.query.sourceEntityId,
+        operationId: boundOperation(binding, submission.operationId)
+          ?.operationId,
+        recordId: submission.recordId,
+        company,
+      }),
     ]);
-    return [money, time].filter(Boolean).join(' ') || undefined;
+    return [money, time, lines].filter(Boolean).join(' ') || undefined;
   };
   const heldMoneyOfMove = (company: string | undefined) =>
     moveHeldMoneyWarning(
@@ -6141,6 +6159,54 @@ async function submitSurfaceRuntimeIntentInContext(
         operation.operationId,
       )
     : null;
+  // BILL-LINES-STAGE-1: the records a draft bills that are not billed in the
+  // stage they are in now, asked before its Issue and when that is refused.
+  const stoppedOfDraft = async (
+    company: string | undefined,
+    refused = false,
+  ) => {
+    const issued = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    ).find((o) => o.operationId === operation.operationId);
+    const item = issued && 'openItem' in issued ? issued.openItem : undefined;
+    if (!isOpenItemIssue(item) || !company || !submission.recordId)
+      return undefined;
+    const invoice = {
+      entityId: item.item.entityId,
+      recordId: submission.recordId,
+    };
+    const drafted = await gateways.unbilledLines
+      ?.sources(view, company, invoice, refused)
+      .catch(() => undefined);
+    if (!drafted?.records.length) return undefined;
+    // Named only when this person may open it.
+    const raised = await gateways
+      .raisedFrom?.(view, company, invoice)
+      .catch(() => undefined);
+    const records = await Promise.all(
+      drafted.records.map(async (source) => ({
+        ...source,
+        name: raised?.records.some(
+          ({ record }) => record?.recordId === source.recordId,
+        )
+          ? await recordDisplayName(
+              view,
+              selection.surfaces,
+              gateways,
+              source.entityId,
+              source.recordId,
+              company,
+            ).then((name) => name ?? 'A record this bills')
+          : null,
+      })),
+    );
+    return stoppedSources(
+      view,
+      invoice.entityId,
+      { ...drafted, records },
+      refused,
+    );
+  };
   const showIssue = async (changed = false, rechoose?: string) => {
     const company = legalEntitySelectionForSurface(
       binding,
@@ -6256,7 +6322,9 @@ async function submitSurfaceRuntimeIntentInContext(
           ? { ...review, summary: `${review.summary} ${credit.words}` }
           : review,
         changed,
-        await heldWarning(),
+        [await heldWarning(), await stoppedOfDraft(company)]
+          .filter(Boolean)
+          .join(' ') || undefined,
       );
     } catch (error) {
       // MONEY-TO-BANK-1: several cash accounts could take this. The person
@@ -6331,11 +6399,14 @@ async function submitSurfaceRuntimeIntentInContext(
         error instanceof Error &&
         /^(?:openItem(?:Post)?|ledger|tax)\.[a-zA-Z]+$/u.test(error.message) &&
         !/unavailable/iu.test(error.message)
-      )
+      ) {
+        // What stopped it speaks first; a stage it bills in is added to it.
+        const why = await stoppedOfDraft(company);
         return {
           statusCode: 422,
-          html: `<main role="alert"><h1>Issue unavailable</h1><p>${escapeHtml(ledgerRefusalSentence(error) ?? error.message)}</p></main>`,
+          html: `<main role="alert"><h1>Issue unavailable</h1><p>${escapeHtml(ledgerRefusalSentence(error) ?? error.message)}</p>${why ? `<p data-bill-stop>${escapeHtml(why)}</p>` : ''}</main>`,
         };
+      }
       // UI-GAPS-1: a review the provider refused in words says those words.
       const plainSentence = plainRefusalSentence(error);
       if (plainSentence)
@@ -6856,6 +6927,26 @@ async function submitSurfaceRuntimeIntentInContext(
         statusCode: 422,
         html: '<main role="alert"><h1>This line has not been earned</h1><p>openItemPost.unearnedSuppliedLine</p></main>',
       };
+    // BILL-LINES-STAGE-1: refused for the stage of a record it bills, or for
+    // a line that is no longer as it was drafted: which, and the way out.
+    if (
+      issue &&
+      error instanceof Error &&
+      error.message === 'openItem.lineSourceChanged'
+    ) {
+      const why = await stoppedOfDraft(
+        legalEntitySelectionForSurface(
+          binding,
+          new URL(requestUrl, 'http://surface-runtime.local'),
+        )[0],
+        true,
+      );
+      if (why)
+        return {
+          statusCode: 422,
+          html: `<main role="alert"><h1>${escapeHtml(operation.label)}: not done</h1><p data-bill-stop>${escapeHtml(why)}</p></main>`,
+        };
+    }
     const entry = dateTimeEntryRefusal(error, input);
     if (selection.selected.surfaceRole === 'form' && entry) {
       const page = await renderSurfaceRuntimeWithData(
