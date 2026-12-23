@@ -214,7 +214,8 @@ const NO_RECORD = [
     staff_activation_settings staff_activation_waits staff_attempts
     staff_ceremonies staff_credentials staff_customize_review_requests
     staff_decision_kinds staff_decision_proofs staff_decision_receipts
-    staff_invitations staff_login_transactions staff_relying_parties
+    staff_housekeeping_jobs staff_invitations staff_login_transactions
+    staff_relying_parties
     staff_sessions staff_worker_evidence_witness standing_authorities
     standing_robots stock_accounting_companies
     stock_accounting_obligations stock_accounting_outcomes
