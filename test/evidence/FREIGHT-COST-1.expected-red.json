@@ -21,6 +21,11 @@
           "file": "test/postgres/stock-cost-additions.test.ts",
           "name": "an undo is the exact mirror, once",
           "expected": "\\+ +stock: 11300"
+        },
+        {
+          "file": "test/postgres/stock-cost-additions.test.ts",
+          "name": "no goods carry a cost out before the day of that cost",
+          "expected": "'1200' !== '720'"
         }
       ]
     },
@@ -152,7 +157,7 @@
         {
           "file": "test/postgres/stock-cost-additions.test.ts",
           "name": "an undo waits for goods that took a part of the cost",
-          "expected": "Missing expected rejection\\."
+          "expected": "stockCost\\.undoLeavesLess"
         }
       ]
     },
@@ -204,6 +209,16 @@
         {
           "file": "test/postgres/stock-cost-additions.test.ts",
           "name": "an undo waits for goods that took a part of the cost",
+          "expected": "INVENTORY_STOCK_ACCOUNTING_REFUSED"
+        },
+        {
+          "file": "test/postgres/stock-cost-additions.test.ts",
+          "name": "no goods carry a cost out before the day of that cost",
+          "expected": "INVENTORY_STOCK_ACCOUNTING_REFUSED"
+        },
+        {
+          "file": "test/postgres/stock-cost-additions.test.ts",
+          "name": "a cost taken out again never leaves the stock below zero on a day between",
           "expected": "INVENTORY_STOCK_ACCOUNTING_REFUSED"
         }
       ]
@@ -272,7 +287,7 @@
         {
           "file": "test/postgres/stock-cost-races.test.ts",
           "name": "an arrival with a cost in it is not taken back first",
-          "expected": "semanticOperationResult"
+          "expected": "leave that cost on goods that are no longer there"
         }
       ]
     },
@@ -306,7 +321,7 @@
         {
           "file": "test/postgres/stock-cost-races.test.ts",
           "name": "goods costed in another currency are refused",
-          "expected": "Missing expected rejection\\."
+          "expected": "it was planned"
         }
       ]
     },
@@ -314,7 +329,7 @@
       "name": "late-cost-readers-only",
       "claim": "Goods whose cost a person may not read are neither offered nor accepted.",
       "file": "db/migrations/0256_stock_cost_additions.sql",
-      "original": "WHERE north_star_internal.inventory_valued_route(v->>'operationId',c,released) IS NOT NULL",
+      "original": "WHERE north_star_internal.inventory_valued_route(v->>'operationId',c,released) IS NOT NULL AND north_star_internal.stock_cost_right(c,released)",
       "replacement": "WHERE v->>'operationId' IS NOT NULL",
       "test": {
         "files": ["test/postgres/stock-cost-races.test.ts"]
@@ -527,7 +542,7 @@
       "claim": "A charge is its journal line: the record it was booked on is the one that is credited.",
       "file": "db/migrations/0256_stock_cost_additions.sql",
       "original": "s WHERE args->>'charge' IS NULL OR s.line_number::text=args->>'charge';",
-      "replacement": "s WHERE args->>'charge' IS NOT NULL ORDER BY s.line_number LIMIT 1;",
+      "replacement": "s WHERE args->>'charge' IS NULL OR args->>'charge' IN (SELECT o.line_number::text FROM north_star_internal.stock_cost_sources(c,entity,record) o) ORDER BY s.line_number LIMIT 1;",
       "test": {
         "files": ["test/postgres/stock-cost-additions.test.ts"]
       },
@@ -535,7 +550,7 @@
         {
           "file": "test/postgres/stock-cost-additions.test.ts",
           "name": "one account charged for two jobs: each charge is its own",
-          "expected": "TODO"
+          "expected": "job B gave more than it was charged"
         }
       ]
     },
@@ -569,7 +584,7 @@
       "claim": "A cost taken out after its goods went and came back is dated when they were back, so no day stands below zero.",
       "file": "db/migrations/0256_stock_cost_additions.sql",
       "original": "SELECT greatest(a.accounting_date,max(north_star_internal.ledger_business_day(c,m.effective_at))) INTO undone",
-      "replacement": "SELECT a.accounting_date INTO undone",
+      "replacement": "SELECT greatest(a.accounting_date,max(a.accounting_date)) INTO undone",
       "test": {
         "files": ["test/postgres/stock-cost-additions.test.ts"]
       },
@@ -599,7 +614,7 @@
         {
           "file": "test/postgres/stock-cost-back.test.ts",
           "name": "cost first: goods do not go back so that the cost stays behind",
-          "expected": "TODO"
+          "expected": "'600' !== '0'"
         }
       ]
     },
@@ -615,8 +630,13 @@
       "kills": [
         {
           "file": "test/postgres/stock-cost-back.test.ts",
+          "name": "an undo never leaves the rest worth less than nothing",
+          "expected": "leave that cost on goods that are no longer there"
+        },
+        {
+          "file": "test/postgres/stock-cost-back.test.ts",
           "name": "the added cents count for what may go back",
-          "expected": "TODO"
+          "expected": "leave that cost on goods that are no longer there"
         }
       ]
     },
@@ -667,12 +687,12 @@
         {
           "file": "test/postgres/stock-cost-back.test.ts",
           "name": "a cost of a merged part follows its goods into the part that stayed",
-          "expected": "TODO"
+          "expected": "the goods are here, their cost went to cost of sales"
         },
         {
           "file": "test/postgres/stock-cost-back.test.ts",
           "name": "a part that carries a cost is merged with it, to the cent",
-          "expected": "TODO"
+          "expected": "'0' !== '100'"
         }
       ]
     },
@@ -689,7 +709,7 @@
         {
           "file": "test/postgres/stock-cost-back.test.ts",
           "name": "a part that carries a cost is merged with it, to the cent",
-          "expected": "TODO"
+          "expected": "stockRefused"
         }
       ]
     },
@@ -697,8 +717,8 @@
       "name": "late-cost-one-rule-of-costs",
       "claim": "Only a person who holds every read behind an item's cost is told one here.",
       "file": "db/migrations/0256_stock_cost_additions.sql",
-      "original": " IS NOT NULL AND north_star_internal.stock_cost_right(c,released)\n",
-      "replacement": " IS NOT NULL\n",
+      "original": "  SELECT EXISTS (SELECT FROM needs) AND EXISTS (SELECT FROM companies o WHERE NOT EXISTS (",
+      "replacement": "  SELECT true OR EXISTS (SELECT FROM needs) AND EXISTS (SELECT FROM companies o WHERE NOT EXISTS (",
       "test": {
         "files": ["test/postgres/stock-cost-back.test.ts"]
       },
@@ -706,7 +726,7 @@
         {
           "file": "test/postgres/stock-cost-back.test.ts",
           "name": "who may not read what items cost is told no cost here",
-          "expected": "TODO"
+          "expected": "\\+ +may: true"
         }
       ]
     },
@@ -723,7 +743,24 @@
         {
           "file": "test/postgres/stock-cost-back.test.ts",
           "name": "who may not read what items cost is told no cost here",
-          "expected": "TODO"
+          "expected": "'Journal draft'"
+        }
+      ]
+    },
+    {
+      "name": "late-cost-undo-withheld",
+      "claim": "Who may not read what items cost reads only the bill's own amount when they undo.",
+      "file": "db/migrations/0256_stock_cost_additions.sql",
+      "original": "THEN plan ELSE plan-'stocked' END); END $$;",
+      "replacement": "THEN plan ELSE plan END); END $$;",
+      "test": {
+        "files": ["test/postgres/owner-clicks-carriage.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-carriage.test.ts",
+          "name": "an owner alone adds a carrier’s bill to what the goods cost by clicking",
+          "expected": "a cost was told to somebody who may not read what items cost"
         }
       ]
     }

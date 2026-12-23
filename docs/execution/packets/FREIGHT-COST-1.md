@@ -2,7 +2,17 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Base `packet/BATCH-257` 287962af9, merged. Tier Critical. Provisional numbers, integration renumbers: migration `0256_stock_cost_additions`, reader rung 157, shards 206, 207 and 216. GitHub holds 256 shards at most and all are taken, so `owner-clicks-approval-form` moved from 216 to 250 to make room for the journey. No workflow dispatched, no dependency, no grant to any role.
+Base `packet/BATCH-258` 18f22d472, then `packet/MERGE-RECORDS-1` aa70a1738 (BUILT), both merged. Tier Critical. Provisional: migration `0256_stock_cost_additions` (0257 was foreseen; the loader refuses a gap after 0255), operation reader 170. No workflow dispatched, no dependency, no grant to any role.
+
+## Review round 1 (REVISE at b32daef54)
+1. **A charge is its journal line.** Red first: 40.00 meant for job B came off job A. Page, plan, database and undo now name the line; the choice, the review and the undo say which record it was for, or "a record not shown to you".
+2. **No cost before its day.** Red first: a take dated before the freight went through and carried it. Whatever leaves (take, sale, return to the supplier, merge) before the day of a cost it would carry is refused with the way out, naming the bill if the person may read it.
+3. **Goods sent back** never leave a cost on no stock, in either order: added later, the rest is gone with the goods; added first, the return is refused with the way out, followed to its end in a test.
+4. **A merged part:** a later cost follows the goods into the part that stayed, along chains and after goods came back. A part that carries a cost can be merged; its cents go along.
+5. **Who reads costs:** the rule of COST-HIDDEN-1 (every read behind "Inventory value", in one same company or in all), asked in the database for every figure here. Without it the undo page names the bill's amount only.
+6. **Joined:** the shared functions are restated from their last live bodies (a unit test lists every line that is gone); the claims view is 0251's plus one arm.
+
+**Found while building this, not in the review:** an undo dated on the cost's own day left stock below zero between a take and its return (now dated when the goods were back); an undo after goods went back could leave the rest worth less than nothing (refused); voiding an arrival could leave another arrival's cost on no goods (refused).
 
 ## Start
 - **Exists:** stored cost facts per movement, replayed as one moving-average pool per company, item and currency (`inventory-valuation.ts`, `document-stock-cost.ts`, `stock_ship_relief`); a replay that spreads a late charge (`replayInventoryValue(landedCharges)`), used only to estimate built-in bills; one journal writer with a claim for the stock accounts; the check of the stock books (`stock_books_reconcile`); supplier bills built in Customize that post to an expense account.

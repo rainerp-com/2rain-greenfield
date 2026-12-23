@@ -425,6 +425,7 @@ test(
                   [line],
                 );
                 await c.plan(bill, all(line!), db);
+                throw new Error('it was planned');
               }),
               /stockCost\.otherCurrency: USD/u,
             );

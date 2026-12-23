@@ -296,7 +296,7 @@ export function postingOperationReaderFloors(
   if (hasLabourRates(revision)) declared.push(LABOUR_RATE_OPERATION_READER);
   // WORK-LOG: a runtime below rung 105 would add an entry without its rules.
   if (hasWorkLog(revision)) declared.push(WORK_LOG_OPERATION_READER);
-  // FREIGHT-COST-1: a runtime below rung 157 does not know a cost added to stock.
+  // FREIGHT-COST-1: a runtime below rung 170 does not know a cost added to stock.
   if (hasStockCosts(revision)) declared.push(STOCK_COST_OPERATION_READER);
   // LINKED-STEP S1: a runtime below rung 103 would run the move alone.
   if (declaresLinkedSteps(revision))

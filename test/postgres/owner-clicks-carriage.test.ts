@@ -406,6 +406,43 @@ test('an owner alone adds a carrier’s bill to what the goods cost by clicking'
             'an act without its confirmation went through',
           );
         }
+        // Who may undo but not read what items cost is told the bill's own
+        // amount, and is offered no goods with a cost (COST-HIDDEN-1's rule).
+        const figures = (withheld: string | null) =>
+          inDatabase(who, async (db) => {
+            if (withheld)
+              assert.ok(
+                (
+                  await db.query(
+                    'UPDATE platform.current_policy_permission_grants SET revoked_at=clock_timestamp() WHERE permission_id=$1 AND revoked_at IS NULL',
+                    [withheld],
+                  )
+                ).rowCount,
+              );
+            // Goods left since: only here is that looked past, to read the figures.
+            await db.query("SET LOCAL session_replication_role='replica'");
+            await db.query(
+              `DELETE FROM platform.inventory_movement_facts m USING platform.stock_cost_shares s
+                WHERE m.item_id=s.item_id AND m.effect='issue' AND m.effective_at>s.effective_at`,
+            );
+            const { rows: read } = await db.query<{
+              plan: Record<string, string>;
+              receipts: unknown[];
+            }>(
+              `SELECT platform.stock_cost_review($1,$2,$3,jsonb_build_object('addition',(SELECT a.addition_id FROM platform.stock_cost_additions a
+                  WHERE a.source_record_id=$3 AND a.undoes IS NULL)))->'plan' AS plan,
+                platform.stock_cost_review($1,$4,$3,NULL)->'receipts' AS receipts`,
+              [release, operation('undo'), record, operation('add')],
+            );
+            const { plan, receipts } = read[0]!;
+            return [plan.amount, plan.stocked, receipts.length];
+          });
+        assert.deepEqual(await figures(null), ['1200', '720', 2]);
+        assert.deepEqual(
+          await figures('northstar.app:permission.vendor_bill_read'),
+          ['1200', undefined, 0],
+          'a cost was told to somebody who may not read what items cost',
+        );
         const [agreed] = await inDatabase(
           who,
           async (db) =>
