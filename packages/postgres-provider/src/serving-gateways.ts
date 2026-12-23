@@ -456,7 +456,7 @@ export function composeServingGateways(
   );
   const approvals = new PostgresMoveApprovalService(runtimePool, queryGateway);
   const recordApprovals: RecordApprovalGateway = {
-    async submit(view, operationId, input, companyId) {
+    async submit(view, operationId, input, companyId, describe) {
       const context = trustedContextForRequestRuntimeView(view);
       if (isRecord(input.patch))
         return approvals.proposeChange(view, context, {
@@ -497,6 +497,8 @@ export function composeServingGateways(
                 operationId,
                 asked.recordId,
                 companyId ?? '',
+                undefined,
+                describe,
               )
             ).asks
           : undefined;
@@ -952,6 +954,14 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
   ) {
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.prepareMoveReview(...args));
+  }
+
+  // STEPS-2, S1: what a record's own presses posted, routed the same way.
+  override async readStepPostings(
+    ...args: Parameters<SemanticOperationGateway['readStepPostings']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.readStepPostings(...args));
   }
 
   // LINKED-STEP S1: the linked record's runs, routed the same way.

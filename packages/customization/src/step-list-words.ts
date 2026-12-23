@@ -4,6 +4,7 @@
  * approves the design. One place, so none of them can say something else.
  */
 import {
+  issuedFacts,
   linkableAction,
   settableFields,
   stepTargetOf,
@@ -86,17 +87,71 @@ const MAKES: Readonly<Record<StepActionKind, (who: string) => string>> = {
   takeStock: () =>
     'It takes the parts of that slip from stock, as Confirm on the slip does, with the same checks, right and postings.',
   issueBill: () =>
-    'It issues that invoice, as Issue on the invoice does: with its number, tax, accounts and due date, and with the separate right to issue. An issued invoice can only be voided or credited. Nothing is sent to the customer.',
-  makeSlip: () =>
-    'It prepares a slip for everything still to be taken; nothing leaves stock until a person confirms the slip.',
+    'It issues that invoice, as Issue on the invoice does: with its number, tax and accounts, and with the separate right to issue. Before they confirm, the person reads the customer, the document date and the due date as they stand on the invoice; a due date nobody gave stays blank, and the page says so. An issued invoice can only be voided or credited. Nothing is sent to the customer.',
+  makeSlip: (who) =>
+    `It prepares a slip for everything still to be taken; nothing leaves stock until a person confirms the slip. When nothing is left to take, nothing of the action happens: a ${who} without parts, or whose parts were all taken by hand, cannot be moved by it.`,
   makeRecord: () => 'It makes the new record as that button does.',
-  billLines: () =>
-    'It bills the lines onto a draft invoice; this step does not issue it.',
+  billLines: (who) =>
+    `It bills the lines onto a draft invoice; this step does not issue it. When there is nothing new to bill, nothing of the action happens: a ${who} that was already billed by hand cannot be moved by it.`,
   clockIn: () =>
     'It clocks in the person who confirms, and never anybody else.',
   clockOut: () =>
     'It clocks out the person who confirms, without a note, and never anybody else.',
 };
+
+/**
+ * STEPS-2, B2: a list that issues into the books without dating the invoice:
+ * a new one has no document date, so the list would be refused each time. A
+ * warning, not a refusal: a draft may have been dated by hand.
+ */
+export const undatedIssueWarning = (
+  action: string,
+  type: string,
+  maker: string,
+  dateLabel: string,
+): string =>
+  `No step of “${action}” dates the ${type} it issues, and the books need its ${dateLabel}: a new ${type.toLowerCase()} has none, so “${action}” would be refused. Also add the step “Set ${dateLabel} to the day the person confirms” on the ${type} that “${maker}” makes. Without it, “${action}” can issue only onto a draft that somebody dated by hand before.`;
+
+/** The same for a stored list; empty when each invoice it issues is dated. */
+function undatedIssues(
+  design: Design,
+  action: string,
+  steps: readonly Json[],
+): string[] {
+  return steps.flatMap((step) => {
+    if (step.madeBy === undefined || step.setField) return [];
+    const facts = issuedFacts(design, String(step.operationId));
+    const field = facts?.documentDateFieldId;
+    if (
+      !facts?.needsDate ||
+      !field ||
+      steps.some(
+        (one) =>
+          one.madeBy === step.madeBy &&
+          (one.setField as StepFieldValue | undefined)?.fieldId === field,
+      )
+    )
+      return [];
+    const label = (rows: unknown, key: string, id: unknown) =>
+      String(
+        (rows as readonly Json[] | undefined)?.find((row) => row[key] === id)
+          ?.label ?? id,
+      );
+    const maker = steps.find(({ stepId }) => stepId === step.madeBy);
+    return [
+      undatedIssueWarning(
+        action,
+        label(
+          design.entities,
+          'entityId',
+          stepTargetOf(design, '', step as never, steps as never),
+        ),
+        label(design.operations, 'operationId', maker?.operationId),
+        label((design as { fields?: unknown }).fields, 'fieldId', field),
+      ),
+    ];
+  });
+}
 
 /** `“Issue” on the Invoice that “Bill lines” makes`. */
 export const madePlace = (step: string, made: string, maker: string): string =>
@@ -224,21 +279,24 @@ export function stepListSentences(from: Design, to: Design): string[] {
             return [
               [
                 String(transition.transitionId),
-                stepListSentence(
-                  entity(refOf(machine.entity)),
-                  String(transition.label),
-                  steps.map((step) => {
-                    return {
-                      words: storedStepPlace(
-                        design,
-                        String(refOf(machine.entity)),
-                        step,
-                        steps,
-                      ),
-                      mayStayUndone: step.whenRefused !== undefined,
-                    };
-                  }),
-                ),
+                [
+                  stepListSentence(
+                    entity(refOf(machine.entity)),
+                    String(transition.label),
+                    steps.map((step) => {
+                      return {
+                        words: storedStepPlace(
+                          design,
+                          String(refOf(machine.entity)),
+                          step,
+                          steps,
+                        ),
+                        mayStayUndone: step.whenRefused !== undefined,
+                      };
+                    }),
+                  ),
+                  ...undatedIssues(design, String(transition.label), steps),
+                ].join(' '),
               ] as const,
             ];
           }),

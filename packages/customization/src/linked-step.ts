@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import {
+  issuedFacts,
   linkableAction,
   LINKED_STEP_LIMIT,
   madeTypes,
@@ -26,6 +27,7 @@ import {
   stepLabel,
   stepListSentence,
   stepPlace,
+  undatedIssueWarning,
 } from './step-list-words.js';
 import {
   stepPosts,
@@ -114,6 +116,13 @@ export interface LinkedStepChoice {
   readonly makerLabel?: string;
   /** STEPS-2 (a): the fields the step may set, one for each step. */
   readonly fields?: readonly SettableField[];
+  /** STEPS-2, B2: the date the books need on what it issues, and the Edit that
+   * sets it: offered with the step, and missed in words without it. */
+  readonly dates?: {
+    readonly fieldId: string;
+    readonly label: string;
+    readonly operation: string;
+  };
   /** The only moves after which its button works, when it needs a stage. */
   readonly onlyAfter?: readonly string[];
   /** What the rules of a list ask of it. */
@@ -137,6 +146,8 @@ export interface LinkedStepRemoval {
   /** STEPS-2 (b), (c): the operation that makes what it posts, and its name. */
   readonly madeBy?: string;
   readonly makerLabel?: string;
+  /** STEPS-2, B2: it dates an invoice that another step still issues. */
+  readonly leavesUndated?: true;
 }
 
 export interface LinkedStepTarget {
@@ -211,6 +222,19 @@ export function linkedStepRemovals(source: unknown): LinkedStepRemoval[] {
               : {}),
             ...(step.setField && all.length > 1
               ? { fieldId: (step.setField as StepFieldValue).fieldId }
+              : {}),
+            ...(all.some((one) => {
+              const facts =
+                one.madeBy === step.madeBy && !one.setField && step.madeBy
+                  ? issuedFacts(source, String(one.operationId))
+                  : null;
+              return (
+                facts?.needsDate &&
+                facts.documentDateFieldId ===
+                  (step.setField as StepFieldValue | undefined)?.fieldId
+              );
+            })
+              ? { leavesUndated: true as const }
               : {}),
             ...(all.length > 1
               ? {
@@ -585,7 +609,23 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
               factsOf(String(op.operationId), made, undefined).acts ===
                 'setField',
           );
+          const datesOf = (operationId: string) => {
+            const facts = issuedFacts(source, operationId);
+            const field = fields.find(
+              ({ fieldId }) => fieldId === facts?.documentDateFieldId,
+            );
+            return facts?.needsDate && field && edits[0]
+              ? {
+                  dates: {
+                    fieldId: field.fieldId,
+                    label: field.label,
+                    operation: String(edits[0].operationId),
+                  },
+                }
+              : {};
+          };
           return [...posting(made), ...edits].map((op) => ({
+            ...(edits.includes(op) ? {} : datesOf(String(op.operationId))),
             ...(maker.link ? { link: maker.link } : {}),
             linkLabel: maker.link ? linkLabel(maker.link) : '',
             targetEntityId: made,
@@ -722,6 +762,42 @@ export function draftLinkedStep(
   };
 }
 
+/** STEPS-2, B2: whether the action issues an invoice that no step dates. */
+const undated = (
+  move: Pick<LinkedStepMove, 'does'>,
+  step: LinkedStepChoice,
+): boolean =>
+  step.dates !== undefined &&
+  !move.does?.some(
+    ({ madeBy, field, link }) =>
+      madeBy === step.madeBy &&
+      link === step.link &&
+      field === step.dates!.fieldId,
+  );
+
+/**
+ * STEPS-2, B2: the step that dates the invoice a drafted step issues, to be
+ * drafted with it; null when it needs none or the action has one already.
+ */
+export function draftIssueDate(
+  targets: readonly LinkedStepTarget[],
+  drafted: ReturnType<typeof draftLinkedStep>,
+): ReturnType<typeof draftLinkedStep> | null {
+  const target = targets.find(({ entityId }) => entityId === drafted.entity);
+  const move = target?.moves.find(({ action }) => action === drafted.action);
+  const step = target && listedSteps(target).find((s) => isChoice(s, drafted));
+  if (!move || !step?.dates || !undated(move, step)) return null;
+  return {
+    kind: 'addLinkedStep',
+    entity: drafted.entity,
+    action: drafted.action,
+    ...(drafted.link ? { link: drafted.link } : {}),
+    operation: step.dates.operation,
+    madeBy: drafted.madeBy!,
+    setField: { fieldId: step.dates.fieldId, value: { kind: 'today' } },
+  };
+}
+
 /** Every step a target lists, whichever part of the form offers it. */
 export const listedSteps = (
   target: LinkedStepTarget,
@@ -833,7 +909,7 @@ export const listedForAssistant = (target: LinkedStepTarget): string =>
 
 /** The sentence the form shows for taking a step off. */
 export function linkedStepRemovalSentence(removal: LinkedStepRemoval): string {
-  return `${removal.action} on a ${removal.label} no longer also does ${removal.operationLabel} on ${stepOnWords(removal)}. ${removal.operation ? 'Its other steps stay. ' : ''}Records already moved stay as they are.`;
+  return `${removal.action} on a ${removal.label} no longer also does ${removal.operationLabel} on ${stepOnWords(removal)}. ${removal.operation ? 'Its other steps stay. ' : ''}Records already moved stay as they are.${removal.leavesUndated ? ` ${removal.action} still issues the ${removal.targetLabel}, and the books need its date: without this step it can issue only onto a draft that somebody dated by hand before.` : ''}`;
 }
 
 /** The sentence the form and the drafter show for a choice. */
@@ -843,6 +919,8 @@ export function linkedStepSentence(
   step: LinkedStepChoice,
   whenRefused?: 'goOn',
   setField?: StepFieldValue,
+  /** The step that dates what it issues is drafted with it. */
+  dated = false,
 ): string {
   const does = move.does ?? [];
   const stepWords = setField
@@ -874,6 +952,6 @@ export function linkedStepSentence(
           ),
       step.acts,
       step.madeBy !== undefined,
-    )}${step.link ? ' If the link is empty, the move stops.' : ''}${list}${move.needsApproval ? ` ${approvedStepSentence(target.label, move.action, step.targetLabel)}` : ''}`;
+    )}${step.link ? ' If the link is empty, the move stops.' : ''}${list}${!dated && undated(move, step) ? ` ${undatedIssueWarning(move.action, step.targetLabel, step.makerLabel!, step.dates!.label)}` : ''}${dated && step.dates ? ` This change also sets ${step.dates.label} of the ${step.targetLabel} to the day the person confirms, before it is issued.` : ''}${move.needsApproval ? ` ${approvedStepSentence(target.label, move.action, step.targetLabel)}` : ''}`;
   return `When a person moves a ${target.label} by ${move.action} (${move.from} to ${move.to}), the same confirmation also does ${step.operationLabel} on the ${step.targetLabel} its ${step.linkLabel} link names, recorded when they confirm. If the link is empty, the move stops.${list}${whenRefused ? ` ${goesOnSentence(target.label, step.targetLabel, step.operationLabel)}` : ''}${step.needsApproval && !whenRefused ? ` ${step.operationLabel} needs its own approval: without one that covers the ${step.targetLabel} as it is, neither record moves.` : ''}${move.needsApproval ? ` ${approvedStepSentence(target.label, move.action, step.targetLabel)}` : ''}`;
 }

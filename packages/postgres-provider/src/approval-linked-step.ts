@@ -15,7 +15,13 @@ import {
   parsePinnedOperationCatalog,
   type RegisteredOperationDefinition,
 } from '../../runtime/src/semantic-operation-gateway.js';
+import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import type {
+  IssuedInvoice,
+  StepFigures,
+} from '../../runtime/src/step-actions.js';
 import { readLinkedRecord } from './linked-step-runner.js';
+import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
 
 /** The compiled steps of an approved move; empty for every other operation. */
 export function approvedSteps(
@@ -38,6 +44,7 @@ async function mayReadPosted(
   operation: RegisteredOperationDefinition | undefined,
   company: string | null,
   storage: StorageTargetPayloadV1,
+  said: StepFigures | undefined,
 ): Promise<'read' | 'policy' | 'unavailable'> {
   if (!queries || !operation || company === null) return 'unavailable';
   const eligible = queries.previewEligibility?.bind(queries);
@@ -48,16 +55,41 @@ async function mayReadPosted(
       ...(storage.documentStock?.operations
         .find(({ operationId }) => operationId === operation.operationId)
         ?.reads.map(({ queryId }) => queryId) ?? []),
+      // STEPS-2 (c): the lines of the invoice, by the reads that drew them.
+      ...(said?.lines?.queryIds ?? []),
     ]))
       if (
         !queryId ||
         (await eligible(view as never, queryId, company)) !== 'eligible'
       )
         return 'policy';
-    return 'read';
+    return !said?.issued ||
+      (await customerName(queries, view, said.issued, company))
+      ? 'read'
+      : 'policy';
   } catch {
     return 'unavailable';
   }
+}
+
+/** The invoice's customer as this reader may know it; null when they may not. */
+async function customerName(
+  queries: NonNullable<Parameters<typeof recordReadState>[0]>,
+  view: RequestRuntimeView,
+  { customerRecord }: IssuedInvoice,
+  company: string,
+): Promise<string | null> {
+  const { entityId, recordId } = customerRecord;
+  const name = (
+    await readRecordLabels(
+      queries as SemanticQueryGateway,
+      view as never,
+      entityId,
+      [recordId],
+      company,
+    )
+  ).get(recordId);
+  return name === undefined || name === UNOPENABLE_RECORD ? null : name;
 }
 
 export async function approvalLinkedSteps(
@@ -71,12 +103,7 @@ export async function approvalLinkedSteps(
   definition: RegisteredOperationDefinition,
   record: { readonly recordId: string; readonly companyId: string | null },
   /** STEPS-2: what the asker read of each posting step. */
-  figures: readonly {
-    readonly stepId: string;
-    readonly summary: string;
-    readonly columns: readonly string[];
-    readonly rows: readonly (readonly string[])[];
-  }[] = [],
+  figures: readonly (StepFigures & { readonly stepId: string })[] = [],
 ): Promise<readonly ApprovalLinkedStep[]> {
   const steps = approvedSteps(definition);
   const effect = definition.effect;
@@ -99,14 +126,15 @@ export async function approvalLinkedSteps(
       continue;
     }
     if (step.madeBy) {
+      const said = figures.find(({ stepId }) => stepId === step.stepId);
       const access = await mayReadPosted(
         queries,
         view,
         operations.find((op) => op.operationId === step.operationId),
         record.companyId,
         await read((_client, storage) => Promise.resolve(storage)),
+        said,
       );
-      const said = figures.find(({ stepId }) => stepId === step.stepId);
       told.push({
         operationId: step.operationId,
         targetEntityId: step.targetEntityId,
@@ -118,6 +146,9 @@ export async function approvalLinkedSteps(
                 summary: said.summary,
                 columns: said.columns,
                 rows: said.rows,
+                ...(said.issued ? { issued: said.issued } : {}),
+                ...(said.lines ? { lines: said.lines } : {}),
+                ...(said.day ? { day: said.day } : {}),
               },
             }
           : {}),

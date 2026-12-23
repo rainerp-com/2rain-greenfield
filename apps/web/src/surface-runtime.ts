@@ -257,6 +257,7 @@ import {
   ledgerRefusalSentence,
 } from './ledger-refusals.js';
 import { plainRefusalSentence } from './plain-refusals.js';
+import { approvalDayWords } from '../../../packages/runtime/src/approval-linked-step.js';
 import { actionKind } from '../../../packages/runtime/src/step-actions.js';
 import {
   setFieldNames,
@@ -2635,7 +2636,14 @@ async function renderSurfaceRuntimeWithDataInContext(
                 data.records[0].recordId,
                 company,
                 gateways,
-              )) + stepUndoSection(view, data.records[0]),
+              )) +
+              (await stepUndoSection(
+                view,
+                selection.surfaces,
+                data.records[0],
+                company,
+                gateways,
+              )),
           };
       }
       if (
@@ -6671,6 +6679,19 @@ async function submitSurfaceRuntimeIntentInContext(
         new URL(requestUrl, 'http://surface-runtime.local'),
       )[0] ?? null)
     : null;
+  const targetLabel = (entityId: string) => {
+    const surface = selection.surfaces.find((candidate) => {
+      try {
+        return (
+          readCompiledSurfaceDataBinding(view, candidate).query
+            .sourceEntityId === entityId
+        );
+      } catch {
+        return false;
+      }
+    });
+    return surface ? entityLabel(surface) : 'linked record';
+  };
   /** Stores the request; `confirm`: go on, one for this version exists. */
   const askApproval = async (
     asked: SurfaceOperationInput,
@@ -6684,6 +6705,14 @@ async function submitSurfaceRuntimeIntentInContext(
           Record<string, RuntimeViewContract.ImmutableJsonValue>
         >,
         approvalCompany,
+        // STEPS-2: what the list drafts, as this person's own page reads it.
+        stepDraftPages(
+          view,
+          selection.surfaces,
+          gateways,
+          approvalCompany ?? '',
+          targetLabel,
+        ).describe,
       );
     } catch (error) {
       const ref = operationMessageRef(error);
@@ -6751,19 +6780,6 @@ async function submitSurfaceRuntimeIntentInContext(
     const catalog = parsePinnedOperationCatalog(
       view.projections.operation.payload,
     );
-    const targetLabel = (entityId: string) => {
-      const surface = selection.surfaces.find((candidate) => {
-        try {
-          return (
-            readCompiledSurfaceDataBinding(view, candidate).query
-              .sourceEntityId === entityId
-          );
-        } catch {
-          return false;
-        }
-      });
-      return surface ? entityLabel(surface) : 'linked record';
-    };
     // STEPS-1 (c): the drafts of the engine actions, read in the rehearsal.
     const drafts = stepDraftPages(
       view,
@@ -6884,6 +6900,9 @@ async function submitSurfaceRuntimeIntentInContext(
       const ownEntity = catalog.find(
         (op) => op.operationId === operation.operationId,
       )?.effect;
+      const stepNameOf = (operationId: string) =>
+        catalog.find((op) => op.operationId === operationId)?.label ??
+        'This step';
       const actionTexts = await Promise.all(
         actionLines.map(async (line) => {
           const step = catalog.find(
@@ -6935,15 +6954,28 @@ async function submitSurfaceRuntimeIntentInContext(
             )
               ? { postedAfter: true as const }
               : {}),
+            ...(line.madeBy && ownEntity?.kind === 'transitionStateEffect'
+              ? {
+                  inList: {
+                    action: operation.label,
+                    record: targetLabel(ownEntity.entity.targetId).toLowerCase(),
+                    maker: stepNameOf(
+                      actionLines.find(({ stepId }) => stepId === line.madeBy)
+                        ?.operationId ?? '',
+                    ),
+                    dated: actionLines.some(
+                      ({ madeBy, sets }) =>
+                        madeBy === line.madeBy && sets !== undefined,
+                    ),
+                  },
+                }
+              : {}),
             ...(kind === 'setField'
               ? { sets: setFieldNames(line, catalog, stepFieldLabels(view)) }
               : {}),
           });
         }),
       );
-      const stepNameOf = (operationId: string) =>
-        catalog.find((op) => op.operationId === operationId)?.label ??
-        'This step';
       const summary = linkedStepSummary(
         prepared.review,
         (line) => names[prepared.review.lines.indexOf(line)]!,
@@ -6955,6 +6987,8 @@ async function submitSurfaceRuntimeIntentInContext(
       // record and its step as they are: asked for here, never confirmed.
       if (prepared.review.needsApproval && approvalMove) {
         const { step, declined } = await approvalStep();
+        const day = actionLines.find(({ figures }) => figures?.day)?.figures
+          ?.day;
         return renderMoveApproval(
           selection.selected,
           operation,
@@ -6962,7 +6996,9 @@ async function submitSurfaceRuntimeIntentInContext(
           requestUrl,
           step ?? 'unusable',
           declined,
-          text,
+          // STEPS-2: the asker reads until when an approval of figures holds.
+          [text, ...(day ? [approvalDayWords(day)] : [])].join(' '),
+          drafts.html() + stepFiguresHtml(actionLines, stepNameOf, reviewPairs),
         );
       }
       if (!prepared.grant || !summary.confirmable)
@@ -11998,6 +12034,8 @@ function renderMoveApproval(
   declined: string | null = null,
   /** ONE-DOOR-1: the linked step the action also does, as reviewed now. */
   about = '',
+  /** STEPS-2: the tables of what it drafts and posts, as on its review. */
+  tables = '',
 ): SurfaceRuntimeResponse {
   const requestLocation = new URL(requestUrl, 'http://surface-runtime.local');
   const action = escapeHtml(
@@ -12033,7 +12071,7 @@ function renderMoveApproval(
     )
     .join('');
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${title} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-move-approval="${step}"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${title}</h1><p>${text}</p>${about ? `<p data-linked-step="review">The approval also covers its linked step. ${escapeHtml(about)}</p>` : ''}${more}${step !== 'asked' ? `<form method="post" action="${action}">${preserved}<input type="hidden" name="${ASK_APPROVAL_FIELD}" value="yes"><button class="primary-action" type="submit">${step === 'waiting' ? 'Ask again' : 'Ask for approval'}</button><a class="secondary-action" href="${action}">Back to record</a></form>` : `<p><a class="primary-action" href="${action}">Back to record</a></p>`}</main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${title} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-move-approval="${step}"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${title}</h1><p>${text}</p>${about ? `<p data-linked-step="review">The approval also covers its linked step. ${escapeHtml(about)}</p>` : ''}${tables}${more}${step !== 'asked' ? `<form method="post" action="${action}">${preserved}<input type="hidden" name="${ASK_APPROVAL_FIELD}" value="yes"><button class="primary-action" type="submit">${step === 'waiting' ? 'Ask again' : 'Ask for approval'}</button><a class="secondary-action" href="${action}">Back to record</a></form>` : `<p><a class="primary-action" href="${action}">Back to record</a></p>`}</main></body></html>`,
     statusCode: step === 'unusable' ? 409 : 200,
   });
 }
@@ -13995,27 +14033,46 @@ export function renderLinkedStepRuns(lines: readonly string[]): string {
   return `<section class="linked-step-runs" data-linked-step-runs aria-label="Linked steps"><h2>Linked steps</h2><ul>${lines.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul></section>`;
 }
 
-/** STEPS-2: how to undo what the action that led to this stage posted. */
-function stepUndoSection(
+/** STEPS-2: how to undo what this record's own presses posted. A read that
+ * fails shows nothing: it is advice, not a figure. */
+async function stepUndoSection(
   view: RuntimeViewContract.RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
   record: SemanticRecordDto,
-): string {
+  company: string,
+  gateways: Pick<SurfaceRuntimeGateways, 'queryGateway' | 'operationGateway'>,
+): Promise<string> {
+  const postings = await gateways.operationGateway
+    .readStepPostings(view, record.entityId, record.recordId)
+    .catch(() => []);
+  if (!postings.length) return '';
   const catalog = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   );
-  const stages = catalog.flatMap(({ effect }) =>
-    effect.kind === 'transitionStateEffect' &&
-    effect.entity.targetId === record.entityId
-      ? [effect.stateFieldId]
-      : [],
-  );
-  const state = stages[0] === undefined ? null : record.values[stages[0]];
-  return stepUndoHtml(
-    catalog,
-    record.entityId,
-    typeof state === 'string' ? state : null,
-    (id) => recordTypeLabel(view, id),
-  );
+  const named = [];
+  for (const { operationId, posted } of postings) {
+    const records = [];
+    for (const { kind, entityId, recordId } of posted)
+      records.push({
+        kind,
+        type: recordTypeLabel(view, entityId),
+        name: await recordDisplayName(
+          view,
+          surfaces,
+          gateways,
+          entityId,
+          recordId,
+          company,
+        ),
+      });
+    named.push({
+      action:
+        catalog.find((op) => op.operationId === operationId)?.label ??
+        'This action',
+      posted: records,
+    });
+  }
+  return stepUndoHtml(named);
 }
 
 /**

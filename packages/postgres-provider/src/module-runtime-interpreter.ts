@@ -484,6 +484,7 @@ import {
 } from '../../canonical-model/src/linked-step.js';
 import { actionKind, stepRequestId } from '../../runtime/src/step-actions.js';
 import { readStepDraft, stepRevision } from './step-draft.js';
+import { readStepPostings } from './step-postings.js';
 import {
   billedLineRecords,
   lockConflict,
@@ -2169,6 +2170,26 @@ export class PostgresModuleRuntimeInterpreter
         await client.query('ROLLBACK TO SAVEPOINT own_move_approval');
         return covered;
       },
+    );
+  }
+
+  /** STEPS-2, S1: what this record's own presses posted and still stands. */
+  readStepPostings(
+    request: Parameters<
+      NonNullable<SemanticOperationExecutor['readStepPostings']>
+    >[0],
+  ) {
+    return withTrustedRequestTransaction(
+      this.pool,
+      request.context,
+      async (client) =>
+        readStepPostings(
+          client,
+          await this.#loadPinnedStorageTarget(client, request),
+          request.view,
+          request,
+          (run) => withModuleRuntimeRole(client, run),
+        ),
     );
   }
 

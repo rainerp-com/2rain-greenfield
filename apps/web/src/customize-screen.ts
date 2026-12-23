@@ -26,6 +26,7 @@ import {
   timeEntriesSentences,
 } from '../../../packages/customization/src/time-clock.js';
 import {
+  draftIssueDate,
   draftLinkedStep,
   isChoice,
   listedSteps,
@@ -1076,8 +1077,16 @@ export async function renderCustomizeScreen(
           const member = linkedStepSubmission(submission);
           const step = draftLinkedStep(targets, member);
           const target = targets.find((t) => t.entityId === step.entity)!;
+          // STEPS-2: the date an issued invoice needs is offered with the step.
+          const date =
+            submission.dateIt === 'yes' ? draftIssueDate(targets, step) : null;
           return drafted(
-            await service.draft(step, 'visualBuilder', undefined, actor),
+            await service.draft(
+              date ? { kind: 'changeSet', patches: [step, date] } : step,
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
             `<section class="panel" aria-label="Linked step preview"><p>${escapeHtml(
               linkedStepSentence(
                 target,
@@ -1085,6 +1094,7 @@ export async function renderCustomizeScreen(
                 listedSteps(target).find((x) => isChoice(x, step))!,
                 step.whenRefused,
                 step.setField,
+                date !== null,
               ),
             )}</p></section>`,
           );
@@ -5907,7 +5917,7 @@ function postForms(targets: readonly LinkedStepTarget[]): string {
               m.action,
               `${m.action} · ${m.from} → ${m.to}, after ${m.does!.map(({ words }) => words).join(', ')}`,
             ]),
-        )}</select></label><label>Also do <select name="step">${options(t.posts!.map((x) => [[x.link ?? '', x.operation, x.madeBy!].join(' '), `${x.operationLabel} on the ${x.targetLabel} that ${x.makerLabel!} makes`]))}</select></label><button>Review the step that posts</button></fieldset></form>`,
+        )}</select></label><label>Also do <select name="step">${options(t.posts!.map((x) => [[x.link ?? '', x.operation, x.madeBy!].join(' '), `${x.operationLabel} on the ${x.targetLabel} that ${x.makerLabel!} makes`]))}</select></label>${t.posts!.some(({ dates }) => dates) ? '<label><input type="checkbox" name="dateIt" value="yes" checked> When it issues an invoice, also set the document date to the day they confirm. A new invoice has no date, and the books need one; leave this out only if somebody always dates the draft by hand first</label>' : ''}<button>Review the step that posts</button></fieldset></form>`,
     )
     .join('');
 }

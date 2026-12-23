@@ -1,5 +1,6 @@
 import type { StepFieldValue } from '../../canonical-model/src/linked-step.js';
 import type { RegisteredOperationDefinition } from './semantic-operation-gateway.js';
+import { issuedWords, type StepFigures } from './step-actions.js';
 
 /**
  * ONE-DOOR-1 (b): an action that needs an approval may also do a linked step.
@@ -28,11 +29,7 @@ export interface ApprovalLinkedStep {
   readonly made?: true;
   /** STEPS-2: it posts what an earlier step makes; the figures, when `read`. */
   readonly posts?: true;
-  readonly figures?: {
-    readonly summary: string;
-    readonly columns: readonly string[];
-    readonly rows: readonly (readonly string[])[];
-  };
+  readonly figures?: StepFigures;
   /** Only when `read`. */
   readonly targetRecordId?: string;
   /** Its display name under the reader's own read, when it has one. */
@@ -54,6 +51,10 @@ export const APPROVAL_FIGURES_READ_REQUIRED_SENTENCE =
   'This action also posts figures that you may not read, so you cannot approve it. You can decline it; someone who may read them approves it.';
 export const APPROVAL_STEP_READ_UNAVAILABLE_SENTENCE =
   'This action also changes a linked record that could not be read just now, so it cannot be approved. Try again in a moment, or decline it.';
+
+/** STEPS-2: the day is part of what is approved, so it ends with that day. */
+export const approvalDayWords = (day: string): string =>
+  `It holds only for ${day}, the day it was asked in the company: an action confirmed on a later day needs a new approval.`;
 
 /** Why Approve is not offered, or null when the steps do not stand in the way. */
 export function approvalStepRefusal(
@@ -103,7 +104,7 @@ export function approvalStepSentence(
   const target = words.target;
   if (step.posts)
     return step.access === 'read'
-      ? `This action also does ${does} on the ${target} it makes: ${step.figures?.summary ?? 'its figures could not be shown.'} Your approval covers exactly these figures. If one of them changes before the action is confirmed, nothing is posted and an approval is asked for again.`
+      ? `This action also does ${does} on the ${target} it makes: ${step.figures ? [step.figures.summary, issuedWords(step.figures), step.figures.issued && !step.figures.lines ? 'Its lines could not be shown here.' : ''].filter(Boolean).join(' ') : 'its figures could not be shown.'} Your approval covers exactly these figures. If one of them changes before the action is confirmed, nothing is posted and an approval is asked for again.${step.figures?.day ? ` ${approvalDayWords(step.figures.day)}` : ''}`
       : `This action also does ${does} on the ${target} it makes, whose figures ${step.access === 'policy' ? 'you may not read' : 'could not be read just now'}. Your approval would cover them too.`;
   if (step.access === 'empty')
     return `This action also does ${does} on the ${target} it links to. It is linked to none now, so the action stops until it is, and then needs a new approval.`;

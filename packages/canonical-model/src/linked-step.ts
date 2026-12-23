@@ -171,6 +171,19 @@ export const LinkedStepDefinition = z.strictObject({
 });
 export type LinkedStepDefinition = z.infer<typeof LinkedStepDefinition>;
 
+/**
+ * STEPS-2 (c): where the customer, the document date and the due date of an
+ * issued type stand, from its own declaration: a person who reads only the
+ * total does not know which day it is posted on, or for whom.
+ */
+const IssuedFacts = z.strictObject({
+  customerRelationId: id,
+  customerEntityId: id,
+  documentDateFieldId: id.optional(),
+  dueDateFieldId: id.optional(),
+});
+export type IssuedFacts = z.infer<typeof IssuedFacts>;
+
 /** The compiled step a move's catalog effect carries (`effect.linkedSteps`). */
 export const CompiledLinkedStep = z.strictObject({
   operationId: id,
@@ -188,6 +201,9 @@ export const CompiledLinkedStep = z.strictObject({
   setField: StepFieldValue.optional(),
   /** STEPS-2 (b), (c): present only on a step that posts what a step made. */
   madeBy: id.optional(),
+  /** STEPS-2 (c): present only on a step that issues: what the review tells of
+   * the invoice beside its total. */
+  tells: IssuedFacts.optional(),
 });
 export type CompiledLinkedStep = z.infer<typeof CompiledLinkedStep>;
 export const CompiledLinkedSteps = z
@@ -219,6 +235,17 @@ export const ReviewedLinkedMove = z.strictObject({
 });
 export type ReviewedLinkedMove = z.infer<typeof ReviewedLinkedMove>;
 
+/** STEPS-2 (c): what is told of an invoice a list issues, part by part. */
+export const ISSUED_PARTS = [
+  'customer',
+  'documentDate',
+  'dueDate',
+  'total',
+  'accounts',
+  'day',
+] as const;
+export type IssuedPart = (typeof ISSUED_PARTS)[number];
+
 /**
  * STEPS-1 (c): a reviewed action step -- the record it acts on as reviewed,
  * and the digest of the draft the person was shown. For clocking out, the
@@ -237,6 +264,11 @@ export const ReviewedLinkedAction = z.strictObject({
   entryRevision: z.int().min(1).optional(),
   /** STEPS-2 (a): what the step writes, as the person read it. */
   value: z.union([z.string().min(1).max(240), z.boolean()]).optional(),
+  /** STEPS-2 (c): a short digest of each thing told of an issued invoice, so a
+   * refusal names the one that moved. `shown` decides; these only explain. */
+  parts: z
+    .partialRecord(z.enum(ISSUED_PARTS), z.string().regex(/^[0-9a-f]{12}$/u))
+    .optional(),
 });
 export type ReviewedLinkedAction = z.infer<typeof ReviewedLinkedAction>;
 export type ReviewedStep =
@@ -521,6 +553,46 @@ export interface SettableField {
   readonly maximumLength?: number;
 }
 
+/**
+ * STEPS-2 (a): the fields that say what a figure means, though they are texts
+ * or choices: the currency it is in, its tax code or exemption, the account it
+ * goes to, its unit; and the numbers the server gives. "Currency = USD" on an
+ * invoice of CAD lines would issue the same digits as other money. The company
+ * and the customer are links, which no step writes.
+ */
+function fieldsWithMeaning(revision: unknown): ReadonlySet<string> {
+  const source = revision as Readonly<
+    Record<string, readonly Readonly<Record<string, unknown>>[] | undefined>
+  > | null;
+  const found = new Set<string>();
+  const add = (value: unknown) => {
+    if (typeof value === 'string') found.add(value);
+  };
+  for (const field of source?.logicalFields ?? [])
+    if (field.logicalType === 'currencyCode') add(field.fieldId);
+  for (const item of source?.openItems ?? []) {
+    add(item.currencyFieldId);
+    add(item.numberFieldId);
+  }
+  for (const tax of source?.documentTaxes ?? []) {
+    add(tax.lineTaxCodeFieldId);
+    add(tax.lineExemptionReasonFieldId);
+    add(tax.lineExemptComponentsFieldId);
+  }
+  for (const { counterRole } of source?.openItemPostings ?? [])
+    if (record(counterRole)) add(counterRole.lineRoleFieldId);
+  for (const { target } of source?.documentGenerations ?? []) {
+    if (!record(target)) continue;
+    const lines = record(target.lines) ? target.lines : {};
+    // What a bill reads its currency, account or tax code from.
+    for (const read of [target.currency, lines.role, lines.taxCode])
+      if (record(read)) add(read.fieldId);
+  }
+  for (const { lineStock } of source?.operations ?? [])
+    if (record(lineStock) && record(lineStock.host)) add(lineStock.host.unit);
+  return found;
+}
+
 /** The fields of a record type a step may set, from the authored design. */
 export function settableFields(
   revision: unknown,
@@ -532,22 +604,20 @@ export function settableFields(
       readonly label?: string;
       readonly lifecycle?: string;
       readonly entity?: Ref;
+      readonly numbering?: unknown;
       readonly fieldType?: {
         readonly kind: string;
         readonly maximumLength?: number;
         readonly options?: SettableField['options'];
       };
     }[];
-    readonly openItems?: readonly { readonly numberFieldId?: string }[];
   } | null;
-  // An invoice's number is given when it is issued, never written.
-  const numbers = new Set(
-    (source?.openItems ?? []).map(({ numberFieldId }) => numberFieldId),
-  );
+  const meaning = fieldsWithMeaning(revision);
   return (source?.fields ?? []).flatMap((field) => {
-    const kind = numbers.has(field.fieldId)
-      ? undefined
-      : SETTABLE[field.fieldType?.kind ?? ''];
+    const kind =
+      field.numbering !== undefined || meaning.has(field.fieldId)
+        ? undefined
+        : SETTABLE[field.fieldType?.kind ?? ''];
     return kind &&
       field.lifecycle !== 'retired' &&
       field.entity?.targetId === entityId
@@ -575,7 +645,7 @@ export function stepFieldProblem(
 ): string | null {
   const field = fields.find((one) => one.fieldId === fieldId);
   if (!field)
-    return 'A step sets a date, a choice, a yes or no, or a text of the record; never an amount, a quantity or a calculated value.';
+    return 'A step sets a date, a choice, a yes or no, or a text of the record; never an amount, a quantity, a calculated value, a currency, a tax code, an account, a unit or a number the application gives.';
   const wrong = `A step cannot set ${field.label} to this value.`;
   if (value.kind === 'today')
     return field.kind === 'date'
@@ -813,6 +883,49 @@ function issuedType(
     source?.operations?.find((one) => one.operationId === operationId)?.openItem
       ?.item?.entityId
   );
+}
+
+/**
+ * STEPS-2 (c): what the review of an issue step tells of the invoice, and
+ * whether the books or its tax need the document date: the type's own
+ * declarations, read from the design.
+ */
+export function issuedFacts(
+  revision: unknown,
+  operationId: string,
+): (IssuedFacts & { readonly needsDate: boolean }) | null {
+  const source = revision as {
+    readonly openItems?: readonly {
+      readonly entityId: string;
+      readonly counterpartyRelationId: string;
+      readonly documentDateFieldId?: string;
+      readonly dueDateFieldId?: string;
+      readonly issue?: { readonly operationId?: string };
+    }[];
+    readonly openItemPostings?: readonly { readonly openItemEntityId: string }[];
+    readonly documentTaxes?: readonly { readonly entityId: string }[];
+    readonly relations?: StepSource['relations'];
+  } | null;
+  const item = source?.openItems?.find(
+    ({ issue }) => issue?.operationId === operationId,
+  );
+  const customer = source?.relations?.find(
+    ({ relationId }) => relationId === item?.counterpartyRelationId,
+  );
+  if (!item || !customer) return null;
+  return {
+    customerRelationId: item.counterpartyRelationId,
+    customerEntityId: customer.targetEntity.targetId,
+    ...(item.documentDateFieldId
+      ? { documentDateFieldId: item.documentDateFieldId }
+      : {}),
+    ...(item.dueDateFieldId ? { dueDateFieldId: item.dueDateFieldId } : {}),
+    needsDate:
+      !!source?.openItemPostings?.some(
+        ({ openItemEntityId }) => openItemEntityId === item.entityId,
+      ) ||
+      !!source?.documentTaxes?.some(({ entityId }) => entityId === item.entityId),
+  };
 }
 
 /** S2: does any active move step into a Return (rung 108)? */
@@ -1304,6 +1417,12 @@ export function compiledLinkedSteps(revision: StepSource): {
           continue;
         }
         if (!own) pairs.add(`${source}\u0000${target}`);
+        const facts =
+          made && !step.setField
+            ? issuedFacts(revision, step.operationId)
+            : null;
+        const { needsDate, ...tells } = facts ?? { needsDate: false };
+        void needsDate;
         compiled.push({
           operationId: step.operationId,
           ...(own ? {} : { relationId: step.relationId! }),
@@ -1315,6 +1434,7 @@ export function compiledLinkedSteps(revision: StepSource): {
           ...(step.whenRefused ? { whenRefused: step.whenRefused } : {}),
           ...(step.setField ? { setField: step.setField } : {}),
           ...(step.madeBy ? { madeBy: step.madeBy } : {}),
+          ...(facts ? { tells: tells as IssuedFacts } : {}),
         });
         // It follows no link and joins no two records: nothing to admit.
         if (made) continue;

@@ -44,7 +44,7 @@ export function recordApprovalSteps(
             listed: steps.length > 1,
             field: fieldLabel,
           }),
-        )}</p>${step.figures?.rows.length && table ? table(step.figures.columns, step.figures.rows) : ''}`,
+        )}</p>${table ? figureTables(step.figures, table) : ''}`,
     )
     .join('');
   return steps.length > 1
@@ -88,4 +88,22 @@ export async function nameApprovalSteps(
         : request,
     ),
   );
+}
+
+/** STEPS-2: the figures of a posting step, then the lines of its invoice. */
+function figureTables(
+  figures: NonNullable<RecordApprovalRequest['linkedSteps']>[number]['figures'],
+  table: (
+    columns: readonly string[],
+    rows: readonly (readonly string[])[],
+  ) => string,
+): string {
+  if (!figures) return '';
+  return [
+    ...(figures.rows.length ? [table(figures.columns, figures.rows)] : []),
+    ...(figures.lines?.tables ?? []).map(
+      ({ title, columns, rows, more }) =>
+        `<p>${h(title)}</p>${rows.length ? table(columns, rows) : '<p>No lines.</p>'}${more ? `<p>And ${String(more)} more lines.</p>` : ''}`,
+    ),
+  ].join('');
 }

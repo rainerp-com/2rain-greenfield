@@ -75,6 +75,8 @@ import {
 } from './ordered-for-cost.js';
 import { readRecordLabels } from './record-labels.js';
 import { serviceUseFence } from './service-use-fence.js';
+import { readIssuedInvoice } from './issued-invoice.js';
+import type { IssuedInvoice } from '../../runtime/src/step-actions.js';
 import {
   creditedGoodsSummary,
   supplierCreditRefusal,
@@ -1499,6 +1501,15 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         ).rows[0]
       : undefined;
     return { row, total, stored, taxLines, lineRows, lineSetDigest };
+  }
+
+  /** STEPS-2 (c): told beside the review by a list that issues. */
+  describeIssued(
+    request: Parameters<
+      NonNullable<RegisteredCapabilityOperationExecutor['describeIssued']>
+    >[0],
+  ): Promise<IssuedInvoice> {
+    return readIssuedInvoice(this.context.queryGateway, request);
   }
 
   async prepareIssueReview(

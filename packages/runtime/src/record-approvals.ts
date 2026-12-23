@@ -1,3 +1,5 @@
+import type { DescribeStepDraft } from './semantic-operation-gateway.js';
+import type { StepFigures } from './step-actions.js';
 import type { ApprovalLinkedStep } from './approval-linked-step.js';
 import type {
   ImmutableJsonValue,
@@ -50,13 +52,10 @@ export interface RecordApprovalRequest {
   readonly linkedSteps?: readonly ApprovalLinkedStep[];
   /** STEPS-2: the figures the asker read, for the decision; shown to a reader
    * only through `linkedSteps`, where they may read what is posted. */
-  readonly stepFigures?: readonly {
+  readonly stepFigures?: readonly (StepFigures & {
     readonly stepId: string;
     readonly shown: string;
-    readonly summary: string;
-    readonly columns: readonly string[];
-    readonly rows: readonly (readonly string[])[];
-  }[];
+  })[];
   readonly status: 'PENDING' | 'APPROVED' | 'DECLINED' | 'CONSUMED';
   readonly decidedBy: string | null;
   readonly decisionReason: string | null;
@@ -229,6 +228,9 @@ export interface RecordApprovalGateway {
     operationId: string,
     input: Readonly<Record<string, ImmutableJsonValue>>,
     companyId?: string | null,
+    /** STEPS-2: how the asker's own page reads what a list drafts, for the
+     * approver of an invoice the list issues; never anything that was sent. */
+    describe?: DescribeStepDraft,
   ): Promise<string>;
   worklist(view: RequestRuntimeView): Promise<readonly RecordApprovalRequest[]>;
   history(

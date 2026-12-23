@@ -70,6 +70,7 @@ import {
 import { withTrustedRequestTransaction } from './request-context.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 import { postsWhatItMakes } from '../../canonical-model/src/linked-step.js';
+import type { StepFigures } from '../../runtime/src/step-actions.js';
 
 export type MoveApprovalDecisionOutcome =
   | 'decided'
@@ -163,12 +164,9 @@ type ReviewedLine = Omit<
 };
 
 /** STEPS-2: what one posting step showed the person who asked. */
-export interface AskedStepFigures {
+export interface AskedStepFigures extends StepFigures {
   readonly stepId: string;
   readonly shown: string;
-  readonly summary: string;
-  readonly columns: readonly string[];
-  readonly rows: readonly (readonly string[])[];
 }
 
 type StagedInput = Readonly<Record<string, ImmutableJsonValue>> & {

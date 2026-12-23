@@ -7,7 +7,8 @@ import { hoursNotBillable } from './booking-billing-hours.js';
 import { availablePopups } from '../../../packages/runtime/src/popup-actions.js';
 import type { CompiledPopup } from '../../../packages/canonical-model/src/popup-actions.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import type { StepDraft } from '../../../packages/runtime/src/semantic-operation-gateway.js';
+import type { DescribeStepDraft } from '../../../packages/runtime/src/semantic-operation-gateway.js';
+import type { StepDraftLines } from '../../../packages/runtime/src/step-actions.js';
 import {
   FORM_FILL_UNAVAILABLE,
   formFillOffered,
@@ -6207,6 +6208,18 @@ async function submitTaskStage(
               ? input
               : { ...recordInput, patch: args ?? {} },
             current.data.scope,
+            // STEPS-2: what a list drafts, as this person's page reads it.
+            stepDraftPages(
+              view,
+              (
+                view.projections.surface.payload as {
+                  surfaces?: readonly CompiledSurfaceDefinition[];
+                }
+              ).surfaces ?? [],
+              gateways,
+              current.data.scope ?? '',
+              (id) => recordTypeLabel(view, id),
+            ).describe,
           );
           continue;
         }
@@ -8315,7 +8328,7 @@ export function stepDraftPages(
   company: string,
   typeLabel: (entityId: string) => string,
 ): {
-  readonly describe: (draft: StepDraft) => Promise<void>;
+  readonly describe: DescribeStepDraft;
   readonly html: () => string;
   readonly made: ReadonlyMap<string, string>;
 } {
@@ -8337,22 +8350,25 @@ export function stepDraftPages(
         return false;
       }
     });
-  const describe = async (draft: StepDraft): Promise<void> => {
-    if (!draft.entityId) return;
+  const describe: DescribeStepDraft = async (draft) => {
+    if (!draft.entityId) return undefined;
     const label = typeLabel(draft.entityId);
     made.set(draft.stepId, label);
     // STEPS-2: a step that posts it shows its figures, not the lines again.
     const drawn = draft.recordIds.every((id) => described.has(id));
     for (const id of draft.recordIds) described.add(id);
-    if (drawn && draft.recordIds.length) return;
+    if (drawn && draft.recordIds.length) return undefined;
     const surface = page(draft.entityId);
     const hidden = `<p data-step-draft="hidden">You may not read the ${h(label)} it drafts, so its lines are not shown here.</p>`;
     if (!surface?.composition) {
       parts.push(hidden);
-      return;
+      return undefined;
     }
     const { composition } = surface;
     const { query } = readCompiledSurfaceDataBinding(view, surface);
+    const tables: StepDraftLines['tables'][number][] = [];
+    const queryIds = new Set<string>();
+    let whole = true;
     for (const recordId of draft.recordIds.slice(0, DRAFT_RECORDS)) {
       const record = await serial.queryGateway
         .invoke(view, {
@@ -8373,7 +8389,7 @@ export function stepDraftPages(
         .catch(() => null);
       if (!record) {
         parts.push(hidden);
-        return;
+        return undefined;
       }
       const lines = composition.children.filter(
         ({ parent }) =>
@@ -8394,19 +8410,30 @@ export function stepDraftPages(
       for (const child of data.children) {
         const columns = child.definition.columns;
         const shown = child.rows.slice(0, DRAFT_LINES);
+        const rows = shown.map(({ cells }) =>
+          columns.map((column) => cells[column.columnId] ?? '—'),
+        );
+        const title = `${label}: ${child.definition.label}`;
+        const more = child.rows.length - shown.length;
+        if (child.status === 'failed') whole = false;
+        queryIds.add(child.definition.query.targetId);
+        tables.push({
+          title,
+          columns: columns.map((column) => column.label),
+          rows,
+          ...(more ? { more } : {}),
+        });
         parts.push(
-          `<section data-step-draft="${h(draft.entityId)}"><h2>${h(label)}: ${h(child.definition.label)}</h2>${
+          `<section data-step-draft="${h(draft.entityId)}"><h2>${h(title)}</h2>${
             child.status === 'failed'
               ? '<p>These lines could not be shown. Open the record and use its own button instead.</p>'
               : shown.length
                 ? reviewPairs(
                     columns.map((column) => column.label),
-                    shown.map(({ cells }) =>
-                      columns.map((column) => cells[column.columnId] ?? '—'),
-                    ),
+                    rows,
                   )
                 : '<p>No lines.</p>'
-          }${child.rows.length > DRAFT_LINES ? `<p>And ${String(child.rows.length - DRAFT_LINES)} more lines.</p>` : ''}</section>`,
+          }${more ? `<p>And ${String(more)} more lines.</p>` : ''}</section>`,
         );
       }
     }
@@ -8414,6 +8441,8 @@ export function stepDraftPages(
       parts.push(
         `<p>And ${String(draft.recordIds.length - DRAFT_RECORDS)} more of ${h(label)}.</p>`,
       );
+    // STEPS-2 (c): the same tables, for the approver of what is issued.
+    return whole ? { tables, queryIds: [...queryIds] } : undefined;
   };
   return { describe, html: () => parts.join(''), made };
 }

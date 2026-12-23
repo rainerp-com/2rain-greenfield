@@ -2,9 +2,10 @@ import type {
   LinkedActionReviewLine,
   RegisteredOperationDefinition,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
-import { postsItsRecord } from '../../../packages/canonical-model/src/linked-step.js';
 import type { StepActionKind } from '../../../packages/canonical-model/src/step-catalog.js';
 import { sameRecord } from './linked-step-review.js';
+import { issuedWords } from '../../../packages/runtime/src/step-actions.js';
+import { issueAccountGuidance } from './ledger-refusals.js';
 import { plainRefusalSentence } from './plain-refusals.js';
 import { timeClockSentence } from './time-clock.js';
 import { moveRefusalOf } from './validation-refusal.js';
@@ -25,6 +26,14 @@ export interface StepActionNames {
   readonly typeLabel: string;
   /** STEPS-2: a later step of the list posts what this one makes. */
   readonly postedAfter?: true;
+  /** STEPS-2 (b), (c): of a step on what the list makes: the pressed action,
+   * the step that makes it, and whether a step of the list dates it. */
+  readonly inList?: {
+    readonly action: string;
+    readonly record: string;
+    readonly maker: string;
+    readonly dated: boolean;
+  };
   /** STEPS-2 (a): the field it sets, and the value as the page reads it. */
   readonly sets?: { readonly field: string; readonly value: string };
 }
@@ -65,7 +74,10 @@ const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 /** An engine's own refusal in the page's words; never a key or a code. */
 export function stepActionRefusal(
   refusal: unknown,
-  names: Pick<StepActionNames, 'kind' | 'step' | 'typeLabel' | 'sets'>,
+  names: Pick<
+    StepActionNames,
+    'kind' | 'step' | 'typeLabel' | 'sets' | 'inList'
+  >,
 ): string {
   if (refusal instanceof Error && refusal.name === 'StepNothingToPost')
     return refusal.message;
@@ -91,10 +103,65 @@ export function stepActionRefusal(
     return message === 'Unavailable'
       ? `${names.step} is not available here.`
       : message;
+  const plain = plainRefusalSentence(refusal);
+  // STEPS-2: what the list makes is undone with it: there is no record to
+  // open, so each refusal says here what to do.
+  if (names.inList)
+    return madeRefusal(message, plain ?? issueAccountGuidance(refusal), {
+      ...names,
+      inList: names.inList,
+    });
+  if (names.kind === 'billLines' && plain && NOTHING_TO_BILL.test(plain))
+    return `${plain} This action also bills, so it cannot be done as a whole. To bill the lines again, take them off the draft they are on, or void the issued one; then press the button again.`;
   return (
-    plainRefusalSentence(refusal) ??
+    plain ??
     `${names.step} cannot be done now. Open the record and choose ${names.step} there to see why.`
   );
+}
+
+const NOTHING_TO_BILL = /^Nothing new to bill/u;
+
+/**
+ * STEPS-2 (c): Issue refused inside a list, by the engine's own key. The
+ * sentence names what is missing and a way that ends with the action done;
+ * following each one is tested (`step-posting-words.test.ts`).
+ */
+function madeRefusal(
+  message: string,
+  plain: string | null,
+  names: Pick<StepActionNames, 'step' | 'typeLabel'> &
+    Required<Pick<StepActionNames, 'inList'>>,
+): string {
+  const { step, typeLabel, inList } = names;
+  const { action, maker, record, dated } = inList;
+  const type = typeLabel.toLowerCase();
+  const nothing = 'Nothing was done.';
+  const again = `then press “${action}” again`;
+  const key = /^(?:openItem(?:Post)?|ledger|tax)\.[A-Za-z]+/u.exec(message)?.[0];
+  switch (key) {
+    case 'openItemPost.documentDateMissing':
+    case 'tax.taxPointMissing':
+      return `${nothing} The ${type} has no document date, so it cannot be issued${dated ? '' : `, and no step of “${action}” sets one`}. If lines of this ${record} are on a draft ${type} already, set the document date there, ${again}. Otherwise ask whoever may change the application to add a step to “${action}” in Customize that sets the date of the ${type} “${maker}” makes to the day they confirm, ${again}.`;
+    case 'openItemPost.forwardDate':
+      return `${nothing} The document date of the ${type} is after today, and it can be issued only on that day or later. Correct the date on the draft ${type}, or wait for that day; ${again}.`;
+    case 'ledger.closedBooks': {
+      const through = /\d{4}-\d{2}-\d{2}/u.exec(message)?.[0];
+      return `${nothing} The books are closed${through ? ` through ${through}` : ' for that period'}, and the ${type} is dated in the closed period. If it is on a draft with an older document date, give the draft a later one. Otherwise ask your bookkeeper to open the period; ${again}.`;
+    }
+    case 'ledger.beforeBooksStart':
+      return `${nothing} The document date of the ${type} is before the day the books start. Correct the date on the draft ${type}; ${again}.`;
+    case 'openItem.lineTaxCodeMissing':
+      return `${nothing} A line of the ${type} has no tax code. Give the line it comes from its tax code; ${again}.`;
+    default:
+  }
+  const tax =
+    /^ledger\.unmappedRole: northstar\.ledger:role\.tax_(?:payable|recoverable) (\S+)$/u.exec(
+      message,
+    )?.[1];
+  if (tax)
+    return `${nothing} No account is set up for the tax ${tax}. Ask your bookkeeper to choose the account of that tax for this company; ${again}.`;
+  if (plain) return `${nothing} ${plain}`;
+  return `${nothing} ${step} was refused for the ${type} this action makes. To see why, do the steps one by one: “${maker}” on this ${record}, and then “${step}” on the ${type} it makes, which says what is missing.`;
 }
 
 export function stepActionLine(
@@ -131,7 +198,7 @@ export function stepActionLine(
     case 'takeStock':
       return `This will also take the parts of that slip from stock (${step}): ${line.figures?.summary ?? 'its figures stand below'}. Exactly this is taken, or nothing.${notes}`;
     case 'issueBill':
-      return `This will also issue the ${names.typeLabel} (${step}): ${line.figures?.summary ?? 'its figures stand below'} It gets its number when you confirm. Exactly these figures are issued, or nothing; an issued ${names.typeLabel.toLowerCase()} can only be voided or credited. Nothing is sent to the customer.${notes}`;
+      return `This will also issue the ${names.typeLabel} (${step}): ${[line.figures?.summary ?? 'its figures stand below', line.figures ? issuedWords(line.figures) : ''].filter(Boolean).join(' ')} It gets its number when you confirm. Exactly these figures are issued, or nothing; an issued ${names.typeLabel.toLowerCase()} can only be voided or credited. Nothing is sent to the customer.${notes}`;
     case 'setField':
       return `This will also set ${names.sets?.field ?? 'a field'} on ${target} to ${names.sets?.value ?? 'the value shown'}${line.madeBy ? '' : ', before everything else'}.`;
     case 'makeSlip':
@@ -179,43 +246,31 @@ const escapeText = (value: string) =>
 /**
  * STEPS-2: a finished record says how what its action posted is undone: each
  * step by its own button, the last one first, which is the order the engines
- * allow. Nothing undoes a whole list at once.
+ * allow. Nothing undoes a whole list at once. It goes by what the press really
+ * posted and what of it still stands (`readStepPostings`), never by the stage.
  */
 export function stepUndoHtml(
-  catalog: readonly RegisteredOperationDefinition[],
-  entityId: string,
-  stateId: string | null | undefined,
-  typeLabel: (entityId: string) => string,
+  postings: readonly {
+    readonly action: string;
+    /** In the order they were posted, each named as this person may see it. */
+    readonly posted: readonly {
+      readonly kind: 'taken' | 'issued';
+      readonly type: string;
+      readonly name: string | null;
+    }[];
+  }[],
 ): string {
-  const told = catalog.flatMap(({ effect, label, lifecycle }) => {
-    if (
-      effect.kind !== 'transitionStateEffect' ||
-      lifecycle !== 'active' ||
-      effect.entity.targetId !== entityId ||
-      effect.toStateId !== stateId
-    )
-      return [];
-    const undo = (effect.linkedSteps ?? [])
-      .filter(postsItsRecord)
-      .toReversed()
-      .map((step) => {
-        const type = typeLabel(step.targetEntityId);
-        return catalog.some(
-          (op) =>
-            op.operationId === step.operationId &&
-            'openItem' in op &&
-            op.openItem !== undefined,
-        )
-          ? `Void the ${type} it issued, on the page of that ${type.toLowerCase()}, or credit it.`
-          : `Put the parts back, from the ${type.toLowerCase()} it took.`;
-      });
-    return undo.length
-      ? [
-          `<p>${escapeText(`“${label ?? 'This action'}” also posted. No button undoes all of it at once. Undo it step by step, in this order:`)}</p><ol>${undo.map((words) => `<li>${escapeText(words)}</li>`).join('')}</ol>`,
-        ]
-      : [];
+  if (!postings.length) return '';
+  const told = postings.map(({ action, posted }) => {
+    const undo = posted.toReversed().map(({ kind, type, name }) => {
+      const what = name
+        ? `${type} ${name}`
+        : `${type.toLowerCase()} you cannot see`;
+      return kind === 'issued'
+        ? `Void the ${what}, on its own page, or credit it.`
+        : `Put the parts back that are still out, from the ${what}.`;
+    });
+    return `<p>${escapeText(`“${action}” also posted. No button undoes all of it at once. Undo it step by step, in this order:`)}</p><ol>${undo.map((words) => `<li>${escapeText(words)}</li>`).join('')}</ol>`;
   });
-  return told.length
-    ? `<section class="linked-step-runs" data-step-undo aria-label="How to undo it"><h2>How to undo it</h2>${told.join('')}</section>`
-    : '';
+  return `<section class="linked-step-runs" data-step-undo aria-label="How to undo it"><h2>How to undo it</h2>${told.join('')}</section>`;
 }
