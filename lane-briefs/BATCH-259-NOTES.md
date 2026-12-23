@@ -73,3 +73,9 @@ Then CLOSE: RETURN-CREDIT-1 with BILL-TAKEN-1 is REVISE again (round 2 lane) and
 
 ## BATCH-258 IS FINAL at e85cc7644: merge it once, then close
 It is in its last full run and then in the merge queue; nothing more comes on that branch. The difference from 401ae904b is two entries in `test/evidence/BOOKED-STAGES-1.expected-red.json` and six records (line 4 now cites the green run: keep those lines). Its lane's own gates branch never came; do not wait for it. When your listed pieces and gates are done, last commit `docs(BATCH-259): record BUILT`.
+
+## THE JOIN REVIEW: ACCEPT at eb86cf374 (reviews/BATCH-259.md on origin/claude/review-BATCH-259). To close:
+1. The record, as its part "What the record must say": SEVEN pieces with their commits (MERGE-RECORDS-1 e866af9a8 as 0257 and 0258, BOOKED-NUMBER-1 e0dac36e9 as 0259, EARLY-OUT-1 at 9129267a7); RETURN-CREDIT-1 with BILL-TAKEN-1 did not join; next free migration 0260; highest readers surface 172, operation 163, query 22; CLASSIFIED and files counted again after your last merge; controls 132 new and 76 re-pointed (count them again); the join notes of the two late pieces answered; the cure "stopped is not unknown" with its limits; `daily_items` as a gap in `merge-points-at`; two plain sentences for the owner on merging duplicates and on booked units keeping their number. No `@@` left.
+2. The browser install step: at most TWO tries of 90 s each, so it can never eat the job's time.
+3. The test "a cancelled contract ... its customer and its unit merge away" cancels only a quote and merges only the customer: make it do what its name says, or name it for what it does.
+4. NOT here, but in batch 260: a cancelled contract that was billed too much. Add no other code. Then `docs(BATCH-259): record BUILT`.
