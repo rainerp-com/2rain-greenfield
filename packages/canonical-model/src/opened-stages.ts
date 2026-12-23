@@ -5,7 +5,7 @@
  * afterwards, so a type with opened stages has none of the four, whichever
  * was designed first. Asked where a change is composed and by the compiler.
  */
-import { anyOfTextEqualities } from './predicate-kernel.js';
+import { guardRefusesState } from './document-posting.js';
 
 type Json = Record<string, unknown>;
 const rows = (source: unknown, key: string): Json[] => {
@@ -23,6 +23,13 @@ function openedStages(
   machine: Json,
 ): string[] {
   const first = target(machine.initialState);
+  // Normalizing writes the state field; a package being composed has only the
+  // lifecycle it is derived from.
+  const [namespace, local] = String(machine.machineId).split(':');
+  const stateField = String(
+    (machine.stateField as Json | undefined)?.fieldId ??
+      `${namespace!}:derived_state_field.${local!}`,
+  );
   const states = rows(machine, 'states').map((s) => String(s.stateId));
   const opened = new Set<string>();
   for (const surface of rows(revision, 'surfaces').filter(live)) {
@@ -37,15 +44,10 @@ function openedStages(
       target(effect.entity) !== entityId
     )
       continue;
-    const guard = operation.precondition as Json | undefined;
-    const allowed = anyOfTextEqualities(
-      guard?.kind === 'fieldComparisonPredicate'
-        ? { kind: 'anyPredicate', terms: [guard] }
-        : guard,
-    );
-    // Another rule, or none, limits no stage.
-    for (const state of allowed?.values ?? states)
-      if (states.includes(state)) opened.add(state);
+    // A guard that does not say no in a stage leaves that stage open.
+    for (const state of states)
+      if (!guardRefusesState(operation.precondition, stateField, state))
+        opened.add(state);
   }
   return [...opened].filter((state) => state !== first);
 }
