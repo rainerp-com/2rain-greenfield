@@ -45,6 +45,7 @@ import {
   LINE_STOCK_SENTENCES,
   heldLinesLabel,
   moveLabelOf,
+  orderedOnDerived,
   recordMoves,
   reopenMoves,
   stockGateProblem,
@@ -645,6 +646,13 @@ export function redeclareLineStock(
         ...(remembered && { inFlight: lineStockInFlightOf(all) }),
       };
     } else delete next.hold;
+    // PART-FOR-JOB-1: where what arrives is held, and what lets it go.
+    if (isObject(host.orderedOn)) {
+      const derived = orderedOnDerived(authored, entityId, next);
+      if (!derived)
+        return invalid(LINE_STOCK_SENTENCES.orderedOnLifecycle(recordLabel));
+      next.orderedOn = { ...host.orderedOn, ...derived };
+    }
     if (gate.approval)
       next.beforeApproval = {
         ...without(stored, DERIVED_BEFORE),

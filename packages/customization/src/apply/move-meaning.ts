@@ -14,6 +14,7 @@ import {
   CUSTOMER_DECISION_STOCK_REFUSAL,
   customerDecisionStaffOnly,
   lineStockApprovedMoves,
+  lineStockArrivals,
   lineStockCancellingMoves,
   lineStockDeclineMoves,
   lineStockHoldingStates,
@@ -188,7 +189,24 @@ export function rederiveHoldsForMeanings(
     const binding = operation.lineStock as Json | undefined;
     const host = binding?.host as Json | undefined;
     const hold = host?.hold as Json | undefined;
-    if (!host || !hold || host.entity !== entityId) continue;
+    if (!host || host.entity !== entityId) continue;
+    // PART-FOR-JOB-1: a move that cancels the record lets go what arrived.
+    const settleArrivals = () => {
+      if (host.orderedOn !== undefined)
+        host.orderedOn = {
+          ...(host.orderedOn as Json),
+          ...lineStockArrivals(
+            machine,
+            operations,
+            ((host.hold as Json | undefined)?.releaseMoves as
+              string[] | undefined) ?? [],
+          ),
+        };
+    };
+    if (!hold) {
+      settleArrivals();
+      continue;
+    }
     const placeMoves = (hold.placeMoves as string[] | undefined) ?? [];
     const both = placeMoves.find((m) => cancelling.includes(m));
     if (both !== undefined)
@@ -253,6 +271,7 @@ export function rederiveHoldsForMeanings(
       ),
       ...derivedHold(machine, operations, placeMoves, releaseMoves, takeStates),
     };
+    settleArrivals();
   }
   return null;
 }

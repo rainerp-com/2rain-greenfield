@@ -929,7 +929,10 @@ const changeSet = z
       set.patches.length < 2 &&
       !set.reuseReport &&
       !set.reuse &&
-      !(only?.kind === 'declareLineStock' && only.partReturns)
+      !(
+        only?.kind === 'declareLineStock' &&
+        (only.partReturns || only.orderedOn)
+      )
     )
       context.addIssue({
         code: 'too_small',

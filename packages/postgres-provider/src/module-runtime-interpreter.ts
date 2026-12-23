@@ -19,7 +19,9 @@ import {
 import {
   LINE_STOCK_HOLD_REFUSED,
   applyLineStockHold,
+  holdsArrivalsFor,
   lineStockHoldIdentities,
+  settleArrivedHolds,
 } from './line-stock-hold.js';
 import { closesLinesOf, settleEditedLine } from './line-stock-owed.js';
 import { requireAcyclicStructure } from './structure-guard.js';
@@ -9026,7 +9028,8 @@ async function projectProgressSourceEdit(
 }
 
 /** RETURN-PART-2: a changed order line gives up what its returns had closed
- * beyond what it still orders; the stored line decides, after the write. */
+ * beyond what it still orders; the stored line decides, after the write.
+ * PART-FOR-JOB-1: so it does with what arrived and is held for it. */
 async function settleReturnedLine(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
@@ -9035,11 +9038,22 @@ async function settleReturnedLine(
   input: MutationInput,
 ): Promise<void> {
   const catalog = request.view.projections.operation.payload;
-  if (!closesLinesOf(catalog, entity.entityId)) return;
+  const arrivals = holdsArrivalsFor(catalog, entity.entityId);
+  if (!arrivals && !closesLinesOf(catalog, entity.entityId)) return;
   const company =
     input.editCompany ??
     writerCompany(entity, input) ??
     (await readRecordCompany(client, entity, input.recordId));
+  if (arrivals)
+    await settleArrivedHolds(
+      client,
+      storage,
+      catalog,
+      entity.entityId,
+      input.recordId,
+      request.context,
+      company,
+    );
   await settleEditedLine(
     client,
     storage,
@@ -9178,7 +9192,13 @@ async function executeMutationOnClient(
   if (
     definition.effect.kind === 'updateRecordEffect' ||
     definition.effect.kind === 'transitionStateEffect' ||
-    definition.effect.kind === 'setRelationEffect'
+    definition.effect.kind === 'setRelationEffect' ||
+    // PART-FOR-JOB-1: a removed line lets go what arrived for it.
+    (definition.effect.kind === 'archiveRecordEffect' &&
+      holdsArrivalsFor(
+        request.view.projections.operation.payload,
+        entity.entityId,
+      ))
   )
     await settleReturnedLine(client, storage, entity, request, input);
   const record = await loadRawRecord(

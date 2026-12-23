@@ -12,12 +12,13 @@
  * Apply says in a sentence what the compiler would refuse; the compiler and
  * the kernel's declaration checks stay the authority.
  */
-import { COMPANY_ACCESS_INDEX } from '@north-star/canonical-model';
+import { COMPANY_ACCESS_INDEX, itemFlowsOf } from '@north-star/canonical-model';
 import { INVENTORY_DOCUMENT_POSTING_ENGINE } from '../../../canonical-model/src/inventory-document-posting.js';
 import {
   CUSTOMER_DECISION_STOCK_REFUSAL,
   customerDecisionStaffOnly,
   lineStockApprovalGate,
+  lineStockArrivals,
   lineStockCancellingMoves,
   lineStockEndingMoves,
   lineStockLeaveMoves,
@@ -140,6 +141,13 @@ export const LINE_STOCK_SENTENCES = Object.freeze({
   // RETURN-PART-2
   partReturnsAlready: (record: string) =>
     `Part of a ${record} slip can already be put back.`,
+  // PART-FOR-JOB-1
+  orderedOnAlready: (record: string) =>
+    `What a ${record} is short of can already be ordered for it.`,
+  orderedOnTarget: (record: string) =>
+    `Choose another record type you built whose lines count as On order, to order what a ${record} is short of.`,
+  orderedOnLifecycle: (record: string) =>
+    `${record} needs a lifecycle first: what arrives for it is held until a move ends or cancels it.`,
   tooManyActions: (record: string) =>
     `The ${record} page already shows the most actions it can; taking stock needs one more.`,
 });
@@ -194,9 +202,11 @@ export function declareLineStock(
   // cost link to an issue taken with cost; anything else stays refused below.
   const recorded = recordedLineStock(authored, patch.lines);
   if (recorded) {
-    const edit = patch.partReturns
-      ? upgradeToPartReturns(authored, patch, recorded, recordLabel)
-      : addCostObjectLink(authored, patch, recorded, recordLabel);
+    const edit = patch.orderedOn
+      ? upgradeToOrderedOn(authored, patch, recorded, recordLabel)
+      : patch.partReturns
+        ? upgradeToPartReturns(authored, patch, recorded, recordLabel)
+        : addCostObjectLink(authored, patch, recorded, recordLabel);
     if (edit !== undefined) return edit;
   }
   // ---- L3
@@ -456,28 +466,37 @@ export function declareLineStock(
     hostLineLabel: String(lineEntity.label),
   });
   if (outcome) return outcome;
-  // HOLD-WRITERS-1 (review, lower): a customer decision link already makes
-  // a move this binding now holds, releases or leaves a take step on. Said
-  // here, when the hold is saved, with the sentence compile would give.
+  if (patch.orderedOn) {
+    const problem = addOrderedOn(work, patch, recordLabel);
+    if (problem) return problem;
+  }
+  const decided = customerDecisionProblem(work, patch.recordType);
+  if (decided) return invalid(decided);
+  for (const key of Object.keys(work)) authored[key] = work[key];
+  return null;
+}
+
+/**
+ * HOLD-WRITERS-1 (review, lower): a customer decision link already makes a
+ * move this binding now holds, releases or leaves a take step on. Said here,
+ * when the hold is saved, with the sentence compile would give.
+ */
+function customerDecisionProblem(
+  work: Json,
+  recordType: string,
+): string | null {
   for (const link of work.customerLinks ? list(work, 'customerLinks') : []) {
     const purpose = (link.purpose ?? {}) as Json;
-    if (purpose.kind !== 'decide' || link.entityId !== patch.recordType)
-      continue;
+    if (purpose.kind !== 'decide' || link.entityId !== recordType) continue;
     if (
       [purpose.approveOperationId, purpose.declineOperationId].some(
         (operationId) =>
-          customerDecisionStaffOnly(
-            work,
-            patch.recordType,
-            String(operationId),
-          ) === 'stock',
+          customerDecisionStaffOnly(work, recordType, String(operationId)) ===
+          'stock',
       )
     )
-      return invalid(
-        `${String(link.label)} lets a customer make one of these moves. ${CUSTOMER_DECISION_STOCK_REFUSAL} Choose other moves, or change that link first.`,
-      );
+      return `${String(link.label)} lets a customer make one of these moves. ${CUSTOMER_DECISION_STOCK_REFUSAL} Choose other moves, or change that link first.`;
   }
-  for (const key of Object.keys(work)) authored[key] = work[key];
   return null;
 }
 
@@ -502,7 +521,7 @@ export function heldLinesLabel(
         host !== undefined &&
         host !== null &&
         typeof host === 'object' &&
-        Object.hasOwn(host, 'hold') &&
+        (Object.hasOwn(host, 'hold') || Object.hasOwn(host, 'orderedOn')) &&
         host.entity === recordType &&
         host.lines !== lines,
     )?.lineEntity;
@@ -721,6 +740,149 @@ function upgradeToPartReturns(
   if (problem) return problem;
   for (const key of Object.keys(work)) authored[key] = work[key];
   return null;
+}
+
+/**
+ * PART-FOR-JOB-1: lines that already take stock can be ordered for, only by
+ * this member and with every recorded choice repeated. What is taken, held or
+ * charged does not change.
+ */
+function upgradeToOrderedOn(
+  authored: Json,
+  patch: DeclareLineStock,
+  recorded: { take: Json; issue: Json },
+  recordLabel: string,
+): Outcome | null | undefined {
+  const issue = recorded.issue.documentPosting as Json;
+  if (
+    !repeatsRecorded(patch, recorded) ||
+    patch.partReturns !== undefined ||
+    patch.costing !==
+      (issue.costing === 'movingAverage' ? 'withCost' : 'quantityOnly') ||
+    (patch.costObjectLink !== undefined) !==
+      (issue.costObjectLink !== undefined)
+  )
+    return undefined;
+  if (((recorded.take.lineStock as Json).host as Json).orderedOn !== undefined)
+    return invalid(LINE_STOCK_SENTENCES.orderedOnAlready(recordLabel));
+  const work = structuredClone(authored);
+  const problem = addOrderedOn(work, patch, recordLabel);
+  if (problem) return problem;
+  const decided = customerDecisionProblem(work, patch.recordType);
+  if (decided) return invalid(decided);
+  for (const key of Object.keys(work)) authored[key] = work[key];
+  return null;
+}
+
+/** The line table of a record type whose lines count as On order, or null. */
+export function orderLineEntity(
+  authored: Readonly<Json>,
+  recordType: string,
+): string | null {
+  const found = itemFlowsOf(authored).flatMap((flow) => {
+    const parent =
+      flow.direction === 'supply'
+        ? list(authored as Json, 'relations').find(
+            (r) =>
+              active(r) &&
+              r.relationId === flow.parentRelationId &&
+              targetOf(r.targetEntity) === recordType,
+          )
+        : undefined;
+    return parent ? [String(targetOf(parent.sourceEntity))] : [];
+  });
+  return found.length === 1 ? found[0]! : null;
+}
+
+/**
+ * PART-FOR-JOB-1: the order's lines gain an optional link to these lines, its
+ * record a date when asked for, and the binding names both with what the
+ * lifecycle derives (`lineStockArrivals`). The link and the date are ordinary
+ * ones: the order's own form shows them.
+ */
+function addOrderedOn(
+  work: Json,
+  patch: DeclareLineStock,
+  recordLabel: string,
+): Outcome | null {
+  const { recordType: order, expected } = patch.orderedOn!;
+  const recorded = recordedLineStock(work, patch.lines);
+  if (!recorded) return invalid(LINE_STOCK_SENTENCES.catalog);
+  const type = list(work, 'entities').find((e) => e.entityId === order);
+  const orderLine = orderLineEntity(work, order);
+  if (
+    !active(type) ||
+    !isTenantId(order) ||
+    type.companyOwnership !== 'entityOwned' ||
+    order === patch.recordType ||
+    !orderLine
+  )
+    return invalid(LINE_STOCK_SENTENCES.orderedOnTarget(recordLabel));
+  const lineEntityId = lineEntityOfRelation(patch.lines);
+  const labelOf = (entityId: string) =>
+    String(
+      list(work, 'entities').find((e) => e.entityId === entityId)?.label ??
+        entityId,
+    );
+  const held = heldLinesLabel(work, patch.recordType, patch.lines);
+  if (held !== undefined)
+    return invalid(
+      LINE_STOCK_SENTENCES.secondHold(recordLabel, held, labelOf(lineEntityId)),
+    );
+  const host = (recorded.take.lineStock as Json).host as Json;
+  const derived = orderedOnDerived(work, patch.recordType, host);
+  if (!derived)
+    return invalid(LINE_STOCK_SENTENCES.orderedOnLifecycle(recordLabel));
+  const before = new Set(list(work, 'relations').map((r) => r.relationId));
+  const linked = addLink(work, {
+    kind: 'addLink',
+    entity: orderLine,
+    target: lineEntityId,
+    label: `For ${recordLabel}`,
+  });
+  if (linked) return linked;
+  const relation = list(work, 'relations').find(
+    (r) => !before.has(r.relationId),
+  )!;
+  const expectedId = `${order.replace(':entity.', ':field.')}_expected_on`;
+  if (
+    expected &&
+    !list(work, 'fields').some((f) => f.fieldId === expectedId && active(f))
+  ) {
+    const dated = addField(
+      work,
+      {
+        kind: 'addField',
+        entity: order,
+        field: { label: 'Expected on', type: 'date' },
+      },
+      [],
+    );
+    if (dated) return dated;
+  }
+  host.orderedOn = {
+    relation: relation.relationId,
+    ...(expected && { expected: expectedId }),
+    ...derived,
+  };
+  return null;
+}
+
+/** What the record's lifecycle says of `orderedOn` now; null without one. */
+export function orderedOnDerived(
+  work: Json,
+  recordType: string,
+  host: Json,
+): ReturnType<typeof lineStockArrivals> | null {
+  const derived = lineStockArrivals(
+    list(work, 'stateMachines').find(
+      (m) => targetOf(m.entity) === recordType && m.lifecycle !== 'retired',
+    ),
+    list(work, 'operations'),
+    ((host.hold as Json | undefined)?.releaseMoves as string[] | undefined) ??
+      [],
+  );
+  return derived.arrivalStates.length ? derived : null;
 }
 
 /** Whether the return these lines use already has lines of its own. */
