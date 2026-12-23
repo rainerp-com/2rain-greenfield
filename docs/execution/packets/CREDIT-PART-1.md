@@ -1,7 +1,7 @@
 # CREDIT-PART-1 — Credit part of an issued invoice, and use a held deposit in one press
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51229724316
 Base `packet/BATCH-253`, `claude/older-controls-254`, `packet/THREE-IN-ONE-1`, and `packet/OWNER-PURCHASE-2` 2ce80aab9 (accepted): the credit note this packet extends is only there. Critical: migration `0241_open_item_credit_lines` (0231 on its own branch), reader rung 152; numbered by BATCH-256.
 
 ## Review round 2 (REVISE 7b829dbc7)
