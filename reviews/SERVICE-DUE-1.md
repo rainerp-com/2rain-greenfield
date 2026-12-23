@@ -1,61 +1,57 @@
 Verdict: REVISE
-3e70da8ebcdc75bba01631e03831478370b0c2f8
+bb559b90270542a970b9e875e177102e39ca73de
 
-Second round. Read: the packet's own commits after 53b9c7f71 (247025f4f, caac89a0c, 03880b630, 68905c3df, 3e4b4ec4b, 1d3e7d32e, e4a33305b, 5dec40138, 3e70da8eb), without what came in from BATCH-257. Run with node: a port by hand of `placedReadings`, `requireMeterReading` and the count, against two models of my own (below). No database, no test run, no browser.
+Third round. Read: the packet's own commits after 3e70da8eb (e5efc5b4e, f70ba901b, 558bf1656, 94260e365, 46fa45488, 0209d0b4a, bb559b902) and what the merge 190a033d5 changed by hand. Run with node: a port by hand of the count and of the write check, against a reference count of my own (below). No database, no test run, no browser.
 
-The one order is right. What remains is small, but each of the three gives a wrong "Not due yet" or a silence where the ruling asks for "Not known" or a sentence.
+One defect is left, in one line of B1. B2 and B3 are cured, and nothing went wider than ruled.
 
 ## Blocking
 
-**B1. A drop that nobody explained, stored before the block, still gives a wrong figure, and nobody is told.**
-`due-again-read.ts:339-351` (only a drop WITH a reason contradicts a finished job) and `:357-366`; `meter-readings.ts:357` lets drops that were already there stand.
-Every business that turns this on with readings already stored can have one: the yes/no "New meter" did not exist then.
-- Job finished at 100 (day 1), 500 (day 9), the meter was changed, 3 (day 11), 40 (day 15). The page says "Not known" and names the job as wrong, which it is not. On day 20 the meter reads 140: now "40 used", with a rule of 250 hours "Not due yet, 210 left". Really 400 + 137 = 537: overdue by 287.
-- Job typed 900 (really 90), then 120 without a reason, then 1000: "100 used", really 910. This is B2 of round 1, cured only for a drop that has its reason. The plan line's own first figure is cured for both.
-The record lists it ("a drop without a reason is taken as a correction, as the approver reads"). The approver does not read that: the sentence (`due-again-offers.ts`) says only that stored records "count too".
-Fix: since it was last done, a lower reading with neither a reason nor "new meter" makes the use not known, by the day, with the way out ("The reading of 11 June is lower than the one before it and does not say why. Say there that the meter is new, or why"). Marking it new works: the port then gives 537. Test: both cases, with rows stored before the block, before and after the meter passes the old figure.
+**B1, the rest of it. A drop nobody explained, on the very day it was last done, is passed over although the old meter's reading of that day stands beside it.**
+`due-again-read.ts`, `fell` in `useSteps`: `n.day > b.last_day OR (n.day = b.last_day AND b.base >= n.last_value)`. The packet's reason is "else both are the new meter's". A third reading of that day can still be the old meter's.
+- Stored before the block, no marks: 500 on day 1; on day 10 the machine comes back at 505, gets a new meter in the shop, and the service is finished at 3. The page says "502 since it was last done", with a rule of 250 "Overdue, 252 over", on the day it was serviced. Really 0. The same with a first figure on the plan line (3 on day 10).
+- It stays. The next reading, 10 on day 12, is refused as lower than 505, with "say why, or say with New meter that the meter is new". Whoever ticks New meter gets 502 again, and 532 at 40 (really 37), until the next service.
+- Written after the block this cannot be stored (the day is refused as one that cannot be told), so the page and the check disagree about the same day.
+Direction: too early; too late only with two unspoken meter changes (293 of 710,171 in my model). It is still a wrong figure shown as known, from a drop the readings show plainly, which is what the ruling ("every figure that spans it") was to end.
+Fix, one of the two:
+- (a) simplest, and what I would take: every unexplained drop on that day counts, `n.day >= b.last_day`. In my model no wrong figure with a visible drop is left. The price: a new meter that began with the service itself reads "not known" until that one record is marked, which works (500, then 3 marked new, then 40: 37).
+- (b) narrower: also when any reading of that day is not below `n.last_value` (carry the day's highest value with the drop). It cures the case above. It leaves the service that is itself the drop: 500, a service typed 45 for 545, then 560 reads "515 used", really 15.
+Test: the three rows above as stored before the block, then the 10 marked new, then the way out the page and the refusal name (505 to day 9, the 3 marked new: 7 used on day 12). The control `due-unexplained-drop-that-day` follows the new line. Correct the matching point under "Decisions".
 
-**B2. A first date in the future on the record itself hides everything for years.**
-`due-again-read.ts:276-281`: `GREATEST(start_day, f.day)`, with no look at today. Point 6 of the ruling is cured for the finished job, not for the plan line's own "Last done".
-"Last done" typed 2032 for 2023, every 6 months or 250 hours, last hours 100. A job finished in 2025 at 300 and a reading of 700 do not count: "Not due yet", in 2032, 0 used. Really 400 used: overdue. No note says why.
-Fix: a first date after today does not beat a finished record; and it is said, as `notCounted` is. Whether such a date alone reads "Not known" or "starts on ..." is free, but in words. Test: with and without a finished job.
+## The three of round 2
+- **B1:** cured for every drop after the day it was last done, by the day, with a way out that works; both histories of the ruling come out right in my port (537 after marking; "not known" by the day of the 120). Left: the above.
+- **B2:** cured. Refused on create and on edit by every way a record is written; an untouched old date is let through; a stored one reads "not known", names the field, also beside a finished job.
+- **B3:** cured. The booked record itself and what is about it are both asked, and the first figures and the meters are narrowed by the same term.
 
-**B3. The note beside a booking says nothing when the booked record has its meter on another record.**
-`due-again-read.ts:174`: `COALESCE(about, own id) = ANY(subjects)`. For a rule on the booked type that names "the record it is about", only that other record is compared, never the booked one. `dueOnType` says yes, the read finds no row, and nothing is shown.
-A truck is due again every 250 hours, about its engine, which has the hours. The truck is overdue and booked: its own page says so, the page of the hire says nothing. The comment in `due-again-answer.ts` ("is about, or is") promises both. It is the harm of round 1's B5.
-Fix: `(about = ANY($4) OR own id = ANY($4))`. Test: that rule, overdue, booked.
+## The reference count
+Truth: run hours, several meters one after another, the true moment of each reading, several a day; shown: the port. "Visible" = the stored days alone show an unexplained drop since, or on, the day it was last done.
+1. 400,000 histories stored without any mark, 400,000 with some marks, 400,000 with typing errors too. With a drop on a LATER day than the one it was last done, no wrong figure was shown as known. Every wrong one with a visible drop has it on that very day.
+2. 400,000 histories, the first part stored before the block, the rest written through the check by a truthful person, at most one meter change a day, new meters starting lower: 710,171 figures shown as known, 6,528 of them wrong with a visible drop, all but 293 too high. With fix (b) 459 are left (two unspoken meter changes), with fix (a) none; (a) shows 633,228 as known.
+3. Not visible by day, so not the packet's: a new meter that starts above the old one's last, and a change within one day with nothing lower than the day before.
 
-## The five of round 1 and points 6 to 9
-- B1 cured, in the general case, for everything written since the block. B2 cured for the first figure and for explained drops; see B1 above. B3 cured: values are compared with the stored row, numbers as numbers, blanks as nothing; the test sends every box. B4 cured: both orders, form and compiler share one check, the words name a way out that works. B5 cured for the case shown; see B3 above.
-- Point 6 cured except the first date (B2). 7 measured; see speed. 8: all named controls are there. 9: 163 and 266 to 268.
-
-## The models
-1. Every way the stored readings can really have happened (all orders within each day that fit figures, reasons and new meters), against the one figure shown: 240,000 generated meters of up to 7 readings, up to 4 a day, jobs, changes and removals, accepted by the packet's own check. 0 wrong. Too careful (one possible answer, shown as not known): 4 of 100.
-2. True histories with the true moment of every reading, two or more meters one after another, told in order, late, or with typing errors, corrected, archived and moved to another day on refusal: 3 x 60,000. The differences I looked at were a plan line's first figure on a day of change (my model's own setting), an error nothing later contradicts, or the day the refusal advised (first note below).
-With a first figure on the plan line two rare gaps, both in the lines B1 changes: the old meter's last reading on the very day a used, higher meter starts does not contradict a too high first figure (`n.below < c.first_day`; 900 for 90, then 500 and new 600 on one day, then 1100: "100", really 910); and a first figure LOWER than an earlier reading is not noticed (300, then 100 for 310, then 350: "250", really 40; too early, never too late).
+## The other questions
+- **The second statement:** same connection, same REPEATABLE READ read-only snapshot, inside the same role, after the same company check, with the same company, day, record and subjects, and only the rules whose lists are all open. The two cannot disagree; the meter's short name comes from one call. More than 20,000 drops give "took too long", in words.
+- **The figure in a refusal:** asked with the writer's own rights on the write's own connection, for the list of the type being written, only when something is refused; any error means no figure. The rest of the sentence still tells that a higher reading exists, which it must.
+- **After an exchange** the note takes the unit of the live booking, which is the one out now; the test exchanges there and back. By reading only.
+- **Older tests and controls:** none weakened. The test of two people at one meter has a fixed order now and still holds both waiting. 35 controls: each text occurs once, each named test exists, each removes what it claims (by reading).
 
 ## Not blocking
-- "Or the new meter a later one" can mislead. First reading ever 178, new meter 13 the same day, moved to the next day as advised; then a service on the true day at 28 on the new meter is stored as the old one's: 150 used, really 0. With an earlier reading it is refused. Advise the earlier day for the old meter first, and the later one only when no other reading of that day follows.
-- A reason that stays after the wrong figure was corrected: 900 (now 90), then 120 with its reason; a second reading of that day, 125, is refused, and one already stored makes the day "cannot be put in order". The refusal says "has a lower reading", which is no longer so, and advises a false day. The real way out, clearing the reason, works and is not named. The same when the owner chose an ordinary notes field for the reason: two noted readings on one day are refused though both rise.
-- The old meter's last and the new one's first on one day, the ordinary way to change a meter, need two days in the books. That is the ruling; tell the owner.
-- Putting back an archived reading that is now lower says "Say why in Reason", which cannot be typed on an archived record.
-- "Correct it there" names the finished record also when the later, lower figure is the wrong one. Say that one of the two is.
-- The refusal names the last figure and day of the type being written without asking whether this person may open that list: somebody who may only add readings learns it (by reading; the record says so). Everything else on the page, the related record, the note and the button asks for every list, whole, and asks again after the read. Cheap to close: name the figure only when the list may be opened.
-- Beside a booking all rules of the company are asked, not those of the booked type: a withheld rule on an unrelated type puts "1 other kinds of due work are not shown" on every booking. A unit whose use is not known and has no date is not mentioned there at all.
-- Speed: the claim is not exact. `passed` joins every plan line with a first figure, and every reading with a reason or a new meter, to EVERY reading of its meter. 10,000 lines at 300 readings are 3,000,000 pairs whether they are on 10,000 machines or 1,000, so the measured figure stands for that size; 30,000 lines make 9,000,000. With a reason on every reading it is 300 x 300 for each machine, and the write check does the same under the meter's lock. It fails in words ("took too long"). Correct the sentence in the record and in `placedReadings`; it can be one pass with window functions.
-- Two rules with different done stages that one record passes in turn (Done, then Closed) are still both cleared by it. The ruling asked for overlapping stages only.
-- "Stands after every reading of its day" is not what the code does with a higher reading of that day (it counts it as later, which is right). Correct the words.
+- Speed: with 300 readings a machine on 10,000 lines 1.4 s became 3.0 s, and the new search alone takes about 1.6 of the 2 s one statement may take: a slower server says "took too long" there. With a new meter on every machine it already does. It is said, never wrong; the record is honest about it.
+- "Say there that the meter is new" is also shown where the owner declared no such field. Say it only when there is one.
+- The refusal of the first reading below an unmarked change offers "New meter" although the change was earlier. After the fix that is no longer wrong, only one step more.
+- Left from round 2 and listed in the record: a unit not known and without a date is not mentioned beside its booking; withheld rules of other types are counted there.
+- The generated histories all go through the check, so they never hold a row stored before the block. Let some of them be stored first; that would have found this.
 
-## Controls
-29, each text occurs once, each named test exists, each removes what it claims (by reading). To add: one each for B1, B2 and B3.
-
-## Join notes (BATCH-259 or 260)
-- Tried against BATCH-259 at 9d1c2889b: conflicts in `ci.yml`, `package.json`, `run-matrix.sh`, `reachability-producers.ts` (regenerate), `component-registry.ts`, `surface-runtime.ts`, `document-posting-engines.ts`, `docgen-capability-executor.ts`, `learn-tour.test.ts` (count again).
-- Reader 163 is free there (162 and 171 are taken). The control `due-older-runtime-refused` expects the text "163".
-- Shards: 259 holds up to 265; BILL-LINES-STAGE-1 claims 265 and 266, so 266 to 268 clash with it; PART-FOR-JOB-1 has 269 to 272. GitHub's limit of 256 shards: they must be packed.
-- `docgen-capability-executor.ts`: the wait for the open follow-up stays inside the per-record key and before the once-store.
-- The note: `dueBeforeBookingsEnd` reads `bookings.slots`, `agreed.end`, `resourceId`, `titles`, and `slotBinding(view, slotId)`, which must stay exported. UNIT-EXCHANGE-1 keeps these and adds `exchanged` (its past units need no note): test that after an exchange the note names the unit that is out now. EARLY-OUT-1 moves the start only: no change. BOOKING-EDGES-1: its "warn" rule is where "overdue unit handed out" belongs; a unit still out after its agreed end has an end in the past, so the note then shows only what is overdue or near by use.
-- MERGE-RECORDS-1 and GREEN-TAG-1: as in round 1.
+## Join notes (BATCH-260)
+- Tried in memory at today's tips. BATCH-259 (abbe3aae9): `ci.yml`, `package.json`, `run-matrix.sh`, `reachability-producers.ts` (regenerate), `repository-hygiene.test.ts`. FACTS-1: also `customize-screen.ts`, `projections.ts`, `apply/shared.ts`, `change-member.ts`, `targets.ts`, `ai-draft*.ts` and two unit tests. GREEN-TAG-1 and BOOKING-EDGES-1: also `surface-runtime.ts`, `module-runtime-interpreter.ts`, `compiler.ts`, `link-set-dependents.ts`; BOOKING-EDGES-1 `reader-rungs.ts` too. MERGE-RECORDS-1: `composition-root.ts` (two), `app-server.ts`, `plain-refusals.ts`, `surface-runtime.ts`, `composed-application-runtime.ts`, `serving-gateways.ts`.
+- Reader 179 is free (163 is UNIT-EXCHANGE-1's, 172 HAPPENED-1's, 174 FACTS-1's, 176 to 178 and 183 to 185 promised). Two features on one number merge without a conflict: list all numbers once after the join. `due-older-runtime-refused` expects "179".
+- Shards 266 to 268 are provisional, FACTS-1 has 267 to 275: they clash. 265 is missing here. Pack below 256.
+- `module-runtime-interpreter.ts`: `requireMeterReading` stays right after `prepareMutationBody` and before `requirePostingRuleUnlocked`; it needs `grant`. FACTS-1 and HAPPENED-1 merge there without a conflict and keep it (looked at).
+- `docgen-capability-executor.ts`: the wait for the open follow-up stays inside the per-record key and before the once-store. A record HAPPENED-1 or GREEN-TAG-1 makes by itself does not pass that button, so a second follow-up can be opened there: decide it.
+- GREEN-TAG-1: a Return that opens a check in one transaction meets the meter check inside it; a lower reading refuses the whole Return, in words. Test once with one connection.
+- BOOKING-EDGES-1: a move by the customer changes no reading, so the SQL mover needs no meter check. "Overdue unit handed out" belongs to its "warn" rule. Keep `resourceId`, `agreed.end`, `titles` and `slotBinding`.
+- **MERGE-RECORDS-1, silent.** A reading or a plan line without stages blocks the merge by name. Finished jobs and closed returns do not: they stay on the duplicate, and its hours are lost to the kept machine. Kept machine: job at 100; duplicate: a closed return at 500. After the merge: "0 used, Not due yet" of 250, really 400. Refuse the merge while the duplicate has a finished follow-up or a reading of a declared meter, or say it in the preview; add the lines to `merge-points-at` and a test. Two customers: only when the meter is declared on the customer.
+- `learn-tour.test.ts`: count the buttons again.
 
 ## Not verified
-Nothing was run on PostgreSQL or in a browser: the 27 PostgreSQL tests, the 29 red controls, the timings, the deadlock retry. My port of the SQL is by hand. B3 and the refusal's figure are by reading. No live model, no phone, no full CI, no `check:reachability`.
+Nothing was run on PostgreSQL or in a browser: the PostgreSQL tests, the 35 red controls, the timings, the exchange. My port of the SQL is by hand. No live model, no phone, no full CI, no `check:reachability`.
