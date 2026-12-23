@@ -210,12 +210,12 @@ test(
               await new Promise((resolve) => setTimeout(resolve, 50));
             assert.ok(await waits(), 'the press never waited past its session');
             await gate.query('COMMIT');
-            assert.match(
-              await pressed,
-              /staff session expired/u,
+            assert.match(await pressed, /staff session expired/u);
+            assert.deepEqual(
+              await late!.lines(),
+              [],
               'an expired session still drafted charges',
             );
-            assert.deepEqual(await late!.lines(), []);
           } finally {
             await gate.query('ROLLBACK');
             gate.release();
