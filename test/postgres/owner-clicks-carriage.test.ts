@@ -327,6 +327,8 @@ test('an owner alone adds a carrier’s bill to what the goods cost by clicking'
           await o.text(),
           /A cost of this bill was added to stock\. Undo that first, then void the bill\./u,
         );
+        await o.press('Back');
+        assert.equal(await o.heading(), 'Carriage 1');
         assert.deepEqual(await value(), ['3', 'CAD 12.45', 'CAD 4.15']);
         clock.mark('what is refused');
 
