@@ -47,23 +47,33 @@ const clockOf = (operation: RegisteredOperationDefinition) =>
 
 /** Every edge an active action makes on one lifecycle, of any kind. */
 function edgesOf(catalog: Catalog, move: FinishingMove) {
-  return catalog
-    .filter(live)
-    .flatMap(({ effect }) =>
-      effect.kind === 'transitionStateEffect'
-        ? effect.entity.targetId === move.entityId &&
-          effect.stateFieldId === move.stateFieldId
-          ? [{ from: effect.fromStateId, to: effect.toStateId }]
-          : []
-        : effect.kind === 'registeredCapabilityEffect'
-          ? (effect.moves ?? []).flatMap((one) =>
-              one.entityId === move.entityId &&
-              one.stateFieldId === move.stateFieldId
-                ? [{ from: one.fromStateId, to: one.toStateId }]
-                : [],
-            )
-          : [],
-    );
+  return catalog.filter(live).flatMap(({ effect }) =>
+    effect.kind === 'transitionStateEffect'
+      ? effect.entity.targetId === move.entityId &&
+        effect.stateFieldId === move.stateFieldId
+        ? [
+            {
+              from: effect.fromStateId,
+              to: effect.toStateId,
+              cancels: effect.cancels === true,
+            },
+          ]
+        : []
+      : effect.kind === 'registeredCapabilityEffect'
+        ? (effect.moves ?? []).flatMap((one) =>
+            one.entityId === move.entityId &&
+            one.stateFieldId === move.stateFieldId
+              ? [
+                  {
+                    from: one.fromStateId,
+                    to: one.toStateId,
+                    cancels: false,
+                  },
+                ]
+              : [],
+          )
+        : [],
+  );
 }
 
 /** Whether no action leads on from where this move ends. */
@@ -73,7 +83,8 @@ export function finishes(catalog: Catalog, move: FinishingMove): boolean {
   );
 }
 
-/** Whether a record in this stage can still come to an end. */
+/** Whether a record in this stage can still come to an end, other than by
+ * being cancelled: nobody is told to cancel a record in order to close it. */
 function canFinish(
   catalog: Catalog,
   move: FinishingMove,
@@ -84,7 +95,7 @@ function canFinish(
   for (const at of seen) {
     const on = edges.filter(({ from, to }) => from === at && to !== at);
     if (!on.length) return true;
-    for (const { to } of on) seen.add(to);
+    for (const { to, cancels } of on) if (!cancels) seen.add(to);
   }
   return false;
 }
@@ -103,6 +114,7 @@ export function giveBackAction(
   const found = moves.find(({ operationId, effect }) => {
     if (
       operationId === writer.operationId ||
+      effect.cancels === true ||
       effect.entity.targetId !== move.entityId ||
       effect.stateFieldId !== move.stateFieldId ||
       effect.fromStateId !== move.fromStateId

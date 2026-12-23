@@ -154,6 +154,27 @@ test('what a step took stops only a move beside one that gives it back', () => {
     0,
     [],
   ]);
+  // Nobody is told to cancel a record in order to close it, nor sent to a
+  // stage from which cancelling is the only end.
+  const back = { ...step('Take back'), cancels: true };
+  assert.deepEqual(
+    ask(
+      design(role('hold'), move('Call off', HIRE, 'hire', 'off', back)),
+      'Drop',
+      held,
+    ),
+    [0, 0, []],
+    'a person who wants to close a record is told to cancel it',
+  );
+  const round = [
+    move('Pass', HIRE, 'hire', 'round', step('Take back')),
+    move('Call off', HIRE, 'round', 'off', { cancels: true }),
+  ];
+  assert.deepEqual(ask(design(role('hold'), ...round), 'Drop', held), [
+    0,
+    0,
+    [],
+  ]);
   // A cancelled record lets go of it; another record's hold is not asked.
   const cancel = move('Call off', HIRE, 'hire', 'off', { cancels: true });
   assert.deepEqual(ask(design(END, role('hold'), cancel), 'Call off', held), [
