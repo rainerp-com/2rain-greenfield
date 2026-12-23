@@ -1,4 +1,4 @@
-// postgres-suite: postgres-207 (estimate 60 s)
+// postgres-suite: postgres-213 (estimate 60 s)
 /**
  * COST-HIDDEN-1: an item's standard cost, and what is worked out from it, is
  * shown to a person who holds every read "Inventory value" is worked out
