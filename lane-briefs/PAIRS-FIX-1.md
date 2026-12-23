@@ -1,0 +1,15 @@
+# PAIRS-FIX-1: parts that refuse to work together
+YOUR ID: PAIRS-FIX-1
+Important; Critical where a step moves money or stock. Read PAIRS-1.md and PAIRS-1-list.md on origin/packet/PAIRS-1 and merge that branch: its tests are your red. The order in which an owner adds two parts must not matter.
+Build, in this order, each its own commit, and regenerate the list each time: 1 (lines take stock first, stages afterwards), 4 (approval of edits first, a button or price afterwards), 5 (an approval on an order that already takes stock: lead the person to the one question that is missing), 6 (Bill lines that choose their account), 3 (deliveries counted per line beside bookings, prices, billing, clock and work log), 9 and 10 to 12 where small. Then the unclear sentences: every refusal names the two parts and what to do; the four causes make 231 of 290.
+Not 2 (tax is the owner's; only the clear sentence) and not 7 (customer links are the owner's; only the clear sentence). No refusal that protects money, stock or a right is weakened: where the reason is real, the sentence is the cure.
+Aim: orders refused without a clear sentence from 290 to 0; orders refused although the other way round works from 101 to 0 or a named reason. Put both figures in the record.
+
+
+FIRST: read FIX-252.md in this folder (working rules, PostgreSQL here, owner's decisions) and the top of docs/execution/current-plan.md. Branch packet/PAIRS-FIX-1 from the newest origin/packet/BATCH-263. Model claude-opus-5-6. Search the code, the records and unmerged branches for a block that already does it before you build one.
+GENERAL: a shared part that at least two trades use (name them in the record); no industry word in code; no shared setting: an app that has not added it stays byte for byte the same, prove it (release digests before and after). Released from the hold by the owner on 2026-12-23, for exactly this gap and no wider.
+WAY OF WORKING: one page of design in the packet record, pushed alone as `docs(PAIRS-FIX-1): design, ready to read`; go on building, a reader answers on claude/review-PAIRS-FIX-1. Then red-first tests on PostgreSQL with exact amounts, one control per claim that a wrong amount, a repeated posting or a crossed company cannot happen, undo, the same press twice, two people at once, an older release and a rollback. Also through Customize by clicking and through the assistant's draft.
+NEVER in this public repository: a name, a file or a number of any other product of the owner.
+STOP AND ASK (push `docs(PAIRS-FIX-1): STOP, a question`): a new or wider right, a new ledger account, tax, anything that posts or sends without a person's yes.
+NUMBERS: migration the next free number without a gap only if needed; a reader from 215 on only if needed. New PostgreSQL files: pack-postgres-shards, then regen-shared.
+Push early and often. Push the code alone as `fix(PAIRS-FIX-1): code final`; the review starts there. Then gates, controls red, record (at most 80 lines). No PR, never main, never force.
