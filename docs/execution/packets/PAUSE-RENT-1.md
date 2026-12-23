@@ -1,48 +1,61 @@
-# PAUSE-RENT-1 — time in which the booked one did not work is not charged
+# PAUSE-RENT-1 — time a unit was down, or was no longer wanted, is not charged
 
-Status: IN PROGRESS (design, ready to read; building goes on)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/PAUSE-RENT-1` from `packet/BATCH-263` `088454c48`. Critical: money, bookings. Released from the hold by the owner on 2026-12-23 for exactly this gap.
+Branch `packet/PAUSE-RENT-1` from `packet/BATCH-263` 088454c48, with `packet/FEE-28-1` f9c42edcf merged. Code final: 3392f6692. Critical: money, bookings. Released from the hold by the owner on 2026-12-23 for exactly this gap.
+Used by at least two trades: equipment hire (a machine that stopped, one that is fetched later) and vehicle or trailer leasing (off the road, handed in at a yard); serviced rooms the same way. No trade word is in the code.
 
-## What stands today (measured, and it corrects the brief)
-- The brief says the billed figures always get `pauses: []`. That is so only where a rule bills the **agreed dates**, and in the invented example of a price table (`billing-quote.ts`, the two places). A rule that bills **hand-over to return** replaces that evidence with the booking's own facts, pauses included (`service-use.ts` `serviceUseCoverage`, `booking.ts` `bookingServiceUse`). Measured on PostgreSQL with the engine's own `pause` and `resume`: seven days out at 30.00, down from 09:00 on day 3 to 09:00 on day 5, one press of Generate drafts **150.00**, a second press nothing more.
-- The booking engine has `pause`, `resume` and `correctActuals` since 0059: one open pause at a time, no two that overlap, always inside the time it was out, each correction a new revision. An exchange keeps the pause, a return closes it.
-- **The real gap:** no product design makes these steps, so nobody can record a pause; nothing on the page, the review or the invoice says why the amount is lower; a pause cannot be entered once the unit is back; a pause cannot be entered with its end in one go.
-- No other branch builds it. `UNIT-DOWN.md` blocks *booking* a unit in repair and moves no money. `UNIT-EXCHANGE.md`, owner's choice 2, left this open: "pausing it is done by hand".
+## The cause, measured before any code
+A rule that bills hand-over to return already left out the pauses of a booking: 7 days at 30.00 with 2 down gave 150.00 through the engine's own `pause`. Nobody could record one, nothing said why the amount was lower, and it could not be entered after the return or with its end. Only rules on the agreed dates get `pauses: []`, by design. So **no price code was added**; the review gained the search for the bill that gives late down time back.
 
 ## What is built
-1. **One choice on a booking role** (`addBookingSlotTasks` with `downTime`), like the exchange beside it: never part of the role itself, so a design without it keeps its bytes and digest. Trades that use it: equipment hire (a machine that stopped) and vehicle or trailer leasing (off the road); serviced rooms or desks the same way. No trade is named in code.
-2. **Three buttons on the record that booked it:** "down" (from, until if known, reason), "works again" (when), "take off down time" (the undo). From and until are optional: empty is now, and still down. Each is read back in words before the yes.
-3. **The amounts stay the engine's.** No price code is added. Rules that bill the agreed dates never read a booking: the choice is refused on a record type with such a rule, naming the rule, and binding such a rule there is refused in turn. Silence would charge a time the page says is not charged.
-4. **Words from the billed evidence itself**, never worked out twice: "2 days not charged: unit down" beside the amount on the review, in the charge so far, on the invoice line and on the page. Only pauses inside the time the line bills are named.
-5. **After a bill** nothing issued changes. Time is one running total, so the next bill is smaller by the difference and its words name the time. When the hire is over and more was issued than is owed, Generate drafts nothing and says what a credit has to be, as for every late correction today.
+1. **Down time**, a choice on a booking role (`addBookingSlotTasks`, `downTime`): "is down" (since, until if known, why), "works again", "take off down time".
+2. **The charge stops before the return** (`chargeStop`), a choice of its own: "Stop the charge" now or on a day to come, "Charge … again". The unit stays out, booked and with the customer until Return; what waits for Return waits.
+3. The page, the review, the charge so far and the invoice line say "2 days not charged: unit down (…)" or "charge stopped (…)", from the facts the bill was worked out on.
+4. **After a bill** nothing issued changes. While the hire goes on the next bills are smaller and nobody is asked to credit; when it is over the exact credit is named. A credit beside down time that is taken off again is named with the amount to bill by hand.
+5. The exchange offers "works again" for the unit that leaves; Return's review says how many days are not charged. Return takes off a planned stop that has not begun.
+6. Both are in Customize and in the assistant's draft, from one catalog; the approver reads the form's own sentence.
 
-## Second slice: the rent stops before the unit is back (after the first is pushed)
-The same fact with the engine's other reason, `operatorRequested`: open from the moment the customer is done, closed by the Return. So the unit stays out, stays with the customer, cannot be booked or handed over, and nothing that waits for Return opens earlier. "Goes on using it" is "works again". A stop planned for a date is that fact with a later start; it may be moved or taken back until its time is on a bill. Words: "Rent stopped on 10 May; not back yet". **Reader:** under a rule that charges an early return to the agreed end, a stop would save nothing after the return; proposed: the review says so before the yes, and the stop does not change that rule.
+## Refused, in words
+- Either choice beside a rule on the agreed dates or in advance: such a rule never reads the use, so the page would say "not charged" for charged time.
+- A stop beside a rule that charges to the agreed end or a minimum term.
+- Generate, where hours are read from a meter and a reading is missing at the start or end of a pause.
+- Down time that meets other down time; a stop taken back inside time an issued invoice settled.
 
-## Whose right (the STOP list, looked at)
-No right is made or widened. Hold, Hand over and Return run under the record's own edit right, by which a person already sets when time starts and ends, also late; "down" and "works again" use that same right. The undo uses the role's existing "Correct … hand-overs and returns", which each tracked role already has and whose approver's text says "Nothing uses it until a correction task is added". The approver reads who can press each button. **Reader: please say if you see this otherwise.** The other way, a right of its own given by name only as for the exchange, would be a new right and is the owner's to choose.
+## Rights
+None made or widened (the reader agreed). Entries run under the role's Hand over. An entry later than a hand-over may be entered, and the undo, need the role's existing correction right; its approver now reads that it changes what is charged. The undo counts its 31 days from when the down time began, and the page says so.
 
-## Engine change (migration 0278)
-`pause` takes an optional end and, with one, also works after the return. It is the same writer with the same checks (inside the time out, no overlap, no later than now, the role's days for late entry, a note for an earlier time). `booking_owner_live` tells the page the pauses of a booking, only when the role has this choice. No table, grant or role.
-
-## Amounts by hand (30.00 a day; 100/400/1000 for day/week/28 days)
+## Amounts by hand (30.00 a day unless said)
 | Case | Worked out | Amount |
 |---|---|---|
-| 7 days, down 2 whole days | 5 x 30 | 150.00 |
-| 7 days, down 6 hours of one day | 6 days 18 h is 7 started days | 210.00 |
-| 7 days, down 12 h and 12 h on two days | 6 whole days | 180.00 |
-| 14 days, down day 6 to day 9, billed weekly | 5 x 30, then 6 x 30 | 150.00 + 180.00 |
-| whole hire down | nothing | 0.00 |
-| down days 2 to 4 and 3 to 5 (the calculation alone; a booking refuses the overlap) | 4 days off 7 | 90.00 |
-| week 1 issued at 210.00, then 2 days of it entered | 12 x 30 less 210 | 150.00 |
+| 7 days, 2 down / 6 hours down / twice 12 h down | 5 / 7 started / 6 days | 150 / 210 / 180 |
+| 14 days weekly, days 5 to 8 down | 5, then 11 less 5 | 150, 180 |
+| 37 days monthly, days 26 to 34 down | 26, then 29 less 26 | 780, 90 |
+| 56 days every 28, days 26 to 30 down | 26, then 52 less 26 | 780, 780 |
+| two that overlap (1 to 3, 2 to 5) / the whole hire | 3 / 0 days | 90 / nothing |
+| 100/400 a day/week, 9 days, 2 down | 1 week | 400 |
+| 28-day price early, 2 down | reached two days later | 1,000 |
+| week 1 issued at 210, then 2 days entered; goes on / over | 12 x 30 less 210 / 5 x 30 less 210 | 150 / credit 60 |
+| with 12 % and 2 %, 28 days early, 2 down | the 16th charged day | 1,000 + 120 + 20, once |
+| the same, entered after the bill, over on day 19 | 14 charged days | credit 228 |
+| stopped day 10, back day 13 / planned day 11, back day 20 | 10 / 11 days | 300 / 330 |
+| planned day 12, back day 9 / used on again after 2 days | 9 / 8 days | 270 / 240 |
+| clicked: 12 days, 2 down, 3 stopped | 7 days | 210 |
 
-Month, 28 days, early 28 days, billing to date and a change of month follow in the tests, each with its own row.
+GATES_HERE
 
-## Harms, each with a control
-A pause left out of a bill; the same day taken off twice; an issued invoice changed; a press repeated; a pause of another company or another booking read; the words naming time that was charged; a rule that cannot see pauses going live beside the choice.
+## For the join
+- Migration 0272 is the next free number here (the brief said 0278): renumber it with the 18 older controls that name it. It restates `booking_fulfil` (0088), `booking_apply` and `booking_owner_live` (0254) whole, and swaps one check constraint so that only a stop may start later than it is recorded.
+- Reader rung 195. `test/unit/line-host.test.ts` lists it. Then CREDIT-AHEAD-1.
 
-## Owner may change (nothing assumed beyond the brief)
-1. An exchange does not end an open pause: the page says it is still marked down until "works again" is pressed.
-2. The meter: use counted by readings is not changed by this packet.
-3. A right of its own for these buttons (above).
+## Not built, and what the owner may change
+- The signed-in design page (Builder) has no box for either choice yet; Customize and the assistant have.
+- Fixed recurring fees are not lowered by down time. A stop that began and was ended at a wrong time has no undo button.
+- "Bill 60.00 by hand" stays on the page after it was billed: no bill counts a credit or a line by hand.
+- An exchange does not end down time unless "works again" is ticked. Late entry reaches 31 days.
+
+## Test it yourself
+1. Customize, "Down time of …" and "Stop the charge before the return: …" on a record that books something handed over and returned: Review, Approve, Activate now.
+2. Book and hand over a unit. Press "… is down", give an earlier time and a reason, and read the sentence before the yes. The page says how long is not charged.
+3. "… works again". Then "Stop the charge for …" with a day next week: the page says it stops as planned. "Charge … again" takes it back.
+4. Stop it now, return the unit later, press Generate charges: the days between are left out, and the invoice line says why.
