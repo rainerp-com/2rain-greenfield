@@ -38,6 +38,11 @@
           "file": "test/unit/line-account.test.ts",
           "name": "a credit without a quantity is money, and settles no goods",
           "expected": "money settled goods"
+        },
+        {
+          "file": "test/unit/line-account.test.ts",
+          "name": "followed to its end, every sentence of the page bills exactly what is out",
+          "expected": "nothing is said of a bill that is too high"
         }
       ]
     },
