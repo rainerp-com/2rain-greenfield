@@ -1,8 +1,8 @@
 # BILL-AT-CAP-1 — a whole 28-day period is billed at the moment its price is reached, and "Ready to bill" makes the invoices
 
-Status: PARTIAL (review round 1 answered; the last gates are still running)
+Status: PARTIAL (review round 1 done, its gates green at a9f2c57a6; review round 2 is being answered)
 CI tier: pending full
-Branch `packet/BILL-AT-CAP-1` from `packet/RATE-START-1` 844167145, with its review round 1 merged (7854c738e). Money: Critical. No permission, role, Customize change kind, AI exception or dependency. One surface reader rung (148) and one read-only migration (0237), both provisional.
+Branch `packet/BILL-AT-CAP-1` from `packet/RATE-START-1` 844167145, with its review round 2 merged (48c013864). Money: Critical. No permission, role, Customize change kind, AI exception or dependency. One surface reader rung (148) and one read-only migration (0237), both provisional.
 
 ## What exists, what was missing, what is built
 - Exists: a rule bills every 28 days when a period has ended; Generate, the charge so far and the list each work with one record.
@@ -26,7 +26,7 @@ Branch `packet/BILL-AT-CAP-1` from `packet/RATE-START-1` 844167145, with its rev
 
 ## Claims
 1. PostgreSQL, through the page's Generate: 15 days 3 hours nothing, 15 days 4 hours one line of 1,000.00 for 4 May to 1 June; back on day 20 nothing more, on day 30 200.00; two units; an extension; two people at once; issued on day 15, voided, billed once more.
-2. Random hires (1 hour to 120 days, 0 to 40 days late, eight price sets, both clock changes, pauses, corrections), pressed at random moments, against the test's own price search: the bills add up to the price of the whole hire; none is more than the time so far costs; none certain waits past the next press. About 1,100 a run; 3,453 more over three other seeds.
+2. Random hires (1 hour to 120 days, 0 to 40 days late, eight price sets, both clock changes, pauses, corrections), pressed at random moments, against the test's own price search: the bills add up to the price of the whole hire; none is more than the time so far costs; none certain waits past the next press. About 1,100 a run; 4,567 more at a9f2c57a6 over three other seeds.
 3. The form, preview, approver, drafter, "charged so far", Generate review, list and invoice line use the same words.
 4. The list: two picked and one refused by name; pressed twice, once billed; two periods on one invoice; a voided invoice or removed draft held until "Bill this again"; a changed draft untouched; no press without the right to generate, for another company's record, or on half of a record that fails. Hold, touched draft and amount are asked again under the lock.
 
@@ -43,17 +43,19 @@ Branch `packet/BILL-AT-CAP-1` from `packet/RATE-START-1` 844167145, with its rev
 - The list follows the record list's own order and looks at 25 at a time; it cannot sort by what is due.
 
 ## Join notes
-- **RATE-START-1:** 7854c738e is merged and the `todo` mark is off. Its review round 2 is not finished; it is merged here once more when its last commit says so.
+- **RATE-START-1:** 48c013864 (review round 2 done) is merged at a9f2c57a6 and the `todo` mark is off.
 - **BILLING-FOLLOWUPS-1:** its stored days (`covers`) of an early line reach to the period's end; its `refuseChargedBefore` belongs in `against` too. Its migration also adds to charge lines; mine only reads them.
 - **BILL-TAKEN-1:** also edits `charge-so-far.ts` (one line) and the open-item executor; keep both sides. **HOURS-TO-BILL-1, BOOKED-STAGES-1:** their charges are not time prices, so they are on the list through Generate only. BOOKED-STAGES-1 adds one line to `CHARGE_STOPS`: its `refuseChargeStage`, as a sentence; its records then stand under "Not charged now". **CREDIT-PART-1:** a credit frees no charge and holds nothing.
 - **Daily run:** use `billingPageFacts` and `pressedOnList`.
 
 ## Controls (`test/evidence/BILL-AT-CAP-1.expected-red.json`)
-9 of 14 red and restored in the sandbox so far; the five PostgreSQL ones are running: `bc1-billed-before-reached`, `bc2-billed-early-billed-again`, `bc3-return-gives-back`, `bc4-open-pause-is-final`, `bc5-two-bills-one-period` (re-pointed), `bc6-old-reader-admits`, `bc7-shown-amount-not-asked-again`, `bc10-late-price-waits`, `bc14-unknown-called-due`; on PostgreSQL `bc8-list-bills-voided-again`, `bc9-list-writes-over-a-person`, `bc11-other-amount-under-lock`, `bc12-held-under-lock`, `bc13-touched-under-lock`. Follow moved text, not run again: `bm1-other-binding-not-drafted`, `rc2-every-unbilled-period`, `rc2-part-never-whole`.
+Round 1: 14 of 14 red and restored in the sandbox (the nine pure ones at a9f2c57a6, the five PostgreSQL ones at 11b8abd88): `bc1-billed-before-reached`, `bc2-billed-early-billed-again`, `bc3-return-gives-back`, `bc4-open-pause-is-final`, `bc5-two-bills-one-period` (re-pointed), `bc6-old-reader-admits`, `bc7-shown-amount-not-asked-again`, `bc10-late-price-waits`, `bc14-unknown-called-due`; on PostgreSQL `bc8-list-bills-voided-again`, `bc9-list-writes-over-a-person`, `bc11-other-amount-under-lock`, `bc12-held-under-lock`, `bc13-touched-under-lock`. Follow moved text, not run again: `bm1-other-binding-not-drafted`, `rc2-every-unbilled-period`, `rc2-part-never-whole`.
 
 ## Gates
 Sandbox, Node 22.22.2, PostgreSQL 16, Chromium already there. No workflow was dispatched.
-- Round 1: the PostgreSQL files and controls are running again on the final code; results follow here.
+- **Round 1, all at a9f2c57a6** (before the commits of round 2): typecheck, production build, eslint, prettier, `regen-shared --check` green.
+- PostgreSQL, 24 files, 168 passed, 0 failed: `bill-at-cap` 7, `-late` 6, `ready-to-bill` 10, `-refusals` 8, `owner-clicks-bill-at-cap` 1, `billing-drafts` 8, `billing-many-bindings` 12, `billing-binding-button` 5, `-interval` 4, `-rollback` 10, `charge-so-far` 8, `-at-end` 3, `-periods` 3, `-possession` 6, `customer-price-form` 15, `rate-price-form` 9, `rate-start` 8, `-corrections` 10, `rate-rule-remade` 9, `rate-card` 18, `owner-clicks-rate-card` 1, `owner-clicks-rental` 1, `narrow-screens-charges` 1, `rental-invoice-journey` 5. Database at most 121 MB.
+- Pure: every unit file at 796f490a4, 3,592 passed; the 453 around billing again at a9f2c57a6. Six architecture tests need a real Docker or a user who is not root and fail the same on RATE-START-1 alone.
 - **Not verified:** full CI; the fresh-tenant replay; the three older controls that follow moved text.
 
 ## Decisions
