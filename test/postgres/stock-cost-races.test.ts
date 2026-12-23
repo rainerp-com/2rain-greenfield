@@ -540,8 +540,8 @@ test(
               // An undo looks at each day of the same book.
               const from = performance.now();
               await db.query(
-                "SELECT north_star_internal.stock_cost_lowest($1,$2,'2000-01-01')",
-                [COMPANY, item],
+                "SELECT north_star_internal.stock_cost_lowest($1,item_id,'2000-01-01') FROM platform.inventory_movement_facts WHERE movement_id=$2",
+                [COMPANY, line],
               );
               const days = performance.now() - from;
               t.diagnostic(
