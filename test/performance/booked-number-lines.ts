@@ -5,9 +5,11 @@
  *
  *   ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx test/performance/booked-number-lines.ts
  *
- * 600 serials of one item at one place, 100 of them booked and 50 of those out.
+ * 600 serials of one item at one place, 100 of them booked and 50 of those out;
+ * with BOOKED=1000, 1,500 serials and 1,000 booked, all at that place (15 minutes).
  * One slip takes 10 free serials away; the same slip is posted in turn under the
- * check of 0242 and of 0248, and the page's list is read with and without it.
+ * check of 0242 and of 0248. Then Ship is opened and prepared for an order of 40
+ * lines, with the bookings read and without.
  */
 import console from 'node:console';
 import { readFileSync } from 'node:fs';
@@ -16,11 +18,11 @@ import process from 'node:process';
 
 import { withBookedNumbers } from '../helpers/booked-number-world.js';
 import { comesIn } from '../helpers/tracked-documents.js';
-import { COMPANY } from '../agent/agent-world.js';
-import { MANAGER } from '../helpers/line-stock-world.js';
 
 const LINES = 10;
 const ROUNDS = 12;
+const BOOKED = Number(process.env.BOOKED ?? 100);
+const SERIALS = BOOKED + 500;
 const serial = (n: number) => `M-${String(n).padStart(4, '0')}`;
 
 /** One function of a migration, ready to be put back. */
@@ -42,19 +44,25 @@ const middle = (values: number[]) =>
 
 withBookedNumbers('booked-number-lines', async (w) => {
   const item = await w.pages.item('unit', 'Meter');
-  for (let at = 0; at < 600; at += 100)
+  for (let at = 0; at < SERIALS; at += 100)
     await comesIn(
       w.world,
       item,
       w.yard,
       Array.from({ length: 100 }, (_, n) => [serial(at + n + 1), '1'] as const),
     );
-  for (let n = 1; n <= 100; n += 1) {
-    const visit = await w.book(await w.tool(serial(n), item), `Visit ${n}`);
-    if (n % 2 === 0) await visit.handOver();
-  }
+  let unit = 1;
+  await Promise.all(
+    Array.from({ length: 4 }, async () => {
+      while (unit <= BOOKED) {
+        const n = unit++;
+        const visit = await w.book(await w.tool(serial(n), item), `Visit ${n}`);
+        if (BOOKED === 100 && n % 2 === 0) await visit.handOver();
+      }
+    }),
+  );
   await w.pool.query('ANALYZE');
-  let next = 101;
+  let next = BOOKED + 1;
   const times = new Map<string, number[]>();
   for (let round = 0; round <= ROUNDS; round += 1)
     for (const [name, sql] of Object.entries(checks)) {
@@ -78,20 +86,51 @@ withBookedNumbers('booked-number-lines', async (w) => {
   console.log(
     `added to a movement: ${((after - before) / LINES).toFixed(2)} ms`,
   );
-  const lists: number[] = [];
-  for (let n = 0; n < 9; n += 1) {
+
+  // The page's own work, with the bookings read and with that read refused: a
+  // person who may not read bookings gets the page as it was before them.
+  const sale = await w.pages.sell(
+    Array.from({ length: 40 }, () => [item, '1'] as const),
+  );
+  const gateway = w.line.app.runtime.queryGateway;
+  const invoke = gateway.invoke.bind(gateway);
+  const press = async (reads: boolean) => {
+    let read = 0;
+    gateway.invoke = (view, request) => {
+      if ('availability' in (request as { arguments: object }).arguments) {
+        read += 1;
+        if (!reads) throw new Error('booking.endpointUnavailable');
+      }
+      return invoke(view, request);
+    };
     const started = performance.now();
-    await w.line.app.runtime.entry.run(MANAGER, (view) =>
-      w.line.app.runtime.stockNumbers.onHand(view, {
-        company: COMPANY,
-        itemId: item,
-        locationId: w.yard,
-        asked: [serial(1)],
-      }),
-    );
-    lists.push(performance.now() - started);
+    // One POST opens the Task, the second prepares it: 40 rows, twice listed.
+    await w.pages.task(w.pages.salesPage(sale.orderId), 'ship_lines', {
+      ship_lines_location: w.yard,
+      ...Object.fromEntries(
+        sale.lines.map((line, n) => [
+          `ship_lines_numbers@${line}`,
+          serial(n + 1),
+        ]),
+      ),
+    });
+    gateway.invoke = invoke;
+    return { took: performance.now() - started, read };
+  };
+  const pages = { with: [] as number[], without: [] as number[] };
+  let read = 0;
+  for (let n = 0; n < 6; n += 1) {
+    const without = await press(false);
+    const all = await press(true);
+    read = all.read;
+    if (n) {
+      pages.without.push(without.took);
+      pages.with.push(all.took);
+    }
   }
-  console.log(`the page's list of numbers: ${middle(lists).toFixed(0)} ms`);
+  console.log(
+    `Ship opened and prepared with 40 booked numbers typed: ${middle(pages.with).toFixed(0)} ms, bookings read ${read} times; without that read ${middle(pages.without).toFixed(0)} ms`,
+  );
 }).catch((error: unknown) => {
   console.error(error);
   process.exitCode = 1;

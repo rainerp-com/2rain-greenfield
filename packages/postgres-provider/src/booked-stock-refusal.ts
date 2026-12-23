@@ -1,7 +1,7 @@
 /**
  * BOOKED-STOCK-1: what the database says when stock a booking holds would be
  * moved or reserved (migrations 0242 and 0248). One sentence each, naming no
- * record; the figures go in the details. `booked-numbers.ts` adds which booking
+ * record; the figures go in the details. `booked-number-refusal.ts` adds which booking
  * keeps a number, for a person who may read it.
  */
 import {

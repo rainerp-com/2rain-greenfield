@@ -3,7 +3,13 @@ import { randomUUID } from 'node:crypto';
 
 import type { Pool } from 'pg';
 
-import { draftStockedBooking } from '../../packages/customization/src/index.js';
+import {
+  applyCustomizationPatches,
+  customizationTargets,
+  draftResourceEligibility,
+  draftStockedBooking,
+  type CustomizationPatch,
+} from '../../packages/customization/src/index.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { SHIP_TO } from '../agent/arrange.js';
@@ -24,6 +30,27 @@ export const wallTime = (hours: number) =>
     .format(new Date(Date.now() + hours * 3_600_000))
     .replace(' ', 'T');
 
+/** "Which work may use it": a Tool suits the Visit that has its name. Advice
+ * only, so any Visit may still book any Tool. */
+function toolSuitsVisit(booking: CustomizationPatch): CustomizationPatch {
+  const booked = applyCustomizationPatches(firstPartyAuthored, [booking]);
+  assert.equal(booked.status, 'applied');
+  const offers = customizationTargets(booked.authored as never).bookingRules!;
+  return draftResourceEligibility(offers, {
+    kind: 'declareResourceEligibility',
+    eligibility: {
+      action: 'declare',
+      holdOperationId: `${NS}operation.custom_visit_tool_hold`,
+      condition: {
+        source: 'candidate',
+        required: false,
+        fieldId: `${NS}field.custom_tool_name`,
+        workFields: [`${NS}field.custom_visit_name`],
+      },
+    },
+  });
+}
+
 /**
  * BOOKED-NUMBER-1: one company that follows lots and serials, whose Visits book
  * Tools that are also stock, whose repair orders take stock on their lines, and
@@ -32,6 +59,7 @@ export const wallTime = (hours: number) =>
 export async function withBookedNumbers(
   slug: string,
   work: (w: Awaited<ReturnType<typeof bookedNumberWorld>>) => Promise<void>,
+  { rule = false }: { readonly rule?: boolean } = {},
 ) {
   await withEphemeralPostgres(
     slug,
@@ -44,7 +72,7 @@ export async function withBookedNumbers(
       });
       assert.ok(booking);
       const line = await prepareLineStockWorld(connection, pool, slug, {
-        before: [booking],
+        before: rule ? [booking, toolSuitsVisit(booking)] : [booking],
       });
       try {
         await work(await bookedNumberWorld(line, pool));

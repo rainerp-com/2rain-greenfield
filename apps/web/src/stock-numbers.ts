@@ -24,10 +24,14 @@ export interface StockNumbersAtPlace {
   readonly total: number;
   /** Numbers here that are not free because a booking keeps them, if any. */
   readonly booked?: number;
+  /** Bookings of this item could not be read: a booked number may be listed. */
+  readonly bookingsUnknown?: true;
 }
 export const NO_NUMBERS_HERE: StockNumbersAtPlace = { rows: [], total: 0 };
 
 export interface StockNumbersGateway {
+  /** The same answers for one page or one press, reading bookings once. */
+  readonly forPage?: () => StockNumbersGateway;
   /** How each item is followed; an item the reader may not see is left out. */
   readonly modes: (
     view: never,
@@ -225,6 +229,13 @@ export function notFree(
   }
   return null;
 }
+
+/** Said beside a list that may hold a booked number, or null. The database
+ * refuses that number all the same. */
+export const bookingsNote = (onHand: StockNumbersAtPlace): string | null =>
+  onHand.bookingsUnknown
+    ? 'Bookings could not be checked here, so a number listed here may be booked. A booked number is refused when you post.'
+    : null;
 
 /** How many there are, and how to reach the ones not listed; or null. */
 export function moreNumbers(onHand: StockNumbersAtPlace): string | null {

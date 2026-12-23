@@ -10,7 +10,11 @@ import type {
 } from '../../../packages/runtime/src/document-gateway.js';
 import type { OpenItemAccountsResult } from '../../../packages/canonical-model/src/open-item-detail.js';
 import type { BookedStock } from '../../../packages/canonical-model/src/booked-stock.js';
-import { bookedStockWords } from './booked-stock.js';
+import {
+  bookedStockWords,
+  unitNumberField,
+  unitNumberNote,
+} from './booked-stock.js';
 import {
   invoicedWords,
   linkedFiguresWords,
@@ -6424,6 +6428,7 @@ function renderFormFields(
     labelOf,
   );
   const fillable = new Set(fillableIds);
+  const numberField = unitNumberField(context.view, surfaceEntityId(context));
   const fieldsById = new Map(
     (surface.fields ?? []).map((field) => [field.fieldId, field]),
   );
@@ -6495,7 +6500,9 @@ function renderFormFields(
       // line the control points at. The hint's text is the field definition's
       // `help`, which the canonical model does not carry yet (owed).
       const domId = `form-field-${String(index)}`;
-      const hint = fieldHint(declared);
+      const hint =
+        fieldHint(declared) ??
+        (fieldId === numberField ? unitNumberNote(label) : undefined);
       const hintId = `${domId}-hint`;
       const errorId = `${domId}-error`;
       const refused = invalid.has(fieldId);

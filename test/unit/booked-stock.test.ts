@@ -5,7 +5,15 @@ import test from 'node:test';
 import { showsBookedStock } from '../../apps/web/src/booked-stock.js';
 import { renderBookedStock } from '../../apps/web/src/component-registry.js';
 import { plainRefusalSentence } from '../../apps/web/src/plain-refusals.js';
-import { moreNumbers, notFree } from '../../apps/web/src/stock-numbers.js';
+import {
+  bookingsNote,
+  moreNumbers,
+  notFree,
+} from '../../apps/web/src/stock-numbers.js';
+import {
+  renderNumbers,
+  renderOneNumber,
+} from '../../apps/web/src/surface-composition.js';
 import { freeToTake } from '../../packages/canonical-model/src/booked-stock.js';
 import { reservedUnitSentence } from '../../packages/postgres-provider/src/reserved-unit-refusal.js';
 import { translateInventoryPostingError } from '../../packages/postgres-provider/src/inventory-posting-service.js';
@@ -163,5 +171,32 @@ test('BOOKED-NUMBER-1: a booked number is refused by its own name, a list says o
   assert.equal(
     notFree([{ number: 'D-3', quantity: '1' }], here),
     'Number D-3 is here, but it is kept for something else.',
+  );
+});
+
+test('BOOKED-NUMBER-1: where bookings could not be read, every kind of list says so and stays a list', () => {
+  const here = { rows: [{ number: 'D-1', free: '1' }], total: 1 };
+  const unread = { ...here, bookingsUnknown: true } as const;
+  assert.equal(bookingsNote(here), null);
+  const row = { key: 'k', label: 'Numbers', value: '', attributes: '' };
+  for (const mode of ['unit', 'batch'] as const) {
+    const listed = (onHand: Parameters<typeof renderNumbers>[0]['onHand']) =>
+      renderNumbers({ ...row, mode, onHand });
+    assert.doesNotMatch(listed(here), /unchecked/u);
+    assert.match(listed(unread), /k~D-1.*Bookings could not be checked here/su);
+    assert.match(
+      listed({ ...unread, rows: [], total: 0 }),
+      /No number is free here.*Bookings could not be checked here/su,
+    );
+  }
+  assert.doesNotMatch(renderOneNumber('k', here, '', ''), /unchecked/u);
+  // Few numbers stay a choice; many stay a search box.
+  assert.match(
+    renderOneNumber('k', unread, '', ''),
+    /^<select.*D-1.*Bookings could not be checked here/su,
+  );
+  assert.match(
+    renderOneNumber('k', { ...unread, total: 9 }, '', ''),
+    /^<input.*D-1.*Bookings could not be checked here/su,
   );
 });

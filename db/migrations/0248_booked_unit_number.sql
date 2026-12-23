@@ -58,30 +58,31 @@ DECLARE known text:=current_setting('north_star.booked_stock_plan',true); plan j
   RETURN answer; END $$;
 
 -- The numbers of the units a booking holds (booking_stock_held), each unit once for
--- a number. Out: the number its stored hand-over moved, whatever the unit is called
+-- a number; all of them, or only the units that carry `wanted`, which is looked up
+-- first. Out: the number its stored hand-over moved, whatever the unit is called
 -- now. Otherwise the unit's own number now, which is what a hand-over would take.
-CREATE FUNCTION north_star_internal.booking_stock_numbers(t uuid,e uuid,r uuid,c uuid,at_item uuid,at_place uuid)
+CREATE FUNCTION north_star_internal.booking_stock_numbers(t uuid,e uuid,r uuid,c uuid,at_item uuid,at_place uuid,wanted text)
 RETURNS TABLE(entity_id text,record_id uuid,item_id uuid,location_id uuid,is_out boolean,number text)
 LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
-DECLARE held jsonb; link jsonb; BEGIN
-  SELECT jsonb_agg(to_jsonb(h)) INTO held FROM north_star_internal.booking_stock_held(t,e,r,c,at_item,at_place) h;
-  IF held IS NULL THEN RETURN; END IF;
+DECLARE link jsonb; BEGIN
   RETURN QUERY SELECT o.* FROM (SELECT h.entity_id,h.record_id,h.item_id,h.location_id,true,
       north_star_internal.stock_number_key(a.reviewed#>>'{lines,0,trackingNumber}') AS number
-    FROM jsonb_to_recordset(held) h(entity_id text,record_id uuid,item_id uuid,location_id uuid,is_out boolean)
+    FROM north_star_internal.booking_stock_held(t,e,r,c,at_item,at_place) h
     JOIN platform.booking_resources d ON (d.tenant_id,d.environment_id,d.entity_id,d.record_id)=(t,e,h.entity_id,h.record_id)
     JOIN platform.booking_commitments f ON f.resource_key=d.resource_key AND f.state='inUse'
     JOIN platform.inventory_document_grants a ON a.consumed_at IS NOT NULL AND a.reviewed ? 'custody'
       AND (a.tenant_id,a.environment_id,a.reviewed#>>'{custody,bookingId}',a.reviewed#>>'{custody,phase}')=
         (f.tenant_id,f.environment_id,f.booking_id::text,'out')
-    WHERE h.is_out) o WHERE o.number<>'';
+    WHERE h.is_out) o WHERE o.number<>'' AND (wanted IS NULL OR o.number=wanted);
   FOR link IN SELECT value FROM jsonb_array_elements(north_star_internal.booked_stock_plan(t,e,r)->'links') WHERE value->'numbers'<>'[]' LOOP
-    RETURN QUERY EXECUTE format('SELECT DISTINCT h.entity_id,h.record_id,h.item_id,h.location_id,false,k.number
-        FROM jsonb_to_recordset($1) h(entity_id text,record_id uuid,item_id uuid,location_id uuid,is_out boolean)
-        JOIN north_star_module.%1$I u ON (u.tenant_id,u.environment_id,u.legal_entity_id,u.record_id)=($2,$3,$4,h.record_id)
-        CROSS JOIN LATERAL (SELECT north_star_internal.stock_number_key(to_jsonb(u)->>name) FROM jsonb_array_elements_text($5) name) k(number)
-        WHERE NOT h.is_out AND h.entity_id=$6 AND (h.item_id,h.location_id)=(u.%2$I,u.%3$I) AND k.number<>''''',
-      link->>'tab',link->>'item',link->>'place') USING held,t,e,c,link->'numbers',link->>'entity'; END LOOP; END $$;
+    RETURN QUERY EXECUTE format('WITH named AS MATERIALIZED (SELECT DISTINCT u.record_id,k.number FROM north_star_module.%1$I u
+          CROSS JOIN LATERAL (SELECT north_star_internal.stock_number_key(typed) FROM unnest(ARRAY[%4$s]) typed) k(number)
+          WHERE (u.tenant_id,u.environment_id,u.legal_entity_id)=($1,$2,$3) AND ($6 IS NULL OR (u.%2$I,u.%3$I)=($6,$7))
+            AND k.number<>'''' AND ($8 IS NULL OR k.number=$8))
+        SELECT h.entity_id,h.record_id,h.item_id,h.location_id,false,n.number FROM named n
+        JOIN north_star_internal.booking_stock_held($1,$2,$4,$3,$6,$7) h ON h.record_id=n.record_id WHERE NOT h.is_out AND h.entity_id=$5',
+      link->>'tab',link->>'item',link->>'place',(SELECT string_agg(format('u.%I::text',name),',') FROM jsonb_array_elements_text(link->'numbers') name))
+      USING t,e,c,r,link->>'entity',at_item,at_place,wanted; END LOOP; END $$;
 
 -- What is left of number n at one place must cover the booked units that carry it,
 -- and with `orders` also what live reservations keep of it: that matters for a lot,
@@ -89,7 +90,7 @@ DECLARE held jsonb; link jsonb; BEGIN
 CREATE FUNCTION north_star_internal.booking_number_keep(t uuid,e uuid,r uuid,c uuid,root regclass,cols jsonb,item uuid,place uuid,n text,orders boolean) RETURNS void
 LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
 DECLARE k jsonb:=north_star_internal.booked_stock_plan(t,e,r)->'reservation'; booked bigint; left_n numeric; kept numeric:=0; BEGIN
-  SELECT count(*) INTO booked FROM north_star_internal.booking_stock_numbers(t,e,r,c,item,place) b WHERE b.number=n;
+  SELECT count(*) INTO booked FROM north_star_internal.booking_stock_numbers(t,e,r,c,item,place,n);
   IF booked=0 THEN RETURN; END IF;
   EXECUTE format('SELECT coalesce(sum(m.%I),0) FROM %s m WHERE (m.tenant_id,m.environment_id,m.legal_entity_id,m.%I,m.%I,m.%I)=($1,$2,$3,$4,$5,$6)
     AND m.archived_at IS NULL',cols->>'quantityDelta',root,cols->>'itemId',cols->>'locationId',cols->>'trackingNumber') INTO left_n USING t,e,c,item,place,n;
@@ -182,7 +183,7 @@ DECLARE unit_table text; companies uuid[]; reader uuid:=nullif(current_setting('
           FROM company CROSS JOIN LATERAL north_star_internal.booking_stock_held(t,e,r,company.company_id,NULL,NULL) h WHERE h.entity_id=entity GROUP BY 1,2),
         numbered AS (SELECT u.item_id,u.location_id,jsonb_agg(jsonb_strip_nulls(jsonb_build_object('number',u.number,'recordId',u.record_id,'out',u.is_out,
             'from',f.since,'work',f.work)) ORDER BY u.number,u.record_id) AS numbers
-          FROM company CROSS JOIN LATERAL north_star_internal.booking_stock_numbers(t,e,r,company.company_id,NULL,NULL) u
+          FROM company CROSS JOIN LATERAL north_star_internal.booking_stock_numbers(t,e,r,company.company_id,NULL,NULL,NULL) u
           CROSS JOIN LATERAL north_star_internal.booking_number_for(t,e,reader,u.entity_id,u.record_id) f WHERE u.entity_id=entity GROUP BY 1,2),
         loose AS (SELECT b.item_id,count(*) AS n,(jsonb_agg(b.record_id ORDER BY b.record_id)) AS units
           FROM company CROSS JOIN LATERAL north_star_internal.booking_stock_booked(t,e,r,company.company_id,NULL,NULL) b
@@ -195,6 +196,6 @@ DECLARE unit_table text; companies uuid[]; reader uuid:=nullif(current_setting('
           jsonb_path_query_array(units,'$[0 to 9]')) ORDER BY item_id),'[]') FROM loose)))); END $$;
 
 REVOKE ALL ON FUNCTION north_star_internal.stock_number_key(text),
-  north_star_internal.booking_stock_numbers(uuid,uuid,uuid,uuid,uuid,uuid),
+  north_star_internal.booking_stock_numbers(uuid,uuid,uuid,uuid,uuid,uuid,text),
   north_star_internal.booking_number_keep(uuid,uuid,uuid,uuid,regclass,jsonb,uuid,uuid,text,boolean),
   north_star_internal.booking_number_for(uuid,uuid,uuid,text,uuid) FROM PUBLIC;

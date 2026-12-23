@@ -45,13 +45,26 @@ const MOST_NAMES = 100;
 const LONGEST_NAME = 60;
 const DAY = 86_400_000;
 
+const UNAVAILABLE = 'BOOKED_STOCK_UNAVAILABLE';
 const unavailable = (): never => {
-  throw new Error('BOOKED_STOCK_UNAVAILABLE');
+  throw new Error(UNAVAILABLE);
 };
 /** Refused by policy, or by the booking engine's own two permission checks. */
 const isDenied = (error: unknown): boolean =>
   error instanceof SemanticQueryPolicyDeniedError ||
   (error instanceof Error && error.message === 'booking.endpointUnavailable');
+/**
+ * The booking engine answered that it cannot say this here, such as for a type
+ * with a rule on which work may use a unit (`booking.eligibilityWorkRequired`),
+ * or the type has no such read. A lost connection or a mistake in the program
+ * is neither, and stays an error.
+ */
+const isUnanswered = (error: unknown): boolean =>
+  error instanceof Error &&
+  !isDenied(error) &&
+  (error.message === UNAVAILABLE ||
+    ((error as { code?: unknown }).code === 'P0001' &&
+      error.message.startsWith('booking.')));
 const queryOf = (entityId: string, verb: 'get' | 'list') =>
   `${entityId.replace(':entity.', ':query.')}_${verb}`;
 
@@ -250,34 +263,59 @@ async function heldOf(
 /** BOOKED-NUMBER-1: a booked unit's own lot or serial number at a place. */
 export type BookedNumber = z.infer<typeof HeldNumber>;
 
+/** What a reader may know of booked numbers in one company, read once. */
+export interface BookedNumbers {
+  readonly at: (itemId: string, locationId: string) => readonly BookedNumber[];
+  /** Types that could not answer here: nothing is said of their units. */
+  readonly unknown: ReadonlySet<string>;
+}
+
 /**
- * The booked numbers of one item at one place, and the words for the booking
- * that keeps one, all through this person's own reads. None when they may not
- * read bookings: the database then refuses the movement itself.
+ * The booked numbers of a company, and the words for the booking that keeps
+ * one, all through this person's own reads. None when they may not read
+ * bookings: the database then refuses the movement itself. A type whose
+ * bookings cannot be read here is named, and never stops the page that asks.
  */
 export function bookedNumbersRead(
   queries: Pick<SemanticQueryGateway, 'invoke'>,
   clock: () => number = Date.now,
 ) {
-  return {
+  const read = {
+    /** Every type whose units are stock, with its link to the item. */
+    types: unitTypes,
+    /** Of the named types, or of all; one read for each type. */
+    async of(
+      view: RequestRuntimeView,
+      company: string,
+      types: Iterable<string> = unitTypes(view).keys(),
+    ): Promise<BookedNumbers> {
+      const reads = readsOf(queries, view, company);
+      const places = new Map<string, BookedNumber[]>();
+      const unknown = new Set<string>();
+      for (const entityId of types)
+        try {
+          const stock = await heldOf(reads, view, entityId, clock());
+          for (const { itemId, locationId, numbers } of stock?.places ?? []) {
+            const key = `${itemId}/${locationId}`;
+            places.set(key, [...(places.get(key) ?? []), ...(numbers ?? [])]);
+          }
+        } catch (error) {
+          if (isUnanswered(error)) unknown.add(entityId);
+          else if (!isDenied(error)) throw error;
+        }
+      return {
+        at: (itemId, locationId) =>
+          places.get(`${itemId}/${locationId}`.toLowerCase()) ?? [],
+        unknown,
+      };
+    },
     async at(
       view: RequestRuntimeView,
       company: string,
       itemId: string,
       locationId: string,
     ): Promise<readonly BookedNumber[]> {
-      const reads = readsOf(queries, view, company);
-      const found: BookedNumber[] = [];
-      for (const entityId of unitTypes(view).keys())
-        try {
-          const stock = await heldOf(reads, view, entityId, clock());
-          for (const place of stock?.places ?? [])
-            if (place.itemId === itemId && place.locationId === locationId)
-              found.push(...(place.numbers ?? []));
-        } catch (error) {
-          if (!isDenied(error)) throw error;
-        }
-      return found;
+      return (await read.of(view, company)).at(itemId, locationId);
     },
     /** "is booked for Visit 12 from 2026-12-23 09:00". */
     async words(
@@ -301,6 +339,7 @@ export function bookedNumbersRead(
       }${from ? ` from ${from}` : ''}`;
     },
   };
+  return read;
 }
 
 export function bookedStockRead(
