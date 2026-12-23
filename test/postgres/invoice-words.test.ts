@@ -534,6 +534,7 @@ test(
                 { description: 'Oak door', amount: '40' },
                 { product: w.chair, amount: '50' },
                 { description: 'Shelf', quantity: '2', amount: '60' },
+                { description: 'Pump', serial: 'SN-7', amount: '65' },
                 { description: 'Lamp', amount: '70' },
               ]);
               const { documentId } = await w.press(order);
@@ -542,11 +543,12 @@ test(
                 'Oak door, left hinge',
                 'Hall chair',
                 'Two oak shelves',
+                'Pump, fitted',
                 'Lamp with a green shade',
               ];
               for (const [k, item] of typed.entries())
                 await w.update('invoice_lines', drafted[k]!.id, { item });
-              const [door, seat, shelf, lamp] = order.lines;
+              const [door, seat, shelf, pump, lamp] = order.lines;
               await w.update('order_lines', door!, {
                 description: 'Pine door',
               });
@@ -556,18 +558,20 @@ test(
                 [seat, w.table1],
               );
               await w.update('order_lines', shelf!, { quantity: '4' });
+              await w.update('order_lines', pump!, { serial: 'SN-8' });
               await w.update('order_lines', lamp!, { site_note: 'Fragile' });
               const again = await w.press(order);
               assert.deepEqual(await w.said(documentId), [
                 ['Pine door', '40'],
                 ['Oak table (TB-2)', '50'],
                 ['Shelf', '60'],
+                ['Pump', '65'],
                 ['Lamp with a green shade', '70'],
               ]);
               assert.equal(again.notes.length, 1);
               for (const [k, words] of typed.entries())
-                assert.equal(again.notes[0]!.includes(`“${words}”`), k < 3);
-              assert.equal(await w.issue(documentId, '220'), 'succeeded');
+                assert.equal(again.notes[0]!.includes(`“${words}”`), k < 4);
+              assert.equal(await w.issue(documentId, '285'), 'succeeded');
             },
           );
 

@@ -26,6 +26,11 @@
           "file": "test/postgres/invoice-words.test.ts",
           "name": "Collect: each line says the record it is for; its words may be corrected and stay",
           "expected": "succeeded|changed by hand"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "what the button copies is billed, not words; a text nothing copies stays free",
+          "expected": "succeeded|Serial"
         }
       ]
     },
@@ -48,7 +53,7 @@
     },
     {
       "name": "invoice-words-kept-for-the-same-claim-only",
-      "claim": "Words typed on a line are not carried onto a line that bills another amount.",
+      "claim": "Words typed on a line are not carried onto a line that bills another amount, account, tax or copied value.",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
       "original": "    if (!claim.every(({ fieldId, value }) => same(row.cells[fieldId], value)))",
       "replacement": "    if (!claim.length)",
@@ -58,8 +63,8 @@
       "kills": [
         {
           "file": "test/postgres/invoice-words.test.ts",
-          "name": "typed words stay while the button would still say the same",
-          "expected": "Hall table"
+          "name": "typed words never stay beside other goods at the same amount",
+          "expected": "Pump"
         }
       ]
     },
@@ -77,6 +82,11 @@
           "file": "test/postgres/invoice-words.test.ts",
           "name": "typed words stay while the button would still say the same",
           "expected": "Hall chair"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "typed words never stay beside other goods at the same amount",
+          "expected": "Lamp with a green shade"
         }
       ]
     },
@@ -150,6 +160,11 @@
           "file": "test/unit/invoice-words.test.ts",
           "name": "in a whole business the text of an invoice line stays words; a unit does not",
           "expected": "lines_unit"
+        },
+        {
+          "file": "test/unit/invoice-words.test.ts",
+          "name": "a text a button copies is what it bills; a text nothing copies stays free",
+          "expected": "serial"
         }
       ]
     },
@@ -227,7 +242,7 @@
         {
           "file": "test/postgres/invoice-words.test.ts",
           "name": "words added to a live button: the next press says them, on its open draft too, and an issued invoice keeps what it said",
-          "expected": "Oak table"
+          "expected": "Typed"
         }
       ]
     },
