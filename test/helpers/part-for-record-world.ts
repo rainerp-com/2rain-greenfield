@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolConfig } from 'pg';
-import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
+import {
+  COMPOSED_APPLICATION_INVENTORY_SCOPE,
+  openCustomizeService,
+  startComposedApplication,
+} from '../../apps/api/src/composition-root.js';
 import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabilities.js';
 import {
   PROJECTION_FAMILY_IDS,
@@ -22,6 +26,7 @@ import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/s
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { projectionPayload } from '../compiler/helpers.js';
 import { migrationsDirectory } from './customization-fixture.js';
+import { closingOnFailure } from './closing-on-failure.js';
 import { rentalApplication } from './line-totals-fixture.js';
 import {
   ns,
@@ -65,6 +70,83 @@ export async function partForRecordWorld(
     providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
     writeInvariants: INVENTORY_WRITE_INVARIANTS,
   });
+  return partForRecordSteps(runtime, storage, connection, pool);
+}
+
+/** The same steps in a business on `authored` whose owner publishes a change
+ * through Customize, so that it can be rolled back and made again. */
+export async function partForRecordService(
+  authored: Json,
+  change: unknown,
+  tenantSlug: string,
+  connection: PoolConfig,
+  pool: Pool,
+) {
+  const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
+  const compiledApplication = rentalApplication(
+    authored as never,
+    customPermissionBindings(authored),
+  );
+  const app = await startComposedApplication({
+    databaseUrl,
+    tenantSlug,
+    port: 0,
+    compiledApplication,
+  });
+  return closingOnFailure(
+    () => app.close(),
+    async () => {
+      const opened = await openCustomizeService({
+        databaseUrl,
+        tenantSlug,
+        compiledApplication,
+      });
+      return closingOnFailure(
+        () => opened.close(),
+        async () => {
+          const { service } = opened;
+          const publish = async (change: unknown) => {
+            const drafted = await service.draft(change, 'visualBuilder');
+            assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
+            await service.approve(drafted.patchId);
+            const live = await service.activate(drafted.patchId);
+            assert.equal(live.status, 'activated', JSON.stringify(live));
+            return drafted;
+          };
+          await publish(change);
+          const { rows } = await pool.query<{ plan: StorageTargetPayloadV1 }>(
+            `SELECT north_star_internal.booking_projection(tenant_id, environment_id, release_id, 'storageTargetPayload') AS plan
+               FROM platform.active_release_pointers WHERE tenant_id = $1`,
+            [app.runtime.identity.tenantId],
+          );
+          const steps = await partForRecordSteps(
+            app.runtime,
+            rows[0]!.plan,
+            connection,
+            pool,
+          );
+          return {
+            ...steps,
+            service,
+            publish,
+            close: async () => {
+              await opened.close();
+              await app.close();
+            },
+          };
+        },
+      );
+    },
+  );
+}
+
+type Runtime = Awaited<ReturnType<typeof createComposedApplicationRuntime>>;
+async function partForRecordSteps(
+  runtime: Runtime,
+  storage: StorageTargetPayloadV1,
+  connection: PoolConfig,
+  pool: Pool,
+) {
   const world = worldOver(runtime, String(connection.database));
   const scope = await runtime.entry.run(manager, async (v) => [
     v.tenantId,
@@ -143,8 +225,8 @@ export async function partForRecordWorld(
 
   const place = (code: string) =>
     made('location', { code, name: code, type: ns + 'option.warehouse' });
-  const item = (sku: string) =>
-    made('item', { sku, name: `Sample ${sku}`, base_unit: 'EA' });
+  const item = (sku: string, more: Json = {}) =>
+    made('item', { sku, name: `Sample ${sku}`, base_unit: 'EA', ...more });
   const supplier = await made('party', {
     number: 'S-10',
     name: 'Supplier A',
@@ -192,11 +274,12 @@ export async function partForRecordWorld(
       readonly rate?: string;
     }[],
     draft = false,
+    at = main,
   ) => {
     const { recordId } = await world.create(
       ORDER,
       { name, currency: 'CAD' },
-      { supplier, location: main },
+      { supplier, location: at },
     );
     const lines: string[] = [];
     for (const [k, entry] of entries.entries())
@@ -223,6 +306,26 @@ export async function partForRecordWorld(
     if (!draft) await move(ORDER, recordId, 'open');
     return { recordId, lines };
   };
+  /** A saved order line for `line`, or the refusal it met. */
+  const orderLine = (
+    parent: string,
+    number: number,
+    productId: string,
+    quantity: string,
+    line: string,
+  ) =>
+    world.create(
+      `${ORDER}_lines`,
+      {
+        line_number: String(number),
+        description: 'Entry',
+        requested: quantity,
+        unit: 'EA',
+        unit_rate: '1',
+        amount: quantity,
+      },
+      { parent, product: productId, for_jobs: line },
+    );
   /** An arrival made ready, not yet received. */
   const arrival = async (
     name: string,
@@ -318,7 +421,25 @@ export async function partForRecordWorld(
     table,
     job,
     order,
+    orderLine,
     arrival,
+    /** One line's holds let go as on the reservation's own page. */
+    letGo: async (line: string) => {
+      const found = await pool.query<{ id: string }>(
+        `SELECT record_id::text AS id FROM ${table(entity('reservation')).name}
+          WHERE ${table(entity('reservation')).column(field('reservation_held_for_line'))} = $1
+            AND ${table(entity('reservation')).column(field('reservation_state'))} = $2`,
+        [line, `${ns}option.reservation_state_active`],
+      );
+      for (const { id } of found.rows)
+        succeeded(
+          await world.invoke('reservation_release', {
+            recordId: id,
+            expectedRevision: (await world.read('reservation', id)).revision,
+          }),
+        );
+      return found.rows.length;
+    },
     receive: (id: string) => posted(RECEIVE, id),
     tryReceive: (id: string) => post(RECEIVE, id),
     holds,

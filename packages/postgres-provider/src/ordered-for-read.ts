@@ -279,11 +279,12 @@ export function orderedForRead(
       const shelf = lineStockHoldIdentityKey(itemId, locationId);
       const left = free.get(shelf);
       if (left !== undefined)
-        free.set(shelf, left - decimalUnits(String(count)));
+        free.set(
+          shelf,
+          unitsDecimal(decimalUnits(left) - decimalUnits(String(count))),
+        );
     }
-    return new Map(
-      [...free].map(([shelf, quantity]) => [shelf, unitsDecimal(quantity)]),
-    );
+    return free;
   };
 
   /** The orders of this type still in draft, to add more to. */

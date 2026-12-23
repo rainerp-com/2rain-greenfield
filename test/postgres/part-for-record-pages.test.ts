@@ -23,7 +23,12 @@ import {
   relation,
   withOrderingFor,
 } from '../helpers/part-for-record-designs.js';
+import { extraSentences, supplyWords } from '../../apps/web/src/ordered-for.js';
 import { partForRecordWorld } from '../helpers/part-for-record-world.js';
+import {
+  seatStaffAccount,
+  switchStockTracking,
+} from '../helpers/stock-tracking-owner.js';
 import { withReadSnapshot } from '../../packages/postgres-provider/src/request-context.js';
 import { orderedForRead } from '../../packages/postgres-provider/src/ordered-for-read.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
@@ -194,6 +199,7 @@ test(
                 orderId: order.recordId,
                 order: 'Order 1',
                 status: 'draft',
+                misfit: null,
                 ordered: '4',
                 received: '0',
                 expected: companyDay(3),
@@ -276,6 +282,150 @@ test(
             const supply = await page(gone.recordId);
             assert.equal(supply.offered, false);
             assert.equal(await offer(gone.recordId), null);
+          });
+
+          await t.test('ordered twice is never without a word', async () => {
+            const gasket = await w.item('GASKET');
+            const j = await w.job('Job 14', [[gasket, '3']]);
+            const beyond = (quantity: string, lineId: string | null = null) =>
+              as((view) =>
+                orderedFor.beyond(view, COMPANY, entity(ORDER), [
+                  {
+                    lineId,
+                    values: {
+                      [relation(FOR_JOB)]: j.lines[0]!,
+                      [relation(`${ORDER}_lines_product`)]: gasket,
+                      [field(`${ORDER}_lines_requested`)]: quantity,
+                    },
+                  },
+                ]),
+              );
+            // Two forms open: each starts with 3, and neither is over.
+            const [ann, bob] = [
+              await offer(j.recordId),
+              await offer(j.recordId),
+            ];
+            assert.deepEqual(
+              [ann, bob].map((o) => o?.lines.map((l) => l.quantity)),
+              [['3'], ['3']],
+            );
+            assert.deepEqual(await beyond('3'), []);
+            assert.deepEqual(await beyond('5'), [], 'nothing covers it yet');
+            const first = await w.order('PO-7', [
+              { item: gasket, quantity: '3', for: j.lines[0]! },
+            ]);
+            // The second save is asked, by name and figure, then goes through.
+            const asked = await beyond('3');
+            assert.deepEqual(
+              extraSentences(asked),
+              [
+                'Job 14, line 1 · Sample GASKET: still needs 3, with 3 already coming on PO-7. 3 of the 3 on this order would be free stock.',
+              ],
+              'a line that is covered already is ordered again without a word',
+            );
+            assert.deepEqual(await beyond('3', first.lines[0]!), []);
+            orderedFor.agree(asked);
+            const second = await w.order('PO-8', [
+              { item: gasket, quantity: '3', for: j.lines[0]! },
+            ]);
+            const words = async () =>
+              supplyWords(await page(j.recordId))!.notes;
+            const twice = {
+              kind: 'shared',
+              needs: '3',
+              coming: '6',
+              least: '0',
+              most: '3',
+            };
+            for (const { recordId } of [first, second])
+              assert.deepEqual(
+                (await purposes(recordId)).map(([, , says]) => says),
+                [twice],
+                'both orders say that all of it will be held',
+              );
+            assert.deepEqual(await words(), [
+              'Line 1 · Sample GASKET: 6 EA still to come, and it needs 3 EA. What comes first is held, up to that; the rest is free stock.',
+            ]);
+            await w.receive(
+              await w.arrival('Truck 14', first.recordId, [
+                {
+                  item: gasket,
+                  quantity: '3',
+                  origin: first.lines[0]!,
+                  cost: '1',
+                },
+              ]),
+            );
+            assert.deepEqual(
+              [
+                (await purposes(first.recordId))[0]![2],
+                (await purposes(second.recordId))[0]![2],
+              ],
+              [{ kind: 'done' }, { kind: 'less', needs: '0' }],
+            );
+            assert.deepEqual(await words(), [
+              'Line 1 · Sample GASKET: 3 EA here and held for this record. Nobody else can take it.',
+              'Line 1 · Sample GASKET: 3 EA still to come, and it needs no more. What comes is free stock.',
+            ]);
+            // What is held can be let go from here, one hold at a time.
+            assert.deepEqual(
+              (await page(j.recordId)).lines[0]!.letGo.map((h) => h.quantity),
+              ['3'],
+            );
+          });
+
+          await t.test('only what still fits counts for a line', async () => {
+            const [bolt, nut] = [await w.item('BOLT'), await w.item('NUT')];
+            const yard = await w.place('YARD');
+            const [tenantId, environmentId] = w.scope as [string, string];
+            const scope = { tenantId, environmentId };
+            await switchStockTracking(
+              pool,
+              scope,
+              await seatStaffAccount(pool, scope, 'staff-owner'),
+              COMPANY,
+            );
+            const lot = await w.item('LOT', {
+              tracking: `northstar.app:option.item_tracking_batch`,
+            });
+            const j = await w.job('Job 20', [
+              [bolt, '3'],
+              [bolt, '2'],
+              [lot, '4'],
+            ]);
+            const other = await w.order('PO-20', [
+              { item: nut, quantity: '3', for: j.lines[0]! },
+              { item: lot, quantity: '4', for: j.lines[2]! },
+            ]);
+            const away = await w.order(
+              'PO-21',
+              [{ item: bolt, quantity: '2', for: j.lines[1]! }],
+              false,
+              yard,
+            );
+            assert.deepEqual(
+              (await row(j.recordId)).map(([, , toOrder]) => toOrder),
+              ['3', '2', '0'],
+              'an order of another part or for another place counts for the line',
+            );
+            assert.deepEqual(supplyWords(await page(j.recordId))!.notes, [
+              'Line 1 · Sample BOLT: 3 EA still to order.',
+              'Line 1 · Sample BOLT: PO-20 brings another part than this line now asks for. It is not counted for this line.',
+              'Line 2 · Sample BOLT: 2 EA still to order.',
+              'Line 2 · Sample BOLT: PO-21 goes to another place than this line is taken from. It is not counted for this line.',
+              'Line 3 · Sample LOT is followed by lot or serial number, so nothing is held by itself. Take it when it is here, and choose its number then.',
+            ]);
+            assert.deepEqual(
+              [
+                ...(await purposes(other.recordId)),
+                ...(await purposes(away.recordId)),
+              ].map(([, , says]) => says),
+              [
+                { kind: 'otherItem' },
+                { kind: 'followed' },
+                { kind: 'otherPlace' },
+              ],
+            );
           });
 
           await t.test('what a person may not read is not told', async () => {

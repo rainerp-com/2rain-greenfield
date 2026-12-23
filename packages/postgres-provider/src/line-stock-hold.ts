@@ -1637,16 +1637,18 @@ export async function freeOnShelves(
   scope: Scope,
   company: string,
   shelves: readonly { readonly item: string; readonly location: string }[],
-): Promise<Map<string, bigint>> {
+): Promise<Map<string, string>> {
   const cols = holdColumns(target);
   if (!cols) throw new Error('line-stock hold storage is missing');
-  const free = new Map<string, bigint>();
+  const free = new Map<string, string>();
   for (const { item, location } of shelves) {
     const key = lineStockHoldIdentityKey(item, location);
     if (!free.has(key))
       free.set(
         key,
-        await freeAt(client, cols, scope, company, item, location, false),
+        fulfillmentDecimal(
+          await freeAt(client, cols, scope, company, item, location, false),
+        ),
       );
   }
   return free;

@@ -42,6 +42,8 @@ export const companyDay = (days = 0) =>
     timeZone: 'America/Edmonton',
   });
 
+const product = { label: 'Product', target: entity('item') };
+
 const drafted = (
   authored: unknown,
   label: string,
@@ -57,7 +59,6 @@ const drafted = (
       document,
     ),
   );
-const product = { label: 'Product', target: entity('item') };
 
 /** Jobs, orders and arrivals, before anything is ordered for a job. */
 export function withoutOrderingFor(holding = false): Json {
@@ -94,7 +95,12 @@ export function withoutOrderingFor(holding = false): Json {
         },
       })
     : reopened;
-  const orders = drafted(held, 'Orders', {
+  return withOrders(held);
+}
+
+/** Orders whose lines count as On order, and arrivals matched to them. */
+export function withOrders(authored: unknown): Json {
+  const orders = drafted(authored, 'Orders', {
     linesLabel: 'Entries',
     valueLabel: 'Requested',
     columns: [
@@ -115,12 +121,15 @@ export function withoutOrderingFor(holding = false): Json {
   });
 }
 
-/** The same with the box ticked: an order can be made for a job. */
-export function withOrderingFor(holding = false): Json {
-  const base = withoutOrderingFor(holding);
-  const change = draftRecordAdditions(base, entity(JOB), {
+/** The box ticked: an order can be made for a job. */
+export function orderingChange(base: Json, record = JOB) {
+  const change = draftRecordAdditions(base, entity(record), {
     orderedOn: { recordType: entity(ORDER), expected: true },
   });
   assert.ok(change, 'the box is not offered');
-  return changed(base, change);
+  return change;
+}
+export function withOrderingFor(holding = false): Json {
+  const base = withoutOrderingFor(holding);
+  return changed(base, orderingChange(base));
 }
