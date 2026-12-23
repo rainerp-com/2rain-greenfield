@@ -1,10 +1,11 @@
 {
   "packet": "PART-FOR-JOB-1",
   "rationale": {
-    "unobserved": "PART-FOR-JOB-1 lets what a record's lines are short of be ordered for them (`operations[].lineStock.host.orderedOn`), with an optional date the order is expected on. An owner chooses it in the Builder; no first-party sample declares it, and its absence is every published design, whose receipts hold nothing. The binding and its refusals are exercised in test/unit/part-for-record.test.ts, what is held and let go on PostgreSQL in test/postgres/part-for-record-hold.test.ts, what the pages say in part-for-record-pages.test.ts, the cost to the cent in part-for-record-cost.test.ts, and the whole by clicking in owner-clicks-part-for-record.test.ts."
+    "unobserved": "PART-FOR-JOB-1 lets what a record's lines are short of be ordered for them (`operations[].lineStock.host.orderedOn`), with an optional date the order is expected on. An owner chooses it in the Builder; no first-party sample declares it, and its absence is every published design, whose receipts hold nothing. `keptReleases` names the moves that ended the record before a way back was added, and is absent until one is. The binding and its refusals are exercised in test/unit/part-for-record.test.ts, what is held and let go on PostgreSQL in test/postgres/part-for-record-hold.test.ts, what the pages say in part-for-record-pages.test.ts, two people at one moment in part-for-record-races.test.ts, going back to a design without it in part-for-record-rollback.test.ts, the cost to the cent in part-for-record-cost.test.ts, and the whole by clicking in owner-clicks-part-for-record.test.ts."
   },
   "obligationKinds": [
     "authoredLanguage:$.operations[].lineStock.host.orderedOn.$presence",
-    "authoredLanguage:$.operations[].lineStock.host.orderedOn.expected.$presence"
+    "authoredLanguage:$.operations[].lineStock.host.orderedOn.expected.$presence",
+    "authoredLanguage:$.operations[].lineStock.host.orderedOn.keptReleases.$presence"
   ]
 }
