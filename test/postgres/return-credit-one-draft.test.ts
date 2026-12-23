@@ -30,7 +30,7 @@ test('one lowered draft at a time, and no advice that is then refused', async (t
     async (f) => {
       const session = await passkeyPlanningSession(f);
       const w = await returnCreditBench(f, session);
-      const { issued, voided, given, sold, page, credited, press } =
+      const { issued, voided, given, sold, page, credited, draftsOf, press } =
         await slipCredits(w, 'KIT-7');
 
       // Review round 3: the second draft would hide why the first is low.
@@ -44,9 +44,7 @@ test('one lowered draft at a time, and no advice that is then refused', async (t
             const one = await given(s.second, '5');
             await s.back(0, '2');
             await w.done(w.draftCredit(s.id));
-            const [draft] = (await w.credits()).filter(
-              (c) => c.state === 'draft',
-            );
+            const [draft] = await draftsOf(s);
             assert.deepEqual(
               [draft!.invoice, draft!.lines.map((l) => [l.quantity, l.amount])],
               [s.first.id, [['2', '5']]],
@@ -63,9 +61,7 @@ test('one lowered draft at a time, and no advice that is then refused', async (t
             if (removed) {
               await w.discard(draft!);
               await w.done(w.draftCredit(s.id));
-              const both = (await w.credits()).filter(
-                (c) => c.state === 'draft',
-              );
+              const both = await draftsOf(s);
               assert.deepEqual(
                 both
                   .map((c) => [
@@ -128,7 +124,7 @@ test('one lowered draft at a time, and no advice that is then refused', async (t
         await voided(two);
         await voided(one);
         await w.done(w.draftCredit(s.id));
-        const both = (await w.credits()).filter((c) => c.state === 'draft');
+        const both = await draftsOf(s);
         assert.deepEqual(
           both
             .map((c) => [

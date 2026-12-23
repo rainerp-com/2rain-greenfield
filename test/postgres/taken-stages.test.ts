@@ -102,7 +102,11 @@ test('a cancelled order bills no slip, and every place says what is lost', async
       [35],
       'a line that is still true was taken off its draft',
     );
-    const pressed = await press(returned.id);
+    const pressed = await press(returned.id).catch((error: unknown) =>
+      assert.fail(
+        `goods that came back stay on a draft that Issue refuses: ${String(error)}`,
+      ),
+    );
     assert.deepEqual(
       [pressed.drafted, pressed.withdrawn, await shown(stale)],
       [0, 1, []],

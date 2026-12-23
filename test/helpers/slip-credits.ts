@@ -111,6 +111,13 @@ export async function slipCredits(
     assert.equal(shown?.kind, 'preview', JSON.stringify(shown));
     return (shown as { summary: string }).summary;
   };
+  /** The open drafts for the bills of this order, of no other. */
+  const draftsOf = async (order: Sold) =>
+    (await w.credits()).filter(
+      (c) =>
+        c.state === 'draft' &&
+        [order.first.id, order.second.id].includes(c.invoice),
+    );
   /** The one draft the button makes, checked, reviewed and issued. */
   const credited = async (
     order: Sold,
@@ -120,7 +127,7 @@ export async function slipCredits(
     review?: string,
   ) => {
     await w.done(w.draftCredit(order.id));
-    const drafts = (await w.credits()).filter((c) => c.state === 'draft');
+    const drafts = await draftsOf(order);
     assert.deepEqual(
       drafts.map((c) => [
         c.invoice,
@@ -154,6 +161,7 @@ export async function slipCredits(
     page,
     summary,
     credited,
+    draftsOf,
     press,
     used,
     uses,
