@@ -79,6 +79,25 @@ async function openWorld() {
       [tenantId, environmentId, randomUUID(), buyerId, roleId, COMPANY],
     );
   };
+  const clock = (instant: string) =>
+    admin.query('UPDATE public.booking_test_clock SET instant=$1', [instant]);
+  /** The physical table a record is stored in, for raw locks. */
+  const tableOf = async (recordId: string) => {
+    const tables = await admin.query<{ name: string }>(
+      "SELECT table_name AS name FROM information_schema.columns WHERE table_schema='north_star_module' AND column_name='record_id' AND data_type='uuid'",
+    );
+    for (const { name } of tables.rows)
+      if (
+        (
+          await admin.query(
+            `SELECT 1 FROM north_star_module."${name}" WHERE record_id=$1`,
+            [recordId],
+          )
+        ).rowCount
+      )
+        return `north_star_module."${name}"`;
+    throw new Error('the record was not found');
+  };
   const visit = async (name: string, booked = false) => {
     const made = await world.create('custom_visit', {
       name,
@@ -86,6 +105,7 @@ async function openWorld() {
     });
     if (!booked) return { id: made.recordId, bookingId: null };
     const u = await unit(`U-${name}`);
+    await clock('2031-03-04T00:00:00Z');
     const invoke = async (
       verb: string,
       args: Readonly<Record<string, ImmutableJsonValue>>,
@@ -205,6 +225,7 @@ async function openWorld() {
     state,
     states,
     booking,
+    tableOf,
   };
 }
 type World = Awaited<ReturnType<typeof openWorld>>;
@@ -241,7 +262,7 @@ test('L1: one confirmation hands the unit over, sends the visit out and starts t
   const written = async () =>
     (
       await w.admin.query<{ n: string }>(
-        'SELECT count(*)::text AS n FROM platform.trust_business_change_documents WHERE record_id=ANY($1::uuid[])',
+        'SELECT count(*)::text AS n FROM platform.trust_business_change_documents WHERE record_id=ANY($1::text[])',
         [[delivery, visit.id, job]],
       )
     ).rows[0]!.n;
@@ -314,34 +335,37 @@ test('L3: two people press two actions whose lists touch the same records in opp
 
 test('L4: the locks of a list are taken in one order, whatever the owner’s order', async () => {
   const w = await opened();
-  const visit = await w.visit('L4');
+  const visit = await w.visit('L4', true);
   const job = await w.job('J-L4');
-  const pickup = await w.host('pickup', 'P-L4', visit.id, job);
-  const prepared = await w.review('pickup', pickup);
-  // Another person holds the JOB, the first record of the common order; the
-  // list's own first step is the job as well, its second the visit.
+  const delivery = await w.host('delivery', 'D-L4', visit.id, job);
+  const prepared = await w.review('delivery', delivery);
+  // Another person holds the JOB, the first record of the common order and
+  // the last step of this list; its first two steps are on the visit.
   const other = await w.admin.connect();
   try {
-    const table = (
-      await other.query<{ name: string }>(
-        `SELECT table_name AS name FROM information_schema.columns WHERE table_schema='north_star_module' AND table_name LIKE '%custom_job' LIMIT 1`,
-      )
-    ).rows[0]!.name;
+    const [jobs, visits] = [await w.tableOf(job), await w.tableOf(visit.id)];
     await other.query('BEGIN');
-    await other.query(
-      `SELECT 1 FROM north_star_module."${table}" WHERE record_id=$1 FOR UPDATE`,
-      [job],
+    await other.query(`SELECT 1 FROM ${jobs} WHERE record_id=$1 FOR UPDATE`, [
+      job,
+    ]);
+    const pressed = w.confirm('delivery', prepared);
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    const free = await other
+      .query(`SELECT 1 FROM ${visits} WHERE record_id=$1 FOR UPDATE NOWAIT`, [
+        visit.id,
+      ])
+      .then(
+        () => true,
+        () => false,
+      );
+    await other.query('ROLLBACK');
+    const { outcome } = await pressed;
+    assert.equal(
+      free,
+      true,
+      'the list held the visit while it waited for the job',
     );
-    const pressed = w.confirm('pickup', prepared);
-    await new Promise((resolve) => setTimeout(resolve, 700));
-    // While the press waits for the job it holds nothing that sorts after it.
-    const visits = table.replace(/custom_job$/u, 'custom_visit');
-    await other.query(
-      `SELECT 1 FROM north_star_module."${visits}" WHERE record_id=$1 FOR UPDATE NOWAIT`,
-      [visit.id],
-    );
-    await other.query('COMMIT');
-    assert.equal((await pressed).outcome, 'done');
+    assert.equal(outcome, 'done');
   } finally {
     await other.query('ROLLBACK').catch(() => undefined);
     other.release();
