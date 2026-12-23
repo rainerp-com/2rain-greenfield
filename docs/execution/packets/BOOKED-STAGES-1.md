@@ -1,7 +1,7 @@
 # BOOKED-STAGES-1 — one booked record with stock, stages, amounts and a document to sign, by clicking
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51294385989
 Lane 2026-12-22 and 23, `packet/BOOKED-STAGES-1`. Holds `packet/BATCH-256` d8c936bb3 (batches 253 to 256 with every packet this one rests on). Design: RENTAL-JOURNEY-1, P2 and P6.
 Migrations: none. Since batch 258: operation reader rung 160; shards 260 to 265 (153 and 252 to 257 in the lane).
 
