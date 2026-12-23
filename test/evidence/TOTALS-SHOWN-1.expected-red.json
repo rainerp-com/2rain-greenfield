@@ -199,6 +199,42 @@
           "expected": "SHOWN_TOTAL_READER_MISMATCH"
         }
       ]
+    },
+    {
+      "name": "totals-shown-only-asked",
+      "claim": "A total nobody asked for is named as withheld, not answered: were it answered, or a formula over it worked out, the read would cost what it was meant to save.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "    if (narrowed || (only && !only.has(rollup.fieldId))) {\n",
+      "replacement": "    if (narrowed) {\n",
+      "test": {
+        "files": ["test/postgres/time-totals.test.ts"],
+        "namePattern": "^TOTALS-SHOWN-1: a read that shows some totals works out no other clocked one, and names each as withheld$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-totals.test.ts",
+          "name": "TOTALS-SHOWN-1: a read that shows some totals works out no other clocked one, and names each as withheld",
+          "expected": "clock_entries"
+        }
+      ]
+    },
+    {
+      "name": "totals-shown-cost-total-named",
+      "claim": "A total over an item's cost reads “not shown to you” on the page, the words the list says, for a person without the right to costs.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "isTotal(view, column.field)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/totals-shown-cost.test.ts"],
+        "namePattern": "^a total over an item’s cost is not shown to a person without the cost right, in the same words on the page and in the list$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/totals-shown-cost.test.ts",
+          "name": "a total over an item’s cost is not shown to a person without the cost right, in the same words on the page and in the list",
+          "expected": "not shown to you"
+        }
+      ]
     }
   ]
 }

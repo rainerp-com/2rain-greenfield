@@ -271,6 +271,7 @@ import type {
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import {
   registeredSemanticQueryFromPinnedView,
+  totalsRead,
   SEMANTIC_QUERY_REQUEST_VERSION,
   SemanticQueryPolicyDeniedError,
   type SemanticQueryResultEnvelope,
@@ -4661,6 +4662,8 @@ async function listTotals(
   const companies = legalEntitySelectionForSurface(binding, url);
   const one = scope?.cardinality === 'exactlyOne';
   const fields = shown.map((column) => column.field);
+  // One read a row: a total this list does not show is not worked out for it.
+  const onlyTotals = totalsRead(get?.queryType === 'get' ? get : {}, fields);
   return {
     totals: await readListTotals({
       fields,
@@ -4670,23 +4673,30 @@ async function listTotals(
         get?.queryType === 'get' &&
         !!get.rollups?.some(
           (total) =>
-            total.source === 'timeEntries' ||
-            total.aggregandTotal?.source === 'timeEntries',
+            onlyTotals.has(total.fieldId) &&
+            (total.source === 'timeEntries' ||
+              total.aggregandTotal?.source === 'timeEntries'),
         ),
       read: async ({ recordId, archived }) => {
         if (one && companies.length !== 1)
           return 'Choose one company to see this total.';
-        const result = await queryGateway.invoke(view, {
-          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-          queryId,
-          arguments: {
-            recordId,
-            includeArchived: archived,
-            ...(scope && {
-              [scope.operand.parameterId]: one ? companies[0]! : [...companies],
-            }),
+        const result = await queryGateway.invoke(
+          view,
+          {
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+            queryId,
+            arguments: {
+              recordId,
+              includeArchived: archived,
+              ...(scope && {
+                [scope.operand.parameterId]: one
+                  ? companies[0]!
+                  : [...companies],
+              }),
+            },
           },
-        });
+          { onlyTotals },
+        );
         return result.outcome === 'exact' ? result.records[0] : undefined;
       },
       text: (record, field) =>

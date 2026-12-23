@@ -19,6 +19,7 @@ import { SHOWN_TOTAL_SURFACE_READER } from '../../packages/canonical-model/src/c
 import {
   PROJECTION_FAMILY_IDS,
   type CompileResult,
+  type ProjectionFamilyId,
 } from '../../packages/compiler/src/index.js';
 import {
   applyCustomizationPatches,
@@ -457,7 +458,7 @@ async function overCompiled(
     environmentId: 'c2000000-0000-4000-8000-000000000002',
     principalId: 'c3000000-0000-4000-8000-000000000003',
   };
-  const of = (familyId: string) => ({
+  const of = (familyId: ProjectionFamilyId) => ({
     ...compiled.bundle.releaseManifest.projections.find(
       (reference) => reference.familyId === familyId,
     ),
@@ -656,7 +657,11 @@ test('where one value’s measure cannot be told, nothing worked out from it nam
       },
     ],
     (id) =>
-      ({ fee: cad as never, amount: stored as never, currency: 'number' })[id],
+      id === 'fee'
+        ? (cad as never)
+        : id === 'amount'
+          ? (stored as never)
+          : undefined,
   );
   const shown = (id: string) =>
     totalText(measures.get(id)!, '50.00', { values: { currency: 'USD' } });

@@ -29,7 +29,11 @@ import {
   withTrustedRequestRead,
 } from '../../packages/postgres-provider/src/request-context.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
-import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
+import {
+  registeredSemanticQueryFromPinnedView,
+  SEMANTIC_QUERY_REQUEST_VERSION,
+  totalsRead,
+} from '../../packages/runtime/src/semantic-query-gateway.js';
 import { COMPANY, NS, type DemoActor } from '../agent/agent-world.js';
 import {
   ENTRIES_PERMISSION,
@@ -869,6 +873,41 @@ test('review 5: the record page shows a clocked total with the open-clock note, 
   } finally {
     await restore();
   }
+});
+
+test('TOTALS-SHOWN-1: a read that shows some totals works out no other clocked one, and names each as withheld', async () => {
+  const { w, at } = await world();
+  const j = await job(w, 'J-ONLY', '2');
+  const ro = await order(w, 'RO-ONLY', j);
+  await clocked(w, at, ro, 30);
+  const only = (local: string, recordId: string, shown: readonly string[]) =>
+    w.run('manager', async (view) => {
+      const get = registeredSemanticQueryFromPinnedView(view, GET(local));
+      assert.ok(get?.queryType === 'get');
+      const result = await w.world.runtime.queryGateway.invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId: GET(local),
+          arguments: { recordId, [GET_SCOPE(local)]: COMPANY },
+        },
+        { onlyTotals: totalsRead(get, shown) },
+      );
+      const { values, withheldFieldIds = [] } = result.records[0]!;
+      return { values, withheld: withheldFieldIds };
+    });
+  const one = await only(REPAIR, ro, [ORDER_HOURS]);
+  assert.equal(one.values[ORDER_HOURS], '0.5');
+  assert.deepEqual(
+    [...one.withheld].sort(),
+    [ORDER_ENTRIES, ORDER_SUB_HOURS].sort(),
+  );
+  // A formula brings the totals it reads; one nobody asked for tells nothing.
+  const percent = await only(JOB, j, [JOB_PERCENT]);
+  assert.equal(percent.values[JOB_PERCENT], '25');
+  const none = await only(JOB, j, []);
+  assert.deepEqual([...none.withheld].sort(), [JOB_HOURS, JOB_PERCENT].sort());
+  assert.equal(Object.hasOwn(none.values, JOB_PERCENT), false);
 });
 
 // BATCH-250A (LABOUR-COST-1 review M4): a workflow's own identity (its

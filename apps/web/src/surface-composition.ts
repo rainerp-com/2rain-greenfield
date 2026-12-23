@@ -76,6 +76,7 @@ import {
 } from './surface-contract.js';
 import {
   displayFieldValue,
+  isTotal,
   presentedField,
   text,
 } from './field-value-format.js';
@@ -661,9 +662,11 @@ async function present(
       continue;
     }
     if (record.withheldFieldIds?.includes(column.field)) {
-      cells[column.columnId] = itemCostFieldIds(view).has(column.field)
-        ? NAME_NOT_SHOWN
-        : 'Unavailable';
+      // A total withheld here is named in the list with the same words.
+      cells[column.columnId] =
+        itemCostFieldIds(view).has(column.field) || isTotal(view, column.field)
+          ? NAME_NOT_SHOWN
+          : 'Unavailable';
       continue;
     }
     const value = recordValue(record, column.field);

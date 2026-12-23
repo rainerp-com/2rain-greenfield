@@ -224,6 +224,10 @@ function totalMeasure(
   return measures.get(fieldId);
 }
 
+/** TOTALS-SHOWN-1: the field is a total, or a formula over totals. */
+export const isTotal = (view: RequestRuntimeView, fieldId: string): boolean =>
+  totalMeasure(view, fieldId) !== undefined;
+
 /** A total's figure with its currency or unit, read on its own record. */
 export function totalText(
   measure: Measured,
