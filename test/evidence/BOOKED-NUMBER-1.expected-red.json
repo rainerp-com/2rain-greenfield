@@ -10,12 +10,17 @@
       "replacement": "IF false THEN PERFORM north_star_internal.booking_number_keep",
       "test": {
         "files": ["test/postgres/booked-number.test.ts"],
-        "namePattern": "^(BOOKED-NUMBER-1|BOOKED-NUMBER-1 ways:.*|BOOKED-NUMBER-1 supplier:.*|BOOKED-NUMBER-1 job:.*)$"
+        "namePattern": "^BOOKED-NUMBER-1"
       },
       "kills": [
         {
           "file": "test/postgres/booked-number.test.ts",
           "name": "BOOKED-NUMBER-1 ways: a transfer and an adjustment take D-1, never the booked D-2",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/booked-number.test.ts",
+          "name": "BOOKED-NUMBER-1 ship: what an order reserved before the booking does not take the booked number",
           "expected": "Missing expected rejection"
         },
         {
@@ -27,6 +32,36 @@
           "file": "test/postgres/booked-number.test.ts",
           "name": "BOOKED-NUMBER-1 job: a job on its own slip takes D-1, never the booked D-2",
           "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/booked-number.test.ts",
+          "name": "BOOKED-NUMBER-1 out: while D-2 is out it is not taken there under its number, whatever it is called now",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/booked-number.test.ts",
+          "name": "BOOKED-NUMBER-1 free: a cancelled booking, another unit in its place, or another number on the unit frees D-2",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/booked-number.test.ts",
+          "name": "BOOKED-NUMBER-1 several: every unit that is booked keeps its number, and only those",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/booked-number.test.ts",
+          "name": "BOOKED-NUMBER-1 lot: a booked unit of a lot keeps one of it; the rest may go, less what orders reserve",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/booked-number.test.ts",
+          "name": "BOOKED-NUMBER-1 at once: one books D-2 while another ships it; exactly one gets it and nothing is stuck",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/booked-number.test.ts",
+          "name": "BOOKED-NUMBER-1 names: who may not read the record is told it exists, who may not read bookings gets no name",
+          "expected": "a booked number left"
         }
       ]
     },
@@ -38,7 +73,7 @@
       "replacement": "IF false THEN",
       "test": {
         "files": ["test/postgres/booked-number.test.ts"],
-        "namePattern": "^(BOOKED-NUMBER-1|BOOKED-NUMBER-1 reserve:.*)$"
+        "namePattern": "^BOOKED-NUMBER-1"
       },
       "kills": [
         {
@@ -56,7 +91,7 @@
       "replacement": "    WHERE false) o WHERE o.number<>'';\n  FOR link IN SELECT value FROM jsonb_array_elements(north_star_internal.booked_stock_plan(t,e,r)->'links') WHERE value->'numbers'<>'[]' LOOP\n    RETURN QUERY EXECUTE format('SELECT DISTINCT h.entity_id,h.record_id,h.item_id,h.location_id,false,k.number\n        FROM jsonb_to_recordset($1) h(entity_id text,record_id uuid,item_id uuid,location_id uuid,is_out boolean)\n        JOIN north_star_module.%1$I u ON (u.tenant_id,u.environment_id,u.legal_entity_id,u.record_id)=($2,$3,$4,h.record_id)\n        CROSS JOIN LATERAL (SELECT north_star_internal.stock_number_key(to_jsonb(u)->>name) FROM jsonb_array_elements_text($5) name) k(number)\n        WHERE h.entity_id=$6 AND",
       "test": {
         "files": ["test/postgres/booked-number.test.ts"],
-        "namePattern": "^(BOOKED-NUMBER-1|BOOKED-NUMBER-1 out:.*)$"
+        "namePattern": "^BOOKED-NUMBER-1"
       },
       "kills": [
         {
@@ -74,13 +109,18 @@
       "replacement": "IF false THEN",
       "test": {
         "files": ["test/postgres/booked-number.test.ts"],
-        "namePattern": "^(BOOKED-NUMBER-1|BOOKED-NUMBER-1 lot:.*)$"
+        "namePattern": "^BOOKED-NUMBER-1"
       },
       "kills": [
         {
           "file": "test/postgres/booked-number.test.ts",
+          "name": "BOOKED-NUMBER-1 reserve: an order reserves D-1, never the booked D-2",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/booked-number.test.ts",
           "name": "BOOKED-NUMBER-1 lot: a booked unit of a lot keeps one of it; the rest may go, less what orders reserve",
-          "expected": "number itself is judged|Missing expected rejection"
+          "expected": "Missing expected rejection|number itself is judged"
         }
       ]
     },
@@ -110,13 +150,23 @@
       "replacement": "free.set(number, free.get(number)!);",
       "test": {
         "files": ["test/postgres/booked-number.test.ts"],
-        "namePattern": "^(BOOKED-NUMBER-1|BOOKED-NUMBER-1 pages:.*)$"
+        "namePattern": "^BOOKED-NUMBER-1"
       },
       "kills": [
         {
           "file": "test/postgres/booked-number.test.ts",
           "name": "BOOKED-NUMBER-1 pages: the sale lists D-1 only, says why D-2 is not there, and sells D-1",
-          "expected": "is booked for Smith"
+          "expected": "The input did not match"
+        },
+        {
+          "file": "test/postgres/booked-number.test.ts",
+          "name": "BOOKED-NUMBER-1 names: who may not read the record is told it exists, who may not read bookings gets no name",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/booked-number.test.ts",
+          "name": "BOOKED-NUMBER-1 clicks: receive D-1 and D-2, book D-2, try to sell it, sell D-1, hand D-2 over, take it back",
+          "expected": "no reason given|offered for sale|did not match"
         }
       ]
     },
@@ -128,7 +178,7 @@
       "replacement": "CASE WHEN true OR EXISTS (SELECT FROM platform.current_policy_memberships m",
       "test": {
         "files": ["test/postgres/booked-number.test.ts"],
-        "namePattern": "^(BOOKED-NUMBER-1|BOOKED-NUMBER-1 names:.*)$"
+        "namePattern": "^BOOKED-NUMBER-1"
       },
       "kills": [
         {
