@@ -249,6 +249,12 @@ versions, shown as "waiting on held version n", until cleared. A re-post or free
   In a transaction with a plan the writer accepts only entries whose rows are in it, read from stored rows: a slip at
   cost and a customer's invoice, in one company. Everything else keeps one entry in a transaction. The intercompany
   pair keeps its own rule. Another kind is added only together with every row it locks.
+  **Amended 2026-12-23 (LEDGER-ENTRIES-2): mirrors.** `platform.ledger_plan_mirrors` plans the undo of several entries:
+  the void of a customer's issued invoice and the whole put-back of a slip at cost, in one company. The caller names the
+  documents, the database finds their entries. First it asks, without waiting, for what a caller holds already: invoice
+  row, customer's key, supplied lines, recognition rows, place. Then it waits for: number series keys; the originals by
+  ID; items; stock period; books. Such a plan accepts those mirrors, each once, and no other entry. At commit each named
+  entry has its POSTED mirror, all of the day of the press; a put-back that could only be held refuses the press first.
 - **Holds, never drops.** All 15 reasons, classified:
   - *Input-derived (superseded by a later version):* unbalanced, unsupported currency, unrepresentable amount, source
     unreadable, tax evidence missing, rule ended, date moves across books start, predates rule.

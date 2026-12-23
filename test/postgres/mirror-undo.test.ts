@@ -1,3 +1,4 @@
+// postgres-suite: postgres-303 (estimate 190 s)
 /**
  * LEDGER-ENTRIES-2: one press takes back a press with two entries. The real
  * void and the real put-back, in one transaction, after `planJournalMirrors`.
@@ -11,6 +12,43 @@ import { mirrorUndoWorld } from '../helpers/mirror-undo-world.js';
 
 test('the undo of a unit out at cost and an issued invoice, in one press', async (t) => {
   const s = await mirrorUndoWorld('mirror-undo');
+
+  /** What a refused press may not change. */
+  const all = async () => ({
+    journal: await s.journal(),
+    stock: await s.stock(),
+    balances: await s.balances(),
+  });
+  const states = async (undo: {
+    order: string;
+    invoice: string;
+    back: string;
+  }) => [
+    await s.stateOf('invoice', undo.invoice),
+    await s.stateOf('work_order_lines_stock_return', undo.back),
+  ];
+
+  await t.test(
+    'U0: the put-back carries another day than today: refused at commit, nothing stays; with the moment of the press it is done',
+    async () => {
+      const undo = await s.prepare('U0', await s.sellByHand('U0', 2));
+      await s.dateBack(undo.back, 1);
+      const held = await all();
+      assert.match(
+        await s.undoBoth(await s.reviewAgain(undo)),
+        /ledger\.mirrorDay: /u,
+        'two days in one undo',
+      );
+      assert.deepEqual(await all(), held);
+      assert.deepEqual(await states(undo), ['open', 'ready']);
+      await s.dateBack(undo.back, 0);
+      assert.equal(await s.undoBoth(await s.reviewAgain(undo)), 'done');
+      assert.deepEqual(
+        (await s.journal()).slice(-2).map(({ day }) => day),
+        [s.today, s.today],
+      );
+    },
+  );
 
   await t.test(
     'U1: 9,400.00 of stock and an invoice of 11,300.00 are taken back in one press: two opposite entries of today, every figure as before',
@@ -58,25 +96,10 @@ test('the undo of a unit out at cost and an issued invoice, in one press', async
       for (const [code, net] of Object.entries(balances))
         assert.equal(net, before.balances[code] ?? 0, code);
       assert.deepEqual(await s.invoices('U1'), [
-        ['FN-000001', '11300', 'void'],
+        ['FN-000002', '11300', 'void'],
       ]);
     },
   );
-
-  /** What a refused press may not change. */
-  const all = async () => ({
-    journal: await s.journal(),
-    stock: await s.stock(),
-    balances: await s.balances(),
-  });
-  const states = async (undo: {
-    order: string;
-    invoice: string;
-    back: string;
-  }) => [
-    await s.stateOf('invoice', undo.invoice),
-    await s.stateOf('work_order_lines_stock_return', undo.back),
-  ];
 
   await t.test(
     'U2: the same press twice at once, and once more; the put-back first this time: each entry is mirrored once',
@@ -187,6 +210,14 @@ test('the undo of a unit out at cost and an issued invoice, in one press', async
       await refused('closed', /ledger\.closedBooks: 2099-12-31/u, () =>
         s.byHand.void(undo.invoice),
       );
+      let reached = false;
+      await s.undoBoth(await s.reviewAgain(undo), {
+        between: () => {
+          reached = true;
+          return Promise.resolve();
+        },
+      });
+      assert.equal(reached, false, 'closed, and the undo went on');
       await close(null);
       const fresh = await s.reviewAgain(undo);
       assert.equal(await s.undoBoth(fresh), 'done');
@@ -240,25 +271,92 @@ test('the undo of a unit out at cost and an issued invoice, in one press', async
   );
 
   await t.test(
-    'U8: one half was undone by hand in between: the press is refused as that button is, and the other half stays as it was',
+    'U8: one half was undone by hand in between: a void is not done twice, and the very put-back that was confirmed answers as it does when it is pressed again; no entry is mirrored twice',
     async () => {
-      for (const half of ['void', 'back'] as const) {
-        const undo = await s.prepare(`U8${half}`, await s.sell(`U8${half}`));
-        const go = () =>
-          half === 'void' ? s.byHand.void(undo.invoice) : s.byHand.back(undo.back);
-        assert.equal(await go(), 'done');
-        const held = await all();
-        const said = await s.undoBoth(undo, {
-          order: half === 'void' ? ['back', 'void'] : ['void', 'back'],
-        });
-        t.diagnostic(`${half} by hand first: ${said}`);
-        assert.notEqual(said, 'done');
-        assert.deepEqual(await all(), held, half);
-        assert.deepEqual(
-          await states(undo),
-          half === 'void' ? ['void', 'ready'] : ['open', 'done'],
-        );
+      const voided = await s.prepare('U8a', await s.sell('U8a'));
+      assert.equal(await s.byHand.void(voided.invoice), 'done');
+      const held = await all();
+      assert.match(
+        await s.undoBoth(voided, { order: ['back', 'void'] }),
+        /openItem\.recordChanged$/u,
+      );
+      assert.deepEqual(await all(), held);
+      assert.deepEqual(await states(voided), ['void', 'ready']);
+      const back = await s.prepare('U8b', await s.sell('U8b'));
+      const before = await all();
+      assert.equal(await s.byHand.back(back.back), 'done');
+      assert.equal(await s.undoBoth(back), 'done');
+      const after = await all();
+      assert.deepEqual(
+        after.journal.slice(before.journal.length).map(({ reason }) => reason),
+        ['stock.shipmentMirror', 'openItem.void'],
+      );
+      assert.equal(after.stock.cents, before.stock.cents + 940000);
+    },
+  );
+
+  const costAccount = (active: boolean) =>
+    s.admin.query(
+      `UPDATE platform.ledger_accounts SET active=${String(active)} WHERE account_code='5000'`,
+    );
+
+  await t.test(
+    'U9: the account of the cost is not active: the put-back could only be held, so the whole press is refused before anything is written; alone it is still held',
+    async () => {
+      const undo = await s.prepare('U9', await s.sell('U9'));
+      const held = await all();
+      await costAccount(false);
+      try {
+        for (const order of [
+          ['void', 'back'],
+          ['back', 'void'],
+        ] as const)
+          assert.match(
+            await s.undoBoth(undo, { order }),
+            /ledger\.mirrorAccountInactive: 5000$/u,
+            'half an undo',
+          );
+        assert.deepEqual(await all(), held);
+        assert.deepEqual(await states(undo), ['open', 'ready']);
+        assert.equal(await s.byHand.back(undo.back), 'done');
+        assert.deepEqual(await s.journal(), held.journal, 'held, as today');
+      } finally {
+        await costAccount(true);
       }
+      await s.release(undo.back);
+    },
+  );
+
+  await t.test(
+    'U11: a slip whose entry was held: while it is held the press is refused as the put-back alone is; released, its entry is mirrored like any other',
+    async () => {
+      await costAccount(false);
+      const id = await s.sell('U11').finally(() => costAccount(true));
+      const undo = await s.prepare('U11', id);
+      const held = await all();
+      assert.notEqual(await s.undoBoth(undo), 'done', 'a held slip was undone');
+      assert.deepEqual(await all(), held);
+      // Released after the door counted one entry: the old guard stands.
+      const late = await s.undoBoth(undo, {
+        between: () => s.release(undo.slip),
+      });
+      assert.match(
+        late,
+        /oneEntryPerTransaction|INVENTORY_POSTING_STORAGE_REJECTED/u,
+      );
+      const released = await all();
+      assert.equal(released.journal.length, held.journal.length + 1);
+      assert.equal(released.journal.at(-1)!.reason, 'stock.release');
+      assert.equal(await s.undoBoth(await s.reviewAgain(undo)), 'done');
+      assert.deepEqual(
+        (await s.journal())
+          .slice(-2)
+          .map(({ reason, lines }) => [reason, lines]),
+        [
+          ['openItem.void', ['1100 C 1130000', '4000 D 1130000']],
+          ['stock.shipmentMirror', ['1200 D 940000', '5000 C 940000']],
+        ],
+      );
     },
   );
 });

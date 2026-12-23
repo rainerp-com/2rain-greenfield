@@ -42,6 +42,7 @@ import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { postingRuleWriteOf } from './posting-rule-step.js';
 import {
   generationsOf,
+  lockConflict,
   type ListedStep,
   type Scope,
   type StepLockRecord,
@@ -132,19 +133,24 @@ export async function planJournalEntries(
 /**
  * LEDGER-ENTRIES-2: the one way in to undo several journal entries in one
  * transaction: a customer's issued invoice is voided AND a slip at cost is put
- * back whole, both or neither. It gives no right and undoes nothing: each undo
- * is the ordinary operation with its own review and confirmation, run inside
- * `commitConfirmedSteps` after this call. In this order the caller
- *  (1) takes the stock identity keys of what the slips took
- *      (`acquireStockIdentityLocks`), and of the part a merged one leads to;
- *  (2) takes the customer's key (`counterpartyLockText`);
- *  (3) locks its records in the one order of `lockStepRecords`: the pressed
- *      record, the invoice, each slip, its put-back, the record it was for;
- *  (4) calls this, once, before the first entry; and then undoes, in any order.
- * What it forgot of (1) to (3) is asked for here and never waited for: 55P03,
- * "try again", when somebody has it. `slips` are the stock transactions of the
- * slips (`documentStockCompanionId`), not their records. After the call the
- * transaction writes the named undos and no other entry, or nothing at all.
+ * back whole, both posted on the day of the press, or neither. It gives no right
+ * and undoes nothing. In this order, all inside one `commitConfirmedSteps`
+ * (`mirror-undo-world.ts` does exactly this and can be copied), the caller
+ *  1. takes the stock identity keys of what the slip took, and of the part a
+ *     merged one leads to (`acquireStockIdentityLocks`);
+ *  2. takes the customer's key (`counterpartyLockText`);
+ *  3. locks its records in one order (`lockStepRecords`): the pressed record,
+ *     the invoice, the slip, its put-back, the record the slip was for; and
+ *     the place of the goods, which is only named;
+ *  4. calls this, once, before the first entry; and
+ *  5. calls the ordinary operations, each with its own review and yes: Void of
+ *     the invoice, then the put-back, whose time is the moment of the press.
+ * What it forgot of 1 to 3 is asked for here and never waited for: "try again"
+ * when somebody has it. `slips` are stock transactions, not records:
+ * `transaction_id` of the slip's `platform.inventory_movement_facts`, by
+ * `source_record_id`. After the call the transaction writes the undos it named
+ * and no other entry. A list of steps does not get here: it has no step that
+ * voids or puts back. Who needs that widens the steps, never the kernel.
  */
 export async function planJournalMirrors(
   client: PoolClient,
@@ -177,6 +183,32 @@ export async function planJournalMirrors(
   );
   if (!held)
     throw Object.assign(new Error('ledger.planBusy'), { code: '55P03' });
+}
+
+/**
+ * The sentence for what the plan of an undo refuses, at the door or at commit;
+ * null for anything else, which the two operations say in their own words.
+ */
+export function mirrorRefusalSentence(error: unknown): string | null {
+  const text = error instanceof Error ? error.message : '';
+  const [, key, detail] = /^ledger\.([A-Za-z]+)(?:: (.+))?$/u.exec(text) ?? [];
+  const nothing = 'Nothing was undone.';
+  if (lockConflict(error))
+    return `${nothing} Somebody else is working on the same records; try again.`;
+  switch (key) {
+    case 'closedBooks':
+      return `${nothing} The books are closed through ${detail}, and both entries of an undo are dated today. Ask your bookkeeper to open the period, then try again.`;
+    case 'mirrorAccountInactive':
+      return `${nothing} The cost of the goods cannot be posted back: account ${detail} is not active. Ask your bookkeeper to make it active, then try again.`;
+    case 'mirrorDay':
+      return `${nothing} The invoice and the goods must be taken back on the same day, today. Set the date of the goods coming back to now, then try again.`;
+    case 'planMirrorMissing':
+      return `${nothing} The invoice and the goods are taken back together, and one of the two was not posted.`;
+    case 'planOneCompany':
+      return `${nothing} The invoice and the goods belong to different companies. Undo each in its own company.`;
+    default:
+      return null;
+  }
 }
 
 /**

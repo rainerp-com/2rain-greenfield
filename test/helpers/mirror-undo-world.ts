@@ -38,6 +38,7 @@ import {
   postingBefore,
   postingRelease,
   SLIP,
+  TAKE_SLIP,
 } from './step-posting-fixture.js';
 import { stepPostingWorld } from './step-posting-world.js';
 
@@ -81,7 +82,29 @@ export function undoRelease() {
     authored.package = before.package;
     before = authored;
   }
-  return postingRelease(before, [dateInvoice(before)], withReceiptBooks);
+  return postingRelease(before, [dateInvoice(before)], (authored) => {
+    const booked = withReceiptBooks(authored) as {
+      operations: { operationId: string }[];
+    };
+    // A move between two places, confirmed by a person, with no money moved.
+    return {
+      ...booked,
+      operations: booked.operations.map((operation) =>
+        operation.operationId === `${NS}:operation.inventory_transaction_post`
+          ? {
+              ...operation,
+              stockBinding: {
+                bindingVersion: 'stockAccounting/v1',
+                familyId: `${NS}:entity.inventory_transaction`,
+                effect: 'transfer',
+                assetRole: 'northstar.ledger:role.inventory_asset',
+                counterRole: 'northstar.ledger:role.inventory_asset',
+              },
+            }
+          : operation,
+      ),
+    };
+  });
 }
 
 export interface Undo {
@@ -136,7 +159,10 @@ export async function mirrorUndoWorld(name: string) {
       create: (local, values, relations) =>
         world.create(local, values, relations),
     },
-    { costs: ['9400'] },
+    {
+      costs: ['9400', '9400', '9400'],
+      effectiveAt: new Date(Date.now() - 3 * 86_400_000).toISOString(),
+    },
   );
   const today = (
     await admin.query<{ day: string }>(
@@ -313,6 +339,102 @@ export async function mirrorUndoWorld(name: string) {
     );
     return { id, issue: await reviewed(action('credit', 'issue'), id) };
   };
+  /** A waiting slip or put-back made to look prepared some days ago. */
+  const age = (entityId: string, field: string, id: string, days: number) => {
+    const at = s.column(entityId, `${NS}:field.${field}`);
+    return admin.query(
+      `UPDATE ${table(entityId)} SET ${at}=now()-make_interval(days => $2) WHERE record_id=$1`,
+      [id, days],
+    );
+  };
+  const dateBack = (back: string, daysAgo: number) =>
+    age(
+      BACK,
+      'custom_work_order_lines_stock_return_returned_at',
+      back,
+      daysAgo,
+    );
+  /** What the books hold back of one stock transaction is posted now. */
+  const release = async (sourceId: string) => {
+    const client = await admin.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `SELECT set_config('north_star.tenant_id',tenant_id::text,true), set_config('north_star.environment_id',environment_id::text,true)
+           FROM platform.active_release_pointers WHERE tenant_id=$1`,
+        [s.tenant],
+      );
+      await client.query(
+        `SELECT north_star_internal.stock_release_hold($1,transaction_id,now())
+           FROM (SELECT DISTINCT transaction_id FROM platform.inventory_movement_facts WHERE source_record_id=$2) one`,
+        [company, sourceId],
+      );
+      await client.query('COMMIT');
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  };
+  /** The same sale by its own buttons, the unit taken some days ago. */
+  const sellByHand = async (label: string, daysAgo: number) => {
+    const id = await open(label);
+    const issue = await s.draftByHand(label, id);
+    assert.equal(await issue(), 'done');
+    await world.invoke('custom_work_order_lines_stock_draft_take', {
+      recordId: id,
+    });
+    const slip = await one(
+      `SELECT record_id::text AS id FROM ${table(SLIP)} WHERE ${relation(`${NS}:relation.custom_work_order_lines_stock_slip_work_order`)}=$1`,
+      [id],
+    );
+    await age(
+      SLIP,
+      'custom_work_order_lines_stock_slip_taken_at',
+      slip,
+      daysAgo,
+    );
+    assert.equal(await (await reviewed(TAKE_SLIP, slip))(), 'done');
+    return id;
+  };
+  let shelf: string | undefined;
+  /** One unit goes to another place, with no money moved; its press. */
+  const transfer = async () => {
+    shelf ??= await s.master('location', {
+      [`${NS}:field.location_code`]: 'SHELF-2',
+      [`${NS}:field.location_name`]: 'Shelf two',
+    });
+    const id = randomUUID();
+    const at = new Date().toISOString();
+    await world.create(
+      'inventory_transaction',
+      {
+        actor_id: 'fixture',
+        effective_at: at,
+        recorded_at: at,
+        reason_code: 'MOVE',
+        reason_narrative: 'Moved elsewhere',
+        source_id: id,
+        source_type: 'inventoryTransaction',
+        state: `${NS}:option.inventory_transaction_state_draft`,
+        type: `${NS}:option.inventory_transaction_type_transfer`,
+      },
+      {},
+      id,
+    );
+    await world.create(
+      'inventory_transaction_line',
+      {
+        item_id: unit,
+        from_location_id: s.van,
+        to_location_id: shelf,
+        line_number: '1',
+        quantity: '1',
+        unit_id: 'EA',
+      },
+      { transaction: id },
+    );
+    return reviewed(`${NS}:operation.inventory_transaction_post`, id);
+  };
   /** The two undos by their own buttons. */
   const byHand = {
     void: (invoice: string) =>
@@ -351,6 +473,7 @@ export async function mirrorUndoWorld(name: string) {
           { entityId: SLIP, recordId: undo.slip },
           { entityId: BACK, recordId: undo.back },
         ],
+        [{ entityId: `${NS}:entity.location`, recordId: s.van }],
       ),
     );
   };
@@ -362,11 +485,14 @@ export async function mirrorUndoWorld(name: string) {
       only,
       locks = lock,
       order = ['void', 'back'],
+      between,
     }: {
       readonly door?: boolean;
       readonly only?: 'void' | 'back';
       readonly locks?: typeof lock;
       readonly order?: readonly ('void' | 'back')[];
+      /** Between the door and the first undo. */
+      readonly between?: () => Promise<unknown>;
     } = {},
   ): Promise<string> =>
     gateways.entry
@@ -404,6 +530,7 @@ export async function mirrorUndoWorld(name: string) {
                 },
               );
           });
+          await between?.();
           for (const step of order) {
             if (only && step !== only) continue;
             if (step === 'void')
@@ -477,6 +604,10 @@ export async function mirrorUndoWorld(name: string) {
     payment,
     credit,
     byHand,
+    dateBack,
+    release,
+    sellByHand,
+    transfer,
     lock,
     undoBoth,
     journal,

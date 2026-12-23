@@ -1,3 +1,4 @@
+// postgres-suite: postgres-302 (estimate 230 s)
 /**
  * LEDGER-ENTRIES-2: the undo of two journal entries beside whoever holds one of
  * its rows. Each lock class on its own; what the tripwire accepts and refuses;
@@ -69,9 +70,10 @@ test('the undo of two entries beside others', async (t) => {
     args: readonly unknown[],
     mode = 'UPDATE',
   ) => {
-    const { rowCount } = await client.query(`SELECT 1 FROM ${from} FOR ${mode}`, [
-      ...args,
-    ]);
+    const { rowCount } = await client.query(
+      `SELECT 1 FROM ${from} FOR ${mode}`,
+      [...args],
+    );
     assert.ok(rowCount, `nothing to hold: ${from}`);
   };
   const entry = async (undo: Undo) =>
@@ -99,9 +101,11 @@ test('the undo of two entries beside others', async (t) => {
     {
       what: 'the invoice',
       holds: (client, undo) =>
-        row(client, `${s.table(`${NS}:entity.custom_invoice`)} WHERE record_id=$1`, [
-          undo.invoice,
-        ]),
+        row(
+          client,
+          `${s.table(`${NS}:entity.custom_invoice`)} WHERE record_id=$1`,
+          [undo.invoice],
+        ),
     },
     {
       what: 'the lines the invoice was supplied with, as Void by hand holds them before the customer’s key',
@@ -131,16 +135,30 @@ test('the undo of two entries beside others', async (t) => {
           await seed.query('RESET session_replication_role');
           seed.release();
         }
-        await row(client, 'platform.ledger_recognition_schedule WHERE record_id=$1', [
-          undo.invoice,
-        ]);
+        await row(
+          client,
+          'platform.ledger_recognition_schedule WHERE record_id=$1',
+          [undo.invoice],
+        );
       },
+    },
+    {
+      what: 'the place the unit goes back to',
+      holds: (client) =>
+        row(client, `${s.table(`${NS}:entity.location`)} WHERE record_id=$1`, [
+          s.van,
+        ]),
     },
     {
       what: 'the stock of the unit in its place',
       holds: (client) =>
         acquireStockIdentityLocks(client, [
-          { ...scope, legalEntityId: company, itemId: s.unit, locationId: s.van },
+          {
+            ...scope,
+            legalEntityId: company,
+            itemId: s.unit,
+            locationId: s.van,
+          },
         ]),
     },
   ];
@@ -192,7 +210,12 @@ test('the undo of two entries beside others', async (t) => {
     {
       what: 'freight or a slip, which has the unit’s own row',
       holds: (client) =>
-        row(client, `${s.table(`${NS}:entity.item`)} WHERE record_id=$1`, [s.unit], 'NO KEY UPDATE'),
+        row(
+          client,
+          `${s.table(`${NS}:entity.item`)} WHERE record_id=$1`,
+          [s.unit],
+          'NO KEY UPDATE',
+        ),
     },
     {
       what: 'a slip of another part, which has the stock period',
@@ -221,7 +244,10 @@ test('the undo of two entries beside others', async (t) => {
         try {
           await holds(single, undo);
           press = s.undoBoth(undo);
-          assert.ok(await waitedFor(single, 120), `the undo never waited for ${what}`);
+          assert.ok(
+            await waitedFor(single, 120),
+            `the undo never waited for ${what}`,
+          );
           await books(single, mode);
           await single.query('COMMIT');
           assert.equal(await press, 'done');
@@ -248,18 +274,23 @@ test('the undo of two entries beside others', async (t) => {
           `SELECT format('%I.%I',n.nspname,c.relname) AS name FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
             WHERE c.relkind='r' AND (n.nspname='north_star_module' OR (n.nspname='platform' AND c.relname IN
               ('ledger_entries','ledger_lines','ledger_recognition_schedule','open_item_supplied_lines','open_item_post_dispositions',
-               'open_item_issued_numbers','inventory_movement_facts','stock_accounting_outcomes'))) ORDER BY 1`,
+               'open_item_issued_numbers','stock_accounting_outcomes'))) ORDER BY 1`,
         );
-        // Whoever writes these has the stock key of the item and place first.
-        const behindTheKey = ['posted_stock_balance', 'reservation_balance'].map(
-          (local) => s.table(`${NS}:entity.${local}`).replaceAll('"', ''),
-        );
+        // Whoever writes these has the stock key of the item and place first; so has
+        // every other put-back of this slip, which locks the movement it returns.
+        const behindTheKey = [
+          'posted_stock_balance',
+          'reservation_balance',
+        ].map((local) => s.table(`${NS}:entity.${local}`).replaceAll('"', ''));
         let taken = 0;
         for (const { name } of rows)
           if (!behindTheKey.includes(name))
             taken +=
-              (await rest.query(`SELECT 1 FROM ${name} FOR NO KEY UPDATE SKIP LOCKED`))
-                .rowCount ?? 0;
+              (
+                await rest.query(
+                  `SELECT 1 FROM ${name} FOR NO KEY UPDATE SKIP LOCKED`,
+                )
+              ).rowCount ?? 0;
         assert.ok(taken > 50, `only ${String(taken)} rows to take`);
         await last.query('COMMIT');
         assert.equal(
@@ -332,14 +363,12 @@ test('the undo of two entries beside others', async (t) => {
       const plan = (
         invoices: readonly string[],
         slips: readonly string[],
-        at = company,
+        at: string = company,
       ) =>
-        client.query('SELECT * FROM platform.ledger_plan_mirrors($1,$2,$3,$4)', [
-          releaseId,
-          at,
-          invoices,
-          slips,
-        ]);
+        client.query(
+          'SELECT * FROM platform.ledger_plan_mirrors($1,$2,$3,$4)',
+          [releaseId, at, invoices, slips],
+        );
       const planned = async (
         reasonCode: string,
         recordId: string,
@@ -363,7 +392,11 @@ test('the undo of two entries beside others', async (t) => {
             ],
           )
         ).rows[0]!.planned;
-      const refused = async (words: RegExp, what: string, work: () => Promise<unknown>) => {
+      const refused = async (
+        words: RegExp,
+        what: string,
+        work: () => Promise<unknown>,
+      ) => {
         await assert.rejects(work(), words, what);
         await client.query('ROLLBACK TO SAVEPOINT plan');
       };
@@ -382,18 +415,51 @@ test('the undo of two entries beside others', async (t) => {
           'one entry has no plan',
         );
         await plan([mine.invoice], [mine.transaction]);
-        assert.equal(await planned('openItem.void', mine.invoice, await entry(mine)), true);
+        assert.equal(
+          await planned('openItem.void', mine.invoice, await entry(mine)),
+          true,
+        );
         for (const [what, ...asks] of [
           ['another invoice', 'openItem.void', his.invoice, await entry(his)],
-          ['another record under this entry', 'openItem.void', his.invoice, await entry(mine)],
-          ['this record, another entry', 'openItem.void', mine.invoice, await entry(his)],
+          [
+            'another record under this entry',
+            'openItem.void',
+            his.invoice,
+            await entry(mine),
+          ],
+          [
+            'this record, another entry',
+            'openItem.void',
+            mine.invoice,
+            await entry(his),
+          ],
           ['a new invoice', 'openItem.issue', his.invoice, null],
           ['a new slip', 'stock.shipment', his.transaction, null],
-          ['a put-back of the invoice’s entry', 'stock.shipmentMirror', back, await entry(mine)],
-          ['a carry-in', 'openItem.carryInVoid', mine.invoice, await entry(mine)],
-          ['a scheduled reversal', 'openItem.void', mine.invoice, await entry(mine), 'reversal'],
+          [
+            'a put-back of the invoice’s entry',
+            'stock.shipmentMirror',
+            back,
+            await entry(mine),
+          ],
+          [
+            'a carry-in',
+            'openItem.carryInVoid',
+            mine.invoice,
+            await entry(mine),
+          ],
+          [
+            'a scheduled reversal',
+            'openItem.void',
+            mine.invoice,
+            await entry(mine),
+            'reversal',
+          ],
         ] as const)
-          assert.equal(await planned(...(asks as Parameters<typeof planned>)), false, what);
+          assert.equal(
+            await planned(...(asks as Parameters<typeof planned>)),
+            false,
+            what,
+          );
         // The slip's own entry, but goods of another slip came back.
         const slipEntry = (
           await admin.query<{ id: string }>(
@@ -417,23 +483,37 @@ test('the undo of two entries beside others', async (t) => {
           );
           await plan([mine.invoice], [mine.transaction]);
         });
+        await refused(one, 'new entries after a plan of undos', async () => {
+          await plan([mine.invoice], [mine.transaction]);
+          await client.query(
+            "SELECT platform.ledger_plan_entries($1,$2,0,'{}',2,'{x}')",
+            [releaseId, company],
+          );
+        });
         await refused(one, 'after an entry', async () => {
           await client.query(
             "SELECT set_config('north_star.ledger_entry_written','yes',true)",
           );
           await plan([mine.invoice], [mine.transaction]);
         });
-        await refused(one, 'after an entry whose marker was cleared', async () => {
-          await client.query('ROLLBACK');
-          await client.query('BEGIN');
-          await client.query(
-            "SELECT set_config('north_star.tenant_id',$1,true), set_config('north_star.environment_id',$2,true)",
-            [tenantId, environmentId],
-          );
-          await client.query('UPDATE platform.ledger_entry_counters SET last_number=last_number WHERE company_id=$1', [company]);
-          await client.query('SAVEPOINT plan');
-          await plan([mine.invoice], [mine.transaction]);
-        });
+        await refused(
+          one,
+          'after an entry whose marker was cleared',
+          async () => {
+            await client.query('ROLLBACK');
+            await client.query('BEGIN');
+            await client.query(
+              "SELECT set_config('north_star.tenant_id',$1,true), set_config('north_star.environment_id',$2,true)",
+              [tenantId, environmentId],
+            );
+            await client.query(
+              'UPDATE platform.ledger_entry_counters SET last_number=last_number WHERE company_id=$1',
+              [company],
+            );
+            await client.query('SAVEPOINT plan');
+            await plan([mine.invoice], [mine.transaction]);
+          },
+        );
         await client.query('ROLLBACK');
         await client.query('BEGIN');
         await client.query(
@@ -444,6 +524,22 @@ test('the undo of two entries beside others', async (t) => {
         await refused(one, 'a credit note', () =>
           plan([credited.id, mine.invoice], []),
         );
+        // Fixture rows: a supplier's bill has the same reason and a payable.
+        await client.query('SET LOCAL session_replication_role = replica');
+        const bill = randomUUID();
+        await client.query(
+          `WITH made AS (INSERT INTO platform.ledger_lines
+             SELECT (jsonb_populate_record(l, jsonb_build_object('entry_id',$2::uuid,'role_id',
+               CASE l.side WHEN 'C' THEN 'northstar.ledger:role.payable' ELSE l.role_id END))).* FROM platform.ledger_lines l WHERE l.entry_id=$1)
+           INSERT INTO platform.open_item_post_dispositions SELECT (jsonb_populate_record(d, jsonb_build_object(
+             'record_id',$2::uuid,'entry_id',$2::uuid,'grant_id',$2::uuid))).* FROM platform.open_item_post_dispositions d WHERE d.entry_id=$1`,
+          [await entry(mine), bill],
+        );
+        await client.query('SET LOCAL session_replication_role = origin');
+        await client.query('SAVEPOINT plan');
+        await refused(one, 'a supplier’s bill', () =>
+          plan([bill, mine.invoice], []),
+        );
         await refused(one, 'a put-back of a put-back', () =>
           plan([mine.invoice], [back]),
         );
@@ -453,10 +549,26 @@ test('the undo of two entries beside others', async (t) => {
         await refused(/ledger\.planOneCompany/u, 'another company', () =>
           plan([mine.invoice], [mine.transaction], randomUUID()),
         );
-        // One that was undone already: held, and refused at the entry.
+        // One that was undone already is no reason to speak: no plan for it.
         await plan([gone.invoice], [gone.transaction]);
         assert.equal(
           await planned('openItem.void', gone.invoice, await entry(gone)),
+          null,
+        );
+        // Fixture row: a void of the named invoice is stored after the plan.
+        await plan([mine.invoice], [mine.transaction]);
+        assert.equal(
+          await planned('openItem.void', mine.invoice, await entry(mine)),
+          true,
+        );
+        await client.query('SET LOCAL session_replication_role = replica');
+        await client.query(
+          `INSERT INTO platform.ledger_entries SELECT (jsonb_populate_record(x, jsonb_build_object('entry_id',gen_random_uuid(),
+             'entry_number',x.entry_number+1000000,'source_header_revision',x.source_header_revision+1,'reason_code','openItem.void'))).* FROM platform.ledger_entries x WHERE x.entry_id=$1`,
+          [await entry(mine)],
+        );
+        assert.equal(
+          await planned('openItem.void', mine.invoice, await entry(mine)),
           false,
           'an entry is mirrored twice',
         );
@@ -467,13 +579,108 @@ test('the undo of two entries beside others', async (t) => {
     },
   );
 
+  await t.test(
+    'K6: what the plan holds until the end, and how firmly: nobody can post beside it, and who only reads the place can go on',
+    async () => {
+      const undo = await ready('K6');
+      const releaseId = (
+        await admin.query<{ id: string }>(
+          'SELECT release_id::text AS id FROM platform.active_release_pointers WHERE tenant_id=$1',
+          [s.tenant],
+        )
+      ).rows[0]!.id;
+      const [client, asks] = [await other(), await other()];
+      const free = async (
+        from: string,
+        args: readonly unknown[],
+        mode = 'SHARE',
+      ) =>
+        (
+          await asks.query(`SELECT 1 FROM ${from} FOR ${mode} SKIP LOCKED`, [
+            ...args,
+          ])
+        ).rowCount;
+      const keyFree = async (text: string) =>
+        (
+          await asks.query<{ free: boolean }>(
+            'SELECT pg_try_advisory_xact_lock(hashtextextended($1,0)) AS free',
+            [text],
+          )
+        ).rows[0]!.free;
+      const { rows: series } = await admin.query<{ id: string }>(
+        'SELECT sequence_id AS id FROM platform.open_item_issued_numbers WHERE record_id=$1',
+        [undo.invoice],
+      );
+      const place = `${s.table(`${NS}:entity.location`)} WHERE record_id=$1`;
+      try {
+        const { rows } = await client.query(
+          'SELECT item_id::text AS item, location_id::text AS place FROM platform.ledger_plan_mirrors($1,$2,$3,$4)',
+          [releaseId, company, [undo.invoice], [undo.transaction]],
+        );
+        assert.deepEqual(rows, [{ item: s.unit, place: s.van }]);
+        for (const [what, from, args] of [
+          [
+            'the invoice',
+            `${s.table(`${NS}:entity.custom_invoice`)} WHERE record_id=$1`,
+            [undo.invoice],
+          ],
+          [
+            'the original entry',
+            'platform.ledger_entries WHERE entry_id=$1',
+            [await entry(undo)],
+          ],
+          [
+            'the item',
+            `${s.table(`${NS}:entity.item`)} WHERE record_id=$1`,
+            [s.unit],
+          ],
+          [
+            'the stock period',
+            `${s.table(`${NS}:entity.inventory_period_lock`)} WHERE legal_entity_id=$1`,
+            [company],
+          ],
+          [
+            'the books',
+            'platform.ledger_companies WHERE company_id=$1',
+            [company],
+          ],
+        ] as const)
+          assert.equal(await free(from, args), 0, `${what} can be shared`);
+        assert.equal(await free(place, [s.van], 'NO KEY UPDATE'), 0);
+        assert.equal(await free(place, [s.van]), 1, 'the place is held alone');
+        assert.equal(
+          await keyFree(counterpartyLockText(scope, company, s.client)),
+          false,
+          'the customer’s key is free',
+        );
+        assert.equal(
+          await keyFree(numberLockText(scope, company, series[0]!.id)),
+          false,
+          'the number series is free',
+        );
+      } finally {
+        await client.query('ROLLBACK');
+        await asks.query('ROLLBACK');
+        client.release();
+        asks.release();
+      }
+      assert.equal(await s.undoBoth(undo), 'done');
+    },
+  );
+
   // ---- real presses at the same moment
   const beside: readonly {
     readonly who: string;
     readonly writes: number;
     /** It touches the same invoice: one of the two loses. */
     readonly same?: true;
-    readonly ready: (undo: Undo) => Promise<() => Promise<unknown>>;
+    /** It moves the same goods: the undo that is second is reviewed again, as
+     * the put-back alone is; a slip that is second has another cost now. */
+    readonly goods?: 'slip' | 'transfer';
+    readonly ready: (
+      undo: Undo,
+      label: string,
+    ) => Promise<() => Promise<unknown>>;
   }[] = [
     {
       who: 'a payment used on this invoice',
@@ -494,28 +701,52 @@ test('the undo of two entries beside others', async (t) => {
       ready: (undo) => Promise.resolve(() => s.byHand.void(undo.invoice)),
     },
     {
+      // Its Void takes the records it credited before the customer's key.
+      who: 'Void of a credit note of this invoice',
+      writes: 1,
+      same: true,
+      ready: async (undo) => {
+        const { id, issue } = await s.credit(undo.invoice, '100');
+        assert.equal(await issue(), 'done');
+        return () =>
+          s
+            .press('credit', 'action_void', id, { arguments: {} })
+            .then(() => 'done');
+      },
+    },
+    {
       who: 'Issue of another invoice',
       writes: 1,
-      ready: async () => s.draftByHand('R-issue', await s.open('R-issue')),
+      ready: async (_, label) =>
+        s.draftByHand(`${label}i`, await s.open(`${label}i`)),
     },
     {
       who: 'a slip by hand of the same unit type',
       writes: 1,
-      ready: async () => {
-        const id = await s.open('R-slip');
+      goods: 'slip',
+      ready: async (_, label) => {
+        const id = await s.open(`${label}s`);
         return () => s.takeByHand(id).then(() => 'done');
       },
     },
-    { who: 'a transfer of the same unit type', writes: 0, ready: () => s.transfer() },
+    {
+      who: 'a transfer of the same unit type',
+      writes: 0,
+      goods: 'transfer',
+      ready: () => s.transfer(),
+    },
   ];
-  for (const [at, { who, writes, same, ready: arrange }] of beside.entries())
+  for (const [
+    at,
+    { who, writes, same, goods, ready: arrange },
+  ] of beside.entries())
     for (const first of ['he', 'the undo'] as const)
       await t.test(
-        `R${String(at + 1)}: beside ${who}, ${first} first: ${same ? 'one is done, the other refused' : 'both are done'}, nothing half done, and the database ended nobody`,
+        `R${String(at + 1)}: beside ${who}, ${first} first: ${same || goods ? 'who comes too late is refused in words' : 'both are done'}, nothing half done, and the database ended nobody`,
         async () => {
           const label = `R${String(at)}${first === 'he' ? 'a' : 'b'}`;
           const undo = await ready(label);
-          const go = await arrange(undo);
+          const go = await arrange(undo, label);
           const [held, stopped] = [(await s.journal()).length, await ended()];
           const gate = await other();
           let both: Promise<unknown>[] = [];
@@ -536,15 +767,24 @@ test('the undo of two entries beside others', async (t) => {
           }
           const said = await Promise.all(both);
           const [his, undone] = first === 'he' ? said : said.reverse();
-          t.diagnostic(`${who}, ${first} first: ${String(his)} | ${String(undone)}`);
+          t.diagnostic(
+            `${who}, ${first} first: ${String(his)} | ${String(undone)}`,
+          );
           const done = [his, undone].map((one) => one === 'done');
-          if (same) assert.deepEqual([...done].sort(), [false, true]);
-          else assert.deepEqual(done, [true, true]);
+          if (who.startsWith('Void of a credit'))
+            // Voided first, the credit is no longer in the way.
+            assert.equal(done[0], true);
+          else if (same || goods === 'slip')
+            assert.deepEqual([...done].sort(), [false, true]);
+          else assert.deepEqual(done, [true, !goods || first === 'the undo']);
           assert.equal(
             (await s.journal()).length,
             held + (done[0] ? writes : 0) + (done[1] ? 2 : 0),
           );
           assert.equal(await ended(), stopped);
+          if (!goods || done[1]) return;
+          await s.dateBack(undo.back, 0);
+          assert.equal(await s.undoBoth(await s.reviewAgain(undo)), 'done');
         },
       );
 });
