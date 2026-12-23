@@ -37,3 +37,9 @@ Waiting: BOOKING-EDGES-1 (round 6 brings itself onto 259), GREEN-TAG-1 (after it
 - With BILL-LINES-STAGE-1: edited, removed and header reasons speak first at `openItem.lineSourceChanged`; the stage's words are added.
 - With MERGE-RECORDS-1: one test of a merge against a press on two connections (the press locks old invoice lines before the customer).
 - With ONE-DOOR-1 and TOTALS-KEPT-1: a refresh of stored totals never raises a line's revision without a change document, else corrected words are refused at Issue.
+
+## BOOKING-EDGES-1's review, for those who join after it
+- GREEN-TAG-1: its opening links go into `holdLinks` AND into the SQL function `record_hold_answered`, else a customer's answer on an opened record ends its hold without a word; its queued step needs `keeps: true`.
+- ONE-DOOR-1: the approval binds what `stepDoes` answers (the list of stages also decides who has the unit), not only the word `keeps`.
+- STEPS-1: an owner's answer names the step.
+- FACTS-1: take the hold files from BOOKING-EDGES-1 and carry its `waitsHere` lines over.
