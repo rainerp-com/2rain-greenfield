@@ -10,6 +10,11 @@ import {
   canonicalize,
   normalizeApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
+import {
+  layoutProblem,
+  baseLayout,
+  type LayoutDefinition,
+} from '../../packages/canonical-model/src/layout.js';
 import { SHOWN_TOTAL_SURFACE_READER } from '../../packages/canonical-model/src/constants.js';
 import {
   PROJECTION_FAMILY_IDS,
@@ -24,6 +29,10 @@ import {
   renderReleaseDiff,
   type DraftingModel,
 } from '../../packages/customization/src/index.js';
+import {
+  currentLayout,
+  draftLayoutRevision,
+} from '../../packages/customization/src/layout-revision.js';
 import { renderCustomizeScreen } from '../../apps/web/src/customize-screen.js';
 import {
   measuresOfTotals,
@@ -38,6 +47,12 @@ import {
   FREIGHT,
   LINE_AMOUNT,
 } from '../helpers/derived-chains-fixture.js';
+import {
+  basePatches,
+  LINK,
+  o,
+  ORDER,
+} from '../helpers/filtered-aggregates-fixture.js';
 import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import {
   type Authored,
@@ -428,4 +443,69 @@ test('a list cannot show another type’s total, a line’s value, or more rows 
     }),
     /unsorted plain value/u,
   );
+});
+
+test('a page the owner has rearranged keeps their arrangement and gains the total', () => {
+  // Work orders and the visits that link to them: no table of visits stands
+  // on the page, so the count stands among its details, in the owner's layout.
+  const built = applied(base, ...basePatches);
+  const page = (authored: Row): Row =>
+    authored.surfaces.find((s: Row) =>
+      String(s.surfaceId).endsWith(':surface.custom_work_order_detail'),
+    );
+  const layout = currentLayout(
+    built as unknown as LayoutDefinition,
+    page(built),
+    'detail',
+  )!;
+  const own = 'tenant-section/00000000-0000-4000-8000-000000000001';
+  const arranged = applied(
+    built,
+    draftLayoutRevision(layout, [
+      {
+        kind: 'createSection',
+        schemaVersion: 'v6',
+        id: own,
+        parent: layout.body.slotId,
+        position: { edge: 'first' },
+        label: { schemaVersion: 'v6', text: 'Our own part' },
+      },
+    ]),
+  );
+  const counted = applied(arranged, {
+    kind: 'addDerivedValue',
+    schemaVersion: 'v6',
+    entity: ORDER,
+    value: {
+      kind: 'total',
+      label: 'Visits so far',
+      relationId: LINK,
+      operator: 'count',
+      ...BOTH,
+    },
+  });
+  const [kept] = page(counted).layouts;
+  assert.equal(kept.body.sections[0].id, own);
+  assert.equal(
+    kept.body.sections
+      .flatMap((section: Row) => section.fields)
+      .filter((field: Row) => field.id === o('visits_so_far')).length,
+    1,
+  );
+  assert.equal(
+    layoutProblem(
+      kept,
+      baseLayout(
+        counted as unknown as LayoutDefinition,
+        page(counted),
+        'detail',
+      ),
+    ),
+    null,
+  );
+  assert.match(
+    words(arranged, counted),
+    /“Visits so far” stands on the “[^”]+” page, among its details/u,
+  );
+  normalizeApplicationPackage(counted as never);
 });

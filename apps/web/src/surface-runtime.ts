@@ -4631,7 +4631,8 @@ async function listTotals(
             total.aggregandTotal?.source === 'timeEntries',
         ),
       read: async ({ recordId, archived }) => {
-        if (one && companies.length !== 1) return undefined;
+        if (one && companies.length !== 1)
+          return 'Choose one company to see this total.';
         const result = await queryGateway.invoke(view, {
           schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
           queryId,
@@ -4668,14 +4669,17 @@ export async function readListTotals({
   readonly byRecord: boolean;
   readonly read: (
     record: SemanticRecordDto,
-  ) => Promise<SemanticRecordDto | undefined>;
+  ) => Promise<SemanticRecordDto | string | undefined>;
   readonly text: (record: SemanticRecordDto, field: string) => string;
 }): Promise<ListTotals> {
   const rows = new Map<string, Record<string, string | { missing: string }>>();
   for (const listed of records) {
     let record: SemanticRecordDto | undefined;
+    let why = 'This total cannot be shown now.';
     try {
-      record = await read(listed);
+      const answer = await read(listed);
+      if (typeof answer === 'string') why = answer;
+      else record = answer;
     } catch (error) {
       if (error instanceof SemanticQueryPolicyDeniedError)
         return { hidden: new Set(fields), rows: new Map() };
@@ -4687,7 +4691,7 @@ export async function readListTotals({
     const cell = (field: string) => {
       if (withheld(field)) return { missing: NAME_NOT_SHOWN };
       if (!record || !Object.hasOwn(record.values, field))
-        return { missing: 'This total cannot be shown now.' };
+        return { missing: why };
       return text(record, field);
     };
     rows.set(
