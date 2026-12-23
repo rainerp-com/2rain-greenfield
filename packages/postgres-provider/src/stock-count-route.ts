@@ -9,6 +9,7 @@ import {
   evaluateRegisteredOperationPrecondition,
   type RegisteredCapabilityOperationExecutionRequest,
 } from '../../runtime/src/semantic-operation-gateway.js';
+import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
 import type { PostgresCapabilityOperationExecutorContext } from './capability-operation-executor-factory.js';
 import {
@@ -80,6 +81,8 @@ export interface StockCountBinding {
     unitId: string;
     variance: string;
   }>;
+  /** LOT-SERIAL-2: the number's columns; null before the tracking member. */
+  readonly tracking: Readonly<{ line: string; movement: string }> | null;
   readonly lineSessionColumn: string;
   readonly movement: StorageEntityTarget;
   readonly movementFields: Readonly<{
@@ -113,6 +116,7 @@ export interface HydratedStockCount {
     reversalOfMovementId: string | null;
     revision: number;
     stockCountLineId: string;
+    trackingNumber: string | null;
     unitId: string;
     varianceQuantity: string;
   }>[];
@@ -199,6 +203,17 @@ export function stockCountBinding(
       unitId: physicalField(line, 'stock_count_line_unit_id'),
       variance: physicalField(line, 'stock_count_line_variance_quantity'),
     }),
+    tracking:
+      has(line, 'stock_count_line_tracking_number') &&
+      has(movement, 'inventory_movement_tracking_number')
+        ? Object.freeze({
+            line: physicalField(line, 'stock_count_line_tracking_number'),
+            movement: physicalField(
+              movement,
+              'inventory_movement_tracking_number',
+            ),
+          })
+        : null,
     lineSessionColumn: relationColumn(line.entityId, count.entityId),
     movement,
     movementFields: Object.freeze({
@@ -275,6 +290,9 @@ export function stockCountPostingCommand(
           reversalOfMovementId: line.reversalOfMovementId,
           sourceLine: line.lineNumber,
           stockCountLineId: line.stockCountLineId,
+          ...(line.trackingNumber === null
+            ? {}
+            : { trackingNumber: line.trackingNumber }),
           unitId: line.unitId,
           varianceQuantity: line.varianceQuantity,
         }),
@@ -574,19 +592,31 @@ async function startCount(
   )
     return 0;
   const m = binding.movementFields;
+  const numbers = {
+    line: binding.tracking ? quoted(binding.tracking.line) : 'NULL::text',
+    movement: binding.tracking
+      ? quoted(binding.tracking.movement)
+      : 'NULL::text',
+  };
+  type Product = {
+    itemId: string;
+    trackingNumber: string | null;
+    unitId: string;
+  };
   const products =
     count.kind === 'initial'
-      ? await client.query<{ itemId: string; unitId: string }>(
-          `SELECT ${quoted(m.itemId)}::text AS "itemId", ${quoted(m.unitId)} AS "unitId"
+      ? await client.query<Product>(
+          `SELECT ${quoted(m.itemId)}::text AS "itemId", ${quoted(m.unitId)} AS "unitId",
+                  ${numbers.movement} AS "trackingNumber"
              FROM ${table(binding.movement)}
             WHERE tenant_id = $1 AND environment_id = $2
               AND ${quoted(binding.legalEntityColumn)} = $3
               AND ${quoted(m.locationId)} = $4
               AND ${quoted(m.effectiveAt)} <= $5::timestamptz
               AND ${quoted(binding.movement.archive.archivedAtColumn)} IS NULL
-            GROUP BY ${quoted(m.itemId)}, ${quoted(m.unitId)}
+            GROUP BY ${quoted(m.itemId)}, ${quoted(m.unitId)}, ${numbers.movement}
            HAVING sum(${quoted(m.quantity)}) > 0
-            ORDER BY ${quoted(m.itemId)}`,
+            ORDER BY ${quoted(m.itemId)}, ${numbers.movement}`,
           [
             request.context.tenantId,
             request.context.environmentId,
@@ -595,8 +625,9 @@ async function startCount(
             now,
           ],
         )
-      : await client.query<{ itemId: string; unitId: string }>(
+      : await client.query<Product>(
           `SELECT ${quoted(binding.lineFields.itemId)}::text AS "itemId",
+                  ${numbers.line} AS "trackingNumber",
                   ${quoted(binding.lineFields.unitId)} AS "unitId"
              FROM ${table(binding.line)}
             WHERE tenant_id = $1 AND environment_id = $2
@@ -613,7 +644,8 @@ async function startCount(
               invalid('a correction names the count it corrects'),
           ],
         );
-  const counted = new Set(count.lines.map((line) => line.itemId));
+  // LOT-SERIAL-2: one line for each lot or serial of a tracked product.
+  const counted = new Set(count.lines.map(stockKey));
   let lineNumber = Math.max(
     0,
     ...count.lines.map((line) => Number(line.lineNumber)),
@@ -621,8 +653,9 @@ async function startCount(
   let added = 0;
   for (const product of products.rows) {
     const itemId = String(product.itemId).toLowerCase();
-    if (counted.has(itemId)) continue;
-    counted.add(itemId);
+    const key = stockKey({ itemId, trackingNumber: product.trackingNumber });
+    if (counted.has(key)) continue;
+    counted.add(key);
     lineNumber += 1;
     await insertLine(client, binding, request, count, {
       counted: '0',
@@ -631,6 +664,7 @@ async function startCount(
       lineNumber: String(lineNumber),
       physical: null,
       reversal: null,
+      trackingNumber: product.trackingNumber,
       unitId: String(product.unitId),
       variance: '0',
     });
@@ -659,12 +693,14 @@ async function reviewCountedLines(
   }
   const items = new Set<string>();
   for (const line of count.lines) {
-    if (items.has(line.itemId)) {
+    if (items.has(stockKey(line))) {
       throw inputError(
-        `line ${line.lineNumber} counts a product another line already counts`,
+        line.trackingNumber === null
+          ? `line ${line.lineNumber} counts a product another line already counts`
+          : `line ${line.lineNumber} counts number ${line.trackingNumber}, which another line already counts`,
       );
     }
-    items.add(line.itemId);
+    items.add(stockKey(line));
     if (line.physicalQuantity!.startsWith('-')) {
       throw inputError(
         `line ${line.lineNumber}: a physical count is never negative`,
@@ -672,34 +708,54 @@ async function reviewCountedLines(
     }
   }
   const m = binding.movementFields;
-  const ledger = await client.query<{ itemId: string; quantity: string }>(
-    `SELECT ${quoted(m.itemId)}::text AS "itemId",
+  const number = binding.tracking
+    ? quoted(binding.tracking.movement)
+    : 'NULL::text';
+  const ledger = await client.query<{
+    itemId: string;
+    quantity: string;
+    trackingNumber: string | null;
+  }>(
+    `SELECT ${quoted(m.itemId)}::text AS "itemId", ${number} AS "trackingNumber",
             COALESCE(sum(${quoted(m.quantity)}), 0)::text AS quantity
        FROM ${table(binding.movement)}
       WHERE tenant_id = $1 AND environment_id = $2
         AND ${quoted(binding.legalEntityColumn)} = $3
         AND ${quoted(m.locationId)} = $4
-        AND ${quoted(m.itemId)}::text = ANY($5::text[])
+        AND ${quoted(m.itemId)} = ANY($5::uuid[])
         AND ${quoted(m.effectiveAt)} <= $6::timestamptz
         AND ${quoted(binding.movement.archive.archivedAtColumn)} IS NULL
-      GROUP BY ${quoted(m.itemId)}`,
+      GROUP BY ${quoted(m.itemId)}, ${number}`,
     [
       request.context.tenantId,
       request.context.environmentId,
       count.legalEntityId,
       count.locationId,
-      [...items],
+      [...new Set(count.lines.map((line) => line.itemId))],
       now,
     ],
   );
   const posted = new Map(
     ledger.rows.map((row) => [
-      String(row.itemId).toLowerCase(),
+      stockKey({
+        itemId: String(row.itemId).toLowerCase(),
+        trackingNumber: row.trackingNumber,
+      }),
       scaled(String(row.quantity)),
     ]),
   );
+  const numbered = new Set(
+    ledger.rows
+      .filter((row) => row.trackingNumber !== null)
+      .map((row) => String(row.itemId).toLowerCase()),
+  );
   for (const line of count.lines) {
-    const expected = posted.get(line.itemId) ?? 0n;
+    if (line.trackingNumber === null && numbered.has(line.itemId))
+      throw new InventoryPostingError(
+        'INVENTORY_TRACKING_NUMBER_REQUIRED',
+        `line ${line.lineNumber} counts a product followed by lot or serial number; count each number on a line of its own`,
+      );
+    const expected = posted.get(stockKey(line)) ?? 0n;
     if (expected < 0n) {
       throw inputError(
         `line ${line.lineNumber}: posted stock of this product is below zero here, so it cannot be counted`,
@@ -795,6 +851,7 @@ async function deriveReversalLines(
       lineNumber: line.lineNumber,
       physical: line.expectedQuantity,
       reversal: String(movement.movementId).toLowerCase(),
+      trackingNumber: line.trackingNumber,
       unitId: line.unitId,
       variance: decimal(-scaled(String(movement.quantity))),
     });
@@ -859,7 +916,8 @@ async function readStockCount(
             ${quoted(l.counted)}::text AS "countedQuantity",
             ${quoted(l.variance)}::text AS "varianceQuantity",
             ${quoted(l.physical)}::text AS "physicalQuantity",
-            ${quoted(l.reversal)}::text AS "reversalOfMovementId"
+            ${quoted(l.reversal)}::text AS "reversalOfMovementId",
+            ${binding.tracking ? quoted(binding.tracking.line) : 'NULL::text'} AS "trackingNumber"
        FROM ${table(binding.line)}
       WHERE tenant_id = $1 AND environment_id = $2
         AND ${quoted(binding.legalEntityColumn)} = $3
@@ -903,6 +961,11 @@ async function readStockCount(
             line.stockCountLineId,
             'line.stockCountLineId',
           ),
+          trackingNumber:
+            line.trackingNumber === null ||
+            String(line.trackingNumber).trim() === ''
+              ? null
+              : String(line.trackingNumber),
           unitId: requiredText(line.unitId, 'line.unitId'),
           varianceQuantity: canonicalDecimal(line.varianceQuantity),
         }),
@@ -933,6 +996,7 @@ async function insertLine(
     readonly lineNumber: string;
     readonly physical: string | null;
     readonly reversal: string | null;
+    readonly trackingNumber: string | null;
     readonly unitId: string;
     readonly variance: string;
   },
@@ -953,6 +1017,7 @@ async function insertLine(
     l.physical,
     l.reversal,
     binding.lineSessionColumn,
+    ...(binding.tracking ? [binding.tracking.line] : []),
   ];
   const recordId = randomUUID();
   const values = [
@@ -970,6 +1035,7 @@ async function insertLine(
     line.physical,
     line.reversal,
     count.recordId,
+    ...(binding.tracking ? [line.trackingNumber] : []),
   ];
   const inserted = await client.query(
     `INSERT INTO ${table(binding.line)} (${columns.map(quoted).join(', ')})
@@ -980,6 +1046,14 @@ async function insertLine(
     throw inputError('a count line was not written');
   }
   await recordCreations(client, binding.line, count.legalEntityId, [recordId]);
+}
+
+/** LOT-SERIAL-2: the stock a line counts: its product and, if any, number. */
+function stockKey(line: {
+  readonly itemId: string;
+  readonly trackingNumber: string | null;
+}): string {
+  return `${line.itemId}\u001f${line.trackingNumber === null ? '' : canonicalStockTrackingNumber(line.trackingNumber)}`;
 }
 
 async function updateLine(

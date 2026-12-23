@@ -753,6 +753,8 @@ function linkedDocumentChange(
             ? [requiredColumn({ label: 'Unit', format: 'shortCode' })]
             : []),
           ...enteredFields,
+          // LOT-SERIAL-2: a line that receives stock names one lot or serial.
+          ...(receiving ? [{ label: 'Lot or serial', type: 'text' }] : []),
         ],
       },
       ...(headerReference
@@ -887,6 +889,7 @@ function linkedDocumentChange(
             item: relation(line, reference.label.trim()),
             location: relation(line, 'Stock location'),
             costObject: relation(entity, headerReference.label.trim()),
+            trackingNumber: lineField('lot_or_serial'),
             ...(priced && {
               unitCost: line.replace(':entity.', ':field.') + '_unit_cost',
               currency: entity.replace(':entity.', ':field.') + '_currency',
@@ -2485,7 +2488,8 @@ export function matchesLinkedDocument(
     (stock?.kind === 'declareLineStock' && stock.enteredUnits !== undefined);
   for (const field of lines.fields.slice(
     2,
-    enteredUnits
+    // A receipt's lines end with their lot or serial number (LOT-SERIAL-2).
+    (enteredUnits
       ? priced
         ? -5
         : -3
@@ -2493,7 +2497,7 @@ export function matchesLinkedDocument(
         ? -2
         : progressLabel || stockLimitLabel || receive
           ? -1
-          : undefined,
+          : 0) - (receive ? 1 : 0) || undefined,
   )) {
     const format = STAFF_LINE_FORMATS.find((candidate) =>
       isDeepStrictEqual(

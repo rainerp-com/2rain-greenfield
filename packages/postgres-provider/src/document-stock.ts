@@ -13,6 +13,13 @@ import {
 import { recordTransitions } from './record-creation-occurrences.js';
 import { chooseReturnLines } from './document-stock-part-return.js';
 
+/** LOT-SERIAL-2: a line that names no number carries none; its bytes, and so
+ * the reviewed digest, stay what they were. */
+const numbered = (value: string | null | undefined) =>
+  value === null || value === undefined || value.trim() === ''
+    ? {}
+    : { trackingNumber: value };
+
 type Entity = StorageTargetPayloadV1['entities'][number];
 type Relation = StorageTargetPayloadV1['relations'][number];
 const q = escapeIdentifier;
@@ -133,6 +140,13 @@ export function documentStockBinding(
     effective: column(header, block.roles.effectiveAt),
     quantity: column(line, issue.roles.quantity),
     unit: column(line, issue.roles.unit),
+    // LOT-SERIAL-2: a return never reads a number from a page. It puts back
+    // the number its original movement took.
+    ...(original
+      ? movementNumber(storage)
+      : issue.roles.trackingNumber !== undefined && {
+          number: column(line, issue.roles.trackingNumber),
+        }),
     ...(block.costing === 'actual' && {
       price: {
         unitCost: column(line, block.roles.unitCost),
@@ -140,6 +154,14 @@ export function documentStockBinding(
       },
     }),
   };
+}
+/** Where the release's movements keep their lot or serial number, if they do. */
+function movementNumber(storage: StorageTargetPayloadV1) {
+  const movement = storage.entities.find((e) => e.factStorage);
+  const number = movement?.columns.find((c) =>
+    c.canonicalFieldId?.endsWith(':field.inventory_movement_tracking_number'),
+  )?.physicalName;
+  return movement && number ? { movementNumber: { movement, number } } : {};
 }
 interface BoundLink {
   rel: Relation;
@@ -171,6 +193,9 @@ export interface DocumentStockBinding {
   effective: string;
   quantity: string;
   unit: string;
+  /** LOT-SERIAL-2: the line's lot or serial number, when the type has one. */
+  number?: string;
+  movementNumber?: { movement: Entity; number: string };
   price?: { unitCost: string; currency: string };
 }
 export interface DocumentStockLine {
@@ -182,6 +207,8 @@ export interface DocumentStockLine {
   unitId: string;
   quantity: string;
   originalMovementId?: string;
+  /** LOT-SERIAL-2: as typed on the line, or as the original movement keeps it. */
+  trackingNumber?: string;
   unitCost?: string;
   currency?: string;
 }
@@ -274,6 +301,7 @@ export async function readDocumentStock(
     client.query<DocumentStockLine & { witnesses: string }>(
       `SELECT l.record_id AS id,l.revision::text,i.record_id AS "itemId",p.record_id AS "locationId",c.record_id AS "costId",
        l.${q(b.unit)} AS "unitId",trim_scale(l.${q(b.quantity)})::text AS quantity,
+       ${b.number ? 'l.' + q(b.number) + ' AS "trackingNumber",' : ''}
        ${b.price ? 'trim_scale(l.' + q(b.price.unitCost) + ')::text AS "unitCost",h.' + q(b.price.currency) + ' AS currency,' : ''}
        jsonb_build_array(i.revision,p.revision,c.revision)::text AS witnesses
      FROM ${table(b.header)} h JOIN ${table(b.line)} l ON
@@ -303,6 +331,7 @@ export async function readDocumentStock(
     SELECT f.source_line_id AS id, f.source_revision::text AS revision, f.movement_id AS "originalMovementId", f.transaction_id AS transaction,
       h.revision::text AS "originalRevision", i.record_id AS "itemId",p.record_id AS "locationId",c.record_id AS "costId",
       f.base_unit_id AS "unitId",trim_scale(-f.quantity_delta)::text AS quantity,
+      ${b.movementNumber ? 'm.' + q(b.movementNumber.number) + ' AS "trackingNumber",' : ''}
       trim_scale(f.returned_quantity)::text AS returned,trim_scale(f.own_quantity)::text AS own,
       jsonb_build_array(i.revision,p.revision,c.revision,l.revision)::text AS witnesses
     FROM basis f JOIN ${table(original.link.target)} h ON
@@ -310,6 +339,7 @@ export async function readDocumentStock(
       AND h.archived_at IS NULL AND h.${q(original.state)}=$6
     LEFT JOIN ${table(b.line)} l ON (l.tenant_id,l.environment_id,l.legal_entity_id,l.record_id)=(h.tenant_id,h.environment_id,h.legal_entity_id,f.source_line_id)
       AND f.source_line_entity_id=$7
+    ${b.movementNumber ? `LEFT JOIN ${table(b.movementNumber.movement)} m ON (m.tenant_id,m.environment_id,m.record_id)=(h.tenant_id,h.environment_id,f.movement_id)` : ''}
     ${targetJoin(b.item.target, 'i', 'f.item_id', true)}
     ${targetJoin(b.location.target, 'p', 'f.location_id', true)}
     ${targetJoin(b.cost.target, 'c', 'f.cost_object_record_id', true)} AND f.cost_object_entity_id=$8
@@ -382,6 +412,7 @@ export async function readDocumentStock(
       unitCost,
       currency,
       originalMovementId,
+      trackingNumber,
     }) => ({
       ...(b.price
         ? {
@@ -390,6 +421,7 @@ export async function readDocumentStock(
           }
         : {}),
       ...(originalMovementId ? { originalMovementId } : {}),
+      ...numbered(trackingNumber),
       id,
       revision,
       itemId,

@@ -108,6 +108,13 @@ export interface LineStockTarget {
    * cost; the only choice left is to add the record's cost link. Every other
    * choice lists exactly what was recorded. */
   readonly adds?: 'costObjectLink';
+  /**
+   * STOCK-DIMENSIONS-1: optional decimal and text fields on the lines a
+   * person may enter a quantity and its unit in; the conversion then writes
+   * the chosen quantity and unit in the item's own stock unit.
+   */
+  readonly enteredQuantities: readonly LineStockChoice[];
+  readonly enteredUnits: readonly LineStockChoice[];
 }
 
 const id = z.string().min(1).max(180).meta({ description: 'ID' });
@@ -143,6 +150,8 @@ export const LineStockDraft = z.strictObject({
     })
     .optional(),
   costObjectLink: z.literal('record').optional(),
+  /** STOCK-DIMENSIONS-1: listed fields the person enters in; needs unit. */
+  enteredUnits: z.strictObject({ quantity: id, unit: id }).optional(),
 });
 
 /** CUSTOMIZE-OPEN-1: `only` works out one record type's targets, no other's. */
@@ -226,6 +235,8 @@ export function lineStockTargets(
       approval: false,
       states: [],
       recordsCost: true,
+      enteredQuantities: [],
+      enteredUnits: [],
       adds: 'costObjectLink',
     };
   };
@@ -263,6 +274,19 @@ export function lineStockTargets(
       lineEntityId,
       (type) => type.kind === 'textFieldType' || type.kind === 'enumFieldType',
     );
+    const optional = (keep: (type: Row) => boolean) =>
+      fields
+        .filter(
+          (f) =>
+            targetOf(f.entity) === lineEntityId &&
+            f.presence === 'optional' &&
+            keep((f.fieldType ?? {}) as Row),
+        )
+        .map((f) => ({ id: String(f.fieldId), label: String(f.label) }));
+    const enteredQuantities = optional(
+      (type) => type.kind === 'exactDecimalFieldType',
+    );
+    const enteredUnits = optional((type) => type.kind === 'textFieldType');
     const locations = [
       ...links(lineEntityId, 'location').map((l) => ({
         ...l,
@@ -341,6 +365,8 @@ export function lineStockTargets(
       recordsCost: rows(source, 'costObjects').some(
         (c) => c.entityId === recordType,
       ),
+      enteredQuantities,
+      enteredUnits,
     };
     // The record-level rules: apply must accept the first choice.
     const trial = lineStockMember(target, {
@@ -412,6 +438,12 @@ function lineStockMember(
     costing: choice.costing ?? 'quantityOnly',
     ...(choice.costObjectLink !== undefined && {
       costObjectLink: choice.costObjectLink,
+    }),
+    ...(choice.enteredUnits !== undefined && {
+      enteredUnits: {
+        quantity: choice.enteredUnits.quantity,
+        unit: choice.enteredUnits.unit,
+      },
     }),
   } as DeclareLineStock;
 }
@@ -536,6 +568,15 @@ export function draftLineStock(
     throw new Error(
       `Record part costs on each ${target.label} only when it is a cost object and stock is taken with cost.`,
     );
+  if (
+    choice.enteredUnits !== undefined &&
+    (choice.unit === undefined ||
+      !listed(target.enteredQuantities, choice.enteredUnits.quantity) ||
+      !listed(target.enteredUnits, choice.enteredUnits.unit))
+  )
+    throw new Error(
+      `To enter another unit, choose the unit field the conversion fills and listed optional fields on ${target.linesLabel} for what the person enters.`,
+    );
   return lineStockMember(target, choice);
 }
 
@@ -576,10 +617,11 @@ export function lineStockSentence(
   target: LineStockTarget,
   costing: 'quantityOnly' | 'withCost' = 'quantityOnly',
   recordsCost = false,
+  entered = false,
 ): string {
   if (target.adds === 'costObjectLink')
     return `${target.label} ${target.linesLabel} already take stock at moving average cost. When stock accounting is on, each slip confirmed from now on also records its cost of sales on its ${target.label}, so the parts count in its profit; a put back reverses it on the same ${target.label}. Slips already confirmed keep the posting they had.`;
-  return `Each ${target.linesLabel} line of a ${target.label} that names an Item can take up to that many from stock when a person presses Take, and puts back what is returned. A person confirms every slip.${costing === 'withCost' ? ` Each slip is charged to its ${target.label} at moving average cost.` : ''}${costing === 'withCost' && recordsCost ? ` When stock accounting is on, the cost of sales is recorded on the ${target.label} and counts in its profit; a put back reverses it on the same ${target.label}.` : ''}`;
+  return `Each ${target.linesLabel} line of a ${target.label} that names an Item can take up to that many from stock when a person presses Take, and puts back what is returned. A person confirms every slip.${costing === 'withCost' ? ` Each slip is charged to its ${target.label} at moving average cost.` : ''}${costing === 'withCost' && recordsCost ? ` When stock accounting is on, the cost of sales is recorded on the ${target.label} and counts in its profit; a put back reverses it on the same ${target.label}.` : ''}${entered ? " A person may enter the quantity in another unit; a Unit conversion turns it into the item's own stock unit exactly, or the line is refused." : ''}`;
 }
 
 /**

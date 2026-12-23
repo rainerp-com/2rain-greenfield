@@ -448,6 +448,10 @@ export type SurfaceDataRenderState =
       readonly linkedFigures?: LinkedFigures;
       /** BOOKED-STOCK-1: what bookings hold of the stock shown here. */
       readonly bookedStock?: BookedStock;
+      /** LOT-SERIAL-2: one sentence about this record, shown above its sections. */
+      readonly recordNote?: string;
+      /** LOT-SERIAL-2: the page of a followed item's numbers. */
+      readonly recordNoteHref?: string;
       readonly customizeHref?: string;
       readonly fieldPreview?: {
         /** AI-NEW-RECORD-1: present where the assistant can be asked. */
@@ -3758,7 +3762,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           '</section>'
         : '';
       const settings =
-        '<p class="panel"><a href="/?customize=activation">Go-live settings</a></p>';
+        '<p class="panel"><a href="/?customize=activation">Go-live settings</a> · <a href="/?customize=stock-tracking">Lot and serial numbers</a></p>';
       const givenUp = stopped.length
         ? '<section class="panel" role="alert" data-activation-given-up><h2>An approved change did not go live</h2>' +
           stopped
@@ -5333,7 +5337,10 @@ export function renderChargeSources(sources?: ChargeSourceValues): string {
 function renderSections(context: SurfaceComponentContext): string {
   const documents =
     context.data?.status === 'READY'
-      ? renderRaisedFrom(context) +
+      ? (context.data.recordNote
+          ? `<p class="panel" data-record-note>${escapeHtml(context.data.recordNote)}${context.data.recordNoteHref ? ` <a href="${escapeHtml(context.data.recordNoteHref)}">Where did a number go</a>` : ''}</p>`
+          : '') +
+        renderRaisedFrom(context) +
         renderBookedStock(context.data.bookedStock) +
         renderLinePosition(context.data.linePosition) +
         renderChargeSources(context.data.chargeSources) +

@@ -11,6 +11,7 @@ import {
   type LineStockSlipLine,
 } from '../../packages/canonical-model/src/line-stock.js';
 import { renderLinePosition } from '../../apps/web/src/component-registry.js';
+import { takeQuantityProblems } from '../../apps/web/src/take-quantities.js';
 
 const check = (
   typed: string,
@@ -219,4 +220,29 @@ test('a table that is withheld shows no number, and text is escaped', () => {
     ]),
     '',
   );
+});
+
+test('BATCH-257: a lot typed on Take without how many is refused when the line cannot be read, never 1 in silence', async () => {
+  const problems = (typed: string) =>
+    takeQuantityProblems(
+      {
+        projections: { operation: { payload: null } },
+      } as never,
+      // No reader: the line's figures cannot be read at this moment.
+      undefined,
+      {
+        inputs: [{ inputId: 'take-number.line-1' }],
+        rows: true,
+        steps: [],
+      } as never,
+      'company',
+      { entityId: 'job', recordId: 'job-1' },
+      { 'take-number.line-1': typed },
+    );
+  assert.equal(
+    (await problems('L-8 = 4\nL-9')).get('take-number.line-1'),
+    'Say how many of L-9, such as “L-9 = 1”.',
+    'a lot without a quantity was taken as 1',
+  );
+  assert.equal((await problems('L-8 = 4\nL-9 = 2')).size, 0);
 });

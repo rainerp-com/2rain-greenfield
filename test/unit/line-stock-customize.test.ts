@@ -55,6 +55,8 @@ import {
   tip,
   type Authored,
 } from '../helpers/line-stock-fixture.js';
+import { STOCK_NUMBER_OPERATION_READER } from '../../packages/canonical-model/src/inventory-document-posting.js';
+import { withoutLineNumbers } from '../helpers/without-line-numbers.js';
 
 type Row = Record<string, unknown> & {
   operationId?: string;
@@ -107,6 +109,7 @@ const EXPECTED_ISSUE = {
     item: rel('repair_order_lines_stock_slip_lines_item'),
     location: rel('repair_order_lines_stock_slip_lines_location'),
     costObject: rel('repair_order_lines_stock_slip_repair_order'),
+    trackingNumber: fld('repair_order_lines_stock_slip_lines_lot_or_serial'),
   },
   options: {},
   effect: 'issue',
@@ -583,12 +586,12 @@ test('a slip limit must be a distinct required decimal on the source line and fi
   fields.push(limit);
   assert.equal(hasLineStockLimit(a), false);
   assert.ok(
-    !postingOperationReaderFloors(a).includes(120),
+    !postingOperationReaderFloors(withoutLineNumbers(a)).includes(120),
     'a prior stock release changed reader floors',
   );
   stock.host.limitPerSlip = limit.fieldId;
   assert.ok(
-    postingOperationReaderFloors(a).includes(120),
+    postingOperationReaderFloors(withoutLineNumbers(a)).includes(120),
     'a reader that takes all stock could ignore a slip limit',
   );
   assert.equal(
@@ -755,7 +758,15 @@ test('noneWaiting: a waiting slip shows on its stock lines and nothing else is s
 
 test('the compiled binding: the release asks for reader rung 92, and the declaration check refuses a bad binding', () => {
   const a = repairOrder();
-  assert.equal(postingOperationReaderFloors(a)[0], LINE_STOCK_OPERATION_READER);
+  // LOT-SERIAL-2: a slip line that names its lot or serial needs its own rung.
+  assert.equal(
+    postingOperationReaderFloors(a)[0],
+    STOCK_NUMBER_OPERATION_READER,
+  );
+  assert.equal(
+    postingOperationReaderFloors(withoutLineNumbers(a))[0],
+    LINE_STOCK_OPERATION_READER,
+  );
   assert.equal(LINE_STOCK_OPERATION_READER, 92);
   const guardable = guardableMachineIds(a as never);
   assert.equal(lineStockDeclarationProblem(a, guardable), null);

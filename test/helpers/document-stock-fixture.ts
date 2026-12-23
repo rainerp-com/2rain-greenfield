@@ -277,9 +277,40 @@ export function addValuedIssue(app: Authored) {
   return { name, block: issue.block, operation: issue.operation };
 }
 
+/** LOT-SERIAL-2: each line of the document can name a lot or serial number. */
+function withLineNumbers({
+  app,
+  block,
+}: Pick<ReturnType<typeof stockIssueFixture>, 'app' | 'block'>) {
+  const unit = (app.fields as Authored[]).find(
+    (f) => f.fieldId === block.roles.unit,
+  )!;
+  const number = structuredClone(unit);
+  number.fieldId =
+    block.header.entity.replace(':entity.', ':field.') + '_line_lot';
+  number.label = 'Lot or serial';
+  number.presence = 'optional';
+  number.orderKey = 52;
+  app.fields.push(number);
+  for (const query of app.queries as Authored[]) {
+    const selection = query.selections?.find(
+      (entry: Authored) => entry.field.targetId === block.roles.unit,
+    );
+    if (query.sourceEntity?.targetId !== number.entity.targetId || !selection)
+      continue;
+    query.selections.push({
+      ...structuredClone(selection),
+      field: { ...selection.field, targetId: number.fieldId },
+      selectionId: selection.selectionId + '_lot',
+      orderKey: 52,
+    });
+  }
+  block.roles.trackingNumber = number.fieldId;
+}
+
 /** The installable fixture keeps the same policy bindings as the renamed document. */
 export function stockIssueApplication(
-  withReturn: boolean | 'part' = false,
+  withReturn: boolean | 'part' | 'partNumbered' = false,
   valued = false,
   rails = false,
   effect: 'issue' | 'receive' = 'issue',
@@ -301,8 +332,10 @@ export function stockIssueApplication(
   app.relations.find(
     (r: Authored) => r.relationId === block.roles.costObject,
   ).targetEntity.targetId = block.header.entity;
+  const part = withReturn === 'part' || withReturn === 'partNumbered';
+  if (withReturn === 'partNumbered') withLineNumbers({ app, block });
   const fullReturn = withReturn
-    ? addFullReturn({ app, block, operation }, name, withReturn === 'part')
+    ? addFullReturn({ app, block, operation }, name, part)
     : undefined;
   const take = priced ? addValuedIssue(app) : undefined;
   if (valued && !priced)
@@ -312,7 +345,7 @@ export function stockIssueApplication(
       b.costing = 'movingAverage';
     }
   // RETURN-PART-1: the slip's own record type is where its cost is recorded.
-  if (withReturn === 'part' && valued) {
+  if (part && valued) {
     app.costObjects = [{ entityId: block.header.entity }];
     block.costObjectLink = block.roles.costObject;
   }
@@ -364,7 +397,7 @@ export function stockIssueApplication(
       const text = JSON.stringify(row);
       if (
         !text.includes(name) ||
-        (fullReturn && withReturn !== 'part' && text.includes(name + '_line'))
+        (fullReturn && !part && text.includes(name + '_line'))
       )
         return [];
       return [JSON.parse(text.replaceAll(name, second.name)) as T];

@@ -136,6 +136,8 @@ const declareLifecycle = z.strictObject({
       costObject: canonicalId,
       unitCost: canonicalId.optional(),
       currency: canonicalId.optional(),
+      /** LOT-SERIAL-2: the line's text field for a lot or serial number. */
+      trackingNumber: canonicalId.optional(),
       /** INVENTORY-FOR-CUSTOM-APPS-1: the clerk enters quantity, unit and
        * price per that unit here; quantity, unit and unitCost above become
        * the stock figures only the conversion writes. */

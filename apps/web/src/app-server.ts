@@ -8,6 +8,10 @@ import {
   type StaffLineReference,
   type StaffInvoiceReceipt,
 } from '../../../packages/canonical-model/src/record-members.js';
+import {
+  STOCK_NUMBER_ITEM_PARAMETER,
+  STOCK_NUMBER_PARAMETER,
+} from './stock-number-page.js';
 import { MAX_BOOKING_BACKDATE_DAYS } from '../../../packages/canonical-model/src/booking-binding-schema.js';
 import { CanonicalIdSchema, mapCentre } from '@north-star/canonical-model';
 import {
@@ -84,6 +88,7 @@ import { CSRF_REQUEST_HEADER, mountDocumentHttp } from './document-http.js';
 import {
   renderCustomizeScreen,
   renderStaffActivationSettings,
+  renderStockTrackingSettings,
   renderStaffNames,
   renderStaffReviewWithdrawn,
   type CustomizeScreenService,
@@ -103,6 +108,7 @@ import {
   renderSurfaceRuntime,
   renderOpenAccounts,
   renderMyTime,
+  renderStockNumberPage,
   renderRecordApprovals,
   renderGuideTourBanner,
   renderRoleGuidePage,
@@ -559,6 +565,65 @@ async function handleRequest(
       })
       .catch((error: unknown) =>
         failedPage(error, 'go-live settings', () =>
+          renderApplicationDiagnostic(403, {
+            code: 'OPERATION_PERMISSION_DENIED',
+          }),
+        ),
+      );
+    writeHtml(response, result);
+    return;
+  }
+  // LOT-SERIAL-2: the owner's switch for lot and serial numbers. A POST names
+  // a company, and the second one its confirmation; the database refuses
+  // anyone but the owner.
+  if (
+    gateways?.stockTracking &&
+    url.pathname === '/' &&
+    url.searchParams.get('customize') === 'stock-tracking'
+  ) {
+    const posted = request.method === 'POST';
+    const company = form?.stockTrackingCompany;
+    const confirmation = form?.stockTrackingConfirmation;
+    if (
+      posted &&
+      (!form ||
+        !sameOriginRequest(request) ||
+        Object.keys(form).length !== (confirmation === undefined ? 1 : 2) ||
+        typeof company !== 'string' ||
+        !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/u.test(company))
+    ) {
+      writeHtml(
+        response,
+        renderApplicationDiagnostic(400, {
+          code: 'UNTRUSTED_CONTEXT_REJECTED',
+        }),
+      );
+      return;
+    }
+    const { settings } = gateways.stockTracking;
+    const result = await entry
+      .run({ headers: request.headers }, async (view) => {
+        const read = await settings(
+          view,
+          company !== undefined && confirmation !== undefined
+            ? { company, confirmation }
+            : undefined,
+        );
+        return renderStockTrackingSettings(
+          read,
+          await loadStaffNames(
+            view,
+            gateways,
+            'company',
+            url.searchParams.get('search') ?? '',
+          ),
+          SURFACE_STYLESHEET.href,
+          company ?? null,
+          confirmation !== undefined && read.refusal === null,
+        );
+      })
+      .catch((error: unknown) =>
+        failedPage(error, 'lot and serial settings', () =>
           renderApplicationDiagnostic(403, {
             code: 'OPERATION_PERMISSION_DENIED',
           }),
@@ -1508,6 +1573,39 @@ async function handleRequest(
             (read) => entry.run({ headers: request.headers }, read),
             takeTimeClockOutcome(request, response),
           ),
+          demoActors,
+          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
+            'buyer',
+          workflowApprovals && WORKFLOW_APPROVALS_HREF,
+        ),
+      );
+      return;
+    }
+    // LOT-SERIAL-2 part C: where one lot or serial number went.
+    if (
+      request.method === 'GET' &&
+      gateways?.stockNumbers?.trace &&
+      url.searchParams.has(STOCK_NUMBER_PARAMETER)
+    ) {
+      const itemId = url.searchParams.get(STOCK_NUMBER_ITEM_PARAMETER);
+      const result = await entry.run(
+        { headers: request.headers },
+        async (view) =>
+          renderStockNumberPage(view, gateways, {
+            number: (url.searchParams.get(STOCK_NUMBER_PARAMETER) ?? '')
+              .trim()
+              .slice(0, 80),
+            itemId:
+              itemId &&
+              /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/u.test(itemId)
+                ? itemId
+                : null,
+          }),
+      );
+      writeHtml(
+        response,
+        withLocalDemoIdentity(
+          result,
           demoActors,
           (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
             'buyer',

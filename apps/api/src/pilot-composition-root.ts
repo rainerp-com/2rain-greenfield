@@ -18,6 +18,9 @@ import {
 } from '../../../packages/postgres-provider/src/staff-field-preview.js';
 import { chargesSoFar } from '../../../packages/postgres-provider/src/charge-so-far.js';
 import { documentSendReader } from '../../../packages/postgres-provider/src/document-send.js';
+import { stockNumberTraceRead } from '../../../packages/postgres-provider/src/stock-number-trace.js';
+import { stockNumbersRead } from '../../../packages/postgres-provider/src/stock-numbers-read.js';
+import { stockTrackingScreens } from '../../../packages/postgres-provider/src/stock-tracking-screens.js';
 import { ratePrices } from '../../../packages/postgres-provider/src/rate-prices.js';
 import { staffDesignDraft } from '../../../packages/postgres-provider/src/staff-design-draft.js';
 import { staffStarterInvite } from '../../../packages/postgres-provider/src/staff-starter.js';
@@ -266,6 +269,12 @@ export async function createPilotApplication(options: {
         ),
         bookedStock: bookedStockRead(queryGateway),
         activationSettings: staffActivationSettings(pool),
+        // LOT-SERIAL-2: the owner's lot and serial switch, and the item note.
+        stockTracking: stockTrackingScreens(pool),
+        stockNumbers: {
+          ...stockNumbersRead(pool, queryGateway),
+          trace: stockNumberTraceRead(pool, queryGateway),
+        },
         // RENTAL-FORMS-1: the price form of a record a rate plan bills.
         ratePrices: ratePrices(pool),
         // RUNNING-CHARGE-2: what each billed record has been charged so far.

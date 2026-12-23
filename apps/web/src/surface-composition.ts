@@ -137,6 +137,28 @@ import {
   takeQuantityProblems,
 } from './take-quantities.js';
 import type { LineStockPositionGateway } from './line-position.js';
+import {
+  notFree,
+  readNumbers,
+  CHOSEN,
+  moreNumbers,
+  namedNumbers,
+  NO_NUMBERS_HERE,
+  type StockNumbersAtPlace,
+  submittedNumbers,
+  type StockNumberEntry,
+  type StockNumberMode,
+  type StockNumberOnHand,
+  NUMBERS_WITHHELD,
+  type StockNumbersGateway,
+} from './stock-numbers.js';
+import {
+  STOCK_NUMBER_ITEM_PARAMETER,
+  STOCK_NUMBER_PARAMETER,
+  type StockNumberTraceView,
+  type TracedRecord,
+} from './stock-number-page.js';
+import { canonicalStockTrackingNumber } from '../../../packages/canonical-model/src/stock-tracking.js';
 import { LINE_STOCK_QUANTITIES } from '../../../packages/canonical-model/src/line-stock.js';
 import {
   duration,
@@ -3427,7 +3449,7 @@ async function stockImpactRows(
           : [data.selected?.recordId ?? data.record.recordId];
       for (const rowId of rowIds) {
         const row = child?.rows.find(
-          (value) => value.record.recordId === rowId,
+          (value) => value.record.recordId === rowId.split('#', 1)[0],
         );
         const context =
           row && datasetId ? withRow(data, datasetId, row.record) : data;
@@ -4561,6 +4583,7 @@ async function submitTaskStage(
       action,
       scope,
       data.record,
+      gateways.stockNumbers,
     );
     if (boxes) {
       session.action = boxes.action;
@@ -4655,8 +4678,12 @@ async function submitTaskStage(
         (child) => child.definition.datasetId === taskRowsDeclared.datasetId,
       )
     : undefined;
+  // LOT-SERIAL-2: a row that names several lot or serial numbers is worked
+  // through once for each, as `<row>#1`, `<row>#2`: the same row every time.
   const frozenRow = (rowId: string) =>
-    rowsDataset?.rows.find((row) => row.record.recordId === rowId);
+    rowsDataset?.rows.find(
+      (row) => row.record.recordId === rowId.split('#', 1)[0],
+    );
   const headerInputs = current.action.inputs.filter((input) => !input.perRow);
   const perRowInputs = ordered(current.action.inputs).filter(
     (input) => input.perRow,
@@ -4671,7 +4698,117 @@ async function submitTaskStage(
   );
   const inclusionInputs = quantitySelectors.length
     ? quantitySelectors
-    : typedPerRow;
+    : typedPerRow.filter(
+        (input) => input.presentation?.kind !== 'stockNumbers',
+      );
+  const numbersInput = perRowInputs.find(
+    (input) => input.presentation?.kind === 'stockNumbers',
+  );
+  const numbersPlan =
+    numbersInput?.presentation?.kind === 'stockNumbers'
+      ? numbersInput.presentation
+      : null;
+  /** A value the numbers read of their row: its item, or the place. */
+  const numbersValue = (
+    value: Value,
+    row: Row,
+    inputs: Readonly<Record<string, string>>,
+  ): string | null => {
+    try {
+      const read = resolveValue(
+        value,
+        withRow(current.data, taskRowsDeclared!.datasetId, row.record),
+        inputs,
+        {},
+        {},
+      );
+      return typeof read === 'string' && read ? read : null;
+    } catch {
+      return null;
+    }
+  };
+  /** How each row's item is followed, and what is free where it leaves from. */
+  /**
+   * The one number a Task on a single line takes (no rows): its item, how it
+   * is followed, and what is free at the place when it is chosen.
+   */
+  const loadOneNumber = async (
+    input: Action['inputs'][number],
+    inputs: Readonly<Record<string, string>>,
+  ): Promise<NumbersOf> => {
+    const none: NumbersOf = { mode: 'none', onHand: null };
+    const plan = input.presentation;
+    if (plan?.kind !== 'stockNumbers' || !gateways.stockNumbers) return none;
+    const read = (value: Value) => {
+      try {
+        const found = resolveValue(value, current.data, inputs, {}, {});
+        return typeof found === 'string' && found ? found : null;
+      } catch {
+        return null;
+      }
+    };
+    const itemId = read(plan.item);
+    if (!itemId) return none;
+    const mode =
+      (await gateways.stockNumbers.modes(view as never, [itemId])).get(
+        itemId.toLowerCase(),
+      ) ?? 'none';
+    if (mode === 'none' || !plan.location) return { mode, onHand: null };
+    const locationId = read(plan.location);
+    return {
+      mode,
+      onHand:
+        locationId && current.data.scope
+          ? await gateways.stockNumbers.onHand(view as never, {
+              company: current.data.scope,
+              itemId,
+              locationId,
+              asked: namedNumbers(inputs[input.inputId] ?? ''),
+            })
+          : NO_NUMBERS_HERE,
+    };
+  };
+  const loadNumbers = async (
+    inputs: Readonly<Record<string, string>>,
+    entered: Readonly<Record<string, Readonly<Record<string, string>>>>,
+  ) => {
+    const byRow = new Map<string, NumbersOf>();
+    if (!numbersPlan) return byRow;
+    const items = new Map(
+      current.rowIds.flatMap((rowId) => {
+        const row = frozenRow(rowId);
+        const item = row && numbersValue(numbersPlan.item, row, inputs);
+        return row && item ? [[rowId, { row, item }] as const] : [];
+      }),
+    );
+    if (!items.size || !gateways.stockNumbers) return byRow;
+    const modes = await gateways.stockNumbers.modes(view as never, [
+      ...new Set([...items.values()].map(({ item }) => item)),
+    ]);
+    for (const [rowId, { row, item }] of items) {
+      const mode = modes.get(item.toLowerCase()) ?? 'none';
+      const place = numbersPlan.location
+        ? numbersValue(numbersPlan.location, row, inputs)
+        : null;
+      byRow.set(rowId, {
+        mode,
+        onHand:
+          mode === 'none' || !numbersPlan.location
+            ? null
+            : place && current.data.scope
+              ? await gateways.stockNumbers.onHand(view as never, {
+                  company: current.data.scope,
+                  itemId: item,
+                  locationId: place,
+                  asked: namedNumbers(
+                    entered[rowId]?.[numbersInput!.inputId] ?? '',
+                  ),
+                })
+              : NO_NUMBERS_HERE,
+      });
+    }
+    return byRow;
+  };
   const rowField = (inputId: string, rowId: string) => `${inputId}@${rowId}`;
   // A Task that fills its rows from one declared column (what is still
   // open) shows that column as its figure; the rest of the line's figures
@@ -4708,7 +4845,9 @@ async function submitTaskStage(
         Object.fromEntries(
           typedPerRow.map((input) => [
             input.inputId,
-            (submission[rowField(input.inputId, rowId)] ?? '').trim(),
+            input.presentation?.kind === 'stockNumbers'
+              ? submittedNumbers(rowField(input.inputId, rowId), submission)
+              : (submission[rowField(input.inputId, rowId)] ?? '').trim(),
           ]),
         ),
       ]),
@@ -5009,6 +5148,27 @@ async function submitTaskStage(
         fieldErrors.set(input.inputId, 'Required.');
       collected[input.inputId] = value;
     }
+    // After every other input, so the place and the quantity are known.
+    for (const input of headerInputs) {
+      if (input.presentation?.kind !== 'stockNumbers') continue;
+      const { mode, onHand } = await loadOneNumber(input, collected);
+      const read = readNumbers(
+        collected[input.inputId]!,
+        mode,
+        canonicalDecimal(collected[input.presentation.quantity] ?? '') ?? '0',
+      );
+      const problem =
+        'problem' in read
+          ? read.problem
+          : read.entries.length > 1
+            ? 'Choose one number here.'
+            : onHand === 'withheld'
+              ? NUMBERS_WITHHELD
+              : onHand && notFree(read.entries, onHand);
+      if (problem) fieldErrors.set(input.inputId, problem);
+      else if ('entries' in read)
+        collected[input.inputId] = read.entries[0]?.number ?? '';
+    }
     let statedAt: string | null = null;
     if (move) {
       const typed = (name: string) => (submission[name] ?? '').trim();
@@ -5034,6 +5194,7 @@ async function submitTaskStage(
     const preparedRows: Record<string, Record<string, string>> = {};
     if (taskRowsDeclared) {
       const entered = enteredRows();
+      const numbers = await loadNumbers(collected, entered);
       for (const rowId of current.rowIds) {
         const row = frozenRow(rowId);
         const values = entered[rowId]!;
@@ -5076,8 +5237,42 @@ async function submitTaskStage(
             rowErrors.set(key, 'Required.');
           canonical[input.inputId] = value;
         }
-        includedRows.push(rowId);
-        preparedRows[rowId] = canonical;
+        let entries: readonly StockNumberEntry[] = [];
+        if (numbersInput && numbersPlan) {
+          const { mode, onHand } = numbers.get(rowId) ?? {
+            mode: 'none' as const,
+            onHand: null,
+          };
+          const read = readNumbers(
+            values[numbersInput.inputId] ?? '',
+            mode,
+            canonicalDecimal(canonical[numbersPlan.quantity] ?? '') ?? '0',
+          );
+          const problem =
+            'problem' in read
+              ? read.problem
+              : onHand === 'withheld'
+                ? NUMBERS_WITHHELD
+                : onHand && notFree(read.entries, onHand);
+          if (problem)
+            rowErrors.set(rowField(numbersInput.inputId, rowId), problem);
+          else if ('entries' in read) entries = read.entries;
+        }
+        if (!entries.length) {
+          includedRows.push(rowId);
+          preparedRows[rowId] = numbersInput
+            ? { ...canonical, [numbersInput.inputId]: '' }
+            : canonical;
+        }
+        for (const [index, entry] of entries.entries()) {
+          const key = entries.length === 1 ? rowId : `${rowId}#${index + 1}`;
+          includedRows.push(key);
+          preparedRows[key] = {
+            ...canonical,
+            [numbersPlan!.quantity]: entry.quantity,
+            [numbersInput!.inputId]: entry.number,
+          };
+        }
       }
       current.rowInputs = entered;
       if (!includedRows.length) rowsError = 'Enter at least one line.';
@@ -5091,6 +5286,7 @@ async function submitTaskStage(
       current.data.scope,
       current.data.record,
       collected,
+      gateways.stockNumbers,
     ))
       if (!fieldErrors.has(inputId)) fieldErrors.set(inputId, problem);
     const inputs = Object.freeze(collected);
@@ -6071,6 +6267,15 @@ async function submitTaskStage(
     }
   }
   if (current.confirmed) return uncertain();
+  // LOT-SERIAL-2: what each row's item needs, and what is free to choose from.
+  const shownNumbers = await loadNumbers(current.inputs, current.rowInputs);
+  const shownOneNumber = new Map<string, NumbersOf>();
+  for (const input of headerInputs)
+    if (input.presentation?.kind === 'stockNumbers')
+      shownOneNumber.set(
+        input.inputId,
+        await loadOneNumber(input, current.inputs),
+      );
   return taskDocument(() => {
     // Focus opens on the first input with a problem (autofocus without the
     // script), so the operator lands where the correction is needed.
@@ -6121,7 +6326,12 @@ async function submitTaskStage(
           value || choiceDefault(input, renderData),
           { required: input.required, keepCurrent: false, label: input.label },
         );
-      else if (presentation?.kind === 'multiline')
+      else if (presentation?.kind === 'stockNumbers') {
+        const { mode, onHand } = shownOneNumber.get(input.inputId)!;
+        // An item that is not followed is asked for nothing.
+        if (mode === 'none' && !problem) return '';
+        control = renderOneNumber(input.inputId, onHand, value, invalid);
+      } else if (presentation?.kind === 'multiline')
         control = `<textarea name="${h(input.inputId)}" rows="3"${required}${invalid}>${h(value)}</textarea>`;
       else if (utcInstantInput(view, current.action, input)) {
         // The explicit-UTC picker, to the second; a reviewed value shows as
@@ -6199,6 +6409,13 @@ async function submitTaskStage(
                 : '';
               if (input.presentation?.kind === 'derived')
                 return `<td class="composition-task-derived" data-column-label="${h(input.label)}"><output class="derived-value" data-derived-input>${h(cells[input.presentation.column.columnId] ?? '—')}</output>${message}</td>`;
+              if (input.presentation?.kind === 'stockNumbers') {
+                const { mode, onHand } = shownNumbers.get(rowId) ?? {
+                  mode: 'none' as const,
+                  onHand: null,
+                };
+                return `<td data-cell-role="input" data-column-label="${h(input.label)}">${renderNumbers({ key, label: `${input.label}, ${name}${context}`, mode, onHand, value: current.rowInputs[rowId]?.[input.inputId] ?? '', attributes: problem ? ` aria-invalid="true" aria-describedby="${h(described)}"${focus(problem) ? ' data-task-initial-focus autofocus' : ''}` : '' })}${message}</td>`;
+              }
               const numeric = numericRowInput(input);
               return `<td data-cell-role="input" data-column-label="${h(input.label)}"${numeric ? ' data-cell-kind="number"' : ''}><input name="${h(key)}" value="${h(current.rowInputs[rowId]?.[input.inputId] ?? '')}" aria-label="${h(`${input.label}, ${name}${context}`)}"${numeric ? ' inputmode="decimal" autocomplete="off"' : ''}${problem ? ` aria-invalid="true" aria-describedby="${h(described)}"${focus(problem) ? ' data-task-initial-focus autofocus' : ''}` : ''}>${message}</td>`;
             })
@@ -6732,9 +6949,18 @@ export function journalReadBack(record: SemanticRecordDto): ImmutableJsonValue {
   return withoutLabour(record) as unknown as ImmutableJsonValue;
 }
 
+/** LOT-SERIAL-2: what one line's numbers are asked against. */
+interface NumbersOf {
+  readonly mode: StockNumberMode;
+  /** Null: typed. `withheld`: this person may not read stock there. */
+  readonly onHand: StockNumbersAtPlace | 'withheld' | null;
+}
+
 interface CompositionGateways {
   /** LINE-OWED-1: what a record's stock lines took and are still owed. */
   readonly lineStockPosition?: LineStockPositionGateway;
+  /** LOT-SERIAL-2: how items are followed, and the numbers free at a place. */
+  readonly stockNumbers?: StockNumbersGateway;
   readonly taskInputReview?: TaskInputReviewGateway;
   readonly taskJournal?: TaskJournalGateway;
   readonly recordApprovals?: RecordApprovalGateway;
@@ -6886,6 +7112,120 @@ export function renderMyTimeEntries(
         ? '<p>You have not recorded any time yet.</p>'
         : '';
   return `${open}${table}${archived}${hidden}${older}</section>`;
+}
+
+/** One number for one line: picked where it is on hand, typed coming in. */
+export function renderOneNumber(
+  name: string,
+  onHand: StockNumbersAtPlace | 'withheld' | null,
+  value: string,
+  attributes: string,
+): string {
+  if (onHand === 'withheld')
+    return `<span data-stock-numbers="withheld">${h(NUMBERS_WITHHELD)}</span>`;
+  if (onHand === null)
+    return `<input name="${h(name)}" value="${h(value)}" autocomplete="off" data-stock-numbers="typed"${attributes}>`;
+  const rows = onHand.rows.filter((row) => row.free !== '0');
+  const more = moreNumbers(onHand);
+  const words = ({ free }: StockNumberOnHand) =>
+    `${canonicalDecimal(free) ?? free} free`;
+  if (more)
+    return `<input name="${h(name)}" value="${h(value)}" list="${h(name)}-listed" autocomplete="off" data-stock-numbers="searched"${attributes}><datalist id="${h(name)}-listed">${rows.map((row) => `<option value="${h(row.number)}">${h(words(row))}</option>`).join('')}</datalist> <small data-stock-numbers-more>${h(more)}</small>`;
+  return `<select name="${h(name)}" data-stock-numbers="chosen"${attributes}><option value="">${rows.length ? 'Select…' : 'No number is free here'}</option>${rows.map((row) => `<option value="${h(row.number)}"${row.number === canonicalStockTrackingNumber(value) ? ' selected' : ''}>${h(row.number)} (${h(words(row))})</option>`).join('')}</select>`;
+}
+
+/** The row's control: nothing for an item that is not followed. */
+export function renderNumbers(options: {
+  readonly key: string;
+  readonly label: string;
+  readonly mode: StockNumberMode;
+  /** Null when the numbers are typed; the place's stock when they are chosen. */
+  readonly onHand: StockNumbersAtPlace | 'withheld' | null;
+  readonly value: string;
+  readonly attributes: string;
+}): string {
+  const { key, label, mode, onHand, value, attributes } = options;
+  if (mode === 'none')
+    return '<span class="muted" data-stock-numbers="none">Not tracked</span>';
+  const example = mode === 'unit' ? 'One serial to a line' : 'L-17 = 12';
+  if (onHand === null)
+    return `<textarea name="${h(key)}" rows="${mode === 'unit' ? '3' : '2'}" aria-label="${h(label)}" data-stock-numbers="typed" placeholder="${example}"${attributes}>${h(value)}</textarea>`;
+  if (onHand === 'withheld')
+    return `<span data-stock-numbers="withheld">${h(NUMBERS_WITHHELD)}</span>`;
+  const rows = onHand.rows.filter((row) => row.free !== '0');
+  if (!rows.length)
+    return '<span data-stock-numbers="empty">No number is free here</span>';
+  const named = value.split('\n').filter(Boolean);
+  const chosen = new Map(
+    named.map((line) => {
+      const match = /^(.*\S)\s+=\s+(\S+)$/u.exec(line);
+      return [
+        canonicalStockTrackingNumber(match?.[1] ?? line),
+        match?.[2] ?? (mode === 'unit' ? '1' : ''),
+      ] as const;
+    }),
+  );
+  const listed = new Set(rows.map((row) => row.number));
+  // A typed number that is free is ticked in the list; one that is not stays
+  // where it was typed, beside what is wrong with it.
+  const typed = named.filter(
+    (line) =>
+      !listed.has(canonicalStockTrackingNumber(namedNumbers(line)[0] ?? '')),
+  );
+  const more = moreNumbers(onHand);
+  return `<div data-stock-numbers="chosen">${rows
+    .map(({ number, free }, index) => {
+      const name = `name="${h(key + CHOSEN + number)}"`;
+      const first = index === 0 ? attributes : '';
+      return mode === 'unit'
+        ? `<label class="stock-number"><input type="checkbox" ${name} value="1"${chosen.has(number) ? ' checked' : ''}${first}> ${h(number)}</label>`
+        : `<label class="stock-number">${h(number)} <small>${h(canonicalDecimal(free) ?? free)} free</small> <input ${name} value="${h(chosen.get(number) ?? '')}" inputmode="decimal" autocomplete="off" aria-label="${h(`${label}, ${number}`)}"${first}></label>`;
+    })
+    .join(
+      '',
+    )}${more || typed.length ? `<label class="stock-number"><small data-stock-numbers-more>${h(more ?? 'Any other number')}</small> <textarea name="${h(key)}" rows="2" placeholder="${example}" aria-label="${h(`${label}, any other number`)}">${h(typed.join('\n'))}</textarea></label>` : ''}</div>`;
+}
+
+/** LOT-SERIAL-2 part C: every movement of one lot or serial number. */
+export function renderStockNumberTrace(
+  asked: { readonly number: string; readonly itemId: string | null },
+  companies: ReadonlyMap<string, string>,
+  trace: StockNumberTraceView | null,
+  hrefOf: (record: TracedRecord, company: string) => string | null,
+): string {
+  const form = `<form class="panel" method="get" data-stock-number-search>${asked.itemId ? `<input type="hidden" name="${STOCK_NUMBER_ITEM_PARAMETER}" value="${h(asked.itemId)}">` : ''}<label>Lot or serial number <input name="${STOCK_NUMBER_PARAMETER}" value="${h(asked.number)}" maxlength="80" autocomplete="off" required></label> <button type="submit">Find</button></form>`;
+  if (!asked.number) return form;
+  if (trace === null)
+    return `${form}<p class="panel" role="alert">This number could not be read. Try again.</p>`;
+  const name = (record: TracedRecord | null, company: string) => {
+    if (!record) return '';
+    const href = record.open ? hrefOf(record, company) : null;
+    return href
+      ? `<a href="${h(href)}">${h(record.label)}</a>`
+      : h(record.label);
+  };
+  const sections = trace.found
+    .map((one) => {
+      const rows = one.movements
+        .map(
+          (m) =>
+            `<tr><td>${h(m.day)}</td><td>${h(m.what)}</td><td data-cell-kind="number">${h(m.quantity.startsWith('-') ? m.quantity : `+${m.quantity}`)}</td><td>${h(m.place)}</td><td>${name(m.document, one.company)}</td><td>${name(m.about, one.company)}</td><td>${name(m.party, one.company)}</td></tr>`,
+        )
+        .join('');
+      const now = one.onHand.length
+        ? `On hand now: ${one.onHand.map(({ place, quantity }) => `${quantity} at ${place}`).join(', ')}.`
+        : 'None of it is on hand now.';
+      return `<section class="panel" data-stock-number-trace="${h(one.number)}"><h2>${name(one.item, one.company)} · ${h(one.number)}</h2>${companies.size > 1 ? `<p>${h(companies.get(one.company) ?? '')}</p>` : ''}<p data-stock-number-now>${h(trace.more ? 'It has more movements than are listed here, so what is on hand now is not worked out.' : now)}</p><div class="table-scroll"><table><thead><tr><th scope="col">Day</th><th scope="col">What happened</th><th scope="col">Quantity</th><th scope="col">Place</th><th scope="col">Document</th><th scope="col">For</th><th scope="col">Supplier or customer</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+    })
+    .join('');
+  const withheld = trace.withheld.length
+    ? `<p class="panel" data-stock-number-withheld>${h(`You may not see the stock movements of ${trace.withheld.map((id) => companies.get(id) ?? 'a company').join(', ')}.`)}</p>`
+    : '';
+  const none =
+    trace.found.length || trace.withheld.length === companies.size
+      ? ''
+      : `<p class="panel" data-stock-number-none>${h(`No stock ever moved under ${asked.number}${asked.itemId ? ' for this item' : ''}.`)}</p>`;
+  return `${form}${none}${sections}${withheld}${trace.more ? '<p class="panel">Only the first 500 movements are listed.</p>' : ''}`;
 }
 
 /** The record page's Time list (§6.3), rendered from the read's rows. */

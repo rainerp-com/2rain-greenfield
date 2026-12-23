@@ -1,3 +1,4 @@
+import type { StockNumbersGateway } from './stock-numbers.js';
 import { isDeepStrictEqual } from 'node:util';
 import type {
   RecordAdditionOffers,
@@ -134,6 +135,7 @@ import {
   displayFieldValue,
   renderCompositionPrintDocument,
   renderMyTimeEntries,
+  renderStockNumberTrace,
   renderCompositionChildren,
   taskTransportError,
   DECIMAL_KINDS,
@@ -302,6 +304,8 @@ import {
   ExactSetHoldInput,
 } from '../../../packages/canonical-model/src/booking-binding-schema.js';
 import { escapeHtml, shortIdentity } from './html.js';
+import type { StockTrackingSettings } from './stock-tracking-settings.js';
+import { STOCK_NUMBER_TITLE, stockNumberHref } from './stock-number-page.js';
 import type {
   GuideDocument,
   GuideStep,
@@ -707,6 +711,17 @@ interface RatePriceRow {
   readonly notes?: readonly string[];
 }
 
+/** LOT-SERIAL-2: the owner's lot and serial switch, and the item page's note. */
+export interface StockTrackingScreens {
+  readonly settings: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    turnOn?: { readonly company: string; readonly confirmation: string },
+  ) => Promise<StockTrackingSettings>;
+  readonly itemNote: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    record: SemanticRecordDto,
+  ) => Promise<string | null>;
+}
 export interface SurfaceRuntimeGateways {
   /** LINE-OWED-1: what a record's stock lines took and are still owed. */
   readonly lineStockPosition?: LineStockPositionGateway;
@@ -718,6 +733,10 @@ export interface SurfaceRuntimeGateways {
   readonly linkedFigures?: LinkedFiguresGateway;
   /** BOOKED-STOCK-1: what bookings hold of one item, or of every item. */
   readonly bookedStock?: BookedStockGateway;
+  /** LOT-SERIAL-2: how items are followed, and the numbers free at a place. */
+  readonly stockNumbers?: StockNumbersGateway;
+  /** LOT-SERIAL-2: the owner's switch, and what the item page says of it. */
+  readonly stockTracking?: StockTrackingScreens;
   readonly chargeSources?: (
     view: RuntimeViewContract.RequestRuntimeView,
     company: string,
@@ -2165,6 +2184,30 @@ async function renderSurfaceRuntimeWithDataInContext(
             data.records[0]!.recordId,
           );
           if (bookedStock) data = { ...data, bookedStock };
+        }
+        if (
+          gateways.stockTracking &&
+          selection.selected.surfaceRole === 'record' &&
+          !url.searchParams.has('print')
+        ) {
+          const note = await gateways.stockTracking
+            .itemNote(view, data.records[0]!)
+            .catch(() => null);
+          if (note) data = { ...data, recordNote: note };
+          // Part C: where a number of this item went, for a followed item.
+          const itemRecord = data.records[0]!;
+          if (
+            note &&
+            Object.entries(itemRecord.values).some(
+              ([field, value]) =>
+                field.endsWith(':field.item_tracking') &&
+                /:option\.item_tracking_(?:batch|unit)$/u.test(String(value)),
+            )
+          )
+            data = {
+              ...data,
+              recordNoteHref: stockNumberHref(itemRecord.recordId),
+            };
         }
         if (
           gateways.lineStockPosition &&
@@ -7911,6 +7954,7 @@ function operationDiagnostic(
     | 'OPERATION_SLIP_WAITING'
     | 'OPERATION_STOCK_NOT_PREPARED'
     | 'OPERATION_STOCK_SHORT'
+    | 'OPERATION_TRACKING_NUMBER'
   >,
   statusCode: number,
 ): SurfaceRuntimeResponse {
@@ -11191,31 +11235,40 @@ export function renderRecordApprovals(
 }
 
 /** TIME-NOTES-1: My time, the viewer's own entries across record types. */
+/** A record's own page in its company, when the release has one. */
+function recordPageHref(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  record: { readonly entityId: string; readonly recordId: string },
+  company: string | null,
+): string | null {
+  const surface = surfaces.find(
+    (candidate) =>
+      candidate.surfaceRole === 'record' &&
+      surfaceSourceEntityId(view, candidate) === record.entityId,
+  );
+  if (!surface) return null;
+  const query = registeredSemanticQueryFromPinnedView(
+    view,
+    surface.dataSourceQueryId,
+  );
+  const target = new URLSearchParams({
+    surface: surface.surfaceId,
+    record: record.recordId,
+  });
+  if (query?.legalEntityScope && company)
+    target.set(query.legalEntityScope.operand.parameterId, company);
+  return `/?${target.toString()}`;
+}
+
 export function renderMyTime(
   view: RuntimeViewContract.RequestRuntimeView,
   mine: MyTimeView | null,
 ): SurfaceRuntimeResponse {
   const selection = selectSurface(view, '/');
   if ('statusCode' in selection) return selection;
-  const hrefOf = (row: MyTimeRowView): string | null => {
-    const surface = selection.surfaces.find(
-      (candidate) =>
-        candidate.surfaceRole === 'record' &&
-        surfaceSourceEntityId(view, candidate) === row.entityId,
-    );
-    if (!surface) return null;
-    const query = registeredSemanticQueryFromPinnedView(
-      view,
-      surface.dataSourceQueryId,
-    );
-    const target = new URLSearchParams({
-      surface: surface.surfaceId,
-      record: row.recordId,
-    });
-    if (query?.legalEntityScope && row.companyId)
-      target.set(query.legalEntityScope.operand.parameterId, row.companyId);
-    return `/?${target.toString()}`;
-  };
+  const hrefOf = (row: MyTimeRowView): string | null =>
+    recordPageHref(view, selection.surfaces, row, row.companyId);
   return {
     statusCode: 200,
     html: shellDocument(
@@ -11228,6 +11281,43 @@ export function renderMyTime(
       false,
       null,
       'My time',
+    ),
+  };
+}
+
+/** LOT-SERIAL-2 part C: the page of one lot or serial number. */
+export async function renderStockNumberPage(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  asked: { readonly number: string; readonly itemId: string | null },
+): Promise<SurfaceRuntimeResponse> {
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  const companies = new Map(
+    asked.number
+      ? (await loadStaffNames(view, gateways, 'company', '')).rows.map(
+          (row) => [row.id, row.name] as const,
+        )
+      : [],
+  );
+  const trace =
+    asked.number && gateways.stockNumbers?.trace
+      ? await gateways.stockNumbers
+          .trace(view as never, { ...asked, companies: [...companies.keys()] })
+          .catch(() => null)
+      : null;
+  return {
+    statusCode: 200,
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      null,
+      `<h1>${escapeHtml(STOCK_NUMBER_TITLE)}</h1>${renderStockNumberTrace(asked, companies, trace, (record, company) => recordPageHref(view, selection.surfaces, record, company))}`,
+      null,
+      false,
+      null,
+      STOCK_NUMBER_TITLE,
     ),
   };
 }

@@ -35,6 +35,41 @@
           "expected": "to whom a document was sent is told to somebody without the customer’s name"
         }
       ]
+    },
+    {
+      "name": "batch-257-other-numbers-orders-named",
+      "file": "packages/postgres-provider/src/reserved-unit-refusal.ts",
+      "claim": "Untrue words that make a person release the wrong reservation: Hand over of a numbered unit names only the orders that hold that number.",
+      "original": "      (number === null ||\n",
+      "replacement": "      (number !== undefined ||\n",
+      "test": {
+        "files": ["test/postgres/stock-tracking-units.test.ts"],
+        "namePattern": "LOT-SERIAL-2 units: a booked unit"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking-units.test.ts",
+          "name": "LOT-SERIAL-2 units booking: the unit leaves and returns under its own number",
+          "expected": "Hand over names an order that reserved another number"
+        }
+      ]
+    },
+    {
+      "name": "batch-257-lot-without-quantity-taken-as-one",
+      "file": "apps/web/src/take-quantities.ts",
+      "claim": "Wrong quantity: a number typed on Take without how many is never taken as 1 when the line could not be read, for it may be a whole lot.",
+      "original": "      if (bare)\n",
+      "replacement": "      if (bare && figures)\n",
+      "test": {
+        "files": ["test/unit/take-quantity.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/take-quantity.test.ts",
+          "name": "BATCH-257: a lot typed on Take without how many is refused when the line cannot be read, never 1 in silence",
+          "expected": "a lot without a quantity was taken as 1"
+        }
+      ]
     }
   ]
 }

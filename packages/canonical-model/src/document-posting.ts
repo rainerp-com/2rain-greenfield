@@ -453,7 +453,7 @@ export function documentPostingDeclarationProblem(
     const declared = Object.keys(roles)
       .filter((key) => Object.hasOwn(b.roles, key) || !roles[key]!.omittable)
       .sort();
-    const boundRoles: Readonly<Record<string, string>> = b.roles;
+    const boundRoles = b.roles as Readonly<Record<string, string>>;
     const bound = Object.keys(boundRoles).sort();
     if (JSON.stringify(declared) !== JSON.stringify(bound))
       return refuse('roles');

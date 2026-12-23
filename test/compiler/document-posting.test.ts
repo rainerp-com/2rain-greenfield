@@ -1,4 +1,5 @@
 import { withoutCommerceReaders } from '../helpers/without-stated-total.js';
+import { withoutNumberInputs } from '../helpers/without-line-numbers.js';
 import { STOCK_ACCOUNTING_OPERATION_READER } from '../../packages/canonical-model/src/stock-accounting.js';
 import { ENGINE_TRANSITION_TRIGGER_READER } from '../../packages/canonical-model/src/workflows.js';
 import assert from 'node:assert/strict';
@@ -463,7 +464,10 @@ test('both the generic and posting edges of a subscribed document need the engin
   ];
   for (const to of [ready, posted]) {
     trigger.toStateId = to;
-    const compiled = mustCompile(compilerInput(normalizedBytes(app)));
+    // LOT-SERIAL-2: without the later rung its number inputs need.
+    const compiled = mustCompile(
+      compilerInput(normalizedBytes(withoutNumberInputs(app))),
+    );
     assert.equal(
       compiled.bundle.releaseManifest.projections.find(
         (ref) => ref.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
