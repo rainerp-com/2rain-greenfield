@@ -308,10 +308,10 @@
     },
     {
       "name": "be-booked-unit-leaves",
-      "file": "packages/postgres-provider/src/move-conditions.ts",
+      "file": "packages/postgres-provider/src/record-facts.ts",
       "claim": "A rule that refuses while booked is read from the bookings as they stand: were they not looked at, a unit a customer waits for would leave.",
-      "original": "      if (!booked.length) continue;",
-      "replacement": "      if (booked.length >= 0) continue;",
+      "original": "  if (!booked.length) return null;",
+      "replacement": "  if (booked.length >= 0) return null;",
       "test": {
         "files": ["test/postgres/booking-edges-stages.test.ts"],
         "namePattern": "a rule that refuses while booked: by hand, and against a Hold at the same moment"
