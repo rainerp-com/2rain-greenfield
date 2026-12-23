@@ -1538,12 +1538,10 @@ export function lineStockDeclarationProblem(
     // both derived lists are what the lifecycle says now.
     if (b.host.orderedOn !== undefined) {
       const on = b.host.orderedOn;
-      if (b.host.hold === undefined) {
-        // A hold is the record's: one lines table of a record type holds.
-        if (holdingRecords.has(b.host.entity))
-          return fail(LINE_STOCK_SECOND_HOLD);
-        holdingRecords.add(b.host.entity);
-      }
+      // A hold is the record's: one lines table of a record type holds.
+      if (b.host.hold === undefined && holdingRecords.has(b.host.entity))
+        return fail(LINE_STOCK_SECOND_HOLD);
+      holdingRecords.add(b.host.entity);
       const from = relation(on.relation);
       const orderLine = target(from?.sourceEntity);
       const orderLines = relations.find(

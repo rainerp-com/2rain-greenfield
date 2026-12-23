@@ -1,0 +1,186 @@
+{
+  "version": 1,
+  "packet": "PART-FOR-JOB-1",
+  "entries": [
+    {
+      "name": "arrival-never-over-need",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "claim": "What arrives for a line is held only up to what it still needs: were the need not asked, 5 would be held for a line that needs 3, and nobody could take the other 2.",
+      "original": "    if (row.relief < need) need = row.relief;\n    if (free < need) need = free;",
+      "replacement": "    if (row.relief < need || relief.putBack.arrived) need = row.relief;\n    if (free < need) need = free;",
+      "test": {
+        "files": ["test/postgres/part-for-record-hold.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: what arrives for a line is held for it and let go with the need$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-for-record-hold.test.ts",
+          "name": "two jobs on one order, received in parts",
+          "expected": "a line holds something other than what came for it"
+        }
+      ]
+    },
+    {
+      "name": "arrival-held-when-cancelled",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "claim": "Nothing is held for a record that ended or was cancelled: were its step not asked, what arrives late would be kept for nobody.",
+      "original": "        binding.host.orderedOn!.arrivalStates,\n      )\n    )\n      plans.push({",
+      "replacement": "        binding.host.orderedOn!.arrivalStates,\n      ) ||\n      hostId\n    )\n      plans.push({",
+      "test": {
+        "files": ["test/postgres/part-for-record-hold.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: what arrives for a line is held for it and let go with the need$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-for-record-hold.test.ts",
+          "name": "a cancelled job lets go, and gets no more",
+          "expected": "a part was held for a cancelled job"
+        }
+      ]
+    },
+    {
+      "name": "lowered-line-keeps-arrival",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "claim": "A line that needs less gives up the rest of what arrived: were the need not read again, 6 would stay held for a line that needs 2.",
+      "original": "      const keep = !fits ? 0n : needed < hold.quantity ? needed : hold.quantity;",
+      "replacement": "      const keep = !fits ? 0n : needed < 0n ? needed : hold.quantity;",
+      "test": {
+        "files": ["test/postgres/part-for-record-hold.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: what arrives for a line is held for it and let go with the need$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-for-record-hold.test.ts",
+          "name": "a lowered line gives up the rest",
+          "expected": "a lowered line still holds what it no longer needs"
+        }
+      ]
+    },
+    {
+      "name": "arrival-of-another-item-held",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "claim": "Only the line's own item at its own place is held for it: were they not compared, goods the line can never take would be kept from everybody.",
+      "original": "      (row.item !== line.item ||\n        row.location !== line.location ||",
+      "replacement": "      ((row.item !== line.item && row.item === line.item) ||\n        (row.location !== line.location && row.item === line.item && !row.item) ||",
+      "test": {
+        "files": ["test/postgres/part-for-record-hold.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: what arrives for a line is held for it and let go with the need$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-for-record-hold.test.ts",
+          "name": "another item or another place is not held",
+          "expected": "something the line cannot take is held for it"
+        }
+      ]
+    },
+    {
+      "name": "same-shelf-offered-twice",
+      "file": "packages/canonical-model/src/ordered-for.ts",
+      "claim": "The same free stock covers one line only: were it not used up, two lines short of 3 with 4 free would order nothing, and one could not be filled.",
+      "original": "    if (line.shelf !== null) left.set(line.shelf, here - used);\n",
+      "replacement": "    if (line.shelf !== null) left.set(line.shelf, here);\n",
+      "test": {
+        "files": ["test/unit/part-for-record.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: still to order never counts one thing twice$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/part-for-record.test.ts",
+          "name": "PART-FOR-JOB-1: still to order never counts one thing twice",
+          "expected": "the same free stock covers two lines"
+        }
+      ]
+    },
+    {
+      "name": "ordered-again-what-is-coming",
+      "file": "packages/canonical-model/src/ordered-for.ts",
+      "claim": "What is on its way is not offered again: were orders not taken off, a draft order for the line would be followed by a second one.",
+      "original": "        line.orders.reduce((sum, order) => sum + comingOn(order), 0n),",
+      "replacement": "        line.orders.reduce((sum, order) => sum + 0n * comingOn(order), 0n),",
+      "test": {
+        "files": ["test/postgres/part-for-record-pages.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: a record says what was ordered for it and offers what is still short$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-for-record-pages.test.ts",
+          "name": "short lines, step by step",
+          "expected": "what is ordered already is offered to be ordered again"
+        }
+      ]
+    },
+    {
+      "name": "unread-hold-shown",
+      "file": "packages/postgres-provider/src/ordered-for-read.ts",
+      "claim": "Holds and free stock are told only to somebody who may read both: were the right not asked, a person without it would read the shelf from this page.",
+      "original": "      )\n        return null;\n    return moduleRead(",
+      "replacement": "      )\n        continue;\n    return moduleRead(",
+      "test": {
+        "files": ["test/postgres/part-for-record-pages.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: a record says what was ordered for it and offers what is still short$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-for-record-pages.test.ts",
+          "name": "what a person may not read is not told",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "ending-move-keeps-arrival",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "claim": "Every move that ends the record lets go what arrived for it: were only the declared ones used, a job written off would keep its part for ever.",
+      "original": "      ...lineStockEndingMoves(machine, operations),\n      ...lineStockCancellingMoves(machine, operations),\n      ...declaredReleases,",
+      "replacement": "      ...lineStockCancellingMoves(machine, operations),\n      ...declaredReleases,",
+      "test": {
+        "files": ["test/unit/part-for-record.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: the derivation holds nowhere a record has ended or was let go$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/part-for-record.test.ts",
+          "name": "PART-FOR-JOB-1: the derivation holds nowhere a record has ended or was let go",
+          "expected": "settle"
+        }
+      ]
+    },
+    {
+      "name": "ordering-comes-with-a-right",
+      "file": "packages/customization/src/apply/line-stock.ts",
+      "claim": "The box adds a link and a date and nothing a person could not do before: were the link required, every order already made would have to name a record.",
+      "original": "    label: `For ${recordLabel}`,\n  });",
+      "replacement": "    label: `For ${recordLabel}`,\n    required: true,\n  });",
+      "test": {
+        "files": ["test/unit/part-for-record.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: the box adds one optional link and one date, and nothing else changes$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/part-for-record.test.ts",
+          "name": "PART-FOR-JOB-1: the box adds one optional link and one date, and nothing else changes",
+          "expected": "true !== false"
+        }
+      ]
+    },
+    {
+      "name": "arrival-record-lock",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "claim": "A receipt and a cancellation of the record run one after the other: without the record's lock a part would stay held for a job cancelled at the same moment.",
+      "original": "      `SELECT 1 FROM ${storage.table(host)}\n        WHERE ${storage.id(host)} = $1 AND ${storage.company(host)} = $2::uuid\n        FOR UPDATE`,\n      [hostId, company],\n    );\n  }\n  return locked;",
+      "replacement": "      `SELECT 1 FROM ${storage.table(host)}\n        WHERE ${storage.id(host)} = $1 AND ${storage.company(host)} = $2::uuid`,\n      [hostId, company],\n    );\n  }\n  return locked;",
+      "test": {
+        "files": ["test/postgres/part-for-record-hold.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: what arrives for a line is held for it and let go with the need$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-for-record-hold.test.ts",
+          "name": "cancel and receive at the same moment",
+          "expected": "a part stays held for a job cancelled at the same moment"
+        }
+      ]
+    }
+  ]
+}

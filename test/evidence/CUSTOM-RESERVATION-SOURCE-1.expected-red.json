@@ -231,7 +231,7 @@
       "name": "hold-relief-applied",
       "claim": "The kernel half: a posted slip relieves its record's hold in the posting transaction, so no hold survives a posted slip. The mutant skips the relief; the hold is still Active after its slip is posted.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "            await applyLineStockHoldRelief(client, holdRelief),\n",
+      "original": "            await applyLineStockHoldRelief(client, relief),\n",
       "replacement": "            [],\n",
       "test": {
         "files": ["test/postgres/line-stock-hold-window.test.ts"]

@@ -515,10 +515,10 @@ async function editorResponse(
         if (links.has(id)) draft.header.values[id] = value;
     const filled = [];
     for (const line of offer.lines) {
-      const added = await newRow(definition.lineFields);
+      const start = await newRow(definition.lineFields);
       for (const [id, value] of Object.entries(line.values))
-        if (known.has(id)) added.values[id] = value;
-      filled.push(added);
+        if (known.has(id)) start.values[id] = value;
+      filled.push(start);
     }
     // A new order starts with one empty line; these take its place.
     if (filled.length)
