@@ -1123,7 +1123,7 @@ function itemFigureList(
               relation: relation('purchase_order_received_order_line'),
               quantity: field('purchase_order_received_received_quantity'),
             },
-            sum: 'remaining',
+            sum: 'remaining' as const,
           },
         ]
       : []),
@@ -1144,7 +1144,7 @@ function itemFigureList(
               relation: relation('sales_order_shipped_order_line'),
               quantity: field('sales_order_shipped_shipped_quantity'),
             },
-            sum: 'remaining',
+            sum: 'remaining' as const,
           },
         ]
       : []),

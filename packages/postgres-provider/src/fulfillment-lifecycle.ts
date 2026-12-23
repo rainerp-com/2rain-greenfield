@@ -24,8 +24,11 @@ import {
   fulfillmentRow,
   fulfillmentTable,
   quoteFulfillmentIdentifier as q,
+  holdOrderLineColumn,
+  shippingOf,
   type FulfillmentBinding,
   type FulfillmentRow,
+  type StockHoldBinding,
 } from './fulfillment.js';
 import {
   PROJECTION_FAMILY_IDS,
@@ -68,17 +71,19 @@ interface TransitionResult {
 
 export async function executeFulfillmentLifecycle(
   context: PostgresCapabilityOperationExecutorContext,
-  binding: FulfillmentBinding,
+  binding: StockHoldBinding,
   request: RegisteredCapabilityOperationExecutionRequest,
   prepared: PreparedFulfillmentTarget,
   action: 'reserve' | 'release' | 'close' | 'cancel',
 ): Promise<SemanticOperationResultEnvelope> {
+  const shipping = shippingOf(binding);
   const entity =
     action === 'reserve' || action === 'release'
       ? binding.reservation
-      : binding.order;
+      : shipping?.order;
   const input = request.input as Record<string, unknown>;
   if (
+    !entity ||
     request.readBackDefinition.sourceEntityId !== entity.entityId ||
     typeof input.recordId !== 'string' ||
     typeof input.expectedRevision !== 'number'
@@ -108,12 +113,15 @@ export async function executeFulfillmentLifecycle(
     },
     (client) =>
       withModuleRuntimeRole(client, async () => {
+        // HOLDS-HOME-1: only a release lets go without orders; what reserves
+        // for an order line has none to reserve for.
+        if (action !== 'release' && !shipping) throw notForAnOrderLine();
         const changed =
-          action === 'reserve'
-            ? await reserve(client, binding, request, prepared)
-            : action === 'release'
-              ? await release(client, binding, request, prepared, context)
-              : await changeOrder(client, binding, request, prepared, action);
+          action === 'release'
+            ? await release(client, binding, request, prepared, context)
+            : action === 'reserve'
+              ? await reserve(client, shipping!, request, prepared)
+              : await changeOrder(client, shipping!, request, prepared, action);
         const metadata = {
           legalEntityId: {
             classification: 'INTERNAL' as const,
@@ -231,6 +239,12 @@ export async function executeFulfillmentLifecycle(
   return fulfillmentReadBack(context, request, trust);
 }
 
+const notForAnOrderLine = () =>
+  fulfillmentError(
+    'FULFILLMENT_RESERVATION_STATE_CONFLICT',
+    'Only a reservation for an order line can be reserved here',
+  );
+
 async function reserve(
   client: PoolClient,
   binding: FulfillmentBinding,
@@ -260,11 +274,7 @@ async function reserve(
     ];
   // CUSTOM-RESERVATION-SOURCE-1: a reservation with no order line is a hold
   // its owner-built record places and releases; this route never reserves it.
-  if (typeof candidateLineId !== 'string')
-    throw fulfillmentError(
-      'FULFILLMENT_RESERVATION_STATE_CONFLICT',
-      'Only a reservation for an order line can be reserved here',
-    );
+  if (typeof candidateLineId !== 'string') throw notForAnOrderLine();
   const lineId = candidateLineId;
   const candidateLine = await fulfillmentRow(
     client,
@@ -506,7 +516,7 @@ async function reserve(
 
 async function release(
   client: PoolClient,
-  binding: FulfillmentBinding,
+  binding: StockHoldBinding,
   request: RegisteredCapabilityOperationExecutionRequest,
   prepared: PreparedFulfillmentTarget,
   context: PostgresCapabilityOperationExecutorContext,
@@ -524,14 +534,8 @@ async function release(
   // its own record's moves, so the record never holds less than it shows.
   // PART-FOR-JOB-1: where no move of the record holds, what arrived for its
   // line has no such move, and a person lets it go here.
-  const hold =
-    typeof reservation[
-      fulfillmentRelation(
-        binding,
-        binding.reservation,
-        'reservation_order_line',
-      )
-    ] !== 'string';
+  const orderLine = holdOrderLineColumn(binding);
+  const hold = orderLine === null || typeof reservation[orderLine] !== 'string';
   const letGo = hold
     ? await lineStockHoldLetGo(
         client,
@@ -1048,7 +1052,7 @@ async function onHandQuantity(
 
 async function writeReservationBalance(
   client: PoolClient,
-  binding: FulfillmentBinding,
+  binding: StockHoldBinding,
   request: ScopedRequest,
   legalEntityId: string,
   reservationId: string,
@@ -1112,7 +1116,7 @@ async function writeReservationBalance(
 
 export async function reservationRemaining(
   client: PoolClient,
-  binding: FulfillmentBinding,
+  binding: StockHoldBinding,
   request: ScopedRequest,
   legalEntityId: string,
   reservation: FulfillmentRow,
@@ -1124,16 +1128,19 @@ export async function reservationRemaining(
       ],
     ),
   );
+  // HOLDS-HOME-1: only a shipment uses a hold up in part.
+  const { shipmentLine } = binding;
+  if (!shipmentLine) return original;
   const result = await client.query<{ consumed: string }>(
     `SELECT coalesce(sum(-m.${q(fulfillmentColumn(binding.movement, 'inventory_movement_quantity_delta'))}),0)::text AS consumed
        FROM ${fulfillmentTable(binding.movement)} m
-       JOIN ${fulfillmentTable(binding.shipmentLine)} sl
+       JOIN ${fulfillmentTable(shipmentLine)} sl
          ON sl.tenant_id=m.tenant_id AND sl.environment_id=m.environment_id
-        AND sl.${q(binding.shipmentLine.legalEntity!.column)}=m.${q(binding.movement.legalEntity!.column)}
+        AND sl.${q(shipmentLine.legalEntity!.column)}=m.${q(binding.movement.legalEntity!.column)}
         AND sl.record_id::text=m.${q(fulfillmentColumn(binding.movement, 'inventory_movement_source_line'))}
       WHERE m.tenant_id=$1 AND m.environment_id=$2
         AND m.${q(binding.movement.legalEntity!.column)}=$3
-        AND sl.${q(fulfillmentRelation(binding, binding.shipmentLine, 'shipment_line_reservation'))}=$4
+        AND sl.${q(fulfillmentRelation(binding, shipmentLine, 'shipment_line_reservation'))}=$4
         AND m.${q(fulfillmentColumn(binding.movement, 'inventory_movement_source_type'))}='shipment'
         AND m.archived_at IS NULL`,
     [
@@ -1152,7 +1159,7 @@ export async function reservationRemaining(
  */
 export function reservedAtIdentity(
   client: PoolClient,
-  binding: FulfillmentBinding,
+  binding: StockHoldBinding,
   scope: ScopedRequest['context'],
   legalEntityId: string,
   itemId: string,
@@ -1172,7 +1179,7 @@ export function reservedAtIdentity(
  */
 export async function freeAtIdentities(
   client: PoolClient,
-  binding: FulfillmentBinding,
+  binding: StockHoldBinding,
   scope: ScopedRequest['context'],
   legalEntityId: string,
   identities: readonly { readonly item: string; readonly location: string }[],
@@ -1191,6 +1198,7 @@ export async function freeAtIdentities(
     free: string;
     broken: boolean;
   }>(
+    // HOLDS-HOME-1: only a shipment uses a hold up in part.
     `WITH wanted AS (
        SELECT DISTINCT item, location
          FROM unnest($4::text[], $5::text[]) AS w(item, location)
@@ -1205,7 +1213,9 @@ export async function freeAtIdentities(
           AND r.${q(fulfillmentColumn(reservation, 'reservation_state'))}=ANY($6::text[])
           AND r.archived_at IS NULL
      ), consumed AS (
-       SELECT l.record_id,
+       ${
+         shipmentLine
+           ? `SELECT l.record_id,
               sum(-m.${q(fulfillmentColumn(movement, 'inventory_movement_quantity_delta'))}) AS quantity
          FROM live l
          JOIN ${fulfillmentTable(shipmentLine)} sl
@@ -1218,7 +1228,9 @@ export async function freeAtIdentities(
           AND m.${q(movement.legalEntity!.column)}=$3
         WHERE m.${q(fulfillmentColumn(movement, 'inventory_movement_source_type'))}='shipment'
           AND m.archived_at IS NULL
-        GROUP BY 1
+        GROUP BY 1`
+           : 'SELECT record_id, 0::numeric AS quantity FROM live WHERE false'
+       }
      ), held AS (
        SELECT l.item, l.location,
               sum(l.quantity-coalesce(c.quantity,0)) AS quantity,
@@ -1260,7 +1272,7 @@ export async function freeAtIdentities(
 /** CUSTOM-RESERVATION-SOURCE-1: the one coverage writer, for a hold too. */
 export function writeReservationCoverage(
   client: PoolClient,
-  binding: FulfillmentBinding,
+  binding: StockHoldBinding,
   scope: ScopedRequest['context'],
   legalEntityId: string,
   reservationId: string,
@@ -1280,7 +1292,7 @@ export function writeReservationCoverage(
 
 async function reservedQuantity(
   client: PoolClient,
-  binding: FulfillmentBinding,
+  binding: StockHoldBinding,
   request: ScopedRequest,
   legalEntityId: string,
   filter:
