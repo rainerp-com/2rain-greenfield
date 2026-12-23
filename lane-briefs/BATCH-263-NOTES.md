@@ -33,3 +33,10 @@
 1. Its 0263 becomes the next free number (0269 or later, 262 goes to 0268); `rollback-counts-every-hold`, comments, record and a fresh snapshot move with it.
 2. The exit test turns red on the joined tree with four more steps. "A job does not close while its unit is in repair" is a new step on the same cost wire: add it. The two Rental roles and "The named role approves a rental quote" are NOT wires: 262 names the right by the label "Rental orders read (Rental orders)", which exists only while the built-in orders are there. Name the right by its permission ID; do not put these three on the list.
 3. STEPS-2: `last-piece-held-twice` now sits in `takeIdentities`: run it again; new kernel code asks `binding.holds`.
+
+## STEPS-2: wait (round 1). Silent points of its join (review: reviews/STEPS-2.md on origin/claude/review-STEPS-2)
+1. 262 allows only bills of RECORD LINES as a step and refuses "bill what was taken" in words: keep ITS line, STEPS-2's looser one offers an untested case.
+2. Its reader goes above 262's and LINE-HOST-1's. Its 0261 IS 262's 0268: one copy.
+3. The step limit is 4 in 262 and 6 in STEPS-2: keep 6. In 262 a move may have no fixed end stage: run the list's order rules with such a move.
+4. HAS-NOW-1 must not refuse Finish for a clock the same list stops; HOLDS-HOME-1's and 262's stock lock code: run the three hold controls again.
+5. Test taking off a field step and a posting step against 262's "opened record" removal.
