@@ -150,6 +150,11 @@
           "file": "test/postgres/due-again.test.ts",
           "name": "a reading too high on the finished job",
           "expected": "120 - 900 is below zero"
+        },
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "a drop stored before the block is not counted",
+          "expected": "the drop itself"
         }
       ]
     },
@@ -167,6 +172,11 @@
           "file": "test/postgres/due-again.test.ts",
           "name": "time and use, by hand in a table",
           "expected": "a new meter starts anew and the use goes on"
+        },
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "a drop stored before the block is not counted",
+          "expected": "537"
         }
       ]
     },
