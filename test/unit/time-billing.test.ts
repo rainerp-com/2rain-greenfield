@@ -162,9 +162,14 @@ test('an accepted button compiles at its reader rung, with no wider grant than c
     4,
     'the job keeps its Bill lines button beside Bill time',
   );
+  // INVOICE-WORDS-1: the job's Bill lines button says what each line is, which
+  // takes a higher rung of its own; without it the time button's rung is seen.
+  const timeOnly = structuredClone(authored);
+  for (const generation of rows(timeOnly, 'documentGenerations'))
+    delete ((generation.target as Json).lines as Json).words;
   const compiled = compileOpenItems(
-    authored as never,
-    customization.customPermissionBindings(authored),
+    timeOnly as never,
+    customization.customPermissionBindings(timeOnly),
   );
   assert.ok(
     compiled.status === 'compiled',

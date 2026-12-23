@@ -1,0 +1,235 @@
+/**
+ * INVOICE-WORDS-1: an application with an order whose lines name a product,
+ * and an invoice, all made of Customize changes. "Bill lines" is drafted by
+ * the function the Customize form and the assistant call, with the words it
+ * suggests; "Old order" has the same button as it was drafted before the form
+ * offered words. Orders, products and invoices are test words only.
+ */
+import assert from 'node:assert/strict';
+
+import {
+  customPermissionBindings,
+  draftLineBilling,
+  lineBillingKey,
+  lineBillingTargets,
+} from '../../packages/customization/src/index.js';
+import { firstPartyAuthored } from './customization-fixture.js';
+import { rentalApplication } from './line-totals-fixture.js';
+import { applyTo } from './priced-supply-fixture.js';
+
+export const NS = 'northstar.app:';
+export const id = (kind: string, local: string) => `${NS}${kind}.${local}`;
+export const field = (local: string) => id('field', `custom_${local}`);
+export const relation = (local: string) => id('relation', `custom_${local}`);
+export const entity = (local: string) => id('entity', `custom_${local}`);
+const state = (local: string) => id('state', `custom_${local}`);
+const stored = { kind: 'stored', fieldLabel: 'Currency' };
+
+/** An order type whose lines name a product. */
+const order = (local: string, label: string) => [
+  {
+    kind: 'addRecordType',
+    label,
+    companyOwnership: 'entityOwned',
+    fields: [
+      { label: 'Name', type: 'text', required: true },
+      { label: 'Currency', type: 'currency', required: true },
+    ],
+  },
+  {
+    kind: 'addLink',
+    entity: entity(local),
+    label: 'Client',
+    target: entity('client'),
+    required: true,
+  },
+  {
+    kind: 'addLineTable',
+    entity: entity(local),
+    label: 'Lines',
+    fields: [
+      { label: 'Description', type: 'text' },
+      { label: 'Quantity', type: 'exactDecimal', precision: 12, scale: 2 },
+      { label: 'Amount', type: 'money', currency: stored },
+    ],
+  },
+  {
+    kind: 'addLink',
+    entity: entity(`${local}_lines`),
+    label: 'Product',
+    target: entity('product'),
+  },
+];
+
+export const TEMPLATE = id('template', 'custom_invoice_pdf');
+
+export const invoiceWordsTypes = () => [
+  {
+    kind: 'addRecordType',
+    label: 'Client',
+    companyOwnership: 'tenantShared',
+    fields: [{ label: 'Name', type: 'text', required: true }],
+  },
+  {
+    kind: 'addRecordType',
+    label: 'Product',
+    companyOwnership: 'tenantShared',
+    fields: [
+      { label: 'Name', type: 'text', required: true },
+      { label: 'Code', type: 'text', required: true, unique: 'everywhere' },
+    ],
+  },
+  {
+    kind: 'addRecordType',
+    label: 'Invoice',
+    companyOwnership: 'entityOwned',
+    fields: [
+      { label: 'Name', type: 'text', required: true },
+      { label: 'Currency', type: 'currency', required: true },
+      { label: 'Number', type: 'text' },
+      { label: 'Document date', type: 'date' },
+      ...['Subtotal', 'Total', 'Applied', 'Balance'].map((label) => ({
+        label,
+        type: 'money',
+        currency: stored,
+      })),
+    ],
+  },
+  {
+    kind: 'declareLifecycle',
+    entity: entity('invoice'),
+    initial: 'Draft',
+    states: ['Draft', 'Open', 'Partially settled', 'Settled', 'Void'].map(
+      (label) => ({ label }),
+    ),
+    transitions: [
+      { label: 'Issue', from: 'Draft', to: 'Open' },
+      { label: 'Void', from: 'Open', to: 'Void' },
+    ],
+  },
+  {
+    kind: 'addLineTable',
+    entity: entity('invoice'),
+    label: 'Lines',
+    fields: [
+      { label: 'Item', type: 'text' },
+      { label: 'Amount', type: 'money', currency: stored },
+    ],
+  },
+  {
+    kind: 'addLink',
+    entity: entity('invoice'),
+    label: 'Client',
+    target: entity('client'),
+    required: true,
+  },
+  {
+    kind: 'declareOpenItem',
+    entity: entity('invoice'),
+    direction: 'receivable',
+    side: 'debit',
+    counterparty: relation('invoice_client'),
+    currencyField: field('invoice_currency'),
+    numberField: field('invoice_number'),
+    documentDateField: field('invoice_document_date'),
+    subtotalField: field('invoice_subtotal'),
+    totalField: field('invoice_total'),
+    appliedField: field('invoice_applied'),
+    balanceField: field('invoice_balance'),
+    lines: {
+      relation: relation('invoice_lines_parent'),
+      amountField: field('invoice_lines_amount'),
+    },
+    states: {
+      draft: state('invoice_draft'),
+      open: state('invoice_open'),
+      partiallySettled: state('invoice_partially_settled'),
+      settled: state('invoice_settled'),
+      void: state('invoice_void'),
+    },
+    issue: id('transition', 'custom_invoice_issue'),
+    void: id('transition', 'custom_invoice_void'),
+    numbering: { prefix: 'IN' },
+  },
+  {
+    kind: 'declareOpenItemPosting',
+    entity: entity('invoice'),
+    defaultRoleId: 'northstar.ledger:role.revenue',
+    allowedRoleIds: ['northstar.ledger:role.revenue'],
+  },
+  ...order('order', 'Order'),
+  ...order('old_order', 'Old order'),
+];
+
+/** The PDF of an invoice: its lines, as they are stored. */
+export const invoiceTemplate = () => ({
+  kind: 'addDocumentTemplateRevision',
+  schemaVersion: 'northstar.document-template-revision/v1',
+  templateId: TEMPLATE,
+  revisionId: id('revision', 'custom_invoice_pdf_1'),
+  previousRevisionId: null,
+  entityId: entity('invoice'),
+  label: 'Invoice',
+  documentKind: 'workOrder',
+  headerQueryId: id('query', 'custom_invoice_get'),
+  identityFieldId: field('invoice_name'),
+  currencyFieldId: field('invoice_currency'),
+  format: {
+    locale: 'en-CA',
+    timeZone: 'America/Edmonton',
+    currency: 'CAD',
+    dateStyle: 'medium',
+    numberGrouping: true,
+    pageSize: 'LETTER',
+  },
+  layout: [
+    { kind: 'heading', text: 'Invoice' },
+    {
+      kind: 'table',
+      label: 'Lines',
+      queryId: id('query', 'custom_invoice_lines_list'),
+      parentRelationId: relation('invoice_lines_parent'),
+      currencyFieldId: null,
+      columns: [{ fieldId: field('invoice_lines_item'), label: 'Item' }],
+    },
+  ],
+  pageNumbers: true,
+});
+
+/** The types before any button, as the form's catalog reads them. */
+export function wordsAuthored(members: readonly unknown[] = []) {
+  const result = applyTo(firstPartyAuthored, [
+    ...invoiceWordsTypes(),
+    ...members,
+  ]);
+  if (result.status !== 'applied') throw new Error(JSON.stringify(result));
+  return result.authored;
+}
+
+/** "Bill lines" of one order type, as the Customize form drafts it. */
+export function billButton(
+  source: string,
+  words?: Parameters<typeof draftLineBilling>[4],
+) {
+  const targets = lineBillingTargets(wordsAuthored()).filter(
+    (t) => t.source === entity(source) && t.document === entity('invoice'),
+  );
+  assert.equal(targets.length, 1, JSON.stringify(targets.length));
+  return draftLineBilling(
+    targets,
+    lineBillingKey(targets[0]!),
+    'Bill lines',
+    {},
+    words,
+  );
+}
+
+export function invoiceWordsApplication(more: readonly unknown[] = []) {
+  const authored = wordsAuthored([
+    billButton('order').member,
+    billButton('old_order', null).member,
+    invoiceTemplate(),
+    ...more,
+  ]);
+  return rentalApplication(authored, customPermissionBindings(authored));
+}

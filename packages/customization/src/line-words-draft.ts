@@ -52,7 +52,7 @@ export function lineWordsOffer(
   def: Def,
   billed: {
     readonly entityId: string;
-    /** A whole record: its first text is its name, on every page. */
+    /** A whole record: it has a name of its own, so no link is suggested. */
     readonly titled: boolean;
   },
   document: {
@@ -130,9 +130,9 @@ export function lineWordsOffer(
       .map((from) => ({ from, to })),
   )[0];
   const link = links.find((l) => l.required) ?? links[0];
-  // Another text of a line that also names a record may be a note nobody
-  // meant for the customer, so it is only offered, never suggested.
-  const text = pair?.from ?? (billed.titled || !link ? own[0] : undefined);
+  // The line's own words: the text named alike, else its first text, which is
+  // what every page already calls the line by.
+  const text = pair?.from ?? own[0];
   return {
     into: into.map(named),
     own: own.map(named),
