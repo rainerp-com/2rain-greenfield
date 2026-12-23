@@ -132,6 +132,9 @@ const open = async (databaseUrl: string, database: string) => {
   const { ben } = s.w;
   const press = (local: string, recordId: string, operation: string) =>
     s.press(local, recordId, ben, operation);
+  /** Why the press was refused, or 'succeeded'. */
+  const pressed = (local: string, recordId: string, operation: string) =>
+    outcome(press(local, recordId, operation));
   const order = async (name: string, charges: readonly string[]) => {
     const recordId = await s.made(
       ORDER,
@@ -187,7 +190,7 @@ const open = async (databaseUrl: string, database: string) => {
       recordId,
       expectedRevision: String(await s.revisionOf(local, recordId)),
     });
-  return { s, press, order, page: request, confirming };
+  return { s, press, pressed, order, page: request, confirming };
 };
 let shared: ReturnType<typeof open> | undefined;
 let finish: (() => void) | undefined;
@@ -244,7 +247,7 @@ test('a cancelled record whose design names no stage is not billed by its lines,
   assert.doesNotMatch(await x.confirming(JOB, job, 'close'), /bills nothing/u);
   await s.move(JOB, job, 'cancel');
   assert.match(
-    await s.refusedPress(JOB, job, s.w.ben, LINES),
+    await x.pressed(JOB, job, LINES),
     /Job C1 is Cancelled: nothing more is billed\. To bill what is still owed, type an invoice for its customer by hand\./u,
     'a cancelled record was billed by its lines',
   );
@@ -275,7 +278,7 @@ test('time clocked on a cancelled record is not billed', async () => {
   await s.clocked(s.w.ben, JOB, job, '2025-01-06T16:00:00Z', 60);
   await s.move(JOB, job, 'cancel');
   assert.match(
-    await s.refusedPress(JOB, job, s.w.ben, TIME(JOB)),
+    await x.pressed(JOB, job, TIME(JOB)),
     /Job T1 is Cancelled: nothing more is billed\./u,
     'time on a cancelled record was billed',
   );
@@ -295,7 +298,7 @@ test('a draft made before the cancellation stays, Issue names the record, and wh
   const issuing = async () => x.confirming(BILL, documentId!, 'issue');
   assert.doesNotMatch(await issuing(), /made before that/u);
   await s.move(JOB, job, 'cancel');
-  await s.refusedPress(JOB, job, s.w.ben, LINES);
+  await x.pressed(JOB, job, LINES);
   assert.equal(await suppliedLive(x, job), 1, 'the press took a draft line');
   const { rows } = await s.w.admin.query<{ day: string }>(
     'SELECT (current_timestamp AT TIME ZONE $1)::date::text AS day',
@@ -312,7 +315,7 @@ test('a draft made before the cancellation stays, Issue names the record, and wh
     'Issue does not name the cancelled record',
   );
   assert.equal((await s.issue(documentId!, '45')).outcome, 'succeeded');
-  await s.refusedPress(JOB, job, s.w.ben, LINES);
+  await x.pressed(JOB, job, LINES);
   assert.equal(await suppliedLive(x, job), 1, 'what was issued is not billed');
 });
 
@@ -323,7 +326,7 @@ test('the stages the owner chose decide, and the way back is named', async () =>
   const draft =
     'is Draft; bill it once it is Open or Closed. Press “Open” first.';
   assert.match(
-    await s.refusedPress(ORDER, order, s.w.ben, ORDER_LINES),
+    await x.pressed(ORDER, order, ORDER_LINES),
     new RegExp(`Order 1 ${draft.replace(/\./gu, '\\.')}`, 'u'),
     'a stage the owner did not choose was billed',
   );
