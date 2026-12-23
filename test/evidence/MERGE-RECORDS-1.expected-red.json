@@ -638,12 +638,7 @@
         {
           "file": "test/postgres/merge-goods-back.test.ts",
           "name": "12 in, 10 billed, 2 back, 2 in again: two were never billed",
-          "expected": "The expression evaluated to a falsy value"
-        },
-        {
-          "file": "test/postgres/merge-goods-back.test.ts",
-          "name": "goods that went back keep their supplier and their part until they are credited",
-          "expected": "subtests failed"
+          "expected": "the credit is not waited for"
         }
       ]
     },
@@ -661,11 +656,6 @@
           "file": "test/postgres/merge-goods-back.test.ts",
           "name": "goods taken in again are owed a bill once theirs is void",
           "expected": "goods that are here again count as gone"
-        },
-        {
-          "file": "test/postgres/merge-goods-back.test.ts",
-          "name": "goods that went back keep their supplier and their part until they are credited",
-          "expected": "subtest failed"
         }
       ]
     },
@@ -681,7 +671,7 @@
       "kills": [
         {
           "file": "test/postgres/merge-clocked-time.test.ts",
-          "name": "clocked time stands in the way of a merge while it can be billed, and not for ever",
+          "name": "clocked time stands in the way of a merge while it can be billed, and not once it is invoiced",
           "expected": "an hour nobody billed is lost"
         }
       ]
@@ -700,11 +690,6 @@
           "file": "test/postgres/merge-goods-back.test.ts",
           "name": "a part kept by number is not merged, with nothing on hand either",
           "expected": "stockNumbered"
-        },
-        {
-          "file": "test/postgres/merge-goods-back.test.ts",
-          "name": "goods that went back keep their supplier and their part until they are credited",
-          "expected": "subtest failed"
         }
       ]
     },
