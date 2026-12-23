@@ -39,6 +39,8 @@ import { ledgerRefusalSentence } from './ledger-refusals.js';
  *   open-item core keeps its key as the message and words the refusal beside
  *   it (`sentence`, supplied-line-words.ts): it names the line only to a
  *   person who may read the lines of that invoice.
+ * - MERGE-RECORDS-1: a write that names a record merged into another one, or
+ *   the restore of one whose stock moved with it. Two fixed sentences.
  *
  * Anything else -- a refusal named only by a key, a database message, a
  * failure with no refusal identity -- returns null and keeps the page's
@@ -55,6 +57,9 @@ export const PLAIN_STOCK_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // the one the person typed and what is out on the slip they are putting back.
   'INVENTORY_DOCUMENT_RETURN_PLACE',
   'INVENTORY_DOCUMENT_RETURN_QUANTITY',
+  // MERGE-RECORDS-1: an item that was merged away. One fixed sentence.
+  'INVENTORY_ITEM_MERGED',
+  'INVENTORY_RETURN_NOT_CARRIED',
   // BOOKED-STOCK-1: a booked unit's stock. Three fixed sentences, no record.
   'INVENTORY_STOCK_BOOKED',
   // BOOKED-STOCK-1: a unit's Hand over or Return that a reservation stops. It
@@ -125,6 +130,12 @@ export function plainRefusalSentence(error: unknown): string | null {
   if (
     error.name === 'ModuleRuntimeInterpreterError' &&
     code === 'MODULE_POSTING_RULE_REFUSED'
+  )
+    return message;
+  if (
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    (code === 'MODULE_NAMED_RECORD_MERGED' ||
+      code === 'MODULE_MERGE_STOCK_MOVED')
   )
     return message;
   // BOOKED-STOCK-1: the same fixed sentences, when a record's move holds stock.

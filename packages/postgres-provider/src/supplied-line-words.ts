@@ -17,6 +17,7 @@ import {
   readableRecordTypes,
   type PressSentence,
 } from '../../runtime/src/press-notes.js';
+import { stageRoute } from '../../runtime/src/bill-stages.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
@@ -609,8 +610,20 @@ export type SuppliedLineProblem =
   | { readonly kind: 'removed' }
   /** The document's customer or currency is another one now. */
   | { readonly kind: 'header' }
+  /** The record it bills is in a stage in which it cannot be issued. */
+  | {
+      readonly kind: 'stage';
+      readonly entityId: string;
+      readonly state: string | null;
+      readonly states: readonly string[];
+    }
   /** What it was billed from moved on. */
   | { readonly kind: 'source' };
+
+/** Which reason speaks when an invoice has several: the lowest. */
+export const LINE_REFUSAL_ORDER: Readonly<
+  Record<SuppliedLineProblem['kind'], number>
+> = { edited: 0, removed: 0, header: 0, stage: 1, source: 2 };
 
 const REFUSED = 'openItem.lineSourceChanged';
 const NAME_CHARACTERS = 60;
@@ -732,6 +745,10 @@ export function suppliedLineRefusal(asked: {
     asked.document,
     asked.source,
   );
+  const stage =
+    why.kind === 'stage'
+      ? stageRoute(view, why.entityId, why.state, why.states)
+      : undefined;
   const say = (name: string | undefined): string => {
     const line = name === undefined ? 'A line of this invoice' : `“${name}”`;
     switch (why.kind) {
@@ -745,6 +762,8 @@ export function suppliedLineRefusal(asked: {
         return `A billed line was taken off this invoice by hand, so what it bills would be lost. Use ${button} again: it drafts the line once more, or leaves it out when there is nothing left to bill.`;
       case 'header':
         return `The customer or the currency of this invoice is not the one ${name === undefined ? 'its lines were' : `${line} was`} billed for. Put the earlier customer and currency back, then issue it.`;
+      case 'stage':
+        return `What ${name === undefined ? 'a line of this invoice' : line} was billed from is ${stage!.is}: the invoice can be issued once it is ${stage!.names}. ${stage!.way ? `Press ${stage!.way.join(', then ')} first.` : `No action takes it there. Use ${button} again to take the line off this invoice.`}`;
       case 'source':
         return `What ${name === undefined ? 'a line of this invoice' : line} was billed from changed after the line was drafted. Use ${button} again to draft it as it is now, then issue the invoice.`;
     }
@@ -753,8 +772,15 @@ export function suppliedLineRefusal(asked: {
     code: 'SEMANTIC_OPERATION_INPUT_INVALID',
     lineRefusal: {
       text: say(asked.name),
-      plain: say(undefined),
-      about: asked.line.entityId,
+      // The stage of a record is told only to who may read such records.
+      plain: stage
+        ? 'What a line of this invoice was billed from is in a stage in which the invoice cannot be issued. Ask someone who may open that record.'
+        : say(undefined),
+      about: [
+        asked.line.entityId,
+        ...(why.kind === 'stage' ? [why.entityId] : []),
+      ],
+      stage: stage !== undefined,
     },
   });
 }
@@ -768,15 +794,26 @@ export async function sayLineRefusal(
 ): Promise<never> {
   const found = (
     error as {
-      lineRefusal?: { text: string; plain: string; about: string };
+      lineRefusal?: {
+        text: string;
+        plain: string;
+        about: readonly string[];
+        stage: boolean;
+      };
     } | null
   )?.lineRefusal;
   if (error instanceof Error && found) {
-    const readable = await readableRecordTypes(view, queries, company, [
+    const readable = await readableRecordTypes(
+      view,
+      queries,
+      company,
       found.about,
-    ]);
+    );
     Object.assign(error, {
-      sentence: readable.has(found.about) ? found.text : found.plain,
+      sentence: found.about.every((id) => readable.has(id))
+        ? found.text
+        : found.plain,
+      ...(found.stage && { stageRefusal: true }),
     });
   }
   throw error;

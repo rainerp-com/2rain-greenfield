@@ -26,10 +26,6 @@ import {
   notFromStockSentence,
   lineTotalSentences,
 } from '../../canonical-model/src/taken-billing-words.js';
-import {
-  usedAmounts,
-  type ClaimCredits,
-} from '../../canonical-model/src/return-credit.js';
 import type {
   ImmutableJsonValue,
   RequestRuntimeView,
@@ -62,7 +58,9 @@ import {
   draftedElsewhere,
   draftReads,
   invoiceTypesOf,
-  type UnmeasuredCredit,
+  openCredits,
+  unmeasuredOf,
+  type ClaimCredit,
 } from './docgen-open-drafts.js';
 import {
   frozenLineStockBindings,
@@ -501,15 +499,14 @@ async function billedQuantities(
           quantity: string | null;
           issued: boolean;
           credited: string;
-          credited_minor: string;
           amount_minor: string | null;
-          unmeasured: readonly UnmeasuredCredit[];
+          claimed: string | null;
+          credits: readonly ClaimCredit[];
           out: string;
         }>(
           `SELECT s.line_id::text AS id, s.line_revision::text AS revision, to_jsonb(s)->>'origin_line_id' AS line,
                   trim_scale((to_jsonb(s)->>'quantity')::numeric - s.credited)::text AS quantity, s.issued,
-                  trim_scale(s.credited)::text AS credited, s.credited_unmeasured AS unmeasured,
-                  s.credited_minor::text, s.amount_minor::text, trim_scale(coalesce(o.quantity_out, 0))::text AS out
+                  s.quantity::text AS claimed, trim_scale(s.credited)::text AS credited, s.credits, s.amount_minor::text, trim_scale(coalesce(o.quantity_out, 0))::text AS out
              FROM platform.open_item_supplied_by_key_prefix($1,$2,$3) s
              LEFT JOIN LATERAL north_star_internal.stock_line_out($2, ARRAY[s.quantity_line_id]) o ON true
             WHERE NOT s.released`,
@@ -550,7 +547,7 @@ async function billedQuantities(
           storage,
           toldCredits,
           trustedContextForRequestRuntimeView(view),
-          claims.flatMap((claim) => claim.unmeasured),
+          claims.flatMap((claim) => claim.credits),
         ),
       };
     },
@@ -560,27 +557,32 @@ async function billedQuantities(
   const offered = targets.some((document) =>
     creditsByQuantity(view.projections.operation.payload, document),
   );
-  // An amount that lowered a credit by quantity already is not to be voided.
-  const used = new Set(
-    [...new Set(claims.map((claim) => claim.line))].flatMap((line) => [
-      ...usedAmounts(
-        claims.filter((claim) => claim.line === line).map(claimCredits),
-      ),
-    ]),
-  );
+  const rowOf = (claim: (typeof claims)[number]) => ({
+    ...claim,
+    line_id: claim.id,
+    quantity: claim.claimed,
+  });
   // What credit notes took back by quantity is off `quantity` already.
   for (const claim of claims) {
-    const { line, quantity, unmeasured } = claim;
+    const { line, quantity } = claim;
     if (line === null || quantity === null) return null;
     sums.set(line, (sums.get(line) ?? 0n) + decimalUnits(quantity));
     const before = credits.get(line);
     const more = decimalUnits(quantity) - decimalUnits(claim.out);
-    const amounts = amountsOf(unmeasured, numbers);
-    // What came back, where a credit without a quantity stands on that bill.
-    const back = more > 0n && amounts.length ? more : 0n;
-    const left = unmeasured.reduce(
+    const amounts = amountsOf(unmeasuredOf(claim), numbers);
+    // An amount that lowered a credit by quantity already is not to be voided.
+    const own = rowOf(claim);
+    const still = openCredits(
+      own,
+      claims.filter((one) => one.line === line).map(rowOf),
+      more,
+    );
+    // What came back, where a credit without a quantity stands on that bill, or
+    // where nothing is left on it.
+    const back = more > 0n && amounts.length + still.voids.length ? more : 0n;
+    const left = claim.credits.reduce(
       (n, c) => n - BigInt(c.amountMinor),
-      BigInt(claim.amount_minor ?? '0') - BigInt(claim.credited_minor),
+      BigInt(claim.amount_minor ?? '0'),
     );
     credits.set(line, {
       credited:
@@ -589,12 +591,17 @@ async function billedQuantities(
       // Those of bills whose goods came back; the rest only stand.
       amounts: [
         ...(before?.amounts ?? []),
-        ...(back
-          ? amountsOf(
-              unmeasured.filter((c) => !used.has(c.credit)),
-              numbers,
-            )
-          : []),
+        ...(back ? amountsOf(still.open, numbers) : []),
+      ],
+      partly: [
+        ...(before?.partly ?? []),
+        ...(more > 0n ? amountsOf(still.partly, numbers) : []),
+      ],
+      voids: [
+        ...new Set([
+          ...(before?.voids ?? []),
+          ...still.voids.map((one) => numbers.get(one.credit) ?? null),
+        ]),
       ],
       standing: [...(before?.standing ?? []), ...(back ? [] : amounts)],
       creditable: (before?.creditable ?? true) && (!back || left > 0n),
@@ -788,24 +795,6 @@ async function returnedOf(
   });
   return { whole, back, notAgain };
 }
-
-/** One claim's sums, whole again: `quantity` is read less what was credited. */
-const claimCredits = (claim: {
-  readonly quantity: string | null;
-  readonly credited: string;
-  readonly credited_minor: string;
-  readonly amount_minor: string | null;
-  readonly unmeasured: readonly UnmeasuredCredit[];
-}): ClaimCredits => ({
-  quantity: decimalUnits(claim.quantity ?? '0') + decimalUnits(claim.credited),
-  cents: BigInt(claim.amount_minor ?? '0'),
-  credited: decimalUnits(claim.credited),
-  creditedCents: BigInt(claim.credited_minor),
-  amounts: claim.unmeasured.map(({ credit, amountMinor }) => ({
-    credit,
-    cents: BigInt(amountMinor),
-  })),
-});
 
 async function figuresOf(
   queries: Pick<SemanticQueryGateway, 'invoke'>,

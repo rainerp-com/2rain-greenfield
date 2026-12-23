@@ -36,6 +36,7 @@ import {
   lineBillingTargets,
   takenBillingTargets,
 } from './document-generation-draft.js';
+import { PLANNED_STAGE_LABELS, stageIdsOf } from './bill-stage-words.js';
 import { isLineEntity, linkTarget } from './apply/editor.js';
 import {
   isTenantId,
@@ -462,7 +463,12 @@ export function withLineInvoice(
     /** BILL-TAKEN-1: the price of one unit; bills what was taken instead. */
     readonly price?: string;
   },
-  invoice: { readonly label: string; readonly prefix: string },
+  invoice: {
+    readonly label: string;
+    readonly prefix: string;
+    /** BILL-LINES-STAGE-1: the labels of the stages it is billed in. */
+    readonly stages?: readonly string[];
+  },
 ): DraftedChange | null {
   const { amount: total, price } = source;
   const amount = price ?? total;
@@ -494,11 +500,27 @@ export function withLineInvoice(
       t.amount === amount,
   );
   if (choices.length !== 1) return null;
+  const [choice] = choices;
+  const { stages } = invoice;
+  if (
+    stages !== undefined &&
+    (!stages.length ||
+      new Set(stages).size !== stages.length ||
+      stages.some((label) => !choice!.stages?.some((s) => s.label === label)))
+  )
+    return null;
+  const states = stageIdsOf(choice!.stages, stages);
   const member =
     price === undefined
-      ? draftLineBilling(choices, lineBillingKey(choices[0]!), 'Bill lines')
-          .member
-      : lineBillingMember(choices[0]!, 'Bill what was taken', total);
+      ? draftLineBilling(
+          choices,
+          lineBillingKey(choice!),
+          'Bill lines',
+          {},
+          undefined,
+          states,
+        ).member
+      : lineBillingMember(choice!, 'Bill what was taken', { total, states });
   return { ...prior, patches: [...enlarged.patches, member] };
 }
 
@@ -525,6 +547,8 @@ export interface LinkedDocumentChoice {
      * bills each line's whole amount once (earlier proposals). */
     readonly priceLabel?: string;
     readonly prefix: string;
+    /** BILL-LINES-STAGE-1: only while the record is in one of these. */
+    readonly stages?: readonly string[];
     /** OWNER-REPAIR-1: the customer payment applied to this invoice. */
     readonly receipt?: StaffInvoiceReceipt;
   };
@@ -619,8 +643,11 @@ function linkedDocumentChange(
         document.stock !== 'demandAndTakeWithCost') ||
       Object.keys(invoice).some(
         (key) =>
-          !['label', 'amountLabel', 'priceLabel', 'prefix'].includes(key),
+          !['label', 'amountLabel', 'priceLabel', 'prefix', 'stages'].includes(
+            key,
+          ),
       ) ||
+      (invoice.stages !== undefined && !Array.isArray(invoice.stages)) ||
       typeof invoice.label !== 'string' ||
       !invoice.label.trim() ||
       invoice.label.length > 80 ||
@@ -2648,11 +2675,18 @@ export function matchesLinkedDocument(
       (payment.length > 0 && !paid)
     )
       return false;
+    const billedIn = generation.gate?.states.map(
+      (state) =>
+        PLANNED_STAGE_LABELS.find((label) =>
+          state.endsWith(`_${label.toLowerCase()}`),
+        ) ?? state,
+    );
     invoice = {
       label: bill.label,
       amountLabel: column.label,
       ...(price && { priceLabel: price.label }),
       prefix: item.numbering.prefix,
+      ...(billedIn && { stages: billedIn }),
       ...(paid && { receipt: paid }),
     };
   }

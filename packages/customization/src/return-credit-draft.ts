@@ -56,7 +56,7 @@ function offeredOn(authored: unknown, entityId: string): Offered[] {
       const found = recordedLineStock(authored as Row, String(relationId));
       if (!found || !hasPartReturns(authored as Row, found)) return [];
       const host = (found.take.lineStock as Row).host as Row;
-      const invoices = new Set(
+      const invoices = new Map(
         buttons.flatMap((g) => {
           const target = g.target as Row;
           const lines = target.lines as Row | undefined;
@@ -64,7 +64,7 @@ function offeredOn(authored: unknown, entityId: string): Offered[] {
             target.kind === 'bill' &&
             (lines?.kind === 'relation' || lines?.kind === 'taken') &&
             lines.relationId === relationId
-            ? [target.documentEntityId]
+            ? [[target.documentEntityId, lines.kind] as const]
             : [];
         }),
       );
@@ -75,9 +75,13 @@ function offeredOn(authored: unknown, entityId: string): Offered[] {
           relations.find((r) => r.relationId === lines?.relationId)
             ?.sourceEntity,
         );
+        const billed = invoices.get(linked(credits?.invoiceRelationId));
+        // What a slip took is freed only by the credit's own Quantity: with
+        // another number the billing button would call it an amount.
         return credits &&
           creditLines !== undefined &&
-          invoices.has(linked(credits.invoiceRelationId))
+          billed !== undefined &&
+          (billed !== 'taken' || credits.quantityFieldId !== undefined)
           ? [
               {
                 take: String(found.take.operationId),

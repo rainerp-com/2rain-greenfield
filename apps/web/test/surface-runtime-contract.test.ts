@@ -6525,6 +6525,35 @@ test('the Builder offers full line billing for combined demand with a header lin
         );
         terms(submit!);
       }
+      // BILL-LINES-STAGE-1: the ticked stages are shown, said and carried.
+      const staged = render('properties', {
+        ...plan,
+        document: {
+          ...eligible,
+          invoice: { ...invoice, stages: ['Open', 'Closed'] },
+        },
+        offer,
+      });
+      const [stagesEdit, stagesSave] = staged.match(
+        /<form method="post">.*?<\/form>/gu,
+      )!;
+      assert.match(
+        stagesEdit!,
+        /name="previewInvoiceStage0" value="Draft"> Draft.*name="previewInvoiceStage1" value="Open" checked> Open/u,
+      );
+      assert.match(
+        stagesSave!,
+        /type="hidden" name="previewInvoiceStage1" value="Open"><input type="hidden" name="previewInvoiceStage2" value="Closed">/u,
+        'the decision lost the stages it is billed in',
+      );
+      assert.match(
+        stagesSave!,
+        /Billed only while the record is “Open” or “Closed”\./u,
+      );
+      assert.match(
+        render('properties', { ...choice, offer }),
+        /Billed in every stage except “Cancelled”\./u,
+      );
     }
   });
 });
@@ -6790,6 +6819,10 @@ test('signed-in Builder rejects incompatible invoice and progress rate choices b
         previewInvoicePrefix,
       })),
       { ...blank, ...save },
+      // BILL-LINES-STAGE-1: a stage belongs to an invoice, by its name.
+      { previewInvoiceStage1: 'Open' },
+      { ...blank, previewInvoiceStage1: 'Open', ...save },
+      { ...invoice, previewInvoiceStage1: ' ' },
     ]) {
       assert.equal(await send(invalid), 400, JSON.stringify(invalid));
     }
@@ -6814,6 +6847,9 @@ test('signed-in Builder rejects incompatible invoice and progress rate choices b
         ...save,
       },
       { ...invoice, ...save },
+      { ...invoice, previewInvoiceStage1: 'Open' },
+      { ...invoice, previewInvoiceStage2: 'Closed', ...save },
+      { ...blank, previewInvoiceStage1: 'Open' },
       progress,
       { ...progress, previewProgressBaseUnit: 'yes' },
       {

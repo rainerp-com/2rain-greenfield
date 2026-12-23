@@ -1,3 +1,4 @@
+import { isEarlyStart } from '../../../packages/customization/src/early-start-words.js';
 import { CanonicalIdSchema } from '@north-star/canonical-model';
 import {
   BOOKED_STAGES,
@@ -149,6 +150,9 @@ const BOOKED_EXTRAS = [
 export const alsoControl = (unit: string) => `designAlso_${unit}`;
 /** RATE-START-1: a tick for the other pricing window. */
 export const EACH_PERIOD_CONTROL = 'designEachPeriod';
+/** EARLY-OUT-1: a form drawn before the choice existed posts without it, and
+ * then keeps what it said: the start is asked for. */
+export const EARLY_START_CONTROL = 'designEarlyStart';
 const TICKS = [...TIME_PRICE_UNITS.map(alsoControl), EACH_PERIOD_CONTROL];
 /** UNIT-EXCHANGE-1: a tick, posted only when it is on. */
 const EXCHANGE = 'designExchange';
@@ -156,6 +160,7 @@ export const DESIGN_CONTROLS: readonly string[] = [
   'designKind',
   EXCHANGE,
   ...TICKS,
+  EARLY_START_CONTROL,
   ...CONTROLS.bookedRecord,
   ...BOOKED_EXTRAS,
   ...CONTROLS.priceRule,
@@ -192,6 +197,7 @@ export function staffDesignChoice(
         !controls.includes(key) &&
         !extras.includes(key) &&
         !(COMMON as readonly string[]).includes(key) &&
+        !(kind === 'priceRule' && key === EARLY_START_CONTROL) &&
         !(kind === 'priceRule' && TICKS.includes(key) && form[key] === '1') &&
         !(kind === 'bookedRecord' && key === EXCHANGE && form[key] === '1'),
     )
@@ -253,6 +259,7 @@ export function staffDesignChoice(
   const currency = value('designCurrency');
   const slot = value('designSource');
   const early = value('designEarly');
+  const earlyStart = form[EARLY_START_CONTROL] ?? 'ask';
   const [invoice = '', roleId, extra] = value('designInvoice').split(' ');
   if (
     !id(form.designRecord, 'entity') ||
@@ -262,6 +269,7 @@ export function staffDesignChoice(
     !id(form.designCustomer, 'relation') ||
     (slot && !id(slot, 'slot')) ||
     !isEarlyReturn(early) ||
+    !isEarlyStart(earlyStart) ||
     (invoice && !id(invoice, 'entity')) ||
     (roleId !== undefined && !id(roleId, 'role')) ||
     extra !== undefined
@@ -281,7 +289,11 @@ export function staffDesignChoice(
     start: value('designStart'),
     end: value('designEnd'),
     zone: value('designZone'),
-    ...(slot && { slot, early }),
+    ...(slot && {
+      slot,
+      early,
+      ...(earlyStart !== 'ask' && { earlyStart }),
+    }),
     invoice: invoice
       ? { target: invoice, ...(roleId && { roleId }) }
       : {
@@ -344,6 +356,9 @@ export function staffDesignControls(
     ['designZone', choice.zone],
     ['designSource', choice.slot ?? ''],
     ['designEarly', choice.early ?? 'actualEnd'],
+    ...(choice.slot
+      ? [[EARLY_START_CONTROL, choice.earlyStart ?? 'ask'] as const]
+      : []),
     ['designInvoice', 'target' in invoice ? invoiceKey(invoice) : ''],
     ['designInvoiceLabel', 'newLabel' in invoice ? invoice.newLabel : ''],
     ['designInvoicePrefix', 'newLabel' in invoice ? invoice.prefix : ''],

@@ -104,6 +104,7 @@ const collected = (label: 'Visit' | 'Trip') => {
       transitions: [
         { label: 'Finish', from: 'Planned', to: 'Done' },
         { label: 'Check', from: 'Done', to: 'Checked' },
+        { label: 'Reopen', from: 'Done', to: 'Planned' },
       ],
     },
   ];
@@ -288,7 +289,7 @@ export function wordsAuthored(members: readonly unknown[] = []) {
 /** "Bill lines" of one order type, as the Customize form drafts it. */
 export function billButton(
   source: string,
-  words?: Parameters<typeof draftLineBilling>[5],
+  words?: Parameters<typeof draftLineBilling>[6],
 ) {
   const targets = lineBillingTargets(wordsAuthored()).filter(
     (t) => t.source === entity(source) && t.document === entity('invoice'),
@@ -299,6 +300,7 @@ export function billButton(
     lineBillingKey(targets[0]!),
     'Bill lines',
     {},
+    undefined,
     undefined,
     words,
   );

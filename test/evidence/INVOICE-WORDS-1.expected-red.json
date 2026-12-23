@@ -148,8 +148,8 @@
       "name": "invoice-words-line-named-to-readers-only",
       "claim": "The refusal names a line only to a person who may read the lines of that invoice.",
       "file": "packages/postgres-provider/src/supplied-line-words.ts",
-      "original": "      sentence: readable.has(found.about) ? found.text : found.plain,",
-      "replacement": "      sentence: readable ? found.text : found.plain,",
+      "original": "      sentence: found.about.every((id) => readable.has(id))",
+      "replacement": "      sentence: found.about.every(() => true)",
       "test": {
         "files": ["test/postgres/invoice-words.test.ts"]
       },
@@ -158,6 +158,11 @@
           "file": "test/postgres/invoice-words.test.ts",
           "name": "a line that moved with no record of what changed is refused, and named only to who may read it",
           "expected": "A line of this invoice"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "Collect: a record moved to a stage that is not billed is refused for its stage, never for a change",
+          "expected": "Ask someone who may open that record"
         }
       ]
     },
@@ -591,6 +596,42 @@
           "file": "test/postgres/bill-taken-credits.test.ts",
           "name": "INVOICE-WORDS-1: corrected words stay on the line of their own slip, and never beside another quantity",
           "expected": "words typed about other goods stay unsaid"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-stage-before-change",
+      "claim": "A draft held by the stage of its record is refused for that stage, never as a change that the button puts right.",
+      "file": "packages/postgres-provider/src/supplied-line-words.ts",
+      "original": "header: 0, stage: 1, source: 2 };",
+      "replacement": "header: 0, stage: 2, source: 1 };",
+      "test": {
+        "files": ["test/postgres/bill-stages.test.ts"],
+        "namePattern": "of several reasons"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-stages.test.ts",
+          "name": "INVOICE-WORDS-1: of several reasons the refusal of Issue says the true one first, over all lines",
+          "expected": "a stage that is not billed is called a change"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-corrected-still-drafted",
+      "claim": "A line with corrected words counts as standing on its draft, so nobody is told that its amount is not billed yet and types it by hand.",
+      "file": "packages/postgres-provider/src/unbilled-lines-read.ts",
+      "original": "      suppliedClaims(view, drafted),\n",
+      "replacement": "      suppliedClaims(view, drafted.slice(drafted.length)),\n",
+      "test": {
+        "files": ["test/postgres/bill-stages.test.ts"],
+        "namePattern": "corrected words still"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-stages.test.ts",
+          "name": "INVOICE-WORDS-1: a line with corrected words still stands on its draft",
+          "expected": "a line with corrected words counts as not drafted"
         }
       ]
     }

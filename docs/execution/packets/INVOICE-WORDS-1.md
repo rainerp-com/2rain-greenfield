@@ -2,7 +2,7 @@
 
 Status: IN PROGRESS (review round 3, part 1 done; the join with RETURN-CREDIT-1 is next)
 CI tier: pending full
-Branch `packet/INVOICE-WORDS-1` from `packet/BATCH-256` e785aab0c; at the end it holds BATCH-258 18f22d472 and RETURN-CREDIT-1 b30e1ad74 (with BILL-TAKEN-1). **RETURN-CREDIT-1's later tip is NOT merged:** it is REVISE again and its round 3 runs; see Join notes. Money: Critical (Issue's fence); no amount changes. **No migration, permission, role or grant of its own.** Surface reader rung 169, to be moved at the join; shards 271 and 272, provisional.
+Branch `packet/INVOICE-WORDS-1`; it holds RETURN-CREDIT-1 ad7705d38, and with it BILL-TAKEN-1 and packet/BATCH-260 up to 3fff3a164 and ac019821d (not its later PART-FOR-JOB-1 and TOTALS-SHOWN-1). Money: Critical (Issue's fence); no amount changes. **No migration, permission, role or grant of its own.** Surface reader rung 177, above every family there (174 to 176 are RETURN-CREDIT-1's); shards 271 and 272, provisional.
 
 ## What existed, what was missing, what this builds
 - Existed: a drafted line carried text only from a declared `copy`, which neither the Customize form nor the AI drafter could declare; Bill time and rated charges wrote their own. Issue compared only the line's revision, so any edit was refused, by its key alone.
@@ -29,7 +29,7 @@ Branch `packet/INVOICE-WORDS-1` from `packet/BATCH-256` e785aab0c; at the end it
 ## Review round 2 (REVISE at 85f3ad750), answered
 - **Defect 1**, true, red first for Bill lines (a button without words, a name not readable), Collect and Generate: claim 5. The ruling names texts, links, numbers and dates; a choice ("Red") counts too, because a person can describe it. An internal note counts as a text: losing words with a quote is the safe side.
 - **Defect 2**, true, red first on the page: claim 9.
-- Its notes 1 and 2: done; notes 3 to 7 listed below. Ruling 4's test (corrected words, goods back, the line taken off: quoted once, truthfully) stands in `bill-taken-credits` on this base; the merge itself waits, see Join notes.
+- Its notes 1 and 2: done; notes 3 to 7 listed below. Ruling 4's test (corrected words, goods back, the line taken off: quoted once, truthfully) stands in `bill-taken-credits`.
 
 ## Review round 3 (REVISE at 2e185492a), answered; part 1
 - **The defect**, true, red first on PostgreSQL (`invoice-words-rates`): under a rule of several prices "Loader 7, first four weeks" stayed on the charge of Loader 8. Each supplier now states whether its words NAME what is billed (`ReplacedLine.names`, required): Bill lines and Collect yes; Generate charges and Bill what was taken no, so there the record itself is compared. Bill time as before.
@@ -47,13 +47,12 @@ Branch `packet/INVOICE-WORDS-1` from `packet/BATCH-256` e785aab0c; at the end it
 - A copied serial "007" that becomes "7" counts as the same when words are kept (`keepTypedWords`); Issue tells them apart.
 - Bill time names the first and last day only: a middle day that moves keeps the words. Where a button does write words, a typed addition that only another text of the record contradicts stays.
 - Words stay when only the header of the billed row, or the name of the product it links to, was changed: the billed row is what is compared.
-- "What ... was billed from changed" is also said when the record only left the stage it is billed in.
 - Drafts of Bill time, Generate charges and Bill what was taken still have no name before their number.
 - The customer and currency of an invoice cannot be changed on the pages, so that refusal has no page test.
 - An earned day that stands on the record's header, not its line, is not compared when words are kept.
 - "Type the words on the draft" is still said for a line whose typed words were kept.
 
-## Controls (`test/evidence/INVOICE-WORDS-1.expected-red.json`, 27)
+## Controls (`test/evidence/INVOICE-WORDS-1.expected-red.json`, 29)
 - **New in round 3, 4 of 4 red for their own reason and restored:** `invoice-words-rates-name-nothing`, `-exchanged-unit`, `-another-link`, `-slip-names-nothing`. Run again red, because their code or tests moved: `-silent-button-cannot-tell`, `-taken-line-by-its-slip`, `-taken-off-said-truly`.
 - Round 2 (11 red and restored): `-stage-is-no-change`, `-list-says-the-notes`, `-unique-name-not-given`, `-correction-not-lost`, `-carried-words-still-typed`, `-other-numbers-same-amount`, `-unreadable-name`, `-corrected-is-not-touched`, `-kept-for-the-same-claim-only` and the last two named above. Not run since: `-amount-is-a-claim`, `-every-revision-told`, `-removed-line-said`, `-line-named-to-readers-only`, `-rule-reads-it`, `-sentence-on-the-page`, `-reader-rung`, `-field-filled-once`, `-fresh-when-the-button-says-another`, `-a-copy-is-a-claim`, `-name-in-its-own-field`.
 
@@ -62,12 +61,13 @@ Branch `packet/INVOICE-WORDS-1` from `packet/BATCH-256` e785aab0c; at the end it
 - Red first on the reviewed code: `invoice-words-rates`, for the review's reason, and for the exchanged unit.
 - **Not run:** hosted CI, the full matrix. Round 2's gates (20 files, 104 tests, 0 failed at 8555b7f45; unit part 1 whole, 1,163) are in this file's history.
 
-## Join notes (tried in the sandbox with RETURN-CREDIT-1 924abe6fe and BATCH-259 up to BOOKED-NUMBER-1; not pushed)
-- It typechecked and all controls still found their text; `invoice-words` (18) and `invoice-words-charges` (1) were green there. By hand: keep `replacedCharge` AND `chargesFromHandOver` (`billing-generate.ts`); both comments of `plain-refusals.ts`; `const mutation = new PostgresTrustService(` (no `await`) after that branch's `told` (`open-item-capability-executor.ts`); the row "A line a button drafted" of the kernel note; their migration number and their side of every derived file, then `regen-shared --after-merge`.
-- **Silent unless the test runs:** `g16-linked-reads-s2.test.ts` names files by place: `supplied-line-words.ts` is `files[6]`, verification `files[8]`, the loop `slice(8)`.
-- **Reader:** 169 must stand above the highest rung of ANY family on the batch; git does not tell.
-- **BILL-LINES-STAGE-1:** a line withdrawn there quotes its words as gone. `fieldsMoved` never counts the stage, so a closed order alone never costs a person their words. "Use “Bill lines” again" is untrue in a stage that is not billed: give the stage its own kind beside `source`.
-- **Totals (TOTALS-KEPT-1, ONE-DOOR-1):** a refresh that raises the revision of a billed line without a change document costs its words, quoted, where the button writes none.
+## The join (review round 3, part 2)
+- **Migration:** this branch's copy `0255_supplied_quantity_claims.sql` is deleted; RETURN-CREDIT-1's 0260 is the one. Database snapshots are RETURN-CREDIT-1's, unchanged.
+- **Which refusal speaks at Issue** (`#suppliedFence`, `LINE_REFUSAL_ORDER`): all lines are looked at first. What a person did to the invoice (a value edited, a line taken off, the customer) comes first; then a stage that is not billed, for Collect too, named with the way back, to who may read such records; then a source that moved. Booking cursors are compared last, because a refused one can end the transaction. BILL-LINES-STAGE-1's words about the stage and the cancellation follow the sentence; a stage is said once, by the words that name the record. The assistant says the same sentence.
+- `asDrafted` gets the real `suppliedClaims`: a line with corrected words still stands on its draft for Cancel, the unbilled list and Issue.
+- **A merge against a press**, on two connections and in both orders, both waiting for the customer: no circle; the press drafts, the merge asks to be looked at again (`merge-owed`). `lineBillingMember` takes `{ total, states, words }`; `draftLineBilling` the stages, then the words.
+- Two controls re-pointed at moved text: `bls-refusal-reason-hidden`, `taken-line-total-listed`; `bill-stages`' test of a line taken off by hand expects this packet's sentence, as BATCH-260-NOTES rules.
+- **For the integrator:** a write that raises a billed line's revision without a change document (a refresh of stored totals) makes Issue refuse corrected words, and costs typed ones, quoted, where the button names nothing. READ the reader list again after the next join: 169 is gone, 177 may be taken.
 
 ## Test it yourself
 1. In Customize, "Bill lines on an invoice": choose an order type and leave "Words on the invoice line" as filled in. Read the preview, approve, go live.

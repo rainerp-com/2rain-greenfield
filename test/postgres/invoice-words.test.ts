@@ -1016,6 +1016,79 @@ test(
           );
 
           await t.test(
+            'Collect: a record moved to a stage that is not billed is refused for its stage, never for a change',
+            async () => {
+              const visit = await w.world.create(
+                'custom_visit',
+                {
+                  name: 'Visit 8',
+                  currency: 'CAD',
+                  hours: '2',
+                  rate: '45',
+                  done_on: w.day,
+                },
+                { client: w.client },
+              );
+              const move = async (step: string) => {
+                const moved = await w.world.invoke(
+                  `custom_visit_action_${step}`,
+                  {
+                    recordId: visit.recordId,
+                    expectedRevision: await w.revisionOf(
+                      'visit',
+                      visit.recordId,
+                    ),
+                  },
+                );
+                assert.equal(moved.outcome, 'succeeded');
+              };
+              await move('finish');
+              const invoice = (
+                await w.world.create(
+                  'custom_invoice',
+                  {
+                    name: 'January',
+                    currency: 'CAD',
+                    period_from: w.day,
+                    period_to: w.day,
+                  },
+                  { client: w.client },
+                )
+              ).recordId;
+              const collect = async () =>
+                w.world.invoke('custom_invoice_collect_generate', {
+                  recordId: invoice,
+                  expectedRevision: await w.revisionOf('invoice', invoice),
+                });
+              await collect();
+              await move('reopen');
+              const planned =
+                'openItem.lineSourceChanged · What “Visit 8” was billed from is Planned: the invoice can be issued once it is Done or Checked. Press “Finish” first.';
+              assert.equal(await w.issue(invoice, '90'), planned);
+              // Who may not read visits is not told where this one stands.
+              const restore = await w.withhold(
+                id('permission', 'custom_visit_read'),
+              );
+              try {
+                assert.equal(
+                  await w.issue(invoice, '90'),
+                  'openItem.lineSourceChanged · What a line of this invoice was billed from is in a stage in which the invoice cannot be issued. Ask someone who may open that record.',
+                );
+              } finally {
+                await restore();
+              }
+              // Back where it is billed: now it is a change, and the button helps.
+              await move('finish');
+              assert.match(
+                await w.issue(invoice, '90'),
+                /What “Visit 8” was billed from changed after the line was drafted\. Use “Collect visits” again/u,
+              );
+              await collect();
+              assert.equal(await w.issue(invoice, '90'), 'succeeded');
+            },
+          );
+
+          await t.test(
             'Collect that says nothing: typed words stay through a stage, not beside another name',
             async () => {
               const trip = await w.world.create(

@@ -1059,6 +1059,72 @@ export const LINE_STOCK_CANCEL_KEEPS_ALTERNATIVE =
   'list every move that cancels the record among the moves that release the hold';
 
 /**
+ * TOTALS-KEPT-1: an approval on a record that takes stock without saying when
+ * (Take would run before the approval), or a list of what is allowed before
+ * the approval that no longer fits. The words compile says, and the approval
+ * form's own refusal.
+ */
+export const LINE_STOCK_APPROVAL = 'lineStock.approval';
+export const LINE_STOCK_APPROVAL_ALTERNATIVE =
+  'choose the steps where Take works on the lines that take stock, and what is allowed before the approval, before an action of the record needs an approval';
+
+/**
+ * The same rule for one record type of a design, in words for the person who
+ * sets the approval; undefined when its stock and its approvals agree.
+ */
+export function lineStockApprovalProblem(
+  definition: unknown,
+  entityId: string,
+): string | undefined {
+  if (!record(definition)) return undefined;
+  const operations = rows(definition, 'operations').filter(
+    (o) => o.lifecycle !== 'retired',
+  );
+  const machine = rows(definition, 'stateMachines').find(
+    (m) => m.lifecycle !== 'retired' && target(m.entity) === entityId,
+  );
+  const named = String(
+    rows(definition, 'entities').find((e) => e.entityId === entityId)?.label ??
+      entityId,
+  );
+  const quoted = (list: readonly string[]) =>
+    list.map((label) => `“${label}”`).join(', ');
+  for (const operation of operations) {
+    const stock = operation.lineStock;
+    const host = record(stock) && record(stock.host) ? stock.host : undefined;
+    if (!host || host.entity !== entityId) continue;
+    const takeIn = record(host.takeIn)
+      ? (host.takeIn.states as string[])
+      : undefined;
+    const hold = record(host.hold) ? host.hold : {};
+    const stored = record(host.beforeApproval) ? host.beforeApproval : {};
+    const gate = lineStockApprovalGate(
+      operations,
+      machine,
+      takeIn,
+      (hold.placeMoves as string[] | undefined) ?? [],
+    );
+    if (!gate.approval) {
+      if (host.beforeApproval === undefined) continue;
+      return `${named} says what its lines may take or hold before the approval. Keep the approval, or first take those answers off under “How ${named} holds stock”.`;
+    }
+    if (takeIn === undefined)
+      return `${named} takes stock on its lines, and Take works at every step, so stock could leave before anyone approves. First choose the steps where Take works, under “How ${named} holds stock”; then this action can need an approval.`;
+    const early = gate.takeStates.filter(
+      (id) => !((stored.takeStates as string[] | undefined) ?? []).includes(id),
+    );
+    const holds = gate.holdMoves.filter(
+      (id) => !((stored.holdMoves as string[] | undefined) ?? []).includes(id),
+    );
+    if (early.length)
+      return `Take works at ${quoted(rows(machine, 'states').flatMap((s) => (early.includes(String(s.stateId)) ? [String(s.label)] : [])))}, which a record of ${named} reaches without this approval, so stock could leave before anyone approves. First change the steps where Take works, under “How ${named} holds stock”.`;
+    if (holds.length)
+      return `${quoted(operations.flatMap((o) => (holds.includes(String(o.operationId)) ? [String(o.label)] : [])))} holds stock for ${named} and can be pressed without this approval. First change what it does to held stock, under “How ${named} holds stock”.`;
+  }
+  return undefined;
+}
+
+/**
  * The declaration check (design §6, the rules compile, activation and load
  * repeat): a reason code, or null. `guardable` is the compiler's per-machine
  * X3 test (L11, L14).

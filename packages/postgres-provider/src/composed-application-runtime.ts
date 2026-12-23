@@ -7,6 +7,7 @@ import type { RecordImportGateway } from '../../runtime/src/record-import.js';
 import type { RecordApprovalGateway } from '../../runtime/src/record-approvals.js';
 import type { TimeClockGateway } from './time-clock.js';
 import type { OpenAccountsGateway } from './open-accounts.js';
+import type { RecordMergeGateway } from './record-merge.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import type { RecordTemplateLibrary } from '../../runtime/src/record-template-library.js';
 import {
@@ -163,6 +164,7 @@ import {
 } from './bank-completion-review.js';
 import { chargesSoFar } from './charge-so-far.js';
 import { returnCreditRead } from './docgen-credit.js';
+import { unbilledLinesRead } from './unbilled-lines-read.js';
 import { documentSendReader } from './document-send.js';
 import {
   raisedFromRead,
@@ -302,6 +304,8 @@ export interface ComposedApplicationRuntime {
   readonly timeClock: TimeClockGateway;
   /** AGEING-STATEMENTS-1: who owes what at a day, and one account's statement. */
   readonly openAccounts: OpenAccountsGateway;
+  /** MERGE-RECORDS-1: one duplicate record becomes another. */
+  readonly recordMerges: RecordMergeGateway;
   /** WORK-LOG: the viewer's display name. */
   readonly viewer: { displayName(view: never): Promise<string | null> };
   /** STOCK-ACCOUNT-SETUP-1 and ACCOUNTING-WIRING-1 (bank Complete): the Task review steps. */
@@ -316,6 +320,8 @@ export interface ComposedApplicationRuntime {
   /** REPAIR-EDGES-1: a bill's stored link to its source, read both ways. */
   readonly recordInvoiced: ReturnType<typeof recordInvoicedRead>;
   readonly raisedFrom: ReturnType<typeof raisedFromRead>;
+  /** BILL-LINES-STAGE-1: what a button that bills lines has not drafted. */
+  readonly unbilledLines: ReturnType<typeof unbilledLinesRead>;
   /** COST-MANY-1: figures of the cost-collecting records that link here. */
   readonly linkedFigures: ReturnType<typeof recordLinkedFiguresRead>;
   /** LOT-SERIAL-2: the lot and serial switch, and the item page's note. */
@@ -583,6 +589,7 @@ export async function createComposedApplicationRuntime(
       timeClock,
       viewer,
       openAccounts,
+      recordMerges,
     } = composeServingGateways(
       runtimePool,
       evidencePool,
@@ -641,6 +648,7 @@ export async function createComposedApplicationRuntime(
       timeClock,
       viewer,
       openAccounts,
+      recordMerges,
       taskInputReview: composedTaskInputReview(
         stockSetupTaskInputReview(runtimePool),
         bankCompletionTaskInputReview(runtimePool),
@@ -668,6 +676,7 @@ export async function createComposedApplicationRuntime(
         storedInvoiceLinks(runtimePool),
       ),
       raisedFrom: raisedFromRead(queryGateway, storedInvoiceLinks(runtimePool)),
+      unbilledLines: unbilledLinesRead(runtimePool, queryGateway),
       linkedFigures: recordLinkedFiguresRead(
         queryGateway,
         recordInvoicedRead(queryGateway, storedInvoiceLinks(runtimePool)),

@@ -32,15 +32,30 @@ import {
 import { owedThrough } from './running-total.js';
 import { digest } from './terms.js';
 import type { OwedThrough } from '../../../canonical-model/src/billing-cover.js';
-import { advanceComponentIds } from '../../../canonical-model/src/billing-charge-set.js';
+import {
+  advanceComponentIds,
+  type BilledStart,
+} from '../../../canonical-model/src/billing-charge-set.js';
 import {
   serviceUseCoverage,
+  refuseReturnedBeforeStart,
   serviceUseEnd,
   serviceUseRefusal,
+  serviceUseStart,
   type ServiceUseInput,
 } from './service-use.js';
 export type { ServiceUseInput } from './service-use.js';
-import { withIssuedStart } from '../../../canonical-model/src/billing-refusals.js';
+import {
+  issuedChargesUnmatched,
+  movedBeforePrices,
+  withIssuedStart,
+} from '../../../canonical-model/src/billing-refusals.js';
+import { movedPeriodStart, movedTermPins } from './moved-start.js';
+
+type ServiceSpan = Pick<
+  BillingQuoteEvidence,
+  'zone' | 'anchor' | 'asOf' | 'serviceEnd'
+>;
 
 /** The service anchor survives invoice boundaries. A read cannot move the
  * accounting for prior coverage or make the next occurrence due early. */
@@ -67,8 +82,21 @@ export function dueArrearsCycle(
   /** s3b: `periodStart` is a coverage checkpoint; it is moved first
    * (reviewPeriodStart). */
   options?: { readonly checkpoint?: boolean },
+  periodsOf?: PeriodsOf,
+): { start: string; end: string } | null;
+/** MERGE-RECORDS-1: not what is due, but what can still fall due. */
+export function dueArrearsCycle(
+  plan: BillingPlan,
+  evidence: ServiceSpan & Pick<BillingQuoteEvidence, 'periodStart'>,
+  options: { readonly upcoming: true },
+): { readonly nextBill: string | null } | null;
+export function dueArrearsCycle(
+  plan: BillingPlan,
+  evidence: ServiceSpan & Pick<BillingQuoteEvidence, 'periodStart'>,
+  options?: { readonly checkpoint?: boolean; readonly upcoming?: boolean },
   periodsOf = scheduled(plan, evidence),
 ) {
+  if (options?.upcoming) return upcomingBill(plan, evidence);
   if (options?.checkpoint)
     evidence.periodStart = reviewPeriodStart(plan, evidence, periodsOf);
   const anchor = instant(evidence.anchor);
@@ -176,6 +204,42 @@ export function dueAdvanceCycles(
   );
 }
 
+/** MERGE-RECORDS-1: may time that is still to pass bring a charge under this
+ * plan? Null once the service has ended by the review instant: all it owes is
+ * due by then. Otherwise the instant of the next bill, or none when that
+ * waits for an end nobody knows yet. `evidence` is what the review left, so
+ * its service end is the one actual use set; cycles are the review's own. */
+function upcomingBill(
+  plan: Pick<BillingPlan, 'schedule' | 'components'>,
+  evidence: ServiceSpan,
+): { readonly nextBill: string | null } | null {
+  const asOf = instant(evidence.asOf);
+  const anchor = instant(evidence.anchor);
+  const end =
+    evidence.serviceEnd === null ? null : instant(evidence.serviceEnd);
+  if (end !== null && end <= asOf) return null;
+  const calendar = new BillingCalendar(anchor, evidence.zone);
+  // The first instant after now at which a cycle of this cadence turns.
+  const turns = (cadence: BillingPlan['schedule'], advance: boolean) => {
+    if (cadence.kind === 'onServiceEnd') return end;
+    if (advance && anchor > asOf) return anchor;
+    const next = occurrences(
+      calendar,
+      cadence,
+      Math.max(asOf, anchor) + 1,
+      null,
+    ).at(-1)!.fullEnd;
+    return end === null ? next : Math.min(next, end);
+  };
+  const next = [
+    turns(plan.schedule, plan.components.some(isAdvanceTime)),
+    ...plan.components.flatMap((c) =>
+      isAdvanceFee(c) ? [turns(c.occurrence.cadence, true)] : [],
+    ),
+  ].filter((at) => at !== null);
+  return { nextBill: next.length ? iso(Math.min(...next)) : null };
+}
+
 /** BILL-AT-CAP-1: when the period now running would be owed. */
 export interface NextDue {
   readonly start: string;
@@ -204,6 +268,7 @@ function reachedPeriod(
   plan: BillingPlan,
   evidence: BillingQuoteEvidence,
   use: ServiceUseInput | undefined,
+  said: Said,
 ) {
   const anchor = instant(evidence.anchor),
     asOf = instant(evidence.asOf),
@@ -271,7 +336,7 @@ function reachedPeriod(
         reached = { quote, evidence, cycle };
       } catch (error) {
         if (error instanceof PriceNotReached) return waits(error.from);
-        throw withIssuedStart(error, use?.issuedFrom);
+        throw said(error);
       }
       if (period.block || period.fullEnd >= end) break;
     }
@@ -291,6 +356,9 @@ export function reviewArrearsCharges(
    * lines are for (BILLING-FOLLOWUPS-1); it is no part of the review itself. */
   options?: {
     readonly checkpoint?: boolean;
+    /** EARLY-OUT-1: the starts live charges were counted from, when the
+     * service now starts at another moment. */
+    readonly billedFrom?: readonly BilledStart[] | undefined;
     owed?: OwedThrough | undefined;
   },
 ) {
@@ -309,6 +377,7 @@ export function reviewArrearsCharges(
   if (hasBillingTiming(plan) && evidence.agreedEnd === undefined)
     evidence.agreedEnd = evidence.serviceEnd;
   if (use) {
+    startService(evidence, use, options);
     // Before the service end moves: the agreed end compared is the record's.
     serviceUseRefusal(use, evidence);
     const term = use.earlyReturn?.minimumTerm;
@@ -319,16 +388,29 @@ export function reviewArrearsCharges(
       use.earlyReturn,
       term && minimumTermEnd(evidence, term),
     );
+    refuseReturnedBeforeStart(use, evidence);
+    // A rule that also bills once its price is reached has periods of its own,
+    // and finds one not billed yet by itself (`unbilledPeriod`): its checkpoint
+    // stays where it is.
+    if (
+      options?.checkpoint &&
+      options.billedFrom &&
+      !hasBillingPriceReached(plan)
+    )
+      evidence.periodStart = movedPeriodStart(plan, evidence);
   }
+  if (options?.billedFrom && evidence.termPins)
+    evidence.termPins = [...movedTermPins(plan, evidence, options.billedFrom)];
+  const said = wordsFor(evidence, use, options?.billedFrom !== undefined);
   if (!hasBillingPriceReached(plan))
-    return reviewCharges(plan, evidence, use, options);
+    return reviewCharges(plan, evidence, use, options, said);
   // Before the review, which moves the evidence to the period it rates.
   const now = structuredClone(evidence);
-  const review = reviewCharges(plan, evidence, use, options);
+  const review = reviewCharges(plan, evidence, use, options, said);
   // A bill that adds something, or nothing, is no more than the time until now
   // costs, so only the others are worked out once more.
   if (review.status === 'due' && !takesBack(review.quote)) return review;
-  const overBilled = overBilledOf(plan, now, use);
+  const overBilled = overBilledOf(plan, now, use, said);
   // Nothing is billed until the time costs more, whenever that may be.
   return overBilled ? { ...review, next: undefined, overBilled } : review;
 }
@@ -351,6 +433,7 @@ function overBilledOf(
   plan: BillingPlan,
   evidence: BillingQuoteEvidence,
   use: ServiceUseInput | undefined,
+  said: Said,
 ): OverBilled | null {
   const billed = evidence.allocations.reduce(
     (sum, a) => sum + BigInt(a.allocatedCents) + BigInt(a.reservedCents),
@@ -390,7 +473,7 @@ function overBilledOf(
     );
     return { cents: String(over), goesOn };
   } catch (error) {
-    throw withIssuedStart(error, use?.issuedFrom);
+    throw said(error);
   }
 }
 
@@ -401,10 +484,11 @@ function reviewCharges(
   options:
     | { readonly checkpoint?: boolean; owed?: OwedThrough | undefined }
     | undefined,
+  said: Said,
 ) {
   // The service end is current here (actual use moved it above).
   const early = hasBillingPriceReached(plan)
-    ? reachedPeriod(plan, evidence, use)
+    ? reachedPeriod(plan, evidence, use, said)
     : undefined;
   const reached = early?.running;
   if (reached?.quote) {
@@ -487,13 +571,11 @@ function reviewCharges(
     ? { status: 'due' as const, cycle, advance, quote, quoteDigest }
     : { status: 'due' as const, cycle, quote, quoteDigest, ...next };
 
-  // Fix round 2 R3: an unmatched issued charge names the issued start
-  // when Generate knows it.
   function rate(end: string, of = evidence) {
     try {
       return quoteBillingCycle(plan, of, end);
     } catch (error) {
-      throw withIssuedStart(error, use?.issuedFrom);
+      throw said(error);
     }
   }
   /** Review round 2: a period that ended and is not billed although a review
@@ -524,6 +606,59 @@ function reviewCharges(
     const first = ended.find(adds)!;
     evidence.periodStart = iso(first.start);
     return { start: evidence.periodStart, end: iso(first.end) };
+  }
+}
+
+type Said = (error: unknown) => unknown;
+/** What a refusal of the calculation says, wherever the review asks it. Fix
+ * round 2 R3: an unmatched issued charge names the issued start when Generate
+ * knows it. EARLY-OUT-1: the start may be a hand-over, and a start that moved
+ * may lie before every price. */
+function wordsFor(
+  evidence: BillingQuoteEvidence,
+  use: ServiceUseInput | undefined,
+  moved: boolean,
+): Said {
+  const fromHandOver = use?.earlyHandOver === 'handOver';
+  return (error) => {
+    const first = Math.min(
+      ...evidence.tables.map((table) => instant(table.effectiveFrom)),
+    );
+    if (
+      moved &&
+      error instanceof Error &&
+      error.message === 'Missing effective rate table' &&
+      first > instant(evidence.anchor)
+    )
+      return movedBeforePrices(
+        evidence.zone,
+        evidence.anchor,
+        iso(first),
+        fromHandOver,
+      );
+    return fromHandOver &&
+      error instanceof BillingReviewRefusal &&
+      error.code === 'billing.issuedChargesUnmatched'
+      ? issuedChargesUnmatched(evidence.zone, undefined, true)
+      : withIssuedStart(error, use?.issuedFrom);
+  };
+}
+
+/** EARLY-OUT-1: puts the evidence on the service's one start before anything
+ * is counted from it. A plan that does not charge from the hand-over, and a
+ * hand-over at the agreed start or later, leave it as it was read. */
+function startService(
+  evidence: BillingQuoteEvidence,
+  use: ServiceUseInput,
+  options?: { readonly checkpoint?: boolean },
+) {
+  const agreed = evidence.anchor;
+  const start = serviceUseStart(use, agreed);
+  if (Date.parse(start) < Date.parse(agreed)) {
+    evidence.agreedStart = agreed;
+    evidence.anchor = start;
+    // Without a checkpoint the review starts where the service does.
+    if (!options?.checkpoint) evidence.periodStart = start;
   }
 }
 

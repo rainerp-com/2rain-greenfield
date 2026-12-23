@@ -1,4 +1,4 @@
-// postgres-suite: postgres-266 (estimate 220 s)
+// postgres-suite: postgres-273 (estimate 220 s)
 /**
  * RETURN-CREDIT-1, review round 1: money given back without saying for how many
  * goods. It is taken off a proposed credit once, for the whole order line, and
@@ -340,6 +340,9 @@ test('money without a quantity is taken off once, and every way out works', asyn
           /cannot be below zero/u,
           'a quantity below zero',
         );
+        // Zero is neither goods nor an amount; billed by slip it is refused too.
+        await w.changeCredit(more, { quantity: '0', amount: '10' });
+        await w.refusedAs(more, /cannot be below zero, or zero/u, 'zero goods');
       });
     },
     { drafts: true, initial: returnCreditInitial() },

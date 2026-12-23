@@ -33,6 +33,8 @@ export interface ClickedRecordDesign {
     /** BILL-TAKEN-1: named, the order bills what it took at this price. */
     readonly price?: string;
     readonly prefix: string;
+    /** BILL-LINES-STAGE-1: the ticked boxes of "Billed in these stages". */
+    readonly stages?: readonly string[];
     /** OWNER-REPAIR-1: the payment applied to it, in the same design. */
     readonly payment?: {
       readonly name: string;
@@ -220,6 +222,8 @@ export async function clickRecordDesign(
           form(),
         );
       await o.fill('Invoice number prefix', design.invoice.prefix, form());
+      for (const stage of design.invoice.stages ?? [])
+        await o.tick(stage, form());
       const { payment } = design.invoice;
       if (payment) {
         await o.fill('Payment record name', payment.name, form());

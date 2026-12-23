@@ -71,13 +71,17 @@ export const BILLING_SHARED_GENERATE_SURFACE_READER = 119;
 export const BILLING_LINE_WORDS_SURFACE_READER = 149;
 /** RATE-START-1: a plan prices its time in one continuous window from the
  * first charged moment (`pricingWindow: 'serviceTerm'`). An older reader does
- * not know the value and would refuse the release unnamed. Provisional:
- * renumbered at merge. */
+ * not know the value and would refuse the release unnamed. */
 export const BILLING_SERVICE_TERM_SURFACE_READER = 161;
 /** BILL-AT-CAP-1: an invoice period is also owed as soon as its price can no
  * longer change (`schedule.orWhen: 'priceReached'`). An older reader would
- * refuse the key unnamed. Provisional: renumbered at merge. */
+ * refuse the key unnamed. */
 export const BILLING_PRICE_REACHED_SURFACE_READER = 162;
+/** EARLY-OUT-1: a plan billed by the actual time says what a hand-over before
+ * the agreed start charges from (`arrearsSource.earlyHandOver`). An older
+ * reader strict-parses the source and would refuse the release unnamed.
+ * Provisional: renumbered at merge. */
+export const BILLING_EARLY_START_SURFACE_READER = 165;
 /** The longest reason written on a line; its field holds at least this. */
 export const BILLING_LINE_WORDS_LIMIT = 240;
 /** The Generate charges operation's capability (s3b). */
@@ -328,6 +332,11 @@ export const BillingPlanSchema = z
                     .optional(),
                 })
                 .optional(),
+              // EARLY-OUT-1: a hand-over before the agreed start. Absent, the
+              // charges are refused until the start is changed. agreedStart
+              // charges nothing before the agreed start; handOver starts the
+              // whole service, its billing periods included, at the hand-over.
+              earlyHandOver: z.enum(['agreedStart', 'handOver']).optional(),
             }),
           ])
           .optional(),
@@ -911,6 +920,17 @@ export function hasBillingServiceTerm(plan: unknown): boolean {
   return isRecord(plan) && plan.pricingWindow === 'serviceTerm';
 }
 
+/** Whether a plan says what a hand-over before the agreed start charges from
+ * (the early-start reader). It reads the stored JSON shape. */
+export function hasBillingEarlyHandOver(plan: unknown): boolean {
+  return (
+    isRecord(plan) &&
+    isRecord(plan.bindings) &&
+    isRecord(plan.bindings.arrearsSource) &&
+    plan.bindings.arrearsSource.earlyHandOver !== undefined
+  );
+}
+
 /** Whether a plan also bills a period as soon as its price is reached (the
  * price-reached reader). It reads the stored JSON shape. */
 export function hasBillingPriceReached(plan: unknown): boolean {
@@ -983,6 +1003,9 @@ export function billingReleaseTerms(
         : 0,
       list.some(hasBillingServiceTerm)
         ? BILLING_SERVICE_TERM_SURFACE_READER
+        : 0,
+      list.some(hasBillingEarlyHandOver)
+        ? BILLING_EARLY_START_SURFACE_READER
         : 0,
       list.some(hasBillingLineWords) ? BILLING_LINE_WORDS_SURFACE_READER : 0,
       list.some(hasBillingDraftLines)
@@ -1079,6 +1102,7 @@ export function billingReleaseMismatch(
         BILLING_LINE_WORDS_SURFACE_READER,
         BILLING_SERVICE_TERM_SURFACE_READER,
         BILLING_PRICE_REACHED_SURFACE_READER,
+        BILLING_EARLY_START_SURFACE_READER,
       ].includes(surfaceFloor))
   );
 }

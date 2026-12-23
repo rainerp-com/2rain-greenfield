@@ -21,6 +21,7 @@ import {
 } from '../../../packages/postgres-provider/src/staff-field-preview.js';
 import { returnCreditRead } from '../../../packages/postgres-provider/src/docgen-credit.js';
 import { chargesSoFar } from '../../../packages/postgres-provider/src/charge-so-far.js';
+import { unbilledLinesRead } from '../../../packages/postgres-provider/src/unbilled-lines-read.js';
 import { documentSendReader } from '../../../packages/postgres-provider/src/document-send.js';
 import { stockNumberTraceRead } from '../../../packages/postgres-provider/src/stock-number-trace.js';
 import { stockNumbersRead } from '../../../packages/postgres-provider/src/stock-numbers-read.js';
@@ -205,6 +206,7 @@ export async function createPilotApplication(options: {
       viewer,
       timeClock,
       openAccounts,
+      recordMerges,
     } = composeServingGateways(
       pool,
       evidence,
@@ -280,6 +282,8 @@ export async function createPilotApplication(options: {
           storedInvoiceLinks(pool),
         ),
         raisedFrom: raisedFromRead(queryGateway, storedInvoiceLinks(pool)),
+        // BILL-LINES-STAGE-1: said before a move that ends the billing.
+        unbilledLines: unbilledLinesRead(pool, queryGateway),
         // COST-MANY-1: linked records' own figures beside this record's.
         linkedFigures: recordLinkedFiguresRead(
           queryGateway,
@@ -402,6 +406,7 @@ export async function createPilotApplication(options: {
         // demo: it says who is clocked in, so Clock in and out are offered.
         timeClock: timeClock as never,
         openAccounts: openAccounts as never,
+        recordMerges: recordMerges as never,
         ...(hosted
           ? {
               hostedCards: hostedCardGateway(

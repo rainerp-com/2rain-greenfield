@@ -45,6 +45,8 @@ export const returnCreditInitial = (
   billLater = false,
   /** Made on the order before the bill reads its lines. */
   first: readonly Parameters<typeof composeSteps>[0][number][] = [],
+  /** With customer payments as well. */
+  paid = false,
 ) =>
   billInitialWith(
     {
@@ -76,6 +78,7 @@ export const returnCreditInitial = (
         },
       ],
     },
+    ...(paid ? (['payment'] as const) : []),
     'lineCredit',
     'typedCredit',
   );

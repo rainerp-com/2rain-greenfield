@@ -1,4 +1,4 @@
-// postgres-suite: postgres-269 (estimate 120 s)
+// postgres-suite: postgres-271 (estimate 120 s)
 /**
  * BILL-TAKEN-1, round 3, on PostgreSQL: what an issued credit note took back
  * of a bill line, as a quantity, no longer counts as billed. After 7 billed, 2
@@ -381,7 +381,11 @@ test('BILL-TAKEN-1: a credited quantity is billable again only when it is sent a
         // The old bill is not settled, so nothing is billed; but the draft
         // line can never be issued, and it held the credit's void back.
         const pressed = await press(sold.id);
-        assert.equal(pressed.drafted, 0);
+        assert.equal(
+          pressed.drafted,
+          0,
+          'more of the line is billed while its first bill is not settled',
+        );
         assert.deepEqual(
           await shown(draft.documentId!),
           [],

@@ -422,6 +422,8 @@ export interface CompiledSurfaceDefinition {
   readonly form?: SurfaceForm;
   /** PRICE-FORMS-2: its fields that hold a price rule's stored proposal. */
   readonly priceProposalFieldIds?: readonly string[];
+  /** COST-HIDDEN-1: its fields left out because the person may not see them. */
+  readonly withheldFieldIds?: readonly string[];
   /** A launcher Task's tiles and scan box (surface floor 18). */
   readonly launcher?: SurfaceLauncher;
   readonly recordImport?: ReleasedRecordImport;
@@ -641,9 +643,10 @@ export class SurfaceProjectionError extends Error {
  */
 export function readCompiledSurfaceDataBinding(
   view: RuntimeViewContract.RequestRuntimeView,
-  surface: CompiledSurfaceDefinition,
+  shown: CompiledSurfaceDefinition,
 ): CompiledSurfaceDataBinding {
   assertRequestRuntimeView(view);
+  const surface = compiledFrom.get(shown) ?? shown;
   // Navigation and related-surface lookups ask for many surfaces' bindings on
   // one page; each is resolved once per request view, a refusal included.
   let bindings = bindingsByView.get(view);
@@ -664,6 +667,22 @@ export function readCompiledSurfaceDataBinding(
     bindings.set(surface, { error, status: 'refused' });
     throw error;
   }
+}
+
+/**
+ * COST-HIDDEN-1: a page with fields left out for the person is bound as the
+ * release compiled it: what it may read is the gateway's to decide.
+ */
+const compiledFrom = new WeakMap<
+  CompiledSurfaceDefinition,
+  CompiledSurfaceDefinition
+>();
+export function shownInsteadOf(
+  compiled: CompiledSurfaceDefinition,
+  shown: CompiledSurfaceDefinition,
+): CompiledSurfaceDefinition {
+  if (shown !== compiled) compiledFrom.set(shown, compiled);
+  return shown;
 }
 
 const bindingsByView = new WeakMap<

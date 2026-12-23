@@ -33,8 +33,7 @@ import {
   type PressSentence,
 } from '../../runtime/src/press-notes.js';
 import { supplyRefusalSentence } from '../../runtime/src/refusal-sentences.js';
-import { decimalUnits } from '../../canonical-model/src/line-stock.js';
-import { usedAmounts } from '../../canonical-model/src/return-credit.js';
+import { billStop } from '../../runtime/src/bill-stages.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
@@ -47,6 +46,7 @@ import {
   SEMANTIC_QUERY_REQUEST_VERSION,
 } from '../../runtime/src/semantic-query-gateway.js';
 import type { PostgresCapabilityOperationExecutorContext } from './capability-operation-executor-factory.js';
+import { decimalUnits } from '../../canonical-model/src/line-stock.js';
 import {
   amountsOf,
   creditNumbers,
@@ -57,7 +57,8 @@ import {
   draftWords,
   invoiceTypesOf,
   openDraftsOf,
-  type UnmeasuredCredit,
+  openCredits,
+  type ClaimCredit,
 } from './docgen-open-drafts.js';
 import {
   fulfillmentTable,
@@ -347,7 +348,7 @@ interface SuppliedRow {
   readonly credited: string;
   readonly credited_minor: string;
   /** The live credits of it that name no quantity: they free nothing. */
-  readonly credited_unmeasured: readonly UnmeasuredCredit[];
+  readonly credits: readonly ClaimCredit[];
 }
 
 /** What of a claim still counts as billed: less what was credited of it. */
@@ -726,25 +727,6 @@ export async function executeBill(
             [recordName, ...read.lines.map(shownName)],
           ),
         );
-      // A state in words: a Customize state ID ends in its entity's local
-      // name and the state's label (`…state.custom_work_order_in_progress`).
-      const entityLocal = source.entityId.slice(
-        source.entityId.indexOf(':entity.') + ':entity.'.length,
-      );
-      const stateWords = (stateId: string | null) => {
-        if (stateId === null) return 'in no state';
-        const local = stateId.slice(stateId.indexOf(':state.') + 7);
-        const words = (
-          local.startsWith(`${entityLocal}_`)
-            ? local.slice(entityLocal.length + 1)
-            : local
-        ).replace(/_/gu, ' ');
-        return words.charAt(0).toUpperCase() + words.slice(1);
-      };
-      const or = (names: readonly string[]) =>
-        names.length < 2
-          ? (names[0] ?? '')
-          : `${names.slice(0, -1).join(', ')} or ${names.at(-1)!}`;
       const nameOf = (line: (typeof read.lines)[number]) =>
         `${shownName(line)} on ${recordName}`;
       const cannotBill = (line: (typeof read.lines)[number], why: string) =>
@@ -772,7 +754,7 @@ export async function executeBill(
           `SELECT line_id::text, item_id::text, line_revision::text, supply_key, counterparty_id::text, currency,
                   sources, header_fence, hold, declaration_digest, issued, released,
                   quantity_line_id::text, quantity::text, amount_minor::text,
-                  credited::text, credited_minor::text, credited_unmeasured
+                  credited::text, credited_minor::text, credits
              FROM platform.open_item_supplied_by_key_prefix($1,$2,$3)`,
           [
             DOCGEN_CAPABILITY,
@@ -877,25 +859,8 @@ export async function executeBill(
         storage,
         toldCredits,
         tenantScope,
-        supplied.flatMap((row) => row.credited_unmeasured),
+        supplied.flatMap((row) => row.credits),
       );
-      /** Amounts without a quantity that lowered a credit by quantity of the
-       * same source line already: nobody is told to void those. */
-      const usedCredits = (lineId: string) =>
-        usedAmounts(
-          supplied
-            .filter((row) => row.sources[0]?.recordId === lineId)
-            .map((row) => ({
-              quantity: decimalUnits(plainDecimal(row.quantity ?? '0')),
-              cents: BigInt(row.amount_minor ?? '0'),
-              credited: decimalUnits(plainDecimal(row.credited)),
-              creditedCents: BigInt(row.credited_minor),
-              amounts: row.credited_unmeasured.map((c) => ({
-                credit: c.credit,
-                cents: BigInt(c.amountMinor),
-              })),
-            })),
-        );
       /** Source line -> a claim on it that is more than its slip has out. */
       const cameBack = new Map<
         string,
@@ -906,8 +871,14 @@ export async function executeBill(
           credit: BillCredit;
         }
       >();
-      const toldCredit = ({ amounts }: BillCredit) =>
-        amounts.some((c) => c.number !== null)
+      const toldCredit = ({
+        amounts,
+        partly = [],
+        elsewhere = [],
+        voids = [],
+      }: BillCredit) =>
+        [...amounts, ...partly, ...elsewhere].some((c) => c.number !== null) ||
+        voids.some((number) => number !== null)
           ? [...toldBill, ...toldCredits.flatMap(draftReads)]
           : toldBill;
       /** Every live claim on a source line: issued, or on a live draft. */
@@ -1022,6 +993,13 @@ export async function executeBill(
         throw unbound();
       const state = blank(head.cells.state);
       const held = !holdStates?.length || holdStates.includes(state ?? '');
+      // BILL-LINES-STAGE-1: not billed in this stage, and why.
+      const stop = billStop(r.view, generation, state);
+      const stopped = (): PressSentence =>
+        ofRecord(
+          stop!.sentence(recordName),
+          'This record is not in a state in which it is billed.',
+        );
       const fenceNow: SuppliedHeaderCell[] = fenceKeys.map((key) => ({
         entityId: source.entityId,
         recordId: sourceId,
@@ -1131,20 +1109,23 @@ export async function executeBill(
           if (returned) {
             const back = plainDecimal(subtractDecimal(stillClaimed(row), out));
             const bill = row.issued ? await billName(row.item_id) : '';
+            const amounts = openCredits(
+              row,
+              supplied.filter((one) => one.sources[0]?.recordId === lineId),
+              decimalUnits(back),
+            );
             const credit: BillCredit = {
-              credited:
-                row.credited_unmeasured.length > 0 ||
-                compareDecimal(row.credited, '0') > 0,
-              amounts: amountsOf(
-                row.credited_unmeasured.filter(
-                  (c) => !usedCredits(lineId).has(c.credit),
-                ),
-                creditNumber,
+              credited: row.credits.length > 0,
+              amounts: amountsOf(amounts.open, creditNumber),
+              partly: amountsOf(amounts.partly, creditNumber),
+              elsewhere: amountsOf(amounts.elsewhere, creditNumber),
+              voids: amounts.voids.map(
+                (one) => creditNumber.get(one.credit) ?? null,
               ),
               creditable:
-                row.credited_unmeasured.reduce(
+                row.credits.reduce(
                   (n, c) => n - BigInt(c.amountMinor),
-                  BigInt(row.amount_minor ?? '0') - BigInt(row.credited_minor),
+                  BigInt(row.amount_minor ?? '0'),
                 ) > 0n,
               offered: byQuantity && bill !== 'another bill',
             };
@@ -1255,13 +1236,31 @@ export async function executeBill(
             fenceNow.some((f) => f.key === cell.key && f.value !== cell.value),
           ) ||
           now?.revision !== Number(row.line_revision);
-        if (
+        // BILL-LINES-STAGE-1: a cancelled record's line can never be drafted
+        // again. One still true waits on its draft for a person to issue it;
+        // one that issue refuses goes, so it does not hold the others.
+        const changed =
           moved ||
+          (!!taken &&
+            (row.quantity === null || !sameDecimal(row.quantity, out)));
+        if (stop?.ended) {
+          covered.add(unitId);
+          if (changed || !shown) {
+            withdraw.push(row.line_id);
+            notes.push(
+              (unit ? ofTaken : ofLine)(
+                `Removed ${unit ? `${lineWords(line)} taken on ${unit.slipName}` : nameOf(line)} from its open invoice: it changed after it was drafted.`,
+                'Removed a line of this record from its open invoice.',
+              ),
+            );
+          }
+          continue;
+        }
+        if (
+          changed ||
           !shown ||
           !sameFence(row.header_fence) ||
-          row.declaration_digest !== digest ||
-          (!!taken &&
-            (row.quantity === null || !sameDecimal(row.quantity, out)))
+          row.declaration_digest !== digest
         ) {
           stale.set(unitId, {
             rowId: row.line_id,
@@ -1306,9 +1305,6 @@ export async function executeBill(
         );
       };
       // 3. What to draft: every live line with no live row (new or stale).
-      const ready =
-        !generation.gateStateIds?.length ||
-        generation.gateStateIds.includes(state ?? '');
       const party = blank(head.cells.party);
       const currency =
         'code' in bill.currency
@@ -1372,15 +1368,7 @@ export async function executeBill(
             refusals.push(reason);
         }
       }
-      if (pending.length && !ready)
-        refusals.push(
-          ofRecord(
-            `${recordName} is ${stateWords(state)}; bill it once it is ${or(
-              (generation.gateStateIds ?? []).map(stateWords),
-            )}.`,
-            'This record is not in a state in which it is billed.',
-          ),
-        );
+      if (stop && (pending.length || stop.ended)) refusals.push(stopped());
       else if (pending.length && (party === null || currency === null))
         refusals.push(
           ofRecord(

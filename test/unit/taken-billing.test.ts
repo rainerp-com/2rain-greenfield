@@ -58,6 +58,8 @@ import {
   billAdvice,
   billedMoreThanOutSentence,
 } from '../../packages/canonical-model/src/taken-billing-words.js';
+import { openCredits } from '../../packages/postgres-provider/src/docgen-open-drafts.js';
+import { decimalUnits } from '../../packages/canonical-model/src/line-stock.js';
 import { creditFreesSentence } from '../../packages/postgres-provider/src/open-item-capability-executor.js';
 import { firstPartyAuthored } from '../helpers/customization-fixture.js';
 import {
@@ -895,11 +897,111 @@ test('a credit without a quantity is settled first; nobody is asked for more', (
     }),
     'CN-1 took back 10.00 and CN-2 took back 0.50 without saying how many. If they were for these goods, void them and give them again with the quantity 2. If they were only a price reduction, credit the 2 by quantity.',
   );
+  // Part of it lowered a credit already: the next one is lower by the rest.
+  const partly = { ...one, amounts: [] };
+  assert.equal(
+    billAdvice('CB-1', '1', {
+      ...partly,
+      partly: [{ number: 'CN-1', cents: 400n }],
+    }),
+    'Credit 1 more of it by quantity, less the 4.00 that CN-1 still gave back before, or void the credit first, then the bill.',
+    'more credit is asked for beside an amount that is not used up',
+  );
+  assert.equal(
+    billAdvice('CB-1', '1', {
+      ...partly,
+      partly: [{ number: null, cents: null }],
+    }),
+    'Credit 1 more of it by quantity, less what another credit note gave back before, or void the credit first, then the bill.',
+  );
+  // The bill has nothing left, or an open amount covers what came back: a
+  // credit by quantity would be refused, so the credits to void are named.
+  assert.equal(
+    billAdvice('CB-2', '1', {
+      ...partly,
+      creditable: false,
+      voids: ['CN-2', 'CN-1'],
+    }),
+    'Nothing is left there to credit for the 1 that came back. Void CN-2 first, then CN-1, and then credit all that came back again by quantity.',
+    'a credit is advised that is then refused',
+  );
+  assert.ok(
+    billedMoreThanOutSentence('Line 1', '1', '0', 'EA', {
+      ...page,
+      amounts: [],
+      back: '1',
+      voids: ['CN-2'],
+    }).endsWith(
+      'an issued one is corrected like this: Nothing is left there to credit for the 1 that came back. Void CN-2 first, and then credit all that came back again by quantity.',
+    ),
+  );
+  assert.equal(
+    billAdvice('CB-2', '1', { ...partly, voids: ['CN-2', null] }),
+    'Nothing is left there to credit for the 1 that came back. Ask someone who may read credit notes which of them to void first, and then credit all that came back again by quantity.',
+  );
+  // An open amount on another bill of the line may be for these goods.
+  assert.equal(
+    billAdvice('CB-2', '3', {
+      ...partly,
+      credited: false,
+      elsewhere: [{ number: 'CN-1', cents: 1000n }],
+    }),
+    'Credit 3 of it by quantity, or void CB-2. CN-1 took back 10.00 on another bill of this line without saying how many: if that was for these goods, void it first.',
+  );
   // No credit note here can name a quantity: only the void is left.
   assert.equal(
     billAdvice('CB-1', '2', { ...one, offered: false }),
     'CN-1 took back 10.00 without saying how many. Void the credit first, then the bill.',
   );
+});
+
+test('a credit by quantity is advised only where the bill can still give one', () => {
+  const row = (
+    line_id: string,
+    quantity: string,
+    amount_minor: string,
+    ...credits: readonly (readonly [string, string | null, string])[]
+  ) => ({
+    line_id,
+    quantity,
+    amount_minor,
+    credits: credits.map(([credit, q, amountMinor]) => ({
+      credit,
+      quantity: q,
+      amountMinor,
+      at: credit,
+    })),
+  });
+  const asked = (back: string, ...rows: readonly ReturnType<typeof row>[]) => {
+    const found = openCredits(rows[0]!, rows, decimalUnits(back));
+    return [
+      found.voids.map((c) => c.credit),
+      found.elsewhere.map((c) => c.credit),
+    ];
+  };
+  // The review's case: 5.00 on CB-2 lowered 2 of CB-1; 1 of CB-2 is back.
+  const first = row('CB-1', '7', '3500', ['2', '2', '500'], ['3', null, '500']);
+  const second = row('CB-2', '1', '500', ['1', null, '500']);
+  assert.deepEqual(
+    asked('1', second, first),
+    [['2', '1'], ['3']],
+    'a credit is advised that is then refused',
+  );
+  // 20.00 of 30.00 is still open: more than the 2 at 5.00 were billed at.
+  const open = (amount: string) =>
+    row('CB-1', '9', '4500', ['1', null, amount], ['2', '2', '0']);
+  assert.deepEqual(asked('2', open('3000')), [['2', '1'], []]);
+  // 5.00 is still open: 2 more are 5.00, less nothing that is not there.
+  assert.deepEqual(asked('2', open('1500')), [[], []]);
+  // Nobody lowered anything: the credits of the line took all of it.
+  assert.deepEqual(asked('1', row('CB-1', '2', '1000', ['1', '1', '1000'])), [
+    ['1'],
+    [],
+  ]);
+  assert.deepEqual(asked('1', row('CB-1', '2', '1000', ['1', '1', '500'])), [
+    [],
+    [],
+  ]);
 });
 
 test('the review of a credit asks how many came back, and counts the last cent', () => {

@@ -282,10 +282,15 @@ export function publishSets(
  * batches an earlier shard already published through review and activation
  * (the same compiler; the install path runs release verification).
  */
-export function installableRelease(chain: readonly CustomizationPatch[]) {
+export function installableRelease(
+  chain: readonly CustomizationPatch[],
+  /** TOTALS-KEPT-1: design data no change kind writes yet. */
+  place?: (authored: Authored) => void,
+) {
   const applied = applyCustomizationPatches(base, chain);
   if (applied.status !== 'applied') throw new Error(JSON.stringify(applied));
   const authored = applied.authored as Authored;
+  place?.(authored);
   const { bootstrap } = parseCompiledApplication(
     readCompiledRelease('apps/web/release/app.compiled'),
   );

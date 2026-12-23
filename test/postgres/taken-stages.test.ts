@@ -1,0 +1,208 @@
+// postgres-suite: postgres-274 (estimate 150 s)
+/**
+ * BILL-TAKEN-1 with BILL-LINES-STAGE-1: an order billed by what its slips took
+ * keeps the rules of the stages it is billed in. Orders of 10 at 5.00.
+ *
+ * | order     | slips, less back | on a draft | Cancel says is not billed     |
+ * |-----------|------------------|------------|-------------------------------|
+ * | not drafted | 7              |            | 35.00                         |
+ * | drafted   | 7                | 7 for 35.00| nothing                       |
+ * | came back | 7 less 2         | 7 for 35.00| 25.00: Issue refuses the line |
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+import { billButtonsOf } from '../../packages/runtime/src/bill-stages.js';
+import { moveBillStopWarning } from '../../apps/web/src/bill-stage-words.js';
+import { COMPANY } from '../agent/agent-world.js';
+import {
+  BILL,
+  NS,
+  ORDER,
+  recorded,
+  takenInvoice,
+  takenOrderChange,
+} from '../helpers/taken-billing-fixture.js';
+import { withTakenBilling } from '../helpers/taken-billing-world.js';
+import { withCreditedBills } from '../helpers/taken-credit-world.js';
+
+const manager = { headers: { cookie: 'northstar-demo-actor=manager' } };
+
+test('a cancelled order bills no slip, and every place says what is lost', async () => {
+  await withCreditedBills('taken-stages', async (company) => {
+    const { runtime, invoke, revision, refusal, shown } = company;
+    const {
+      press,
+      partBack,
+      billedSeven,
+      take,
+      order,
+      ten,
+      order: made,
+    } = company;
+    const move = async (recordId: string, action: string) =>
+      invoke(`${ORDER}_action_${action}`, {
+        recordId,
+        expectedRevision: await revision(ORDER, recordId),
+      });
+    const sold = async (name: string) => {
+      const one = await order(name, [ten]);
+      return { ...one, slip: await take(one, '7') };
+    };
+    /** What Cancel says before it is confirmed. */
+    const cancelling = (recordId: string) =>
+      runtime.entry.run(manager, (view) =>
+        moveBillStopWarning(view, runtime.unbilledLines, {
+          entityId: `${NS}entity.${ORDER}`,
+          operationId: `${NS}operation.${ORDER}_action_cancel`,
+          recordId,
+          company: COMPANY,
+        }),
+      );
+    const button = '“Bill what was taken”';
+
+    const open = await sold('Order 1');
+    assert.equal(
+      await cancelling(open.id),
+      `Not billed yet: CAD 35.00 before tax. After this ${button} bills nothing more for this record. Press ${button} first if something is still owed. You can still confirm.`,
+      'what slips took and nobody billed is not named before Cancel',
+    );
+    const drafted = await sold('Order 2');
+    const kept = (await press(drafted.id)).documentId!;
+    assert.equal(
+      await cancelling(drafted.id),
+      undefined,
+      'goods on a draft are called not billed',
+    );
+    const returned = await sold('Order 3');
+    const stale = (await press(returned.id)).documentId!;
+    await partBack(returned.id, returned.slip, '2');
+    assert.match(
+      String(await cancelling(returned.id)),
+      /^Not billed yet: CAD 25\.00 before tax\./u,
+      'a draft that Issue refuses counts as billed',
+    );
+    const issued = await billedSeven('Order 4');
+    assert.equal(await cancelling(issued.id), undefined);
+
+    // After Cancel: nothing is drafted, a true line stays on its draft and
+    // one that Issue would refuse goes, by its slip.
+    for (const one of [open, drafted, returned]) await move(one.id, 'cancel');
+    const stop =
+      'is Cancelled: nothing more is billed. To bill what is still owed, type an invoice for its customer by hand.';
+    assert.equal(
+      await refusal(press(open.id)),
+      `Order 1 ${stop}`,
+      'a cancelled order was billed for its slips',
+    );
+    await refusal(press(drafted.id));
+    assert.deepEqual(
+      (await shown(kept)).map(([, amount]) => Number(amount)),
+      [35],
+      'a line that is still true was taken off its draft',
+    );
+    const pressed = await press(returned.id);
+    assert.deepEqual(
+      [pressed.drafted, pressed.withdrawn, await shown(stale)],
+      [0, 1, []],
+      'goods that came back stay on a draft that Issue refuses',
+    );
+    assert.ok(
+      pressed.notes
+        .join(' ')
+        .includes(
+          'Removed Seal kit taken on Order 3/1 from its open invoice: it changed after it was drafted.',
+        ),
+      pressed.notes.join(' '),
+    );
+
+    // Issue names the press that belongs to the draft, not clocked time.
+    const content = await runtime.entry.run(manager, (view) =>
+      runtime.unbilledLines.sources(view, COMPANY, {
+        entityId: `${NS}entity.${BILL}`,
+        recordId: kept,
+      }),
+    );
+    const own = await runtime.entry.run(manager, async (view) =>
+      billButtonsOf(view, `${NS}entity.${ORDER}`).map((b) => b.operationId),
+    );
+    assert.deepEqual(
+      content.records.map((r) => r.parts.map((p) => p.operationId)),
+      [own],
+      'the lines on a draft were not traced to the button that made them',
+    );
+
+    // No button bills a cancelled order, so it does not keep its customer.
+    const party = async (number: string) => {
+      const recordId = randomUUID();
+      await invoke('party_create', {
+        recordId,
+        values: {
+          [`${NS}field.party_number`]: number,
+          [`${NS}field.party_name`]: `Account ${number}`,
+          [`${NS}field.party_contact_summary`]: 'Terms',
+        },
+      });
+      return recordId;
+    };
+    const [old, keep] = [await party('C-21'), await party('C-22')];
+    const inTheWay = async () => {
+      const seen = await runtime.entry.run(manager, (view) =>
+        runtime.recordMerges.preview(view, {
+          entityId: `${NS}entity.party`,
+          duplicateId: old,
+          keepId: keep,
+        }),
+      );
+      assert.ok(seen.kind === 'preview', JSON.stringify(seen));
+      return seen.blockers.flatMap((group) =>
+        group.shown.map((one) => one.recordId),
+      );
+    };
+    const theirs = async (name: string, end: string) => {
+      const one = await made(name, [ten], old);
+      await take(one, '7');
+      await move(one.id, end);
+      return one.id;
+    };
+    await theirs('Order 5', 'cancel');
+    assert.deepEqual(
+      await inTheWay(),
+      [],
+      'slips of a cancelled order block its customer for ever',
+    );
+    const closed = await theirs('Order 6', 'close');
+    assert.deepEqual(await inTheWay(), [closed]);
+  });
+});
+
+test('the stages the owner ticked hold for what was taken as well', async () => {
+  const { authored } = recorded(
+    [],
+    takenOrderChange({ ...takenInvoice, stages: ['Closed'] }),
+  );
+  await withTakenBilling(
+    'taken-ticked',
+    authored as Record<string, unknown>,
+    async (company) => {
+      const { order, ship, press, refusal, invoke, revision, ten } = company;
+      const sold = await order('Order 1', [ten]);
+      await ship(sold.id);
+      assert.equal(
+        await refusal(press(sold.id)),
+        'Order 1 is Open; bill it once it is Closed. Press “Close” first.',
+        'an order was billed in a stage its owner did not tick',
+      );
+      await invoke(`${ORDER}_action_close`, {
+        recordId: sold.id,
+        expectedRevision: await revision(ORDER, sold.id),
+      });
+      const { documentId } = await press(sold.id);
+      assert.deepEqual(
+        (await company.shown(documentId!)).map(([, a]) => Number(a)),
+        [35],
+      );
+    },
+  );
+});

@@ -1,4 +1,5 @@
 import { PART_RETURNS_SENTENCE } from '../../canonical-model/src/line-stock.js';
+import { billStageChanges } from './bill-stage-words.js';
 import { chargeStagesSentence } from './charge-stages.js';
 import {
   BY_NAME_COPIES_SENTENCE,
@@ -35,6 +36,7 @@ import {
   slotExchangeSentence,
   slotExchangeTargets,
 } from './booking-slot-exchange.js';
+import { approvedStepSentences } from './approved-step-words.js';
 import { relationLabels } from './relation-labels.js';
 import { RETURN_CREDIT_SENTENCE } from './return-credit-draft.js';
 import { formulaText } from './formula-text.js';
@@ -136,11 +138,13 @@ import type {
   ValidationPredicate,
 } from '../../canonical-model/src/formula-validation.js';
 import type { ReleaseDiffEnvelope } from '@north-star/compiler';
+import { EARLY_START_EFFECTS } from './early-start-words.js';
 import {
   PRICE_REACHED_WORDS,
   PRICING_WINDOW_WORDS,
 } from './pricing-window-words.js';
 import { sharedNamesOpens } from './shared-name-words.js';
+import { workflowStartWords } from './workflow-start-words.js';
 
 /**
  * The plain-language release diff an approver reads (plan §11.9 item 9). It is
@@ -1066,6 +1070,8 @@ export function renderReleaseDiff(input: {
   lines.push(...laterAmountSentences(from, to));
   // BUILDER-EXISTING-1: the same for records of a type already in use.
   lines.push(...existingRecordSentences(from, to));
+  // BILL-LINES-STAGE-1: in which stages it is billed, when no one chose them.
+  lines.push(...billStageChanges(from, to));
   const activeTemplates = (definition: DiffDefinition) =>
     new Map(
       (definition.documentTemplatePointers ?? []).flatMap(
@@ -1253,7 +1259,8 @@ export function renderReleaseDiff(input: {
     );
     if (
       previous?.bodyDigest === workflow.bodyDigest &&
-      JSON.stringify(previous.grants) === JSON.stringify(workflow.grants)
+      JSON.stringify(previous.grants) === JSON.stringify(workflow.grants) &&
+      JSON.stringify(previous.trigger) === JSON.stringify(workflow.trigger)
     )
       continue;
     const operations = workflow.grants.operations.map((operationId) =>
@@ -1264,7 +1271,7 @@ export function renderReleaseDiff(input: {
       ),
     );
     const summary = [
-      `${previous ? 'Updates' : 'Adds'} workflow “${workflow.workflowId}”. A posted goods receipt starts it.`,
+      `${previous ? 'Updates' : 'Adds'} workflow “${workflow.workflowId}”. ${workflowStartWords(workflow.trigger, to)}`,
       ...(operations.length
         ? [`Operations it may request: ${operations.join(', ')}.`]
         : []),
@@ -1281,7 +1288,9 @@ export function renderReleaseDiff(input: {
       )
     )
       lines.push(
-        `Removes workflow “${workflow.workflowId}” from future receipt events.`,
+        typeof workflow.trigger === 'string'
+          ? `Removes workflow “${workflow.workflowId}” from future receipt events.`
+          : `Removes workflow “${workflow.workflowId}”. Nothing starts it from now on.`,
       );
   }
   lines.push(
@@ -2571,6 +2580,8 @@ function billingBindingSentence(
           ? `An early return still bills to the agreed end${term}.`
           : `An early return bills to the return${term}.`,
     );
+    if (possession.earlyHandOver)
+      parts.push(EARLY_START_EFFECTS[possession.earlyHandOver]);
   }
   // The labels the actions carry, so the approver reads the real buttons.
   const action = (id: string, usual: string) =>
@@ -3095,6 +3106,8 @@ export function approvalSentences(
       lines.push(
         `${name}: it waits for a signature and for an approval. Get the signature first, then ask for the approval: a document made after the approval ends it, and it must be asked for again.`,
       );
+  // ONE-DOOR-1: an approval that now covers a linked step says so.
+  lines.push(...approvedStepSentences(from, to));
   return lines;
 }
 

@@ -9,15 +9,19 @@ import {
 } from '@north-star/compiler';
 import {
   BILLING_GENERATE_CAPABILITY,
+  billingEvidenceQuery,
   hasBillingPriceReached,
 } from '../../canonical-model/src/billing.js';
 import { chargeStagesOf } from '../../canonical-model/src/charge-stages.js';
 import {
   BillingReviewRefusal,
+  earlyHandOver,
   type BillingQuoteEvidence,
 } from '../../canonical-model/src/billing-evidence.js';
 import {
+  agreedStartToKeep,
   chargeSetOf,
+  countedFromOtherStart,
   chargeDigest,
   chargedBefore,
   coverageEvidence,
@@ -94,6 +98,7 @@ import {
   withTrustedRequestTransaction,
 } from './request-context.js';
 import { planPriceUnits } from '../../customization/src/booked-record-draft.js';
+import { earlyChargeWords } from '../../customization/src/early-start-words.js';
 import {
   nextDueWords,
   overBilledWords,
@@ -321,12 +326,13 @@ export function withVoidingSaid(sentence: string): string {
   return sentence + (said ?? '');
 }
 
-/** Issued time of a rule made again under its own name in the other form. */
-const formUnknown = (planId: string) =>
+/** Issued time of a rule made again under its own name: in the other form, or
+ * counting from the other kind of start. */
+const formUnknown = (planId: string, how: string) =>
   new BillingReviewRefusal(
     'billing.coverageUnknown',
     'Issued time under another form of the rule',
-    `Nothing was drafted. The time of this record was billed under an earlier form of this rule (“${planId}”), which priced it another way, so generating it now would price the same time again. ${voidingWords('that charge', 'none')}, then generate the charges again at the prices of the rule as it is now. Or put the earlier billing rules back, or bill the rest by hand.`,
+    `Nothing was drafted. The time of this record was billed under an earlier form of this rule (“${planId}”), which ${how}, so generating it now would price the same time again. ${voidingWords('that charge', 'none')}, then generate the charges again at the prices of the rule as it is now. Or put the earlier billing rules back, or bill the rest by hand.`,
   );
 
 /** Why a binding cannot be drafted, for the refusals named only by a key. */
@@ -777,8 +783,19 @@ export async function reviewChargeBinding(
   await refuseStoppedCharge(o);
   // RATE-START-1 B3: before any price is looked up, so the refusal is this one
   // and not a price that is missing under the earlier form.
-  const otherForm = otherFormLines(stored.lines, plan);
-  if (otherForm.some((line) => line.issued)) throw formUnknown(plan.id);
+  // EARLY-OUT-1: nor time counted from the other kind of start.
+  const otherStart = countedFromOtherStart(
+    stored.lines,
+    chargesFromHandOver(plan),
+  );
+  const otherForm = [...otherFormLines(stored.lines, plan), ...otherStart];
+  if (otherForm.some((line) => line.issued))
+    throw formUnknown(
+      plan.id,
+      otherStart.some((line) => line.issued)
+        ? 'counted it from another start'
+        : 'priced it another way',
+    );
   const redraft = new Set(otherForm.map((line) => line.lineId));
   const states = await o.onClient((client) =>
     suppliedLineStates(
@@ -1004,6 +1021,7 @@ export async function reviewChargeBinding(
         ? chargeReasons(
             plan,
             due.quote,
+            earlyHandOver(reviewed.evidence),
             together
               ? []
               : liveCoverage(coverage, current).live.filter(
@@ -1041,12 +1059,19 @@ function chargeReasons(
       readonly occurrence: string;
     })[];
   },
+  early: ReturnType<typeof earlyHandOver>,
   planned: readonly BillingCoverageLine[],
 ): ReadonlyMap<string, string> {
   const reasons = new Map<string, string>();
-  if ((planPriceUnits(plan)?.length ?? 0) < 2) return reasons;
+  const said =
+    early && earlyChargeWords(early, plan.bindings!.agreedInterval!.zone);
+  if ((planPriceUnits(plan)?.length ?? 0) < 2 && !said) return reasons;
   const windows = quote.timeWindows ?? [];
+  const time = new Set(
+    plan.components.filter((c) => c.kind === 'time').map((c) => c.id),
+  );
   for (const line of quote.lines) {
+    const lead = said && time.has(line.componentId) ? said : '';
     const words = timeChargeWords(
       plan,
       windows.filter(
@@ -1067,6 +1092,7 @@ function chargeReasons(
             .reduce((total, p) => total + BigInt(p.cents), 0n),
         ),
       },
+      lead,
     );
     if (words) reasons.set(reasonKey(line), words);
   }
@@ -1109,6 +1135,10 @@ const replacedCharge = (
       }
     : undefined;
 };
+/** EARLY-OUT-1: a plan whose service starts at an early hand-over. */
+const chargesFromHandOver = (plan: ChargePlan) =>
+  billingEvidenceQuery(plan.bindings?.arrearsSource)?.earlyHandOver ===
+  'handOver';
 const earlier = (a: string, b: string) =>
   Date.parse(a) < Date.parse(b) ? a : b;
 const reasonKey = (line: {
@@ -1123,17 +1153,36 @@ function lineFence(
     plan,
     due,
     current: read,
-  }: Pick<ReviewedBinding, 'plan' | 'due' | 'current'>,
+    reviewed,
+    coverage,
+    set,
+  }: Pick<
+    ReviewedBinding,
+    'plan' | 'due' | 'current' | 'reviewed' | 'coverage' | 'set'
+  >,
   componentId: string,
 ): BillingSourceFence {
+  // EARLY-OUT-1: and the start its periods were counted from, always when a
+  // corrected hand-over can move that, else when no line says it yet.
+  const { anchor } = reviewed.evidence;
+  const started: BillingSourceFence = {
+    ...read,
+    ...(chargesFromHandOver(plan)
+      ? { startedAt: anchor }
+      : agreedStartToKeep(
+          coverage.lines,
+          set.status === 'draft' ? set.lines : [],
+          anchor,
+        )),
+  };
   const pricedAt =
     plan.components.find((c) => c.id === componentId)?.kind === 'time'
       ? due?.quote.pricedAt
       : undefined;
   const current: BillingSourceFence =
     pricedAt && hasBillingPriceReached(plan)
-      ? { ...read, reached: true }
-      : read;
+      ? { ...started, reached: true }
+      : started;
   return pricedAt ? { ...current, pricedAt } : current;
 }
 
@@ -1142,7 +1191,9 @@ type ReviewedBinding = Omit<
   'against'
 >;
 
-/** Every pin a review used, beside those kept for the same customer. */
+/** Every pin a review used, beside those kept for the same customer. The
+ * review's own come last: a start put where a voided bill once stood is priced
+ * by the bills that stand, not by that one. */
 function mergedPins({
   coverage,
   customerId,
@@ -1155,7 +1206,7 @@ function mergedPins({
     ...(sameCustomer ? coverage.termPins : []),
     ...(due?.quote.terms ?? []),
   ])
-    if (!pins.has(pin.opening)) pins.set(pin.opening, pin);
+    pins.set(pin.opening, pin);
   return [...pins.values()].sort((a, c) =>
     a.opening < c.opening ? -1 : a.opening > c.opening ? 1 : 0,
   );
@@ -1915,6 +1966,7 @@ function generateExecutor(
                 set,
                 quantity,
                 lines,
+                reviewed,
                 reviewStatus,
               }) => {
                 return {
@@ -1946,7 +1998,10 @@ function generateExecutor(
                     currency: line.currency,
                     taxClassification: line.taxClassification,
                     fence: {
-                      ...lineFence({ plan, due, current }, line.componentId),
+                      ...lineFence(
+                        { plan, due, current, reviewed, coverage, set },
+                        line.componentId,
+                      ),
                       quantity,
                     },
                   })),

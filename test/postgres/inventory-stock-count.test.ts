@@ -1941,6 +1941,84 @@ test('PUR-2b: a version-3 REVERSAL decodes through natural replay, with no diges
 });
 
 /**
+ * DAILY-STEP: the stock posting commits its own transaction. A posting that already
+ * exists, asked for under a new key, writes one receipt and no audit row; for work with
+ * nobody present that is a write outside every guard of a run, so it is refused.
+ */
+test('DAILY-STEP: a run that asks for an existing posting under a new key leaves no receipt', async () => {
+  await withCompanionEnvironment('run-commit-check', async (environment) => {
+    const { context, databasePool, runtimePool, service } = environment;
+    const command = countCommand({
+      countedQuantity: '5',
+      expectedQuantity: '0',
+      kind: 'initial',
+      sequence: 12,
+      supersedesStockCountId: null,
+      varianceQuantity: '5',
+    });
+    await seedReviewedCount(runtimePool, context, environment.binding, command);
+    const posted = await service.postStockCount(
+      context,
+      environment.actor,
+      command,
+      await liveAdmission(service, context),
+    );
+    const run = await new AuthenticatedRequestEntryAdapter(async () => ({
+      tenantId,
+      environmentId,
+      principalId,
+      standing: {
+        authorityId: randomUUID(),
+        holderId: randomUUID(),
+        companyId: command.legalEntityId,
+        work: `occurrence:${randomUUID()}:2027-05-03`,
+        leaseToken: randomUUID(),
+        executor: 'robot' as const,
+      },
+    })).enter({});
+    const actor = await new TrustedActorEnvelopeIssuer({
+      resolve: async () => ({
+        approvingHumanId: null,
+        delegation: null,
+        executionPrincipal: { kind: 'HUMAN', principalId },
+        initiatingHumanId: principalId,
+        subject: null,
+      }),
+    }).issue(run);
+    const receipts = async (key: string) =>
+      (
+        await databasePool.query(
+          'SELECT FROM platform.semantic_operation_receipts WHERE idempotency_key=$1',
+          [key],
+        )
+      ).rowCount;
+    const ask = async (as: typeof run, by: typeof actor, key: string) =>
+      service
+        .postStockCount(
+          as,
+          by,
+          { ...command, idempotencyKey: key },
+          await liveAdmission(service, context),
+        )
+        .then(
+          ({ replayed }) => (replayed ? 'replayed' : 'posted'),
+          (error: Error & { code?: string }) => error.code ?? error.message,
+        );
+    const runKey = randomUUID();
+    const said = await ask(run, actor, runKey);
+    assert.equal(await receipts(runKey), 0, 'a run left a receipt of its own');
+    assert.equal(said, 'RUN_WRITE_UNAUDITED');
+    // The same question under the first key writes nothing, so it is answered.
+    assert.equal(await ask(run, actor, command.idempotencyKey), 'replayed');
+    // A person's request is as it was.
+    const ownKey = randomUUID();
+    assert.equal(await ask(context, environment.actor, ownKey), 'replayed');
+    assert.equal(await receipts(ownKey), 1);
+    assert.equal(posted.replayed, false);
+  });
+});
+
+/**
  * One version-3 natural replay, for one stock-count kind.
  *
  * THE SPECIMEN'S SHAPE IS FORCED, NOT CHOSEN. Receipts are immutable --
