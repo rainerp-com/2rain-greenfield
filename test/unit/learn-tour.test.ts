@@ -271,7 +271,13 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // TASKS-SURVIVE-1: Review again on an expired review.
     // OWNER-REPAIR-1: + Ask for approval, on a move that needs one.
     // MONEY-TO-BANK-1: + Review, after picking the cash account.
-    '<button class="primary-action" type="submit">': 5,
+    // REPEAT-BILL-1: + Issue, on the review of the ticked invoices.
+    '<button class="primary-action" type="submit">': 6,
+    // REPEAT-BILL-1: the presses of "Ready to check"; no step of a declared
+    // Task, so no tour names them.
+    '<button type="submit" class="secondary-action" name="checkPress" value="': 1,
+    '<button type="submit" name="checkPress" value="prepare">': 1,
+    '<button type="submit" name="checkPress" value="review">': 1,
     '<button name="action" value="retry">': 1,
     '<button name="action" value="cancel">': 1,
     '<button name="action" value="approve">': 1,
