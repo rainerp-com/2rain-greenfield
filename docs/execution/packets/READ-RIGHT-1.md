@@ -1,7 +1,7 @@
 # READ-RIGHT-1 — whoever approves must be able to read what they approve
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by batch 261; that run and what followed it: BATCH-261.md)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51420974503
 Lane 2026-12-23, `packet/READ-RIGHT-1` from `origin/packet/ONE-DOOR-1` `d391197d1`; `packet/BATCH-260` `84079231a` merged. Critical by subject (rights to read, approvals). No migration, permission, grant, change kind, dependency or reader rung (182 not used: no compiled byte changes). Shard numbers provisional.
 
 ## Start (what exists, what is missing, the slice)
