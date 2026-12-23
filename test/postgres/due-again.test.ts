@@ -307,10 +307,14 @@ test(
       await t.test(
         'two people read one meter at once: one is asked why',
         async () => {
-          // The table is held so that nobody can store yet: both have asked what
-          // was read before, or wait to ask, when it is let go.
+          // 100, then 150. One person corrects the first to 145, another the
+          // second to 120: each is right against what is stored, both are not.
           const m = await machine('At once');
+          const first = await read(m, plusDays(today, -9), '100');
+          const second = await read(m, plusDays(today, -4), '150');
           const { table } = await w.tables();
+          // The table is held so that nobody can store yet: both have asked what
+          // stands beside theirs, or wait to ask, when it is let go.
           const holder = await w.admin.connect();
           try {
             await holder.query('BEGIN');
@@ -318,13 +322,8 @@ test(
               `LOCK TABLE ${table(DUE.reading)} IN SHARE MODE`,
             );
             const both = Promise.allSettled([
-              read(m, plusDays(today, -9), '200'),
-              w.add(
-                'reading',
-                { read_on: plusDays(today, -4), hours: '150' },
-                { machine: m.recordId },
-                { actor: 'buyer' },
-              ),
+              w.edit('reading', first, { hours: '145' }),
+              w.edit('reading', second, { hours: '120' }, 'buyer'),
             ]);
             for (let waiting = 0, tries = 0; waiting < 2; tries += 1) {
               assert.ok(tries < 400, 'two writers never came to wait');
