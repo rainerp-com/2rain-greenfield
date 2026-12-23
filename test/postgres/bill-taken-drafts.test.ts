@@ -12,6 +12,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { Pool } from 'pg';
 
 import {
   openComposedApplicationRuntime,
@@ -23,6 +24,7 @@ import {
   requiresIssueReview,
   SEMANTIC_OPERATION_REQUEST_VERSION,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { lineStockPositionRead } from '../../packages/postgres-provider/src/line-stock-position-read.js';
 import { COMPANY, NS, worldOver } from '../agent/agent-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -73,6 +75,12 @@ test('what was taken shares one draft with time, and is never lost on a removed 
         compiledApplication: release,
         databaseUrl,
         tenantSlug,
+      });
+      // The page reads what bills claim as the application's own login.
+      const reader = new Pool({
+        ...connection,
+        user: 'north_star_runtime',
+        max: 1,
       });
       try {
         const publish = async (document: string) => {
@@ -188,14 +196,17 @@ test('what was taken shares one draft with time, and is never lost on a removed 
           await takeRest(recordId, `${name}/1`);
           return recordId;
         };
-        const takeRest = async (recordId: string, slipName: string) => {
-          await s.invoke(local(STOCK.takeOperationId), { recordId });
+        const slipOf = async (slipName: string) => {
           const [slip] = await w.world.list(`${NS}:query.${SLIP}_list`, {
             fieldFilters: [
               { fieldId: `${NS}:field.${SLIP}_name`, value: slipName },
             ],
           });
-          await confirm(STOCK.issueOperationId, slip!.recordId);
+          return slip!.recordId;
+        };
+        const takeRest = async (recordId: string, slipName: string) => {
+          await s.invoke(local(STOCK.takeOperationId), { recordId });
+          await confirm(STOCK.issueOperationId, await slipOf(slipName));
         };
         const removeLine = async (document: string, invoice: string) => {
           const [line] = await w.world.list(
@@ -256,11 +267,17 @@ test('what was taken shares one draft with time, and is never lost on a removed 
         );
 
         const jobs: Record<string, { id: string; draft: string }> = {};
-        for (const name of ['Live', 'Line gone', 'Draft gone', 'Issued']) {
+        for (const name of [
+          'Live',
+          'Line gone',
+          'Draft gone',
+          'Issued',
+          'Back',
+        ]) {
           const id = await job(name);
           jobs[name] = { id, draft: (await press(id, GOODS)).documentId! };
         }
-        const [live, line, draft, issued] = Object.values(jobs);
+        const [live, line, draft, issued, back] = Object.values(jobs);
         const sent = await s.issue(issued!.draft, '50');
         assert.equal(sent.outcome, 'succeeded', JSON.stringify(sent));
         // Billed for 10, edited to 15, and the other 5 drafted on this type.
@@ -298,12 +315,42 @@ test('what was taken shares one draft with time, and is never lost on a removed 
           'goods on a draft of another type are said to be still to bill',
         );
 
-        for (const { draft: removed } of [line!, draft!])
+        // The table of the page counts what a press would not bill again.
+        const billed = async (recordId: string) => {
+          const { runtime: now } = w.world;
+          const [position] = await now.entry.run(headers('manager'), (view) =>
+            lineStockPositionRead(now.queryGateway, reader)(view, COMPANY, {
+              entityId: `${NS}:entity.${JOB}`,
+              recordId,
+            }),
+          );
+          return position?.status === 'ready'
+            ? position.lines.map((l) => l.billed)
+            : position?.status;
+        };
+        assert.deepEqual(await billed(line!.id), ['10']);
+        for (const { draft: removed } of [line!, draft!, back!])
           await removeLine(BILL, removed);
         await s.invoke(`${BILL}_archive`, {
           recordId: draft!.draft,
           expectedRevision: await s.revisionOf(BILL, draft!.draft),
         });
+        assert.deepEqual(
+          await billed(line!.id),
+          ['0'],
+          'the page counts goods of a removed line as billed',
+        );
+        const returned = await s.invoke(local(STOCK.putBackOperationId), {
+          recordId: await slipOf('Back/1'),
+        });
+        await confirm(STOCK.returnOperationId, returned.readBack!.recordId);
+        assert.deepEqual(
+          (await press(back!.id, onto(SERVICE_INVOICE))).notes,
+          [
+            'Something taken for Back was on another draft bill that was removed.',
+          ],
+          'goods that came back were called free to bill',
+        );
         for (const [name, { id }] of [
           ['Line gone', line!],
           ['Draft gone', draft!],
@@ -348,6 +395,7 @@ test('what was taken shares one draft with time, and is never lost on a removed 
         t.diagnostic(String(error));
         throw error;
       } finally {
+        await reader.end();
         await close();
         await w.close();
       }

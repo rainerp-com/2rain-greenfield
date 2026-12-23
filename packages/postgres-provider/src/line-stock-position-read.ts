@@ -337,6 +337,8 @@ async function billedQuantities(
     binding.host.lines,
     hostId,
   ]).slice(0, -1)},`;
+  // Before the read opens: one request never holds two connections.
+  const storage = await storageOf(pool, view);
   const { claims, whole } = await withTrustedRequestRead(
     pool,
     trustedContextForRequestRuntimeView(view),
@@ -368,7 +370,7 @@ async function billedQuantities(
       const at = drafted.length
         ? await draftedElsewhere(
             client,
-            await storageOf(pool, view),
+            storage,
             invoiceTypesOf(view.projections.operation.payload, ''),
             trustedContextForRequestRuntimeView(view),
             drafted.map((claim) => claim.id),

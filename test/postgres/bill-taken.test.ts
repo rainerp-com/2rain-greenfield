@@ -1071,12 +1071,12 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
                 ['by the press', pressed.notes.join(' ')],
               ] as const) {
                 assert.ok(
-                  text.includes(`Check ${number} (lines typed by hand) for `),
-                  `the typed bill was not named ${where}`,
-                );
-                assert.ok(
                   !text.includes('35.00 typed') && !text.includes('12.50'),
                   `an amount of bill lines was told ${where}`,
+                );
+                assert.ok(
+                  text.includes(`Check ${number} (lines typed by hand) for `),
+                  `the typed bill was not named ${where}`,
                 );
               }
               await issue(pressed.documentId!, '35');

@@ -41,6 +41,11 @@ import {
   takenDescription,
   type TakenUnit,
 } from '../../packages/postgres-provider/src/docgen-taken.js';
+import {
+  renderCustomizeScreen,
+  type CustomizeScreenService,
+} from '../../apps/web/src/customize-screen.js';
+import { escapeHtml } from '../../apps/web/src/html.js';
 import { linePositionWords } from '../../apps/web/src/line-position.js';
 import { PRICED_LINES_NOT_SUPPLIED } from '../../packages/canonical-model/src/line-pricing.js';
 import {
@@ -561,6 +566,70 @@ const approved = (authored: unknown) =>
     to: normalizeApplicationPackage(authored as never) as never,
     storage: [],
   }).text;
+
+test('“Bill lines on an invoice” asks which amount is the line total', async () => {
+  const targets = customizationTargets(
+    normalizeApplicationPackage(
+      unbilled([{ label: 'Cost', format: 'money' }]),
+    ) as never,
+  );
+  const target = targets.lineBilling!.find(
+    (t) => t.taken && t.amount === field('quote'),
+  )!;
+  const drafted: unknown[] = [];
+  const service = {
+    targets: () => Promise.resolve(targets),
+    status: () =>
+      Promise.resolve({
+        activeChain: [],
+        activeFence: 1,
+        upgrades: [],
+        upgradeRefusal: null,
+        activeReleaseId: 'r',
+        patches: [],
+        rollbackAvailable: false,
+      }),
+    draft: (input: unknown) => {
+      drafted.push(input);
+      return Promise.resolve({
+        status: 'drafted',
+        canonicalDiffDigest: 'c'.repeat(64),
+        patchId: '11111111-1111-4111-8111-111111111111',
+        releaseId: 'r',
+        releaseRoot: 'b'.repeat(64),
+        renderedDigest: 'd'.repeat(64),
+        renderedDiff: 'drafted',
+        revisionId: 'v',
+        reused: false,
+      });
+    },
+  } as unknown as CustomizeScreenService;
+  const submit = (more: Record<string, string> = {}) =>
+    renderCustomizeScreen(service, 'http://local/?customize', {
+      action: 'draft',
+      kind: 'declareDocumentGeneration',
+      billMapping: lineBillingKey(target),
+      label: 'Bill',
+      ...more,
+    });
+  const asked = await submit();
+  assert.equal(drafted.length, 0, 'the form drafted without a line total');
+  assert.match(asked.html, /name="billTotal" required/u);
+  for (const { id, label } of target.taken!.totals)
+    assert.ok(
+      asked.html.includes(`value="${escapeHtml(id)}"`) &&
+        asked.html.includes(label),
+    );
+  const page = await submit({ billTotal: field('charge') });
+  assert.equal(page.statusCode, 200, page.html.slice(-300));
+  assert.ok(
+    page.html.includes(
+      'The page and the press say when a line’s Charge is not its quantity times its price per unit.',
+    ),
+  );
+  const [member] = drafted as { target: { lines: { total?: string } } }[];
+  assert.equal(member!.target.lines.total, field('charge'));
+});
 
 test('the owner and the approver read the other amount and the discount', () => {
   const base = unbilled(
