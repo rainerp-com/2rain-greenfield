@@ -1,66 +1,67 @@
-Verdict: REVISE
-3a807bbce4236cfc298757ab08aa9bf79f1bff0b
+Verdict: ACCEPT
+54d3aff4c79134c638b7068bd5fbb05d9cbf3f33
 
-Round 3. Read: the packet's own commits after 5f4bc243d, what the merge of BATCH-256 changed by hand, and the code they rest on. In a folder of my own I ran pure functions only: the stage function on 14 designs, the billing review on the form's own price rules, the drafted bytes with and without stages against d8c936bb3, and every control's `original` at this tip. No test, control, browser or database was run. The gates and controls lines of the record are still placeholders, as announced.
-In short: B2 is closed at the cause, on the server. But "never in Cancelled" is new, and Cancel tells a person about lost money in only one of three cases. In the other two the hire can never be billed and nothing is said. The fix is one sentence in one function.
+Round 4, a short re-read. Read: the packet's own commits after 3a807bbce (346363e0e, feeb15226, and the two test commits 3ea3f13c3 and 54d3aff4c that came during the review).
+In a folder of my own I compiled the packet's form twice (with and without stages, each with a price rule) and ran the old and the new warning side by side: every move, seven answers of the charge read, five designs. I also ran the limit's sentence on real drafts and counted every control's `original`. No test, control, browser or database was run. The two @@ lines of the record are still open, as announced.
+In short: B3 is closed at the cause. There is no silent defect. The record's own words are not finished: see "Before BUILT".
 
 ## Blocking
-**B3. "Cancel contract" loses used time without a word when nothing is due yet, or when the charge stands on a draft that was not issued.**
-- Where: `apps/web/src/surface-runtime.ts`, `moveUnbilledWarning`: the last `return` gives nothing when `charge.unbilled` is 0.00. That figure is what Generate would draft at this moment. It leaves out time that falls due later, and it counts a draft as billed (`billing-running-charge.ts`: "a draft included").
-- Case 1, not due yet: day price 45.00, "charge until the agreed end", contracted 4 to 10 May, back on 6 May. On 7 May the page says 0.00 not yet billed (I ran the form's own rule: `notDue`, 0.00, "Billed once, when it ends"; the same with a monthly bill). The unit is back, so Cancel contract is allowed. The confirmation says nothing. On 10 May 270.00 falls due, and Generate answers "its charges can no longer be generated". A customer who brings the unit back early is just when a person presses "Cancel contract".
-- Case 2, on a draft: 4 to 6 May, back; Generate drafts 90.00; nobody issues it. Cancel contract says nothing: unbilled is 0.00. The move raises the record's revision, so the draft can no longer be issued (`open-item-capability-executor.ts`, `#suppliedFence`, `openItem.lineSourceChanged`), and Generate, which used to draft it again, is now refused. The packet's own test shows the silence for Close: after Generate, with the draft not issued, `closing()` must not say "Not billed yet".
-- The same later: an invoice issued before the cancelling and voided after it cannot be billed again. The confirmation is the only place to say so.
-- Before this round none of this was lost: Generate worked while Cancelled. Point 2 of the ruling asks for the sentence, and claim 10 ("Cancel says before Confirm what is not billed and that it can never be billed afterwards") is not true today. What is left is an invoice typed by hand, for somebody who remembers.
-- Also in other designs: the warning is asked only when no action at all leaves the new stage. With Contracted, Cancelled (cancels), then "File" to Filed, the function gives only Contracted (run), so the press that loses the money says nothing.
-- Fix expected: ask the warning whenever no action leads from the new stage to one where charges are generated (`chargeStageRefusal` already works out that way), and then never return nothing. Add one sentence that holds for everybody and shows no figure: "After this nothing more can be billed for this record: not time that falls due later, and not a draft invoice that is not issued yet." The amount goes before it when it is known and above zero. Nothing changes for Close or for designs without the limit.
-- Test, in `booked-stages-billing.test.ts` with its `confirming(..., 'cancel_contract')`: (a) Trip, returned before the agreed end; (b) Visit, after Generate, draft not issued. Both must say it; both say nothing today. One control that removes the sentence for a zero amount.
+None.
 
-## B2 of round 2: closed at the cause
-- `refuseChargeStage` runs in Generate's own transaction, after the coverage locks and before anything is worked out. The stage is read at the exact revision the press names. The later FOR SHARE on the same revision refuses when a move got there first; when Generate wins, its draft cannot be issued after the move. Both orders are safe.
-- Every route to this action runs through that executor: page, preview, assistant, direct request, linked step. A repeated request returns its first answer and drafts nothing. A limit the program cannot read is refused, not ignored.
-- A void or credit gives nobody a way round: a void frees the lines, and billing again is Generate, with the same question.
-- The refusal names the way in the right order, from the released actions. The author, the approver and the staff worker's rebuild all read the same limit.
-- Without stages: byte for byte the same rule and the same design as d8c936bb3 (run, by end and by month). With stages only the limit is added.
-- A program below rung 153 refuses, also when no stage is locked. The merge brings no migration.
+## B3 of round 3: closed (run)
+- **Cancel contract** now always says "After this nothing more can be billed for this record: not time that falls due later, and not a draft invoice that is not issued yet." It does so for an amount of zero, a negative amount, an amount above zero (which stands before it), a charge that cannot be worked out, a failed read, a person who may not see amounts, and a page without a price quote. No figure is shown to a person who may not see it.
+- **Time due later** and **a draft not issued** both arrive as 0.00 and get the sentence.
+- **Later stage** (Cancelled, then "File" to Filed): said at Cancel contract, where the billing is lost; not said again at File.
+- Other shapes: a stage after Closed that cannot be billed: said on the way there. A pause that can be resumed: not said. Approved straight to Closed: now "Generate charges after this", which is true (round 3's note).
+- **Close, Approve, Revise, Change the contract:** same words as before, no new sentence.
+- **Designs without the limit:** 56 of 56 answers equal, old against new. The move to its own file changed nothing else; no import is left over in `surface-runtime.ts`.
+- `deadEnd` is the same search that writes the way on in Generate's refusal, so the warning and the refusal cannot disagree.
 
-## Which stages, on other designs (run)
-- One way out (Contracted, Out, Returned, Closed): all four. No limit: nothing. Several roles: only what each allows; none in common: refused while drafting.
-- "Reopen" from Closed to Contracted: only Contracted; the way back is named. Safe.
-- **Strict:** a step for corrections, Returned back to Contracted, takes the charges away while Out and Returned. A long hire could then not be billed while it is out. The author and the approver read it. List it.
-- **Loose:** where Quote and Contracted both lead to Closed, Closed is allowed, also for a record that went back to Quote and straight to Closed. This form has no such action. List it.
-- A stage added later is refused by Generate; the person who moves a record there is told once B3 is fixed.
-- **A price rule that is live before the booking limit stays without one**, and nobody who sets the limit is told; only the record says so. The staff form cannot make this order for a new record. Say it in the limit's own sentence: "Generate charges keeps working in every stage until a price rule is drafted again."
+## Two things the change took away (not blocking)
+- **Cancel quote and Cancel approved say less than in round 3.** The ruling says nothing changes there; two answers did. For a person who may not see amounts, "Whether everything is billed is not shown to you. After this nothing more can be billed" is now silence. For a charge that cannot be worked out, "After this nothing more can be billed for this record" is gone.
+  Where it matters: a hire picked up an hour early, back, "Change the contract", then "Cancel quote". Its charge cannot be worked out, and the last press no longer says that it ends the billing.
+  Cure, small: where the record could still come to a stage that is billed (`here && !here.deadEnd`) and `after.deadEnd`, keep round 3's two sentences.
+- **The same loss in two presses is not said:** back early, 0.00 due, "Change the contract", "Cancel quote". The ruling leaves this out on purpose, because a fresh quote would then carry the sentence too. List it.
 
-## Not blocking
-- "Bill clocked time" and "Bill lines" are other buttons with an optional choice of stages of their own; this limit does not reach them. The ruling speaks of Generate, so I do not count it, but claim 9 should say it, and the orchestrator should know: a business that bills clocked time on such a record can still do so on a Quote unless it chose stages.
-- The branch "after this it can never be billed" also shows when the new stage does allow charges (a design with Approved to Closed directly). False there, on the careful side: look at `after` first.
-- Close with a draft not issued: the draft can no longer be issued until Generate is pressed again. True to say, not said.
-- A person who may not see charges is still told nothing at Close when the hours differ (round 2). Nothing shows a figure to such a person.
-- The assistant's own confirmation of Close or Cancel does not carry these warnings; only the page and the board do.
+## The limit's own sentence (run)
+- Limit set after a live price rule: "“Generate charges” keeps working in every stage until a price rule is drafted again." True: the operation then has no limit, and the next price rule (a second one too) gives it Contracted and Closed. After that nothing is said. Record and price rule in one new change: nothing said, rightly.
+- Not said when the limit is taken away again: Generate then stays limited until a price rule is drafted. `bookingStatesChangeSentences` stops before the new line. It is the strict side, and Generate says so itself. One line would do.
 
-## The four journeys
-- They prove what their names say, by clicks, each in its own company, with one owner. Read on the way: refused as a Quote, nothing drafted, 70.00 once after the second approval, the balanced books; stock out, back, value 4.00 unmoved, Close refused while booked; signature refused, then given in a second browser; the deposit held, said, given back.
-- Lost by the split and said in the record: a signed document with stock in one company, and a deposit that pays the invoice. "Change the contract" is now clicked.
-- Every journey has a limit of 1,100 s; each closing step has 60 s and names what it waited for. A close that ends late is not reported twice.
-- The estimates (400 s each) are round numbers until the gates are recorded.
+## Before BUILT: the record's words (the lane is still in it)
+- **"Bill lines" has NO choice of stages.** Round 3 and the ruling say that both buttons have one. That is wrong for this one: neither the Customize form nor the assistant can set it, so it bills in every stage, Cancelled included. "Bill clocked time" has one ("states in which time is approved": the record must then be in one of them); none ticked means every stage. This form drafts neither button. Claim 9 must say exactly that. The orchestrator should decide whether "Bill lines" gets the choice (the language already has it: `gate`).
+- Because of these two buttons, "nothing more can be billed" is a little too strong on a record that has one. It errs on the careful side.
+- Claim 10: "where the amount may not be shown, it says that" is no longer so. It now says only what is lost, and only at Cancel contract.
+- Still missing from the ruling: "a step for corrections back into the booking stage stops charges while the unit is out" (OWED: STAGE-CORRECTION-1).
+- Now untrue: "the owner uses a second computer with a spare passkey" and "The booking starts two minutes ahead" (one or two). Controls: 27, not 26.
 
-## Controls
-- 26, each `original` occurs once; so do the 5,405 mutations of all packets at this tip (four, in files I did not unpack, not checked). The four new ones remove what they name; `bs1-charge-limit-old-reader` is tested with no stage locked, so the older protection cannot hide it. The re-pointed ones keep their mutation; `close-in-order-throws-at-once` too.
-- `bs1-cancelled-unbilled-untold` covers the amount above zero only: see B3.
+## Not blocking, list them
+- **A linked move:** when moving one record also moves another ("the same confirmation also moves the order from Contracted to Cancelled"), the confirmation names that move but not what is lost on the other record. The warning asks only about the record that was pressed. The deposit's warning has the same gap. Owed as a small packet of its own.
+- The assistant's own confirmation still carries neither warning (round 3).
+- Bookings in the journeys now start 45 to 105 seconds ahead. A very slow machine could press Hold after the start; that would be red, not wrongly green.
 
-## Join notes for BATCH-257 (c69b4e2a9)
-- **Rung 153 is taken twice:** `DOCUMENT_SENDING_OPERATION_READER` (MARK-SENT-1) and `LOCKED_STAGE_OPERATION_READER`. Git joins it without a conflict; `rungTable` then throws when the program loads. Give this one the next free operation number after LOT-SERIAL-2 has its own (its 147 and 148 are taken too). EARLY-OUT-1's 153 and 154 are of the surface family: no clash.
-- Text conflicts, tried: `package.json`, `run-matrix.sh`, the count in `expected-red-live-target.test.ts` (1630 and 1636: count again). `billing-generate.ts` and `surface-runtime.ts` join by themselves.
-- **Shards:** 257 put 300 s of its own in 252; this packet's three files there hold 470 s. Move one side. EARLY-OUT-1 uses 252 to 254.
-- **CUSTOMIZE-OPEN-1:** `contract-draft.ts:94` still works out every list, twice per Preview. Give it `documentTemplateTargets` and the customer link's list alone, and time Preview with ten types. `chargeStageWords` drafts and applies the rule once more for its sentence: time that too.
-- **BOOKING-EDGES-1, GREEN-TAG-1:** both call `settleSignedTerms` in `guard-move.ts` (665 and 702); it is `settleEditLimits`. Git does not say so; the typecheck does.
-- **GREEN-TAG-1:** a stage both `editableIn` and `locked` is refused; this form's record has an approval, so `editableIn` is refused on it anyway.
-- **BILL-AT-CAP-1:** its one place is `CHARGE_STOPS` / `refuseStoppedCharge`, empty today. Put this limit there as one entry, reading the stage as `refuseChargeStage` does, and drop the second call, so list, amounts and press agree. Careful: that place is also asked by the charge so far. At a Quote the page would then say "refused" in place of the figure, and Cancel quote would lose its amount. Keep the figure for the warning, or let the sentence of B3 stand alone. It needs `definition.precondition` passed in.
-- **RATE-START-1:** conflicts in `billing-generate.ts`, `billing.ts`, `booked-record-draft.ts`. Its new refusal (billed under an earlier form of the rule) is no edit of the record: do not add its code to `EDITS_RECORD`.
-- **EARLY-OUT-1:** `hoursNotBillable` must not warn about an early start where the rule charges from the hand-over or the agreed start; the form's sentence "only then can those hours be billed" and the "Owner may change" line follow.
-- **LOT-SERIAL-2:** conflicts in `app-server.ts`, `component-registry.ts`, `surface-runtime.ts`, `composition-root.ts`, `ai-draft-kinds.ts`. Hand over and Return must carry the unit's own number: run the stock journey again and read its two stock sentences.
-- **SCHED-3A:** only shared lists and the database snapshot; its 0237 needs a new number.
-- After the join run: `booked-stages`, `-lock`, `-billing`, the four journeys, `billing-binding-possession`, `charge-so-far*`, `rate-card*`, `document-sends*`, `test/unit/booked-record-draft`, `locked-stages`, `document-send`.
+## Tests and controls
+- The new tests fail without the fix: the old function gives nothing, or other words, in each of their cases (run). (a) back before the agreed end, (b) a draft not issued, a person without amounts, the later stage, and silence for Close, Change the contract and File.
+- `bs1-cancelled-zero-untold` (new) removes the sentence for a zero amount and nothing else. Its two named tests are the ones that go red.
+- `bs1-closed-unbilled-untold` and `bs1-cancelled-unbilled-untold` were moved to the new file and still break what they broke. The second one's claim ("says that it can no longer be billed") is now wider than its mutation, which only turns the advice into "or after this": reword the claim.
+- 27 controls, each `original` once, each named test exists. The 3,627 controls of all packets on apps, packages and test files that I could open: each once. Those on migrations and scripts are untouched by these commits.
+- The discovery walkthrough now gives its price rule the stages by hand (Reserved, Out, Returned, Invoiced); that is what the form's function works out for it.
+
+## Join notes for BATCH-258 (257 read at 8226b1899; RETURN-PART-2 and GENERATE-POOL-1 not in it yet)
+- **Reader 153 clashes silently.** 257 has operation readers 152, 153 (`DOCUMENT_SENDING`) and 155 (`STOCK_NUMBER`); RETURN-PART-2's 147 also needs a new one. Give `LOCKED_STAGE_OPERATION_READER` the next free one after those. The number stands in one line only (`locked-stages.ts:13`). Changed since round 3: EARLY-OUT-1's surface readers 153 and 154 do clash now, 154 with 257's `STOCK_NUMBERS_SURFACE_READER`.
+- **Shards clash without a text conflict in the test files** (the number stands in line 1 of each). Limit 480 s for a shard. 252: 375 s from 257 and 470 s from here. 253: 330 s and 240 s. GENERATE-POOL-1 brings 360 s more to 252. Give this packet's eight files six numbers of its own after the last one in use, then `regen-shared` and `pack-postgres-shards --check`.
+- **Text conflicts with 257 (tried):** `package.json`, `run-matrix.sh`, the count in `expected-red-live-target.test.ts` (1630 and 1659: count again), one import in `surface-runtime.ts`, and the text of `declareLifecycle` in `ai-draft-kinds.ts`: keep both halves, stages that lock and the stock numbers.
+- **`settleSignedTerms` is `settleEditLimits`:** easier than round 3 said. Joined in memory with 257, BOOKING-EDGES-1 and GREEN-TAG-1, git renames every call, `guard-move.ts` included; no old name is left. Search for the old name once after the join, because a newer tip may add a call; the typecheck finds it too. SIGNED-MOVE-1's control names the function: keep this packet's re-pointed text.
+- **GENERATE-POOL-1:** joins by itself in code. `refuseChargeStage` reads on the press's own connection, before the lent reads begin; the quote and its fence take the new forms. The warning reads before any transaction, so nothing nests. Test: Generate with a stage limit, and the confirmation of Cancel contract, each with `onPoolOfOne`.
+- **MARK-SENT-1:** no clash with the lock. "Mark as sent" exists only on types with an Issue, writes its own table, and changes neither fields nor revision of the document. This form's record has no such button; its invoice, made while the record is Contracted, can be marked while the record is locked or Closed, and marking does not make a draft stale. Test: mark the invoice of a closed record.
+- **LOT-SERIAL-2 and the stock boxes:** the form takes its stock member from `draftSlotStock`, which now adds the unit's own number (its Name). So the form's drafted bytes with stock change, and form, assistant and rebuild stay equal. Two things to do: the form's stock sentence must say that an item followed by lot or serial number moves under the unit's Name; and run `owner-clicks-contract-stock` once with a numbered item whose number is the unit's Name, and once with another name (refused in words at Hand over). BOOKED-NUMBER-1 stays owed.
+- **CUSTOMIZE-OPEN-1:** as in round 3: `contract-draft.ts` works out every list, twice in a Preview; ask for the document lists alone and time it with ten types. `oncePerRelease` does not help there, because the design is still being changed.
+- **SCHED-3A:** a run without a person confirms nothing, so it reads no warning, and Generate refuses it today. When BILL-RUN-A allows it, the stage limit holds (same executor).
+- **RETURN-PART-2:** its conflicts here are imports and shared lists of batches 255 and 256; they are settled when it joins 257.
+- **BOOKING-EDGES-1 and GREEN-TAG-1, dangerous:** both rewrite `heldWarning` in `surface-runtime.ts` (now with an `operationId`). Taking their side whole loses this packet's warning. The result must hold three parts: what the owner wants looked at, money held, not billed. A stage both `editableIn` and `locked` is refused, in both orders.
+- **BILL-AT-CAP-1, dangerous:** `CHARGE_STOPS` gets the stage limit as one entry (without its own "Nothing was drafted.", which is put before it there), and the second call goes. But the same place answers the charge so far. Then Cancel quote, on every fresh quote, would say "What is not billed yet could not be worked out: Nothing was drafted. Charges are generated only while ...", and the figure of 45.00 would be gone. Give the reads a flag so that the warning still gets its figure. The test "Generate and Change the contract at the same moment" (Cancel quote, CAD 45.00) must stay as it is and shows it. At Cancel contract nothing changes: that stage is billed.
+- **RATE-START-1:** as in round 3: conflicts in `billing-generate.ts`, `billing.ts`, `booked-record-draft.ts`; keep `refuseChargedBefore` of 256 and `refuseChargeStage`; its new refusal is no edit of the record.
+- **EARLY-OUT-1:** one import in `billing-generate.ts`, one in `booked-record-draft.ts`. `hoursNotBillable` must skip `early` for a plan with `earlyHandOver`; `billing.returnedBeforeStart` goes into `EDITS_RECORD`; "not billed until the unit is back" leaves the record. The money journey and the first test of `booked-stages-billing` rest on the refusal: their price rule must keep "ask".
+- After the join run: `booked-stages`, `-lock`, `-billing`, the four journeys, `document-sends*`, `generate-pool`, `charge-so-far*`, `billing-binding-possession`, `rate-card*`, `stock-tracking-units`, `test/unit/booked-record-draft`, `locked-stages`, and the 27 controls.
 
 ## Not verified
-Every PostgreSQL and browser result, all controls red and restored, the journeys' times, the build, full CI. Case 1 of B3 was worked out with the billing functions, not pressed; case 2 was read. My folder's paths and scripts are not part of the packet.
+Every PostgreSQL and browser result, all controls red and restored, the typecheck and build at this tip, the journeys' times, full CI. That 30 sign-in requests are enough for the deposit journey at one computer is the lane's claim. The joins were computed in memory and read at the lines named; no joined tree was compiled.
