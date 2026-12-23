@@ -5,7 +5,7 @@ import {
 import { confirmedFactEntities } from '../../canonical-model/src/custody.js';
 import { hasStockAccounting } from '../../canonical-model/src/stock-accounting.js';
 import {
-  stockReceiveMembers,
+  stockSendBackMembers,
   STOCK_MOVEMENT_FAMILY,
 } from '../../canonical-model/src/inventory-document-posting.js';
 import {
@@ -674,7 +674,7 @@ function fieldsWithStockEffects(
   packageRevision: NormalizedApplicationPackage,
   stockIssue: StorageTargetPayloadV1['documentStock'],
 ) {
-  const pins = stockReceiveMembers(packageRevision.package.namespace);
+  const pins = stockSendBackMembers(packageRevision.package.namespace);
   return stockIssue
     ? packageRevision.fields.map((field) => {
         if (field.fieldType.kind !== 'enumFieldType') return field;
@@ -692,15 +692,17 @@ function fieldsWithStockEffects(
         const own = stockIssue.operations.filter(
           (o) => o.block.effect !== 'transfer',
         );
-        const effects: ('issue' | 'return' | 'receive')[] = receiveMembers(
-          stockIssue,
-        )
-          ? ['issue', 'return', 'receive']
-          : own.some((o) => o.block.bindingVersion !== 'documentStock/v1')
-            ? ['issue', 'return']
-            : own.length
-              ? ['issue']
-              : [];
+        const effects: (
+          'issue' | 'return' | 'receive' | 'sendBack' | 'takeBack'
+        )[] = own.some((o) => o.block.effect === 'sendBack')
+          ? ['issue', 'return', 'receive', 'sendBack', 'takeBack']
+          : receiveMembers(stockIssue)
+            ? ['issue', 'return', 'receive']
+            : own.some((o) => o.block.bindingVersion !== 'documentStock/v1')
+              ? ['issue', 'return']
+              : own.length
+                ? ['issue']
+                : [];
         const options = effects.map((effect, index) => ({
           ...peer,
           label: effect,

@@ -303,6 +303,10 @@ test('each never entry alone keeps its link from being offered (S2 review G5, R3
     'documentGenerations[].target.backLinkRelationId',
     'documentGenerations[].target.lines.fromRelationId',
     'documentGenerations[].target.lines.toRelationId',
+    // SUPPLIER-CREDIT-1: the line a made line is of, and the goods a credit is for.
+    'documentGenerations[].target.lines.backLinkRelationId',
+    'openItems[].returned.lineRelationId',
+    'openItems[].returned.returnRelationId',
     'documentGenerations[].target.perLine.relationId',
     'operations[].generationTarget.lines.relation',
     'queries[].generationSource.lines.relation',

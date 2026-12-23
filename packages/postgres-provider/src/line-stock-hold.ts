@@ -449,7 +449,7 @@ interface LiveHold {
 
 /**
  * PART-FOR-JOB-1: how a hold that a receipt made is told from one a move
- * placed, on every row that goes on holding it. Migration 0248 counts by it.
+ * placed, on every row that goes on holding it. Migration 0255 counts by it.
  */
 const ARRIVED = 'Held when it arrived';
 

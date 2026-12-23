@@ -263,7 +263,7 @@
     },
     {
       "name": "rollback-strands-arrivals",
-      "file": "db/migrations/0248_arrival_holds_rollback.sql",
+      "file": "db/migrations/0255_arrival_holds_rollback.sql",
       "claim": "The switch itself refuses a design that lets go nothing that arrived: were it not to, the goods would stay held with no way out.",
       "original": "  IF found.holds>0 THEN RAISE",
       "replacement": "  IF found.holds<0 THEN RAISE",
@@ -309,7 +309,7 @@
     },
     {
       "name": "rollback-counts-every-hold",
-      "file": "db/migrations/0248_arrival_holds_rollback.sql",
+      "file": "db/migrations/0255_arrival_holds_rollback.sql",
       "claim": "Where the design before holds by its own moves, only what arrived counts: were every hold counted, a shop that holds stock could never undo the change.",
       "original": "            AND ($6 IS NOT TRUE OR h.%6$I=''Held when it arrived'')'",
       "replacement": "            AND ($6 IS NOT TRUE OR h.%6$I=''Held when it arrived'' OR true)'",

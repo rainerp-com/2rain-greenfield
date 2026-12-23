@@ -1,0 +1,575 @@
+{
+  "version": 1,
+  "packet": "BOOKED-STAGES-1",
+  "entries": [
+    {
+      "name": "bs1-quote-not-booked",
+      "claim": "A record that is only a quote or approved cannot hold the unit (silent harm: a unit promised and taken from others with no agreement).",
+      "file": "packages/customization/src/booked-record-draft.ts",
+      "original": "    ...limit,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/booked-stages.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stages.test.ts",
+          "name": "Hold on a Quote is refused",
+          "expected": "ownerStateNotAllowed"
+        },
+        {
+          "file": "test/postgres/booked-stages.test.ts",
+          "name": "Approve waits for the decision of another person",
+          "expected": "an approved record is not contracted yet"
+        },
+        {
+          "file": "test/postgres/booked-stages.test.ts",
+          "name": "contracted: held, handed over with its stock, and not closed or cancelled until it is back",
+          "expected": "booking"
+        }
+      ]
+    },
+    {
+      "name": "bs1-booking-given-back",
+      "claim": "A record is not closed or cancelled while its booking is live (silent harm: a closed record whose unit is still out, with nobody looking for it).",
+      "file": "packages/customization/src/booked-record-draft.ts",
+      "original": "        release: true,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/booked-stages.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stages.test.ts",
+          "name": "contracted: held, handed over with its stock, and not closed or cancelled until it is back",
+          "expected": "MODULE_MOVE_BOOKINGS_OPEN"
+        }
+      ]
+    },
+    {
+      "name": "bs1-whole-change-compared",
+      "claim": "The staff worker admits only the stages, approval, limit, stock and amounts the form drafts, compared whole (silent harm: a release activated that should be refused, such as a way from Quote to Contracted without the approval).",
+      "file": "packages/customization/src/booked-record-draft.ts",
+      "original": "      return isDeepStrictEqual(expected, patch);",
+      "replacement": "      return isDeepStrictEqual(\n        expected.patches.map((m) => m.kind),\n        (patch as typeof expected).patches.map((m) => m.kind),\n      );",
+      "test": {
+        "files": ["test/unit/booked-record-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "the rebuild refuses a design whose stages, approval, limit, stock or amounts were changed",
+          "expected": "a changed stage list is not admitted"
+        },
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "a contract is admitted only as drafted, and needs its stages and a consent revision",
+          "expected": "another action waits"
+        },
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "the staff worker’s rebuild admits what the forms produce and nothing else",
+          "expected": "permission IDs of another record type"
+        }
+      ]
+    },
+    {
+      "name": "bs1-no-stages-unasked",
+      "claim": "A design without the new boxes is the change RENTAL-FORMS-1 drafted, byte for byte (silent harm: a saved design no longer admitted, or stages nobody chose).",
+      "file": "packages/customization/src/booked-record-draft.ts",
+      "original": "    ...(choice.stages\n      ? stageMembers(before, entity, label, slot, choice.approval)\n      : []),",
+      "replacement": "    ...stageMembers(before, entity, label, slot, choice.approval),",
+      "test": {
+        "files": ["test/unit/booked-record-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "a booked record is ordinary members: two record types, a customer, two dates and one tracked booking",
+          "expected": "declareLifecycle"
+        },
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "an existing record type can be booked by a second one",
+          "expected": "declareLifecycle"
+        },
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "a design without the new boxes is the same members as before, and an empty stages part is never written",
+          "expected": "1134fa0518a16bcfc7b77508d050433407290ef813342cddd01be49f7251695c"
+        },
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "parity: the AI drafter drafts the same booked record",
+          "expected": "declareLifecycle"
+        },
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "the preview says what is charged, for which time and when, and that it sets no price",
+          "expected": "on one of the records"
+        },
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "a booking limit set after a price rule says that the charges do not follow it",
+          "expected": "This record type already has a lifecycle."
+        },
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "without stages a price rule limits nothing and keeps its bytes",
+          "expected": "a rule on a record without stages is limited"
+        }
+      ]
+    },
+    {
+      "name": "bs1-any-consent",
+      "claim": "The staff worker admits a design with a contract only with the consent the form drafts: its words as the form writes them, under this signature’s own consent (silent harm: a signature kept against another consent). The words themselves are the author’s, and the approver’s text shows them.",
+      "file": "packages/customization/src/booked-record-draft.ts",
+      "original": "      return isDeepStrictEqual(expected, patch);",
+      "replacement": "      return isDeepStrictEqual(\n        ...([expected, patch as typeof expected].map((set) =>\n          set.patches.map((m) => ({ ...m, consent: null })),\n        ) as [unknown, unknown]),\n      );",
+      "test": {
+        "files": ["test/unit/booked-record-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "a contract is admitted only as drafted, and needs its stages and a consent revision",
+          "expected": "consent words the form cannot write"
+        }
+      ]
+    },
+    {
+      "name": "bs1-asker-decides-unasked",
+      "claim": "The person who asks may decide only when the owner chose it (silent harm: a quote approved by the person who wants it, with nobody told).",
+      "file": "packages/customization/src/booked-record-draft.ts",
+      "original": "requesterMayDecide: approval?.requesterMayDecide === true,",
+      "replacement": "requesterMayDecide: true,",
+      "test": {
+        "files": ["test/unit/booked-record-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "who approves the quote is the owner’s choice, and by default never the person who asks",
+          "expected": "requesterMayDecide"
+        }
+      ]
+    },
+    {
+      "name": "bs1-handed-over-unsigned",
+      "claim": "A booked record is contracted, and its unit can so be handed over, only once the customer has signed (silent harm: a unit out with no agreement).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "'SELECT north_star_internal.transition_guard_signature($1,$2,$3,$4) AS present'",
+      "replacement": "'SELECT ($1::text,$2::text,$3::uuid,$4::text) IS NOT NULL AS present'",
+      "test": {
+        "files": ["test/postgres/booked-stages-lock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stages-lock.test.ts",
+          "name": "a document signed before Revise no longer lets Contract through",
+          "expected": "Contract waits for the customer's signature"
+        },
+        {
+          "file": "test/postgres/booked-stages-lock.test.ts",
+          "name": "Change the contract ends the approval and the signature it was made on",
+          "expected": "the first signature counts for the second contract"
+        }
+      ]
+    },
+    {
+      "name": "bs1-signed-amount-changed",
+      "claim": "The server itself refuses an edit of what was approved or signed, whatever the page shows (silent harm: another amount in the record than was approved, or than stands on the signed document). Two checks refuse it, on the stored and on the changed record; the mutation opens the one function both use, for the record itself.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  if (evaluation.outcome === 'refused') {\n    throw failure(\n      'MODULE_OPERATION_PRECONDITION_REFUSED',\n      `operation precondition does not hold",
+      "replacement": "  if (evaluation.outcome === 'refused' && imageLabel === 'parent') {\n    throw failure(\n      'MODULE_OPERATION_PRECONDITION_REFUSED',\n      `operation precondition does not hold",
+      "test": {
+        "files": ["test/postgres/booked-stages-lock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stages-lock.test.ts",
+          "name": "approved at 1,450: the page and a request refuse 1,000",
+          "expected": "a direct request"
+        },
+        {
+          "file": "test/postgres/booked-stages-lock.test.ts",
+          "name": "Revise ends the approval: Contract and sending wait for a new one",
+          "expected": "contracted"
+        }
+      ]
+    },
+    {
+      "name": "bs1-time-billed-twice",
+      "claim": "The time a unit was out and its fee are billed once, whoever presses again (silent harm: a customer charged twice). The mutation makes the review blind to the stored lines.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "    lines: stored.lines.map((line) => {",
+      "replacement": "    lines: stored.lines.slice(0, 0).map((line) => {",
+      "test": {
+        "files": ["test/postgres/owner-clicks-contract-money.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-contract-money.test.ts",
+          "name": "an owner alone bills a contracted record once, and never while it is a quote again",
+          "expected": "the same time was billed twice"
+        }
+      ]
+    },
+    {
+      "name": "bs1-deposit-left-on-books",
+      "claim": "A released deposit leaves the books: voiding its hold posts the reversal (silent harm: the company still owes in its books what it no longer holds). Without the reversal the void itself is refused, so the hold stays and the page shows it.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "          isOpenItemIssue(binding) ||\n          binding.bindingVersion === 'openItem.void/v1'\n        )\n          await this.#post(",
+      "replacement": "          isOpenItemIssue(binding)\n        )\n          await this.#post(",
+      "test": {
+        "files": ["test/postgres/owner-clicks-contract-deposit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-contract-deposit.test.ts",
+          "name": "an owner alone holds a deposit for a contracted record and releases it before closing",
+          "expected": "the deposit is still on the books"
+        }
+      ]
+    },
+    {
+      "name": "bs1-lock-page-only",
+      "claim": "The record page offers no Edit in a stage where records cannot be edited (silent harm: a person types a change that is then lost).",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "    documentEditable &&\n    operationAvailableForRecord(update, record)\n      ? `<a class=\"secondary-action\" href=\"${escapeHtml(surfaceHref(form, record.recordId, false, context))}\">Edit</a>`",
+      "replacement": "    documentEditable\n      ? `<a class=\"secondary-action\" href=\"${escapeHtml(surfaceHref(form, record.recordId, false, context))}\">Edit</a>`",
+      "test": {
+        "files": ["test/postgres/booked-stages-lock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stages-lock.test.ts",
+          "name": "approved at 1,450: the page and a request refuse 1,000",
+          "expected": "the page offers Edit"
+        }
+      ]
+    },
+    {
+      "name": "bs1-lock-lines-open",
+      "claim": "The lines of a record are fixed with it (silent harm: an approved order whose lines, and so its amount, change afterwards).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      requirePrecondition(guard.precondition, parent.values, 'parent');",
+      "replacement": "      void [guard.precondition, parent.values];",
+      "test": {
+        "files": ["test/postgres/booked-stages-lock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stages-lock.test.ts",
+          "name": "the lines of a record are fixed with it",
+          "expected": "a line changed"
+        }
+      ]
+    },
+    {
+      "name": "bs1-old-approval-counts",
+      "claim": "After Revise an approval counts only for the version it was given on (silent harm: 1,000 goes out on the approval of 1,450).",
+      "file": "db/migrations/0222_named_approver.sql",
+      "original": "          AND c.record_type = p_record_type AND c.record_id = p_record\n          AND c.image_digest = p_digest\n",
+      "replacement": "          AND c.record_type = p_record_type AND c.record_id = p_record\n",
+      "test": {
+        "files": ["test/postgres/booked-stages-lock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stages-lock.test.ts",
+          "name": "Revise ends the approval: Contract and sending wait for a new one",
+          "expected": "the approval of 1,450 counts for 1,000"
+        }
+      ]
+    },
+    {
+      "name": "bs1-paper-from-a-quote",
+      "claim": "The document to sign is made only while the record is Approved (silent harm: the customer is asked to sign an amount nobody approved).",
+      "file": "packages/postgres-provider/src/document-attachments.ts",
+      "original": "    if (!preview) requireSigningStage(view, template, initial.record);",
+      "replacement": "    if (preview) requireSigningStage(view, template, initial.record);",
+      "test": {
+        "files": ["test/postgres/booked-stages-lock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stages-lock.test.ts",
+          "name": "Revise ends the approval: Contract and sending wait for a new one",
+          "expected": "made from a Quote"
+        }
+      ]
+    },
+    {
+      "name": "bs1-approved-unlocked",
+      "claim": "The form's record cannot be edited while Approved (silent harm: an approved 1,450 is edited to 1,000 with no new approval).",
+      "file": "packages/customization/src/booked-record-draft.ts",
+      "original": "    { label: 'Approved', role: 'inProgress', locked: true },",
+      "replacement": "    { label: 'Approved', role: 'inProgress' },",
+      "test": {
+        "files": ["test/unit/booked-record-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "a contract joins the same change: the customer signs it, and Contract waits",
+          "expected": "state.custom_service_visits_approved"
+        },
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "one design carries stock, stages, an approval, the booking limit and amounts, in ordinary members",
+          "expected": "that is still “Quote”"
+        }
+      ]
+    },
+    {
+      "name": "bs1-locked-stage-still-edited",
+      "claim": "A release whose locked stage can still be edited is refused (silent harm: a release activated that should be refused).",
+      "file": "packages/compiler/src/documents.ts",
+      "original": "    if (open === undefined) continue;",
+      "replacement": "    if (open !== '') continue;",
+      "test": {
+        "files": ["test/unit/locked-stages.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/locked-stages.test.ts",
+          "name": "a release whose locked stage can still be edited is refused",
+          "expected": "admitted"
+        }
+      ]
+    },
+    {
+      "name": "bs1-locked-stage-old-reader",
+      "claim": "A program that does not know a locked stage is kept from such a release (silent harm: a later change made by it drops the lock).",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "  if (declaresLockedStages(revision))",
+      "replacement": "  if (declaresLockedStages(null))",
+      "test": {
+        "files": ["test/unit/locked-stages.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/locked-stages.test.ts",
+          "name": "a program that does not know the setting is kept from such a release",
+          "expected": "an older program would serve a stage it does not know is locked"
+        }
+      ]
+    },
+    {
+      "name": "bs1-lock-goes-with-a-new-stage",
+      "claim": "A stage added later joins the stages that can be edited, and the locks stay (silent harm: records stuck, or a lock lost).",
+      "file": "packages/customization/src/apply/lifecycle.ts",
+      "original": "    rulesWaitingFor(authored as never, patch.entity).length ||\n    lockedStatesOf(machine).length\n",
+      "replacement": "    rulesWaitingFor(authored as never, patch.entity).length\n",
+      "test": {
+        "files": ["test/unit/locked-stages.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/locked-stages.test.ts",
+          "name": "a stage added later can be edited, and the locks stay",
+          "expected": "paused"
+        }
+      ]
+    },
+    {
+      "name": "bs1-contract-never-changed",
+      "claim": "A contracted record can be taken back to Quote once its unit is back, and not before (silent harm: hours really used that nobody can ever bill).",
+      "file": "packages/customization/src/booked-record-draft.ts",
+      "original": "    { label: 'Change the contract', from: 'Contracted', to: 'Quote' },\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/booked-stages-billing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "picked up an hour early: refused, changed, then billed once",
+          "expected": "no action makes that possible in its present stage"
+        },
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "extended, and charged until the agreed end: refused, changed, then billed once",
+          "expected": "the contract is changed while the unit is out"
+        },
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "Generate and Change the contract at the same moment: nothing is drafted from the Quote, then billed once",
+          "expected": "the contract is changed while the unit is out"
+        }
+      ]
+    },
+    {
+      "name": "bs1-hours-not-warned",
+      "claim": "Hours the record's own dates cannot bill are said before they are recorded (silent harm: a hire recorded that is never billed).",
+      "file": "apps/web/src/booking-billing-hours.ts",
+      "original": "  if (way === null) return null;",
+      "replacement": "  if (way !== undefined) return null;",
+      "test": {
+        "files": ["test/postgres/booked-stages-billing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "picked up an hour early: refused, changed, then billed once",
+          "expected": "not said"
+        },
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "extended, and charged until the agreed end: refused, changed, then billed once",
+          "expected": "not said"
+        }
+      ]
+    },
+    {
+      "name": "bs1-refusal-names-no-way",
+      "claim": "The refusal to bill names the action that makes a locked record editable (silent harm: a person told to do what the page does not offer gives the charge up).",
+      "file": "packages/canonical-model/src/billing-refusals.ts",
+      "original": "  if (names === null) return error;",
+      "replacement": "  if (names !== undefined) return error;",
+      "test": {
+        "files": ["test/postgres/booked-stages-billing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "picked up an hour early: refused, changed, then billed once",
+          "expected": "It cannot be edited in its present stage"
+        },
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "extended, and charged until the agreed end: refused, changed, then billed once",
+          "expected": "It cannot be edited in its present stage"
+        }
+      ]
+    },
+    {
+      "name": "bs1-closed-unbilled-untold",
+      "claim": "Closing a record with time not billed says how much (silent harm: a hire closed and never charged).",
+      "file": "apps/web/src/move-unbilled-warning.ts",
+      "original": "    `Not billed yet: ${charge.currency}",
+      "replacement": "    `${charge.currency}",
+      "test": {
+        "files": ["test/postgres/booked-stages-billing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "picked up an hour early: refused, changed, then billed once",
+          "expected": "Not billed yet: CAD 45"
+        },
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "Generate and Change the contract at the same moment: nothing is drafted from the Quote, then billed once",
+          "expected": "Not billed yet: CAD 45"
+        }
+      ]
+    },
+    {
+      "name": "bs1-charged-as-a-quote",
+      "claim": "Charges are generated only in the stage that books and after it, whichever way they are asked for (silent harm: a customer billed on dates and prices nobody approved or signed). The mutation removes the server's condition.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "  return stopped ? stopped.sentence : null;",
+      "replacement": "  return stopped === undefined ? 'never' : null;",
+      "test": {
+        "files": ["test/postgres/booked-stages-billing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "picked up an hour early: refused, changed, then billed once",
+          "expected": "charges are generated in this stage"
+        },
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "extended, and charged until the agreed end: refused, changed, then billed once",
+          "expected": "charges are generated in this stage"
+        },
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "Generate and Change the contract at the same moment: nothing is drafted from the Quote, then billed once",
+          "expected": "charges are generated in this stage"
+        },
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "a cancelled record is never billed",
+          "expected": "charges are generated in this stage"
+        }
+      ]
+    },
+    {
+      "name": "bs1-charge-limit-left-out",
+      "claim": "A price rule on a record whose bookings are limited to stages carries the limit of its charges, and the staff worker admits none without it (silent harm: a design whose quotes can be billed).",
+      "file": "packages/customization/src/billing-binding-draft.ts",
+      "original": "    ...(choice.drafts && type.chargeStages && { stages: type.chargeStages }),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/booked-record-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "review B2: charges are generated only where the unit is booked, and once it is closed",
+          "expected": "charges can be generated in other stages"
+        }
+      ]
+    },
+    {
+      "name": "bs1-charge-limit-old-reader",
+      "claim": "A program that does not know the limit refuses such a release (silent harm: an older program bills quotes).",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "  if (declaresChargeStages(revision))",
+      "replacement": "  if (declaresChargeStages(null))",
+      "test": {
+        "files": ["test/unit/booked-record-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "review B2: charges are generated only where the unit is booked, and once it is closed",
+          "expected": "an older program would charge in every stage"
+        }
+      ]
+    },
+    {
+      "name": "bs1-cancelled-unbilled-untold",
+      "claim": "Cancelling a contracted record with an amount not billed tells the person to generate and issue it first, never that this can wait until after (silent harm: used time lost by following the advice).",
+      "file": "apps/web/src/move-unbilled-warning.ts",
+      "original": "    ? 'Generate charges first and issue the invoice.'",
+      "replacement": "    ? 'Generate charges first, or after this.'",
+      "test": {
+        "files": ["test/postgres/booked-stages-billing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "Generate and Change the contract at the same moment: nothing is drafted from the Quote, then billed once",
+          "expected": "Generate charges first and issue the invoice"
+        }
+      ]
+    },
+    {
+      "name": "bs1-cancelled-zero-untold",
+      "claim": "Cancelling a contracted record always says that nothing more can be billed, also when nothing is due at this moment (silent harm: time that falls due later, or a draft nobody issued, lost by one press without a word).",
+      "file": "apps/web/src/move-unbilled-warning.ts",
+      "original": "  if (/^0(?:\\.0+)?$/u.test(charge.unbilled) || charge.unbilled.startsWith('-'))\n    return lost ? said('') : undefined;",
+      "replacement": "  if (/^0(?:\\.0+)?$/u.test(charge.unbilled) || charge.unbilled.startsWith('-'))\n    return undefined;",
+      "test": {
+        "files": ["test/postgres/booked-stages-billing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "Generate and Change the contract at the same moment: nothing is drafted from the Quote, then billed once",
+          "expected": "cancelling does not say that nothing more can be billed"
+        },
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "back before the agreed end: cancelling says that nothing more can be billed",
+          "expected": "cancelling does not say that nothing more can be billed"
+        }
+      ]
+    }
+  ]
+}

@@ -266,6 +266,7 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_STOCK_UNITS_OUT'
   | 'CUSTOMIZE_PART_RETURNS_USED'
   | 'CUSTOMIZE_ARRIVALS_HELD'
+  | 'CUSTOMIZE_SUPPLIER_CREDITS_WAITING'
   | 'CUSTOMIZE_NOT_APPROVED'
   | 'REPORT_INDEX_UNAVAILABLE'
   | 'CUSTOMIZE_ALREADY_ACTIVE'
@@ -6043,7 +6044,7 @@ export class PostgresCustomizationService {
             );
         }
         // RETURN-PART-2, PART-FOR-JOB-1: said here; the pointer write asks
-        // again (0247, 0248).
+        // again (0247, 0255).
         const unread = await this.#partReturnsUnread(
           admin,
           context,
@@ -6240,10 +6241,11 @@ export class PostgresCustomizationService {
   }
 
   /** RETURN-PART-2: returns of a part the release `next` would read as whole
-   * slips; PART-FOR-JOB-1: holds of what arrived that it could not let go. The
-   * refusal to go there, or null. Under the release-scope lock it reads
-   * through the held connection: callers waiting for that lock may have the
-   * whole pool. */
+   * slips, returns to a supplier whose credit it would no longer show
+   * (BATCH-258) and holds of what arrived that it could not let go
+   * (PART-FOR-JOB-1); the refusal to go there, or null. Under the
+   * release-scope lock it reads through the held connection: callers waiting
+   * for that lock may have the whole pool. */
   async #partReturnsUnread(
     admin: Pick<pg.PoolClient, 'query'>,
     context: TrustedRequestContext,
@@ -6253,17 +6255,22 @@ export class PostgresCustomizationService {
     const { rows } = await admin.query<{
       confirmed: string;
       waiting: string;
+      entering: boolean;
+      credits: string;
       holds: string;
       records: string;
     }>(
-      `SELECT p.confirmed::text, p.waiting::text, a.holds::text, a.records::text
+      `SELECT p.confirmed::text, p.waiting::text, p.entering,
+              north_star_internal.supplier_credits_stranded($1,$2,$4)::text AS credits,
+              a.holds::text, a.records::text
          FROM north_star_internal.part_returns_unread($1,$2,$3,$4) p,
               north_star_internal.arrival_holds_stranded($1,$2,$3,$4) a`,
       [context.tenantId, context.environmentId, live, next],
     );
-    const { confirmed, waiting, holds, records } = rows[0]!;
+    const { confirmed, waiting, entering, credits, holds, records } = rows[0]!;
     return (
-      partReturnsRefusal(Number(confirmed), Number(waiting)) ??
+      partReturnsRefusal(Number(confirmed), Number(waiting), entering) ??
+      creditsWaitingRefusal(Number(credits)) ??
       arrivalsHeldRefusal(Number(holds), Number(records))
     );
   }
@@ -7669,6 +7676,19 @@ function arrivalsHeldRefusal(
   );
 }
 
+/** BATCH-258: a design without the return to a supplier would show nowhere that
+ * his credit is still expected, and offer no way to enter it. */
+function creditsWaitingRefusal(
+  returns: number,
+): CustomizationServiceRefusal | null {
+  if (returns <= 0) return null;
+  const one = returns === 1;
+  return new CustomizationServiceRefusal(
+    'CUSTOMIZE_SUPPLIER_CREDITS_WAITING',
+    `The design without “Goods can go back to the supplier” cannot be live yet. ${String(returns)} ${one ? 'return waits' : 'returns wait'} for the supplier’s credit, and no page of that design would show ${one ? 'it' : 'them'}. Enter the credit for the goods sent back, or take the goods in again, then try again.`,
+  );
+}
+
 /** The refusal the database raised inside the pointer write, in words with
  * what to do after the return; null for any other error. */
 export function stockUnitsOut(
@@ -7689,6 +7709,8 @@ export function stockUnitsOut(
     const [holds, records] = detail.split(' ');
     return arrivalsHeldRefusal(Number(holds), Number(records));
   }
+  if (error.message === 'stock.creditsWaiting')
+    return creditsWaitingRefusal(Number(detail));
   return error.message === 'booking.stockUnitsOut'
     ? stockUnitsOutRefusal(detail, then)
     : null;

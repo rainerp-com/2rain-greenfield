@@ -1,0 +1,95 @@
+import {
+  divide,
+  exact,
+  fraction,
+  multiply,
+  neg,
+  type Fraction,
+} from './inventory-valuation.js';
+import type { FrozenCost } from './document-stock-cost.js';
+import { InventoryPostingError } from './inventory-posting-error.js';
+
+/** SUPPLIER-CREDIT-1: what a line allows and its cents follow from, as the
+ * database read it (0250, `inventory_back_position`). Whole numbers as text. */
+export interface BackPosition {
+  readonly billed: boolean;
+  readonly units: string;
+  readonly minor: string;
+  readonly goneUnits: string;
+  readonly goneMinor: string;
+  /** Cents of one unit, as a fraction; absent for goods that come in again. */
+  readonly unitMinorN?: string;
+  readonly unitMinorD?: string;
+}
+
+const scale = 10n ** 18n;
+const units = (value: string): bigint => {
+  const read = exact(value);
+  return (read.n * scale) / read.d;
+};
+const clamp = (value: bigint, top: bigint) =>
+  value < 0n ? 0n : value > top ? top : value;
+
+/**
+ * The cents of `quantity` units of one line. Not billed yet: what stays is
+ * quantity left x unit cost, rounded once, and these units take the others, so
+ * the bill for the rest always fits. Billed, or coming in again: the cents due
+ * for everything gone, these units included, less the cents already gone. The
+ * last units take all that is left. The database computes the same and refuses a
+ * document that differs (0248, `stock_unbilled_part` and `stock_live_part`).
+ */
+export function backMinor(position: BackPosition, quantity: Fraction): bigint {
+  const whole = units(position.units);
+  const gone = units(position.goneUnits);
+  const minor = BigInt(position.minor);
+  const left = minor - BigInt(position.goneMinor);
+  const now = (quantity.n * scale) / quantity.d;
+  if (now <= 0n || gone + now > whole)
+    throw new InventoryPostingError(
+      'INVENTORY_DOCUMENT_RETURN_QUANTITY',
+      'More is stated than this line still holds.',
+    );
+  if (gone + now === whole) return left;
+  if (!position.billed) {
+    const cost = divide(
+      exact(position.unitMinorN ?? '0'),
+      exact(position.unitMinorD ?? '1'),
+    );
+    const { n, d } = cost;
+    const rest = whole - gone - now;
+    const stays = (2n * rest * n + d * scale) / (2n * d * scale);
+    return left < stays ? 0n : left - stays;
+  }
+  const due = (2n * minor * (gone + now) + whole) / (2n * whole);
+  return clamp(due - BigInt(position.goneMinor), left);
+}
+
+/** The original line's exact share, with those cents, as goods out or in. */
+export function backCost(
+  original: FrozenCost,
+  from: Fraction,
+  quantity: Fraction,
+  position: BackPosition,
+): FrozenCost {
+  const share = neg(divide(quantity, from));
+  const part = (r: { n: string; d: string }) => {
+    const value = neg(multiply(fraction(BigInt(r.n), BigInt(r.d)), share));
+    return { n: String(value.n), d: String(value.d) };
+  };
+  const out = quantity.n < 0n;
+  const cents = backMinor(position, out ? neg(quantity) : quantity);
+  return {
+    ...original,
+    unvaluedQuantityDelta: part(original.unvaluedQuantityDelta),
+    components: original.components.map((c) => ({
+      ...c,
+      coveredQuantityDelta: part(c.coveredQuantityDelta),
+      valueDelta: part(c.valueDelta),
+      minorDelta: String(out ? -cents : cents),
+    })),
+  };
+}
+
+/** Goods used at an average leave the rest at another value than a return takes. */
+export const RETURN_VALUE_SENTENCE =
+  'Part of these goods has been sold or used at an average cost. Sending this quantity back at the cost of its receipt would leave a value on goods that are no longer there, or less than nothing on goods that are. Send back fewer, or take the goods out as used goods, at the value stock holds for them, and enter the supplier credit as an ordinary credit note.';

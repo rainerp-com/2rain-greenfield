@@ -1,3 +1,4 @@
+import { billedReturns } from './supplier-credits-waiting.js';
 import { currentPolicyVersionOf } from './current-policy.js';
 import {
   parseNormalizedApplicationPackageJson,
@@ -196,6 +197,8 @@ export async function billedElsewhere(
  * movements that undo the one it brought in (a return to the supplier writes
  * such a movement, SUPPLIER-RETURN-1). Read through the person's own movement
  * list. Null when that cannot be told; a line not in stock yet gave none back.
+ * SUPPLIER-CREDIT-1: goods the supplier had billed when they went back stay on
+ * the bill and are credited, so `billed` takes them out of the count.
  */
 export async function goodsSentBack(
   queries: Pick<SemanticQueryGateway, 'invoke' | 'previewEligibility'>,
@@ -203,6 +206,7 @@ export async function goodsSentBack(
   company: string,
   receiptLine: { readonly entityId: string; readonly recordId: string },
   unit: string,
+  billed: () => Promise<string | null> = async () => '0',
 ): Promise<string | null> {
   const ns = receiptLine.entityId.split(':')[0]!;
   const queryId = queryOf(ns + ':entity.inventory_movement', 'list');
@@ -249,10 +253,10 @@ export async function goodsSentBack(
       (await queries.previewEligibility(view, queryId, company)) !== 'eligible'
     )
       return null;
-    const [arrival, ...more] = await movements(
-      field('source_line'),
-      receiptLine.recordId,
-    );
+    // A return of the line may name it too; the arrival undoes nothing.
+    const [arrival, ...more] = (
+      await movements(field('source_line'), receiptLine.recordId)
+    ).filter((one) => !one.values[field('reversal_of_movement_id')]);
     if (more.length) return null;
     if (!arrival) return '0';
     let back = 0n;
@@ -263,7 +267,11 @@ export async function goodsSentBack(
       if (value(undone, field('unit_id')) !== unit) return null;
       back -= fulfillmentQuantity(value(undone, field('quantity_delta')));
     }
-    return fulfillmentDecimal(back);
+    if (back === 0n) return '0';
+    const onBill = await billed();
+    return onBill === null
+      ? null
+      : fulfillmentDecimal(back - fulfillmentQuantity(onBill));
   } catch {
     return null;
   }
@@ -528,6 +536,7 @@ export function staffChargeSources(
         company,
         receipt,
         value(receipt, source.deliveryUnitFieldId),
+        () => billedReturns(pool, view, company, receipt),
       ),
       order: {
         quantity: value(request, source.orderQuantityFieldId),

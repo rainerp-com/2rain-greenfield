@@ -762,14 +762,25 @@ export function staffFieldPreview(
       const receiptChoices = staffSettlementTargets(
         definition,
         referenceChoices,
-      ).map(({ target, label, partyLabel, direction, stock, recognized }) => ({
-        target,
-        label,
-        customerLabel: partyLabel,
-        direction,
-        stock,
-        ...(recognized && { recognized: true as const }),
-      }));
+      ).map(
+        ({
+          target,
+          label,
+          partyLabel,
+          direction,
+          stock,
+          recognized,
+          goods,
+        }) => ({
+          target,
+          label,
+          customerLabel: partyLabel,
+          direction,
+          stock,
+          ...(recognized && { recognized: true as const }),
+          ...(goods && { goods: true as const }),
+        }),
+      );
       const chargeChoices: {
         comparisons?: { target: string; label: string; account: string }[];
         suppliers?: string[];
