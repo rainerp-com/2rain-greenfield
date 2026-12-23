@@ -2,7 +2,7 @@
 
 Status: BUILDING
 CI tier: pending full
-Base `packet/BATCH-257`. Tier Critical. Provisional numbers, integration renumbers: migration `0248_stock_cost_additions`, reader rung 157, shards 206, 207 and 258. No workflow dispatched, no dependency, no grant to any role.
+Base `packet/BATCH-257` 9bf2909d5, merged. Tier Critical. Provisional numbers, integration renumbers: migration `0248_stock_cost_additions`, reader rung 157, shards 206, 207 and 216. GitHub holds 256 shards at most and all are taken, so `owner-clicks-approval-form` moved from 216 to 250 to make room for the journey. No workflow dispatched, no dependency, no grant to any role.
 
 ## Start
 - **Exists:** stored cost facts per movement, replayed as one moving-average pool per company, item and currency (`inventory-valuation.ts`, `document-stock-cost.ts`, `stock_ship_relief`); a replay that spreads a late charge (`replayInventoryValue(landedCharges)`), used only to estimate built-in bills; one journal writer with a claim for the stock accounts; the check of the stock books (`stock_books_reconcile`); supplier bills built in Customize that post to an expense account.
@@ -29,7 +29,13 @@ Base `packet/BATCH-257`. Tier Critical. Provisional numbers, integration renumbe
 - `owner-clicks-carriage`: an ordinary owner from a blank company: four designs, two arrivals, a sale, two freight bills, split, undo, refusals, value page and trial balance.
 
 ## Gates
-@@GATES@@
+Node 22.22.2, PostgreSQL 16 in the sandbox. Counts are tests passed.
+- **New:** `stock-cost-additions` 6 of 6, `stock-cost-races` 13 of 13, `stock-cost-random` 1 of 1 (90 steps), `stock-issue-cost-object` 11 of 11, `owner-clicks-carriage` 1 of 1 (@@J@@ s).
+- **Existing, touching what was wrapped:** `application-grants`, `stock-books-receive`, `document-stock-valued`, `stock-ledger-gates`, `engine-grants-explicit`, `document-stock-part-return-rule`, `document-stock-part-return-books`, `supplier-return`, `bill-receipt-retirement`, `unit-stock-books`, `unit-stock-costs`, `stock-account-setup`, `supplier-return-cents`, `stock-tracking-documents`, `inventory-valuation`, `document-stock-issue`, `builder-line-billing`, `inventory-reconciliation-shipments`, `posting-rule-mirror-guards`, `staff-supplier-settlement`: all pass. The last one was red first: the bill form without the new box was refused. Fixed.
+- **`migrations`** 7 of 10 here: this machine sorts two older functions (`attest_booking_approval`) differently from the committed snapshot. With a snapshot in its own order 10 of 10. The committed order is kept.
+- **Unit, compiler, agent and web:** the 168 files that name a changed file, all pass; `surface-data-binding` 172 of 172. `compile-perf-combined` ran out of time beside other runs; alone it passes, as fast as on the base (165 s, 164 s).
+- **Architecture:** all files, 403 pass; 6 red only because of the sandbox: four matrix tests need a real `docker ps`, two lease tests fail for root.
+- Typecheck, production build, eslint, prettier, `regen-shared --check`, boundaries, language coverage, app release check, expected-red validate: clean.
 
 ## Controls
 `test/evidence/FREIGHT-COST-1.expected-red.json`, all 24 run red and restored: `late-cost-` goods-gone, return-brings-back, spare-cent, once, typed-total, closed-month, undo-closed-month, undo-after-leaving, bill-in-use, relief-carries, books-lock, item-lock, review-stands, arrival-kept, tax-refused, other-currency, readers-only, value-withheld, check-names, on-its-record, by-name-only, by-name-compiled, own-bills-only, approver-reads. Four of ORDER-SHIPMENT-BOOKS-1 (`ship-books-line-order`, `-half-up`, `-final-cent`, `-quantity`) now name 0248, where `stock_ship_relief` lives. "Nothing is posted before an added cost" has no control: the stock kernel refuses it earlier, the new guard is a second lock.
@@ -41,7 +47,7 @@ Base `packet/BATCH-257`. Tier Critical. Provisional numbers, integration renumbe
 - **Goods that come back** keep the cost they left at; freight already sent to cost of sales stays there. Recommended: keep.
 
 ## Not verified
-@@NOTVERIFIED@@
+Full CI and the browser spec suites on GitHub. A narrow screen and a screen reader on the new table. A page with more than 100 arrivals by clicking. The journey with a second person who lacks the right (proven in SQL and in the compiler, not by clicking). The four controls of ORDER-SHIPMENT-BOOKS-1 and one of UI-GAPS-1 whose text moved were run red and restored here; the other old controls were only validated.
 
 ## Test it yourself
 1. Customize, "New supplier bills and payments": name the bill, tick "Costs on these bills, such as freight or duty, can be added to the goods in stock", save, send for review, approve.

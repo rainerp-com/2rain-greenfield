@@ -1,6 +1,8 @@
 // postgres-suite: postgres-216 (estimate 630 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import type { PoolClient } from 'pg';
 import { assertDebts, DebtLedger } from '../helpers/from-blank-debts.js';
 import { netByRole, phaseClock } from '../helpers/from-blank-journey.js';
 import {
@@ -339,25 +341,81 @@ test('an owner alone adds a carrier’s bill to what the goods cost by clicking'
           inventory_asset: '1245',
           payable: '-1300',
         });
-        const db = await f.pool.connect();
-        const [agreed] = await (async () => {
+        // The books agree with themselves, and the right is asked in the
+        // database: the owner's own sign-in reads the page's facts, somebody
+        // without the right reads and does nothing, and nobody writes without
+        // the confirmation the page gives.
+        const inDatabase = async <T>(
+          who: string,
+          run: (db: PoolClient) => Promise<T>,
+        ) => {
+          const db = await f.pool.connect();
           try {
             await db.query('BEGIN');
             await db.query(
-              "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
-              [realm.tenantId, realm.environmentId],
+              "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+              [realm.tenantId, realm.environmentId, who],
             );
-            return (
-              await db.query<{ difference: string; wrong: string | null }>(
-                `SELECT r.difference,r.first_movement AS wrong FROM platform.stock_accounting_companies c
-                   CROSS JOIN LATERAL north_star_internal.stock_books_reconcile(c.company_id) r`,
-              )
-            ).rows;
+            return await run(db);
           } finally {
             await db.query('ROLLBACK');
             db.release();
           }
-        })();
+        };
+        const { rows: sources } = await f.pool.query<{
+          release: string;
+          fence: string;
+          record: string;
+          who: string;
+        }>(
+          `SELECT p.release_id AS release,p.fence::text AS fence,a.source_record_id AS record,a.principal_id AS who
+             FROM platform.active_release_pointers p JOIN platform.stock_cost_additions a USING (tenant_id,environment_id)
+            WHERE a.undoes IS NULL ORDER BY a.recorded_at LIMIT 1`,
+        );
+        const { release, fence, record, who } = sources[0]!;
+        const operation = (act: string) =>
+          'northstar.app:operation.custom_carrier_bill_stock_cost_' + act;
+        const review = (person: string, act: string) =>
+          inDatabase(person, async (db) => {
+            const { rows: read } = await db.query<{ act: string }>(
+              "SELECT platform.stock_cost_review($1,$2,$3,NULL)->>'act' AS act",
+              [release, operation(act), record],
+            );
+            return read[0]!.act;
+          });
+        for (const act of ['add', 'undo']) {
+          assert.equal(await review(who, act), act);
+          await assert.rejects(
+            review(randomUUID(), act),
+            /ledger\.unavailable/u,
+            'somebody without the right read the page',
+          );
+          await assert.rejects(
+            inDatabase(who, (db) =>
+              db.query(
+                `SELECT platform.ledger_apply_stock_cost_${act}(gen_random_uuid(),$1,$2,$3,gen_random_uuid(),'UI','x',$4)`,
+                [
+                  release,
+                  fence,
+                  operation(act),
+                  { recordId: record, expectedRevision: 1, arguments: {} },
+                ],
+              ),
+            ),
+            /ledger\./u,
+            'an act without its confirmation went through',
+          );
+        }
+        const [agreed] = await inDatabase(
+          who,
+          async (db) =>
+            (
+              await db.query<{ difference: string; wrong: string | null }>(
+                `SELECT r.difference,r.first_movement AS wrong FROM platform.stock_accounting_companies c
+                   CROSS JOIN LATERAL north_star_internal.stock_books_reconcile(c.company_id) r`,
+              )
+            ).rows,
+        );
         assert.deepEqual([agreed?.difference, agreed?.wrong], ['0', null]);
         o.assertClean('while a cost was added to stock');
         assertBrowserOnly(requests, o.takeRequests(), o.aborted());

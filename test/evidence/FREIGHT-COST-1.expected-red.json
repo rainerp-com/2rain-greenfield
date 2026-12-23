@@ -470,6 +470,23 @@
           "expected": "The input did not match the regular expression /“Add Other bill costs to stock” "
         }
       ]
+    },
+    {
+      "name": "late-cost-right-asked",
+      "claim": "The database asks for the person's own right to add or undo a cost; without it the page's facts are not read.",
+      "file": "db/migrations/0248_stock_cost_additions.sql",
+      "original": "IF company IS NULL OR NOT north_star_internal.ledger_may(company,op->>'permissionId',entity) THEN",
+      "replacement": "IF company IS NULL THEN",
+      "test": {
+        "files": ["test/postgres/owner-clicks-carriage.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-carriage.test.ts",
+          "name": "an owner alone adds a carrier’s bill to what the goods cost by clicking",
+          "expected": "somebody without the right read the page"
+        }
+      ]
     }
   ]
 }
