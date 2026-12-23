@@ -409,7 +409,7 @@
         {
           "file": "test/postgres/ready-to-bill.test.ts",
           "name": "INVOICE-WORDS-1: another quantity and the next period in one press: the list quotes the words that went",
-          "expected": "A person changed its draft invoice"
+          "expected": "the list does not say which typed words went"
         }
       ]
     },

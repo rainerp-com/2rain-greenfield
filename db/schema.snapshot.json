@@ -173048,6 +173048,15 @@
     },
     {
       "schema": "platform",
+      "relation": "stock_cost_additions",
+      "name": "standing_never_a_person",
+      "definition": "CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id ON platform.stock_cost_additions FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "platform",
       "relation": "stock_cost_claims",
       "name": "immutable",
       "definition": "CREATE TRIGGER immutable BEFORE DELETE OR UPDATE OR TRUNCATE ON platform.stock_cost_claims FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.inventory_document_immutable()",

@@ -120,6 +120,79 @@ test(
         );
 
         await t.test(
+          'whatever takes the last goods out, a cost never stays behind on none',
+          async () => {
+            // Every way out a page has counts the added cents itself, so the
+            // last line is asked directly: goods leave as an engine writes it.
+            const item = await p.newItem();
+            const { movement } = await g.arrive(item, '10', '8');
+            await c.add(await c.bill(1200), all(movement, '12'));
+            await p.take(item, '4');
+            // 92.00 less 36.80: 48.00 of their own and 7.20 of freight on 6.
+            assert.deepEqual(await g.holds(item), ['6', '5520']);
+            const leave = async (cents: number) => {
+              const db = await w.pool.connect();
+              const tx = randomUUID();
+              try {
+                await db.query('BEGIN');
+                await db.query(
+                  `SELECT set_config('north_star.tenant_id',m.tenant_id::text,true),set_config('north_star.environment_id',m.environment_id::text,true)
+                     FROM platform.inventory_movement_facts m WHERE m.movement_id=$1`,
+                  [movement],
+                );
+                // The real take of 4 again, as a take of the last 6.
+                const stored = (
+                  await db.query<{ columns: string }>(
+                    `SELECT string_agg(quote_ident(attname),',' ORDER BY attnum) AS columns FROM pg_attribute
+                      WHERE attrelid='platform.inventory_movement_facts'::regclass AND attnum>0 AND NOT attisdropped AND attgenerated=''`,
+                  )
+                ).rows[0]!.columns;
+                const { rows } = await db.query<{ id: string }>(
+                  `INSERT INTO platform.inventory_movement_facts(${stored}) SELECT ${stored} FROM (
+                     SELECT (jsonb_populate_record(m,jsonb_build_object('movement_id',gen_random_uuid(),
+                         'transaction_id',$2::uuid,'source_line_id',gen_random_uuid(),'quantity_delta',-6))).*
+                       FROM platform.inventory_movement_facts m WHERE m.item_id=$1 AND m.effect='issue') again RETURNING movement_id AS id`,
+                  [item, tx],
+                );
+                await db.query(
+                  `INSERT INTO platform.inventory_cost_components SELECT (jsonb_populate_record(k,jsonb_build_object(
+                       'movement_id',$2::uuid,'minor_delta',$3::bigint))).*
+                     FROM platform.inventory_cost_components k JOIN platform.inventory_movement_facts m USING (tenant_id,environment_id,company_id,movement_id)
+                    WHERE m.item_id=$1 AND m.effect='issue' AND m.movement_id<>$2`,
+                  [item, rows[0]!.id, -cents],
+                );
+                await db.query(
+                  `INSERT INTO platform.stock_accounting_obligations SELECT tenant_id,environment_id,company_id,transaction_id
+                     FROM platform.inventory_movement_facts WHERE movement_id=$1`,
+                  [rows[0]!.id],
+                );
+                return await db
+                  .query(
+                    `INSERT INTO platform.stock_accounting_outcomes(tenant_id,environment_id,company_id,transaction_id,disposition,currency_code,known_minor,hold_reason,movement_ids)
+                       SELECT tenant_id,environment_id,company_id,transaction_id,'held','CAD',$2,'ledgerClosed',ARRAY[movement_id]
+                         FROM platform.inventory_movement_facts WHERE movement_id=$1`,
+                    [rows[0]!.id, -cents],
+                  )
+                  .then(
+                    () => 'left',
+                    (error: Error) => error.message,
+                  );
+              } finally {
+                await db.query('ROLLBACK');
+                db.release();
+              }
+            };
+            assert.equal(
+              await leave(4800),
+              'stockCost.returnLeavesCost',
+              'the last goods left and 7.20 of freight stayed on none',
+            );
+            assert.equal(await leave(5520), 'left');
+            assert.deepEqual(await g.holds(item), ['6', '5520']);
+          },
+        );
+
+        await t.test(
           'a wrong arrival is void after freight left with sold goods',
           async () => {
             const item = await p.newItem();

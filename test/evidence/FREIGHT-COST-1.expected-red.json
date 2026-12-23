@@ -662,7 +662,7 @@
     },
     {
       "name": "late-cost-none-left-behind",
-      "claim": "An arrival is not void when only an added cost would stay behind.",
+      "claim": "However goods leave, an added cost never stays behind on none: the last line behind the checks each way out makes itself.",
       "file": "db/migrations/0261_stock_cost_additions.sql",
       "original": "p WHERE p.minor<0 OR (p.units=0 AND p.minor<>0)) THEN",
       "replacement": "p WHERE false) THEN",
@@ -672,8 +672,8 @@
       "kills": [
         {
           "file": "test/postgres/stock-cost-back.test.ts",
-          "name": "an arrival is not void when only a cost would stay behind",
-          "expected": "taken back"
+          "name": "whatever takes the last goods out, a cost never stays behind on none",
+          "expected": "the last goods left and 7.20 of freight stayed on none"
         }
       ]
     },
@@ -983,6 +983,24 @@
           "file": "test/postgres/stock-cost-for-record.test.ts",
           "name": "the job gets its share of the freight once, with the goods it takes",
           "expected": "the freight costs the job beside what it takes"
+        }
+      ]
+    },
+    {
+      "name": "late-cost-by-a-robot",
+      "claim": "Adding a cost to stock or taking it out is a person's act: a robot is refused in the column that names who did it.",
+      "file": "db/migrations/0261_stock_cost_additions.sql",
+      "original": "CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id ON platform.stock_cost_additions\n  FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id');\n",
+      "replacement": "\n",
+      "test": {
+        "files": ["test/postgres/standing-authority.test.ts"],
+        "namePattern": "^a robot is refused in every column that records a person or their yes$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-authority.test.ts",
+          "name": "a robot is refused in every column that records a person or their yes",
+          "expected": "a new person column must refuse a robot"
         }
       ]
     }
