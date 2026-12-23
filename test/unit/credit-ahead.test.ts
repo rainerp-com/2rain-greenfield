@@ -414,3 +414,19 @@ test('only such a rule needs the new reader; the rule belongs to time billed ahe
     /only to an advance component/u,
   );
 });
+
+test('time not charged is given back once, with the time not used, and by no other rule', () => {
+  for (const [back, paused, now, owed] of [
+    // Back after 10 days, 3 of them down: 7 days, the week's price.
+    [10, [4, 7], 11, [40_000, 4_800]],
+    // The charge stopped on day 10 and the unit came back on day 13.
+    [13, [10, 13], 14, [70_000, 8_400]],
+  ] as const) {
+    const seen = review({ back, now, paused, billed: FIRST, pins: first() });
+    assert.deepEqual(seen.owed, owed);
+    assert.deepEqual(seen.rest, [owed[0] - 100_000, owed[1] - 12_000]);
+    // The words of a rule billed afterwards would ask for a credit by hand.
+    assert.equal('overBilled' in seen.result, false);
+    assert.equal('waits' in seen.result, false);
+  }
+});

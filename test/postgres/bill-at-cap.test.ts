@@ -1,4 +1,4 @@
-// postgres-suite: postgres-302 (estimate 260 s)
+// postgres-suite: postgres-304 (estimate 260 s)
 /**
  * BILL-AT-CAP-1 on PostgreSQL: a price rule as the owner's form drafts it,
  * with hour, day, week and 4-week prices, billed at least every 28 days and

@@ -11,6 +11,7 @@ import {
   BILLING_REACHED_PERCENTAGE_SURFACE_READER,
   BILLING_UNUSED_TIME_SURFACE_READER,
 } from '../../packages/canonical-model/src/billing.js';
+import { BOOKING_PAUSE_OPERATION_READER } from '../../packages/canonical-model/src/booking.js';
 import {
   blockHost,
   lineParent,
@@ -181,12 +182,13 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     new RegExp(`requires version ${String(LINE_TIME_TOTAL_QUERY_READER)}`, 'u'),
   );
   // Above every family's number of its day, so no older runtime knows it; what
-  // joined later (STEPS-2, FEE-28-1, CREDIT-AHEAD-1) stands above it, and no two share one.
+  // joined later (STEPS-2, PAUSE-RENT-1, FEE-28-1, CREDIT-AHEAD-1) stands above it, and no two share one.
   assert.equal(QUERY_READER_MAXIMUM, LINE_TIME_TOTAL_QUERY_READER);
   const joined = [
     191,
     LINE_TIME_TOTAL_QUERY_READER,
     193,
+    BOOKING_PAUSE_OPERATION_READER,
     BILLING_REACHED_PERCENTAGE_SURFACE_READER,
     BILLING_UNUSED_TIME_SURFACE_READER,
   ];

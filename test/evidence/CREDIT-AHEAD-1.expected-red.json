@@ -165,6 +165,24 @@
       ]
     },
     {
+      "name": "credit-ahead-down-time-once",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "claim": "Time that was down is given back by the unused time credit alone, never asked for once more by hand.",
+      "original": "isPaused(use) && !hasBillingUnusedTimeCredit(plan)",
+      "replacement": "isPaused(use)",
+      "test": {
+        "files": ["test/unit/credit-ahead.test.ts"],
+        "namePattern": "^time not charged is given back once, with the time not used, and by no other rule$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/credit-ahead.test.ts",
+          "name": "time not charged is given back once, with the time not used, and by no other rule",
+          "expected": "false"
+        }
+      ]
+    },
+    {
       "name": "credit-ahead-typed-credit-beside",
       "file": "packages/postgres-provider/src/unused-time-plan.ts",
       "claim": "Nothing is drafted beside a credit note without lines that was used on the invoice.",

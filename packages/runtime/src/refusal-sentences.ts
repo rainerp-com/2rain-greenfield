@@ -208,6 +208,31 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
       returnsToEntry: false,
       ofStatedTime: true,
     },
+    // PAUSE-RENT-1: down time that is no stretch of time, or one more beside
+    // one that still goes on; and an entry somebody took off in between.
+    'booking.invalidPause': {
+      sentence: () =>
+        'It is marked as down already, or that is no stretch of time: it has to work again after it stopped. Nothing was changed.',
+      returnsToEntry: false,
+      ofStatedTime: true,
+    },
+    'booking.lateEntryNeedsCorrectionRight': {
+      sentence: () =>
+        'That is longer ago than a hand-over may be entered late. Whoever may correct hand-overs and returns can enter it. Nothing was changed.',
+      returnsToEntry: false,
+      ofStatedTime: true,
+    },
+    'booking.stopInvoiced': {
+      sentence: () =>
+        'Time after that is on an issued invoice already, so the charge cannot start again from then. Choose the day that invoice ends, or later, and bill the days before by hand. Nothing was changed.',
+      returnsToEntry: false,
+      ofStatedTime: true,
+    },
+    'booking.staleEvidence': {
+      sentence: () =>
+        'That entry was changed or taken off since you opened this. Open the record again. Nothing was changed.',
+      returnsToEntry: false,
+    },
     'booking.historicalOverlap': {
       sentence: (w) =>
         `${w.unit} was out on, or kept for, another booking at that time. Nothing was changed.`,
@@ -489,6 +514,9 @@ export function bookingVerb(operation: string): string {
         start: 'hand over',
         return: 'return',
         swap: 'exchange',
+        pause: 'mark as down',
+        resume: 'mark as working again',
+        correctActuals: 'take off',
       } as Record<string, string>
     )[operation] ?? operation
   );

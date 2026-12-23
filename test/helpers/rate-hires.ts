@@ -33,6 +33,8 @@ import {
   type PriceRuleChoice,
   type TimePriceUnit,
 } from '../../packages/customization/src/index.js';
+import { slotStopMember } from '../../packages/customization/src/booking-slot-stop.js';
+import { slotPauseMember } from '../../packages/customization/src/booking-slot-pause.js';
 import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-item.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
@@ -75,6 +77,10 @@ export interface HireRule {
   /** CREDIT-AHEAD-1: billed 28 days ahead by a rate plan bound as the Customize
    * form binds it, instead of the price rule of the other form. */
   readonly ahead?: { readonly keeps?: true; readonly minimumDays?: number };
+  /** PAUSE-RENT-1: it is recorded when the booked one does not work. */
+  readonly downTime?: true;
+  /** PAUSE-RENT-1: and its charge can stop before the return. */
+  readonly chargeStop?: true;
   /** FEE-28-1: names of percentages of the time in the same rule. */
   readonly percentages?: readonly string[];
   /** Its price rule goes live in a release of its own, which `remake`
@@ -169,14 +175,22 @@ export function composeHires(
     members.push(...(change.kind === 'changeSet' ? change.patches : [change]));
   };
   for (const type of types) {
-    add(
-      draftBookedRecord(authored, {
-        label: type.label,
-        customer: { target: NS + 'entity.party', label: 'Customer' },
-        booked: { newLabel: type.tools },
-        ...(type.exchange && { exchange: true as const }),
-      }),
-    );
+    const booked = draftBookedRecord(authored, {
+      label: type.label,
+      customer: { target: NS + 'entity.party', label: 'Customer' },
+      booked: { newLabel: type.tools },
+      ...(type.exchange && { exchange: true as const }),
+    });
+    assert.ok(booked.kind === 'changeSet');
+    const slot = `${NS}slot.${type.local}_${slotOf(type)}`;
+    add({
+      ...booked,
+      patches: [
+        ...booked.patches,
+        ...(type.downTime ? [slotPauseMember(slot, true)] : []),
+        ...(type.chargeStop ? [slotStopMember(slot, true)] : []),
+      ],
+    });
     if (type.contracted) {
       add({
         kind: 'declareLifecycle',
@@ -834,6 +848,8 @@ async function openHires(
       };
       return {
         recordId,
+        /** The record's own page. */
+        url: url.href,
         get,
         post,
         unit,

@@ -93,8 +93,8 @@ const stockOutArgs = ['stockOutItem', 'stockOutFrom', 'stockOutTo'] as const;
 const callKeys = {
   start: evidenceArgs,
   return: [...evidenceArgs, 'returnedQuantity'],
-  swap: [...evidenceArgs, 'replacementResourceId'],
-  pause: [...evidenceArgs, 'pauseReason'],
+  swap: [...evidenceArgs, 'replacementResourceId', 'endPause'],
+  pause: [...evidenceArgs, 'pauseReason', 'until'],
   resume: evidenceArgs,
   noShow: ['bookingId', 'bookingRevision', 'reason'],
   changeQuantity: ['bookingId', 'bookingRevision', 'quantity'],

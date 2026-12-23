@@ -1,4 +1,4 @@
-// postgres-suite: postgres-303 (estimate 200 s)
+// postgres-suite: postgres-307 (estimate 200 s)
 /**
  * CREDIT-AHEAD-1, the reader's question first: when an invoice for time billed
  * ahead can be issued, and so when there is anything to credit.

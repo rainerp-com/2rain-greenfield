@@ -24,6 +24,7 @@ import {
   normalizeApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
 import * as customization from '../../packages/customization/src/index.js';
+import { slotPauseMember } from '../../packages/customization/src/booking-slot-pause.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
   compileOpenItems,
@@ -265,6 +266,8 @@ export interface BillingDraftsOptions {
     /** BOOKED-STOCK-1: the role's exchange (the engine's `swap`), which no
      * Customize member makes yet, as a hand-built release has it. */
     readonly exchange?: boolean;
+    /** PAUSE-RENT-1: the role records down time, by the product's own member. */
+    readonly pause?: boolean;
     /** BILLING-MANY-1: a second tracked role on the agreement, Attachment. */
     readonly attachment?: boolean;
     /** LINKED-STEP-S2: a Pickup linked to its agreement, whose Complete also
@@ -341,6 +344,7 @@ export function possessionSlotPatches(
     ...(options.attachment
       ? [another(AGREEMENT, 'attachment', 'Attachment')]
       : []),
+    ...(options.pause ? [slotPauseMember(POSSESSION_SLOT, true)] : []),
   ];
 }
 

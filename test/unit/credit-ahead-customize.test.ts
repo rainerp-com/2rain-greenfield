@@ -31,6 +31,8 @@ import {
   UNUSED_TIME_LABEL,
   UNUSED_TIME_SENTENCE,
 } from '../../packages/customization/src/unused-time-draft.js';
+import { slotPauseTargets } from '../../packages/customization/src/booking-slot-pause.js';
+import { slotStopTargets } from '../../packages/customization/src/booking-slot-stop.js';
 import { AHEAD_PLAN, aheadPlan } from '../helpers/credit-ahead-plan.js';
 import { AHEAD, BRINGS_INVOICE } from '../helpers/credit-ahead-world.js';
 import { composeHires } from '../helpers/rate-hires.js';
@@ -39,11 +41,14 @@ type Row = Record<string, unknown>;
 const NS = 'northstar.app:';
 const own = (kind: string, name: string) => `${NS}${kind}.custom_hires_${name}`;
 /** The hires, their invoice and (or not) its credit note, before any rule. */
-function before(credits: boolean) {
+function before(
+  credits: boolean,
+  records?: { readonly downTime?: true; readonly chargeStop?: true },
+) {
   const { ahead: _ahead, ...booked } = AHEAD;
   void _ahead;
   const { before: authored } = composeHires(
-    [BRINGS_INVOICE, { ...booked, later: true, schedule: 'end' }],
+    [BRINGS_INVOICE, { ...booked, ...records, later: true, schedule: 'end' }],
     false,
     { credits },
   );
@@ -265,4 +270,25 @@ test('the assistant’s draft is the same change as the form’s', async () => {
   );
   assert.equal(proposal.status, 'parsed', JSON.stringify(proposal));
   assert.deepEqual((proposal as { patch: unknown }).patch, drafted[0]);
+});
+
+test('down time and a charge that stops early stay refused beside time billed ahead, whichever comes first', async () => {
+  const plain = before(true);
+  const rule = (await clicked(plain, FORM)).drafted as CustomizationPatch[];
+  const attempt = (authored: Row) =>
+    applyCustomizationPatches(authored as never, rule, undefined, true);
+  for (const [records, targets] of [
+    [{ downTime: true }, slotPauseTargets],
+    [{ chargeStop: true }, slotStopTargets],
+  ] as const) {
+    const refused = attempt(before(true, records));
+    assert.notEqual(refused.status, 'applied');
+    assert.match(JSON.stringify(refused), /in advance/u);
+    const billed = attempt(plain);
+    assert.ok(billed.status === 'applied', JSON.stringify(billed));
+    const [target] = targets(billed.authored as never).filter(
+      ({ slotId }) => slotId === own('slot', 'tools'),
+    );
+    assert.match(target?.problem ?? '', /in advance/u);
+  }
 });
