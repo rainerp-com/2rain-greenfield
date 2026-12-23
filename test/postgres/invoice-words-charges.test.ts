@@ -1,4 +1,4 @@
-// postgres-suite: postgres-271 (estimate 60 s)
+// postgres-suite: postgres-178 (estimate 60 s)
 /**
  * INVOICE-WORDS-1 on PostgreSQL, Generate charges: a person writes what a
  * drafted charge is for; Generate pressed again keeps it, Issue accepts it,
