@@ -97,7 +97,10 @@ export function costedStockWork({
   const header = (name: string, effective: string) => ({
     [field(`${name}_kind`)]: `${NS}:option.${name}_kind_manual`,
     [field(`${name}_currency`)]: 'CAD',
-    [field(`${name}_date`)]: new Date().toISOString().slice(0, 10),
+    // The company's day: in its evening the UTC day is already tomorrow.
+    [field(`${name}_date`)]: new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'America/Edmonton',
+    }).format(new Date()),
     [effective]: new Date().toISOString(),
   });
   async function takeOut(item: string, at: string, quantity: string) {
