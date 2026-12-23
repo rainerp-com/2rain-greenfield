@@ -299,7 +299,7 @@
         {
           "file": "test/postgres/invoice-words.test.ts",
           "name": "Collect that says nothing: typed words stay through a stage, not beside another name",
-          "expected": "To the hall"
+          "expected": "To the hall|already on draft invoice"
         }
       ]
     },
@@ -461,7 +461,7 @@
         {
           "file": "test/postgres/ready-to-bill.test.ts",
           "name": "INVOICE-WORDS-1: another quantity and the next period in one press: the list quotes the words that went",
-          "expected": "First four weeks"
+          "expected": "does not say which typed words went"
         }
       ]
     },

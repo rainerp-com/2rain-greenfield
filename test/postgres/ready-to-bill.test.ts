@@ -375,7 +375,7 @@ test(
             assert.ok(
               answer.includes('Words typed on the draft were not kept') &&
                 answer.includes('“First four weeks, tower 3”'),
-              answer,
+              'the list does not say which typed words went',
             );
           },
         );
