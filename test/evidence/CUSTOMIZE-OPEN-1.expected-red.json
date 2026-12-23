@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "packet": "CUSTOMIZE-OPEN-1",
+  "entries": [
+    {
+      "name": "builder-refuses-closed-type",
+      "file": "packages/customization/src/targets.ts",
+      "claim": "Reading only the record types to open Customize does not open it on a type nobody may change: were the filter dropped, the Builder would open on a built-in goods receipt and offer its forms there.",
+      "original": "    .filter((entity) => eligible(String(entity.entityId)))\n    .map((entity) => ({",
+      "replacement": "    .filter((entity) => eligible(String(entity.entityId)) || true)\n    .map((entity) => ({",
+      "test": {
+        "files": ["test/unit/customize-open.test.ts"],
+        "namePattern": "a built-in type nobody may change is refused by the Builder"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customize-open.test.ts",
+          "name": "CUSTOMIZE-OPEN-1: a built-in type nobody may change is refused by the Builder",
+          "expected": "the Builder opened on a type nobody may change"
+        }
+      ]
+    }
+  ]
+}
