@@ -221,3 +221,10 @@ Its one defect (which unit after an exchange with a cancelled booking) is cured 
 
 ## 262: BOOKING-EDGES-1 has finished at e471bc070
 After c817b71f5 only tests, shards, its record and `test/fixtures/stored-reads/older-designs.json` (533 lines) changed: merge it once more. GREEN-TAG-1's round 4 is code complete at 7724d9f0e, in review: merge it now.
+
+## 262: GREEN-TAG-1 ACCEPTED at 7724d9f0e (reviews/GREEN-TAG-1.md on origin/claude/review-GREEN-TAG-1). Merge it, then build this HERE
+1. **The "already open" take-over is missing in 262 today, silently.** A repair is already open for Loader 1; somebody presses "Not usable" on the check. The review says the repair will have the loader; the check lets go and the repair gets nothing, so "Back in service" by hand frees a broken loader. Build ruling 2 with its tests, red first: the open record takes the unit over when the step or the finished check lets it go, unless somebody else has it (then the page says who). Two traps: (a) if the opening record is NOT finished and has no step on the unit, it keeps the unit: skip the take-over, or the SQL refuses the whole step; (b) if the open record already has the unit by its own step, write no second hold.
+2. FACTS-1's readers 183 to 185 and its old copies 0255 and 0256 go when it joins.
+3. STEPS-1: a list AND an opened record on one action (none dropped without a word); three functions read only the first step over a link, the last decides. NEW: the unit is decided before the whole list; if a step IN the list exchanges or takes another unit, the answer must follow it: decide it just before the step that lets go, and test a list with an exchange in it.
+4. The owner sentence "Nobody has the unit" after a Return is untrue if the rental still has it by its own step: say "The check does not have it until ...".
+"All four pieces joined" means these are built too.
