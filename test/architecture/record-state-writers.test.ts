@@ -540,7 +540,8 @@ function liveSqlFunctions(): Map<string, { path: string; body: string }> {
 }
 
 // BOOKING-EDGES-1 (round 6, B1): the customer's door forgot it, and a unit
-// that a job had was freed. A mover added later fails here until it tells.
+// that a job had was freed. A mover added later fails here until it tells,
+// whether it is written with PERFORM or as one SELECT.
 test('every mover of a record tells what that record has, or says why it never has anything', () => {
   const untold: string[] = [];
   /** Each named move is told before the next one, close behind it. */
@@ -565,7 +566,7 @@ test('every mover of a record tells what that record has, or says why it never h
       untold.push(file);
   }
   const movers = [...liveSqlFunctions()].filter(([, { body }]) =>
-    /PERFORM north_star_internal\.record_transitions\(/u.test(body),
+    /\brecord_transitions\s*\(/u.test(body),
   );
   assert.ok(
     movers.some(([name]) => name === 'platform.contact_decide'),
@@ -574,11 +575,7 @@ test('every mover of a record tells what that record has, or says why it never h
   for (const [name, { path, body }] of movers)
     if (
       !SQL_STATE_WRITERS[path]?.holdsNothing &&
-      !tells(
-        body,
-        /PERFORM north_star_internal\.record_transitions\(/u,
-        /PERFORM north_star_internal\.record_hold_answered\(/u,
-      )
+      !tells(body, /\brecord_transitions\s*\(/u, /\brecord_hold_answered\s*\(/u)
     )
       untold.push(`${path}: ${name}`);
   assert.deepEqual(untold, [], 'a mover does not tell what its record has');

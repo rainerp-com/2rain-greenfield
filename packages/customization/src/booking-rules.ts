@@ -56,6 +56,7 @@ const stepAnswers = z
     z.strictObject({
       entity: id,
       action: z.string().trim().min(1).max(80),
+      link: id,
       keeps: z.boolean(),
     }),
   )
@@ -215,12 +216,13 @@ function blockSteps(source: Catalog, resourceEntity: string) {
       entity: step.entity,
       record: step.record,
       action: step.action,
+      link: step.link,
       operationLabel: step.operationLabel,
       target: step.target,
       from: step.edge.from,
       to: step.edge.to,
       ...(asksWhoHas(step) ? { answered: step.keeps } : {}),
-      proposed: step.proposed,
+      laterFrom: step.laterFrom,
     }));
 }
 type BlockStep = ReturnType<typeof blockSteps>[number];
@@ -233,8 +235,19 @@ export function askedByBlock(
   const stopped = new Set(predicate?.values ?? []);
   return steps.filter((s) => stopped.has(s.from) && stopped.has(s.to));
 }
-const answers = (a: Pick<StepAnswer, 'entity' | 'action'>, b: typeof a) =>
+/** What is proposed for a step the new list asks about: that its record keeps
+ * the resource, only when a later action of it moves it on from a stage of
+ * that very list. */
+export const proposesToKeep = (
+  { laterFrom }: Pick<BlockStep, 'laterFrom'>,
+  predicate: { readonly values: readonly string[] } | undefined,
+): boolean => laterFrom.some((from) => predicate?.values.includes(from));
+const answers = (
+  a: Pick<StepAnswer, 'entity' | 'action' | 'link'>,
+  b: typeof a,
+) =>
   a.entity === b.entity &&
+  a.link === b.link &&
   a.action.trim().toLowerCase() === b.action.trim().toLowerCase();
 
 /** The answers of a rule: given now, or as the live rule already has them.
@@ -260,12 +273,15 @@ function answersFor(
         .map((step) => ({
           entity: step.entity,
           action: step.action,
+          link: step.link,
           keeps:
             given.find((g) => answers(g, step))?.keeps ??
             step.answered === true,
         }))
         .sort((a, b) =>
-          `${a.entity} ${a.action}`.localeCompare(`${b.entity} ${b.action}`),
+          `${a.entity} ${a.action} ${a.link}`.localeCompare(
+            `${b.entity} ${b.action} ${b.link}`,
+          ),
         )
     : undefined;
 }
@@ -1031,6 +1047,7 @@ function saySteps(authored: Row, answer: StepAnswer) {
     for (const move of machine.transitions as Row[])
       if (answers({ ...answer, action: String(move.label) }, answer))
         for (const step of (move.linkedSteps ?? []) as Row[]) {
+          if (step.relationId !== answer.link) continue;
           delete step.keeps;
           if (answer.keeps) step.keeps = true;
         }

@@ -7,6 +7,9 @@
 import assert from 'node:assert/strict';
 import test, { after } from 'node:test';
 
+import pg from 'pg';
+
+import { manager } from '../helpers/booking-slot-ui-world.js';
 import { edgesWorld } from '../helpers/booking-edges-world.js';
 
 let opened: ReturnType<typeof edgesWorld> | undefined;
@@ -126,4 +129,77 @@ test('what was reviewed no longer holds at confirm: nothing moves, and the next 
     (await w.state(w.TYPES.job, a)) === 'closed' ? jobs[1]! : jobs[0]!;
   await press(left, GIVE, 'move');
   assert.equal(await w.state(w.TYPES.unit, unit), 'available');
+});
+
+test('a unit a job has, and a job that has one, are not merged away; let go, they are', async () => {
+  const w = await shared();
+  const { unit, jobs, press } = await jobsOn(w, 'H5', 1);
+  const other = await jobsOn(w, 'H6', 1);
+  const seen = async (type: string, duplicateId: string, keepId: string) => {
+    const answer = await w.world.runtime.entry.run(manager, (view) =>
+      w.world.runtime.recordMerges.preview(view, {
+        entityId: `northstar.app:entity.${type}`,
+        duplicateId,
+        keepId,
+      }),
+    );
+    assert.equal(answer.kind, 'preview', JSON.stringify(answer));
+    if (answer.kind !== 'preview') throw new Error('unreachable');
+    return answer.guards;
+  };
+  const [job, second] = [jobs[0]!, other.jobs[0]!];
+  assert.deepEqual(await seen(w.TYPES.unit, unit, other.unit), []);
+  await press(job, TAKE, 'move');
+  assert.deepEqual(
+    await seen(w.TYPES.unit, unit, other.unit),
+    ['held'],
+    'a unit is merged away under the job that has it',
+  );
+  assert.deepEqual(
+    await seen(w.TYPES.job, job, second),
+    ['held'],
+    'a job is merged away with the unit it has',
+  );
+  // The one that stays may have one itself.
+  assert.deepEqual(await seen(w.TYPES.unit, other.unit, unit), []);
+  // Among finished records that name a duplicate, say their customer, the
+  // guard names the one that still has a unit, and why.
+  const named = async (recordId: string) => {
+    const admin = new pg.Client({ connectionString: w.world.databaseUrl });
+    await admin.connect();
+    try {
+      await admin.query('BEGIN ISOLATION LEVEL READ COMMITTED');
+      await w.world.runtime.entry.run(manager, (view) =>
+        admin.query(
+          `SELECT set_config('north_star.tenant_id',$1,true),
+             set_config('north_star.environment_id',$2,true),
+             set_config('north_star.merging_names',$3,true)`,
+          [
+            view.tenantId,
+            view.environmentId,
+            JSON.stringify([
+              { e: `northstar.app:entity.${w.TYPES.job}`, r: recordId },
+              { e: `northstar.app:entity.${w.TYPES.job}`, r: second },
+            ]),
+          ],
+        ),
+      );
+      const refused = (await refusal(
+        admin.query(
+          "SELECT north_star_internal.require_record_archivable('','00000000-0000-0000-0000-000000000000')",
+        ),
+      )) as (Error & { detail?: string }) | null;
+      return refused && [refused.message, JSON.parse(refused.detail!)];
+    } finally {
+      await admin.end();
+    }
+  };
+  assert.deepEqual(await named(job), [
+    'merge.namedLive',
+    [{ r: job, why: 'held' }],
+  ]);
+  await press(job, GIVE, 'move');
+  assert.deepEqual(await seen(w.TYPES.unit, unit, other.unit), []);
+  assert.deepEqual(await seen(w.TYPES.job, job, second), []);
+  assert.equal(await named(job), null);
 });

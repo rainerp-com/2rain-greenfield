@@ -841,11 +841,16 @@ test('the assistant and the form draft the same two changes from the listed choi
     /Send for check on Jobs: After this, does this record still have the Fleet units\?/u,
   );
   assert.match(question.html, /name="keeps:0" value="no" checked/u);
-  const answer = { entity: step.entity, action: step.action, keeps: true };
+  const answer = {
+    entity: step.entity,
+    action: step.action,
+    link: step.link,
+    keeps: true,
+  };
   const answeredList = (await form(
     {
       ...chosen,
-      'step:0': `${step.entity} ${step.action}`,
+      'step:0': `${step.entity} ${step.link} ${step.action}`,
       'keeps:0': 'yes',
     },
     offered,

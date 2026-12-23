@@ -47,6 +47,9 @@ const ASKED: Answers = {
     open_item_supplied_lines`),
   "a supplier's credit still expected: `require_record_archivable`": words(`
     bill_clearing_claims stock_return_credit_uses stock_return_credits_due`),
+  'a record that has another one, or that another one has: `record_holds_among`, `require_record_archivable`':
+    words(`
+    record_holds`),
   'what a price rule charged and can still charge: `chargesSoFar`': words(`
     billing_charge_sets billing_service_coverage`),
   'stock and its cost, which moves with the part: `readMergeStock`': words(`

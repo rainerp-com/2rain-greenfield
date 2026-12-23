@@ -207,6 +207,7 @@ export const RECORD_MERGE_GUARDS: Readonly<Record<string, string>> = {
     'It has prices agreed for it, and agreed prices cannot move to another record.',
   fixedAsset:
     'It is a fixed asset that is still in the books, and its cost cannot move to another record. Dispose of it there first.',
+  held: 'Another record has it now, or it has another record itself, as a job has the unit it took. Finish or cancel the record that has the other one first.',
   stockUnit:
     'The two items are kept in different units, so one cannot stand in for the other.',
   stockNumbered:
@@ -261,6 +262,7 @@ export function mergeReason(
             booked: 'it has a booking that is held or confirmed',
             clock: 'somebody is clocked in on it',
             link: 'a customer link for it is still open',
+            held: 'it still has another record, or another record has it',
           }[kind] ??
           `whether all of it was billed could not be worked out${say ? ` (${say.replace(/\.$/u, '')})` : ''}, so open it and settle that first`),
     )

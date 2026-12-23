@@ -106,9 +106,10 @@ export function edgesRelease(
         offers,
         unit,
         predicate,
-        askedByBlock(block, predicate).map(({ entity, action }) => ({
+        askedByBlock(block, predicate).map(({ entity, action, link }) => ({
           entity,
           action,
+          link,
           keeps: said.has(`${entity} ${action}`),
         })),
       ),

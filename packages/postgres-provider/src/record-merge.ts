@@ -104,6 +104,7 @@ export type MergeGuard =
   | 'connection'
   | 'agreedPrices'
   | 'fixedAsset'
+  | 'held'
   | 'stockRight'
   | 'stockReviewed'
   | 'chargesUnread'
@@ -281,6 +282,7 @@ const GUARDS: Readonly<Record<string, MergeGuard>> = {
   'merge.connection': 'connection',
   'merge.agreedPrices': 'agreedPrices',
   'merge.fixedAsset': 'fixedAsset',
+  'merge.held': 'held',
 };
 
 /** The archive's own database guard, asked without archiving. */
@@ -369,7 +371,8 @@ async function liveOn(
     )
       .filter(
         ({ r, why }) =>
-          r !== duplicateId || !['out', 'booked', 'clock'].includes(why),
+          r !== duplicateId ||
+          !['out', 'booked', 'clock', 'held'].includes(why),
       )
       .map(({ r, why }) => ({ ...holders.get(r)!, why: [{ kind: why }] }));
   }

@@ -9,17 +9,24 @@ import test from 'node:test';
 
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import { diffSemanticModels } from '../../packages/compiler/src/index.js';
+import { customizationTargets } from '../../packages/customization/src/index.js';
 import { linkableMove } from '../../packages/canonical-model/src/linked-step.js';
 import { compiledMoveConditions } from '../../packages/canonical-model/src/move-condition.js';
+import { renderCustomizeScreen } from '../../apps/web/src/customize-screen.js';
 import {
   applyCustomizationPatches,
   customPermissionBindings,
 } from '../../packages/customization/src/apply.js';
 import {
+  askedByBlock,
   bookingRuleTargets,
   draftResourceStatusChange,
+  proposesToKeep,
 } from '../../packages/customization/src/booking-rules.js';
-import { liveMoveSteps } from '../../packages/customization/src/linked-step.js';
+import {
+  linkedStepTargets,
+  liveMoveSteps,
+} from '../../packages/customization/src/linked-step.js';
 import { renderReleaseDiff } from '../../packages/customization/src/render.js';
 import { moveConditionLines } from '../../packages/customization/src/guard-move.js';
 import { POSTING_RULE_LINKED_STEP_REFUSAL } from '../../packages/canonical-model/src/posting-rule.js';
@@ -515,7 +522,9 @@ const reads = (from: Row, to: Row) => {
 
 test('the stages that stop bookings and a step between them give the same design in either order, with the owner’s answer', () => {
   for (const keeps of [true, false]) {
-    const answer = [{ entity: JOB, action: 'Fetch unit', keeps }];
+    const answer = [
+      { entity: JOB, action: 'Fetch unit', link: UNIT_LINK, keeps },
+    ];
     const stepFirst = authored(
       apply(...FETCHING, step('Fetch unit', 'fetch_for_repair')),
     );
@@ -593,7 +602,7 @@ test('a list that leaves the meaning of a step in use open is refused by name, w
   assert.throws(() => list(now, LIST), said);
   // Written past the form and the assistant: refused where it is saved.
   const answered = list(now, LIST, [
-    { entity: JOB, action: 'Fetch unit', keeps: true },
+    { entity: JOB, action: 'Fetch unit', link: UNIT_LINK, keeps: true },
   ]) as unknown as { patches: { choices: Row | null }[] };
   const silent = structuredClone(answered);
   delete silent.patches.at(-1)!.choices!.steps;
@@ -619,9 +628,218 @@ test('a list that leaves the meaning of a step in use open is refused by name, w
   assert.throws(
     () =>
       list(now, LIST, [
-        { entity: JOB, action: 'Fetch unit', keeps: true },
-        { entity: JOB, action: 'Bring back', keeps: true },
+        { entity: JOB, action: 'Fetch unit', link: UNIT_LINK, keeps: true },
+        { entity: JOB, action: 'Bring back', link: UNIT_LINK, keeps: true },
       ]),
     /“Bring back” does not go between two of the stages/u,
   );
+});
+
+/** A unit with a third stage, and a job that takes it in, paints it and gives
+ * it back: three actions, each with a step. */
+const PAINT = 'In paint';
+const PAINTING = [
+  {
+    kind: 'extendLifecycle',
+    entity: UNIT,
+    states: [
+      { label: NEEDS, role: 'attention' },
+      { label: PAINT, role: 'attention' },
+    ],
+    transitions: [
+      { label: 'Report a fault', from: 'Available', to: NEEDS },
+      { label: 'Fetch for repair', from: NEEDS, to: 'In repair' },
+      { label: 'Paint', from: 'In repair', to: PAINT },
+      { label: 'Paint is dry', from: PAINT, to: 'Available' },
+    ],
+  },
+  {
+    kind: 'extendLifecycle',
+    entity: JOB,
+    states: [
+      { label: 'Fetched', role: 'inProgress' },
+      { label: 'Painting', role: 'inProgress' },
+    ],
+    transitions: [
+      { label: 'Fetch unit', from: 'Open', to: 'Fetched' },
+      { label: 'To paint', from: 'Fetched', to: 'Painting' },
+      { label: 'Finish', from: 'Painting', to: 'Closed' },
+    ],
+  },
+] as unknown as CustomizationPatch[];
+/** In the order a job does them. */
+const DONE = [
+  { action: 'Fetch unit', move: 'fetch_for_repair', from: 'needs_repair' },
+  { action: 'To paint', move: 'paint', from: 'in_repair', to: 'in_paint' },
+  { action: 'Finish', move: 'paint_is_dry', from: 'in_paint' },
+] as const;
+/** What the page asks when this is submitted: the action, and the answer that
+ * is ticked before the owner touches it; and what it says of that answer. */
+const asksFor = async (of: Row, submission: Record<string, string>) => {
+  const { html } = await renderCustomizeScreen(
+    {
+      status: () =>
+        Promise.resolve({
+          rollbackAvailable: false,
+          activeChain: [],
+          activeFence: 2,
+          upgrades: [],
+          upgradeRefusal: null,
+          activeReleaseId: 'r',
+          activeReleaseRoot: 'a'.repeat(64),
+          patches: [],
+        }),
+      targets: () => Promise.resolve(customizationTargets(of as never)),
+      draft: () => Promise.resolve({ status: 'refused', message: 'stop here' }),
+    } as unknown as Parameters<typeof renderCustomizeScreen>[0],
+    '/?customize',
+    { action: 'draft', ...submission },
+  );
+  return Object.fromEntries(
+    [
+      ...html.matchAll(
+        /<fieldset[^>]*data-linked-step-keeps[^>]*>.*?<\/fieldset>/gsu,
+      ),
+    ].map(([part]) => [
+      /<legend>(.*?) on Jobs:/u.exec(part)?.[1] ?? 'the step',
+      {
+        ticked: /value="(yes|no)" checked/u.exec(part)?.[1],
+        noLater: part.includes('No later action'),
+      },
+    ]),
+  );
+};
+const listForm = (of: Row, values: readonly string[]) => ({
+  kind: 'declareResourceBlock',
+  resourceEntity: UNIT,
+  statusField: bookingRuleTargets(of as never).blocks.find(
+    (b) => b.resourceEntity === UNIT,
+  )!.current!.predicate!.fieldId,
+  ...Object.fromEntries(values.map((value) => [`status:${value}`, 'on'])),
+});
+const YES = { ticked: 'yes', noLater: false };
+const NO = { ticked: 'no', noLater: true };
+
+test('the proposal looks at the list being chosen: the steps first and the list last, a list made longer, and a last action', async () => {
+  const steps = DONE.map(({ action, move }) => step(action, move));
+  const inUse = authored(apply(...PAINTING, ...steps));
+  const ALL = ['needs_repair', 'in_repair', 'in_paint'].map(stage);
+  assert.deepEqual(
+    await asksFor(inUse, listForm(inUse, ALL)),
+    { 'Fetch unit': YES, 'To paint': YES },
+    'with the list last, the page proposes that a job at work has nothing',
+  );
+  // One stage more than today: “Finish” starts in the very stage added.
+  assert.deepEqual(
+    await asksFor(inUse, listForm(inUse, ['in_repair', 'in_paint'].map(stage))),
+    { 'To paint': YES },
+    'with one stage added, the page proposes that a job at work has nothing',
+  );
+  // A job whose last action moves the unit never brings it back.
+  const last = authored(apply(...PAINTING, ...steps.slice(0, 2)));
+  assert.deepEqual(await asksFor(last, listForm(last, ALL)), {
+    'Fetch unit': YES,
+    'To paint': NO,
+  });
+});
+
+/** What the page reads for its questions: which steps are asked about, and
+ * the answer it proposes for each (the page itself is above). */
+const listAsks = (of: Row, values: readonly string[]) => {
+  const block = bookingRuleTargets(of as never).blocks.find(
+    (b) => b.resourceEntity === UNIT,
+  )!;
+  const chosen = {
+    fieldId: block.current!.predicate!.fieldId,
+    values: [...values] as [string, ...string[]],
+  };
+  return Object.fromEntries(
+    askedByBlock(block, chosen).map((one) => [
+      one.action,
+      proposesToKeep(one, chosen) ? 'yes' : 'no',
+    ]),
+  );
+};
+const stepAsks = (of: Row, { action, move }: (typeof DONE)[number]) => {
+  const offer = linkedStepTargets(of).find((one) => one.entityId === JOB)!;
+  const one = offer.steps.find(
+    (s) =>
+      s.link === UNIT_LINK &&
+      s.operation === `${NS}:operation.${TYPES.unit}_action_${move}`,
+  )!;
+  return one.asksKeeps
+    ? {
+        [action]: offer.moves
+          .find((m) => m.action === action)!
+          .movesLater?.includes(one.link)
+          ? 'yes'
+          : 'no',
+      }
+    : {};
+};
+
+test('in every order of three steps and their list, what is proposed is what the later actions do', () => {
+  const ALL = ['needs_repair', 'in_repair', 'in_paint'];
+  let orders = 0;
+  const go = (
+    done: readonly number[],
+    made: readonly CustomizationPatch[],
+    now: Row,
+  ) => {
+    if (done.length === 4) {
+      orders += 1;
+      return;
+    }
+    for (const next of [0, 1, 2, 3].filter((n) => !done.includes(n))) {
+      // Worked out here from the three actions themselves, not from the design.
+      const stops = next === 3 || done.includes(3) ? ALL : ['in_repair'];
+      const inPlace = [...done, next].filter((n) => n < 3);
+      const between = (n: number) =>
+        n < 2 && stops.includes(DONE[n]!.from) && stops.length === 3;
+      const proposal = (n: number) =>
+        inPlace.some((m) => m > n && stops.includes(DONE[m]!.from));
+      const asked = (next === 3 ? inPlace : [next]).filter(between);
+      const change = DONE[next];
+      const page = change
+        ? stepAsks(now, change)
+        : listAsks(now, ALL.map(stage));
+      const order = [...done, next].join(' ');
+      assert.deepEqual(
+        page,
+        Object.fromEntries(
+          asked.map((n) => [DONE[n]!.action, proposal(n) ? 'yes' : 'no']),
+        ),
+        `order ${order}: the page proposes what no action does`,
+      );
+      const patch = change
+        ? step(
+            change.action,
+            change.move,
+            asked.includes(next) && proposal(next),
+          )
+        : list(
+            now,
+            ALL.map(stage),
+            asked.map((n) => ({
+              entity: JOB,
+              action: DONE[n]!.action,
+              link: UNIT_LINK,
+              keeps: proposal(n),
+            })),
+          );
+      // The list takes a rule of the company off, so it is saved after all of
+      // its changes; a step is saved on the design as it stands.
+      go(
+        [...done, next],
+        [...made, patch],
+        authored(
+          change
+            ? applyCustomizationPatches(now as never, [patch], undefined, true)
+            : save(...PAINTING, ...made, patch),
+        ),
+      );
+    }
+  };
+  go([], [], authored(apply(...PAINTING)));
+  assert.equal(orders, 24);
 });

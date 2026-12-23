@@ -12,6 +12,7 @@ import {
 } from '../../../packages/customization/src/booking-states.js';
 import {
   askedByBlock,
+  proposesToKeep,
   draftResourcePlanChange,
   draftResourceStatusChange,
   type BookingRuleTargets,
@@ -5832,12 +5833,12 @@ function resourceStatusFrom(
     ? { fieldId: String(form.statusField), values }
     : undefined;
   const asked = block ? askedByBlock(block, predicate) : [];
-  const given = asked.flatMap(({ entity, action }, index) => {
+  const given = asked.flatMap(({ entity, action, link }, index) => {
     const said = form[`keeps:${String(index)}`];
     // The page names the step it asked about: another list meanwhile asks anew.
     return (said === 'yes' || said === 'no') &&
-      form[`step:${String(index)}`] === pair(entity, action)
-      ? [{ entity, action, keeps: said === 'yes' }]
+      form[`step:${String(index)}`] === pair(pair(entity, link), action)
+      ? [{ entity, action, link, keeps: said === 'yes' }]
       : [];
   });
   return { predicate, asked, given };
@@ -5847,7 +5848,7 @@ function resourceStatusFrom(
 function resourceStatusQuestion(
   form: CustomizeScreenSubmission,
   block: BookingRuleTargets['blocks'][number],
-  { asked, given }: ReturnType<typeof resourceStatusFrom>,
+  { asked, given, predicate }: ReturnType<typeof resourceStatusFrom>,
 ): string | null {
   if (!asked.length || given.length === asked.length) return null;
   const stage = (valueId: string) =>
@@ -5862,10 +5863,11 @@ function resourceStatusQuestion(
     .join('');
   const questions = asked
     .map((step, index) => {
-      const yes = step.answered ?? step.proposed;
+      const proposed = proposesToKeep(step, predicate);
+      const yes = step.answered ?? proposed;
       const answer = (keeps: boolean) =>
         `<label><input type="radio" name="keeps:${String(index)}" value="${keeps ? 'yes' : 'no'}"${keeps === yes ? ' checked' : ''}> ${keeps ? 'Yes, it keeps it.' : 'No, it passes it on.'} ${escapeHtml(keepsSentence(step.record, step.target, keeps))}</label>`;
-      return `<fieldset class="panel" data-linked-step-keeps><legend>${escapeHtml(`${step.action} on ${step.record}: ${keepsQuestion(step.target)}`)}</legend><p>${escapeHtml(`${step.action} also does ${step.operationLabel} on the ${step.target}, from ${stage(step.from)} to ${stage(step.to)}. It cannot be booked in either. ${step.answered === undefined ? keepsProposal(step.record, step.target, step.proposed) : `Its answer now is ${step.answered ? 'yes' : 'no'}.`}`)}</p><input type="hidden" name="step:${String(index)}" value="${escapeHtml(pair(step.entity, step.action))}">${answer(true)}${answer(false)}</fieldset>`;
+      return `<fieldset class="panel" data-linked-step-keeps><legend>${escapeHtml(`${step.action} on ${step.record}: ${keepsQuestion(step.target)}`)}</legend><p>${escapeHtml(`${step.action} also does ${step.operationLabel} on the ${step.target}, from ${stage(step.from)} to ${stage(step.to)}. It cannot be booked in either. ${step.answered === undefined ? keepsProposal(step.record, step.target, proposed) : `Its answer now is ${step.answered ? 'yes' : 'no'}.`}`)}</p><input type="hidden" name="step:${String(index)}" value="${escapeHtml(pair(pair(step.entity, step.link), step.action))}">${answer(true)}${answer(false)}</fieldset>`;
     })
     .join('');
   return `<form method="post"><p>${escapeHtml(asked.length === 1 ? 'An action in use changes its meaning with this list.' : 'Actions in use change their meaning with this list.')}</p>${hidden}${questions}<button>Review when it cannot be booked</button></form>`;

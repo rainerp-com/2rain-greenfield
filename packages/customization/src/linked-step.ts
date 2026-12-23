@@ -224,7 +224,13 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
           (op.effect as Row | undefined)?.kind === 'transitionStateEffect' &&
           targetOf((op.effect as Row).transition) === t.transitionId,
       );
-      const later = movesLater(source, machine, t);
+      const later = [
+        ...new Set(
+          laterMoves(source, machine, t).flatMap((one) =>
+            one.stopped ? [one.link] : [],
+          ),
+        ),
+      ].sort();
       // Rules 1 (no argument may rewrite the link), 6 and 7, and a move a
       // person confirms.
       return t.linkedSteps === undefined &&
@@ -350,12 +356,12 @@ export function stepEdge(
   }
   return null;
 }
-/** The links over which an action that can follow `after` moves the linked
- * record on from a stage that stops bookings. */
-function movesLater(source: unknown, machine: Row, after: Row): string[] {
+/** The steps, by link, of the actions that can follow `after`: the stage each
+ * moves the linked record on from, and whether it stops bookings today. */
+function laterMoves(source: unknown, machine: Row, after: Row) {
   const moves = rows(machine, 'transitions');
   const reached = new Set([targetOf(after.toState)]);
-  const links = new Set<string>();
+  const found: { link: string; from: string; stopped: boolean }[] = [];
   for (const state of reached)
     for (const move of moves) {
       if (targetOf(move.fromState) !== state) continue;
@@ -363,10 +369,15 @@ function movesLater(source: unknown, machine: Row, after: Row): string[] {
       if (move === after) continue;
       for (const step of rows(move, 'linkedSteps')) {
         const edge = stepEdge(source, String(step.operationId));
-        if (edge?.stopped.has(edge.from)) links.add(String(step.relationId));
+        if (edge)
+          found.push({
+            link: String(step.relationId),
+            from: edge.from,
+            stopped: edge.stopped.has(edge.from),
+          });
       }
     }
-  return [...links].sort();
+  return found;
 }
 
 /** A step an action does today that moves the linked record. */
@@ -375,6 +386,8 @@ export interface LiveMoveStep {
   /** The record type and action that do it, as `addLinkedStep` names them. */
   readonly entity: string;
   readonly action: string;
+  /** The link the step follows, which tells it from another of the action. */
+  readonly link: string;
   readonly record: string;
   readonly targetEntityId: string;
   readonly target: string;
@@ -385,8 +398,9 @@ export interface LiveMoveStep {
   readonly keeps: boolean;
   /** Its own action cancels the record, so it lets go whatever it does. */
   readonly cancels: boolean;
-  /** What the form proposes: a later action still moves the linked record. */
-  readonly proposed: boolean;
+  /** The stages from which a later action still moves the linked record on:
+   * the form proposes yes when the list being chosen has one of them. */
+  readonly laterFrom: readonly string[];
 }
 
 export function liveMoveSteps(source: unknown): LiveMoveStep[] {
@@ -412,6 +426,7 @@ export function liveMoveSteps(source: unknown): LiveMoveStep[] {
               stepId: String(step.stepId),
               entity,
               action: String(t.label),
+              link: String(step.relationId),
               record: labelOf('entities', 'entityId', entity),
               targetEntityId,
               target: labelOf('entities', 'entityId', targetEntityId),
@@ -424,9 +439,13 @@ export function liveMoveSteps(source: unknown): LiveMoveStep[] {
               edge,
               keeps: step.keeps === true,
               cancels: t.meaning === 'cancels',
-              proposed: movesLater(source, machine, t).includes(
-                String(step.relationId),
-              ),
+              laterFrom: [
+                ...new Set(
+                  laterMoves(source, machine, t).flatMap((one) =>
+                    one.link === step.relationId ? [one.from] : [],
+                  ),
+                ),
+              ].sort(),
             },
           ];
         }),
