@@ -127,6 +127,78 @@ function labelQuery(
   }
 }
 
+/**
+ * MERGE-RECORDS-1: the title and code this person may read, asked through one
+ * record. A field withheld from the person is left out, so nothing they are
+ * shown rests on it. Nothing is readable when the record is not.
+ */
+export async function readableLabelFields(
+  gateway: SemanticQueryGateway,
+  view: IssuedRequestRuntimeView,
+  entityId: string,
+  id: string,
+  company: string,
+): Promise<LabelFields> {
+  const fields = recordLabelFields(view, entityId);
+  const query = labelQuery(view, entityId, fields);
+  // A read that is refused shows nothing.
+  const row =
+    query &&
+    (await readLabelRow(gateway, view, query, id, company).catch(
+      () => undefined,
+    ));
+  return readableOf(row, fields);
+}
+
+/** The fields of `fields` that one read of a record really showed. */
+export function readableOf(
+  row: SemanticRecordDto | undefined,
+  fields: LabelFields,
+): LabelFields {
+  const may = (field: string | undefined) =>
+    field &&
+    row &&
+    field in row.values &&
+    !row.withheldFieldIds?.includes(field)
+      ? field
+      : undefined;
+  return { title: may(fields.title), code: may(fields.code) };
+}
+
+async function readLabelRow(
+  gateway: SemanticQueryGateway,
+  view: IssuedRequestRuntimeView,
+  query: RegisteredQueryDefinition,
+  id: string,
+  company: string,
+  includeArchived = false,
+  /** SHARED-NAMES-1: a person who may read names only gets just those. */
+  acceptNamesOnly = false,
+): Promise<SemanticRecordDto | undefined> {
+  const scope = query.legalEntityScope;
+  const result = await gateway.invoke(
+    view,
+    {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: query.queryId,
+      arguments: {
+        recordId: id,
+        ...(includeArchived ? { includeArchived: true } : {}),
+        ...(scope
+          ? {
+              [scope.operand.parameterId]:
+                scope.cardinality === 'exactlyOne' ? company : [company],
+            }
+          : {}),
+      },
+    },
+    ...(acceptNamesOnly ? [{ acceptNamesOnly }] : []),
+  );
+  return result.outcome === 'exact'
+    ? result.records.find((r) => r.recordId === id)
+    : undefined;
+}
+
 /** One record's label through the type's get, read as the person. */
 export async function readRecordLabel(
   gateway: SemanticQueryGateway,
@@ -137,32 +209,19 @@ export async function readRecordLabel(
   company: string,
   includeArchived = false,
 ): Promise<string> {
-  const scope = query.legalEntityScope;
   try {
-    const result = await gateway.invoke(
-      view,
-      {
-        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        queryId: query.queryId,
-        arguments: {
-          recordId: id,
-          ...(includeArchived ? { includeArchived: true } : {}),
-          ...(scope
-            ? {
-                [scope.operand.parameterId]:
-                  scope.cardinality === 'exactlyOne' ? company : [company],
-              }
-            : {}),
-        },
-        // SHARED-NAMES-1: only the title and the code are read from the answer,
-        // and `recordLabel` leaves out one that is not there.
-      },
-      { acceptNamesOnly: true },
-    );
+    // SHARED-NAMES-1: only the title and the code are read from the answer,
+    // and `recordLabel` leaves out one that is not there.
     return recordLabel(
-      result.outcome === 'exact'
-        ? result.records.find((r) => r.recordId === id)
-        : undefined,
+      await readLabelRow(
+        gateway,
+        view,
+        query,
+        id,
+        company,
+        includeArchived,
+        true,
+      ),
       fields,
     );
   } catch {
@@ -182,8 +241,11 @@ export async function readRecordLabels(
   ids: readonly string[],
   company: string,
   includeArchived = false,
+  /** The document's own number, for a type that has no code of its own. */
+  numberFieldId?: string,
 ): Promise<ReadonlyMap<string, string>> {
-  const fields = recordLabelFields(view, entityId);
+  const declared = recordLabelFields(view, entityId);
+  const fields = { ...declared, code: declared.code ?? numberFieldId };
   const labels = new Map<string, string>();
   const query =
     fields.title || fields.code

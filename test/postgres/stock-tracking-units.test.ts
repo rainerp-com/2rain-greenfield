@@ -49,6 +49,8 @@ test(
           itemLink: 'Stock item',
           homeLink: 'Kept at',
           outLink: 'Out at',
+          // UNIT-EXCHANGE-1: see the exchange below.
+          exchange: true,
         });
         assert.ok(booking);
         // BATCH-258: the same stock, drawn by "New record with a booked period".
@@ -156,11 +158,11 @@ test(
                   } as Record<string, ImmutableJsonValue>),
                 );
                 const press = async (
-                  verb: 'hold' | 'confirm' | 'start' | 'return',
+                  verb: 'hold' | 'confirm' | 'start' | 'return' | 'exchange',
                   args: Record<string, ImmutableJsonValue>,
                 ) => {
                   const stock =
-                    verb === 'start' || verb === 'return'
+                    verb === 'start' || verb === 'return' || verb === 'exchange'
                       ? await w.app.runtime.entry.run(MANAGER, (view) =>
                           w.app.runtime.operationGateway.previewUnitStock(
                             view,
@@ -168,6 +170,7 @@ test(
                             visit,
                             String(args.bookingId),
                             COMPANY,
+                            args.replacementResourceId as string | undefined,
                           ),
                         )
                       : null;
@@ -203,6 +206,13 @@ test(
                       bookingRevision: confirmed.revision,
                       reason: null,
                     }),
+                  exchange: (bookingRevision: number, other: string) =>
+                    press('exchange', {
+                      bookingId,
+                      bookingRevision,
+                      replacementResourceId: other,
+                      reason: null,
+                    }),
                   back: (bookingRevision: number) =>
                     press('return', {
                       bookingId,
@@ -211,7 +221,8 @@ test(
                     }),
                 };
               };
-              const visit = await book(await tool('d-2'));
+              const two = await tool('d-2');
+              const visit = await book(two);
               const gone = await visit.start();
               assert.deepEqual(await held(drill), {
                 'D-1': '1',
@@ -226,6 +237,24 @@ test(
               });
               // Renamed while it is out: it comes back as what left.
               const renamed = await tool('d-3');
+              // UNIT-EXCHANGE-1: each of the two moves under its own number.
+              const changed = await book(two);
+              const taken = await changed.start();
+              const { revision: now } = await changed.exchange(
+                taken.revision,
+                renamed,
+              );
+              assert.deepEqual(await held(drill), {
+                'D-1': '1',
+                'D-2': '1',
+                'D-3@out': '1',
+              });
+              await changed.back(now);
+              assert.deepEqual(await held(drill), {
+                'D-1': '1',
+                'D-2': '1',
+                'D-3': '1',
+              });
               const trip = await book(renamed);
               const away = await trip.start();
               const { revision } = await w.world.read('custom_tool', renamed);

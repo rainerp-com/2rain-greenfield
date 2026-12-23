@@ -31,6 +31,8 @@ export interface ClickedRecordDesign {
     readonly name: string;
     readonly amount: string;
     readonly prefix: string;
+    /** BILL-LINES-STAGE-1: the ticked boxes of "Billed in these stages". */
+    readonly stages?: readonly string[];
     /** OWNER-REPAIR-1: the payment applied to it, in the same design. */
     readonly payment?: {
       readonly name: string;
@@ -212,6 +214,8 @@ export async function clickRecordDesign(
       await o.fill('Invoice record name', design.invoice.name, form());
       await o.fill('Invoice amount per line', design.invoice.amount, form());
       await o.fill('Invoice number prefix', design.invoice.prefix, form());
+      for (const stage of design.invoice.stages ?? [])
+        await o.tick(stage, form());
       const { payment } = design.invoice;
       if (payment) {
         await o.fill('Payment record name', payment.name, form());
@@ -400,6 +404,8 @@ export async function clickBookingDesign(
     readonly booked: string;
     readonly title: string;
     readonly lateDays?: string;
+    /** UNIT-EXCHANGE-1: tick that the booked one can be exchanged. */
+    readonly exchange?: true;
   },
 ) {
   await openBuilder(o);
@@ -411,6 +417,11 @@ export async function clickBookingDesign(
     await o.fill(
       'Days a hand-over or return may be recorded late',
       design.lateDays,
+      form(),
+    );
+  if (design.exchange)
+    await o.tick(
+      'The booked one can be exchanged for another while the booking goes on',
       form(),
     );
   await o.press('Preview booking');

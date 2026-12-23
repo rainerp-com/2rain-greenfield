@@ -345,6 +345,70 @@ test(
           assert.match(settled, /"outcome":"succeeded"/u, settled);
           assert.equal((await totals(north.recordId))[0], '2');
 
+          // BATCH-260: a duplicate visit merged into the one that stays leaves
+          // the totals of its order, and the merge waits on that order's lock.
+          const twice = await order(COMPANY, 'Entered twice');
+          const kept = await created(
+            COMPANY,
+            twice.recordId,
+            'Open',
+            '4',
+            '2026-03-05',
+          );
+          const duplicate = await created(
+            COMPANY,
+            twice.recordId,
+            'Open',
+            '6',
+            '2026-03-05',
+          );
+          assert.deepEqual(await totals(twice.recordId), ['2', '10', '6']);
+          const pair = {
+            entityId: VISIT,
+            duplicateId: duplicate.recordId,
+            keepId: kept.recordId,
+          };
+          const { recordMerges } = world.runtime;
+          const shown = await world.runtime.entry.run(manager, (view) =>
+            recordMerges.preview(view, pair),
+          );
+          assert.ok(
+            shown.kind === 'preview' && shown.confirmation,
+            JSON.stringify(shown),
+          );
+          const { confirmation } = shown;
+          const reader = await pool.connect();
+          let merged;
+          try {
+            await reader.query('BEGIN');
+            await reader.query(
+              `SELECT 1 FROM north_star_module.${escapeIdentifier(await tableHolding(pool, twice.recordId))} WHERE record_id = $1 FOR NO KEY UPDATE`,
+              [twice.recordId],
+            );
+            const merging = world.runtime.entry.run(manager, (view) =>
+              recordMerges.confirm(view, {
+                ...pair,
+                ...confirmation,
+                requestKey: randomUUID(),
+              }),
+            );
+            await lockWaiters(pool, 1).catch(() =>
+              assert.fail('a merge did not wait on the lock of its order'),
+            );
+            assert.deepEqual(await totals(twice.recordId), ['2', '10', '6']);
+            await reader.query('COMMIT');
+            merged = await merging;
+          } finally {
+            await reader.query('ROLLBACK').catch(() => undefined);
+            reader.release();
+          }
+          assert.equal(merged.kind, 'merged', JSON.stringify(merged));
+          assert.deepEqual(
+            await totals(twice.recordId),
+            ['1', '4', '4'],
+            'a merged duplicate still stands in the totals of its order',
+          );
+
           // Grant in the order's company: the visits' read granted only in
           // South leaves North's total unreadable to the rule and withheld
           // on the page; granted in North, the rule decides again.

@@ -87,6 +87,11 @@ import {
   type SlotStockTarget,
 } from '../../../packages/customization/src/booking-slot-stock.js';
 import {
+  draftSlotExchange,
+  slotExchangeSentence,
+  type SlotExchangeTarget,
+} from '../../../packages/customization/src/booking-slot-exchange.js';
+import {
   SUGGESTED_WORK_LOG_CHOICES,
   workLogIds,
   workLogRevision,
@@ -267,6 +272,7 @@ interface CustomizationTargets {
   readonly documentGenerations?: ServiceTargets['documentGenerations'];
   readonly bookingSlotTasks?: ServiceTargets['bookingSlotTasks'];
   readonly bookingSlotStock?: ServiceTargets['bookingSlotStock'];
+  readonly bookingSlotExchange?: ServiceTargets['bookingSlotExchange'];
   readonly bookableResources?: ServiceTargets['bookableResources'];
   readonly bookingOwners?: ServiceTargets['bookingOwners'];
   readonly workLogs?: ServiceTargets['workLogs'];
@@ -451,6 +457,11 @@ import {
   previewFormula,
   type CustomizationPatch as FormulaPatch,
 } from '../../../packages/customization/src/index.js';
+import {
+  BILL_STAGES_HINT,
+  billStagesSentence,
+} from '../../../packages/customization/src/bill-stage-words.js';
+import type { BillStage } from '../../../packages/canonical-model/src/bill-stages.js';
 import { collectForms, collectSubmission } from './customize-collect-form.js';
 import { timeBillingSubmission } from './customize-time-billing-form.js';
 import {
@@ -1163,10 +1174,19 @@ export async function renderCustomizeScreen(
               targets,
               String(submission.label ?? '').trim(),
               timeBillingSubmission(submission),
+              billStageAnswers(submission),
             );
+            const timed = targets.find(
+              (t) => t.mapping === submission.timeMapping,
+            );
+            const stages =
+              member.target.kind === 'bill' &&
+              !('approved' in member.target.lines)
+                ? billStagesSentence(timed?.stages, member.gate?.states)
+                : '';
             return drafted(
               await service.draft(member, 'visualBuilder', undefined, actor),
-              `<section class="panel" aria-label="Clocked time button preview"><p>${escapeHtml(`“${member.label}” bills the time clocked on a record once, onto a draft invoice: ${targets.find((t) => t.mapping === submission.timeMapping)?.description ?? ''}.`)}</p><p>A person confirms each press. Issuing the invoice is a separate action.</p></section>`,
+              `<section class="panel" aria-label="Clocked time button preview"><p>${escapeHtml(`“${member.label}” bills the time clocked on a record once, onto a draft invoice: ${timed?.description ?? ''}.`)}</p>${stages ? `<p>${escapeHtml(stages)}</p>` : ''}<p>A person confirms each press. Issuing the invoice is a separate action.</p></section>`,
             );
           }
           if (submission.billMapping !== undefined) {
@@ -1184,19 +1204,23 @@ export async function renderCustomizeScreen(
               if (!answered)
                 return page(
                   'Choose the discount',
-                  lineBillingDiscounts(chosen, String(submission.label ?? '')) +
-                    backLink(),
+                  lineBillingDiscounts(
+                    chosen,
+                    String(submission.label ?? ''),
+                    billStageAnswers(submission),
+                  ) + backLink(),
                 );
             }
-            const { member, description, discounts } = draftLineBilling(
+            const { member, description, discounts, stages } = draftLineBilling(
               lineBilling,
               String(submission.billMapping),
               String(submission.label ?? ''),
               discountAnswers(chosen, submission),
+              billStageAnswers(submission),
             );
             return drafted(
               await service.draft(member, 'visualBuilder', undefined, actor),
-              `<section class="panel" aria-label="Billing button preview"><p>${escapeHtml(description)}</p>${discounts.map((d) => `<p>${escapeHtml(d)}</p>`).join('')}<p>Confirmation drafts a separate invoice for this record. Issuing it is a separate action.</p></section>`,
+              `<section class="panel" aria-label="Billing button preview"><p>${escapeHtml(description)}</p>${discounts.map((d) => `<p>${escapeHtml(d)}</p>`).join('')}${stages ? `<p>${escapeHtml(stages)}</p>` : ''}<p>Confirmation drafts a separate invoice for this record. Issuing it is a separate action.</p></section>`,
             );
           }
           const targets = (await loadTargets()).documentGenerations ?? [];
@@ -1299,6 +1323,27 @@ export async function renderCustomizeScreen(
             ),
           );
         }
+        if (
+          submission.kind === 'addBookingSlotTasks' &&
+          submission.exchangeAction
+        )
+          return drafted(
+            await service.draft(
+              draftSlotExchange(
+                (await loadTargets()).bookingSlotExchange ?? [],
+                {
+                  action:
+                    submission.exchangeAction === 'stopExchange'
+                      ? 'stopExchange'
+                      : 'allowExchange',
+                  slotId: String(submission.slotId ?? ''),
+                },
+              ),
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
         if (submission.kind === 'addBookingSlotTasks') {
           const targets = (await loadTargets()).bookingSlotTasks ?? [];
           return drafted(
@@ -2121,6 +2166,7 @@ function overviewGroups(
         bookingRoleForm(targets),
         bookingSlotTasksForms(targets.bookingSlotTasks ?? []),
         bookingSlotStockForms(targets.bookingSlotStock ?? []),
+        bookingSlotExchangeForms(targets.bookingSlotExchange ?? []),
         bookingStatesForms(targets.bookingStates ?? []),
         resourcePlanForms(targets.bookingRules?.blocks ?? []),
         metricPicker(targets),
@@ -3782,6 +3828,10 @@ function describe(patch: PatchSummary): string {
       return 'Booking role: adds Hold, Confirm and Cancel';
     case 'addBookingSlotTasks': {
       const { choices } = patch as { choices?: object };
+      if (choices && 'exchange' in choices)
+        return choices.exchange
+          ? 'The booked record can be exchanged for another'
+          : 'The booked record can no longer be exchanged';
       return choices && 'stock' in choices
         ? choices.stock
           ? 'Hand over and Return move stock'
@@ -5460,9 +5510,49 @@ export function lineFillEditor(offer: LineFillOffer): string {
   return `<form method="post"><fieldset class="panel"><legend>${escapeHtml(`${offer.recordLabel}: fill lines from its ${offer.sourceLabel}`)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareLineFill"><input type="hidden" name="offer" value="${escapeHtml(offer.key)}"><label>How many to make <select name="quantity">${options(offer.quantities)}</select></label><label>How many one ${escapeHtml(offer.sourceLabel)} makes <select name="batch"><option value="">One</option>${options(offer.batches)}</select></label>${pairs}<label>When the ${escapeHtml(offer.recordLabel)} already has lines <select name="mode"><option value="emptyOnly" selected>Fill only a ${escapeHtml(offer.recordLabel)} with no filled lines</option><option value="append">Add after its lines (the same ${escapeHtml(offer.sourceLabel)} once until it changes)</option></select></label><label>Rounding <select name="round"><option value="halfUp" selected>To the nearest (half up)</option><option value="up">Up, to whole units</option></select></label><p>Offer the button while the ${escapeHtml(offer.recordLabel)} is</p>${states}<button class="primary-action">Review fill</button></fieldset></form>${backLink()}`;
 }
 
+/**
+ * BILL-LINES-STAGE-1: "Billed in these stages", the same boxes for lines and
+ * for clocked time. The names carry the stage, so a box is never read as one
+ * of another record.
+ */
+const billStageBoxes = (legend: string, stages: readonly BillStage[]) =>
+  `<fieldset><legend>${escapeHtml(legend)}</legend><p>${escapeHtml(BILL_STAGES_HINT)}</p>${stages
+    .map(
+      (s) =>
+        `<label><input type="checkbox" name="billStage_${escapeHtml(s.id)}" value="${escapeHtml(s.id)}"> ${escapeHtml(s.label)}</label>`,
+    )
+    .join(' ')}</fieldset>`;
+
+/** One group of boxes for each record type that has stages. */
+function lineBillingStages(targets: readonly LineBillingTarget[]): string {
+  const groups = new Map(
+    targets.flatMap((t) => (t.stages?.length ? [[t.source, t] as const] : [])),
+  );
+  return [...groups.values()]
+    .map((t) =>
+      billStageBoxes(
+        `${t.description.split(' → ')[0]!}: billed in these stages`,
+        t.stages!,
+      ),
+    )
+    .join('');
+}
+
+/** The ticked stages; undefined when none is. */
+export function billStageAnswers(
+  submission: Readonly<Record<string, unknown>>,
+): readonly string[] | undefined {
+  const chosen = Object.entries(submission).flatMap(([name, value]) =>
+    name.startsWith('billStage_') && typeof value === 'string' && value
+      ? [value]
+      : [],
+  );
+  return chosen.length ? chosen : undefined;
+}
+
 function lineBillingForm(targets: readonly LineBillingTarget[]): string {
   if (!targets.length) return '';
-  return `<form method="post"><fieldset class="panel"><legend>Bill lines on an invoice</legend><p>Add a button to a record you built. After confirmation, it drafts the line amounts for that customer in the record’s currency, earned on the day you press it. This creates a separate draft for this record. It does not issue an invoice or add to another record’s draft.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><label>Record, invoice, amount, customer and currency <select name="billMapping" required><option value="">Choose a billing rule</option>${options(targets.map((t) => [lineBillingKey(t), t.description] as const))}</select></label><label>Button name <input required name="label" maxlength="60" placeholder="Bill lines"></label><button type="submit">Preview change</button></fieldset></form>`;
+  return `<form method="post"><fieldset class="panel"><legend>Bill lines on an invoice</legend><p>Add a button to a record you built. After confirmation, it drafts the line amounts for that customer in the record’s currency, earned on the day you press it. This creates a separate draft for this record. It does not issue an invoice or add to another record’s draft.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><label>Record, invoice, amount, customer and currency <select name="billMapping" required><option value="">Choose a billing rule</option>${options(targets.map((t) => [lineBillingKey(t), t.description] as const))}</select></label><label>Button name <input required name="label" maxlength="60" placeholder="Bill lines"></label>${lineBillingStages(targets)}<button type="submit">Preview change</button></fieldset></form>`;
 }
 
 /**
@@ -5495,7 +5585,7 @@ export function timeBillingForms(
                 )
                 .join(' ')}`
             : ''
-        }${t.roles ? `<label>Posts to <select name="timeRole" required><option value="">Choose an account role</option>${timeOptions(t.roles)}</select></label>` : ''}${t.taxed ? '<label>Tax code <input required name="timeTax" maxlength="64"></label>' : ''}<label>Button name <input required name="label" maxlength="60" placeholder="Bill time"></label><button type="submit">Preview change</button></fieldset></form>`,
+        }${t.stages?.length ? billStageBoxes('Billed in these stages', t.stages) : ''}${t.roles ? `<label>Posts to <select name="timeRole" required><option value="">Choose an account role</option>${timeOptions(t.roles)}</select></label>` : ''}${t.taxed ? '<label>Tax code <input required name="timeTax" maxlength="64"></label>' : ''}<label>Button name <input required name="label" maxlength="60" placeholder="Bill time"></label><button type="submit">Preview change</button></fieldset></form>`,
     )
     .join('');
 }
@@ -5508,6 +5598,7 @@ export function timeBillingForms(
 function lineBillingDiscounts(
   target: LineBillingTarget,
   label: string,
+  stages: readonly string[] | undefined,
 ): string {
   const NONE = ['none', 'None: leave it blank'] as const;
   const fields = (target.discounts ?? []).map((d, i) => {
@@ -5519,7 +5610,7 @@ function lineBillingDiscounts(
         : `<p>${escapeHtml(`${d.from[0]!.label} is filled in, because it is the only value that fits and has the same name.`)}</p>`;
     return `<label>${escapeHtml(`What fills ${d.intoLabel} on the invoice`)} <select name="billDiscount${String(i)}" required>${d.preselected === undefined ? '<option value="">Choose one</option>' : ''}${options([...d.from.map((f) => [f.id, f.label] as const), NONE], d.preselected)}</select></label>${said}`;
   });
-  return `${pageHeading('Choose the discount', 'Nothing is drafted yet')}<form method="post"><fieldset class="panel"><legend>Discounts on the invoice</legend><p>${escapeHtml(target.description)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="billMapping" value="${escapeHtml(lineBillingKey(target))}"><input type="hidden" name="label" value="${escapeHtml(label)}">${fields.join('')}<p>Choose the discount the customer gets, not one you get from a supplier. A line is billed only when the invoice then comes to exactly the amount you chose to bill.</p><button type="submit">Preview change</button></fieldset></form>`;
+  return `${pageHeading('Choose the discount', 'Nothing is drafted yet')}<form method="post"><fieldset class="panel"><legend>Discounts on the invoice</legend><p>${escapeHtml(target.description)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="billMapping" value="${escapeHtml(lineBillingKey(target))}"><input type="hidden" name="label" value="${escapeHtml(label)}">${(stages ?? []).map((s) => `<input type="hidden" name="billStage_${escapeHtml(s)}" value="${escapeHtml(s)}">`).join('')}${fields.join('')}<p>Choose the discount the customer gets, not one you get from a supplier. A line is billed only when the invoice then comes to exactly the amount you chose to bill.</p><button type="submit">Preview change</button></fieldset></form>`;
 }
 
 /** The answers of that form, by the invoice's discount field. */
@@ -6224,6 +6315,39 @@ function bookingSlotStockForms(targets: readonly SlotStockTarget[]): string {
         ? `<form method="post"><fieldset class="panel"><legend>Stop moving stock with ${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}</legend><p>Hand over and Return stay, and move no stock. This cannot go live while a ${escapeHtml(t.resourceLabel)} is handed over: return it first.</p>${head}<input type="hidden" name="stockAction" value="unlinkStock"><button>Review removal</button></fieldset></form>`
         : '';
       return link + stop;
+    })
+    .join('');
+}
+
+/** UNIT-EXCHANGE-1: whether a tracked role's booked record can be exchanged. */
+function bookingSlotExchangeForms(
+  targets: readonly SlotExchangeTarget[],
+): string {
+  return targets
+    .map((t) => {
+      const name = `${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}`;
+      const form = (
+        action: string,
+        legend: string,
+        words: string,
+        button: string,
+      ) =>
+        `<form method="post"><fieldset class="panel"><legend>${legend}</legend><p>${escapeHtml(words)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}"><input type="hidden" name="exchangeAction" value="${action}"><button>${button}</button></fieldset></form>`;
+      if (t.allowed)
+        return form(
+          'stopExchange',
+          `Stop exchanging ${name}`,
+          `The Exchange button goes. A ${t.resourceLabel} that is out stays out, and its Return works as before.`,
+          'Review removal',
+        );
+      return t.problem
+        ? `<fieldset class="panel"><legend>Exchange ${name}</legend><p>${escapeHtml(t.problem)}</p></fieldset>`
+        : form(
+            'allowExchange',
+            `Exchange ${name}`,
+            slotExchangeSentence(t),
+            'Review exchange',
+          );
     })
     .join('');
 }

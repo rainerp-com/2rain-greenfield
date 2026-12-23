@@ -567,7 +567,8 @@ test('SCHED-3A: scheduled work is switched off: no product code registers it or 
     'packages/*/src/**/*.ts',
   ]).filter(
     (file) =>
-      !/postgres-provider\/src\/(?:schedules|standing-authority)\.ts$/u.test(
+      // DAILY-STEP's own file: test/unit/daily-work.test.ts holds that nothing calls it.
+      !/postgres-provider\/src\/(?:schedules|standing-authority|daily-items)\.ts$/u.test(
         file,
       ) &&
       /scheduleWorkRegistration|standingRunEntry|standingRunIdentity|PostgresStandingAuthorities/u.test(

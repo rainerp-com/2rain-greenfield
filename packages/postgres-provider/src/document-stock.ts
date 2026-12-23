@@ -271,6 +271,9 @@ export interface DocumentStockImage {
   effectiveAt: string;
   lines: DocumentStockLine[];
   digest: string;
+  /** MERGE-RECORDS-1: the merged parts among the goods put back, each with the
+   * one it comes in as, once the person has read it (`landed`). */
+  leads?: ReadonlyMap<string, string>;
   prior: string;
   original?: { record: string; transaction: string; revision: number };
   /** RETURN-PART-1: what each original line took, and the stored lines that
@@ -283,6 +286,24 @@ export interface DocumentStockImage {
     positions?: ReadonlyMap<string, BackPosition>;
   };
   references: string;
+}
+/** The review of goods put back that names where they land: a confirmation
+ * given before a part was merged away is not one for the part that stayed. */
+export function landed(
+  image: DocumentStockImage,
+  leads: ReadonlyMap<string, string>,
+): DocumentStockImage {
+  return leads.size
+    ? {
+        ...image,
+        leads,
+        digest: createHash('sha256')
+          .update(
+            canonicalize({ image: image.digest, leads: [...leads].sort() }),
+          )
+          .digest('hex'),
+      }
+    : image;
 }
 /** The one status whose stock is offered; every other one holds it back. */
 const OFFERED_STATUS = 'location_status_usable';

@@ -14,6 +14,9 @@ import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { lowerQueryPredicate } from '../../packages/compiler/src/predicate-lowering.js';
 import { postedDeliveryPath } from '../../packages/canonical-model/src/posted-delivery.js';
 import { publishInflowDesign } from '../helpers/staff-fresh-inflow.js';
+import { fulfillmentTable } from '../../packages/postgres-provider/src/fulfillment.js';
+import { owedTerms } from '../../packages/postgres-provider/src/record-merge-owed.js';
+import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/index.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
   planGrant,
@@ -280,6 +283,65 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         [COMPOSED_APPLICATION_INVENTORY_SCOPE.timeZone],
       );
       assert.ok(today);
+      // MERGE-RECORDS-1: what came in and is on no issued bill keeps its
+      // item where it is, though the receipt is posted and in its last stage.
+      for (const type of ['party', 'item'])
+        for (const action of ['archive', 'update'])
+          await grant(ns + 'permission.' + type + '_' + action);
+      const spare = await create('item', {
+        sku: 'SPARE',
+        name: 'Spare',
+        base_unit: 'EA',
+      });
+      const asked = async () => {
+        const shown = await visit(
+          '/?' +
+            new URLSearchParams({
+              merge: ids.item,
+              type: ns + 'entity.item',
+              keep: spare,
+            }).toString(),
+        );
+        assert.match(shown.html, /cannot be merged yet/u);
+        return shown.html.includes(ids.delivery);
+      };
+      // The two pilots answer in turn, and later steps count on whose turn
+      // it is: both are asked, and both say the same.
+      const receiptInTheWay = async () => {
+        const [one, two] = [await asked(), await asked()];
+        assert.equal(one, two);
+        return one;
+      };
+      assert.ok(await receiptInTheWay(), 'an unbilled receipt was not named');
+      // Only the order names the supplier: it is asked for its receipts too.
+      const storage = (
+        await pool.query<{ plan: StorageTargetPayloadV1 }>(
+          `SELECT convert_from(blob.canonical_bytes,'UTF8')::jsonb AS plan
+             FROM platform.tenant_release_projection_links l
+             JOIN platform.tenant_release_chunk_links c USING (tenant_id,environment_id,release_id,projection_instance_id)
+             JOIN platform.release_artifact_blobs blob ON blob.content_hash=c.chunk_hash AND blob.artifact_kind='projectionChunk'
+            WHERE l.release_id=$1 AND l.projection_family_id='northstar.compiler:projection-family.storage-target'`,
+          [published.release],
+        )
+      ).rows[0]!.plan;
+      const orderOwes = async (db: Pick<typeof pool, 'query'> = pool) => {
+        const order = storage.entities.find(
+          (e) => e.entityId === ns + 'entity.custom_source_requests',
+        )!;
+        const values: unknown[] = [ids.order];
+        const terms = owedTerms(
+          { definition, storage },
+          order,
+          'o',
+          (value) => '$' + String(values.push(value)),
+        );
+        const { rows } = await db.query<{ owed: boolean }>(
+          `SELECT ${terms.join(' OR ')} AS owed FROM ${fulfillmentTable(order)} o WHERE o.record_id=$1`,
+          values,
+        );
+        return rows[0]!.owed;
+      };
+      assert.equal(await orderOwes(), true, 'its supplier could merge away');
       const parent = await create(
         name,
         { name: 'First batch', currency: 'CAD', document_date: today.day },
@@ -2009,6 +2071,69 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         { entries: 2, claims: 1, settlements: 2, issues: 1 },
         'the approved issue did not post exactly one claimed entry',
       );
+      assert.equal(await receiptInTheWay(), false);
+      assert.equal(await orderOwes(), false);
+      // What went back to the supplier is not owed a bill: of 5 received one
+      // went back, and 4 are billed; with 3 billed, one is still owed. No
+      // action of this release sends such goods back, so the movement a later
+      // one writes is stored here and taken away again.
+      const trial = await pool.connect();
+      try {
+        await trial.query('BEGIN');
+        await trial.query("SET LOCAL session_replication_role='replica'");
+        const of = (id: string) =>
+          storage.entities.find((e) => e.entityId === ns + 'entity.' + id)!;
+        const columnOf = (id: string, fieldId: string) =>
+          '"' +
+          of(id).columns.find(
+            (c) => c.canonicalFieldId === ns + 'field.' + fieldId,
+          )!.physicalName +
+          '"';
+        const billed = columnOf(name + '_lines', name + '_lines_billed');
+        const oneLess = () =>
+          trial.query(
+            `UPDATE ${fulfillmentTable(of(name + '_lines'))} SET ${billed}=${billed}-1 WHERE record_id=$1`,
+            [parts.idsForLines[1]],
+          );
+        const moved = (field: string) =>
+          columnOf('inventory_movement', 'inventory_movement_' + field);
+        await oneLess();
+        assert.equal(await orderOwes(trial), true, 'one of five has no bill');
+        const { rows: columns } = await trial.query<{ name: string }>(
+          `SELECT quote_ident(attname) AS name FROM pg_attribute
+            WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped AND attgenerated=''`,
+          [fulfillmentTable(of('inventory_movement'))],
+        );
+        const bare = (quotedName: string) => quotedName.replaceAll('"', '');
+        const replaced = new Map([
+          ['record_id', 'gen_random_uuid()'],
+          [bare(moved('quantity_delta')), '-1'],
+          [bare(moved('source_id')), 'gen_random_uuid()'],
+          [bare(moved('source_line')), 'gen_random_uuid()'],
+          [bare(moved('reversal_of_movement_id')), 'g.record_id'],
+        ]);
+        const back = await trial.query(
+          `INSERT INTO ${fulfillmentTable(of('inventory_movement'))} (${columns.map((c) => c.name).join()})
+           SELECT ${columns.map((c) => replaced.get(bare(c.name)) ?? 'g.' + c.name).join()}
+             FROM ${fulfillmentTable(of('inventory_movement'))} g WHERE g.${moved('source_line')}::text=$1`,
+          [ids.deliveryLine],
+        );
+        assert.equal(back.rowCount, 1);
+        assert.equal(
+          await orderOwes(trial),
+          false,
+          'goods that went back were still owed a bill',
+        );
+        await oneLess();
+        assert.equal(
+          await orderOwes(trial),
+          true,
+          'one kept piece has no bill',
+        );
+      } finally {
+        await trial.query('ROLLBACK');
+        trial.release();
+      }
       const stored = (
         await pool.query(
           `SELECT g.grant_id::text, g.consumed_xact IS NOT NULL AS consumed,

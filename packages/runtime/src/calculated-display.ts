@@ -8,6 +8,7 @@ import {
   parseCalculatedDisplayProjection,
   type CalculatedDisplayProjectionEntry,
 } from '../../canonical-model/src/calculated-display-projection.js';
+import { itemCostFieldIds } from './item-costs.js';
 import type { RequestRuntimeView } from './request-runtime-view.js';
 import type {
   RegisteredQueryDefinition,
@@ -88,8 +89,16 @@ export function withCalculatedDisplay(
       );
     return coefficient;
   };
+  // COST-HIDDEN-1: the gateway took a cost this one is worked out from out of
+  // the query, so it is not worked out; the answer names it as withheld.
+  const costs = itemCostFieldIds(view);
+  const takenOut = ({ operand }: BoundDisplayOperand) =>
+    operand.kind === 'field' &&
+    costs.has(operand.fieldId) &&
+    !selected.has(operand.fieldId);
   const values = { ...record.values };
   for (const { declaration, left, right, readSinks } of fields) {
+    if (takenOut(left) || takenOut(right)) continue;
     if (
       declaration.entityId !== record.entityId ||
       !readSinks.some(

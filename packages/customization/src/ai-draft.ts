@@ -32,6 +32,7 @@ import {
   lineBillingKey,
 } from './document-generation-draft.js';
 import { draftSlotStock } from './booking-slot-stock.js';
+import { draftSlotExchange } from './booking-slot-exchange.js';
 import { draftBookingSlotTasksChoice } from './booking-slot-tasks-draft.js';
 import { draftReport } from './report-revision.js';
 import {
@@ -366,6 +367,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
                     customerLabel,
                   }),
                 ),
+                ...(offer.invoice.stages && {
+                  stages: offer.invoice.stages.map(({ label, cancelled }) => ({
+                    label,
+                    ...(cancelled && { cancelled }),
+                  })),
+                }),
               }),
             }),
           ),
@@ -638,11 +645,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
     // AI-BUILDER-PARITY-1: the Customize screen's billing button choices.
     ...(targets.lineBilling?.length
       ? [
-          "Billing buttons that draft a separate invoice from a record's lines (declareDocumentGeneration with label and billMapping):",
+          "Billing buttons that draft a separate invoice from a record's lines (declareDocumentGeneration with label and billMapping; whenStates optionally lists the stages it is billed in, from stages):",
           ...targets.lineBilling.map((t) =>
             JSON.stringify({
               billMapping: lineBillingKey(t),
               description: t.description,
+              ...(t.stages && { stages: t.stages }),
               ...(t.discounts?.length && {
                 billDiscounts: t.discounts.map((d) => ({
                   into: d.into,
@@ -658,7 +666,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
     // HOURS-TO-BILL-1: the Customize screen's clocked-time button choices.
     ...(targets.timeBilling?.length
       ? [
-          'Buttons that bill the time clocked on a record (declareDocumentGeneration with label and time: {mapping, rate, rounding: exact or quarterHourUp, detail: entry, person or total, approvedStates?, describe?, roleId? when roles are listed, taxCode? when taxed}); copy mapping and rate exactly:',
+          'Buttons that bill the time clocked on a record (declareDocumentGeneration with label, whenStates? (from stages: the stages it is billed in; never with approvedStates) and time: {mapping, rate, rounding: exact or quarterHourUp, detail: entry, person or total, approvedStates?, describe?, roleId? when roles are listed, taxCode? when taxed}); copy mapping and rate exactly:',
           ...targets.timeBilling.map((t) => JSON.stringify(t)),
         ]
       : []),
@@ -686,6 +694,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Booking roles that track hand-over and return, for the stock each moves (addBookingSlotTasks with action linkStock or unlinkStock): the Item links (items) and Location links (locations) of the booked record (mayBeEmpty: a record that leaves it empty cannot be handed over), the roles changed with it (together), what it moves today (linked), and why it cannot be linked as the app is now (problem):',
           ...targets.bookingSlotStock.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.bookingSlotExchange?.length
+      ? [
+          'Booking roles that track hand-over and return, for exchanging the booked record while the booking goes on (addBookingSlotTasks with action allowExchange or stopExchange): whether it can be exchanged today (allowed), whether it moves stock (movesStock), and why it cannot be allowed as the app is now (problem):',
+          ...targets.bookingSlotExchange.map((o) => JSON.stringify(o)),
         ]
       : []),
     ...(targets.timelines?.length
@@ -2150,6 +2164,11 @@ function convertMember(
     case 'addBookingSlotTasks': {
       // UNIT-STOCK-2: the same change kind also says what stock a role moves.
       const { bookingSlotTasks: setting } = BookingSlotTasksDraft.parse(input);
+      if (
+        setting.action === 'allowExchange' ||
+        setting.action === 'stopExchange'
+      )
+        return [draftSlotExchange(local().bookingSlotExchange ?? [], setting)];
       return setting.action === 'add'
         ? [draftBookingSlotTasksChoice(local().bookingSlotTasks ?? [], input)]
         : draftSlotStock(local().bookingSlotStock ?? [], setting);
