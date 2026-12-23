@@ -161393,7 +161393,7 @@
     {
       "schema": "platform",
       "name": "attest_booking_approval",
-      "identity_arguments": "grant_key uuid, t uuid, e uuid, principal uuid, human_id uuid, r uuid, fence bigint, action text, key uuid, input jsonb, channel text",
+      "identity_arguments": "grant_key uuid, t uuid, e uuid, principal uuid, human uuid, released uuid, fence bigint, operation text, request_key uuid, input jsonb, channel text, execution_mode text, attempt uuid",
       "grantor": "postgres",
       "grantee": "north_star_approval_issuer",
       "privilege_type": "EXECUTE",
@@ -161402,7 +161402,7 @@
     {
       "schema": "platform",
       "name": "attest_booking_approval",
-      "identity_arguments": "grant_key uuid, t uuid, e uuid, principal uuid, human_id uuid, r uuid, fence bigint, action text, key uuid, input jsonb, channel text",
+      "identity_arguments": "grant_key uuid, t uuid, e uuid, principal uuid, human uuid, released uuid, fence bigint, operation text, request_key uuid, input jsonb, channel text, execution_mode text, attempt uuid",
       "grantor": "postgres",
       "grantee": "postgres",
       "privilege_type": "EXECUTE",
@@ -161411,7 +161411,7 @@
     {
       "schema": "platform",
       "name": "attest_booking_approval",
-      "identity_arguments": "grant_key uuid, t uuid, e uuid, principal uuid, human uuid, released uuid, fence bigint, operation text, request_key uuid, input jsonb, channel text, execution_mode text, attempt uuid",
+      "identity_arguments": "grant_key uuid, t uuid, e uuid, principal uuid, human_id uuid, r uuid, fence bigint, action text, key uuid, input jsonb, channel text",
       "grantor": "postgres",
       "grantee": "north_star_approval_issuer",
       "privilege_type": "EXECUTE",
@@ -161420,7 +161420,7 @@
     {
       "schema": "platform",
       "name": "attest_booking_approval",
-      "identity_arguments": "grant_key uuid, t uuid, e uuid, principal uuid, human uuid, released uuid, fence bigint, operation text, request_key uuid, input jsonb, channel text, execution_mode text, attempt uuid",
+      "identity_arguments": "grant_key uuid, t uuid, e uuid, principal uuid, human_id uuid, r uuid, fence bigint, action text, key uuid, input jsonb, channel text",
       "grantor": "postgres",
       "grantee": "postgres",
       "privilege_type": "EXECUTE",
