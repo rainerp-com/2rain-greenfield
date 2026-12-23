@@ -1,7 +1,10 @@
 import { namesField } from '../../../packages/canonical-model/src/item-costs.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import type { SemanticQueryGateway } from '../../../packages/runtime/src/semantic-query-gateway.js';
-import type { CompiledSurfaceDefinition } from './surface-contract.js';
+import {
+  shownInsteadOf,
+  type CompiledSurfaceDefinition,
+} from './surface-contract.js';
 
 /**
  * COST-HIDDEN-1: a page over records of which the person may not see some
@@ -80,7 +83,7 @@ export function surfaceWithoutFields(
       whole([filters, before ?? null]) &&
       (!layout || layout.columns.some((column) => !dropped.has(column))),
   );
-  return Object.freeze({
+  const shown = Object.freeze({
     ...(without(
       {
         ...surface,
@@ -101,6 +104,7 @@ export function surfaceWithoutFields(
       [...hidden].filter((fieldId) => namesField(surface, new Set([fieldId]))),
     ),
   });
+  return shownInsteadOf(surface, shown);
 }
 
 /**

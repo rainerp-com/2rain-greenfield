@@ -643,9 +643,10 @@ export class SurfaceProjectionError extends Error {
  */
 export function readCompiledSurfaceDataBinding(
   view: RuntimeViewContract.RequestRuntimeView,
-  surface: CompiledSurfaceDefinition,
+  shown: CompiledSurfaceDefinition,
 ): CompiledSurfaceDataBinding {
   assertRequestRuntimeView(view);
+  const surface = compiledFrom.get(shown) ?? shown;
   // Navigation and related-surface lookups ask for many surfaces' bindings on
   // one page; each is resolved once per request view, a refusal included.
   let bindings = bindingsByView.get(view);
@@ -666,6 +667,22 @@ export function readCompiledSurfaceDataBinding(
     bindings.set(surface, { error, status: 'refused' });
     throw error;
   }
+}
+
+/**
+ * COST-HIDDEN-1: a page with fields left out for the person is bound as the
+ * release compiled it: what it may read is the gateway's to decide.
+ */
+const compiledFrom = new WeakMap<
+  CompiledSurfaceDefinition,
+  CompiledSurfaceDefinition
+>();
+export function shownInsteadOf(
+  compiled: CompiledSurfaceDefinition,
+  shown: CompiledSurfaceDefinition,
+): CompiledSurfaceDefinition {
+  compiledFrom.set(shown, compiled);
+  return shown;
 }
 
 const bindingsByView = new WeakMap<

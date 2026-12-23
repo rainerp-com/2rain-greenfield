@@ -29,9 +29,9 @@ import {
 const costFields = new WeakMap<object, ReadonlySet<string>>();
 
 /**
- * The fields of the release's items that are a standard cost or are worked
- * out from one: a calculated field a page shows ("price minus cost") or a
- * stored one. Either would give the cost away.
+ * The fields of the release's items that are a standard cost, or a calculated
+ * field a page shows that is worked out from one ("price minus cost"): it
+ * would give the cost away. Customize offers no stored calculation on items.
  */
 export function itemCostFieldIds(
   view: RequestRuntimeView,
@@ -53,7 +53,7 @@ export function itemCostFieldIds(
     ].flatMap(standardCostFieldIds),
   );
   if (found.size > 0) {
-    const formulas = [...calculatedOnItems(view), ...storedOnItems(view)];
+    const formulas = calculatedOnItems(view);
     // One worked out from another that is worked out from a cost, too.
     for (let before = -1; before !== found.size;) {
       before = found.size;
@@ -84,23 +84,6 @@ function calculatedOnItems(view: RequestRuntimeView): readonly Formula[] {
       fieldId: declaration.fieldId,
       from: [left, right],
     }));
-}
-
-function storedOnItems(view: RequestRuntimeView): readonly Formula[] {
-  const payload = view.projections.operation.payload as {
-    readonly operations?: readonly {
-      readonly effect?: { readonly entity?: { readonly targetId?: unknown } };
-      readonly inputContract?: {
-        readonly derivedFields?: readonly { readonly fieldId?: unknown }[];
-      };
-    }[];
-  } | null;
-  return (payload?.operations ?? [])
-    .filter((operation) =>
-      isItemEntity(String(operation.effect?.entity?.targetId)),
-    )
-    .flatMap((operation) => operation.inputContract?.derivedFields ?? [])
-    .map((derived) => ({ fieldId: String(derived.fieldId), from: derived }));
 }
 
 /**
