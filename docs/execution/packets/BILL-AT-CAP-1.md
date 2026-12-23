@@ -1,20 +1,24 @@
 # BILL-AT-CAP-1 — a whole 28-day period is billed at the moment its price is reached, and "Ready to bill" makes the invoices
 
-Status: PARTIAL (review round 1 answered; the last gates are still running)
+Status: PARTIAL (review round 2 answered; the last gates are still running)
 CI tier: pending full
-Branch `packet/BILL-AT-CAP-1` from `packet/RATE-START-1` 844167145, with its review round 1 merged (7854c738e). Money: Critical. No permission, role, Customize change kind, AI exception or dependency. One surface reader rung (148) and one read-only migration (0237), both provisional.
+Branch `packet/BILL-AT-CAP-1` from `packet/RATE-START-1` 844167145, with its review round 2 merged (48c013864). Money: Critical. No permission, role, Customize change kind, AI exception or dependency. One surface reader rung (148) and one read-only migration (0237), both provisional.
 
 ## What exists, what was missing, what is built
 - Exists: a rule bills every 28 days when a period has ended; Generate, the charge so far and the list each work with one record.
 - Missing: billing once the price can no longer change; a list of what is due. **Found on the way:** posting refuses a line earned after the document's day (`openItemPost.unearnedSuppliedLine`), so an early bill could have been drafted but not issued before day 28.
 - Built: (1) `schedule.orWhen: 'priceReached'`; (2) the form's default for several prices with one per 4 weeks; (3) "Ready to bill" on every record type a price rule bills.
 
-## Review round 1 (cac39212a, REVISE): what changed
-- **B1, choice (a).** The price counts from the hand-over, the bills counted from the agreed start. A period of such a rule now ends after 28 days, or when 28 charged days since the hand-over are full, whichever comes first, and the next begins there (`reached-periods.ts`). 19 days late: 600.00 on 31 May, 400.00 on 7 June, then nothing before day 43.2. On time and unpaused these are the old periods. No stored identity moved: anchor, occurrence and supply key are built as before; rules without the setting use none of it.
-- **Found with it.** After a corrected hand-over or a pause recorded late, a middle period could cost less than all bills so far, and "needs a credit" then stopped a hire that owed more in the end. Bills are now compared with the next periods; only the end of the hire asks for a credit.
-- **B2.** "Due now" counts only records known to be due; the others are said apart. Rows the 2 seconds did not reach: "Work out the rest" begins with exactly those. "Due since" is in the business's zone. A draft that stands is named, with its link. Archived records: said.
-- The form refuses the schedule without a price per 4 weeks; the preview says that agreed time can be billed before its agreed end.
-- **One question** whether a record may be charged at all: `CHARGE_STOPS` in `billing-generate.ts`, asked by Generate, preview, charge so far, list and press. Empty today.
+## Review round 2 (796f490a4, REVISE): what changed
+- **B1, too much billed is always said.** An early bill is never more than the time costs; a correction recorded later can make it more, and then the program was silent for months. Now every review compares the live bills with the cost of the time until now. The record, the Generate review and "Ready to bill" (a group of its own, "Billed too much so far") say the same words every day until it is gone: "Billed 100.00 more than the time costs so far; it is taken off the next bills, or credit it." Added, because it would lose money unsaid: "After a credit, bill that part by hand: the next bills still take it off." When no time can follow: "... no later bill can take it off, so credit it." Nothing is refused for it, so the record's other rules go on; "can be billed from" is not said meanwhile.
+- **Without amounts.** Who may read the prices but not the invoices reads "More is billed than the time costs so far", without a figure, on the record and on the list. **Not built:** a person who may not read the price rule's quote is told nothing. The program works out charges only with the person's own rights; telling them needs a read of `<type>_billing_quote` beyond those rights, which this packet may not add.
+- **B2.** A short hire "charged until the agreed end", billed early and back before that end, is reviewed; its delivery is billed.
+- **B3.** An ended period whose draft was withdrawn, or whose invoice was voided, is offered at the next press, the first unbilled one first. The generated test found one more way to the same silence: a correction after a review had gone past the running period; closed too.
+- **Another form.** A rule made again under its name with or without the reached price has price lists of its own and shorter periods. A line of this rule now carries that mark (`fence.reached`, in the JSON stored already), and `otherFormLines` refuses in RATE-START-1's words instead of "no published price applies".
+- **Small ones.** A stopped record says why on the list and the record (`CHARGE_STOPS`). A page always works out its first row. A draft made before a correction and owed no more is named on the list. ADR-0083 says B1 and B3.
+
+## Review round 1 (cac39212a, REVISE), in short
+The price counts from the hand-over, bills from the agreed start: a period ends after 28 days or when 28 charged days since the hand-over are full (`reached-periods.ts`). "Due now" counts only what is known; "Work out the rest" begins with the rows left. One question whether a record may be charged at all: `CHARGE_STOPS`.
 
 ## Design
 - **Owed** (periods: see round 1) = ended, or the engine's price until now equals its price of the whole period in use to its end (`reachOf`, `quote.ts`). The evidence says `owed: 'priceReached'`; a replay proves it again.
@@ -26,7 +30,8 @@ Branch `packet/BILL-AT-CAP-1` from `packet/RATE-START-1` 844167145, with its rev
 
 ## Claims
 1. PostgreSQL, through the page's Generate: 15 days 3 hours nothing, 15 days 4 hours one line of 1,000.00 for 4 May to 1 June; back on day 20 nothing more, on day 30 200.00; two units; an extension; two people at once; issued on day 15, voided, billed once more.
-2. Random hires (1 hour to 120 days, 0 to 40 days late, eight price sets, both clock changes, pauses, corrections), pressed at random moments, against the test's own price search: the bills add up to the price of the whole hire; none is more than the time so far costs; none certain waits past the next press. About 1,100 a run; 3,453 more over three other seeds.
+2. Random hires (1 hour to 120 days, 0 to 40 days late, eight price sets, both clock changes, pauses, corrections), against the test's own price search: the bills add up to the price of the whole hire; none is more than the time so far costs; none certain waits past the next press. About 1,100 a run; 3,559 more over three other seeds.
+   With drafts, voids, corrections while the first bill is a draft, an agreed end charged or not, and standstills of months, at every press: no error, nothing billed above what is owed, nothing ended left waiting, too much said to the cent. 1,000 hires a run (9,238 presses, 407 of them billed too much); 5,901 more (54,255 presses) over three other seeds.
 3. The form, preview, approver, drafter, "charged so far", Generate review, list and invoice line use the same words.
 4. The list: two picked and one refused by name; pressed twice, once billed; two periods on one invoice; a voided invoice or removed draft held until "Bill this again"; a changed draft untouched; no press without the right to generate, for another company's record, or on half of a record that fails. Hold, touched draft and amount are asked again under the lock.
 
@@ -36,25 +41,29 @@ Branch `packet/BILL-AT-CAP-1` from `packet/RATE-START-1` 844167145, with its rev
 3. Rules already live keep their billing. To move one, publish a new rule.
 
 ## Limits, listed
-- An early bill, then a correction that makes the whole ended hire cheaper than the bills: the existing "needs a credit" refusal.
+- A credit frees no charge here, so after one the "too much" sentence stays until later bills took it off (CREDIT-PART-1 at the join, below).
 - Quantity bands of one record paused apart share one count of charged days (Booking gives one band).
 - A rule with this setting and no price for the day asks for the price at once, not only at the period's end.
-- A page works out charges for 2 seconds; a row not begun by then is offered under "Work out the rest".
-- The list follows the record list's own order and looks at 25 at a time; it cannot sort by what is due.
+- A page works out charges for 2 seconds; a row not begun by then is offered under "Work out the rest". The list follows the record list's own order, 25 at a time.
+- The form offers no action to pause a hire or to correct a hand-over; PostgreSQL corrects it with the booking kernel's functions, pauses are proven in the pure tests.
 
-## Join notes
-- **RATE-START-1:** 7854c738e is merged and the `todo` mark is off. Its review round 2 is not finished; it is merged here once more when its last commit says so.
-- **BILLING-FOLLOWUPS-1:** its stored days (`covers`) of an early line reach to the period's end; its `refuseChargedBefore` belongs in `against` too. Its migration also adds to charge lines; mine only reads them.
-- **BILL-TAKEN-1:** also edits `charge-so-far.ts` (one line) and the open-item executor; keep both sides. **HOURS-TO-BILL-1, BOOKED-STAGES-1:** their charges are not time prices, so they are on the list through Generate only. BOOKED-STAGES-1 adds one line to `CHARGE_STOPS`: its `refuseChargeStage`, as a sentence; its records then stand under "Not charged now". **CREDIT-PART-1:** a credit frees no charge and holds nothing.
-- **Daily run:** use `billingPageFacts` and `pressedOnList`.
+## Join notes (the review's numbers; all for the integrator)
+1. Fifteen files conflict as text; `lineFence`, `chargeSetOf`'s last argument and `reviewCharges` are new since. 2. Migration 0237 becomes 0248 or later. 3. Reader 148 becomes a number above RATE-START-1's.
+4. GENERATE-POOL-1: the press's `untilNothingIsDue` must read through `readsOnHeldConnection`, and so must `refuseStoppedCharge`.
+5. BILLING-FOLLOWUPS-1: `refuseChargedBefore` sees all periods in `drafting`; take `owed` out of `owedThrough`'s evidence.
+6. RATE-START-1: joined; its refusal comes first in `reviewChargeBinding`, so the list has it too.
+7. BOOKED-STAGES-1: `refuseChargeStage` is one entry of `CHARGE_STOPS`, reading through `onClient`; its sentence now reaches the list.
+8. EARLY-OUT-1: `startService` before `reachedPeriod`; its moved periods must come from `reachedPeriods`.
+9. BILL-TAKEN-1: keep both sides; name a mixed draft's total beside the time's. 10. MARK-SENT-1: nothing to change.
+11. CREDIT-PART-1: take a credit already given off `overBilledOf`'s amount and count it in the allocations, then drop the "After a credit" sentence.
+12. Daily run: `billingPageFacts` and `pressedOnList`; a record with `overBilled` needs a person.
 
 ## Controls (`test/evidence/BILL-AT-CAP-1.expected-red.json`)
-9 of 14 red and restored in the sandbox so far; the five PostgreSQL ones are running: `bc1-billed-before-reached`, `bc2-billed-early-billed-again`, `bc3-return-gives-back`, `bc4-open-pause-is-final`, `bc5-two-bills-one-period` (re-pointed), `bc6-old-reader-admits`, `bc7-shown-amount-not-asked-again`, `bc10-late-price-waits`, `bc14-unknown-called-due`; on PostgreSQL `bc8-list-bills-voided-again`, `bc9-list-writes-over-a-person`, `bc11-other-amount-under-lock`, `bc12-held-under-lock`, `bc13-touched-under-lock`. Follow moved text, not run again: `bm1-other-binding-not-drafted`, `rc2-every-unbilled-period`, `rc2-part-never-whole`.
+All 21. Red and restored in the sandbox on this round's code: `bc1` to `bc7`, `bc10`, `bc14`; new: `bc15-too-much-unsaid`, `bc16-short-hire-fails`, `bc17-withdrawn-period-waits`, `bc18-stop-sentence-lost`, `bc19-too-much-not-listed`, `bc20-reached-form-billed-on`, `bc21-unseen-too-much-untold` (PostgreSQL). On GitHub, run 51229752657, before this round: `bc8`, `bc9`, `bc11`, `bc12`, `bc13` and the moved `bm1-other-binding-not-drafted`, `rc2-every-unbilled-period`, `rc2-part-never-whole`, all green. CONTROLS_HERE
 
 ## Gates
 Sandbox, Node 22.22.2, PostgreSQL 16, Chromium already there. No workflow was dispatched.
-- Round 1: the PostgreSQL files and controls are running again on the final code; results follow here.
-- **Not verified:** full CI; the fresh-tenant replay; the three older controls that follow moved text.
+GATES_HERE
 
 ## Decisions
 - `untilNothingIsDue` moved to `billing-generate.ts`; three older controls follow it (BILLING-MANY-1, RUNNING-CHARGE-2).

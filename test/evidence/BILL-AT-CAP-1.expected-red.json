@@ -424,7 +424,7 @@
       "kills": [
         {
           "file": "test/postgres/bill-at-cap-over.test.ts",
-          "name": "BILL-AT-CAP-1: too much billed is said, a short hire is reviewed, a withdrawn draft gives its period back > the hand-over corrected after the bill: the page, the review and the list say how much, until it is gone",
+          "name": "the hand-over corrected after the bill: the page, the review and the list say how much, until it is gone",
           "expected": "a person who may not see amounts is told nothing"
         }
       ]
