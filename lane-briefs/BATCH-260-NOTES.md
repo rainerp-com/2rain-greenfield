@@ -208,3 +208,13 @@ GREEN-TAG-1 and FACTS-1 each bring `record_open_clocks`: one function in 262, no
 4. READ-RIGHT-1's list of spelled places gets `supplied-line-words.ts:356`. Stale words: INVOICE-WORDS-1.md:69, BILL-TAKEN-1.md:43.
 5. One extra run: a list total over an item's cost, for a person without the cost right, now that freight is in that cost.
 Push points 1, 2 and 4 ALONE at once as `fix(BATCH-261): join review done, code final`: the pull request opens on it. Then gates and `docs(BATCH-261): record BUILT`.
+
+## GREEN-TAG-1 1bfcaa456: JOIN NOW, second of 262, though one defect is open
+Its one defect (which unit after an exchange with a cancelled booking) is cured in one place on its own branch (GREEN-TAG-1 ROUND 4): merge the branch again when it says `review round 4 code done`, before you push "all four pieces joined". Then FACTS-1, then STEPS-1: both have their JOIN NOW with this line. Silent notes (all in reviews/GREEN-TAG-1.md on origin/claude/review-GREEN-TAG-1):
+1. STEPS-1: an action with a list AND an opened record: whichever is asked first, the other is dropped WITHOUT A WORD. Run them together in one host transaction, or refuse such a design in words (of the change being saved).
+2. "Already open" of SERVICE-DUE-1: the open job takes the unit over when the check lets it go, unless somebody else has it; a test here, since both are only here together.
+3. Migrations 0260 to 0262 exist on 261 under other names, git shows nothing; this packet's come after BOOKING-EDGES-1's two.
+4. Reader 184 is used here and on 261; FACTS-1 carries 183 to 185 for the same blocks: ONE set, above 184.
+5. STEPS-1, several steps over one link: `passedLinks`, `stepOf`, `stagePutBy`, `giveBackAction` read only the first step; the LAST one over the link decides.
+6. FACTS-1 carries older copies of `booking_move_open` (0255, 0256): drop both; one `record_open_clocks`.
+7. Shards 266 to 276 are used on both sides; the snapshot again.
