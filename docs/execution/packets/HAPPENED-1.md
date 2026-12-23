@@ -1,7 +1,7 @@
 # HAPPENED-1 — an engine says that something happened, and automations hear it
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by batch 259; full CI green there)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51330596446
 Branch `packet/HAPPENED-1` from `packet/BATCH-258` 41284b110. Critical (one migration; events in the writer's transaction). No permission, grant, role, Customize change kind, AI exception or dependency.
 
 ## What exists, what was missing, what is built
