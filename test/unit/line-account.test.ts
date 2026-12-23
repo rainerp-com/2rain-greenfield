@@ -192,6 +192,12 @@ test('two units are never added: 10 BOX less 6 EA is not 4', () => {
     why: 'otherUnit',
     from: 'slips',
   });
+  // Before anything was taken nothing is mixed: 10 BOX are asked.
+  assert.deepEqual(account({ lines: [line({ unit: 'BOX' })] }).toTake, {
+    quantity: '10',
+    unit: 'BOX',
+    from: 'slips',
+  });
   const [order] = accountsToOrder(
     [a],
     new Map([['L', { fromStock: true, orders: [], shelf: null }]]),
@@ -206,7 +212,16 @@ test('slips of the item the line named before stand apart, bill and all', () => 
     slipLines: [slip('A', '7')],
     claims: [bill('A', '7')],
   });
-  assert.deepEqual(a.apart, { out: '7', billed: '7' });
+  assert.deepEqual(a.apart, { out: '7', billed: '7', overBilled: '0' });
+  // Come back, they are to credit, and still not this line's.
+  assert.equal(
+    account({
+      lines: [line({ itemId: 'pump' })],
+      slipLines: [slip('A', '7', '2')],
+      claims: [bill('A', '7')],
+    }).apart.overBilled,
+    '2',
+  );
   assert.deepEqual(
     [figures(a).taken, figures(a).billed, figures(a).overBilled],
     ['0', '0', '0'],

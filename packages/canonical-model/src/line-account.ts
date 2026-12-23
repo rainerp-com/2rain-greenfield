@@ -25,8 +25,8 @@
  *
  * A figure that is not known says why and is never 0. A line billed whole has
  * no billed quantity. Quantities of two units are never added or compared:
- * slips count in the item's base unit, so a line in another unit keeps what it
- * asked and what was taken, and what is still to take is not known.
+ * slips count in the item's base unit, so once something was taken for a line in
+ * another unit, what is still to take is not known.
  */
 import {
   decimalUnits,
@@ -136,8 +136,13 @@ export interface LineAccount {
   readonly lowered: readonly LoweredCredit<StoredTaken>[];
   /** Slips of the line for another item than it names now, or of a line that
    * was removed. They are not in the figures above: the line's price is not
-   * theirs. `billed` is what live bills still charge for of them. */
-  readonly apart: { readonly out: string; readonly billed: string | null };
+   * theirs. `billed` is what live bills still charge for of them, `overBilled`
+   * what of that is back in stock. */
+  readonly apart: {
+    readonly out: string;
+    readonly billed: string | null;
+    readonly overBilled: string | null;
+  };
 }
 type StoredTaken = LineCreditTaken & { readonly stored: AccountCredit };
 
@@ -230,9 +235,15 @@ export function lineAccounts(facts: AccountFacts): readonly LineAccount[] {
         'slips',
         sum(mine, (s) => units(s.notAgain ?? '0')),
       ),
-      toTake: other
-        ? not('slips', 'otherUnit')
-        : known('slips', units(position.get(line.lineId)!.outstanding)),
+      // Nothing taken: all it asks, in its own unit, and nothing was mixed.
+      toTake:
+        other && mine.length
+          ? not('slips', 'otherUnit')
+          : known(
+              'slips',
+              units(position.get(line.lineId)!.outstanding),
+              other ? line.unit : base,
+            ),
       billed: bills('bills', () =>
         sum(mine.flatMap(claimOf), (c) => units(c.quantity ?? '0')),
       ),
@@ -259,6 +270,9 @@ export function lineAccounts(facts: AccountFacts): readonly LineAccount[] {
       apart: {
         out: unitsDecimal(sum(strays, outOf)),
         billed: claims ? unitsDecimal(sum(strays, charged)) : null,
+        overBilled: claims
+          ? unitsDecimal(sum(strays, (s) => above0(charged(s) - outOf(s))))
+          : null,
       },
     };
   });
@@ -289,6 +303,8 @@ export function accountsToOrder(
     const owed = at.fromStock ? account.toTake : undefined;
     if (owed?.quantity === null) return owed.why;
     if (account.booked.quantity === null) return account.booked.why;
+    // What is held, free and on order counts in the item's base unit.
+    if (owed && owed.unit !== account.booked.unit) return 'otherUnit';
     return {
       fromStock: at.fromStock,
       owed: owed?.quantity ?? at.toCome ?? '0',
@@ -307,7 +323,10 @@ export function accountsToOrder(
       ? { quantity: null, why: one, from: 'orders' }
       : {
           quantity: answers[at++]!,
-          unit: 'unit' in accounts[k]!.taken ? accounts[k]!.taken.unit : null,
+          unit:
+            accounts[k]!.toTake.quantity === null
+              ? null
+              : accounts[k]!.toTake.unit,
           from: 'orders',
         },
   );

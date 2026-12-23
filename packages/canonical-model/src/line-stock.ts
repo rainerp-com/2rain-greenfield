@@ -2076,6 +2076,15 @@ export interface LineStockFigure {
    * null when a bill claims the whole line, whatever was taken.
    */
   readonly billed?: string | null;
+  /** QUANTITY-1: out and on no live bill; present and null as `billed` is. */
+  readonly toBill?: string | null;
+  /** QUANTITY-1: what live bills charge for of an item this line named before,
+   * what of that item is still out, and what of the billed is back. */
+  readonly apart?: {
+    readonly billed: string;
+    readonly out: string;
+    readonly overBilled: string;
+  };
   /** RETURN-PART-2: a live bill this person may read bills this line. */
   readonly onBill?: true;
   /** RETURN-CREDIT-1: a live credit note takes back something of that bill. */

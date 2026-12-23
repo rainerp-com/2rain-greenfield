@@ -1,0 +1,147 @@
+{
+  "version": 1,
+  "packet": "QUANTITY-1",
+  "entries": [
+    {
+      "name": "quantity-kept-not-billed-again",
+      "file": "packages/canonical-model/src/line-account.ts",
+      "claim": "Goods that were on a bill and credited while the customer keeps them are not shown as still to bill.",
+      "original": "(claimOf(s).length ? 0n : above0(outOf(s)))",
+      "replacement": "above0(outOf(s) - charged(s))",
+      "test": {
+        "files": ["test/unit/line-account.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-account.test.ts",
+          "name": "goods credited and kept by the customer are not billed again",
+          "expected": "."
+        },
+        {
+          "file": "test/unit/line-account.test.ts",
+          "name": "whatever happened: out = billed - credited - overBilled + kept + toBill",
+          "expected": "."
+        }
+      ]
+    },
+    {
+      "name": "quantity-money-settles-no-goods",
+      "file": "packages/canonical-model/src/line-account.ts",
+      "claim": "A credit without a quantity is money given back: it never lowers what goods are billed.",
+      "original": "c.quantity === null ? 0n : units(c.quantity)",
+      "replacement": "c.quantity === null ? units('1') : units(c.quantity)",
+      "test": {
+        "files": ["test/unit/line-account.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-account.test.ts",
+          "name": "a credit without a quantity is money, and settles no goods",
+          "expected": "."
+        }
+      ]
+    },
+    {
+      "name": "quantity-hidden-is-not-zero",
+      "file": "packages/canonical-model/src/line-account.ts",
+      "claim": "Without the right to read bills every bill figure is not shown, never 0.",
+      "original": "        ? not(from, 'notShown')",
+      "replacement": "        ? known(from, 0n)",
+      "test": {
+        "files": ["test/unit/line-account.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-account.test.ts",
+          "name": "what is not known is said, never 0",
+          "expected": "."
+        }
+      ]
+    },
+    {
+      "name": "quantity-whole-is-no-number",
+      "file": "packages/canonical-model/src/line-account.ts",
+      "claim": "A line billed whole has no billed quantity and nothing to bill as a number.",
+      "original": "          ? not(from, 'billedWhole')",
+      "replacement": "          ? known(from, 0n)",
+      "test": {
+        "files": ["test/unit/line-account.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-account.test.ts",
+          "name": "what is not known is said, never 0",
+          "expected": "."
+        }
+      ]
+    },
+    {
+      "name": "quantity-units-never-mixed",
+      "file": "packages/canonical-model/src/line-account.ts",
+      "claim": "Quantities of two units are never added or taken off each other.",
+      "original": "other && mine.length",
+      "replacement": "mine.length < 0",
+      "test": {
+        "files": ["test/unit/line-account.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-account.test.ts",
+          "name": "two units are never added: 10 BOX less 6 EA is not 4",
+          "expected": "."
+        }
+      ]
+    },
+    {
+      "name": "quantity-item-before-apart",
+      "file": "packages/canonical-model/src/line-account.ts",
+      "claim": "Goods of an item the line named before are not the line’s: their bill is not said to be too high.",
+      "original": "const mine = ofLine.filter((s) => s.itemId === line.itemId);",
+      "replacement": "const mine = ofLine;",
+      "test": {
+        "files": ["test/unit/line-account.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-account.test.ts",
+          "name": "slips of the item the line named before stand apart, bill and all",
+          "expected": "."
+        }
+      ]
+    },
+    {
+      "name": "quantity-out-by-movements",
+      "file": "packages/postgres-provider/src/line-account-read.ts",
+      "claim": "What is out comes from the stock movements, not from what the slip says it took.",
+      "original": "moved: moved[slip.slipLineId] ?? '0',",
+      "replacement": "moved: slip.quantity,",
+      "test": {
+        "files": ["test/postgres/line-account-cases.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-account-cases.test.ts",
+          "name": "a whole slip of two lines comes back",
+          "expected": "."
+        }
+      ]
+    },
+    {
+      "name": "quantity-before-item-back-told",
+      "file": "apps/web/src/line-position.ts",
+      "claim": "When billed goods of the item a line named before come back, the page still says that their bill is too high.",
+      "original": "before && before.overBilled !== '0'",
+      "replacement": "before && before.overBilled === 'none'",
+      "test": {
+        "files": ["test/postgres/line-account-cases.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-account-cases.test.ts",
+          "name": "FINDING: 7 pumps are out and billed; then the line names a filter",
+          "expected": "the item it named before"
+        }
+      ]
+    }
+  ]
+}

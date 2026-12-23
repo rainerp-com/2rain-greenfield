@@ -7,6 +7,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { linePositionWords } from '../../apps/web/src/line-position.js';
+import { lineStockPositionRead } from '../../packages/postgres-provider/src/line-stock-position-read.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { besideOf, differences } from '../helpers/line-account-beside.js';
 import {
@@ -73,6 +75,52 @@ test('QUANTITY-1: the account beside the page, case by case', async (t) => {
         );
       });
 
+      await t.test(
+        'no figure of a bill for who may not read bills',
+        async () => {
+          const sold = await order('Hidden bills', [ten]);
+          await ship(sold.id);
+          await press(sold.id);
+          const figure = async (mayReadBills: boolean) => {
+            const read = lineStockPositionRead(
+              {
+                invoke: (view, request) =>
+                  runtime.queryGateway.invoke(view, request),
+                previewEligibility: async (view, queryId, companyId) =>
+                  !mayReadBills && queryId.includes(BILL)
+                    ? 'ineligible'
+                    : runtime.queryGateway.previewEligibility(
+                        view,
+                        queryId,
+                        companyId,
+                      ),
+              },
+              reader,
+            );
+            const [page] = await runtime.entry.run(MANAGER, (view) =>
+              read(view, COMPANY, {
+                entityId: `${NS}entity.${ORDER}`,
+                recordId: sold.id,
+              }),
+            );
+            assert.ok(page?.status === 'ready');
+            return linePositionWords(page);
+          };
+          const told = await figure(true);
+          assert.deepEqual(told!.columns.slice(-2), [
+            'Billed by button',
+            'Still to bill',
+          ]);
+          assert.deepEqual(told!.rows[0]!.cells.slice(-2), ['7', '0']);
+          const hidden = await figure(false);
+          assert.ok(
+            !hidden!.columns.some((c) => /bill/iu.test(c)),
+            'a bill figure was shown to somebody who may not read bills',
+          );
+          assert.equal(hidden!.rows[0]!.cells.length, 5);
+        },
+      );
+
       await t.test('a removed draft leaves its goods to bill', async () => {
         const sold = await order('Removed draft', [ten]);
         await ship(sold.id);
@@ -90,14 +138,14 @@ test('QUANTITY-1: the account beside the page, case by case', async (t) => {
 
       await t.test(
         'FINDING: 7 pumps are out and billed; then the line names a filter',
-        async (found) => {
+        async () => {
           const filter = await master('item', {
             sku: 'FILTER-1',
             name: 'Filter',
             base_unit: 'EA',
           });
           const sold = await order('Other item', [ten]);
-          await ship(sold.id);
+          const slip = await ship(sold.id);
           const { documentId } = await press(sold.id);
           await issue(documentId!, '35');
           assert.equal((await billLines(documentId!)).length, 1);
@@ -107,12 +155,26 @@ test('QUANTITY-1: the account beside the page, case by case', async (t) => {
             [scope[0], sold.lines[0], filter],
           );
           const both = await beside(sold.id);
-          found.diagnostic(JSON.stringify(both.page));
-          found.diagnostic(JSON.stringify(await company.pageNotes(sold.id)));
-          assert.deepEqual(differences(both), ['billed: page 7, account 0']);
+          // Before the switch: "billed: page 7, account 0", and the page asked
+          // to void a bill of goods that are all still with the customer.
+          assert.deepEqual(differences(both), []);
+          const told = (await company.pageNotes(sold.id)).join(' ');
+          assert.doesNotMatch(told, /came back|voided/u);
+          assert.match(told, /removed or changed its item/u);
           const [a] = both.accounts;
-          assert.deepEqual(a!.apart, { out: '7', billed: '7' });
+          assert.deepEqual(a!.apart, {
+            out: '7',
+            billed: '7',
+            overBilled: '0',
+          });
           assert.equal(a!.overBilled.quantity, '0');
+          // Now they do come back: that is said, of the item before.
+          await putBack(slip);
+          const after = (await company.pageNotes(sold.id)).join(' ');
+          assert.match(
+            after,
+            /Line 1 · the item it named before: 7 billed by button, but only 0 still out, because goods came back/u,
+          );
         },
       );
     },

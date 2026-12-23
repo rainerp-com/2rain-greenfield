@@ -126,6 +126,7 @@ export function linePositionWords(
     };
   if (!position.lines.length && !position.strays) return null;
   const billed = position.lines.some((line) => line.billed !== undefined);
+  const toBill = position.lines.some((line) => line.toBill !== undefined);
   const notAgain = position.lines.some((line) => line.notAgain !== undefined);
   const onBill = position.lines.filter((line) => line.onBill);
   const credit = credits
@@ -149,6 +150,7 @@ export function linePositionWords(
       ...(notAgain ? ['Not sent again'] : []),
       'Still owed',
       ...(billed ? ['Billed by button'] : []),
+      ...(toBill ? ['Still to bill'] : []),
     ],
     rows: position.lines.map((line) => ({
       line: lineName(line),
@@ -162,6 +164,8 @@ export function linePositionWords(
           ? `0 (${line.owed.slice(1)} to put back)`
           : line.owed,
         ...(billed ? [line.billed ?? 'Whole line'] : []),
+        // Billed whole, so no quantity of it is left to bill.
+        ...(toBill ? [line.toBill ?? '—'] : []),
       ],
     })),
     notes: [
@@ -188,7 +192,20 @@ export function linePositionWords(
           ...(offered && { amounts: [], standing: [] }),
         };
         const over = line.billed != null && decimalUnits(line.billed) > out;
+        const before = line.apart;
         return [
+          // QUANTITY-1: of the item the line named before, only what is back.
+          ...(before && before.overBilled !== '0'
+            ? [
+                billedMoreThanOutSentence(
+                  `Line ${String(line.lineNumber)} · the item it named before`,
+                  before.billed,
+                  before.out,
+                  null,
+                  credit,
+                ),
+              ]
+            : []),
           ...(over
             ? [
                 billedMoreThanOutSentence(
