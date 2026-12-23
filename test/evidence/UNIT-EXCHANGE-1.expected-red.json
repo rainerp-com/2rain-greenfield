@@ -127,6 +127,222 @@
           "expected": "Expected values to be strictly deep-equal"
         }
       ]
+    },
+    {
+      "name": "ue1-return-without-stock",
+      "claim": "No door ends a booking whose unit is out as stock without bringing it back. Without the way-back half of the pairing check, the booking engine called alone returns a unit that stock goes on counting as out.",
+      "file": "db/migrations/0248_unit_exchange.sql",
+      "original": "booking_stock_matches(a,NEW,'back')) THEN RAISE EXCEPTION 'booking.stockTransferRequired'; END IF; END IF;",
+      "replacement": "booking_stock_matches(a,NEW,'back')) THEN NULL; END IF; END IF;",
+      "test": {
+        "files": ["test/postgres/unit-exchange.test.ts"],
+        "namePattern": "^(?:no\\ other\\ door\\ ends\\ a\\ booking\\ whose\\ unit\\ is\\ out\\:\\ a\\ return\\ without\\ its\\ stock\\ is\\ refused\\ at\\ commit\\,\\ also\\ after\\ an\\ exchange)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-exchange.test.ts",
+          "name": "no other door ends a booking whose unit is out: a return without its stock is refused at commit, also after an exchange",
+          "expected": "a return that moved no stock was committed"
+        }
+      ]
+    },
+    {
+      "name": "ue1-out-leg-not-compared",
+      "claim": "A way out belongs to the exchange that made it. Without the leg, a transfer reviewed for one exchange counts for another one of the same booking.",
+      "file": "db/migrations/0248_unit_exchange.sql",
+      "original": "(phase='back' OR (a.reviewed#>>'{custody,leg}') IS NOT DISTINCT FROM CASE WHEN h.before_fact->>'state'='inUse' THEN h.revision::text END)",
+      "replacement": "true",
+      "test": {
+        "files": ["test/postgres/unit-exchange.test.ts"],
+        "namePattern": "^(?:a\\ transfer\\ belongs\\ to\\ the\\ leg\\ its\\ unit\\ went\\ out\\ on\\,\\ and\\ to\\ no\\ other)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-exchange.test.ts",
+          "name": "a transfer belongs to the leg its unit went out on, and to no other",
+          "expected": "a way out was taken for another leg of the booking"
+        }
+      ]
+    },
+    {
+      "name": "ue1-back-leg-not-compared",
+      "claim": "A unit comes back on the leg it went out on. Without the leg, its transfer can close another leg and leave its own open for ever.",
+      "file": "db/migrations/0248_unit_exchange.sql",
+      "original": "        AND (sent.reviewed#>>'{custody,leg}') IS NOT DISTINCT FROM (a.reviewed#>>'{custody,leg}')\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/unit-exchange.test.ts"],
+        "namePattern": "^(?:a\\ transfer\\ belongs\\ to\\ the\\ leg\\ its\\ unit\\ went\\ out\\ on\\,\\ and\\ to\\ no\\ other)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-exchange.test.ts",
+          "name": "a transfer belongs to the leg its unit went out on, and to no other",
+          "expected": "a unit came back on a leg it did not go out on"
+        }
+      ]
+    },
+    {
+      "name": "ue1-back-before-out",
+      "claim": "The other unit goes out before the first one comes back. The other way round, the unit coming back stands in for one that is not there, and stock says a unit went out that never was in.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "        out,\n        postings[0]!,\n        undefined,\n        { client, identities },\n      );\n      const booking = posted.booking ?? unavailable();\n      if (back)\n        await this.#post(context, actor, back, postings[1]!, undefined, {",
+      "replacement": "        back!,\n        postings[1]!,\n        undefined,\n        { client, identities },\n      );\n      const booking = posted.booking ?? unavailable();\n      if (back)\n        await this.#post(context, actor, out, postings[0]!, undefined, {",
+      "test": {
+        "files": ["test/postgres/unit-exchange.test.ts"],
+        "namePattern": "^(?:a\\ unit\\ that\\ is\\ not\\ in\\ stock\\ at\\ its\\ place\\ is\\ not\\ handed\\ out\\,\\ also\\ when\\ the\\ first\\ one\\ comes\\ back\\ to\\ that\\ very\\ place)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-exchange.test.ts",
+          "name": "a unit that is not in stock at its place is not handed out, also when the first one comes back to that very place",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "ue1-other-item-unlocked",
+      "claim": "The item of the unit that goes out is locked with the records, in their one order. Left out, a change of that item runs beside the exchange, and two writers can wait for each other.",
+      "file": "db/migrations/0248_unit_exchange.sql",
+      "original": "ARRAY[target,CASE WHEN command='swap' THEN (input->>'replacementResourceId')::uuid END]",
+      "replacement": "ARRAY[target]",
+      "test": {
+        "files": ["test/postgres/unit-exchange.test.ts"],
+        "namePattern": "^(?:the\\ item\\ of\\ the\\ unit\\ that\\ goes\\ out\\ is\\ locked\\ with\\ the\\ records\\,\\ before\\ anything\\ is\\ decided)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-exchange.test.ts",
+          "name": "the item of the unit that goes out is locked with the records, before anything is decided",
+          "expected": "the item of the other unit was left unlocked"
+        }
+      ]
+    },
+    {
+      "name": "ue1-late-exchange-now",
+      "claim": "Stock moves both units at the time the person stated. Without it the movement carries the moment of the confirmation while the booking says another.",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "original": "            effectiveAt: subject.effectiveAt,\n            lineEntity",
+      "replacement": "            effectiveAt: null,\n            lineEntity",
+      "test": {
+        "files": ["test/postgres/unit-exchange.test.ts"],
+        "namePattern": "^(?:a\\ late\\ exchange\\ is\\ recorded\\ at\\ the\\ time\\ it\\ happened\\,\\ in\\ the\\ booking\\ and\\ in\\ the\\ stock\\ of\\ both\\ units)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-exchange.test.ts",
+          "name": "a late exchange is recorded at the time it happened, in the booking and in the stock of both units",
+          "expected": "booking\\.stockTransferRequired|inventory\\.documentIncomplete|INVENTORY|strictly"
+        }
+      ]
+    },
+    {
+      "name": "ue1-cancelled-record-exchanged",
+      "claim": "A cancelled record is given no other unit, and says so. Without the check the person reads about the booking and not that the record was cancelled.",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "original": "![...BOOKING_LIMITED_COMMANDS, 'swap'].includes(booking.operation)",
+      "replacement": "!BOOKING_LIMITED_COMMANDS.includes(booking.operation)",
+      "test": {
+        "files": ["test/postgres/unit-exchange.test.ts"],
+        "namePattern": "^(?:a\\ cancelled\\ record\\ is\\ given\\ no\\ other\\ unit)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-exchange.test.ts",
+          "name": "a cancelled record is given no other unit",
+          "expected": "booking\\.closed|strictly"
+        }
+      ]
+    },
+    {
+      "name": "ue1-record-names-unseen-unit",
+      "claim": "The page of the record names a unit it had only to a person who may open that unit. Without the check its identity is given to anybody who may open the record.",
+      "file": "db/migrations/0248_unit_exchange.sql",
+      "original": "        north_star_internal.booking_live_resource(to_jsonb(f)||jsonb_build_object('resource_key',u.resource_key)),",
+      "replacement": "        (SELECT d.record_id FROM platform.booking_resources d WHERE d.resource_key=u.resource_key),",
+      "test": {
+        "files": ["test/postgres/unit-exchange.test.ts"],
+        "namePattern": "^(?:a\\ unit\\ and\\ the\\ record\\ that\\ had\\ it\\ are\\ named\\ only\\ to\\ somebody\\ who\\ may\\ open\\ them)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-exchange.test.ts",
+          "name": "a unit and the record that had it are named only to somebody who may open them",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ue1-stopped-keeps-stock",
+      "claim": "A stopped exchange keeps no stock setting. Left there, the role can never leave stock: the release is refused with no reason a person can read.",
+      "file": "packages/customization/src/booking-slot-exchange.ts",
+      "original": "    delete bookingOf(held)!.stock;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/unit-exchange-customize.test.ts"],
+        "namePattern": "^(?:allowed\\,\\ linked\\ to\\ stock\\,\\ stopped\\ and\\ unlinked\\:\\ every\\ step\\ compiles\\,\\ and\\ allowed\\ again\\ it\\ follows\\ the\\ role)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/unit-exchange-customize.test.ts",
+          "name": "allowed, linked to stock, stopped and unlinked: every step compiles, and allowed again it follows the role",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "ue1-stated-time-not-asked",
+      "claim": "The other unit is asked for from the time the person states. Asked only from now, the review says nothing of a booking it had then and the confirmation refuses.",
+      "file": "apps/web/src/booking-task.ts",
+      "original": "? Math.min(now, Date.parse(statedAt))",
+      "replacement": "? now",
+      "test": {
+        "files": ["test/unit/unit-exchange-page.test.ts"],
+        "namePattern": "^(?:the\\ other\\ one\\ is\\ asked\\ for\\ from\\ the\\ stated\\ time\\;\\ past\\ its\\ agreed\\ end\\ the\\ booking\\ says\\ who\\ has\\ it\\ next)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/unit-exchange-page.test.ts",
+          "name": "the other one is asked for from the stated time; past its agreed end the booking says who has it next",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ue1-overdue-not-said",
+      "claim": "A booking past its agreed end says who has the other unit next. Without it the review reads as if the unit were free, and another customer finds it gone.",
+      "file": "apps/web/src/booking-task.ts",
+      "original": "    of.later && of.later !== true\n      ? of.later.segments",
+      "replacement": "    of.later === true && of.later !== true\n      ? of.later.segments",
+      "test": {
+        "files": ["test/unit/unit-exchange-page.test.ts"],
+        "namePattern": "^(?:the\\ other\\ one\\ is\\ asked\\ for\\ from\\ the\\ stated\\ time\\;\\ past\\ its\\ agreed\\ end\\ the\\ booking\\ says\\ who\\ has\\ it\\ next)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/unit-exchange-page.test.ts",
+          "name": "the other one is asked for from the stated time; past its agreed end the booking says who has it next",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ue1-older-runtime-reads-it",
+      "claim": "A release whose exchange moves stock is refused by a runtime that would send the booking alone.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "    declared.push(BOOKING_EXCHANGE_OPERATION_READER);\n",
+      "replacement": "    void BOOKING_EXCHANGE_OPERATION_READER;\n",
+      "test": {
+        "files": ["test/unit/unit-exchange-customize.test.ts"],
+        "namePattern": "^(?:it\\ moves\\ stock\\ exactly\\ when\\ its\\ role\\ does\\,\\ whichever\\ was\\ chosen\\ first)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/unit-exchange-customize.test.ts",
+          "name": "it moves stock exactly when its role does, whichever was chosen first",
+          "expected": "falsy|== true"
+        }
+      ]
     }
   ]
 }

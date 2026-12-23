@@ -564,6 +564,7 @@ export async function exchangeReview(
   isText: (fieldId: string) => boolean,
   now: number,
   mayRead: (queryId: string) => Promise<boolean>,
+  statedAt: string | null,
 ): Promise<
   { readonly lines: readonly string[] } | { readonly refusal: string } | null
 > {
@@ -591,21 +592,25 @@ export async function exchangeReview(
       refusal: `${title} is the one this booking has already. Choose another one.`,
     };
   const out = booking.state === 'inUse';
-  // The rest of the booking; a booking past its end asks about this moment.
-  const from = new Date(
-    Math.max(now, out ? now : Date.parse(booking.agreed.start)),
-  );
-  const end = new Date(
-    Math.max(from.getTime() + 60_000, Date.parse(booking.agreed.end)),
-  );
-  const free = await freeFor(view, binding, slotId, other, recordId, scope, {
-    from,
-    end,
-    invoke,
-    mayRead,
-  });
+  const { from, end, overdue } = exchangeWindow(booking, now, statedAt);
+  const ask = (until: Date) =>
+    freeFor(view, binding, slotId, other, recordId, scope, {
+      from,
+      end: until,
+      invoke,
+      mayRead,
+    });
+  const free = await ask(end);
+  // Past its agreed end only this moment is asked, as the engine does; what is
+  // booked in the days after it is said, not refused.
+  const later =
+    overdue && free === true
+      ? await ask(new Date(now + OVERDUE_LOOK_MS))
+      : null;
   return exchangeWords({
     free,
+    overdue,
+    later,
     first: bookings.titles.get(booking.bookingId) ?? 'The first one',
     other: title,
     out,
@@ -614,11 +619,40 @@ export async function exchangeReview(
   });
 }
 
+type FreeAnswer =
+  true | (ResourceAvailability & { readonly ineligible?: true }) | null;
+/** How far ahead an overdue booking looks for who has the other one next. */
+const OVERDUE_LOOK_MS = 14 * 86_400_000;
+
+/** The time the other one has to be free for: from the stated time, or now, to
+ * the agreed end; a booking past its end asks about the moment itself. */
+export function exchangeWindow(
+  booking: Pick<LiveBooking, 'state' | 'agreed'>,
+  now: number,
+  statedAt: string | null,
+): { readonly from: Date; readonly end: Date; readonly overdue: boolean } {
+  const out = booking.state === 'inUse';
+  const ends = Date.parse(booking.agreed.end);
+  const from = out
+    ? statedAt
+      ? Math.min(now, Date.parse(statedAt))
+      : now
+    : Math.max(now, Date.parse(booking.agreed.start));
+  return {
+    from: new Date(from),
+    end: new Date(Math.max(from + 60_000, out ? now : from, ends)),
+    overdue: out && ends <= now,
+  };
+}
+
 /** What is said of an exchange once it is known whether the other is free. */
 export function exchangeWords(of: {
   /** Free, why not, or null when this person may not read it. */
-  readonly free:
-    true | (ResourceAvailability & { readonly ineligible?: true }) | null;
+  readonly free: FreeAnswer;
+  /** The agreed end has passed and the first one is still out. */
+  readonly overdue?: boolean;
+  /** For an overdue booking: whether the other is free in the days to come. */
+  readonly later?: FreeAnswer;
   readonly first: string;
   readonly other: string;
   readonly out: boolean;
@@ -637,11 +671,20 @@ export function exchangeWords(of: {
           : `${other} is not free for the rest of this booking, until ${until}: it is taken${taken ? ` from ${zoned(taken.start, zone)}` : ''} by another booking. Choose another one.`,
     };
   }
+  const soon =
+    of.later && of.later !== true
+      ? of.later.segments?.find((s) => Number(s.remaining) <= 0)
+      : undefined;
   return {
     lines: [
       out
-        ? `${first} comes back and ${other} goes out. The booking goes on until ${until}.`
+        ? `${first} comes back and ${other} goes out. ${of.overdue ? `This booking was to end ${until} and goes on until ${other} is returned.` : `The booking goes on until ${until}.`}`
         : `This booking takes ${other} instead of ${first}, for the same hours. Nothing is handed over yet.`,
+      ...(soon
+        ? [
+            `${other} is ${of.later && of.later !== true && of.later.blocked ? 'marked unavailable' : 'booked by somebody else'} from ${zoned(soon.start, zone)}. It has to be back before then.`,
+          ]
+        : []),
       'The hours, the price and this record do not change. Time is billed as one stretch.',
       ...(out
         ? [

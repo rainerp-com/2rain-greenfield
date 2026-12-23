@@ -5496,6 +5496,7 @@ async function submitTaskStage(
             queryId,
             current.data.scope,
           )) === 'eligible',
+        statedAt,
       ).catch(() => ({
         refusal:
           'Whether the other one is free could not be read just now. Nothing was changed. Try again.',

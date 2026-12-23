@@ -19,6 +19,7 @@ import {
   type AgentWorld,
 } from '../agent/agent-world.js';
 import { enrolBuilderBooks, withReceiptBooks } from './builder-stock-books.js';
+import type { Authored } from './open-item-fixture.js';
 import { costedUnitStock } from './unit-stock-fixture.js';
 import {
   unitStockWorld,
@@ -28,8 +29,15 @@ import {
 
 export const RENTAL_SLOT = `${NS}:slot.custom_visit_rental`;
 export const EXCHANGE = slotExchangeIds(RENTAL_SLOT);
+export const VISIT_MOVE = (verb: 'begin' | 'cancel') =>
+  `custom_visit_action_${verb}`;
 export const exchangeRelease = () =>
   costedUnitStock((app) => {
+    // Cancel cancels the visit, so no booking may follow it.
+    const cancel = (app.stateMachines as Authored[])
+      .flatMap((machine) => machine.transitions as Authored[])
+      .find((t) => t.transitionId === `${NS}:transition.custom_visit_cancel`)!;
+    cancel.meaning = 'cancels';
     assert.equal(
       applySlotExchange(
         app as never,

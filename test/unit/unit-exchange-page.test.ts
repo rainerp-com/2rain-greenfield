@@ -11,6 +11,7 @@ import {
   bookingRefusal,
   exchangedFor,
   exchangeReview,
+  exchangeWindow,
   exchangeWords,
   statableMove,
   whenWords,
@@ -197,7 +198,71 @@ test('nothing is described for a Task that exchanges nothing', async () => {
       () => true,
       NOW,
       () => Promise.resolve(true),
+      null,
     ),
     null,
   );
+});
+
+test('the other one is asked for from the stated time; past its agreed end the booking says who has it next', () => {
+  const booking = (state: 'confirmed' | 'inUse') =>
+    live(state).status === 'ready'
+      ? (live(state) as Extract<LiveBookings, { status: 'ready' }>).slots.get(
+          SLOT,
+        )!
+      : assert.fail();
+  const at = '2031-07-04T17:30:00.000Z';
+  const of = (
+    state: 'confirmed' | 'inUse',
+    now: number,
+    stated: string | null,
+  ) => {
+    const w = exchangeWindow(booking(state), now, stated);
+    return [w.from.toISOString(), w.end.toISOString(), w.overdue];
+  };
+  const [now, end] = ['2031-07-04T18:00:00.000Z', '2031-07-07T17:00:00.000Z'];
+  assert.deepEqual(of('inUse', NOW, null), [now, end, false]);
+  assert.deepEqual(of('inUse', NOW, at), [at, end, false]);
+  assert.deepEqual(of('confirmed', NOW - 86_400_000, null), [
+    '2031-07-04T17:00:00.000Z',
+    end,
+    false,
+  ]);
+  // Overdue: this very minute, or from the stated time until now.
+  const late = Date.parse('2031-07-08T18:00:00Z');
+  assert.deepEqual(of('inUse', late, null), [
+    '2031-07-08T18:00:00.000Z',
+    '2031-07-08T18:01:00.000Z',
+    true,
+  ]);
+  assert.deepEqual(of('inUse', late, '2031-07-08T16:00:00.000Z'), [
+    '2031-07-08T16:00:00.000Z',
+    '2031-07-08T18:00:00.000Z',
+    true,
+  ]);
+  const said = exchangeWords({
+    free: true,
+    overdue: true,
+    later: {
+      recordId: TWO,
+      fits: false,
+      segments: [
+        {
+          start: '2031-07-09T15:00:00Z',
+          end: '2031-07-10T15:00:00Z',
+          remaining: '0',
+        },
+      ],
+    },
+    first: 'U-1',
+    other: 'U-2',
+    out: true,
+    until: end,
+    zone: 'America/Edmonton',
+  });
+  assert.ok('lines' in said);
+  assert.deepEqual(said.lines.slice(0, 2), [
+    'U-1 comes back and U-2 goes out. This booking was to end 2031-07-07 11:00 and goes on until U-2 is returned.',
+    'U-2 is booked by somebody else from 2031-07-09 09:00. It has to be back before then.',
+  ]);
 });

@@ -14,10 +14,15 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import type pg from 'pg';
 
 import { COMPANY, NS } from '../agent/agent-world.js';
 import { UnitExchangesAnswer } from '../../packages/canonical-model/src/booking-binding-schema.js';
-import { EXCHANGE, exchangeWorld } from '../helpers/unit-exchange-world.js';
+import {
+  VISIT_MOVE,
+  EXCHANGE,
+  exchangeWorld,
+} from '../helpers/unit-exchange-world.js';
 import {
   registeredSemanticQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
@@ -386,10 +391,15 @@ test('a unit and the record that had it are named only to somebody who may open 
   });
 });
 
-test('no other door commits an exchange without its stock: the booking engine alone is refused at commit, whole', async () => {
-  const [a, b] = [await w.u.stockedUnit(), await w.u.stockedUnit()];
-  const { v, handed } = await out(a);
-  // What a direct call could do: a genuine approval, and the engine alone.
+/** What a direct call could do: a genuine approval, and the booking engine
+ * alone. The transaction is left open for the test to look at or commit. */
+const engineAlone = async (
+  client: pg.PoolClient,
+  v: Awaited<ReturnType<typeof out>>['v'],
+  operationId: string,
+  input: Readonly<Record<string, unknown>>,
+  before?: (key: string) => Promise<unknown>,
+) => {
   const { rows } = await w.admin.query<{ s: Record<string, string> }>(
     `SELECT to_jsonb(x) AS s FROM (SELECT p.tenant_id AS t,p.environment_id AS e,p.release_id AS r,p.fence::text AS f,
         g.principal_id AS principal,c.policy_version::text AS epoch
@@ -398,65 +408,77 @@ test('no other door commits an exchange without its stock: the booking engine al
   );
   const scope = rows[0]!.s;
   const [grant, key, request] = [randomUUID(), randomUUID(), randomUUID()];
-  const input = {
+  const sent = {
     recordId: v.visit,
     expectedOwnerRevision: (await w.world.read('custom_visit', v.visit))
       .revision,
     bookingId: v.bookingId,
-    bookingRevision: handed.revision,
-    expectedRevision: handed.revision,
-    replacementResourceId: b.unit,
     reason: null,
+    ...input,
   };
+  await client.query('BEGIN');
+  for (const [name, value] of [
+    ['tenant_id', scope.t],
+    ['environment_id', scope.e],
+    ['principal_id', scope.principal],
+    ['request_id', request],
+  ])
+    await client.query('SELECT set_config($1,$2,true)', [
+      `north_star.${name!}`,
+      value,
+    ]);
+  await client.query(
+    'SELECT platform.attest_booking_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
+    [
+      grant,
+      scope.t,
+      scope.e,
+      scope.principal,
+      scope.principal,
+      scope.r,
+      scope.f,
+      operationId,
+      key,
+      sent,
+      'UI',
+    ],
+  );
+  await before?.(key);
+  const applied = await client.query<{ a: { state?: string } }>(
+    'SELECT platform.booking_apply($1,$2,$3,$4,$5,$6) AS a',
+    [
+      scope.r,
+      scope.f,
+      operationId,
+      key,
+      sent,
+      {
+        executionPrincipal: { kind: 'HUMAN', principalId: scope.principal },
+        initiatingHumanId: scope.principal,
+        approvingHumanId: scope.principal,
+        approvalGrantId: grant,
+        requestId: request,
+        channel: 'UI',
+        policyVersion: `northstar.current-policy/${scope.epoch!}`,
+      },
+    ],
+  );
+  return applied.rows[0]!.a.state;
+};
+
+test('no other door commits an exchange without its stock: the booking engine alone is refused at commit, whole', async () => {
+  const [a, b] = [await w.u.stockedUnit(), await w.u.stockedUnit()];
+  const { v, handed } = await out(a);
   const client = await w.admin.connect();
   try {
-    await client.query('BEGIN');
-    for (const [name, value] of [
-      ['tenant_id', scope.t],
-      ['environment_id', scope.e],
-      ['principal_id', scope.principal],
-      ['request_id', request],
-    ])
-      await client.query('SELECT set_config($1,$2,true)', [
-        `north_star.${name!}`,
-        value,
-      ]);
-    await client.query(
-      'SELECT platform.attest_booking_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
-      [
-        grant,
-        scope.t,
-        scope.e,
-        scope.principal,
-        scope.principal,
-        scope.r,
-        scope.f,
-        EXCHANGE.operationId,
-        key,
-        input,
-        'UI',
-      ],
+    assert.equal(
+      await engineAlone(client, v, EXCHANGE.operationId, {
+        bookingRevision: handed.revision,
+        expectedRevision: handed.revision,
+        replacementResourceId: b.unit,
+      }),
+      'inUse',
     );
-    const applied = await client.query<{ a: { state?: string } }>(
-      'SELECT platform.booking_apply($1,$2,$3,$4,$5,$6) AS a',
-      [
-        scope.r,
-        scope.f,
-        EXCHANGE.operationId,
-        key,
-        input,
-        {
-          executionPrincipal: { kind: 'HUMAN', principalId: scope.principal },
-          initiatingHumanId: scope.principal,
-          approvingHumanId: scope.principal,
-          approvalGrantId: grant,
-          requestId: request,
-          channel: 'UI',
-          policyVersion: `northstar.current-policy/${scope.epoch!}`,
-        },
-      ],
-    );
-    assert.equal(applied.rows[0]!.a.state, 'inUse');
     await assert.rejects(
       client.query('COMMIT'),
       { message: 'booking.stockTransferRequired' },
@@ -472,4 +494,136 @@ test('no other door commits an exchange without its stock: the booking engine al
     handed.revision,
     'the booking went on without its stock',
   );
+});
+
+test('no other door ends a booking whose unit is out: a return without its stock is refused at commit, also after an exchange', async () => {
+  const [a, b] = [await w.u.stockedUnit(), await w.u.stockedUnit()];
+  const { v, handed } = await out(a);
+  const returnAlone = async (revision: number) => {
+    const client = await w.admin.connect();
+    try {
+      assert.equal(
+        await engineAlone(
+          client,
+          v,
+          `${NS}:operation.custom_visit_rental_return`,
+          { bookingRevision: revision, expectedRevision: revision },
+        ),
+        'returned',
+      );
+      await assert.rejects(
+        client.query('COMMIT'),
+        { message: 'booking.stockTransferRequired' },
+        'a return that moved no stock was committed',
+      );
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  };
+  await returnAlone(handed.revision);
+  const exchanged = await w.exchange(v, b.unit, handed.revision);
+  await returnAlone(exchanged.revision);
+  assert.deepEqual(await four(a, b), [1, 0, 0, 1]);
+});
+
+test('a transfer belongs to the leg its unit went out on, and to no other', async () => {
+  const [a, b] = [await w.u.stockedUnit(), await w.u.stockedUnit()];
+  const { v, handed } = await out(a);
+  const exchanged = await w.exchange(v, b.unit, handed.revision);
+  await v.giveBack(exchanged.revision);
+  const legs = [exchanged.revision, exchanged.revision + 1, null];
+  /** The stored transfer read again as if it named each leg in turn. */
+  const read = async (phase: 'out' | 'back', says: string) =>
+    (
+      await w.admin.query<{ ok: boolean }>(
+        `SELECT ${says} AS ok FROM unnest($3::int[]) WITH ORDINALITY l(leg,n)
+           CROSS JOIN platform.inventory_document_grants s CROSS JOIN LATERAL jsonb_populate_record(s,jsonb_build_object('reviewed',
+             jsonb_set(s.reviewed,'{custody}',(s.reviewed->'custody')-'leg'||CASE WHEN l.leg IS NULL THEN '{}' ELSE jsonb_build_object('leg',l.leg) END))) g
+           JOIN platform.booking_history h ON h.booking_id::text=s.reviewed#>>'{custody,bookingId}' AND h.revision=$4
+          WHERE s.consumed_at IS NOT NULL AND s.reviewed#>>'{custody,bookingId}'=$1 AND s.reviewed#>>'{custody,phase}'=$2
+            AND s.source_record_id=$5 ORDER BY l.n`,
+        [v.bookingId, phase, legs, exchanged.revision, b.unit],
+      )
+    ).rows.map((r) => r.ok);
+  assert.deepEqual(
+    await read('out', "north_star_internal.booking_stock_matches(g,h,'out')"),
+    [true, false, false],
+    'a way out was taken for another leg of the booking',
+  );
+  assert.deepEqual(
+    await read(
+      'back',
+      `north_star_internal.inventory_reviewed_movements(g,g.transaction_id,(SELECT jsonb_agg(to_jsonb(m) ORDER BY m.movement_id)
+         FROM platform.inventory_movement_facts m WHERE m.transaction_id=g.transaction_id))`,
+    ),
+    [true, false, false],
+    'a unit came back on a leg it did not go out on',
+  );
+});
+
+test('the item of the unit that goes out is locked with the records, before anything is decided', async () => {
+  const a = await w.u.stockedUnit();
+  const { v, handed } = await out(a);
+  // Another item, so that only the other unit names it.
+  const item = randomUUID();
+  await w.world.invoke('item_create', {
+    recordId: item,
+    values: {
+      [`${NS}:field.item_base_unit`]: 'EA',
+      [`${NS}:field.item_name`]: `Other ${item.slice(0, 8)}`,
+      [`${NS}:field.item_sku`]: `OTHER-${item.slice(0, 8)}`,
+    },
+    relations: {},
+  });
+  const place = await w.u.stockedUnit();
+  const other = await w.u.unitOf(place.from, place.out, item);
+  const client = await w.admin.connect();
+  try {
+    await engineAlone(
+      client,
+      v,
+      EXCHANGE.operationId,
+      {
+        bookingRevision: handed.revision,
+        expectedRevision: handed.revision,
+        replacementResourceId: other,
+      },
+      // The reviewed transfer of the other unit, as the press attests it.
+      (key) =>
+        client.query(
+          `INSERT INTO platform.inventory_document_grants SELECT (jsonb_populate_record(g,jsonb_build_object('grant_id',$1::uuid,
+              'source_record_id',$2::uuid,'consumed_at',NULL,'transaction_id',NULL,'invocation_id',NULL,'reviewed',jsonb_set(jsonb_set(g.reviewed,
+                '{custody,requestKey}',to_jsonb($3::text)),'{lines,0,itemId}',to_jsonb($4::text))))).*
+             FROM platform.inventory_document_grants g WHERE g.reviewed#>>'{custody,bookingId}'=$5`,
+          [randomUUID(), other, key, item, v.bookingId],
+        ),
+    );
+    await assert.rejects(
+      w.admin.query(
+        `SELECT FROM ${w.u.table('item')} WHERE record_id=$1 FOR UPDATE NOWAIT`,
+        [item],
+      ),
+      { code: '55P03' },
+      'the item of the other unit was left unlocked',
+    );
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
+});
+
+test('a cancelled record is given no other unit', async () => {
+  const [a, b] = [await w.u.stockedUnit(), await w.u.stockedUnit()];
+  const { v, handed } = await out(a);
+  const back = await v.giveBack(handed.revision);
+  for (const move of ['begin', 'cancel'] as const)
+    await w.world.invoke(VISIT_MOVE(move), {
+      recordId: v.visit,
+      expectedRevision: (await w.world.read('custom_visit', v.visit)).revision,
+    });
+  await assert.rejects(w.exchange(v, b.unit, back.revision), {
+    message: 'booking.ownerCancelled',
+  });
+  assert.deepEqual(await four(a, b), [1, 0, 1, 0]);
 });

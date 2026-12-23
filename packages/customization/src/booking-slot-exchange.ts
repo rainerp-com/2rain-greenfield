@@ -243,6 +243,9 @@ export function applySlotExchange(
   if (!choices.exchange) {
     if (!held) return refuse(SLOT_EXCHANGE_SENTENCES.absent(name));
     held.lifecycle = 'retired';
+    // Its stock goes too: only active operations are unlinked afterwards, and
+    // one left here would stop the role from ever leaving stock.
+    delete bookingOf(held)!.stock;
     const composition = page?.composition as Row | undefined;
     if (composition)
       composition.actions = actionsOf(page).filter(

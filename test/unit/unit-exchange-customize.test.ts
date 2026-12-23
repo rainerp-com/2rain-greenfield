@@ -223,6 +223,19 @@ test('it moves stock exactly when its role does, whichever was chosen first', ()
   assert.equal(op(unlinked).booking.stock, undefined);
 });
 
+test('allowed, linked to stock, stopped and unlinked: every step compiles, and allowed again it follows the role', () => {
+  const linked = stock(allow(tracked));
+  const stopped = stop(linked);
+  assert.equal(op(apply(stopped)).booking.stock, undefined);
+  assert.ok(release(apply(stopped)));
+  const unlinked = stock(stopped, 'unlinkStock');
+  assert.ok(release(apply(unlinked)));
+  assert.equal(op(apply(allow(unlinked))).booking.stock, undefined);
+  const again = apply(allow(stopped));
+  assert.ok(op(again).booking.stock);
+  assert.ok(release(again));
+});
+
 test('taken off, the Task goes; allowed again, the same IDs come back', () => {
   const off = apply(stop(allow(tracked)));
   assert.equal(op(off).lifecycle, 'retired');
