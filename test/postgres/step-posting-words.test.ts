@@ -316,7 +316,8 @@ test('for whom, dated when and due when; and each refusal says what to do', asyn
         'the approver is not told the dates',
       );
       assert.match(page, /already overdue/u);
-      assert.match(page, /W6 1.*100.*W6 9.*50/u, 'the lines are not told');
+      for (const line of [/W6 1 100\.00/u, /W6 9 50\.00/u])
+        assert.match(page, line, `the lines are not told: ${page}`);
       assert.match(page, /It holds only for/u);
       assert.equal(await approve(request!.approvalId), 'decided');
       await s.press('invoice', 'update', invoice, {
