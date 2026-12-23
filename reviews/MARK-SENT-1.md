@@ -1,63 +1,57 @@
-Verdict: REVISE
-470862066d8f91c90a6d902922d27489def625ee
+Verdict: ACCEPT
+7c28e357c81d07475862ad0ede394dadc146c57d
 
-Round 1. Read: the ten commits after BATCH-254 `abe1ec436`, the brief, the record, ROUND-254, and the older code they call. Run: one script of my own in my own folder. It compiled the packet's own fee-note fixture and drew its record page's command bar. No database, no test file, no control was run.
+Round 2. Read: the three code commits after 470862066 (8bf4c0960, 31f338315, 10ae1d616), the record commit, what the merge e5ac7a226 changed by hand (only generated test lists), and the older code they rest on (0076, 0073, 0155, the assistant's planner, the list statement). Run: two small scripts of my own in my own folder (the hidden-character rule; each control's text counted). No database, no test file and no control was run by me.
 
-## Blocking
+## The three blocking defects of round 1
 
-**B1. Every record page of a customer document gets two extra dead buttons: "Mark as sent" and "Not sent after all".**
-- Where: `apps/web/src/surface-contract.ts`, the loop over the whole catalog (from about line 799). It takes every capability operation whose read-back is this record type and offers it as a command. The two derived operations are now in that catalog, read back the invoice, and carry no state guard (`capabilityStateGuard` knows only Issue and stock documents). Nothing in the packet leaves them out.
-- Seen in my run, buttons under "More": draft = `Issue | Not sent after all | Mark as sent | Void | Archive`; open = `Not sent after all | Mark as sent | Void | Archive`; void = the same as open.
-- So a draft offers "Not sent after all", a voided invoice offers "Mark as sent", and an invoice already sent offers it again, also to people who may not issue. These buttons post only the record and its revision, never the day, way, addressee or reason. `prepareAuthorization` refuses that every time (`openItem.sendInput`). On a page without the "More" menu they stand in the open, next to the real form.
-- This also contradicts claim 4 and the test's own words "A draft says nothing about sending". The tests miss it: the clicked test looks only inside the "Sent" panel, and the rental journey's `press` ignores a second button hidden in a closed menu.
-- Fix: leave them out there with one line, as line 862 already does for `LINE_STOCK_DRAFT_CAPABILITY` for the same reason.
-- Test: on the bound operations and on the drawn page: for draft, open, sent and void, no `capability-command` form names an operation ending in `.mark_sent` or `.mark_not_sent`. Add a control that removes the line.
+**B1, dead buttons: closed at the cause.** The one loop that turns the catalog into buttons (`surface-contract.ts` 866) now leaves out both sending operations, by capability, whatever the state. I went through the other places in the web app, the pop-ups, workflows and Customize that read the catalog: each looks for a named operation, another kind of effect or another block, so none offers them. The test reads the whole page of a draft, an open, a marked and a voided document and the list, and first checks that the page does carry its normal buttons. It fails without the line.
 
-**B2. "Not sent after all" does not say WHICH send it takes back, so it can take back a true one.**
-- Where: `DocumentNotSentArguments` holds only `reason`; `0237_open_item_sends.sql` lines 95-125 take back `live`, whichever send stands at that moment. The revision check cannot help: by design a send does not change the document's revision.
-- Example: invoice RI-7, send 1 "by email, to the wrong address". Ann opens the page, writes "wrong address" and is on the confirm page. Bob takes send 1 back, posts the invoice and records send 2. Ann confirms. Send 2, which is true, is taken back with the reason "wrong address". RI-7 is on "Issued, not sent" again and goes to the customer a second time. Nobody is told.
-- It gets worse with email: the row being taken back may be one the sending job wrote a second ago.
-- Fix: the send number is part of what the person confirms (`sendNo` in the form, the arguments and the assistant's contract). The function refuses in words when it is not the standing one ("This was already changed by somebody else. Open it again."). The confirm page should also show the send being taken back (day, way, to whom); today it shows only the reason.
-- Test: undo of send 1, held, while another person takes 1 back and records 2; then the first confirms: refused, send 2 still stands. Control: the comparison removed.
+**B2, the undo that takes back a send nobody saw: closed at the cause, on every route.**
+- What is bound: send number, day, way, to whom, name of the recorder, and the reason. The person reads all of it on the confirm page; the number comes from the page they opened.
+- What SQL compares: behind the document's row lock, everything except the reason must equal the standing send exactly, with no extra key; 0076 has already compared the whole confirmation with the request. Otherwise "This was already changed by somebody else."
+- Things that change in between: the name is the one STORED with the send, so renaming a person changes nothing; a send row can never change; the undo compares no "today", so midnight changes nothing. For a new mark the day is checked again when it is written, and a later day only makes the limit wider.
+- Direct request: all five values are required. Assistant: the host looks the standing send up and adds it; a plan in which the model names a number itself is refused.
+- The test is the review's own story (held confirm page, Bob takes back and records again, Ann confirms), and also tries send 2 with other words.
 
-**B3. A document taken over from an old system is called "Not sent yet", and will be sent again.**
-- Where: `sentTexts` and `documentSendPanel` say it for every open document without a send; the filter in `listSharedRecords` (`notSentPlan`) counts every one. Cut-over documents are created in the state open and never went through this Issue. The database knows them: `platform.open_item_carry_ins` (0155), one row each.
-- Example: a company starts with 1,200 open invoices from its old program and issues 2 new ones. Each old invoice says "**Not sent yet.** ... Send it, then record it here." The list says "Issued, not sent (1202)"; the two that matter are lost in it, and there is no way to mark many at once. READY-TO-SEND and the email job will read this same answer and offer or send 1,200 old invoices to customers who already have them.
-- The record names it as a follow-up. I do not agree it can wait: the sentence is untrue, the platform can tell, and later packets build on this answer.
-- Fix: a carry-in with mode `create` (not `adopt`, which was issued here) counts as "taken over, not recorded here": left out of the filter and its number, and the page says so in its own words. A person may still mark it. Decide it in ONE SQL function that the list and all later packets use.
-- Test: one carried-in, one adopted and one issued document: the number is 2, and the words on each. Control: the carry-in condition removed.
+**B3, documents from an old system: closed at the cause.** One SQL function, `open_items_not_waiting`, answers for the list's rows, its number, its paging, the export and the page. I checked each case:
+- carried in (mode `create`): not waiting, page and list say "Taken over from your old system; sending is not recorded here", can still be marked, also when partly paid later;
+- adopted: 0155 demands that its Issue happened here, so "waits" is right;
+- voided and draft: left out by the list's own state test; archived: only drafts can be archived;
+- partly paid or paid, issued here: still waits, as it should;
+- another company: the function gives IDs only, the list keeps its own company, and the page's reader matches the company of the send and of the carry-in in SQL;
+- a names-only role (SHARED-NAMES-1) opens shared types only, never a document type.
 
-## Small, fix in the same round (not blocking alone)
-- S1. Claim 4 says hidden characters are refused. I ran the check: zero-width space, word joiner, soft hyphen, zero-width no-break space, Hangul filler and tag characters are all accepted, the first, second and fifth also as the WHOLE value: "Sent on ..., by email, to  ." Refuse a value that is empty once `\p{Default_Ignorable_Code_Point}` is taken out (as `surface-runtime.ts` 7700 does), and refuse those characters except joiners. The SQL checks length only.
-- S2. The day has no lower limit. `0026-06-03` is accepted and stored; `0000-01-01` passes the page and fails in the database as "unavailable" instead of in words. Refuse a day before a sensible year, or at least before the document's own date with a clear sentence.
-- S3. "Recorded by somebody no longer listed" is said when no staff account was found AT THE TIME of recording, so the person is not "no longer" anything. Say "Recorded by a person without a staff name". The rental journey stops its check right before the name: check the owner's name there.
-- S4. Without a business calendar the page offers the UTC day and also uses it as the latest day. In the evening in Calgary it offers tomorrow, and it is stored; in Auckland a person cannot choose today. With a calendar the days are right on the page and in SQL.
+## Small points of round 1
+- **Hidden characters:** refused alone and inside, in the one check every route passes before the database. Joiners inside a name stay allowed, alone refused.
+- **Day before the document:** SQL compares with the date field the posting rule names, read in the same locked statement; the page says it earlier. A year before 2000 is refused in words everywhere.
+- **Company day:** offered only when known; otherwise the page names the UTC day and "(UTC)" stands behind "recorded on". SQL then allows up to the furthest time zone.
+- **Held money:** left out by default. The test looks at the only counter account of the type; Customize offers that account to no other kind of document, so no ordinary invoice is lost by it. Supplier bills: unchanged, out by default, `sending: "marked"` gives it.
+- **`sending` on an older program:** written only when stated; then the catalog asks for the new reader and an older program refuses the release instead of misreading it. Without it no byte changes.
 
-## What I checked and found right
-- **Who may record:** the permission, the excluded roles and the company are the Issue's own, in the gateway and again in SQL behind the document's lock. The suffix leads back only to an active operation with the Issue capability. The combined "issue and apply" is not mistaken for it; an Issue that also applies a credit (v2) works.
-- **Direct database caller:** the runtime role cannot make a confirmation (only the approval issuer can), and `open_item_send_apply` needs one spent in the same transaction. No table grant. `open_items_sent` gives IDs only. `open_item_sends_of` trusts its caller for the company and the right to read, tenant-wide; newer readers (0228) ask in SQL. Note only.
-- **Once:** two people wait on the row lock and the second is refused; the same press twice answers once; the key holds. Void waits on the same lock.
-- **Archived:** archiving is for drafts only, so nothing issued drops off the list that way. Voided documents are off it.
-- **Paging:** the filter works before the count and the page, is in the cursor's digest, and an answer that ignored it is refused.
-- **"No released byte changes":** true. The payload is only read; `sending` is written only when stated, and the reader rung follows. Rolling back the program leaves two unused tables. Ageing reads change documents by status, so a send's row does not move it.
-- **Free text** is escaped on the page, the confirm page and the list.
-- **Controls:** all four `original` texts occur once and each removes the rule it names; the expected words are the ones the test would say. Missing: controls for B1 to B3, and for "voided" and "later than today".
+## Controls: all eight genuine
+Each `original` stands once in its file, each replacement removes exactly the rule named, the words expected are the ones that assertion prints, and no name is taken in batch 256. The four older ones still hit the same rule after the rewrite. Not covered by a control (tests exist): voided, later than today, hidden characters.
 
-## Questions named by the orchestrator
-- **Supplier bills left out:** right as a default, and the record says so. The gap is real but narrow: papers WE send on the supplier side (advice of a payment, a claim for goods sent back, which SUPPLIER-CREDIT-1 now builds) get nothing unless `sending: "marked"` is stated when the type is first declared. Only the assistant's draft can do that; the form has no box, and an existing type cannot change. The other way round, "Held money" (DEPOSIT-HOLD-1) is on the customer side, so an internal paper that goes to nobody says "Not sent yet", and the owner cannot switch it off. Recommend: leave holds out by default, and make the box in Customize, also for an existing type, the next packet.
-- **The email key:** the key stops a second ROW, not a second EMAIL. (a) The row means "sent" and cannot change, so there is no "being sent now". Written before the mail leaves, a crash means never sent; written after, a crash means sent twice. The email packet needs its own attempt table, with the send number reserved under the document's lock before the mail goes, and the provider given that same key. (b) This writer cannot serve it: it needs a person's confirmation from the last 15 minutes, refuses when a payment moved the revision, and refuses a voided document although the mail has left. It takes "last + 1" by itself and so could file attempt 1 as send 2. Put this in the record's follow-ups; claim 1 now reads as if it were solved.
-- **28 days:** the list has no age. READY-TO-SEND should sort by document date and say how long each has waited.
-- **Speed:** every opening of such a list also counts, and the function reads ALL sends of that type in every company of the tenant (it cannot be folded into the query, and the planner assumes 1,000 rows). Fine for thousands. Measure with 50,000 sent before READY-TO-SEND runs it for several types at once.
+## Notes, none blocking
+- N1. "A type without a posting rule names none" is not quite true. A type may state a document date and have no posting rule yet; the binding does not carry it, so there an invoice of 1 June can be marked as sent on 5 January. Wrong only if a person types it, and it can be taken back. Say it truly in the record, or read the date from the type when READY-TO-SEND sorts by it.
+- N2. No test uses a person who HAS a staff name: the rental journey still stops at "Recorded by " (round 1 asked for the name), and the PostgreSQL tests run without one. By reading, name and comparison are right. Finish that line at the join: check the owner's name, and take one send back there.
+- N3. The assistant: "nothing is recorded until a person says yes" holds for the ordinary assistant. An AI employee whose owner set "sends outside" to run without asking will record it alone. That is the owner's setting; add it to claim 7.
+- N4. Emoji with a colour selector and some rare Japanese name characters are refused as "hidden". Blank Braille (U+2800) is accepted as the whole addressee. Both rare.
+- N5. `open_items_not_waiting` may name one document twice (sent and carried in), and it says nothing about state. READY-TO-SEND and the email job must also ask for issued and not voided. Put that in its comment.
+- N6. A carried-in document marked by hand and then taken back is "taken over" again, not "not sent". Acceptable; READY-TO-SEND should know.
+- N7. Two comments (`open-item-schema.ts` 62-64, `open-item-role.ts` 79) still say only supplier documents are left out; add held money.
 
-## Join notes
-- **BATCH-256:** migration 0237 becomes 0243 (file name, the four controls, comments that say 0237, the snapshot). Reader 147 is taken; 152 is the last used, so 153. `CLASSIFIED` 1629 + 4, plus new controls. The merge conflicts in `package.json`, `document-posting-engines.ts` (keep both reader floors), `expected-red-live-target.test.ts` and `reachability-producers.ts`; then `regen-shared`. `learn-tour` count for that file: 3 to 5.
-- **No function is restated by two of them:** this packet only adds functions. It relies on `time_holds`, `booking_projection`, `business_calendar_at` and `open_item_consume_grant`; none of the named branches replaces them.
-- **CREDIT-PART-1:** its new trigger on `open_item_approval_grants` leaves other capabilities alone (read). Its bindings copy the whole item, so `sending` must stay in every copy: test a credit type with `credits` and `sending: "notMarked"` together.
-- **SUPPLIER-CREDIT-1:** conflicts in `pilot-composition-root.ts` and the test lists. `item.returned` and `sending` must both survive its rebinding of the Issue. It has "send back" files and words: keep "sent" and "sent back" apart on the page of a goods return.
-- **BILL-AT-CAP-1:** conflicts in `component-registry.ts` and `surface-runtime.ts`: both add a panel and list notes; keep both in the line that draws the command bar's extras. Its bills are drafts and must be issued before they count here.
-- **SCHED-3A:** a standing robot may never be the person on a confirmation in this table, so a nightly run can draft but can never record a send here. That is right; say so in READY-TO-SEND. Its list of columns that name a person (trigger `standing_never_a_person`) must also get `recorded_by` of the two new tables.
-- **SHARED-NAMES-1:** "to whom" is free text shown to everybody who may read the invoice, in words also in the audit row. A person for whom the customer's name reads "not shown to you" will still read it here. Decide at the join: hide "to whom" when the customer link is withheld, with a test.
-- **Tests the join needs:** marked by a person with only the Issue right on a design with CREDIT-PART's credit; the list with `sending` together with a running-charge column; B1's check on a page with BILL-AT-CAP's panel.
+## Join notes for BATCH-257 (tried with `git merge-tree`, no tree touched)
+- **On BATCH-256 (3dde5f84b)** four files conflict: `package.json`, `document-posting-engines.ts` (keep both imports and both floors), `expected-red-live-target.test.ts`, `reachability-producers.ts`. Then `regen-shared`.
+- **Migration:** 0237 becomes 0243. The old number also stands in seven controls' `file`, and in comments of `canonical-model/src/document-send.ts` (3), `postgres-provider/src/document-send.ts` and `module-runtime-interpreter.ts`.
+- **Reader, merges SILENTLY and then protects nothing:** `DOCUMENT_SENDING_OPERATION_READER = 147`. Numbers are checked for doubles only within one family, and 256's own 147 is a page reader, so no test speaks. But batch 256 already runs operation reader 152: with 147 a program of batch 256, which does not know `sending`, would accept a release that states it. Set 153 and look at the rung table afterwards.
+- **Counts:** `CLASSIFIED` 1629 + 7 = 1636. Tables 316 + 2 = 318. With SCHED-3A + 21 and + 2 tables; with LOT-SERIAL-2 + 2 and + 1 table. Shards end at 251: `document-sends-carried` is a new file and needs its place.
+- **No function is restated by two of them.** This packet only adds functions. It rests on `time_holds`, `booking_projection`, `business_calendar_at`, `open_item_consume_grant`; none of SCHED-3A, SHARED-NAMES-1, BILL-AT-CAP-1, LOT-SERIAL-2 or 0237-0242 of batch 256 replaces one.
+- **SCHED-3A:** conflict only in `CLASSIFIED`. Its trigger list must get `('open_item_sends','{recorded_by}')` and `('open_item_send_withdrawals','{recorded_by}')`, in whichever migration runs LATER, because the trigger needs the table. Nothing will warn: its "new person column" test looks for names like `decided_by` and `set_by`, not `recorded_by`. Widen that pattern with the join. Today a robot is already stopped one step earlier (it can hold no confirmation); the email job will not have that step.
+- **SHARED-NAMES-1 (in 256): "to whom" is NOT hidden** where the customer reads "not shown to you"; it is free text on the page, in the history of sends and on the undo's confirm page. A role with the names box sees the customer's name anyway, so only a role without it is concerned. Hide "to whom" when the record's customer link is withheld, with a test; the undo must then be refused or shown without it, never half.
+- **BILL-AT-CAP-1:** conflicts in `ci.yml`, `component-registry.ts`, `surface-runtime.ts`, `package.json`, `reachability-producers.ts`, `learn-tour.test.ts`. Keep both panels in the line that draws the record page's extras, and both list notes.
+- **LOT-SERIAL-2:** conflicts in `pilot-composition-root.ts` (both gateways), `package.json`, `CLASSIFIED`, the tenant manifest and `reachability-producers.ts`. It also uses migration 0237 and readers 147/148: give it 0244 and 154/155 if it joins after this one.
+- **Tests the join needs:** B1's page test again on the joined tree with BILL-AT-CAP's panel; a credit note with `credits` and `sending` together; "to whom" for a role without the customer's name; a robot refused in both `recorded_by` columns.
 
 ## Not verified
-Any run on PostgreSQL, the clicked journeys, the four controls red, the query plan with many rows, a narrow screen, what a dead button of B1 shows after its confirm page (read only: it is always refused).
+Any run on PostgreSQL, the clicked journeys, the controls red, the schema snapshot against a real database, a list with many thousands of sends (measure before READY-TO-SEND), a narrow screen.
