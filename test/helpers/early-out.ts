@@ -16,6 +16,7 @@ import {
   type BillingCoverage,
   type BillingSourceFence,
 } from '../../packages/canonical-model/src/billing-charge-set.js';
+import { hasBillingPriceReached } from '../../packages/canonical-model/src/billing.js';
 import type { BillingQuoteEvidence } from '../../packages/canonical-model/src/billing-evidence.js';
 import {
   pricePlan,
@@ -23,7 +24,10 @@ import {
   type PriceSchedule,
   type TimePriceUnit,
 } from '../../packages/customization/src/index.js';
-import { reviewArrearsCharges } from '../../packages/domain/src/billing/arrears.js';
+import {
+  reviewArrearsCharges,
+  type OverBilled,
+} from '../../packages/domain/src/billing/arrears.js';
 import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
 import { ZONE, type Prices } from './rate-start.js';
 
@@ -91,6 +95,8 @@ interface Published {
 export class Hire {
   coverage: BillingCoverage = EMPTY_BILLING_COVERAGE;
   readonly published: Published[];
+  /** What the last press said is billed too much so far (BILL-AT-CAP-1). */
+  tooMuch: OverBilled | undefined;
   private cursor = 1;
   private revision = 1;
   /** `from`: the first prices apply from this moment only. */
@@ -258,6 +264,7 @@ export class Hire {
   }
   /** One press: null when nothing is due, else its lines, and what is kept. */
   press(asOf: number, issue = true) {
+    const { plan } = planOf(this.rule);
     const issued = this.coverage.lines.filter((l) => l.issued && !l.released);
     const issuedFrom = issued.length
       ? iso(Math.min(...issued.map((l) => Date.parse(l.periodStart))))
@@ -270,8 +277,11 @@ export class Hire {
       'customer',
     );
     const { result, evidence, owed } = this.reviewed(asOf, prior, issuedFrom);
+    // Too much is billed so far: it is said, and nothing is refused.
+    this.tooMuch = 'overBilled' in result ? result.overBilled : undefined;
     if (result.status !== 'due') return null;
     const closed =
+      !this.tooMuch &&
       !!result.cycle &&
       Date.parse(result.cycle.end) > Date.parse(prior.periodStart);
     const set = chargeSetOf(
@@ -280,6 +290,7 @@ export class Hire {
       this.coverage,
       this.fence,
       { start: evidence.anchor, owed: owed ?? (() => null) },
+      this.tooMuch !== undefined,
     );
     if (set.status === 'refused') throw new Error(set.reason);
     if (set.status === 'nothingDue') return null;
@@ -315,7 +326,10 @@ export class Hire {
           released: false,
           fence: {
             ...this.fence,
-            ...(result.quote.pricedAt && { pricedAt: result.quote.pricedAt }),
+            ...(result.quote.pricedAt && {
+              pricedAt: result.quote.pricedAt,
+              ...(hasBillingPriceReached(plan) && { reached: true as const }),
+            }),
             ...(this.rule.early === 'handOver'
               ? { startedAt: evidence.anchor }
               : agreedStartToKeep(

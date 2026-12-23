@@ -378,19 +378,40 @@ test(
             [record],
           )
         ).rows.map((row) => row.cents);
+      const choosing = <V extends Parameters<typeof hoursNotBillable>[0]>(
+        view: V,
+        earlyHandOver: 'agreedStart' | 'handOver',
+      ): V => {
+        const { surface } = view.projections;
+        const payload = structuredClone(surface.payload) as {
+          billingPlans: { bindings?: { arrearsSource?: object } }[];
+        };
+        for (const { bindings } of payload.billingPlans)
+          if (bindings?.arrearsSource)
+            Object.assign(bindings.arrearsSource, { earlyHandOver });
+        return {
+          ...view,
+          projections: {
+            ...view.projections,
+            surface: { ...surface, payload },
+          },
+        };
+      };
       const warned = async (
         local: string,
         role: string,
         record: string,
         hours: readonly [string, string],
         free = false,
+        /** EARLY-OUT-1: as if the rule said what an early hand-over charges. */
+        earlyHandOver?: 'agreedStart' | 'handOver',
       ) => {
         const row = await world.read(local, record);
         const [start, end] = await Promise.all(hours.map(instantOf));
         return f.app.runtime.entry.run({}, (view) =>
           Promise.resolve(
             hoursNotBillable(
-              view,
+              earlyHandOver ? choosing(view, earlyHandOver) : view,
               { entityId: id('entity.' + local), values: row.values },
               id(`slot.${local}_${role}`),
               { start: start!.getTime(), end: end!.getTime() },
@@ -460,6 +481,12 @@ test(
             /^The record starts at .*09:00\. These hours can be billed only after the record is changed: press “Change the contract” once it is back\.$/u,
           );
           assert.equal(await warned(visit, 'tool', record, own), null);
+          for (const choice of ['agreedStart', 'handOver'] as const)
+            assert.equal(
+              await warned(visit, 'tool', record, real, false, choice),
+              null,
+              'a rule that bills an early hand-over says it cannot be billed',
+            );
           assert.match(
             (await warned(visit, 'tool', record, real, true)) ?? 'not said',
             /press “Change the contract” now, or later once it is back\.$/u,
@@ -535,6 +562,18 @@ test(
           assert.match(
             (await warned(trip, 'van', record, real)) ?? 'not said',
             /^The record ends at .*09:00\. If it comes back before the later of the two ends, these hours can be billed only after the record is changed/u,
+          );
+          // The choice about an early start says nothing about the end.
+          assert.match(
+            (await warned(
+              trip,
+              'van',
+              record,
+              [wall(-8, 8), real[1]],
+              false,
+              'handOver',
+            )) ?? 'not said',
+            /^The record ends at .*09:00\. /u,
           );
           const booking = await booked(trip, 'van', record, own, real);
           await outAndBack(trip, 'van', record, booking, real[0], wall(-5, 9));

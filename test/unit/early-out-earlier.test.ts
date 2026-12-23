@@ -12,7 +12,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { EarlyStart } from '../../packages/customization/src/index.js';
-import { Hire } from '../helpers/early-out.js';
+import { movedTermPins } from '../../packages/domain/src/billing/moved-start.js';
+import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
+import { Hire, planOf } from '../helpers/early-out.js';
 import { at, DAY, FOUR, HOUR, type Prices } from '../helpers/rate-start.js';
 
 const day = (date: string) => at(`2026-${date}T09:00`);
@@ -82,7 +84,10 @@ test('month by month: a month nobody was billed for costs its own price after th
   const sums = [true, false].map((weekly) => {
     const hire = make('agreedStart', 'agreed', START, FOUR, true);
     if (weekly) {
-      hire.pressAll(day('06-08'));
+      hire.pressAll(START + WEEK);
+      hire.startAt(day('05-01'));
+      for (let now = day('05-15'); now <= day('06-08'); now += WEEK)
+        hire.pressAll(now);
       hire.startAt(day('04-24'));
       hire.pressAll(day('06-08'));
     } else hire.startAt(day('04-24'));
@@ -97,7 +102,8 @@ test('month by month: a month nobody was billed for costs its own price after th
     hire.pressAll(day('07-25'));
     return hire.billed;
   });
-  assert.equal(sums[0], sums[1]);
+  // Two months at 1,000.00 and one at 2,000.00.
+  assert.deepEqual(sums, [400000, 400000]);
 });
 
 test('returned in the days between the old and the new opening: those days cost the new price', () => {
@@ -339,4 +345,51 @@ test('at random: starts moved to other days, prices that apply from any day betw
   }
   t.diagnostic(JSON.stringify(seen));
   assert.ok(seen.bills > 900 && seen.refused > 20 && seen.same > 100);
+});
+
+test('a fee charged once at the start and a month never billed open at the same moment: the fee keeps its price, and two different prices are refused', () => {
+  const { plan: base } = planOf({
+    prices: { day: 100 },
+    schedule: 'days7',
+    early: 'agreedStart',
+  });
+  const fee = {
+    id: 'delivery',
+    kind: 'fixed' as const,
+    base: 'enrollment' as const,
+    stage: 'afterCapBeforeTax' as const,
+    taxClassification: 'standard',
+    amount: 'price',
+    occurrence: { kind: 'oneOff' as const, at: 'serviceStart' as const },
+  };
+  const june = make('agreedStart', 'agreed', day('06-04'));
+  june.pressAll(day('06-12'));
+  const billedFrom = [
+    {
+      at: new Date(day('06-04')).toISOString(),
+      through: new Date(day('06-11')).toISOString(),
+    },
+  ];
+  const pinsOf = (lists: readonly List[], withFee: boolean) => {
+    june.published.splice(1);
+    for (const l of lists)
+      june.published.push({ ...l, prices: { day: l.price } });
+    june.startAt(START);
+    const { evidence } = june.review(day('06-15'));
+    evidence.termPins = [...june.coverage.termPins];
+    const { plan } = compileRatePlan({
+      ...base,
+      components: withFee ? [...base.components, fee] : base.components,
+    });
+    return movedTermPins(plan, evidence, billedFrom).find(
+      (pin) => Date.parse(pin.opening) === START,
+    )?.version;
+  };
+  const other = { price: 150, from: day('04-01'), at: day('06-13') };
+  const same = { ...other, price: 100 };
+  assert.equal(pinsOf([other], false), undefined, 'the month chooses its own');
+  assert.equal(pinsOf([same], true), 'v0', 'the fee keeps what it was billed');
+  assert.throws(() => pinsOf([other], true), {
+    message: /^billing\.movedAcrossPrices: /u,
+  });
 });
