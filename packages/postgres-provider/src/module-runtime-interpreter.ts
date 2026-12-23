@@ -2201,19 +2201,19 @@ export class PostgresModuleRuntimeInterpreter
         context,
         () => this.#authorizeValidationReads(press, input, company),
       );
-      const guards = validationBindingsFor(press, input).filter((binding) =>
+      const rules = validationBindingsFor(press, input).filter((binding) =>
         binding.rule.boundOperationIds.includes(definition.operationId),
       );
       try {
         await withModuleRuntimeRole(client, async () => {
-          if (guards.length)
+          if (rules.length)
             await requireFormulaValidation(
               client,
               press,
               storage,
               entity,
               input,
-              guards,
+              rules,
               null,
               readable,
               prior,
