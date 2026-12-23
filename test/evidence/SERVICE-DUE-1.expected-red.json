@@ -9,8 +9,7 @@
       "original": "            AND (record_id = $3::uuid OR record_id NOT IN (SELECT record_id FROM before WHERE lower))",
       "replacement": "            AND record_id <> $3::uuid AND record_id NOT IN (SELECT record_id FROM before WHERE lower)",
       "test": {
-        "files": ["test/postgres/due-again.test.ts"],
-        "namePattern": "^a lower reading is refused without a reason$|^two people read one meter at once: one is asked why$"
+        "files": ["test/postgres/due-again.test.ts"]
       },
       "kills": [
         {
@@ -32,8 +31,7 @@
       "original": "'northstar.meter:' || north_star_internal.trusted_tenant_id()::text",
       "replacement": "'northstar.meter:' || pg_backend_pid()::text || north_star_internal.trusted_tenant_id()::text",
       "test": {
-        "files": ["test/postgres/due-again.test.ts"],
-        "namePattern": "^two people read one meter at once: one is asked why$"
+        "files": ["test/postgres/due-again.test.ts"]
       },
       "kills": [
         {
@@ -50,8 +48,7 @@
       "original": "      const wrong = found[0];",
       "replacement": "      const wrong = archiving ? undefined : found[0];",
       "test": {
-        "files": ["test/postgres/due-again.test.ts"],
-        "namePattern": "^taking a reading away never hides a drop$"
+        "files": ["test/postgres/due-again.test.ts"]
       },
       "kills": [
         {
@@ -68,8 +65,7 @@
       "original": "        entityId === write.entityId && value !== null",
       "replacement": "        entityId !== null && value !== null",
       "test": {
-        "files": ["test/postgres/due-again.test.ts"],
-        "namePattern": "^a lower reading is refused without a reason$"
+        "files": ["test/postgres/due-again.test.ts"]
       },
       "kills": [
         {
@@ -120,8 +116,7 @@
       "original": "          r.definition.operationId,\n        ))\n          if (",
       "replacement": "          '',\n        ))\n          if (",
       "test": {
-        "files": ["test/postgres/due-again.test.ts"],
-        "namePattern": "^one press, one follow-up, until it is finished$"
+        "files": ["test/postgres/due-again.test.ts"]
       },
       "kills": [
         {
@@ -138,8 +133,7 @@
       "original": "                    OR (every_use IS NOT NULL AND used IS NULL) THEN 'unknown'",
       "replacement": "                    THEN 'unknown'",
       "test": {
-        "files": ["test/postgres/due-again.test.ts"],
-        "namePattern": "^time and use, by hand in a table$"
+        "files": ["test/postgres/due-again.test.ts"]
       },
       "kills": [
         {
@@ -156,8 +150,7 @@
       "original": "z.reading - z.base + z.over AS used",
       "replacement": "z.reading - z.base AS used",
       "test": {
-        "files": ["test/postgres/due-again.test.ts"],
-        "namePattern": "^time and use, by hand in a table$"
+        "files": ["test/postgres/due-again.test.ts"]
       },
       "kills": [
         {
@@ -208,8 +201,7 @@
       "original": "          WHERE $9::boolean AND d.day = $5::date",
       "replacement": "          WHERE false AND $9::boolean AND d.day = $5::date",
       "test": {
-        "files": ["test/postgres/due-again.test.ts"],
-        "namePattern": "^a day the order cannot tell is refused$"
+        "files": ["test/postgres/due-again.test.ts"]
       },
       "kills": [
         {
@@ -226,8 +218,7 @@
       "original": "WHEN y.doubt_day IS NOT NULL THEN 'doubtfulDay'",
       "replacement": "WHEN y.doubt_day IS NOT NULL AND y.base IS NULL THEN 'doubtfulDay'",
       "test": {
-        "files": ["test/postgres/due-again.test.ts"],
-        "namePattern": "^a day the order cannot tell is refused$"
+        "files": ["test/postgres/due-again.test.ts"]
       },
       "kills": [
         {
@@ -244,8 +235,7 @@
       "original": "            AND (record_id = $3::uuid OR record_id NOT IN (SELECT record_id FROM before WHERE lower))",
       "replacement": "            AND record_id = $3::uuid",
       "test": {
-        "files": ["test/postgres/due-again.test.ts"],
-        "namePattern": "^a lower reading is refused without a reason$|^a day the order cannot tell is refused$|^taking a reading away never hides a drop$"
+        "files": ["test/postgres/due-again.test.ts"]
       },
       "kills": [
         {
@@ -272,8 +262,7 @@
       "original": "    if (!restoring && was && next && sameShape(was, next)) continue;",
       "replacement": "    if (was && next && sameShape(was, next)) continue;",
       "test": {
-        "files": ["test/postgres/due-again.test.ts"],
-        "namePattern": "^taking a reading away never hides a drop$"
+        "files": ["test/postgres/due-again.test.ts"]
       },
       "kills": [
         {
@@ -290,8 +279,7 @@
       "original": "      if (next.day === null)",
       "replacement": "      if (next.day === '')",
       "test": {
-        "files": ["test/postgres/due-again.test.ts"],
-        "namePattern": "^a lower reading is refused without a reason$"
+        "files": ["test/postgres/due-again.test.ts"]
       },
       "kills": [
         {
@@ -308,8 +296,7 @@
       "original": "      if (late.rows[0]?.late !== false)",
       "replacement": "      if (late.rows[0]?.late === undefined)",
       "test": {
-        "files": ["test/postgres/due-again.test.ts"],
-        "namePattern": "^a lower reading is refused without a reason$"
+        "files": ["test/postgres/due-again.test.ts"]
       },
       "kills": [
         {
@@ -326,8 +313,7 @@
       "original": "WHEN y.contradicted OR y.used < 0 THEN 'readingHigher'",
       "replacement": "WHEN y.contradicted AND y.used IS NULL THEN 'readingHigher'",
       "test": {
-        "files": ["test/postgres/due-again.test.ts"],
-        "namePattern": "^a reading too high on the finished job$|^time and use, by hand in a table$"
+        "files": ["test/postgres/due-again.test.ts"]
       },
       "kills": [
         {
@@ -349,8 +335,7 @@
       "original": "WHEN y.contradicted OR y.used < 0 THEN 'readingHigher'",
       "replacement": "WHEN y.used < 0 THEN 'readingHigher'",
       "test": {
-        "files": ["test/postgres/due-again.test.ts"],
-        "namePattern": "^a reading too high on the finished job$|^time and use, by hand in a table$"
+        "files": ["test/postgres/due-again.test.ts"]
       },
       "kills": [
         {
@@ -372,8 +357,7 @@
       "original": "                    OR bad_count IS NOT NULL OR bad_use IS NOT NULL\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/due-again.test.ts"],
-        "namePattern": "^time and use, by hand in a table$"
+        "files": ["test/postgres/due-again.test.ts"]
       },
       "kills": [
         {
@@ -390,8 +374,7 @@
       "original": "        WHERE due_id IS NOT NULL AND (day IS NULL OR day > $2::date)",
       "replacement": "        WHERE due_id IS NULL AND (day IS NULL OR day > $2::date)",
       "test": {
-        "files": ["test/postgres/due-again.test.ts"],
-        "namePattern": "^a finished job that is not counted is said$"
+        "files": ["test/postgres/due-again.test.ts"]
       },
       "kills": [
         {
@@ -425,8 +408,7 @@
       "original": "      show: ['overdue', 'soon', 'later', 'unknown'],",
       "replacement": "      show: ['overdue', 'soon', 'later'],",
       "test": {
-        "files": ["test/postgres/due-again-pages.test.ts"],
-        "namePattern": "^beside a booking: due before it ends$"
+        "files": ["test/postgres/due-again-pages.test.ts"]
       },
       "kills": [
         {
@@ -443,8 +425,7 @@
       "original": "    if (answer.kind !== 'due' || answer.rows.length || answer.withheld)",
       "replacement": "    if (answer.kind === 'due' && answer.rows.length)",
       "test": {
-        "files": ["test/postgres/due-again-pages.test.ts"],
-        "namePattern": "^beside a booking: due before it ends$|^a booking says when an answer is withheld$"
+        "files": ["test/postgres/due-again-pages.test.ts"]
       },
       "kills": [
         {

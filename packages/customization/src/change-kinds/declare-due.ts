@@ -146,8 +146,7 @@ export const dueKind = defineChangeKind({
     fields: [
       {
         name: 'label',
-        label:
-          'What is due, for example Yearly check',
+        label: 'What is due, for example Yearly check',
         control: 'text',
         required: true,
         maxLength: 60,

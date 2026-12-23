@@ -28,8 +28,7 @@ export function applyDue(
   );
   if (!entity || !isTenantId(patch.entity))
     return fail('Choose a record type you built.');
-  const id =
-    `${patch.entity.split(':')[0]!}:due.${localOf(patch.entity)}_${nameLocal(patch.label)}`;
+  const id = `${patch.entity.split(':')[0]!}:due.${localOf(patch.entity)}_${nameLocal(patch.label)}`;
   const rules = (authored.dueRules ?? []) as Json[];
   const known = rules.findIndex((rule) => rule.id === id);
   if (patch.remove) {
