@@ -614,6 +614,19 @@ function partReturnLinesProblem(
     original.targetEntity.targetId !== originalLineEntityId
   )
     return 'lines.originalLine';
+  if (lines.place !== undefined) {
+    const place = pkg.relations.find((r) => r.relationId === lines.place);
+    if (
+      !place ||
+      place.lifecycle !== 'active' ||
+      place.cardinality !== 'manyToOne' ||
+      place.ownership !== 'reference' ||
+      place.sourceEntity.targetId !== lines.entity ||
+      !context.storedLink(place) ||
+      context.targetFamily(place.targetEntity.targetId) !== 'location'
+    )
+      return 'lines.place';
+  }
   const quantity = pkg.fields.find(
     (f) => f.fieldId === lines.quantity && f.lifecycle === 'active',
   );

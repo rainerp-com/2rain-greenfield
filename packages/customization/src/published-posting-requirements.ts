@@ -1,6 +1,7 @@
 import {
   DocumentPostingBinding,
   STOCK_PRICED_RECEIVE_BINDING_VERSION,
+  STOCK_PART_RETURN_BINDING_VERSION,
   STOCK_VALUED_BINDING_VERSION,
 } from '../../canonical-model/src/document-posting-schema.js';
 import { declaresDocumentStock } from '../../canonical-model/src/inventory-document-posting.js';
@@ -252,8 +253,10 @@ export function publishedPostingRoles(
       currency: { kind: 'recordField', fieldId: block.roles.currency! },
     };
   if (
-    // documentStock/v2 is quantity-only by schema; only v3 values cost.
-    block.bindingVersion === STOCK_VALUED_BINDING_VERSION &&
+    // documentStock/v2 is quantity-only by schema; only v3 values cost, and
+    // v7, a return with its own lines, on the same accounts as its issue.
+    (block.bindingVersion === STOCK_VALUED_BINDING_VERSION ||
+      block.bindingVersion === STOCK_PART_RETURN_BINDING_VERSION) &&
     costing === 'movingAverage' &&
     (effect === 'issue' || effect === 'return')
   ) {

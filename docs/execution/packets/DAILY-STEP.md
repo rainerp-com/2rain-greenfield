@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/DAILY-STEP` from `packet/BATCH-257` `8226b1899`. Access: Critical. Migration **0246**, shards 254 and 255: provisional, integration renumbers them.
+Branch `packet/DAILY-STEP` from `packet/BATCH-257` `8226b1899`. Access: Critical. Migration **0248**, shard 258: provisional, integration renumbers them.
 
 **What existed.** A daily calendar (0143, 0162) with no caller; the authority of work without a person (0245), which knew a run only.
 **What was missing.** A piece of work per record, a drain, and a check on writes that leave no audit row.

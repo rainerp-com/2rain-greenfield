@@ -20,11 +20,18 @@ import {
   layoutOf,
   NOTE_FORM,
 } from '../helpers/fill-form-fixture.js';
+import { customPermissionBindings } from '../../packages/customization/src/index.js';
+import { rentalApplication } from '../helpers/line-totals-fixture.js';
+import { withoutNumberInputs } from '../helpers/without-line-numbers.js';
 
 const plain = fillFormApplication(() => []);
 const hidden = fillFormApplication();
 const manifest = (built: typeof hidden) => {
-  const { compiled } = parseCompiledApplication(built.compiled).application;
+  // The shipped Tasks ask for lots and serials, a later reader (154).
+  const authored = withoutNumberInputs(built.authored);
+  const { compiled } = parseCompiledApplication(
+    rentalApplication(authored, customPermissionBindings(authored)),
+  ).application;
   const family = 'northstar.compiler:projection-family.surface-manifest';
   return {
     minimumVersion: compiled.bundle.releaseManifest.projections.find(

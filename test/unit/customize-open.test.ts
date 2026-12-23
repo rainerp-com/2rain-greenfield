@@ -25,6 +25,11 @@ import {
   staffSettlementTargets,
 } from '../../packages/customization/src/index.js';
 import { pairedBuilderEntity } from '../../packages/postgres-provider/src/staff-field-preview.js';
+import {
+  applyChain,
+  hostChange,
+  lineStockMember,
+} from '../helpers/line-stock-fixture.js';
 
 // CUSTOMIZE-OPEN-1: every form on the Customize page checks its record type
 // first. Working out what every kind of change could be pointed at, for that
@@ -299,4 +304,45 @@ test('CUSTOMIZE-OPEN-1: the stock choices of one type are the ones among every t
       lineStockTargets(authored, entityId),
       all.filter((target) => target.recordType === entityId),
     );
+});
+
+test('BATCH-257: the box "Part of a slip can come back" is kept with its definition: gone after the go-live, still there for a second company', () => {
+  const kept = (chain: readonly unknown[]) => {
+    const applied = applyChain(chain);
+    assert.ok(applied.status === 'applied', JSON.stringify(applied));
+    return stored(
+      normalizeApplicationPackage(
+        applied.authored as unknown as Parameters<
+          typeof normalizeApplicationPackage
+        >[0],
+      ) as VersionedNormalizedApplicationPackage,
+    );
+  };
+  const chain = [hostChange(), lineStockMember({ noun: 'parts' })];
+  const whole = kept(chain);
+  const parts = kept([
+    ...chain,
+    lineStockMember({ noun: 'parts' }, { partReturns: true }),
+  ]);
+  const order = entity('custom_repair_order');
+  const page = (bytes: Uint8Array) =>
+    releaseAuthored(parseNormalizedApplicationPackageJson(bytes));
+  const box = (bytes: Uint8Array) =>
+    recordAdditionOffers(page(bytes), order)?.partReturns?.state;
+  assert.equal(box(whole), 'offered');
+  assert.equal(box(whole), 'offered');
+  assert.equal(box(parts), 'present');
+  assert.equal(box(whole), 'offered');
+  // The one-type path, for a type whose lines already take stock.
+  for (const bytes of [whole, parts]) {
+    const all = lineStockTargets(page(bytes));
+    assert.equal(
+      all.some(({ adds }) => adds === 'partReturns'),
+      bytes === whole,
+    );
+    assert.deepEqual(
+      lineStockTargets(page(bytes), order),
+      all.filter((target) => target.recordType === order),
+    );
+  }
 });

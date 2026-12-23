@@ -51,6 +51,7 @@ import {
   type LineStockHoldRelief,
   type LineStockHoldReliefWrite,
 } from './line-stock-hold.js';
+import { closeReturnedLines, planReturnClosing } from './line-stock-owed.js';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   InventoryPostingError,
@@ -2149,15 +2150,31 @@ export class PostgresInventoryPostingService {
                 context,
                 posting.request.company,
                 posting.request.image.original.record,
-                posting.request.image.lines.map((line) => ({
-                  slipLineId: line.id,
-                  itemId: line.itemId,
-                  locationId: line.locationId,
-                  unitId: line.unitId,
-                  quantity: line.quantity,
-                })),
+                // RETURN-PART-2: what is set aside is never held for a record.
+                posting.request.image.lines
+                  .filter((line) => !line.returnPlace)
+                  .map((line) => ({
+                    slipLineId: line.id,
+                    itemId: line.itemId,
+                    locationId: line.locationId,
+                    unitId: line.unitId,
+                    quantity: line.quantity,
+                  })),
               )
             : null;
+      // RETURN-PART-2: what a return's "No" closes is decided at its confirm,
+      // under the lock of the record it belongs to.
+      const closing =
+        isDocumentPosting(posting) && posting.binding.part
+          ? await planReturnClosing(
+              client,
+              this.registration.storageTarget,
+              posting.binding.view.projections.operation.payload,
+              posting.request.operationId,
+              posting.request.company,
+              posting.request.recordId,
+            )
+          : null;
       const negativeStockFlag = await enforceNegativeStock(
         client,
         this.#binding,
@@ -2526,6 +2543,11 @@ export class PostgresInventoryPostingService {
         );
         coverage.observed(transitionDocumentStock, relation);
         stockCountRevision = r.expectedRevision + 1;
+        // Before the hold, which holds only what the record still needs.
+        for (const written of closing
+          ? await closeReturnedLines(client, closing)
+          : [])
+          coverage.observed(closeReturnedLines, written);
         if (holdRelief)
           await verifyLineStockHoldRelief(
             client,
@@ -3153,6 +3175,7 @@ function resolvePostingStorage(
   // compiler reads the same list to keep derived columns off these rows.
   const postingWriteRoots = [
     ...(document ? [document.header.entityId] : []),
+    ...(document?.part ? [document.part.line.entityId] : []),
     ...target.entities
       .filter((entity) =>
         POSTING_KERNEL_DOCUMENT_FAMILIES.some((family) =>
@@ -3269,6 +3292,11 @@ function resolvePostingStorage(
         ],
       };
   }
+  if (document?.part)
+    registrations.push({
+      relation: document.part.line.physicalTableName,
+      verifiedBy: [closeReturnedLines],
+    });
   const writerVerifiers = assertPostingWriterInventoryRegistered(
     writerInventory,
     registrations,

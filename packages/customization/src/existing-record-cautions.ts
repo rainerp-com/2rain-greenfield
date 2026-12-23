@@ -92,3 +92,7 @@ export function stockAccountsCaution(definition: unknown): string | undefined {
     ? 'With stock accounting on, the take of these lines and its put back are refused after this goes live until the owner confirms the stock accounts again for each of them (Companies, Set up stock accounting).'
     : undefined;
 }
+
+/** RETURN-PART-2: letting part of a slip come back changes the put back only. */
+export const PUT_BACK_ACCOUNTS_CAUTION =
+  'With stock accounting on, putting these lines back is refused after this goes live until the owner confirms the stock accounts again for it (Companies, Set up stock accounting).';

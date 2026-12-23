@@ -201,7 +201,8 @@ test('the form and the drafter offer the edit from one catalog', () => {
       /the only change left is to record part costs/u,
       JSON.stringify(extra),
     );
-  // Not offered once linked, without cost, or off a cost object.
+  // Not offered once linked, without cost, or off a cost object. The one other
+  // thing recorded lines may still gain is part returns (RETURN-PART-2).
   for (const chain of [
     [hostChange(), costObject, addLink],
     [hostChange(), costObject, lineStockMember(PARTS)],
@@ -209,7 +210,7 @@ test('the form and the drafter offer the edit from one catalog', () => {
   ])
     assert.equal(
       lineStockTargets(applied(chain)).some(
-        (t) => t.recordType === ent('repair_order'),
+        (t) => t.recordType === ent('repair_order') && t.adds !== 'partReturns',
       ),
       false,
       JSON.stringify(chain.at(-1)),

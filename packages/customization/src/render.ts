@@ -1,3 +1,4 @@
+import { PART_RETURNS_SENTENCE } from '../../canonical-model/src/line-stock.js';
 import {
   BY_NAME_COPIES_SENTENCE,
   BY_NAME_SENTENCE,
@@ -3336,6 +3337,19 @@ function unitStockSentences(from: DiffDefinition, to: DiffDefinition) {
   return out;
 }
 
+/** RETURN-PART-2: the return this take uses states its own lines. */
+function partReturns(
+  definition: DiffDefinition,
+  take: Json | undefined,
+): boolean {
+  const back = (take?.lineStock as Json | undefined)?.return as
+    Json | undefined;
+  const posting = definition.operations?.find(
+    (o) => o.operationId === back?.returnOperation,
+  )?.documentPosting as Json | undefined;
+  return back !== undefined && posting?.lines !== undefined;
+}
+
 function lineStockSentences(
   from: DiffDefinition,
   to: DiffDefinition,
@@ -3395,6 +3409,14 @@ function lineStockSentences(
         out.push(
           `From now on, when stock accounting is on, each confirmed "${String(take.label)}" slip records its cost of sales on its "${host}", so the parts count in that ${host}'s profit; putting such a slip back reverses the cost on the same ${host}. Slips confirmed before this change keep the posting they had, and so do their put backs.`,
         );
+      // RETURN-PART-2: only by this change, never by another one.
+      if (
+        partReturns(to, take) &&
+        !partReturns(from, lineStockDraftOf(from, slip))
+      )
+        out.push(
+          `From now on part of a slip of a "${host}" can come back. ${PART_RETURNS_SENTENCE} What is back already stays back.`,
+        );
       continue;
     }
     const takeLabel = String(take.label);
@@ -3404,7 +3426,7 @@ function lineStockSentences(
         to.fields?.find((f) => f.fieldId === limit)?.label ?? limit,
       );
       out.push(
-        `Each slip takes up to "${label}" from each line of "${host}", never more than the quantity remaining. Enter a positive limit. Returning a slip puts back its full quantity.`,
+        `Each slip takes up to "${label}" from each line of "${host}", never more than the quantity remaining. Enter a positive limit.${partReturns(to, take) ? '' : ' Returning a slip puts back its full quantity.'}`,
       );
     }
     const guarded = (to.stateMachines ?? []).some(
@@ -3414,6 +3436,7 @@ function lineStockSentences(
       `Lines of "${host}" take stock: "${takeLabel}" offers what is still to take of every line with a stocked item, the person chooses how much per line, and a person confirms the slip before anything leaves stock. ${block.costing === 'movingAverage' ? 'Use moving average cost and keep the cost recorded for each issue.' : 'Quantity only, without cost.'}`,
       `While a slip waits, the lines of that ${host} cannot be changed${guarded ? ' and it cannot be moved back to where it started' : ''}. Nobody can make or change a slip by hand.`,
     );
+    if (partReturns(to, take)) out.push(PART_RETURNS_SENTENCE);
     // COST-OBJECT-SOURCES-1
     if (block.costObjectLink !== undefined)
       out.push(

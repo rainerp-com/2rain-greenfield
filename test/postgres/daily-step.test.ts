@@ -1,6 +1,6 @@
-// postgres-suite: postgres-254 (estimate 25 s)
+// postgres-suite: postgres-258 (estimate 25 s)
 /**
- * DAILY-STEP (migration 0246): "every day, for each record where X is due, do Y",
+ * DAILY-STEP (migration 0248): "every day, for each record where X is due, do Y",
  * on real logins and tables. Built switched off: X, Y and every run here are the
  * test's own. Each world has two companies and two owners.
  */

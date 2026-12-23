@@ -147,7 +147,7 @@ test('nothing in the block names an industry or a kind of document', () => {
   for (const file of [
     'packages/runtime/src/daily-work.ts',
     'packages/postgres-provider/src/daily-items.ts',
-    'db/migrations/0246_daily_items.sql',
+    'db/migrations/0248_daily_items.sql',
   ]) {
     // Comments cite the design note by its name.
     const code = readFileSync(file, 'utf8').replace(

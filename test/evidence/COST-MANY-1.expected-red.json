@@ -135,6 +135,11 @@
           "file": "test/unit/record-invoiced-words.test.ts",
           "name": "COST-MANY-1: the page always says which records count",
           "expected": "the page does not say what it leaves out"
+        },
+        {
+          "file": "test/unit/record-invoiced-words.test.ts",
+          "name": "BATCH-256: a record that links to a line of a counted record is said to be left out",
+          "expected": "The input did not match the regular expression"
         }
       ]
     },

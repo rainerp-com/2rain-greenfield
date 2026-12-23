@@ -63,8 +63,7 @@ Lines that take stock can be entered in any unit (2 cases = 8 each). Only the ex
 - A number's history is all numbered or all not, so one earlier movement answers for all.
 - The lookup by number alone (no item) reads the company's movements; the page is reached from the item, which uses its index. No new index.
 - An owner's own field named "Tracking" on Item now clashes with the supplied one; two sample designs were renamed.
-- Older tests that read a lower app-version floor strip the new inputs first; their floors are unchanged. The database's own check of an owner's document compares item, place, unit and quantity, not the number; the kernel compares it.
-- One hundred numbers are listed, the rest are typed by name. Nothing was decided on tax, the variance role, currency or access.
+- Older tests that read a lower app-version floor strip the new inputs first; their floors are unchanged. The database's own check of an owner's document compares item, place, unit and quantity, not the number; the kernel compares it. One hundred numbers are listed, the rest are typed by name. Nothing was decided on tax, the variance role, currency or access.
 
 ## For the join
 - Joined in BATCH-257: Hand over names only the orders that hold the unit's own number; a number typed on Take without how many is refused when its line cannot be read.
