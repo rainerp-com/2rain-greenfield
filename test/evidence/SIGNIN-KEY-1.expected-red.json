@@ -236,7 +236,7 @@
         {
           "file": "test/postgres/staff-assistant-spending.test.ts",
           "name": "every call to the AI provider is counted against the company limit first, and a change the assistant helped to write says so",
-          "expected": "REVIEWED_DIFF_MISMATCH"
+          "expected": "reviewed text differs from the release diff rendered by the verifier"
         }
       ]
     },
