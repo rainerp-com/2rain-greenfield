@@ -88,7 +88,7 @@ export const SUPPLY_COLUMNS = [
 ] as const;
 
 /** A quantity with its line's unit. */
-export const count = (line: RecordSupplyLine, quantity: string) =>
+export const count = (line: Pick<RecordSupplyLine, 'unit'>, quantity: string) =>
   `${quantity}${line.unit ? ` ${line.unit}` : ''}`;
 
 const STATUS: Record<OrderedForLine['status'], string> = {
@@ -141,9 +141,36 @@ function comingNotes(line: RecordSupplyLine): string[] {
       ];
 }
 
+const heldNotes = (
+  line: Pick<RecordSupplyLine, 'lineNumber' | 'item' | 'unit' | 'held'>,
+) =>
+  line.held === null || line.held === '0'
+    ? []
+    : [
+        `${named(line)}: ${count(line, line.held)} here and held for this record. Nobody else can take it.`,
+      ];
+
 export function supplyWords(supply: RecordSupply): SupplyWords | null {
   if (supply.status === 'withheld')
     return { rows: [], notes: ['Not shown to you.'] };
+  if (supply.status === 'inPart')
+    return {
+      rows: supply.lines.flatMap((line) =>
+        line.orders.map((order) => ({
+          line: named(line),
+          order: { name: order.order, recordId: order.orderId },
+          cells: [
+            `${count(line, order.ordered)}${STATUS[order.status]}`,
+            order.expected ?? '—',
+            'Not shown to you',
+          ],
+        })),
+      ),
+      notes: [
+        ...supply.lines.flatMap(heldNotes),
+        'What came and what is still to order is not shown to you, because you may not see what went back to the supplier.',
+      ],
+    };
   const rows = supply.lines.flatMap((line) =>
     line.orders.map((order) => ({
       line: named(line),
@@ -156,11 +183,7 @@ export function supplyWords(supply: RecordSupply): SupplyWords | null {
     })),
   );
   const notes = supply.lines.flatMap((line) => [
-    ...(line.held === null || line.held === '0'
-      ? []
-      : [
-          `${named(line)}: ${count(line, line.held)} here and held for this record. Nobody else can take it.`,
-        ]),
+    ...heldNotes(line),
     ...(line.toOrder === '0'
       ? []
       : [

@@ -108,7 +108,7 @@ fixing it.
 - **A total could disappear from reach** once a type had a price rule, moved a unit's stock or was a receipt. TOTALS-KEPT-1
   cured it: each of these engines now says what it writes (`CM/capability-inserts.ts`). It still holds for invoices, slips,
   the stock books and the supplied orders, for types that link to one, and for a total by a stage that a posting moves.
-- **A total is seen on its record's page only**: no list column, filter, card, document or automation has it.
+- **A total is seen on its record's page and in the list** (TOTALS-SHOWN-1): no filter, sorting, card, document or automation has it.
 - **A type that counts lines, or whose lines are counted, is closed to other engines**: no booking, clock or work log.
   Where a price rule exists too, the owner reads `BILLING_DRAFT_TARGET_INVALID`, which blames the wrong block.
 - **An approval on a type that takes stock** was refused as `lineStock.approval`, a code without a sentence, until the owner
@@ -209,7 +209,7 @@ Read against the code; not built or run.
 | 4 | The technician sees today's visits, in order, on the phone; "On my way"; arrives | **Half** | List "mine", stages, clock | "Mine" follows a link, not the booking (cause 3). Arriving does not start the clock (cause 2) |
 | 5 | Find the fault; write it down with two photos | **Half** | Work log; a files field for photos | Photos in the log itself |
 | 6 | Quote at the door; the customer says yes on the phone's screen; the job goes on | **Half** | Lines, a paper, the customer link "Approve" | The yes moves only a type without stock hold, approval or step (cause 1), so quote and job are two records and a person starts the second |
-| 7 | Take the pump from the van, or order it; when it arrives, plan the second visit | **Half** | The van as a location, Take, a button that makes an order | "The part has arrived" is heard by nobody (cause 6) and starts nothing |
+| 7 | Take the pump from the van, or order it; when it arrives, plan the second visit | **Half** | The van as a location, Take, a button that makes an order; an order made for the job, whose parts are held when they arrive (PART-FOR-JOB-1) | "The part has arrived" is heard by nobody (cause 6) and starts nothing |
 | 8 | Close the job only when every visit is finished and nobody is clocked in | **No** | A rule on one linked record | All records that link here, by stage, in a form; the clock as a fact (cause 5). A typed change can count visits by a yes/no field "Finished" |
 | 9 | Call-out fee, 45 minutes, one pump, on one bill, signed and paid by card at the door | **Half** | Lines and hours go onto one draft; signature; payment | The bill is not "what was taken" (cause 4). The card works only with the platform's declared receipt, and three presses are three pages (cause 2) |
 | 10 | In the evening: unused parts back, hours, what the day earned; call the customer in two days | **Yes** | Put back, time totals, profit per record, an automation that makes a follow-up record on a date | A list of the day's clock entries (cause 5) |

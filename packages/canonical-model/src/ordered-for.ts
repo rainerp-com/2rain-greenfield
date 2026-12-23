@@ -43,12 +43,22 @@ export interface RecordSupplyLine {
   }[];
   readonly orders: readonly OrderedForLine[];
 }
+/** What is left of a line when the person may not read what went back to the
+ * supplier: neither what is here of it nor what is still to order. */
+export type RecordSupplyLineInPart = Pick<
+  RecordSupplyLine,
+  'lineId' | 'lineNumber' | 'item' | 'unit' | 'held' | 'letGo'
+> & { readonly orders: readonly Omit<OrderedForLine, 'received'>[] };
 export type RecordSupply = {
   readonly orderEntityId: string;
   /** An order can be made for this record now. */
   readonly offered: boolean;
 } & (
   | { readonly status: 'withheld' }
+  | {
+      readonly status: 'inPart';
+      readonly lines: readonly RecordSupplyLineInPart[];
+    }
   | {
       readonly status: 'ready';
       /** What is free on the shelf was read and taken off `toOrder`. */

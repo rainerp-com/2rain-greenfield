@@ -1,4 +1,4 @@
-// postgres-suite: postgres-229 (estimate 130 s)
+// postgres-suite: postgres-271 (estimate 250 s)
 /**
  * PART-FOR-JOB-1 with SUPPLIER-CREDIT-1 on PostgreSQL: goods that came for a
  * record's line go back to the supplier, and come in again. By hand, for a line
@@ -170,6 +170,104 @@ test(
               await w.sendBack(shelfTruck, shelf.lines, ['10']),
             );
             assert.equal(await w.heldFor(a.line), 2);
+          });
+
+          await t.test('another job took the free ones first', async () => {
+            // 5 came for a line that needs 3; the 2 free ones are taken by
+            // another job, so what goes back can only be what is held.
+            const a = await arrived('Bolt', '5');
+            const other = await w.job('Bolt other', [[a.item, '2']]);
+            await w.confirmTake(await w.takeSlip(other.recordId));
+            assert.equal(await w.heldFor(a.line), 3);
+            // A cost is fixed in the order of time, and a return is entered to
+            // the minute: it is dated in the minute after that take.
+            await sleep(60_000 - (Date.now() % 60_000) + 1_000);
+            await w.confirmSent(
+              await w.sendBack(a.truck, a.o.lines, ['1'], w.now(0)),
+            );
+            assert.equal(
+              await w.heldFor(a.line),
+              2,
+              'more is held than is there',
+            );
+            assert.deepEqual(await row(a.j.recordId), [['2', '4 of 5', '0']]);
+          });
+
+          await t.test('who may not see the returns', async () => {
+            const a = await arrived('Ring');
+            await w.confirmSent(await back(a, '1'));
+            const blind = orderedForRead(
+              {
+                invoke: (view, request) =>
+                  w.runtime.queryGateway.invoke(view, request),
+                previewEligibility: (view, queryId, company) =>
+                  queryId === `${ns}query.${SENT}_list`
+                    ? Promise.resolve('denied' as never)
+                    : w.runtime.queryGateway.previewEligibility(
+                        view,
+                        queryId,
+                        company,
+                      ),
+              },
+              reader,
+            );
+            const supply = await w.runtime.entry.run(w.manager, (view) =>
+              withReadSnapshot(reader, () =>
+                blind.forRecord(view, COMPANY, {
+                  entityId: entity(JOB),
+                  recordId: a.j.recordId,
+                }),
+              ),
+            );
+            assert.ok(
+              supply?.status === 'inPart' && !supply.offered,
+              'who may not see the returns is told what rests on them, or nothing at all',
+            );
+            assert.deepEqual(
+              supply.lines.map((l) => [
+                l.held,
+                l.orders.map((o) => [o.order, o.ordered]),
+              ]),
+              [['2', [['Order Ring', '3']]]],
+            );
+            assert.doesNotMatch(
+              JSON.stringify(supply),
+              /received|toOrder|owed/u,
+              'a figure that rests on the returns is told',
+            );
+          });
+
+          await t.test('its part is not merged away', async () => {
+            const merge = async (duplicateId: string) => {
+              const keepId = await w.item(`KEEP-${duplicateId.slice(0, 8)}`);
+              const answer = await w.runtime.entry.run(w.manager, (view) =>
+                w.runtime.recordMerges.preview(view, {
+                  entityId: entity('item'),
+                  duplicateId,
+                  keepId,
+                }),
+              );
+              assert.ok(answer.kind === 'preview', JSON.stringify(answer));
+              assert.equal(
+                answer.confirmation,
+                null,
+                'a part with open business can be merged away',
+              );
+              return answer.blockers.map(({ entityId }) => entityId).sort();
+            };
+            // Held for a record, and still on order for it.
+            const held = await arrived('Cap');
+            assert.deepEqual(await merge(held.item), [
+              entity('custom_arrivals'), // not billed yet
+              entity(JOB),
+              entity(ORDER),
+              entity('reservation'),
+            ]);
+            // Only an open order names this one.
+            const item = await w.item('PLUG');
+            const o = await w.order('Order Plug', [{ item, quantity: '1' }]);
+            assert.deepEqual(await merge(item), [entity(ORDER)]);
+            await w.move(ORDER, o.recordId, 'close');
           });
 
           await t.test('billed goods are taken in again', async () => {

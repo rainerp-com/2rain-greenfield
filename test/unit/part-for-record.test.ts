@@ -841,6 +841,38 @@ test('PART-FOR-JOB-1: the words say what is hidden, late, free or gone', () => {
     supplyWords({ status: 'withheld', orderEntityId: 'e', offered: false }),
     { rows: [], notes: ['Not shown to you.'] },
   );
+  // BATCH-260: the returns to the supplier alone are hidden.
+  assert.deepEqual(
+    supplyWords({
+      status: 'inPart',
+      orderEntityId: 'e',
+      offered: false,
+      lines: [
+        {
+          lineId: 'l',
+          lineNumber: 1,
+          item: 'Pump',
+          unit: 'EA',
+          held: '2',
+          letGo: [],
+          orders: [order({ status: 'open' })],
+        },
+      ],
+    }),
+    {
+      rows: [
+        {
+          line: 'Line 1 · Pump',
+          order: { name: order({}).order, recordId: order({}).orderId },
+          cells: ['4 EA', '—', 'Not shown to you'],
+        },
+      ],
+      notes: [
+        'Line 1 · Pump: 2 EA here and held for this record. Nobody else can take it.',
+        'What came and what is still to order is not shown to you, because you may not see what went back to the supplier.',
+      ],
+    },
+  );
   const says = (kind: object) =>
     purposeWords({
       says: kind,

@@ -1214,14 +1214,14 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'count',
       'together',
-      'A receipt counts what an order asked for. Limit: a parts slip counts in a second way of its own.',
+      'A receipt counts what an order asked for, and holds what arrives for a record’s line that the order names. Limit: a parts slip counts in a second way of its own.',
       CM + 'posted-delivery.ts',
       'export function postedDeliveryPath(',
     ],
     [
       'raise',
       'together',
-      'A button makes an order for the short lines only.',
+      'A button makes an order for the short lines only. An order made for a record starts with what its lines are short of and names them.',
       CU + 'document-generation-draft.ts',
       'has no two numbers to compare; copy every line.',
     ],
@@ -1802,7 +1802,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'view',
       'together',
-      'A stored formula is a column and stands in reports. Limit: a total of lines or linked records shows on the record page only: no column, filter, card or document has it.',
+      'A stored formula is a column and stands in reports. Limit: a total of lines or linked records shows on the record page and in the list, at most 25 rows a page: no filter, sorting, card or document has it.',
       'apps/web/src/surface-composition.ts',
       "read && read.queryType === 'get' ? (read.rollups ?? []) : []",
     ],
