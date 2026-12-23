@@ -1,7 +1,7 @@
 # ONE-DOOR-1 — one function after every record move, and an approved action may also do a linked step
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by batch 260; full CI green there)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51396513331
 Lane 2026-12-23, `packet/ONE-DOOR-1` from `origin/packet/BATCH-258` `41284b110`, its tip `18f22d472` merged in. Tier: Critical by subject (the kernel's edge, approval authority). No migration (0258 not used), permission, grant, change kind or dependency. Operation reader 173 taken (provisional), PostgreSQL shard 236 shared (provisional).
 
 ## Start (what exists, what is missing, the slice)

@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/HAS-NOW-1` from `packet/BOOKING-EDGES-1` 7e3381ce8 with `packet/BATCH-260` 19e9d2733 merged in, and BOOKING-EDGES-1 again at e471bc070 (round 9 done), BATCH-260 at aff80cee9. Critical by path: migration 0263. No permission, role, table grant, EXECUTE grant, Customize change kind, AI exception, dependency or reader rung added.
+Branch `packet/HAS-NOW-1` from `packet/BOOKING-EDGES-1` 7e3381ce8 with `packet/BATCH-260` 19e9d2733 merged in, and BOOKING-EDGES-1 again at e471bc070 (round 9 done), BATCH-260 at 8799e4bee. Critical by path: migration 0263. No permission, role, table grant, EXECUTE grant, Customize change kind, AI exception, dependency or reader rung added.
 
 ## Start
 - **Exists, reused:** `platform.record_holds`, its writer and its reader (BOOKING-EDGES-1): what a linked step took and what an exchange passed on. The booking engine's `inUse`, the clock's open entry, the single state writer's check (`record-state-move.ts`), the read of a record's open bookings (0205).
@@ -29,14 +29,12 @@ Branch `packet/HAS-NOW-1` from `packet/BOOKING-EDGES-1` 7e3381ce8 with `packet/B
 
 ## Review round 2 (REVISE at 89c64591b): what changed
 - **The silent finish**, red first on PostgreSQL with the review's design (Start, Return, Close that also sets the job Done, Write off): Write off went through with the loader out. The way "Return, then Close" was thrown away because Close touches the job. Now Return is named; followed, the loader is home, the job is done, the rental closed.
-- **The reverse rule** is in the random test: where one action that can be pressed gives everything back and the record can end after it by its own actions, no other end is silent. Its designs have jobs, checks, "still has it" steps and the unit's own stages. 1,500 designs in the test; 24,000 with each of seven other seeds: no silent finish, no record locked in. The old random test met the same designs again and again (its numbers were too large to be exact); both have a sound generator now.
-- That test also found that a step on a unit already given back could be counted on where the unit does not stand; it is followed only where the unit is known to stand right.
+- **The reverse rule** is in the random test: where one action that can be pressed gives everything back and the record can end after it by its own actions, no other end is silent. Its designs have jobs, checks, "still has it" steps and the unit's own stages. 1,500 designs in the test; 24,000 with each of seven other seeds: no silent finish, no record locked in. The old random test met the same designs again and again (its numbers were too large to be exact); both have a sound generator now. That test also found that a step on a unit already given back could be counted on where the unit does not stand; it is followed only where the unit is known to stand right.
 - One allowance in the older random test, as ruled: a step on a record this one does NOT have may be stopped by that record (an archived job); then that action refuses in its own words, with the unit home.
 - An action with an unrelated step on the unit still out is never named. An end marked "still has it" no longer counts as giving back. The Reopen sentence in Customize also names a posting or money that leads on.
 
 ## Decisions
-- **A serial number taken by a slip does not stop a record, and is not in the table** (cut, accepted by the orchestrator; "one answer for every block" is not yet true for it). The program cannot tell a part that was built in from one that was lent, and refusing would lock every job that used a numbered part. A booked unit's own number is covered: its booking has it. "Where did this number go" already answers the rest. If a lent part should stop a record, the owner must be able to say "lent" on the slip: a packet of its own.
-- Money held stays with its own block: it warns, and refusing would be a new rule.
+- **A serial number taken by a slip does not stop a record, and is not in the table** (cut, accepted by the orchestrator; "one answer for every block" is not yet true for it). The program cannot tell a part that was built in from one that was lent, and refusing would lock every job that used a numbered part. A booked unit's own number is covered: its booking has it. "Where did this number go" already answers the rest. If a lent part should stop a record, the owner must be able to say "lent" on the slip: a packet of its own. Money held stays with its own block: it warns, and refusing would be a new rule.
 - **"Reopen" switches the check off:** where an action leads on from Closed, closing no longer waits for units and clocks. A miss, not a lock-out; Customize says it when such an action is added to a live design, not for one that had it from the start.
 - Who gets a unit when two people press at once is decided by the booking engine, as before; no control here belongs to it.
 - The refusal of a clock says how many people, not who: names need the right to the time list.
@@ -44,16 +42,13 @@ Branch `packet/HAS-NOW-1` from `packet/BOOKING-EDGES-1` 7e3381ce8 with `packet/B
 
 ## Left, listed
 - (d) "Mine" by what a person has now: not built, since (b) is not complete for numbers.
-- **The customer's answer** (`contact_decide`, its own SQL) does not ask: a customer's yes that ends a record passes a running clock or a unit that is out, as before. It belongs with the packet that gives that door the other blocks (ONE-DOOR-1's follow-up).
-- A person can still clock in on a record that is closed already (the clock's own rule).
+- **The customer's answer** (`contact_decide`, its own SQL) does not ask: a customer's yes that ends a record passes a running clock or a unit that is out, as before. It belongs with the packet that gives that door the other blocks (ONE-DOOR-1's follow-up). A person can still clock in on a record that is closed already (the clock's own rule).
 - A person can be stopped by somebody else's fresh clock until it is stopped or passes the limit; nobody can stop another person's clock.
 - **Still silent, on purpose:** (a) the only action that gives the unit back leads on only by taking it again; (b) an action with a step on another record (a job, or a second unit this record never took) must be pressed BEFORE the one that gives back: whether it can be is not known here; (c) a way that ends only by cancelling; (d) more than ten links out at once.
 - **LOST-UNIT-1:** where the hand-over also moves the unit's stock, the action `..._unit_move_stock` names the unit's type and does not say that it moves no stage. "Lost" is then never a last stage, and a false Return is asked for again. Not built.
 - **Lost or stolen units:** closing works without a false Return only where the unit's type has a last stage that stops bookings and nothing leads on from (Lost). With a "Found" action, or no such stage, Return is the only way, as in the engine itself. The booking then stays out on the closed record.
 - The named action may still ask for an approval, or wait for the owner's own rule: its refusal says so.
-- A unit an exchange brought can be archived while the record still has it; "End" then cannot be pressed, any other end can, and so can Archive.
-- Selling or retiring a unit that somebody has is not asked.
-- "Has it" is also said of a booked person.
+- A unit an exchange brought can be archived while the record still has it; "End" then cannot be pressed, any other end can, and so can Archive. Selling or retiring a unit that somebody has is not asked. "Has it" is also said of a booked person.
 - A record of a type every company shares has no row (as the clock's events, 0256).
 - The confirmation page and an approval request do not say the refusal before the press; an approved Close can still be refused. The press says it and changes nothing.
 
@@ -74,6 +69,8 @@ All 19 run in the sandbox on e35be22e0, each red for its declared reason and res
 - **Architecture:** 422, 416 green. The six red need docker, a user that is not root, or a lock deadline; BOOKING-EDGES-1 names the same six groups.
 - `tsc`, the build's `tsc`, eslint and prettier on touched files, `regen-shared --check`, the shard packer's check: clean.
 - **Not verified:** full CI and hosted runners; a real browser on these pages; the compiler suite in round 2 (no compiler code changed); the controls of other packets, only that each still finds its text.
+- Round 1's lane: 18 of these (all but round 2's) and the four older controls that follow a moved text, each red for its declared reason and restored, on 032ce6f36 (round 1); `cancel-effects-role-named-to-non-reader` on 4b4ce6c36, once its stand-in was repaired.
+- Round 1's lane, not a run of round 2's code unless named: 64 neighbouring PostgreSQL files green (seven of them on 6ceb688b8, the rest on 032ce6f36). On 850e97ba5: `has-now-finish` 8 of 8, `combined-business-rental-approval` and `-role` (red before with BATCH-260's interim test, repaired there), 953 unit tests on 4b4ce6c36, typecheck, production build, lint. The architecture suite: 415 of 422; six of the seven red need a real Docker or a login that is not root (CI has both), the seventh was an overfull shard 276, packed since and green.
 
 ## Test it yourself
 1. Book a unit on a record and press Hand over. The unit's page says "Who has it now", with the record, since when and until when.
