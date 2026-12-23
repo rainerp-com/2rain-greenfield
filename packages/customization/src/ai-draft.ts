@@ -32,6 +32,7 @@ import {
 } from './linked-step.js';
 import { draftLineStock } from './line-stock-draft.js';
 import { draftRatePlanBinding } from './billing-binding-draft.js';
+import { withUnusedTimeCredit } from './unused-time-draft.js';
 import {
   draftDocumentGenerationFromInput,
   lineBillingKey,
@@ -2366,17 +2367,16 @@ function convertMember(
           ? [draftSlotPeriod(local().bookingSlotPeriods ?? [], setting)]
           : draftSlotStock(local().bookingSlotStock ?? [], setting);
     }
-    case 'bindRatePlan':
+    case 'bindRatePlan': {
+      const targets = local().ratePlanBindings ?? {
+        plans: [],
+        billedTypes: [],
+        invoices: [],
+      };
       return [
-        draftRatePlanBinding(
-          local().ratePlanBindings ?? {
-            plans: [],
-            billedTypes: [],
-            invoices: [],
-          },
-          input,
-        ),
+        ...withUnusedTimeCredit(targets, draftRatePlanBinding(targets, input)),
       ];
+    }
     case 'addDocumentTemplateRevision':
       return [
         draftDocumentTemplate(local().documentTemplateTargets ?? [], input),

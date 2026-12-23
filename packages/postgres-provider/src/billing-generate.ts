@@ -15,6 +15,7 @@ import {
   BILLING_GENERATE_CAPABILITY,
   billingEvidenceQuery,
   hasBillingPriceReached,
+  hasBillingUnusedTimeCredit,
   MOST_PERIODS,
 } from '../../canonical-model/src/billing.js';
 import { chargeStagesOf } from '../../canonical-model/src/charge-stages.js';
@@ -75,7 +76,17 @@ import type {
   PostgresCapabilityOperationExecutorContext,
   PostgresCapabilityOperationExecutorFactory,
 } from './capability-operation-executor-factory.js';
-import { creditedOnLines, stillTooMuch } from './billing-credited.js';
+import {
+  creditedOnLines,
+  creditsOfLines,
+  stillTooMuch,
+  unusedTimeCreditLines,
+} from './billing-credited.js';
+import {
+  unusedTimeCredits,
+  type AheadLine,
+} from '../../canonical-model/src/unused-time.js';
+import { committedIntervalId } from '../../domain/src/billing/service-use.js';
 import { billingPageFacts } from './billing-page-facts.js';
 import {
   billingPlanDigest,
@@ -108,6 +119,7 @@ import {
   nextDueWords,
   overBilledWords,
   timeChargeWords,
+  unusedTimeWords,
   type RatedTime,
 } from '../../customization/src/rate-price-words.js';
 import { serviceUseFence, serviceUseSameThings } from './service-use-fence.js';
@@ -882,6 +894,12 @@ export async function reviewChargeBinding(
     ]),
   );
   const roleDeclared = item.posting?.counterRole.lineRoleFieldId !== undefined;
+  // CREDIT-AHEAD-1: what the button's issued credits took back of a line counts
+  // as not billed, so time that turns out longer is billed again. A credit by
+  // hand lowers only what is given back: nobody said what it was for.
+  const ahead = hasBillingUnusedTimeCredit(plan)
+    ? await o.onClient((client) => aheadCredits(client, o, stored.lines))
+    : undefined;
   const kept: BillingCoverage = {
     revision: Number(held.revision),
     termPins: held.term_pins,
@@ -901,7 +919,9 @@ export async function reviewChargeBinding(
         periodStart: iso(line.periodStart)!,
         periodEnd: iso(line.periodEnd)!,
         covers: line.covers,
-        cents: line.cents,
+        cents: String(
+          BigInt(line.cents) - (ahead?.get(line.lineId)?.own ?? 0n),
+        ),
         issued: line.issued,
         released: line.released,
         // A draft line edited or archived by hand, or on a draft that
@@ -993,7 +1013,16 @@ export async function reviewChargeBinding(
         : overBilled;
     // BATCH-260: the same for a rule that does not say it itself: a line that
     // is too high is settled by the credits given for it.
-    const over = overBilled ? [] : tooHighAtTheEnd(reviewed.evidence, due);
+    // CREDIT-AHEAD-1: a rule that gives time back is never refused for it.
+    const unused = ahead && unusedTimeOf(reviewed.evidence, due, stored.lines);
+    const back =
+      unused &&
+      unusedTimeCredits(
+        unused.over,
+        aheadLines(liveCoverage(coverage, current).live, stored.lines, ahead!),
+      );
+    const over =
+      overBilled || unused ? [] : tooHighAtTheEnd(reviewed.evidence, due);
     let settled = over.length > 0;
     for (const line of over)
       settled &&=
@@ -1005,6 +1034,7 @@ export async function reviewChargeBinding(
     // A re-reviewed cycle is already checkpointed (fix 1).
     const closed =
       !overBilled &&
+      !unused &&
       !settled &&
       !!due?.cycle &&
       Date.parse(due.cycle.end) > Date.parse(prior.periodStart);
@@ -1018,7 +1048,7 @@ export async function reviewChargeBinding(
         // Not known: the line then covers every day of its total.
         owed: (o.days && reviewed.owed) || (() => null),
       },
-      settled || overBilled !== undefined,
+      settled || overBilled !== undefined || unused !== undefined,
     );
     if (set.status === 'refused') refused('billing.negativeDifference');
     return {
@@ -1050,11 +1080,146 @@ export async function reviewChargeBinding(
       presses,
       reviewStatus: outcome.status,
       next: 'next' in outcome ? outcome.next : undefined,
-      overBilled: tooMuch ? overBilledWords(tooMuch) : undefined,
+      overBilled: tooMuch
+        ? overBilledWords(tooMuch)
+        : back?.credits.length
+          ? unusedTimeWords({
+              cents: String(back.credits.reduce((n, c) => n + c.cents, 0n)),
+              ...unused!,
+            })
+          : undefined,
+      unused: unused && { ...unused, ...back! },
     };
   };
   await o.admit?.();
   return { ...(await against(coverage)), against };
+}
+type AheadCredits = ReadonlyMap<
+  string,
+  { readonly own: bigint; readonly other: bigint }
+>;
+/** CREDIT-AHEAD-1: what issued credits took back of each issued line: the
+ * button's own, and every other one. */
+async function aheadCredits(
+  client: PoolClient,
+  o: ChargeReviewReads,
+  stored: StoredCoverage['lines'],
+): Promise<AheadCredits> {
+  const scope = { ...o.tenantScope, company: o.company };
+  const own = new Set(
+    (
+      await unusedTimeCreditLines(
+        client,
+        o.company,
+        o.entity.entityId,
+        o.recordId,
+      )
+    ).map((line) => line.creditLineId),
+  );
+  const found = new Map<string, { own: bigint; other: bigint }>();
+  for (const credit of await creditsOfLines(
+    client,
+    o.storage,
+    (o.view.projections.operation.payload as { readonly operations: unknown })
+      .operations,
+    scope,
+    o.issued.item.entityId,
+    stored.flatMap((line) =>
+      line.issued && !line.released ? [line.lineId] : [],
+    ),
+  )) {
+    const had = found.get(credit.invoiceLineId) ?? { own: 0n, other: 0n };
+    had[own.has(credit.creditLineId) ? 'own' : 'other'] += credit.cents;
+    found.set(credit.invoiceLineId, had);
+  }
+  return found;
+}
+/** The issued lines as the credit is laid onto them. */
+const aheadLines = (
+  live: readonly BillingCoverageLine[],
+  stored: StoredCoverage['lines'],
+  credits: AheadCredits,
+): readonly AheadLine[] =>
+  live.flatMap((line) =>
+    line.issued
+      ? [
+          {
+            lineId: line.lineId,
+            documentId: line.documentId,
+            componentId: line.componentId,
+            occurrence: line.occurrence,
+            periodStart: line.periodStart,
+            cents: BigInt(stored.find((s) => s.lineId === line.lineId)!.cents),
+            ownCredits: credits.get(line.lineId)?.own ?? 0n,
+            otherCredits: credits.get(line.lineId)?.other ?? 0n,
+          },
+        ]
+      : [],
+  );
+/**
+ * CREDIT-AHEAD-1: what is billed above what the time costs, once a rule gives
+ * it back; undefined when nothing is. `ended`: the time is over (every unit is
+ * back, or the agreed end has passed), so nothing later can use it up.
+ */
+export function unusedTimeOf(
+  evidence: Pick<
+    BillingQuoteEvidence,
+    'serviceEnd' | 'asOf' | 'basis' | 'bands'
+  >,
+  due:
+    | {
+        readonly quote: {
+          readonly lines: readonly {
+            readonly componentId: string;
+            readonly occurrence: string;
+            readonly differenceCents: string;
+          }[];
+        };
+      }
+    | undefined,
+  stored: readonly Pick<
+    StoredCoverage['lines'][number],
+    'issued' | 'released' | 'fence'
+  >[],
+) {
+  const over = (due?.quote.lines ?? []).flatMap((line) =>
+    BigInt(line.differenceCents) < 0n
+      ? [
+          {
+            componentId: line.componentId,
+            occurrence: line.occurrence,
+            cents: -BigInt(line.differenceCents),
+          },
+        ]
+      : [],
+  );
+  if (!over.length) return undefined;
+  const now = Date.parse(evidence.asOf);
+  // Time held after the return (a minimum term) is charged at the return.
+  const returned =
+    evidence.basis === 'actual' &&
+    evidence.bands.every((band) =>
+      band.intervals.every(
+        (use) =>
+          use.id === committedIntervalId(band.id) ||
+          (use.end !== null && Date.parse(use.end) <= now),
+      ),
+    );
+  const quantity = evidence.bands[0]?.quantity;
+  return {
+    over,
+    ended:
+      returned ||
+      (evidence.serviceEnd !== null && Date.parse(evidence.serviceEnd) <= now),
+    sameQuantity: stored.every(
+      (line) =>
+        !line.issued ||
+        line.released ||
+        line.fence.quantity === undefined ||
+        quantity === undefined ||
+        Number(line.fence.quantity) === Number(quantity),
+    ),
+  };
 }
 /**
  * BATCH-260: the lines for which more was issued than the whole service costs,

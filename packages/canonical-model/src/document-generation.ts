@@ -4,6 +4,8 @@ import type {
 } from './schemas.js';
 import { createHash } from 'node:crypto';
 
+import { hasBillingUnusedTimeCredit } from './billing.js';
+
 import type {
   DocumentGenerationBillableSource,
   DocumentGenerationCalculatedPrice,
@@ -15,6 +17,7 @@ import type {
   DocumentGenerationLineWords,
   DocumentGenerationMapping,
   DocumentGenerationTakenLines,
+  DocumentGenerationUnusedTimeTarget,
   DocumentGenerationTimeLines,
 } from './document-generation-schema.js';
 import { canonicalize } from './canonicalize.js';
@@ -183,6 +186,7 @@ export {
   type DocumentGenerationTakenLines,
   type DocumentGenerationRelationLines,
   type DocumentGenerationTimeLines,
+  type DocumentGenerationUnusedTimeTarget,
 } from './document-generation-schema.js';
 
 type Def = Extract<
@@ -843,6 +847,10 @@ export function documentGenerationProblem(
   if (typeof source === 'string') return source;
   if (decl.target.kind === 'credit') {
     const problem = creditProblem(v6, decl, decl.target, source);
+    return problem ?? operationProblem(def, decl, source);
+  }
+  if (decl.target.kind === 'unusedTime') {
+    const problem = unusedTimeProblem(v6, decl, decl.target, source);
     return problem ?? operationProblem(def, decl, source);
   }
   if (builtInSource && decl.target.kind === 'bill')
@@ -1671,6 +1679,131 @@ function creditProblem(
   );
   return twin
     ? `${twin.label} already drafts a ${document.label} for what came back.`
+    : null;
+}
+
+/**
+ * CREDIT-AHEAD-1: the credit note type of one `unusedTime` target, or the
+ * sentence that says why it cannot give time back: a price rule of the record
+ * must promise it, on the invoice the credit names.
+ */
+export function unusedTimeCreditOf(
+  items: Iterable<OpenItemTypeBinding>,
+  target: Pick<DocumentGenerationUnusedTimeTarget, 'documentEntityId'>,
+  /** The invoice types onto which rules of the record that give time back draft. */
+  promised: ReadonlySet<string>,
+): ReturnCreditTerms['credit'] | string {
+  const credit = [...items].find((i) => i.entityId === target.documentEntityId);
+  if (!credit?.credits || !credit.lines || credit.scale < 2)
+    return 'Choose a credit note whose lines each name the invoice line they take back.';
+  if (!promised.has(credit.credits.invoice.entityId))
+    return 'No price rule of this record bills time ahead onto that invoice and gives back what was not used.';
+  return credit as ReturnCreditTerms['credit'];
+}
+
+/** Why a price rule that gives time back is refused by itself. */
+export const UNUSED_TIME_NEEDS_BUTTON =
+  'A price rule that gives back time that was not used needs the button that drafts that credit note on the same record.';
+
+/** The invoice types onto which price rules of one record type draft time
+ * billed in advance whose unused part they give back. */
+export function unusedTimeInvoices(
+  plans: readonly {
+    readonly bindings?:
+      | {
+          readonly evidenceQueryId: string;
+          readonly drafts?: { readonly documentEntityId: string } | undefined;
+        }
+      | undefined;
+  }[],
+  sourceOf: (queryId: string) => string | undefined,
+  entityId: string,
+): ReadonlySet<string> {
+  return new Set(
+    plans.flatMap((plan) =>
+      hasBillingUnusedTimeCredit(plan) &&
+      plan.bindings?.drafts &&
+      sourceOf(plan.bindings.evidenceQueryId) === entityId
+        ? [plan.bindings.drafts.documentEntityId]
+        : [],
+    ),
+  );
+}
+
+function unusedTimeProblem(
+  def: Def,
+  decl: DocumentGenerationDeclaration,
+  target: DocumentGenerationUnusedTimeTarget,
+  source: DocumentGenerationHolder,
+): string | null {
+  const bound = bindOpenItems(def);
+  const credit = unusedTimeCreditOf(
+    bound.status === 'bound'
+      ? [...bound.binding.operations.values()].flatMap((b) =>
+          isOpenItemIssue(b) ? [b.item] : [],
+        )
+      : [],
+    target,
+    unusedTimeInvoices(
+      def.billingPlans ?? [],
+      (queryId) =>
+        def.queries.find((q) => q.queryId === queryId)?.sourceEntity.targetId,
+      source.entityId,
+    ),
+  );
+  if (typeof credit === 'string') return credit;
+  const holder = (entityId: string) => ({
+    entityId,
+    label: def.entities.find((e) => e.entityId === entityId)?.label ?? entityId,
+  });
+  const document = holder(credit.entityId);
+  const lines = holder(credit.lines.entityId);
+  if (
+    target.describeFieldId !== undefined &&
+    !def.fields.some(
+      (f) =>
+        f.fieldId === target.describeFieldId &&
+        f.entity.targetId === lines.entityId &&
+        f.fieldType.kind === 'textFieldType' &&
+        isActive(f) &&
+        !serverWritten(def).has(f.fieldId),
+    )
+  )
+    return `Choose a text of ${lines.label} that says what the credit is for.`;
+  const problem =
+    unfilledProblem(
+      def,
+      document,
+      new Set([
+        credit.currencyFieldId,
+        `${credit.entityId.replace(':entity.', ':field.')}_name`,
+        credit.counterpartyRelationId,
+        credit.credits.invoiceRelationId,
+      ]),
+      new Set(),
+    ) ??
+    unfilledProblem(
+      def,
+      lines,
+      new Set([
+        credit.lines.amountFieldId,
+        credit.lines.relationId,
+        credit.credits.lineRelationId,
+        docgenLineNumberFieldId(lines.entityId),
+        ...(target.describeFieldId ? [target.describeFieldId] : []),
+      ]),
+      new Set(),
+    );
+  if (problem) return problem;
+  const twin = documentGenerationsOf(def).find(
+    (g) =>
+      g.operationId !== decl.operationId &&
+      g.sourceEntityId === decl.sourceEntityId &&
+      g.target.kind === 'unusedTime' &&
+      g.target.documentEntityId === target.documentEntityId,
+  );
+  return twin
+    ? `${twin.label} already drafts a ${document.label} for time not used.`
     : null;
 }
 

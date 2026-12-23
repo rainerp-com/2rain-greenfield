@@ -40,7 +40,8 @@ export interface DocumentGenerationDeclaration {
     | DocumentGenerationCreateTarget
     | DocumentGenerationBillTarget
     | DocumentGenerationCollectTarget
-    | DocumentGenerationCreditTarget;
+    | DocumentGenerationCreditTarget
+    | DocumentGenerationUnusedTimeTarget;
 }
 
 /**
@@ -58,6 +59,21 @@ export interface DocumentGenerationCreditTarget {
   /** A number of the credit's line: how many came back, in the stock unit. */
   readonly quantityFieldId: string;
   /** A text of the credit's line that says what came back. */
+  readonly describeFieldId?: string | undefined;
+}
+
+/**
+ * CREDIT-AHEAD-1: pressed on a record whose time was billed in advance under a
+ * price rule that gives back what was not used (`earlyEnd: prorateAndRefund`).
+ * Once the time has ended it drafts one credit note per invoice concerned, one
+ * line per invoice line, for what is billed above what the rule's own
+ * calculation says the time costs. It issues nothing.
+ */
+export interface DocumentGenerationUnusedTimeTarget {
+  readonly kind: 'unusedTime';
+  /** A credit note type whose lines each name the invoice line they take back. */
+  readonly documentEntityId: string;
+  /** A text of the credit's line that says what it is for. */
   readonly describeFieldId?: string | undefined;
 }
 
@@ -556,6 +572,11 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
         documentEntityId: canonicalId,
         takeOperationId: canonicalId,
         quantityFieldId: canonicalId,
+        describeFieldId: canonicalId.optional(),
+      }),
+      z.strictObject({
+        kind: z.literal('unusedTime'),
+        documentEntityId: canonicalId,
         describeFieldId: canonicalId.optional(),
       }),
       z.strictObject({

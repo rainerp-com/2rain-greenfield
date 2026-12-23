@@ -54,6 +54,7 @@ import {
 } from './booking-slot-exchange.js';
 import { relationLabels } from './relation-labels.js';
 import { RETURN_CREDIT_SENTENCE } from './return-credit-draft.js';
+import { UNUSED_TIME_SENTENCE } from './unused-time-draft.js';
 import {
   askedStep,
   asksWhoHas,
@@ -2838,7 +2839,7 @@ function billingBindingSentence(
     const timing = 'timing' in c ? c.timing : undefined;
     parts.push(
       timing?.when === 'advance'
-        ? `“${c.id}” bills in advance; an early end ${timing.earlyEnd === 'prorateAndRefund' ? 'refunds the unused part' : 'keeps the paid period'}.`
+        ? `“${c.id}” bills in advance; an early end ${timing.earlyEnd === 'prorateAndRefund' ? 'gives back what was not used: the time then costs what these prices say for it, and a credit note for the rest is drafted for a person to issue' : 'keeps the paid period'}.`
         : `“${c.id}” bills in arrears.`,
     );
   }
@@ -4190,6 +4191,12 @@ function documentGenerationSentence(
     return (
       `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate} makes a draft ${entity(target.documentEntityId)}. ${RETURN_CREDIT_SENTENCE} ` +
       `Each line stores how many came back in ${named(target.quantityFieldId)}. With several invoices for one line it takes the newest first. An open draft is named, never doubled. ` +
+      'Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the invoice and its lines. A person confirms each press, also when the assistant proposes it.'
+    );
+  // CREDIT-AHEAD-1: the same, for time billed ahead.
+  if (target.kind === 'unusedTime')
+    return (
+      `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate} makes a draft ${entity(target.documentEntityId)}. ${UNUSED_TIME_SENTENCE} ` +
       'Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the invoice and its lines. A person confirms each press, also when the assistant proposes it.'
     );
   // BILLABLE-SOURCES-1: the collect button, one sentence per record type.

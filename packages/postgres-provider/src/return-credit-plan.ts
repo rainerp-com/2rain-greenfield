@@ -67,7 +67,17 @@ type CreditGeneration = DocumentGenerationDeclaration & {
   readonly target: DocumentGenerationCreditTarget;
 };
 
-export interface ReturnCreditBinding extends ReturnCreditTerms {
+/** What reading the credits of an invoice needs, whatever button asks. */
+export interface CreditBooks {
+  readonly credit: ReturnCreditTerms['credit'];
+  /** What each credit type of the invoice stores as "came back". */
+  readonly quantityOf: ReadonlyMap<string, string>;
+  /** Every item type and every way one is used on another. */
+  readonly items: ReadonlyMap<string, OpenItemTypeBinding>;
+  readonly uses: readonly CreditUse[];
+}
+
+export interface ReturnCreditBinding extends ReturnCreditTerms, CreditBooks {
   readonly generation: CreditGeneration;
   readonly machines: LineStockMachines;
   readonly slipLineEntityId: string;
@@ -120,26 +130,12 @@ export function returnCreditBindings(
   return read;
 }
 
-function readBindings(
-  projections: Projections,
-): readonly ReturnCreditBinding[] {
-  const declared = (
-    projections.surface.payload as { documentGenerations?: unknown } | null
-  )?.documentGenerations;
-  if (
-    !Array.isArray(declared) ||
-    !declared.some(
-      (g) => (g as { target?: { kind?: string } }).target?.kind === 'credit',
-    )
-  )
-    return [];
-  const generations = GenerationsSchema.parse(declared);
-  const catalog = projections.operation.payload;
-  const operations = parsePinnedOperationCatalog(catalog);
+/** Every item type of the release, how it is issued and used on another. */
+export function creditBooks(catalog: unknown) {
   const items = new Map<string, OpenItemTypeBinding>();
   const issues = new Map<string, string[]>();
   const uses = new Map<string, CreditUse>();
-  for (const op of operations) {
+  for (const op of parsePinnedOperationCatalog(catalog)) {
     const binding = 'openItem' in op ? op.openItem : undefined;
     if (!binding) continue;
     if (isOpenItemIssue(binding)) {
@@ -157,6 +153,31 @@ function readBindings(
           : undefined;
     if (apply) uses.set(apply.application.entityId, apply);
   }
+  return {
+    items,
+    issues,
+    uses: [...uses.values()],
+    quantityOf: new Map<string, string>(),
+  };
+}
+
+function readBindings(
+  projections: Projections,
+): readonly ReturnCreditBinding[] {
+  const declared = (
+    projections.surface.payload as { documentGenerations?: unknown } | null
+  )?.documentGenerations;
+  if (
+    !Array.isArray(declared) ||
+    !declared.some(
+      (g) => (g as { target?: { kind?: string } }).target?.kind === 'credit',
+    )
+  )
+    return [];
+  const generations = GenerationsSchema.parse(declared);
+  const catalog = projections.operation.payload;
+  const operations = parsePinnedOperationCatalog(catalog);
+  const { items, issues, uses } = creditBooks(catalog);
   const credits = generations.filter(
     (g): g is CreditGeneration => g.target.kind === 'credit',
   );
@@ -228,7 +249,7 @@ function readBindings(
       ),
       issues,
       items,
-      uses: [...uses.values()],
+      uses,
       catalog,
     };
   });
@@ -238,6 +259,7 @@ function readBindings(
 interface StoredCredit extends LineCreditTaken {
   readonly entityId: string;
   readonly recordId: string;
+  readonly lineId: string;
   readonly invoiceLineId: string;
   readonly draft: boolean;
   /** Its number once it is issued. */
@@ -247,7 +269,8 @@ interface StoredCredit extends LineCreditTaken {
 
 export interface CreditDraftLine {
   readonly invoiceLineId: string;
-  readonly quantity: string;
+  /** Null: an amount of money, for no goods (CREDIT-AHEAD-1). */
+  readonly quantity: string | null;
   readonly cents: bigint;
   /** "2 EA of Seal kit came back": the item, and its numbers when it has any. */
   readonly words: string;
@@ -305,13 +328,13 @@ const list = (names: readonly string[]) =>
     : `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}`;
 const are = (count: string) => (count === '1' ? 'is' : 'are');
 
-class Reading {
+class Reading<Books extends CreditBooks = ReturnCreditBinding> {
   readonly storage: LineStockStorage;
   readonly scope: readonly [string, string];
   constructor(
     readonly client: PoolClient,
     readonly target: StorageTargetPayloadV1,
-    readonly binding: ReturnCreditBinding,
+    readonly binding: Books,
     context: { readonly tenantId: string; readonly environmentId: string },
     readonly company: string,
   ) {
@@ -359,6 +382,14 @@ class Reading {
   }
 }
 
+export const creditReading = (
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  books: CreditBooks,
+  context: { readonly tenantId: string; readonly environmentId: string },
+  company: string,
+) => new Reading<CreditBooks>(client, target, books, context, company);
+
 const liveOf = (item: OpenItemTypeBinding) => [
   item.states.open,
   item.states.partiallySettled,
@@ -369,8 +400,8 @@ const liveOf = (item: OpenItemTypeBinding) => [
  * The credits of these invoice lines, issued and drafted, of every credit
  * type of the invoice. `own` is left out.
  */
-async function lineCredits(
-  r: Reading,
+export async function lineCredits(
+  r: Reading<CreditBooks>,
   invoiceLineIds: readonly string[],
   own?: string,
 ): Promise<readonly Omit<StoredCredit, 'issued'>[]> {
@@ -413,6 +444,7 @@ async function lineCredits(
       found.push({
         entityId: creditor.entityId,
         recordId: line.header!,
+        lineId: line.id!,
         invoiceLineId: line.invoice_line!,
         draft,
         number: header.number ?? '',
@@ -843,8 +875,8 @@ async function takenOffInvoice(r: Reading, invoiceId: string): Promise<bigint> {
  * goods already. Nothing ties them to the goods, so they warn and never
  * count. One dated before the invoices is named only while some is left.
  */
-async function typedCredits(
-  r: Reading,
+export async function typedCredits(
+  r: Reading<CreditBooks>,
   drafts: readonly CreditDraft[],
 ): Promise<readonly PressSentence[]> {
   const found: {
@@ -964,8 +996,8 @@ async function typedCredits(
 }
 
 /** The names of open drafts, as a person finds them. */
-async function draftNames(
-  r: Reading,
+export async function draftNames(
+  r: Reading<CreditBooks>,
   drafts: readonly { readonly entityId: string; readonly recordId: string }[],
 ): Promise<string> {
   const names: string[] = [];
@@ -1083,7 +1115,11 @@ function unplacedNote(
   };
 }
 
-async function lockRow(r: Reading, entityId: string, id: string) {
+export async function lockRow(
+  r: Reading<CreditBooks>,
+  entityId: string,
+  id: string,
+) {
   const entity = r.storage.entity(entityId);
   await r.client.query(
     `SELECT 1 FROM ${r.storage.table(entity)}

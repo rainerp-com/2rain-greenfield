@@ -1,0 +1,487 @@
+/**
+ * CREDIT-AHEAD-1: what a credit note for time billed ahead and not used would
+ * say, for the page, the review and the press (again under its locks). How
+ * much is billed too much is the answer of the review Generate charges runs
+ * (`reviewChargeBinding`): there is one calculation and no second formula.
+ * Here it only becomes one draft per invoice.
+ */
+import type { StorageTargetPayloadV1 } from '@north-star/compiler';
+import type { PoolClient } from 'pg';
+
+import {
+  documentGenerationSchemas,
+  unusedTimeCreditOf,
+  unusedTimeInvoices,
+  type DocumentGenerationDeclaration,
+  type DocumentGenerationUnusedTimeTarget,
+  type ReturnCreditTerms,
+} from '../../canonical-model/src/document-generation.js';
+import { hasBillingUnusedTimeCredit } from '../../canonical-model/src/billing.js';
+import { CanonicalIdSchema } from '../../canonical-model/src/schemas.js';
+import type { PressSentence } from '../../runtime/src/press-notes.js';
+import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import {
+  parsePinnedOperationCatalog,
+  type RegisteredCapabilityOperationExecutionRequest,
+} from '../../runtime/src/semantic-operation-gateway.js';
+import { registeredSemanticQueryFromPinnedView } from '../../runtime/src/semantic-query-gateway.js';
+import type { PostgresCapabilityOperationExecutorContext } from './capability-operation-executor-factory.js';
+import { unusedTimeCreditLines, unusedTimeKey } from './billing-credited.js';
+import {
+  bindingRefusal,
+  chargeGroup,
+  quoteBindings,
+  receivableIssue,
+  refuseChargedBefore,
+  reviewChargeBinding,
+  storedCharges,
+  type ChargeReviewReads,
+  type CoverageRow,
+  type StoredCoverage,
+} from './billing-generate.js';
+import { billingPlansIn } from './billing-quote.js';
+import { unknownCoveragePlans } from '../../canonical-model/src/billing-charge-set.js';
+import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import { readsOnHeldConnection } from './request-context.js';
+import {
+  centsText,
+  creditBooks,
+  creditReading,
+  draftNames,
+  lineCredits,
+  lockRow,
+  typedCredits,
+  type CreditBooks,
+  type CreditDraft,
+  type ReturnCreditPlan,
+} from './return-credit-plan.js';
+
+type UnusedTimeGeneration = DocumentGenerationDeclaration & {
+  readonly target: DocumentGenerationUnusedTimeTarget;
+};
+export interface UnusedTimeBinding extends CreditBooks {
+  readonly credit: ReturnCreditTerms['credit'];
+  readonly generation: UnusedTimeGeneration;
+}
+
+const GenerationsSchema =
+  documentGenerationSchemas(CanonicalIdSchema).documentGenerations.unwrap();
+const bound = new WeakMap<object, readonly UnusedTimeBinding[]>();
+
+/** Every `unusedTime` generation of the release, with all it names resolved. */
+export function unusedTimeBindings(
+  view: Pick<RequestRuntimeView, 'projections'>,
+): readonly UnusedTimeBinding[] {
+  const payload = view.projections.surface.payload as {
+    readonly documentGenerations?: readonly {
+      readonly target?: { readonly kind?: string };
+    }[];
+  } | null;
+  if (
+    !payload?.documentGenerations?.some((g) => g.target?.kind === 'unusedTime')
+  )
+    return [];
+  const known = bound.get(payload);
+  if (known) return known;
+  const books = creditBooks(view.projections.operation.payload);
+  const sources = new Map(
+    (
+      view.projections.query.payload as {
+        readonly queries?: readonly {
+          readonly queryId: string;
+          readonly sourceEntityId?: string;
+          readonly sourceEntity?: { readonly targetId: string };
+        }[];
+      }
+    ).queries?.map((q) => [
+      q.queryId,
+      q.sourceEntityId ?? q.sourceEntity?.targetId,
+    ]) ?? [],
+  );
+  const read = GenerationsSchema.parse(payload.documentGenerations)
+    .filter((g): g is UnusedTimeGeneration => g.target.kind === 'unusedTime')
+    .map((generation) => {
+      const credit = unusedTimeCreditOf(
+        books.items.values(),
+        generation.target,
+        unusedTimeInvoices(
+          billingPlansIn(payload),
+          (queryId) => sources.get(queryId),
+          generation.sourceEntityId,
+        ),
+      );
+      if (typeof credit === 'string') throw new Error(credit);
+      return { ...books, credit, generation };
+    });
+  bound.set(payload, read);
+  return read;
+}
+
+/** A plan of this button, and what its drafts are fenced on. */
+export interface UnusedTimePlan extends ReturnCreditPlan {
+  readonly fence: {
+    readonly sources: readonly {
+      readonly entityId: string;
+      readonly recordId: string;
+      readonly revision: number;
+    }[];
+    readonly useFences: readonly {
+      readonly binding: string;
+      readonly queryId: string;
+      readonly entityId: string;
+      readonly recordId: string;
+      readonly cursor: string;
+    }[];
+  };
+  /** Per invoice line: how many of the button's credits it had before. */
+  readonly counts: ReadonlyMap<string, number>;
+  /** Credit lines of the button on drafts that were removed since. */
+  readonly withdrawn: readonly string[];
+}
+
+const NO_FENCE = { sources: [], useFences: [] };
+const said = (about: readonly string[], text: string): PressSentence => ({
+  text,
+  plain:
+    'Something is said here about an invoice or a credit note that you may not read. Ask someone who may read it.',
+  about,
+});
+
+export interface UnusedTimeRequest {
+  readonly ctx: Pick<
+    PostgresCapabilityOperationExecutorContext,
+    'pool' | 'queryGateway'
+  >;
+  readonly client: PoolClient;
+  readonly storage: StorageTargetPayloadV1;
+  readonly context: RegisteredCapabilityOperationExecutionRequest['context'];
+  readonly view: RequestRuntimeView;
+  readonly binding: UnusedTimeBinding;
+  readonly company: string;
+  readonly recordId: string;
+  /** The press: the record's charges are locked, as Generate locks them, then
+   * these invoices, then the record, in the order an Issue takes them. */
+  readonly lock?: readonly string[];
+}
+
+export async function planUnusedTime(
+  request: UnusedTimeRequest,
+): Promise<UnusedTimePlan> {
+  const { ctx, client, storage, context, view, binding, company, recordId } =
+    request;
+  const { credit, generation } = binding;
+  const { invoice } = credit.credits;
+  const source = generation.sourceEntityId;
+  const plans = billingPlansIn(view.projections.surface.payload);
+  const quoted = plans.find(
+    (plan) =>
+      plan.bindings?.drafts?.documentEntityId === invoice.entityId &&
+      hasBillingUnusedTimeCredit(plan) &&
+      registeredSemanticQueryFromPinnedView(view, plan.bindings.quoteQueryId)
+        ?.sourceEntityId === source,
+  )?.bindings;
+  if (!quoted?.drafts) throw new Error('credit for time: no price rule');
+  const { group, entity } = chargeGroup(
+    plans,
+    storage,
+    quoted.drafts.generateOperationId,
+    quoted.quoteQueryId,
+    source,
+  );
+  const planIds = group.map(({ plan }) => plan.id);
+  if (request.lock)
+    for (const planId of planIds)
+      await client.query('SELECT platform.billing_coverage_lock($1,$2,$3,$4)', [
+        company,
+        source,
+        recordId,
+        planId,
+      ]);
+  const r = creditReading(client, storage, binding, context, company);
+  const catalog = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  const state = (
+    catalog.find(
+      (op) =>
+        op.effect.kind === 'transitionStateEffect' &&
+        op.effect.entity.targetId === source,
+    )?.effect as { stateFieldId?: string } | undefined
+  )?.stateFieldId;
+  const head = await withModuleRuntimeRole(client, async () => {
+    if (request.lock) {
+      for (const id of [...request.lock].sort())
+        await lockRow(r, invoice.entityId, id);
+      await lockRow(r, source, recordId);
+    }
+    return (
+      await r.rows(
+        source,
+        { ...r.nameOf(source), ...(state && { state }) },
+        () => 'record_id = $4::uuid AND archived_at IS NULL',
+        [recordId],
+      )
+    )[0];
+  });
+  const nothing: UnusedTimePlan = {
+    revision: head ? Number(head.revision) : null,
+    state: head?.state ?? null,
+    recordName: head?.name ?? generation.label,
+    anythingBack: false,
+    unstated: false,
+    drafts: [],
+    owed: [],
+    invoices: [],
+    notes: [],
+    fence: NO_FENCE,
+    counts: new Map(),
+    withdrawn: [],
+  };
+  if (!head) return nothing;
+  const about = [invoice.entityId, invoice.lines.entityId];
+  const refusedBecause = (text: string): UnusedTimePlan => ({
+    ...nothing,
+    anythingBack: true,
+    unstated: true,
+    notes: [said(about, text)],
+  });
+  const charges = async (ids: readonly string[]) =>
+    (
+      await client.query<CoverageRow & { plan: string; state: StoredCoverage }>(
+        'SELECT * FROM platform.billing_charges_page($1,$2,$3,$4)',
+        [company, source, [recordId], ids],
+      )
+    ).rows;
+  const held = new Map((await charges(planIds)).map((row) => [row.plan, row]));
+  const others = unknownCoveragePlans(
+    held.get(planIds[0]!)?.state.livePlans ?? [],
+    new Set(planIds),
+  );
+  const allCharges = [
+    ...held.values(),
+    ...(others.length ? await charges(others) : []),
+  ].flatMap((row) => storedCharges(row.state, row.plan));
+  if (!allCharges.some((line) => line.issued && !line.released)) return nothing;
+  const reads: ChargeReviewReads = {
+    pool: ctx.pool,
+    queryGateway: ctx.queryGateway,
+    view,
+    storage,
+    issued: receivableIssue(view, invoice.entityId),
+    entity,
+    company,
+    recordId,
+    expectedRevision: Number(head.revision),
+    tenantScope: {
+      tenantId: context.tenantId,
+      environmentId: context.environmentId,
+    },
+    days: false,
+    precondition: undefined,
+    // What was billed ahead is owed back in whatever stage the record is.
+    anyStage: true,
+    onClient: (run) => run(client),
+  };
+  const reviews: Awaited<ReturnType<typeof reviewChargeBinding>>[] = [];
+  try {
+    await refuseChargedBefore(
+      reads,
+      allCharges,
+      group.map(({ plan }) => plan),
+    );
+    await readsOnHeldConnection(ctx.pool, context, client, async () => {
+      for (const one of quoteBindings(view, group, recordId, company))
+        if (hasBillingUnusedTimeCredit(one.plan)) {
+          const row = held.get(one.plan.id)!;
+          reviews.push(await reviewChargeBinding(reads, one, row, row.state));
+        }
+    });
+  } catch (error) {
+    const why = bindingRefusal(error);
+    if (why !== null)
+      return refusedBecause(
+        `Nothing can be credited: ${why.replace(/\.$/u, '')}.`,
+      );
+    if (error instanceof Error && 'sentence' in error && error.sentence)
+      return refusedBecause(
+        String(error.sentence).replace(/^Nothing was drafted\. /u, ''),
+      );
+    throw error;
+  }
+  const unused = reviews.flatMap((review) =>
+    review.unused ? [{ review, ...review.unused }] : [],
+  );
+  if (!unused.length) return nothing;
+  if (unused.some((one) => !one.ended))
+    return refusedBecause(
+      'The time has not ended yet. What was billed ahead can be credited once it has.',
+    );
+  if (unused.some((one) => !one.sameQuantity))
+    return refusedBecause(
+      'This record has another quantity now than the one that was billed, and nothing says since when. Credit it by hand.',
+    );
+  const credits = unused.flatMap((one) => one.credits);
+  const own = await unusedTimeCreditLines(client, company, source, recordId);
+  const stored = allCharges.filter((line) => line.issued && !line.released);
+  return withModuleRuntimeRole(client, async () => {
+    const standing = await lineCredits(
+      r,
+      stored.map((line) => line.lineId),
+    );
+    const onDraft = standing.filter((one) => one.draft);
+    const live = new Set(standing.map((one) => one.lineId));
+    const invoices = await r.rows(
+      invoice.entityId,
+      {
+        number: binding.items.get(invoice.entityId)!.numberFieldId,
+        state: invoice.stateFieldId,
+        day: invoice.documentDateFieldId,
+        party: invoice.counterpartyRelationId,
+        currency: invoice.currencyFieldId,
+      },
+      () => 'record_id = ANY($4::uuid[]) AND archived_at IS NULL',
+      [[...new Set(credits.map((one) => one.documentId))]],
+      'ORDER BY 1',
+    );
+    const customer = reviews[0]!.customerId;
+    const drafts: CreditDraft[] = invoices.flatMap((row) =>
+      invoice.live.includes(row.state ?? '') && row.party === customer
+        ? [
+            {
+              invoiceId: row.id!,
+              number: row.number ?? '',
+              partyId: row.party,
+              currency: row.currency ?? '',
+              invoiceDay: row.day ?? '',
+              lines: credits
+                .filter((one) => one.documentId === row.id)
+                .map((one) => ({
+                  invoiceLineId: one.lineId,
+                  quantity: null,
+                  cents: one.cents,
+                  words: 'Billed ahead and not used',
+                })),
+            },
+          ]
+        : [],
+    );
+    const notes: PressSentence[] = [];
+    const given = unused.reduce((sum, one) => sum + one.given, 0n);
+    const currency = reviews[0]!.plan.currency;
+    if (given > 0n)
+      notes.push(
+        said(
+          [...about, credit.entityId, credit.lines.entityId],
+          `${currency} ${centsText(given)} was credited on these invoice lines by hand already and is taken off. If that was for something else, credit the difference by hand. Generate charges never bills it again.`,
+        ),
+      );
+    if (onDraft.length)
+      notes.push(
+        said(
+          [credit.entityId, ...about],
+          `The open draft credit ${await draftNames(r, onDraft)} takes these invoice lines back already. Issue it or remove it first, then press again.`,
+        ),
+      );
+    else if (drafts.length && !request.lock)
+      notes.push(...(await typedCredits(r, drafts)));
+    const sources = [
+      ...new Map(
+        unused.flatMap(({ review }) =>
+          [
+            review.reviewed.source,
+            ...(review.reviewed.source.parent
+              ? [review.reviewed.source.parent]
+              : []),
+          ].map(
+            (one) =>
+              [
+                one.recordId,
+                {
+                  entityId: one.entityId,
+                  recordId: one.recordId,
+                  revision: one.revision,
+                },
+              ] as const,
+          ),
+        ),
+      ).values(),
+    ];
+    return {
+      ...nothing,
+      anythingBack: credits.length > 0 || given > 0n,
+      unstated: onDraft.length > 0,
+      drafts: onDraft.length ? [] : drafts,
+      invoices: drafts.map((draft) => ({
+        recordId: draft.invoiceId,
+        lineId: draft.lines[0]!.invoiceLineId,
+      })),
+      notes,
+      fence: {
+        sources,
+        useFences: [
+          ...new Map(
+            unused.flatMap(({ review }) =>
+              review.reviewed.use
+                ? [[review.reviewed.use.binding, review.reviewed.use] as const]
+                : [],
+            ),
+          ).values(),
+        ],
+      },
+      counts: new Map(
+        credits.map((one) => [
+          one.lineId,
+          own.filter((c) => c.issued && c.invoiceLineId === one.lineId).length,
+        ]),
+      ),
+      withdrawn: own.flatMap((line) =>
+        !line.issued && !live.has(line.creditLineId) ? [line.creditLineId] : [],
+      ),
+    };
+  });
+}
+
+/** The supplied rows of a press's drafts, read back from the lines it made. */
+export async function unusedTimeRows(
+  request: Omit<UnusedTimeRequest, 'lock'>,
+  plan: UnusedTimePlan,
+  drafts: readonly { readonly recordId: string; readonly draft: CreditDraft }[],
+  earnedThrough: string,
+) {
+  const { client, storage, binding, context, company, recordId } = request;
+  const { credit, generation } = binding;
+  const r = creditReading(client, storage, binding, context, company);
+  const lines = await withModuleRuntimeRole(client, () =>
+    r.rows(
+      credit.lines.entityId,
+      {
+        header: credit.lines.relationId,
+        invoice_line: credit.credits.lineRelationId,
+      },
+      (at) => `${at(credit.lines.relationId)} = ANY($4::uuid[])`,
+      [drafts.map((one) => one.recordId)],
+    ),
+  );
+  return lines.map((line) => {
+    const { draft } = drafts.find((one) => one.recordId === line.header)!;
+    return {
+      legalEntityId: company,
+      itemId: line.header!,
+      lineId: line.id!,
+      lineRevision: Number(line.revision),
+      earnedThrough,
+      counterpartyId: draft.partyId,
+      currency: draft.currency,
+      supplyKey: unusedTimeKey(
+        generation.sourceEntityId,
+        recordId,
+        line.invoice_line!,
+        plan.counts.get(line.invoice_line!) ?? 0,
+      ),
+      sources: plan.fence.sources,
+      useFences: plan.fence.useFences,
+      // One live credit per key: the database refuses a second beside it.
+      consumeOnce: true,
+    };
+  });
+}
