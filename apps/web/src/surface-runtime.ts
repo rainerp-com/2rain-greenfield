@@ -5775,10 +5775,10 @@ async function submitSurfaceRuntimeIntentInContext(
       // UI-GAPS-1: a review the provider refused in words says those words.
       const plainSentence = plainRefusalSentence(error);
       if (plainSentence)
-        return renderPlainRefusal(
-          `${operation.label}: not done`,
-          plainSentence,
-        );
+        return {
+          statusCode: 422,
+          html: plainRefusalPage(`${operation.label}: not done`, plainSentence),
+        };
       return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
     }
   };
@@ -6316,12 +6316,15 @@ async function submitSurfaceRuntimeIntentInContext(
     // the provider already words (plain-refusals.ts), one mechanism.
     const plainSentence = plainRefusalSentence(error);
     if (plainSentence)
-      return renderPlainRefusal(
-        ledgerRefusalSentence(error)
-          ? 'Not posted'
-          : `${operation.label}: not done`,
-        plainSentence,
-      );
+      return {
+        statusCode: 422,
+        html: plainRefusalPage(
+          ledgerRefusalSentence(error)
+            ? 'Not posted'
+            : `${operation.label}: not done`,
+          plainSentence,
+        ),
+      };
     // TASKS-SURVIVE-1 S0: a review drawn by another server, or before a
     // restart, says so and offers a fresh review with what was typed.
     if (
@@ -11030,14 +11033,8 @@ function printDocumentPage(
 }
 
 /** A refusal said in words, as a page of its own like every other refusal. */
-function renderPlainRefusal(
-  title: string,
-  sentence: string,
-): SurfaceRuntimeResponse {
-  return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(title)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main role="alert" data-plain-refusal><h1>${escapeHtml(title)}</h1><p>${escapeHtml(sentence)}</p></main></body></html>`,
-    statusCode: 422,
-  });
+function plainRefusalPage(title: string, sentence: string): string {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(title)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main role="alert" data-plain-refusal><h1>${escapeHtml(title)}</h1><p>${escapeHtml(sentence)}</p></main></body></html>`;
 }
 
 export function renderApplicationDiagnostic(
