@@ -1,3 +1,4 @@
+import { MOST_PERIODS } from '../../domain/src/billing/reached-periods.js';
 import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import {
   PROJECTION_FAMILY_IDS,
@@ -40,7 +41,6 @@ import {
   chargeGroup,
   isChargeStopped,
   stoppedSentence,
-  MOST_PERIODS,
   pressedOnList,
   untilNothingIsDue,
   type DraftedPeriod,
