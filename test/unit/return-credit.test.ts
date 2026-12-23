@@ -11,6 +11,7 @@ import { decimalUnits } from '../../packages/canonical-model/src/line-stock.js';
 import { DOCGEN_CREDIT_SURFACE_READER } from '../../packages/canonical-model/src/document-generation.js';
 import {
   draftableNow,
+  goodsOfAmount,
   loweredCredits,
   openAmounts,
   returnedCredits,
@@ -220,10 +221,23 @@ test('the way out of a credit without a quantity is one sentence', () => {
   // The goods stand on other bills than the credit: those are named.
   assert.equal(
     amountCreditSentence([{ number: 'CN-1', cents: 1000n }], '3', true, [
-      { bill: 'CB-1', quantity: '2' },
-      { bill: 'CB-3', quantity: '1' },
+      { bill: 'CB-1', quantity: '2', taken: true, left: true },
+      { bill: 'CB-3', quantity: '1', taken: true, left: true },
     ]),
-    'CN-1 took back 10.00 without saying how many. If it was for these goods, void it and give it again with the quantity 2 on CB-1 and the quantity 1 on CB-3. If it was only a price reduction, credit the 3 by quantity.',
+    'CN-1 took back 10.00 without saying how many. If it was for these goods, void it and give it again with the quantity 2 on CB-1 and the quantity 1 on CB-3. If it was only a price reduction, credit the 2 on CB-1 and the 1 on CB-3 by quantity.',
+  );
+  // Only a bill with money left is named for a credit; none has any: no other.
+  const both = (left: boolean) =>
+    amountCreditSentence([{ number: 'CN-1', cents: 1500n }], '3', true, [
+      { bill: 'CB-1', quantity: '1', taken: true, left: false },
+      { bill: 'CB-2', quantity: '2', taken: true, left },
+    ]);
+  const again =
+    'CN-1 took back 15.00 without saying how many. If it was for these goods, void it and give it again with the quantity 1 on CB-1 and the quantity 2 on CB-2. If it was only a price reduction, ';
+  assert.equal(both(true), `${again}credit the 2 on CB-2 by quantity.`);
+  assert.equal(
+    both(false),
+    `${again}do the same: nothing else of that line is left to credit.`,
   );
   // The whole line given back as money: no credit is proposed any more, and
   // the goods still count as unstated.
@@ -884,6 +898,140 @@ test('drafts that stay open, issued in any order: given and named is what is due
       met.voided > 1000 &&
       met.held > 1000 &&
       met.named > 500,
+    `the walk met too few cases: ${JSON.stringify(met)}`,
+  );
+});
+
+test("a price reduction: following the page's own words ends at what is due", () => {
+  // Beside it stands a plain truth: a bill gives back its reduction and what
+  // its returned goods were billed at, and never more than it billed. The
+  // words are read as a person reads them, one sentence at a time. Seeded.
+  let seed = 2605;
+  const roll = (below: number) => {
+    seed = (seed * 48271) % 2147483647;
+    return seed % below;
+  };
+  const sum = (of: readonly number[]) => of.reduce((n, one) => n + one, 0);
+  const met = { several: 0, same: 0, reduced: 0 };
+  const wrong: string[] = [];
+  for (let round = 0; round < 6000; round += 1) {
+    const bySlip = roll(2) === 0;
+    const price = 100 * (1 + roll(9));
+    const bills = Array.from({ length: 1 + roll(3) }, (_, i) => {
+      const whole = 1 + roll(5);
+      return {
+        name: `CB-${String(i)}`,
+        whole,
+        cents: whole * price,
+        back: 0,
+        reduced: 0,
+        credits: [] as [number, string | null, number][],
+      };
+    });
+    type Bill = (typeof bills)[number];
+    const gave = (b: Bill) => sum(b.credits.map(([, , c]) => c));
+    let clock = 0;
+    const reduced = bills[roll(bills.length)]!;
+    // One that fills its bill is where the words went wrong: often.
+    reduced.reduced =
+      roll(2) === 0 ? reduced.cents : 100 * (1 + roll(reduced.cents / 100));
+    reduced.credits.push([(clock += 1), null, reduced.reduced]);
+    // Billed whole, the newest bill is credited first.
+    let left = 1 + roll(sum(bills.map((b) => b.whole)));
+    for (const b of bills) {
+      b.back = bySlip ? roll(b.whole + 1) : Math.min(left, b.whole);
+      left -= b.back;
+    }
+    const back = sum(bills.map((b) => b.back));
+    const trail = JSON.stringify([bySlip, price, bills]);
+    for (let turn = 0; turn < 8; turn += 1) {
+      const read = bills.map((b) => ({
+        ...dated(billed(String(b.whole), b.cents), ...b.credits),
+        lineId: b.name,
+        invoiceId: b.name,
+        ...(bySlip && { out: u(String(b.whole - b.back)) }),
+      }));
+      const total = sum(bills.map((b) => b.whole));
+      const { due: drafted } = worked(String(back), read, String(total - back));
+      if (!drafted.length) break;
+      const lower = drafted.some((d) => d.full > d.cents);
+      const open = openAmounts(read).find((c) => c.left > 0n && !c.used);
+      if (!lower || !open) {
+        for (const d of drafted)
+          if (d.cents > 0n)
+            bills
+              .find((b) => b.name === d.lineId)!
+              .credits.push([
+                (clock += 1),
+                String(d.quantity / ONE),
+                Number(d.cents),
+              ]);
+        if (lower) break;
+        continue;
+      }
+      const on = read.find((l) => l.credits.includes(open.credit))!.lineId;
+      const goods = goodsOfAmount(on, drafted, read);
+      const own = goods.length === 1 && goods[0]!.lineId === on;
+      const said = amountCreditSentence(
+        [{ number: 'CN-1', cents: open.credit.cents }],
+        String(goods.reduce((n, d) => n + d.quantity, 0n) / ONE),
+        goods.some((d) => d.left),
+        own
+          ? []
+          : goods.map((d) => ({
+              bill: d.lineId,
+              quantity: String(d.quantity / ONE),
+              taken: d.taken,
+              left: d.left,
+            })),
+      );
+      const way = said.slice(said.indexOf('If it was only'));
+      if (goods.length > 1) met.several += 1;
+      if (way.includes('do the same')) {
+        // Void it and give it again: the same money, now with the quantity.
+        met.same += 1;
+        const mine = bills.find((b) => b.name === on)!;
+        const again = drafted.find((d) => d.lineId === on);
+        if (!again) break;
+        mine.credits = mine.credits.filter(
+          ([at]) => String(at).padStart(4, '0') !== open.credit.issued,
+        );
+        mine.credits.push([
+          (clock += 1),
+          String(again.quantity / ONE),
+          Number(open.credit.cents),
+        ]);
+        continue;
+      }
+      met.reduced += 1;
+      const named = own
+        ? [[/credit the (\d+) by quantity/u.exec(way)![1]!, on]]
+        : [...way.matchAll(/the (\d+) on (CB-\d)/gu)].map((m) => [
+            m[1]!,
+            m[2]!,
+          ]);
+      assert.ok(named.length, way);
+      for (const [quantity, name] of named) {
+        const b = bills.find((one) => one.name === name)!;
+        const cents = Math.min(Number(quantity) * price, b.cents - gave(b));
+        assert.ok(cents > 0, `a credit is advised that is refused: ${said}`);
+        b.credits.push([(clock += 1), quantity!, cents]);
+      }
+    }
+    const given = sum(bills.map(gave));
+    const owed = sum(
+      bills.map((b) => Math.min(b.cents, b.reduced + b.back * price)),
+    );
+    if (given !== owed)
+      wrong.push(`${String(given)} given, ${String(owed)} due: ${trail}`);
+  }
+  assert.deepEqual(
+    [wrong.length, wrong.slice(0, 3)],
+    [0, []],
+    'the page advises to void a true price reduction',
+  );
+  assert.ok(
+    met.several > 500 && met.same > 200 && met.reduced > 1000,
     `the walk met too few cases: ${JSON.stringify(met)}`,
   );
 });

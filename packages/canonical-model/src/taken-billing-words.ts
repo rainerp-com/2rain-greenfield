@@ -268,24 +268,40 @@ export function amountCreditSentence(
   back: string,
   /** Something of the bill line's amount is left to credit. */
   creditable = true,
-  /** The bills of the goods, where the credits stand on another one. */
-  on: readonly { readonly bill: string; readonly quantity: string }[] = [],
+  /** The bills of the goods, where it is not only the one the credits stand
+   * on (`goodsOfAmount`). */
+  on: readonly {
+    readonly bill: string;
+    readonly quantity: string;
+    /** The credits are taken off these goods. */
+    readonly taken: boolean;
+    /** This bill has something to credit. */
+    readonly left: boolean;
+  }[] = [],
 ): string {
   const [it, was] =
     credits.length > 1 ? ['them', 'they were'] : ['it', 'it was'];
   const again = `void ${it} and give ${it} again with ${
     on.length
       ? listed(
-          on.map(({ bill, quantity }) => `the quantity ${quantity} on ${bill}`),
+          on
+            .filter(({ taken }) => taken)
+            .map(({ bill, quantity }) => `the quantity ${quantity} on ${bill}`),
         )
       : `the quantity ${back}`
   }`;
   // Only told with the amount: it says that the credits took all of it.
-  const nothingLeft = !creditable && credits.every((c) => c.cents !== null);
+  const told = credits.every((c) => c.cents !== null);
+  const rest = on.filter(({ left }) => left || !told);
+  const nothingLeft = told && !(on.length ? rest.length : creditable);
   return `${tookBack(credits)} without saying how many. If ${was} for these goods, ${again}. If ${was} only a price reduction, ${
     nothingLeft
       ? 'do the same: nothing else of that line is left to credit'
-      : `credit the ${back} by quantity`
+      : `credit ${
+          on.length
+            ? listed(rest.map((o) => `the ${o.quantity} on ${o.bill}`))
+            : `the ${back}`
+        } by quantity`
   }.`;
 }
 

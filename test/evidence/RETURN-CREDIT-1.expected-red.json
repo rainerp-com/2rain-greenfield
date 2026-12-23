@@ -535,10 +535,9 @@
       "test": {
         "files": [
           "test/unit/return-credit.test.ts",
-          "test/postgres/return-credit-one-draft.test.ts",
-          "test/postgres/return-credit-rest-whole.test.ts"
+          "test/postgres/return-credit-one-draft.test.ts"
         ],
-        "namePattern": "^(while a draft is lowered|drafts that stay open|one lowered draft at a time|two whole invoices of a line)"
+        "namePattern": "^(while a draft is lowered|drafts that stay open|one lowered draft at a time)"
       },
       "kills": [
         {
@@ -559,11 +558,6 @@
         {
           "file": "test/postgres/return-credit-one-draft.test.ts",
           "name": "a lowered draft that is removed frees the line",
-          "expected": "a second draft beside one that was lowered"
-        },
-        {
-          "file": "test/postgres/return-credit-rest-whole.test.ts",
-          "name": "a lowered draft goes first",
           "expected": "a second draft beside one that was lowered"
         }
       ]
@@ -655,8 +649,8 @@
       "name": "return-credit-merge-amount-withheld",
       "file": "packages/postgres-provider/src/record-merge-credits.ts",
       "claim": "The merge tells the amount of a credit still owed only to a person who may read the bill and its lines.",
-      "original": "          : null,\n      );",
-      "replacement": "          : own.map(({ currency, cents }) => `${currency} ${centsText(cents)}`).join(' and '),\n      );",
+      "original": "const told = await reads(id, invoices);",
+      "replacement": "const told = (await reads(id, invoices)) || true;",
       "test": {
         "files": ["test/postgres/merge-credits-owed.test.ts"]
       },
@@ -665,6 +659,89 @@
           "file": "test/postgres/merge-credits-owed.test.ts",
           "name": "a merge names the credit its customer is still owed",
           "expected": "an amount was told to a person who may not read the bill"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-left-asked-of-the-wrong-bill",
+      "file": "packages/canonical-model/src/return-credit.ts",
+      "claim": "A true price reduction is never advised to be voided while the bill of the goods that came back has money left: the customer would lose it.",
+      "original": "const line = billed.find((one) => one.lineId === due.lineId)!;",
+      "replacement": "const line = billed.find((one) => one.lineId === invoiceLineId)!;",
+      "test": {
+        "files": ["test/postgres/return-credit-one-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/return-credit-one-draft.test.ts",
+          "name": "a price reduction that filled its own bill stays",
+          "expected": "the page advises to void a true price reduction"
+        },
+        {
+          "file": "test/postgres/return-credit-one-draft.test.ts",
+          "name": "a reduction of a whole bill, and goods of both bills back",
+          "expected": "the page advises to void a true price reduction"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-own-bill-alone",
+      "file": "packages/canonical-model/src/return-credit.ts",
+      "claim": "Goods of another bill that the amount is taken off as well are named beside those of its own bill: a true price reduction is not advised to be voided.",
+      "original": ".filter(({ taken, left }) => taken || (next && left))",
+      "replacement": ".filter((due) => (own ? due.lineId === own.lineId : due.taken))",
+      "test": {
+        "files": ["test/postgres/return-credit-one-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/return-credit-one-draft.test.ts",
+          "name": "a reduction of a whole bill, and goods of both bills back",
+          "expected": "the page advises to void a true price reduction"
+        },
+        {
+          "file": "test/postgres/return-credit-one-draft.test.ts",
+          "name": "a reduction that leaves its bill something, and both back",
+          "expected": "the page advises to void a true price reduction"
+        },
+        {
+          "file": "test/postgres/return-credit-one-draft.test.ts",
+          "name": "a reduction that its own bill still covers, and both back",
+          "expected": "the page advises to void a true price reduction"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-lowered-next-untold",
+      "file": "packages/canonical-model/src/return-credit.ts",
+      "claim": "Goods that the amount is taken off only after its own bill gave its last money are named with it, or the customer loses that part and nothing says so.",
+      "original": "taken || (next && left)",
+      "replacement": "taken || (next && left && taken)",
+      "test": {
+        "files": ["test/postgres/return-credit-one-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/return-credit-one-draft.test.ts",
+          "name": "a reduction that its own bill still covers, and both back",
+          "expected": "the page advises to void a true price reduction"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-merge-return-told",
+      "file": "apps/web/src/record-merge.ts",
+      "claim": "A person who may not read the invoices is not told by a merge that billed goods came back.",
+      "original": "const told = owed.filter((one) => one.told);\n  const withheld = owed.filter((one) => !one.told);",
+      "replacement": "const told = owed;\n  const withheld = owed.slice(owed.length);",
+      "test": {
+        "files": ["test/postgres/merge-credits-owed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/merge-credits-owed.test.ts",
+          "name": "a merge names the credit its customer is still owed",
+          "expected": "goods that came back were told to a person who may not read the bill"
         }
       ]
     }

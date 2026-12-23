@@ -1,4 +1,4 @@
-// postgres-suite: postgres-280 (estimate 150 s)
+// postgres-suite: postgres-280 (estimate 190 s)
 /**
  * RETURN-CREDIT-1, review round 3, on orders of 10 at 5.00 billed by slip.
  *
@@ -22,7 +22,7 @@ import test from 'node:test';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { returnCreditBench } from '../helpers/return-credit-world.js';
 import { slipCreditInitial, slipCredits } from '../helpers/slip-credits.js';
-import { BILL } from '../helpers/staff-held-money.js';
+import { BILL, ORDER } from '../helpers/staff-held-money.js';
 import { passkeyPlanningSession } from '../helpers/staff-planning-session.js';
 
 test('one lowered draft at a time, and no advice that is then refused', async (t) => {
@@ -91,6 +91,108 @@ test('one lowered draft at a time, and no advice that is then refused', async (t
             await w.refusedCredit(s.id, /nothing left to credit/u, 'again');
           },
         );
+
+      // Review round 4: CB-1 is 2 for 10.00 and CB-2 is 3 for 15.00; an amount
+      // on CB-1, then 2 of CB-2 come back. CB-2 has its 15.00 left, whatever
+      // the amount used up on CB-1: a price reduction is not to be voided.
+      for (const [amount, name] of [
+        ['10', 'a price reduction that filled its own bill stays'],
+        ['9', 'a price reduction smaller than its own bill stays'],
+      ] as const)
+        await t.test(name, async () => {
+          const s = await sold(`Reduced ${amount}`, '3', '2');
+          const one = await given(s.first, amount);
+          await s.back(1, '2');
+          const html = await w.b.page(ORDER, s.id);
+          const way = `${one.number} took back ${amount}.00 without saying how many. If it was for these goods, void it and give it again with the quantity 2 on ${s.second.number}. If it was only a price reduction, credit the 2 on ${s.second.number} by quantity.`;
+          for (const [where, said] of [
+            ['page', html],
+            ['review', await page(s)],
+          ] as const) {
+            assert.ok(
+              said.includes(way),
+              `the ${where} advises to void a true price reduction: ${/took back.{0,300}/su.exec(said)?.[0] ?? said}`,
+            );
+            assert.doesNotMatch(said, /nothing else of that line is left/u);
+          }
+          // That way, to its end: the reduction and the goods, both.
+          await given(s.second, '10', '2');
+          assert.deepEqual(await s.owed(), [amount === '10' ? '0' : '1', '5']);
+          await w.refusedCredit(s.id, /nothing left to credit/u, 'again');
+        });
+
+      // Review round 5: goods of both bills come back together, and the amount
+      // is taken off both. Each bill with money left is named.
+      for (const one of [
+        // 15.00 and 2 of CB-2: 25.00. CB-1 gave all it had.
+        {
+          name: 'a reduction of a whole bill, and goods of both bills back',
+          bills: ['3', '2'],
+          reduced: '15',
+          back: ['1', '2'],
+          again: [true, true],
+          credit: [null, '10'],
+          owed: ['0', '0'],
+        },
+        // 9.00, the last 1.00 of CB-1 and 2 of CB-2: 20.00.
+        {
+          name: 'a reduction that leaves its bill something, and both back',
+          bills: ['2', '3'],
+          reduced: '9',
+          back: ['1', '2'],
+          again: [true, true],
+          credit: ['1', '10'],
+          owed: ['0', '5'],
+        },
+        // 7.00, the last 8.00 of CB-1 and 2 of CB-2: 25.00. The 7.00 are taken
+        // off CB-1 alone now, and off CB-2 as soon as CB-1 has given the 8.00.
+        {
+          name: 'a reduction that its own bill still covers, and both back',
+          bills: ['3', '2'],
+          reduced: '7',
+          back: ['2', '2'],
+          again: [true, false],
+          credit: ['8', '10'],
+          owed: ['0', '0'],
+        },
+      ] as const)
+        await t.test(one.name, async () => {
+          const s = await sold(
+            `Both ${one.reduced}`,
+            one.bills[1],
+            one.bills[0],
+          );
+          const bills = [s.first, s.second];
+          const cut = await given(s.first, one.reduced);
+          await s.back(0, one.back[0]);
+          await s.back(1, one.back[1]);
+          const named = (which: readonly unknown[], word: string) =>
+            bills
+              .flatMap((bill, i) =>
+                which[i]
+                  ? [`the ${word}${one.back[i]!} on ${bill.number}`]
+                  : [],
+              )
+              .join(' and ');
+          const way = `${cut.number} took back ${one.reduced}.00 without saying how many. If it was for these goods, void it and give it again with ${named(one.again, 'quantity ')}. If it was only a price reduction, credit ${named(one.credit, '')} by quantity.`;
+          for (const [where, said] of [
+            ['page', await w.b.page(ORDER, s.id)],
+            ['review', await page(s)],
+          ] as const)
+            assert.ok(
+              said.includes(way),
+              `the ${where} advises to void a true price reduction: ${/took back.{0,300}/su.exec(said)?.[0] ?? said}`,
+            );
+          // That way, to its end: the reduction and the goods, both.
+          for (const [i, amount] of one.credit.entries())
+            if (amount) await given(bills[i]!, amount, one.back[i]);
+          assert.deepEqual(await s.owed(), one.owed);
+          await w.refusedCredit(
+            s.id,
+            /nothing left to credit|Nothing is drafted/u,
+            'again',
+          );
+        });
 
       await t.test('a bill with nothing left names what to void', async () => {
         const s = await sold('Advice', '1');

@@ -26,8 +26,10 @@ export interface CreditOwed {
   readonly recordId: string;
   /** Null for a record this person cannot open. */
   readonly label: string | null;
-  /** "CAD 10.00"; null for who may not read the invoices, and for a record
-   * that was not worked out. */
+  /** False for who may not read the invoices: that something is open, and not
+   * that billed goods came back. */
+  readonly told: boolean;
+  /** "CAD 10.00"; null where not told, and for a record not worked out. */
   readonly amount: string | null;
 }
 
@@ -94,7 +96,11 @@ export async function creditsOwed(
       },
       'read committed',
     );
-    const named = async (recordId: string, amount: string | null) => {
+    const named = async (
+      recordId: string,
+      told: boolean,
+      amount: string | null,
+    ) => {
       const label = (
         await readRecordLabels(
           queries,
@@ -107,25 +113,28 @@ export async function creditsOwed(
       owed.push({
         recordId,
         label: label === UNOPENABLE_RECORD ? null : label,
+        told,
         amount,
       });
     };
-    for (const { id, own, invoices } of found.plans)
+    const reads = (id: string, invoices: Parameters<typeof readsInvoices>[4]) =>
+      readsInvoices(queries, view, companyOf.get(id)!, binding, invoices);
+    let withheld = false;
+    for (const { id, own, invoices } of found.plans) {
+      const told = await reads(id, invoices);
+      withheld ||= !told;
       await named(
         id,
-        (await readsInvoices(
-          queries,
-          view,
-          companyOf.get(id)!,
-          binding,
-          invoices,
-        ))
+        told,
+        told
           ? own
               .map(({ currency, cents }) => `${currency} ${centsText(cents)}`)
               .join(' and ')
           : null,
       );
-    for (const id of found.more) await named(id, null);
+    }
+    for (const id of found.more)
+      await named(id, !withheld && (await reads(id, [])), null);
   }
   return owed;
 }

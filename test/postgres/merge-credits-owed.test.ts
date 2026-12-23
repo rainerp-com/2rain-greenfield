@@ -158,14 +158,25 @@ test('a merge names the credit its customer is still owed', async () => {
         }),
       );
       assert.equal((await w.preview(kept.id))?.kind, 'preview');
-      // Who may not read the bills reads which order, and no figure.
+      // Who may not read the bills reads that something is open on which order:
+      // no figure, and not that billed goods came back.
       await unseatOwner(f.pool, f.realm, `${ns}permission.${BILL}_lines_read`);
-      const [withheld] = await said();
-      assert.ok(withheld);
+      const { html } = await session.visit(page);
+      assert.deepEqual(blockers(html), [], html);
+      const effects = listed(html, 'data-merge-effects').join('\n');
       assert.doesNotMatch(
-        withheld,
+        effects,
         /CAD|\d\.\d/u,
         'an amount was told to a person who may not read the bill',
+      );
+      assert.doesNotMatch(
+        effects,
+        /billed|came back|credit/iu,
+        'goods that came back were told to a person who may not read the bill',
+      );
+      assert.match(
+        effects,
+        /^Something is still open on Order [KM], Order [KM] that you may not see\. Ask someone who may see all of it before you go on: once A \(C-01\) is merged, it may not be possible to settle it until A \(C-01\) is restored\.$/mu,
       );
     },
     {
