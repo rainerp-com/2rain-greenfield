@@ -587,6 +587,8 @@ const either = (labels: readonly string[]) =>
     ? (labels[0] ?? '')
     : `${labels.slice(0, -1).join(', ')} or ${labels.at(-1)!}`;
 
+const comesBackLater = (others: string) =>
+  `${others.charAt(0).toUpperCase()}${others.slice(1)}: it comes back when every one of them has let it go.`;
 export const MOVE_CONDITION_SENTENCES = Object.freeze({
   /** The fact alone: what a warning says, and what a refusal starts with. */
   linked: (
@@ -608,6 +610,12 @@ export const MOVE_CONDITION_SENTENCES = Object.freeze({
       .map((b) => `${b.by!}, ${BOOKING_WORDS[b.state]}, ${b.start} to ${b.end}`)
       .join('; ')}${more || seen.length > 3 ? '; and more' : ''}.`;
   },
+  /** GREEN-TAG-1: the record a step opens has what this one had. `others`: who
+   * else still has it, in words (`stillHeldBy`). */
+  passesOn: (opened: string, held: string, others: string | null) =>
+    `The ${opened} record it opens then has ${held}, and this record no longer has it.${others ? ` ${comesBackLater(others)}` : ''}`,
+  sharedWith: (opened: string, held: string, others: string | null) =>
+    `The ${opened} record it opens takes ${held}, which is not free.${others ? ` ${comesBackLater(others)}` : ''}`,
   /** A cancelled or archived record lets go of what it has. */
   left: (heldType: string, title: string | null, state: string | null) =>
     `${title ? `${heldType} ${title}` : `The linked ${heldType}`} stays ${state ?? 'where it is'} and this record no longer has it. Unless another record has it too, somebody who may brings it back by hand.`,

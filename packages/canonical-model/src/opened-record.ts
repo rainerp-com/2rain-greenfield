@@ -40,6 +40,20 @@ export function returnedUnitBooking(
     : null;
 }
 
+/** What brings a booked unit back: its Return, or an exchange, by which the
+ * one that was out comes back while the booking goes on with another. */
+export function comesBackBy(
+  operation: unknown,
+): { readonly owner: string; readonly booked: string } | null {
+  const b = (operation as Json | undefined)?.booking as Json | undefined;
+  return (
+    returnedUnitBooking(operation) ??
+    (b?.operation === 'swap' && b.kind === 'unit'
+      ? { owner: String(b.ownerEntity), booked: String(b.resourceEntity) }
+      : null)
+  );
+}
+
 /** The step a record may be opened by: its record type, and what it books. */
 export function openingStep(
   revision: unknown,
@@ -47,7 +61,7 @@ export function openingStep(
 ): { readonly record: string; readonly booked: string | null } | null {
   if (!active(operation) || operation.confirmation !== 'humanRequired')
     return null;
-  const returned = returnedUnitBooking(operation);
+  const returned = comesBackBy(operation);
   if (returned) return { record: returned.owner, booked: returned.booked };
   const effect = operation.effect as Json | undefined;
   if (effect?.kind !== 'transitionStateEffect') return null;
@@ -183,7 +197,7 @@ export function openedRecordProblem(
   if (!opens) return null;
   const step = openingStep(revision, operation);
   if (!step)
-    return 'Only a move a person confirms, without an approval or values of its own, or the Return of a booked unit can open another record.';
+    return 'Only a move a person confirms, without an approval or values of its own, or the Return or Exchange of a booked unit can open another record.';
   const created = rows(revision, 'entities').find(
     (e) => e.entityId === opens.entityId,
   );

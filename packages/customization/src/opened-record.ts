@@ -481,6 +481,9 @@ export function draftOpenedRecordRemoval(
   };
 }
 
+const isExchange = (operation: Row): boolean =>
+  (operation.booking as Row | undefined)?.operation === 'swap';
+
 /** The sentence the form, the assistant and the approver read. */
 export function openedRecordSentence(source: unknown, operation: Row): string {
   const opens = opensOf(operation);
@@ -498,6 +501,17 @@ export function openedRecordSentence(source: unknown, operation: Row): string {
         relationLabel(partId),
     );
   const opened = label(opens.entityId);
+  const exchange = isExchange(operation);
+  // An exchange brings one back too, and opens nothing unless it is told to.
+  const other =
+    step.booked && !exchange
+      ? rows(source, 'operations').find(
+          (op) =>
+            active(op) &&
+            isExchange(op) &&
+            (op.booking as Row).slotId === (operation.booking as Row).slotId,
+        )
+      : undefined;
   const lines = opens.lines;
   const from =
     lines &&
@@ -523,7 +537,7 @@ export function openedRecordSentence(source: unknown, operation: Row): string {
         ?.label ?? move,
   );
   return [
-    `When a person confirms ${stepLabel(source, operation)} on a ${label(step.record)}, the same confirmation also opens one ${opened} record linked to it${opens.links.some((l) => l.to === 'booked') ? ` and to the ${label(step.booked!)} that came back` : ''}.`,
+    `When a person confirms ${stepLabel(source, operation)} on a ${label(step.record)}${exchange ? `, and the ${label(step.booked!)} booked so far was handed over` : ''}, the same confirmation also opens one ${opened} record linked to it${opens.links.some((l) => l.to === 'booked') ? ` and to the ${label(step.booked!)} that came back` : ''}.`,
     ...(opens.header?.length
       ? [
           `Copied onto it: ${opens.header.map((pair) => partLabel(pair.from)).join(', ')}.`,
@@ -537,6 +551,11 @@ export function openedRecordSentence(source: unknown, operation: Row): string {
     ...(moves.length
       ? [
           `It then makes its own move ${stagesInWords(moves)}${moves.length > 1 ? ', the first that is possible' : ''}.`,
+        ]
+      : []),
+    ...(other && opensOf(other)?.entityId !== opens.entityId
+      ? [
+          `${stepLabel(source, other)} brings one back too and opens no ${opened} record: say so for that action as well if it should.`,
         ]
       : []),
     `If the ${opened} record cannot be opened whole, ${stepLabel(source, operation)} is refused and nothing changes. The person needs their own permission for every part.`,

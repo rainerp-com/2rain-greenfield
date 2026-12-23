@@ -1913,12 +1913,14 @@ export class SemanticOperationGateway {
       }
       // In another stage no right would help: the stage is the reason. A line
       // that names who has B goes on, so that they are withheld below.
-      if (line.outcome === 'wrongState' && !line.heldBy) {
+      const stage = line.outcome === 'wrongState';
+      if (stage && !line.heldBy) {
         lines.push(line);
         continue;
       }
       // Where B does not move, no right on B is needed.
       if (
+        !stage &&
         !staysWhereItIs(line.outcome) &&
         (await this.previewTaskEligibility(
           view,
@@ -1927,7 +1929,8 @@ export class SemanticOperationGateway {
         )) !== 'eligible'
       ) {
         blocked = true;
-        lines.push({ ...line, outcome: 'permission' });
+        const { heldBy: _unnamed, ...own } = line;
+        lines.push({ ...own, outcome: 'permission' });
         continue;
       }
       if (line.heldBy) {
@@ -2788,6 +2791,19 @@ export class SemanticOperationGateway {
           `${step} was not recorded: it also opens another record, which nobody has said yes to. A person confirms it on the record's page. Nothing was changed.`,
         );
       return await host.together(context, async () => {
+        const input = request.input as Readonly<Record<string, unknown>>;
+        const args = isRecord(input.arguments) ? input.arguments : {};
+        const asked = {
+          view,
+          context,
+          definition,
+          recordId: String(input.recordId),
+          bookingId: typeof args.bookingId === 'string' ? args.bookingId : null,
+        };
+        const before = await host.before({
+          ...asked,
+          bookingRevision: args.bookingRevision,
+        });
         const result = await this.#invokeOne(
           view,
           requestInput,
@@ -2795,24 +2811,17 @@ export class SemanticOperationGateway {
           true,
         );
         if (result.outcome !== 'succeeded') return result;
-        const input = request.input as Readonly<Record<string, unknown>>;
-        const args = input.arguments;
         const openedId = openedRecordKey(request.idempotencyKey, 'record');
         const createKey = openedRecordKey(request.idempotencyKey, 'create');
         const plan = await host.plan({
-          view,
-          context,
-          definition,
+          ...asked,
           opens,
-          recordId: String(input.recordId),
-          bookingId:
-            isRecord(args) && typeof args.bookingId === 'string'
-              ? args.bookingId
-              : null,
           openedId,
           createKey,
+          before,
         });
         const opened = { entityId: opens.entityId, recordId: openedId };
+        if (plan.nothing) return result;
         if (plan.done) return withOpened(result, opened);
         const part = async (
           kind: 'add' | 'line' | 'move',
@@ -2869,6 +2878,7 @@ export class SemanticOperationGateway {
             null,
           ),
         );
+        await host.takeOver({ ...asked, opens, openedId, before });
         for (const [index, line] of (plan.lines?.inputs ?? []).entries())
           await part('line', (child) =>
             record(
@@ -4082,19 +4092,43 @@ const parentGuardsByCatalog = new WeakMap<
  * steps may have taken another one: whatever it has, it lets go. */
 export function letsGoOfOthers(
   catalog: readonly RegisteredOperationDefinition[],
-  { effect }: RegisteredOperationDefinition,
+  { effect, opens }: RegisteredOperationDefinition,
 ): boolean {
   type Move = RegisteredTransitionOperationDefinition['effect'];
+  // GREEN-TAG-1: who has what the new record is about is said before the yes.
+  if (opens) return true;
+  if (
+    effect.kind !== 'archiveRecordEffect' &&
+    effect.kind !== 'transitionStateEffect'
+  )
+    return false;
+  const type = effect.entity.targetId;
+  const moves = catalog.filter(
+    ({ lifecycle, effect: own }) =>
+      lifecycle !== 'retired' &&
+      own.kind === 'transitionStateEffect' &&
+      own.entity.targetId === type,
+  );
+  const opened = catalog.some(
+    (one) => one.lifecycle !== 'retired' && one.opens?.entityId === type,
+  );
+  const ends =
+    effect.kind === 'archiveRecordEffect' ||
+    (effect as Move).cancels === true ||
+    // GREEN-TAG-1: a record a step opened also lets go when it is finished.
+    (opened &&
+      !moves.some(
+        (one) =>
+          (one.effect as Move).fromStateId === (effect as Move).toStateId,
+      ));
   return (
-    (effect.kind === 'archiveRecordEffect' ||
-      (effect.kind === 'transitionStateEffect' &&
-        (effect as Move).cancels === true)) &&
-    catalog.some(
-      ({ effect: own }) =>
-        own.kind === 'transitionStateEffect' &&
-        own.entity.targetId === effect.entity.targetId &&
-        (own as Move).linkedSteps?.some((one) => one.operationKind === 'move'),
-    )
+    ends &&
+    (opened ||
+      moves.some((one) =>
+        (one.effect as Move).linkedSteps?.some(
+          (step) => step.operationKind === 'move',
+        ),
+      ))
   );
 }
 
@@ -4119,6 +4153,7 @@ export function ordinaryMove(
       'changeApproval',
       'custody',
       'documentPosting',
+      'opens',
       'parentStates',
       'progress',
       'stagedChangeWriter',

@@ -27,6 +27,8 @@ import type {
 export interface OpenedRecordPlan {
   /** The step's request already opened its record: nothing is made again. */
   readonly done: boolean;
+  /** This step brought nothing back, so it opens nothing. */
+  readonly nothing?: true;
   /** The type's label, for the person. */
   readonly label: string;
   readonly create: {
@@ -40,6 +42,14 @@ export interface OpenedRecordPlan {
   readonly company: string;
 }
 
+/** What was read, in the step's own transaction, before the step was made. */
+export interface OpeningBefore {
+  /** The links over which the record of the step has another one. */
+  readonly had: readonly string[];
+  /** What an exchange brings back; null when nothing was handed over yet. */
+  readonly returned?: string | null;
+}
+
 export interface OpenedRecordHost {
   /** Everything `work` writes through the gateway commits together. */
   together<T>(
@@ -51,6 +61,24 @@ export interface OpenedRecordHost {
     view: RequestRuntimeView,
     run: (child: RequestRuntimeView) => Promise<T>,
   ): Promise<T>;
+  before(request: {
+    readonly view: RequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly definition: RegisteredOperationDefinition;
+    readonly recordId: string;
+    readonly bookingId: string | null;
+    readonly bookingRevision: unknown;
+  }): Promise<OpeningBefore>;
+  /** The new record has from now on what the record of the step had. */
+  takeOver(request: {
+    readonly view: RequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly definition: RegisteredOperationDefinition;
+    readonly opens: OpenedRecordDefinition;
+    readonly recordId: string;
+    readonly openedId: string;
+    readonly before: OpeningBefore;
+  }): Promise<void>;
   plan(request: {
     readonly view: RequestRuntimeView;
     readonly context: TrustedRequestContext;
@@ -61,6 +89,7 @@ export interface OpenedRecordHost {
     readonly bookingId: string | null;
     readonly openedId: string;
     readonly createKey: string;
+    readonly before: OpeningBefore;
   }): Promise<OpenedRecordPlan>;
   /** The new record's revision now, for its first move. */
   revision(request: {
@@ -99,10 +128,14 @@ export function openedRecordSentence(
   operationIds: readonly string[],
   label: (entityId: string) => string,
 ): string | null {
-  const opens = catalog.find(
+  const step = catalog.find(
     (op) => op.opens && operationIds.includes(op.operationId),
-  )?.opens;
+  );
+  const opens = step?.opens;
   if (!opens) return null;
+  const exchange =
+    (step as { readonly booking?: { readonly operation: string } }).booking
+      ?.operation === 'swap';
   const find = (operationId: string) =>
     catalog.find((op) => op.operationId === operationId);
   const moves = (opens.moves ?? []).map((operationId) => {
@@ -116,7 +149,7 @@ export function openedRecordSentence(
         : [];
     return `“${name ?? 'a move'}”${linked.length ? ` (which also does ${linked.join(' and ')})` : ''}`;
   });
-  return `The same confirmation also opens one ${label(opens.entityId)} record${opens.lines ? ', with its lines' : ''}. If it cannot be opened, nothing is recorded.${
+  return `${exchange ? 'For the one that comes back, if it was handed over, the' : 'The'} same confirmation also opens one ${label(opens.entityId)} record${opens.lines ? ', with its lines' : ''}. If it cannot be opened, nothing is recorded.${
     moves.length
       ? ` Its first move is made at once: ${moves.join(', or if that is not possible ')}.`
       : ''
