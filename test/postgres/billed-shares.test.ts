@@ -17,6 +17,7 @@ import { clicksOn } from '../helpers/happened-world.js';
 import {
   NS,
   PHASES,
+  PROJECT,
   SHARE,
   shares,
   types,
@@ -28,7 +29,8 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 
-const f = DOCGEN_BILL.field;
+const b = DOCGEN_BILL;
+const f = b.field;
 
 test(
   'a phase is billed 4,000.00 and then 6,000.00 of 10,000.00, and never a cent more',
@@ -59,6 +61,8 @@ test(
           await ship(shares());
           const {
             world,
+            customer,
+            inTheWay,
             revision,
             project,
             edit,
@@ -320,6 +324,27 @@ test(
               ['0', '40', '1000000', '400000', '80000'],
             ]);
           });
+
+          await t.test(
+            'two customers are not merged while 6,000.00 of a line is still to bill',
+            async () => {
+              const [old, one] = [
+                await customer('Twice'),
+                await customer('Once'),
+              ];
+              const p = await project('Mill', [['Wheel', '10000']], old);
+              const first = (await press(p, ['40'])).documentId!;
+              assert.equal(await issue(first, '4000'), 'succeeded');
+              assert.deepEqual(
+                await inTheWay(old, one),
+                [b.invoice, PROJECT].sort(),
+                'a line billed to 40 % was taken for finished',
+              );
+              const last = (await press(p, ['100'])).documentId!;
+              assert.equal(await issue(last, '6000'), 'succeeded');
+              assert.deepEqual(await inTheWay(old, one), [b.invoice]);
+            },
+          );
 
           await t.test(
             'by clicking: a box says what is billed and what is left, and the page the same after it',

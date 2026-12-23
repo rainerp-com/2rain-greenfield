@@ -1,6 +1,6 @@
 # EVERY-LINKED-1 — A finished record stays finished, and a line is billed in shares
 
-Status: IN PROGRESS (code final, ready for the code review; gates and controls follow)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/EVERY-LINKED-1` from `packet/BATCH-263` (088454c48), with `packet/BILLED-CHARGE-1` and `packet/MANY-MAKERS-1` merged. Critical: money, who may finish a record, locks. Released from the hold by the owner on 2026-12-23 for this gap only. No permission, role, grant to a person, ledger account, tax rule or dependency. Migration 0274 (after MANY-MAKERS-1's 0272 and 0273), reader 198 in the actions' and in the pages' family.
 Trades: a workshop that bills a made-to-order job section by section, a repair shop with a long job, a rental company with a fitting-out before the hire. No industry word is in the code.
@@ -35,11 +35,19 @@ Trades: a workshop that bills a made-to-order job section by section, a repair s
 - "A total over records a button made" is closed without a second stored figure: the claims are "billed so far".
 - A deposit in another currency cannot be typed: both fields use the record's one currency.
 
+## For the join
+- **`priced-supply` is red since MANY-MAKERS-1, not since this packet** (one unit test, three on PostgreSQL): its fixture bills one line table by two buttons onto two types of invoice, which MANY-MAKERS-1 now refuses. On BILLED-CHARGE-1 alone it is green.
+- 0274 restates `open_item_supply_lines`, `open_item_billed_whole`, `open_item_billed_twice` (0273), `open_item_supplied_forward` and `open_item_supplied_by_key_prefix` (0262): it must stay after them, and a later packet that replaces one must carry the shares. Controls of older packets on these functions point at 0274.
+- With these tests there are 305 PostgreSQL shards; above 301 `test-reachability` refuses the evidence batch (more than 32). `pack-postgres-shards --repack` gives 301, but moves nearly every file: left to the join.
+
 ## Controls (`test/evidence/EVERY-LINKED-1.expected-red.json`)
-PENDING.
+CONTROLS
 
 ## Gates (sandbox PostgreSQL 16, Node 22.22.2)
-PENDING.
+- **PostgreSQL, tests passed/failed:** `billed-shares` 10/0, `billed-shares-buttons` 6/0, `billed-shares-money` 1/0, `record-stays` 11/0, `billed-charge` 10/0, `many-makers` 14/0, `many-makers-linked` 12/0, `docgen-bill` 21/0, `docgen-raise` 27/0, `bill-taken` 23/0, `bill-taken-credits` 12/0, `bill-taken-drafts` 1/0, `taken-claims` 10/0, `taken-stages` 2/0, `bill-stages` 22/0, `builder-line-billing` 4/0, `credit-invoice-lines` 1/0, `guard-move` 7/0, `invoice-words` 19/0, `invoice-words-link` 1/0, `merge-owed` 6/0, `merge-taken` 1/0, `record-facts-linked` 6/0, `owner-clicks-bill-stages` 1/0.
+- **Unit:** eleven touched files, 281/0. **Architecture:** all that name this code; red only for the cases that need a real docker (red on the untouched base too) and the shard number above.
+- **Without the new choices no byte changes:** the release digests of two companies (a job with facts; three trades in one, 23 artifacts each) equal those of 088454c48.
+- Clean: typecheck, eslint and prettier on touched files, `regen-shared --check`, `check:boundaries`, `check:app-release`, `check:language-coverage`, expected-red `validate`. Both schema snapshots were generated again.
 
 ## Not verified
 Full CI, `check:schema`, the browser specs, three or more companies, a set-link write onto a closed job run end to end (it meets the same check), a phase with more than some tens of bills.

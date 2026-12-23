@@ -87,19 +87,25 @@ export async function sharesWorld(
     assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
     return result.readBack!.recordId;
   };
-  const client = await made('custom_client_create', {
-    relations: {},
-    values: { [f('client_name')]: 'Acme' },
-  });
+  const customer = (name: string) =>
+    made('custom_client_create', {
+      relations: {},
+      values: { [f('client_name')]: name },
+    });
+  const client = await customer('Acme');
   type Phase = readonly [name: string, agreed: string, deposit?: string];
-  const project = async (name: string, phases: readonly Phase[]) => {
+  const project = async (
+    name: string,
+    phases: readonly Phase[],
+    of = client,
+  ) => {
     const id = await made('custom_project_create', {
       legalEntityId: COMPANY,
       values: {
         [f('project_name')]: name,
         [f('project_currency')]: 'CAD',
       },
-      relations: { [CLIENT]: client },
+      relations: { [CLIENT]: of },
     });
     const lines: string[] = [];
     for (const [phase, agreed, deposit] of phases)
@@ -257,6 +263,19 @@ export async function sharesWorld(
     revision,
     made,
     client,
+    customer,
+    /** Which kinds of record keep `one` from being merged into `other`. */
+    inTheWay: async (one: string, other: string) => {
+      const answer = await runtime.entry.run(asManager, (view) =>
+        runtime.recordMerges.preview(view, {
+          entityId: b.client,
+          duplicateId: one,
+          keepId: other,
+        }),
+      );
+      assert.ok(answer.kind === 'preview', JSON.stringify(answer));
+      return answer.blockers.map((group) => group.entityId).sort();
+    },
     project,
     edit,
     press,
