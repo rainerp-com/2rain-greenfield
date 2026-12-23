@@ -163,6 +163,16 @@ export const DOCGEN_WORDS_SURFACE_READER = 184;
  * `credit` generation; a runtime that cannot parse it refuses it.
  */
 export const DOCGEN_CREDIT_SURFACE_READER = 182;
+/**
+ * MANY-MAKERS-1: surface manifest reader rung of a release whose button makes
+ * one record for each linked record (`perLinked`); a runtime that cannot
+ * parse it refuses it. Provisional number.
+ */
+export const DOCGEN_PER_LINKED_SURFACE_READER = 199;
+/** Most records one such press makes; more refuses, so all or none is true. */
+export const DOCGEN_PER_LINKED_CAP = 50;
+/** Most linked records without one that a press looks through. */
+export const DOCGEN_PER_LINKED_READ_CAP = 500;
 /** Most credit notes one press drafts: one per invoice concerned. */
 export const DOCGEN_CREDIT_CAP = 25;
 /** Most records one collect press bills (each is one invoice line). */
@@ -885,21 +895,6 @@ export function documentGenerationProblem(
     )
       return `${decl.label} makes another ${source.label} from this one; limit the button to states a new ${source.label} does not start in, so a record just raised cannot raise again by itself.`;
   }
-  const back =
-    create.backLinkRelationId === undefined
-      ? undefined
-      : v6.relations.find(
-          (r) =>
-            r.relationId === create.backLinkRelationId &&
-            r.ownership === 'reference' &&
-            r.sourceEntity.targetId === target.entityId &&
-            r.targetEntity.targetId === source.entityId &&
-            isActive(r),
-        );
-  // D2(b): a built-in target may go without a back link (the once-store
-  // keeps what was raised from what); a tenant target never does.
-  if (!back && (!builtIn || create.backLinkRelationId !== undefined))
-    return `Choose a link on ${target.label} to ${source.label}, so the new record points back.`;
   const stamp = new Set(
     builtIn ? (admission?.stamp ?? []) : (create.stampFieldIds ?? []),
   );
@@ -963,6 +958,56 @@ export function documentGenerationProblem(
     if (!perLine)
       return `Choose a line table of ${source.label} to raise one record per line from.`;
   }
+  // MANY-MAKERS-1: one record per record that names this one.
+  let perLinked: DocumentGenerationHolder | undefined;
+  if (create.perLinked) {
+    const { relationId, stateIds } = create.perLinked;
+    if (create.lines || create.perLine)
+      return `${decl.label} makes one record for each linked record; it cannot also read a line table.`;
+    if (create.repeat !== 'once')
+      return `${decl.label} makes one record for each linked record once; it never makes a second one for the same record.`;
+    const link = v6.relations.find(
+      (r) =>
+        r.relationId === relationId &&
+        r.ownership === 'reference' &&
+        r.targetEntity.targetId === source.entityId &&
+        isActive(r),
+    );
+    if (!link)
+      return `Choose a link by which other records name a ${source.label}.`;
+    const linked = header(link.sourceEntity.targetId, 'linked record');
+    if (typeof linked === 'string') return linked;
+    if (
+      linked.entityId === source.entityId ||
+      linked.entityId === target.entityId
+    )
+      return `${decl.label} makes a ${target.label} for each record that names a ${source.label}; choose three different record types.`;
+    const states = statesOf(v6, linked.entityId);
+    if (!stateIds.length || stateIds.some((s) => !states.has(s)))
+      return `Choose the stages of ${linked.label} in which it gets a ${target.label}.`;
+    perLinked = linked;
+  }
+  // The link back names the record it was made for: the linked one, if any.
+  const madeFor = perLinked ?? source;
+  const back =
+    create.backLinkRelationId === undefined
+      ? undefined
+      : v6.relations.find(
+          (r) =>
+            r.relationId === create.backLinkRelationId &&
+            r.ownership === 'reference' &&
+            r.sourceEntity.targetId === target.entityId &&
+            r.targetEntity.targetId === madeFor.entityId &&
+            isActive(r),
+        );
+  // D2(b): a built-in target may go without a back link (the once-store
+  // keeps what was raised from what); a tenant target never does, and nor
+  // does one made for linked records: one made by hand is found by its link.
+  if (
+    !back &&
+    (!builtIn || perLinked || create.backLinkRelationId !== undefined)
+  )
+    return `Choose a link on ${target.label} to ${madeFor.label}, so the new record points back.`;
   // Every copy of the button, target to source (header and line IDs differ).
   const copied = new Map(
     [...create.header, ...(create.lines ? lineCopies(create.lines) : [])].map(
@@ -972,7 +1017,7 @@ export function documentGenerationProblem(
   const headerProblem = mappingProblem(
     v6,
     create.header,
-    perLine ? [source, perLine] : source,
+    perLinked ? [source, perLinked] : perLine ? [source, perLine] : source,
     target,
     new Set([...(back ? [back.relationId] : []), ...stamp]),
     copied,
