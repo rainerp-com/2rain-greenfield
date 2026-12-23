@@ -23,14 +23,7 @@ import {
   withStaffBrowser,
   type BrowserStaffFixture,
 } from './staff-browser-fixture.js';
-import {
-  enroll,
-  launchStaffBrowser,
-  ownerPageFor,
-  passkeyDevice,
-  secondComputer,
-  signIn,
-} from './staff-browser-sign-in.js';
+import { launchStaffBrowser, ownerPageFor } from './staff-browser-sign-in.js';
 import {
   startStaffWorkerProcess,
   type StaffWorkerProcess,
@@ -266,7 +259,6 @@ export function visitClicks(o: OwnerClicks) {
 /** One blank company's owner at work, for as long as a journey lasts. */
 export interface VisitCompany {
   readonly f: BrowserStaffFixture;
-  /** The owner's clicks: at the desk, or at the second computer later. */
   readonly o: OwnerClicks;
   readonly page: Page;
   readonly mark: (phase: string) => void;
@@ -287,15 +279,12 @@ export const JOURNEY_LIMIT = { timeout: 1_100_000 };
  * for signing, the customer, scanner and sealer processes): the owner signs
  * in, clicks each design, sends, approves and sees it live, then `run`. What
  * the browser asked for is compared one for one with what arrived, and every
- * refusal is counted. `later`: the designs made at a second computer with a
- * spare passkey, because one address may send 30 sign-in and decision
- * requests in 15 minutes.
+ * refusal is counted.
  */
 export async function visitCompany(
   t: TestContext,
   choice: {
     readonly designs: readonly VisitDesign[];
-    readonly later?: readonly VisitDesign[];
     readonly signing?: true;
     /** The pages refused on purpose, by who read them; none otherwise. */
     readonly refused?: Readonly<Record<string, number>>;
@@ -305,11 +294,10 @@ export async function visitCompany(
   const clock = phaseClock();
   const debts = new DebtLedger();
   const requests: { method: string; path: string }[] = [];
-  let recording = true;
   const pages: Record<string, OwnerClicks> = {};
   let worker: StaffWorkerProcess | undefined;
   let signing: CustomerSigning | undefined;
-  const { later = [], refused = {} } = choice;
+  const { refused = {} } = choice;
   try {
     await withStaffBrowser(
       async (f) => {
@@ -327,9 +315,9 @@ export async function visitCompany(
           await clicks.watch();
           return clicks;
         };
-        let { page } = await ownerPageFor(browser, f);
+        const { page } = await ownerPageFor(browser, f);
         requests.splice(0);
-        let o = await clicksOn('owner', page);
+        const o = await clicksOn('owner', page);
         await clickFirstLocation(o);
         clock.mark('sign-in and warehouse');
         const goLive = async (design: VisitDesign) => {
@@ -347,34 +335,7 @@ export async function visitCompany(
           clock.mark(title);
         };
         for (const design of choice.designs) await goLive(design);
-        if (later.length) {
-          await page.goto(realm.identityOrigin + '/account');
-          await page
-            .getByRole('button', { name: 'Enroll a spare passkey' })
-            .click();
-          const spare = (
-            await page.getByLabel('Enrollment link').inputValue()
-          ).split('#invite=')[1];
-          assert.ok(spare, 'Manage sign-in handed over no enrolment link');
-          recording = false;
-          const office = await (
-            await secondComputer(f, '127.0.0.5')
-          ).newContext();
-          page = await office.newPage();
-          page.setDefaultTimeout(15000);
-          await passkeyDevice(office, page);
-          await enroll(page, f, spare);
-          await signIn(page, f);
-          await page.waitForLoadState('networkidle');
-          recording = true;
-          o = await clicksOn('office', page);
-          for (const design of later) await goLive(design);
-        }
-        await assertOwnApprovals(
-          pool,
-          realm,
-          choice.designs.length + later.length,
-        );
+        await assertOwnApprovals(pool, realm, choice.designs.length);
 
         await run({
           f,
@@ -408,11 +369,10 @@ export async function visitCompany(
         blank: true,
         deployed: true,
         debts,
-        ...(later.length > 0 && { clientAddresses: true }),
         // The owner's own rights send the document (DOC-GRANTS-1).
         ...(choice.signing && { signing: [] }),
         onErpRequest: ({ method, path }) => {
-          if (recording) requests.push({ method, path });
+          requests.push({ method, path });
         },
       },
     );
