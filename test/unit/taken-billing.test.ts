@@ -728,6 +728,15 @@ test('a total that is always in one currency is listed, named and compared like 
     },
   ]);
   assert.match(found.unnamed!, /Agreed total on the same line is not billed/u);
+  // Named as the total it is compared under the same rule.
+  assert.deepEqual(
+    comparedAmounts(
+      { logicalFieldBindings: surface.logicalFieldBindings.bindings },
+      'Bill',
+      { ...button, totalFieldId: field('agreed_total') },
+    ),
+    { amounts: found.amounts, unnamed: null },
+  );
   const at = (currency: string | null, amount: string | null = '45') => ({
     name: 'A',
     ordered: '10',
