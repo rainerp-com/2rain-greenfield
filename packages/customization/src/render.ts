@@ -1794,8 +1794,8 @@ export function renderReleaseDiff(input: {
   }
   // TOTALS-SHOWN-1: where each total stands, whenever that changes. A total
   // that stands nowhere says so: worked out is not the same as seen.
-  const placesOf = (definition: DiffDefinition, fieldId: string) =>
-    definition.surfaces.flatMap((surface) => {
+  const placesOf = (definition: DiffDefinition, fieldId: string) => [
+    ...definition.surfaces.flatMap((surface) => {
       const composition = surface.composition as Json | undefined;
       const column = ((composition?.fields ?? []) as Json[]).find(
         (entry) => entry.field === fieldId,
@@ -1803,22 +1803,23 @@ export function renderReleaseDiff(input: {
       const rows = ((composition?.children ?? []) as Json[]).find((child) =>
         ((child.totals ?? []) as unknown[]).includes(column?.columnId),
       );
+      return column
+        ? [
+            `on the “${String(surface.label).replace(/ detail$/iu, '')}” page, ${rows ? `under “${String(rows.label)}”` : 'among its details'}`,
+          ]
+        : [];
+    }),
+    ...definition.surfaces.flatMap((surface) => {
       const shown = surface.list as Json | undefined;
-      return [
-        ...(column
-          ? [
-              `on the “${String(surface.label)}” page, ${rows ? `under “${String(rows.label)}”` : 'among its details'}`,
-            ]
-          : []),
-        ...(((shown?.columns ?? []) as Json[]).some(
-          (entry) => entry.field === fieldId && entry.total,
-        )
-          ? [
-              `in the “${String(surface.label)}” list, which then shows at most ${String(shown!.pageSize)} rows a page and cannot be sorted by it`,
-            ]
-          : []),
-      ];
-    });
+      return ((shown?.columns ?? []) as Json[]).some(
+        (entry) => entry.field === fieldId && entry.total,
+      )
+        ? [
+            `in the “${String(surface.label)}” list, which then shows at most ${String(shown!.pageSize)} rows a page and cannot be sorted by it`,
+          ]
+        : [];
+    }),
+  ];
   for (const total of [...(to.rollups ?? []), ...(to.derivedTotals ?? [])]) {
     const fieldId = String(total.fieldId);
     const places = placesOf(to, fieldId);

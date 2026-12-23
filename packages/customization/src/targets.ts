@@ -1220,6 +1220,12 @@ export function customizationTargets(definition: {
           // UNIVERSAL-CALCULATIONS-2 (b): the numbers of the records each
           // collection of this record holds (a line table, or the records
           // linking to it), totalled inside a formula.
+          const workedOut = new Set(
+            (
+              (definition as { derivedDecimals?: readonly Json[] })
+                .derivedDecimals ?? []
+            ).map((entry) => entry.fieldId),
+          );
           const collections = (definition.relations ?? []).flatMap(
             (relation) => {
               if (
@@ -1257,6 +1263,11 @@ export function customizationTargets(definition: {
                         collection,
                         fieldId: String(field.fieldId),
                         label: String(field.label),
+                        // A total adds up a value every row has.
+                        ...(field.presence === 'required' ||
+                        workedOut.has(field.fieldId)
+                          ? {}
+                          : { optional: true as const }),
                       },
                     ]
                   : [];

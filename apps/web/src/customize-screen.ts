@@ -5435,13 +5435,15 @@ function lineTotalOffers(targets: CustomizationTargets) {
     const numbers = target.collections ?? [];
     const counted = new Map(numbers.map((n) => [n.relationId, n.collection]));
     return [
-      ...numbers.map((n) => ({
-        key: `${n.relationId} ${n.fieldId}`,
-        entity: target.entityId,
-        relationId: n.relationId,
-        aggregandFieldId: n.fieldId as string | undefined,
-        text: `${target.label}: ${n.label} of its ${n.collection}, added up`,
-      })),
+      ...numbers
+        .filter((n) => !n.optional)
+        .map((n) => ({
+          key: `${n.relationId} ${n.fieldId}`,
+          entity: target.entityId,
+          relationId: n.relationId,
+          aggregandFieldId: n.fieldId as string | undefined,
+          text: `${target.label}: ${n.label} of its ${n.collection}, added up`,
+        })),
       ...[...counted].map(([relationId, collection]) => ({
         key: relationId,
         entity: target.entityId,
