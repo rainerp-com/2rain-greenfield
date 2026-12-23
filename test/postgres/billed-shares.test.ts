@@ -297,10 +297,11 @@ test(
                 await said(press(p, [null, null, '10'])),
                 /Lights on Dock has a deposit that is not an amount from 0\.00 to its agreed amount/u,
               );
-              assert.deepEqual(await left(p.id), {
-                status: 'open',
-                amount: 'CAD 950.00',
-              });
+              assert.deepEqual(
+                await left(p.id),
+                { status: 'open', amount: 'CAD 950.00' },
+                'what is left of two lines is wrong',
+              );
             },
           );
 

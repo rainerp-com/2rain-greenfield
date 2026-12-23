@@ -157,6 +157,16 @@
           "file": "test/postgres/billed-shares.test.ts",
           "name": "the first press bills 40 %, the second the rest, and each bill keeps its figures",
           "expected": "what is not billed yet went out of sight"
+        },
+        {
+          "file": "test/postgres/billed-shares.test.ts",
+          "name": "one line now, the other later; a deposit above its amount is refused",
+          "expected": "what is left of two lines is wrong"
+        },
+        {
+          "file": "test/postgres/billed-shares.test.ts",
+          "name": "who may not read the bills is told no figure",
+          "expected": "a figure was told to somebody who may not read the bills"
         }
       ]
     },
