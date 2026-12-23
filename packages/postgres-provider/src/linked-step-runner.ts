@@ -10,7 +10,6 @@ import {
   type ReviewedLinkedAction,
   type ReviewedStep,
   type ReviewedLinkedMove,
-  type ReviewedLinkedStep,
 } from '../../canonical-model/src/linked-step.js';
 import {
   entryOfOutcome,

@@ -152,6 +152,7 @@ import {
   type TaskInputReviewGateway,
   type TaskJournalGateway,
   reviewPairs,
+  stepDraftPages,
   resolveFormFillTarget as resolveCompositionFillTarget,
 } from './surface-composition.js';
 import {
@@ -242,7 +243,7 @@ import {
 } from './ledger-refusals.js';
 import { plainRefusalSentence } from './plain-refusals.js';
 import { actionKind } from '../../../packages/runtime/src/step-actions.js';
-import { stepActionLine, stepDraftPages } from './step-actions.js';
+import { stepActionLine } from './step-actions.js';
 import { pressNotes } from './press-notes.js';
 import {
   moveDeclaresLinkedStep,
@@ -6455,7 +6456,6 @@ async function submitSurfaceRuntimeIntentInContext(
       gateways,
       company ?? '',
       targetLabel,
-      reviewPairs,
     );
     try {
       const prepared = await gateways.operationGateway.prepareMoveReview(
