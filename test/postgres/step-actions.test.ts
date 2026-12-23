@@ -177,11 +177,13 @@ test('an action also makes drafts and runs the person’s own clock', async (t) 
             const [first, second] = [await job('S5a'), await job('S5b')];
             const one = await visit('V1', first);
             const two = await visit('V2', second);
-            // Not clocked in there yet: ending says so. It has not started.
-            assert.equal(
-              (await s.confirm(START, await s.review(START, one))).outcome,
-              'done',
+            const start = await s.page('custom_visit', START, one);
+            assert.equal(start.statusCode, 200, start.html);
+            assert.match(
+              start.html,
+              /This will also clock you in on Repair order S5a when you confirm\./u,
             );
+            assert.ok((await start.confirm()).statusCode < 400);
             assert.deepEqual(await s.openClocks(), [first]);
             const elsewhere = await s.page('custom_visit', START, two);
             assert.equal(elsewhere.statusCode, 422, elsewhere.html);
