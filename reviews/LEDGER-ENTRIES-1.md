@@ -1,88 +1,79 @@
-Verdict: REVISE
-6d3d3d75b63bdcf6a6aca1aeef89735ff7ed3c67
+Verdict: ACCEPT
+658869c283d697f3e9048043d82696628be1251f
 
-DESIGN READ, not the code review. In the words of the question: **GO WITH CHANGES**. Keep building.
-Your two questions: (1) yes, lock the company's books row whole; it is right and simpler than guessing balance rows. (2) yes, a closed list of two kinds.
-I looked at 0ee68d2799 only to see what it already answers. That is no review of it. Paths without a folder are in packages/postgres-provider/src; line numbers are at 6d3d3d75b.
+Code review, round 1. Base: origin/packet/BATCH-263 (088454c48). Read only: nothing was run. Since "code final" (ca4a03edc) the
+product changed in one comment only (packages/canonical-model/src/linked-step.ts); code, controls and record were read at the SHA above.
 
-## Changes, in order of weight
+## Is it a safe base for the trial?
+**For the press: yes.** A unit out of stock at its cost and an issued invoice, in one company, are both posted or neither.
+**For Undo in one press: no, and nothing says so.** Void of an invoice and the put-back of a slip are mirrors (`original_entry` is set), and
+`ledger_entry_planned` answers false for every mirror (0272, `original IS NULL`). Without a plan the second mirror is refused by the old guard.
+Rule 6 of LOST-UNIT-1 ("Undo puts everything back") needs both mirrors. If Undo is one press, both lanes will hit `ledger.oneEntryPerTransaction`
+and each will widen the posting kernel for itself: the same risky change twice, counted as defects of the trial.
+Rule this BEFORE the lanes start. Either Undo is two presses, or one shared packet first adds the two mirrors to the plan with their locks: the
+customer's key, the invoice, recognition rows, supplied rows and origin keys for the void; the original slip, items and period for the put-back.
+E6 proves only that each half is undone alone.
 
-### C1. Rows that a step only NAMES are locked after the books row. This is a real deadlock.
-The list locks the records it acts on. It does not lock those it names, and two steps take such rows FOR SHARE after the plan:
-- "Bill lines" takes the customer: `requireLiveNames`, open-item-capability-executor.ts:4450.
-- "Make a record" takes every link of the new record and of its lines, items included: `requireRelationTarget`, module-runtime-interpreter.ts:10506, called for each link of a create at 10327.
+## Blocking defects
+None found.
 
-Example 1 (item). "Finish" raises a follow-up whose line links item B, takes item A, bills and issues.
-1. Ann presses Finish. The plan holds item A, the stock period row and the books row.
-2. Bob confirms a costed slip of item B for another job. He holds item row B FOR NO KEY UPDATE and waits for the period row (Ann).
-3. Ann's follow-up line wants item B FOR SHARE and waits for Bob. Deadlock.
-A goods receipt, a transfer by quantity, or freight added to B does the same (freight waits at the books row). The plan has only the items of the slips, so "against freight on the same item" passes and this one does not.
+## The seven ruled changes
+1. Rows a step only names: in the code. `namedRecords` locks customers and links FOR SHARE with the list's records; named items go into the plan.
+2. One company: in the code, `ledger.planOneCompany`. Only a caller of the platform can meet it; it has no sentence for a person yet.
+3. Lines read again under the locks: in the code (`itemsTaken`), item and place, by a try-lock that never waits.
+4. Table of callers: in the record now, with void, card page, held release, part return, commit check and origin keys.
+5. An invoice that bills what was taken: refused in the kernel from the stored row, with a control.
+6. Lock strengths stated; debit side checked; an uncovered entry in a planned transaction is refused also after the marker was cleared.
+7. Entries counted, not steps: in the code, decided in the database. ONE PART IS MISSING, see note 1.
 
-Example 2 (customer). Bob's list has one posting step (take) and also sets a field on the job's customer. He holds the customer FOR UPDATE and waits for the period or books row. Ann's bill step wants that customer FOR SHARE. Deadlock.
+## What can silently go wrong: what I checked
+- `ledger_write_entry` is 0210's body; the only differences are one variable and the tripwire. Grants, search_path and REVOKE are kept.
+- One entry lost: every failure after the plan leaves the transaction. "Go on without it" is allowed for moves only, never for a posting step.
+- Posted twice: the same key at once and again gives two entries, not four (E2). One document, one entry is untouched.
+- Out of balance: each entry has its own check; the second one has a control.
+- Counter before the locks: a plan after an entry, or a second wider plan, is refused. Asked again for the same or less, it does nothing.
+- Plan differs from what is done: the writer compares with stored movements and the stored number, not with what the caller said.
+- "Try again": 55P03 and 40P01 become `tryAgain` for the whole list, and nothing stays (E3.w, E3.s, E5).
+- Month closed between the two: not possible, the books row is held alone from the plan to commit. A closed month refuses the invoice and takes
+  the slip with it. A slip whose account is missing is held and the invoice stands, as by the two buttons (E7).
+- Older release or older program: the new writer without a plan behaves as before; an older program never plans and is refused as before.
+- The old guard stands for everybody without a plan. The intercompany pair writes no plan and keeps its exception.
+- Enrolment of stock takes period, books, then its key: the same order as the plan. A tenant-wide key taken by every stock movement (0020) comes
+  after the plan, but its holder already has its own period row, so I found no circle.
 
-Smallest answer: before the plan, collect what the list's steps will name.
-- Customers and other named records join `lockStepRecords`.
-- Named items join the plan's item set, in one ascending order with the slip's items.
-The kernel cannot check this class, so it needs the test under "Test first".
+## Notes, not blocking
+1. Ruling 7 kept Customize's warning for an action whose record has its own posting rule. An action with such a rule AND a slip AND an invoice was
+   warned about at the base (two posting steps) and is not any more: `entriesClash` looks only at the steps. The press refuses it each time, in
+   words. The record says "as before", which is not right for this case. Smallest fix: warn also when the action's own rule posts.
+2. "Waits for nobody" is too strong in three texts (guarantees, entry-plan.ts, record). A list that bills onto an EXISTING draft locks that draft
+   after the plan: B5 expects the database to end one of the two. It also waits for the tenant-wide movement key. Nothing wrong is posted.
+   Say it, or lock the existing draft with the records. The probe E3.p uses a fresh job and looks only at `north_star_module` rows.
+3. For LOST-UNIT-1 the header of entry-plan.ts should also say: Issue locks the source records of every line already on the draft. An operation
+   that puts rent on it must lock those before it plans.
+4. The check "an entry was written though the marker was cleared" compares `xmin` with the top transaction. An entry written inside a savepoint
+   carries another number and is not seen. It needs a cleared marker as well, which no product path leaves behind.
+5. While a two-entry list or its REVIEW runs, nobody else posts in that company. The record says so openly. Ruling 7 can be read as forbidding it
+   for a review; the coordinator should say which was meant.
+6. surface-runtime.ts: `openItem.unavailable` after the yes also means "you may no longer see this". That person now reads "somebody else may
+   have issued it". No right is given; "may" keeps it true.
+7. `ledger_entry_plans` keeps one row for each planned press for ever. Harmless; nothing cleans it.
+8. The record says "gates green" while its Gates section is still `@@GATES@@`. Fill it in before the join.
 
-### C2. A plan over two companies misses one lock.
-Every stock movement takes one exclusive key for the whole tenant and environment (0020, `advance_semantic_aggregate_generation`). Inside one company the stock period row hides it. The plan at 0ee68d2799 takes the period row only of companies that have items.
-Example: the plan is company 1 with a slip and company 2 with only an invoice.
-1. Bob's slip in company 2 holds its period row and the tenant key, and waits for the books of company 2.
-2. The planned slip in company 1 wants the tenant key and waits for Bob. Deadlock.
-Smallest answer: as soon as a plan has any item, take the period row of EVERY planned company. Or allow one company in a plan and refuse a second; neither known case needs two. Say which in the design.
+## Controls
+All mutated texts occur exactly once at this head, and the older controls that moved from 0210 to 0272 keep their mutation; the tripwire control
+of ACCOUNTING-1 follows its new wording and still removes the same guard. Every kill is named. By reading they are genuine, with these gaps:
+- `named-records-left-out` proves the customer only. In the fixture the place is on the job's header, so the "named" item is already among the
+  slip's lines. Dropping `...namedItems` from the plan would leave every test green. Wanted: a follow-up naming an item that is on no slip line.
+- The period row has a control for "left out" but none for its strength, as the item row has.
+- No control for the four-second limit (E3.w tests it), nor for counting entries ("a plan for one entry is no plan" tests it).
+- STEPS-2's `step-number-series-first` moved into the migration. The other path, `lockIssueNumbers` for a list with one entry, has no control now.
 
-### C3. "The records and the stock keys stand before the plan" is assumed, and nothing checks it.
-The list reads the host's lines for the stock keys BEFORE it locks the rows (`#lockListStock`, then `#lockStepList`). A line whose item or place changes between the two gives a slip whose stock key is first asked for after the books row. The kernel compares items only, so a changed place passes it. A slip by hand that holds this key and waits for the period row closes the ring.
-Smallest answer: once the rows are locked, read the lines again and take the plan's items from that reading. If an (item, place) is not among the keys already held, answer "try again" before the plan.
+## Join notes
+- 0272 is also taken by packet/PAUSE-RENT-1 (0272_booking_down_time.sql). Renumbering touches the guarantees and about
+  fifteen evidence files that name the 0272 file.
+- Counters: controls 1831, tables 331, schema snapshot, shards in ci.yml.
+- Any later packet that restates `ledger_write_entry` must start from 0272, not 0210.
 
-### C4. The table of callers is not complete. The next kind will be added from it, so complete it.
-Callers of the writer that are missing:
-- **Void** of an invoice or credit: customer key; for a credit also its host records and origin keys; supplied rows; the document.
-- **Carry-in** (`open_item_carry_in`, kind opening): the document, then the books row. "Manual and opening" does not say it.
-- **Hosted card page** (`card_complete`, `card_book`, 0117): the collection row, then the number series ROW without the series key, then the books row.
-- **Release of a held stock entry** (`stock_release_hold`, 0231): obligation, release pointer, clearing rows, then the books row.
-- **Part return** (`stock_books_return_part`).
-Transactions that take the books row and write no entry are also missing:
-- the deferred trigger `stock_movement_complete` (0258), at COMMIT of every stock movement, also by quantity only;
-- merge of costed parts (`stock_book_merge`), stock enrolment, the cost of sales account, the intercompany accounts.
-The Issue row misses the **origin keys** (`open_item_lock_origins`, 0262) and the supplied rows. They come before the number.
-One sentence is wrong: not everybody takes the books row before an account. `bank_account` (0199) takes the cash account FOR SHARE first. True is: nobody holds an account row EXCLUSIVELY without the books row. That is enough for you.
-None of these closes a ring with the two kinds today, provided C1 to C3 are done and the origin keys stay unreachable (C5). The card page would close one only if a receipt type and an invoice type shared one number series; I did not find a rule that forbids it. Taking the key inside `open_item_allocate_number` would settle it.
-
-### C5. Origin keys: let the kernel refuse, so that a later packet cannot forget.
-An invoice line that bills a quantity taken (`origin_line_id`) locks its origin key at bill and at Issue. Issuing or voiding a credit note by hand holds the same key and then waits for the books row. That would be a ring with a planned list. It cannot be reached now, because a list may not bill what was taken (linked-step.ts). TAKE-AND-BILL-1 would open it without a warning.
-Smallest answer: such an invoice is not "in the plan" until the plan has a class for origin keys. One NOT EXISTS on `open_item_supplied_lines`, and one test.
-
-### C6. State three things in the design that the text leaves open.
-- **Lock strength.** Item rows and period rows FOR NO KEY UPDATE, as the stock kernel takes them (inventory-posting-service.ts:5740 and 6215). With FOR SHARE two lists would each hold a share and then wait for each other. 0ee68d2799 has it right; add the control.
-- **Credit notes and receipts** carry the same reason `openItem.issue` on a receivable. The kernel must test the debit side, not the word "receivable". 0ee68d2799 does; add a refusal test for a credit and for a receipt whose series IS in the plan.
-- **In a transaction with a plan, an uncovered entry is always refused**, also when the marker was cleared. The marker is a setting that any session can clear, and the intercompany pair clears it. The brief asks for a check on stored rows. One EXISTS on the plan table does it. Without a plan the marker stays as it is today.
-
-### C7. Which lists plan, and which warnings stay.
-- "Two or more posting steps" is not the same as two entries. In a company WITHOUT stock in its books, take plus issue is one entry and works today. The plan would now stop all posting in that company during every review, for nothing. Count entries: invoices, plus slips only where the company is enrolled. If it is enrolled in between, the tripwire refuses, which is safe.
-- Still impossible, so the warning and the words must stay: take plus a CREDIT note, and take or issue on an action whose record has its own POSTING RULE (that is one more entry, of a kind not in the plan). The design does not say this.
-
-## Answers to the other questions
-- **Order against single entries:** with C1 to C3 I found no other ring. Identity keys, records, series, items, period, books agrees with a slip by hand, receipt, transfer, freight, Close, books start, chart, map, stock setup, recognition, bank, assets and the intercompany pair. Dimension targets are NOWAIT: they refuse and do not wait.
-- **One ring stays, and it is known (STEPS-2):** Issue by hand of an open draft that the list bills onto. It holds the draft and waits for the job's lines or the series key; the list holds those and wants the draft. Nothing is written. Say so in the design, and test that the person pressing by hand ALSO reads "try again": PostgreSQL may end either one.
-- **Savepoint, retry, nested call:** right. The locks, the plan row and the marker go back together at a rollback to a savepoint. A new transaction has a new number.
-- **Known only after entry 1:** cost, accounts, balances and entry number all lie behind the books row, so nothing must be guessed. Items and series are known before. What still turns up unplanned is refused in words; never lock wider.
-- **Held slip:** if the stock entry is held, the invoice is the first and only entry. This is right and as by hand. Test it.
-- **Isolation:** READ COMMITTED. Entry 2 reads entry 1's counter and balances in the same transaction. Accounts, cost and period cannot move once the plan is held, and they are compared with what was read after that. No finding.
-- **Forbidden changes:** none in the design: no amount, account, rounding, tax, date, right or choice.
-- **Not needed for the two cases:** several companies in one plan.
-
-## Test first
-1. C1, example 1 and example 2, with the real list and the real slip. Red before the change.
-2. One general probe for the whole class: let the list reach the end of its plan, then let other sessions hold each row the list's steps name. After the plan the list must wait for NOBODY (`pg_blocking_pids` stays empty). Every wait is a missing class.
-3. The real pair: list against costed slip by hand, Issue by hand (same series; and the open draft), goods receipt, transfer by quantity, freight on the slip's item and on a named item, Void, Close, and advancing the stock period. `pg_stat_database.deadlocks` stays 0, except for the open draft.
-4. C2, two companies with a slip in one of them, or its refusal.
-5. Refused kinds inside a plan: credit, receipt, supplier bill, void, posting rule, intercompany pair; and an uncovered entry after the marker was cleared.
-
-## Controls that are missing
-The kernel test at 0ee68d2799 plans `items: []` everywhere, so the item rows, the period row and the `stock.shipment` branch are not proven there. Needed, one each: policy epoch, series key (also that its text equals issue-locks.ts), item rows, period row, books row, company order, FOR SHARE in place of FOR NO KEY UPDATE, named rows (C1), the (item, place) check (C3), the debit side.
-The first red (two entries each over the same balances, tripwire off) is the real R4 deadlock. Good.
-
-## Not checked
-Nothing was run; every ring above is read from the code, not observed. I did not check how long a list may wait for the books row when posting never pauses (new FOR SHARE holders can pass a waiting list): give the plan a bounded wait. I did not check whether two item types may share a number series. The code at 0ee68d2799 gets its own review at "code final".
+## Not verified
+No test, control or gate was run by me; I did not see a finished CI run of this head. The controls count 1831 was not recounted. A transfer by
+quantity against a list is not raced by any test (the record says so). I did not open the hidden examples of the trial.
