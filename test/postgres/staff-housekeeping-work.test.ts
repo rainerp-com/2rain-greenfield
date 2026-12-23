@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
   openStaffHousekeeping,
-  type StaffHousekeepingName,
+  staffHousekeeping,
 } from '../../apps/api/src/staff-housekeeping.js';
 import {
   loadMigrations,
@@ -28,6 +28,7 @@ test('named housekeeping works for its own environment, and one failure stops no
     'staff-housekeeping-work',
     async ({ pool, connection }) => {
       const admin = await pool.connect();
+      const keepers: ReturnType<typeof openStaffHousekeeping>[] = [];
       try {
         await runMigrations(admin, await loadMigrations('db/migrations'));
         const fixture = await readFile(
@@ -139,10 +140,10 @@ test('named housekeeping works for its own environment, and one failure stops no
             instant,
           ]);
         /** One worker's life with these names; every pass is waited for. */
-        const worker = (names: readonly StaffHousekeepingName[]) => {
+        const worker = (setting: string) => {
           const lines: string[] = [];
           const keeping = openStaffHousekeeping(
-            names,
+            staffHousekeeping(setting),
             { tenantId: id('tenant'), environmentId: id('env') },
             `postgresql://postgres@127.0.0.1:${String(connection.port)}/postgres`,
             undefined,
@@ -150,6 +151,7 @@ test('named housekeeping works for its own environment, and one failure stops no
             (error) => (error as Error).message,
             0,
           );
+          keepers.push(keeping);
           return {
             lines,
             keeping,
@@ -169,10 +171,10 @@ test('named housekeeping works for its own environment, and one failure stops no
         await t.test(
           'old bookings: the first pass counts them and ends none, now or later',
           async () => {
-            const careful = worker(['bookings']);
+            const careful = worker('bookings@2026-12-23/8');
             assert.match(
               await careful.pass(),
-              /^STAFF_HOUSEKEEPING_BOOKINGS_WAITING \{"waiting":1,/u,
+              /STAFF_HOUSEKEEPING_BOOKINGS_WAITING \{"waiting":1,/u,
               'the first pass did not count this environment’s one old hold',
             );
             const second = await careful.pass();
@@ -189,23 +191,21 @@ test('named housekeeping works for its own environment, and one failure stops no
         await t.test(
           'accepted, they are ended here and nowhere else',
           async () => {
-            const accepted = worker(['bookings', 'bookingBacklog']);
+            const accepted = worker('bookings@2026-12-23/8,bookingBacklog');
             assert.match(
               await accepted.pass(),
               /"waiting":1,/u,
               'the old hold is no longer there to be accepted',
             );
             assert.deepEqual(await states(old), ['hold']);
-            assert.match(
-              await accepted.pass(),
-              /STAFF_HOUSEKEEPING \{"bookings":1\}/u,
-            );
+            const swept = await accepted.pass();
             await accepted.keeping.close();
             assert.deepEqual(
               await states(old, theirs),
               ['cancelled', 'hold'],
               'the sweep did not end exactly this environment’s hold',
             );
+            assert.match(swept, /STAFF_HOUSEKEEPING \{"bookings":1\}/u);
           },
         );
 
@@ -213,7 +213,7 @@ test('named housekeeping works for its own environment, and one failure stops no
           'with nothing old, a later hold is ended without another word',
           async () => {
             await time('2030-02-10T18:00Z');
-            const clean = worker(['bookings']);
+            const clean = worker('bookings@2026-12-23/8');
             assert.match(await clean.pass(), /"waiting":0,/u);
             const fresh = await hold('', 2);
             await time('2030-02-10T19:00Z');
@@ -269,7 +269,9 @@ test('named housekeeping works for its own environment, and one failure stops no
             await admin.query(
               'ALTER FUNCTION platform.booking_due_count() RENAME TO booking_due_count_away',
             );
-            const both = worker(['bookings', 'discussionNotices', 'reversals']);
+            const both = worker(
+              'bookings@2026-12-23/8,discussionNotices@2026-12-23/8,reversals@2026-12-23/9',
+            );
             const said = await both.pass();
             await both.keeping.close();
             await admin.query(
@@ -301,7 +303,7 @@ test('named housekeeping works for its own environment, and one failure stops no
           'a piece that waits for a lock never holds the worker up',
           async () => {
             await time('2030-02-10T18:00Z');
-            const waits = worker(['bookings', 'bookingBacklog']);
+            const waits = worker('bookings@2026-12-23/8,bookingBacklog');
             await waits.pass();
             await admin.query(
               'BEGIN; LOCK TABLE platform.booking_resources IN ACCESS EXCLUSIVE MODE',
@@ -327,6 +329,7 @@ test('named housekeeping works for its own environment, and one failure stops no
             for (const call of [
               'platform.booking_due_count()',
               'platform.booking_sweep_environment(1)',
+              'platform.ledger_reversals_overdue_total()',
             ]) {
               await assert.rejects(
                 within('', 'north_star_runtime', () =>
@@ -339,7 +342,7 @@ test('named housekeeping works for its own environment, and one failure stops no
               );
               await assert.rejects(
                 admin.query('SELECT ' + call),
-                /booking\.scopeRequired/u,
+                /booking\.scopeRequired|ledger\.companyUnavailable/u,
                 call + ' ran without naming an environment',
               );
               await admin.query('ROLLBACK');
@@ -347,6 +350,8 @@ test('named housekeeping works for its own environment, and one failure stops no
           },
         );
       } finally {
+        // A step that failed left its worker open: its pool ends here.
+        await Promise.all(keepers.map((keeping) => keeping.close()));
         admin.release();
       }
     },

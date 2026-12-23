@@ -17,6 +17,21 @@ import { staffStartBooks } from './staff-books-start.js';
 
 const NS = 'northstar.app:';
 export const JOURNAL_POST = NS + 'operation.bookkeeping_draft_post';
+export const RULED = 'reversals@2026-12-23/9';
+/** The journal's own page, as its link names it. */
+export const journalPage = (company: string, recordId: string) =>
+  '/?' +
+  new URLSearchParams({
+    surface: NS + 'surface.bookkeeping_draft_detail',
+    record: recordId,
+    [NS + 'parameter.bookkeeping_draft_get_legal_entity_scope']: company,
+  }).toString();
+/** The words of one panel of a page, without its tags; null when absent. */
+export const panelText = (html: string, attribute: string) =>
+  new RegExp(`<section[^>]*${attribute}[^>]*>([\\s\\S]*?)</section>`, 'u')
+    .exec(html)?.[1]
+    ?.replaceAll(/<[^>]+>/gu, ' ')
+    .replaceAll(/\s+/gu, ' ') ?? null;
 export const CLOSE_BOOKS = NS + 'action.bookkeeping_books_close';
 
 /** SIGNIN-CARE-1: a company whose manual journal carries a cost column, as
@@ -106,6 +121,8 @@ export async function reversingJournals(
         (result) => result.outcome as string,
         (error: unknown) => (error as Error).message,
       );
+  /** What each journal's posting review said, in the order of posting. */
+  const cards: string[] = [];
   /** A posted journal dated `date` that is to be reversed on `reverseOn`. */
   const post = async (
     date: string,
@@ -150,7 +167,9 @@ export async function reversingJournals(
       recordId: draft,
       expectedRevision: 1,
     });
-    assert.equal(await press(await review(draft)), 'succeeded');
+    const card = await review(draft);
+    cards.push(card.review.summary);
+    assert.equal(await press(card), 'succeeded');
     return draft;
   };
   /** What the books hold for one journal: its lines, and its reversal's. */
@@ -180,5 +199,15 @@ export async function reversingJournals(
         [f.company],
       )
     ).rows[0]!.day;
-  return { books, unit, review, press, post, stored, closedThrough, UNIT };
+  return {
+    cards,
+    books,
+    unit,
+    review,
+    press,
+    post,
+    stored,
+    closedThrough,
+    UNIT,
+  };
 }

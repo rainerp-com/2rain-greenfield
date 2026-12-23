@@ -1,3 +1,7 @@
+import {
+  housekeepingWords,
+  type HousekeepingShown,
+} from './journal-reversal.js';
 import { recordFactForms, recordFactSubmission } from './record-fact-forms.js';
 import type { StaffNameList, StaffTransport } from './staff-names-screen.js';
 import type { StockTrackingSettings } from './stock-tracking-settings.js';
@@ -5217,10 +5221,17 @@ export function renderStaffActivationSettings(
   settings: {
     readonly upgrades: 'automatic' | 'hold';
     readonly owner: boolean;
+    readonly housekeeping?: HousekeepingShown;
   },
   stylesheetHref: string,
   saved: boolean,
 ) {
+  // SIGNIN-CARE-1: what runs here without a press; only the deployment opens it.
+  const words =
+    settings.housekeeping && housekeepingWords(settings.housekeeping);
+  const housekeeping = words
+    ? `<section class="panel" data-housekeeping><h2>Done without a press</h2><ul>${words.jobs.map((job) => `<li data-housekeeping-job="${job.job}" data-on="${job.on ? 'yes' : 'no'}">${escapeHtml(job.text)}</li>`).join('')}</ul>${words.waiting ? `<p data-housekeeping-overdue>${escapeHtml(words.waiting)}</p>` : ''}<p>Whoever runs this installation opens and closes these, and names your ruling when they do.</p></section>`
+    : '';
   const choice = (value: 'automatic' | 'hold', label: string) =>
     `<label><input type="radio" name="activationUpgrades" value="${value}"${settings.upgrades === value ? ' checked' : ''}${settings.owner ? '' : ' disabled'}> ${label}</label>`;
   return renderPage(
@@ -5237,7 +5248,8 @@ export function renderStaffActivationSettings(
       (settings.owner
         ? '<button class="primary-action" type="submit">Save</button>'
         : '<p>Only an owner can change this.</p>') +
-      '</form>',
+      '</form>' +
+      housekeeping,
     `data-activation-upgrades="${settings.upgrades}"`,
   );
 }

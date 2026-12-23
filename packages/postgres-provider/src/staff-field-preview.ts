@@ -1,4 +1,9 @@
 import {
+  openHousekeeping,
+  waitingReversals,
+  type OpenHousekeeping,
+} from './journal-reversals.js';
+import {
   isStaffFieldType,
   isStaffLineValueType,
   STAFF_STOCK_PLANS,
@@ -437,6 +442,10 @@ export type StaffActivationSettings = {
   readonly version: number;
   /** Whether the signed-in person is a staff owner and may change it. */
   readonly owner: boolean;
+  readonly housekeeping: {
+    readonly open: readonly OpenHousekeeping[];
+    readonly waiting: Awaited<ReturnType<typeof waitingReversals>>;
+  };
 };
 
 /**
@@ -472,6 +481,11 @@ export function staffActivationSettings(pool: Pool) {
         upgrades: row.upgrades,
         version: Number(row.version),
         owner: row.owner,
+        // SIGNIN-CARE-1: what runs here without a press, and what waits.
+        housekeeping: {
+          open: await openHousekeeping(client),
+          waiting: await waitingReversals(client),
+        },
       };
     });
   };

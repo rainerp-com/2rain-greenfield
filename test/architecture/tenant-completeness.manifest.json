@@ -1779,6 +1779,12 @@
     },
     {
       "schema": "platform",
+      "table": "staff_housekeeping_jobs",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "ledger_recognition_schedule",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"

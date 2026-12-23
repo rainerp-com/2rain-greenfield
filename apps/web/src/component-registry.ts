@@ -1,6 +1,8 @@
 import {
   journalReversalWords,
+  reversalsWaitingWords,
   type JournalReversalPanel,
+  type ReversalsWaiting,
 } from './journal-reversal.js';
 import {
   hasWords,
@@ -560,6 +562,8 @@ export type SurfaceDataRenderState =
       readonly purposes?: OrderPurposes;
       /** SIGNIN-CARE-1: the reversal of this journal, still to post. */
       readonly journalReversal?: JournalReversalPanel;
+      /** SIGNIN-CARE-1: on a company's page, its journals still to reverse. */
+      readonly reversalsWaiting?: ReversalsWaiting;
       /** HAS-NOW-1: who has this record now, and what it still has. */
       readonly hasNow?: HasNowPanel;
       /** COST-MANY-1: figures of the cost-collecting records linked here. */
@@ -1717,12 +1721,13 @@ function renderTaskDecision(context: SurfaceComponentContext): string {
     return slotPanel(
       context,
       data.status === 'LAUNCHER_READY'
-        ? renderLauncherTiles(
-            context.surface,
-            data.launcher,
-            (record, fieldId, value) =>
-              displayFieldValue(context.view, record, fieldId, value),
-          )
+        ? renderReversalsWaiting(context, data.launcher.reversals) +
+            renderLauncherTiles(
+              context.surface,
+              data.launcher,
+              (record, fieldId, value) =>
+                displayFieldValue(context.view, record, fieldId, value),
+            )
         : '',
       'task-decision-slot',
     );
@@ -5488,12 +5493,28 @@ function renderJournalReversal(context: SurfaceComponentContext): string {
   const reversal = data?.journalReversal;
   const record = data?.records[0];
   if (!reversal || !record) return '';
-  const { sentence, press } = journalReversalWords(reversal);
-  return `<section class="panel" data-journal-reversal="${reversal.due ? 'due' : 'later'}"><h2>Reversal of this journal</h2><p>${escapeHtml(sentence)}</p>${
-    press
+  const { state, sentences, press } = journalReversalWords(reversal);
+  return `<section class="panel" data-journal-reversal="${state}"><h2>Reversal of this journal</h2>${sentences.map((sentence) => `<p>${escapeHtml(sentence)}</p>`).join('')}${
+    press && reversal.state === 'open'
       ? `<form method="post" action="${escapeHtml(surfaceHref(context.surface, record.recordId, false, context))}"><input type="hidden" name="operationId" value="${escapeHtml(reversal.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(record.recordId)}"><button class="secondary-action" type="submit">${escapeHtml(press)}</button></form>`
       : ''
   }</section>`;
+}
+
+/** SIGNIN-CARE-1: the reversals that wait for a person, on Today and on the
+ * company's page, until each is in the books. */
+function renderReversalsWaiting(
+  context: SurfaceComponentContext,
+  waiting: ReversalsWaiting | undefined,
+): string {
+  const words = waiting && reversalsWaitingWords(waiting);
+  if (!words) return '';
+  const items = words.journals.map((journal) => {
+    const page = recordPageOf(context, journal.entityId);
+    const name = escapeHtml(journal.name);
+    return `<li>${page ? `<a href="${escapeHtml(surfaceHref(page, journal.recordId, false, { view: context.view, legalEntitySelection: [journal.companyId] }))}">${name}</a>` : name}${escapeHtml(journal.when)}</li>`;
+  });
+  return `<section class="panel" role="status" data-reversals-waiting="${String(waiting.total)}"><h2>${escapeHtml(words.title)}</h2><p>${escapeHtml(words.total)}</p><ul>${items.join('')}</ul>${words.more ? `<p>${escapeHtml(words.more)}</p>` : ''}<p>${escapeHtml(words.wayOut)}</p></section>`;
 }
 
 /** HAS-NOW-1: who has this record now, and what this record still has. */
@@ -6098,6 +6119,7 @@ function renderSections(context: SurfaceComponentContext): string {
           ? `<p class="panel" data-record-note>${escapeHtml(context.data.recordNote)}${context.data.recordNoteHref ? ` <a href="${escapeHtml(context.data.recordNoteHref)}">Where did a number go</a>` : ''}</p>`
           : '') +
         renderJournalReversal(context) +
+        renderReversalsWaiting(context, context.data.reversalsWaiting) +
         renderDueBooked(context) +
         renderDuePanel(context) +
         renderRaisedFrom(context) +

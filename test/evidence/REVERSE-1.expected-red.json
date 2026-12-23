@@ -159,8 +159,8 @@
       "name": "reverse-review-names-date",
       "claim": "The posting review of a reversing journal names the automatic reversal date.",
       "file": "packages/postgres-provider/src/ledger-capability-executor.ts",
-      "original": "      summary: manualJournalSummary(plan),",
-      "replacement": "      summary: 'Post manual journal dated ' + plan.date,",
+      "original": "      summary: manualJournalSummary(\n        plan,\n",
+      "replacement": "      summary: manualJournalSummary(\n        { date: plan.date },\n",
       "test": {
         "files": ["test/postgres/ledger-cost-objects.test.ts"]
       },

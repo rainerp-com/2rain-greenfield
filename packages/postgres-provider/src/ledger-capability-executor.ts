@@ -43,7 +43,9 @@ import type { PoolClient } from 'pg';
 import {
   APPLY_REVERSAL,
   REVERSAL_DIGEST,
+  reversalPressRefused,
   reversalReview,
+  reversesByItself,
   reviewedReversal,
 } from './journal-reversals.js';
 import { authorisedStockBooksSource } from './published-stock-books-choices.js';
@@ -691,17 +693,25 @@ const INTERCOMPANY_REVERSE: LedgerAction = Object.freeze({
 });
 
 /**
- * REVERSE-1: the person confirms the automatic reversal with the original, so
- * the review names its date (D9 has no second confirm).
+ * REVERSE-1: the person confirms the reversal with the original, so the review
+ * names its date (D9 has no second confirm). SIGNIN-CARE-1: it says
+ * "automatically" only while the staff worker is seen to do so.
  */
-export function manualJournalSummary(plan: {
-  readonly date: string;
-  readonly reverseOn?: string | null;
-}): string {
+export function manualJournalSummary(
+  plan: {
+    readonly date: string;
+    readonly reverseOn?: string | null;
+  },
+  byItself = false,
+): string {
   return (
     'Post manual journal dated ' +
     plan.date +
-    (plan.reverseOn ? ', reversing automatically on ' + plan.reverseOn : '')
+    (plan.reverseOn
+      ? (byItself
+          ? ', reversing automatically on '
+          : ', to be reversed by hand on ') + plan.reverseOn
+      : '')
   );
 }
 
@@ -803,6 +813,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         recordId: request.recordId,
       });
       if (!mirror) throw notReady;
+      if (mirror.state === 'posted') return refused('ledger.reversalPosted');
       if (!mirror.due) return refused('ledger.reversalNotDue');
       return reviewedReversal(
         request.recordId,
@@ -816,7 +827,15 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         expectedRevision: plan.revision,
         arguments: { postingDigest: plan.postingDigest },
       },
-      summary: manualJournalSummary(plan),
+      summary: manualJournalSummary(
+        plan,
+        plan.reverseOn !== undefined &&
+          (await withTrustedRequestTransaction(
+            this.service.pool,
+            request.context,
+            reversesByItself,
+          )),
+      ),
       columns: [
         'Account',
         'Debit ' + plan.currency,
@@ -1126,7 +1145,11 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
                   JSON.stringify(ledgerInput),
                 ],
               )
-              .catch(bankedTwice)
+              .catch((error: unknown) =>
+                apply === APPLY_REVERSAL
+                  ? reversalPressRefused(error)
+                  : bankedTwice(error),
+              )
               .catch(stockCostRefused)
           ).rows[0]?.result,
         );

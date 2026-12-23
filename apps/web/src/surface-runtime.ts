@@ -279,7 +279,10 @@ import {
   ledgerRefusalSentence,
 } from './ledger-refusals.js';
 import { plainRefusalSentence } from './plain-refusals.js';
-import type { JournalReversalsGateway } from './journal-reversal.js';
+import type {
+  HousekeepingShown,
+  JournalReversalsGateway,
+} from './journal-reversal.js';
 import { pressNotes, pressNotesHtml } from './press-notes.js';
 import { approvalDayWords } from '../../../packages/runtime/src/approval-linked-step.js';
 import { actionKind } from '../../../packages/runtime/src/step-actions.js';
@@ -891,6 +894,7 @@ export interface SurfaceRuntimeGateways {
     readonly upgrades: 'automatic' | 'hold';
     readonly version: number;
     readonly owner: boolean;
+    readonly housekeeping?: HousekeepingShown;
   } | null>;
   // ROLE-PUBLISH-SIGNED-1: the staff role composer provider.
   readonly roleDraft?: (
@@ -1874,6 +1878,10 @@ async function renderSurfaceRuntimeWithDataInContext(
             now,
           ).catch(() => undefined)
         : undefined;
+    // Optional: Today opens without the notice when it cannot be read.
+    const reversals = landing
+      ? await gateways.journalReversals?.waiting(view).catch(() => undefined)
+      : undefined;
     const metrics = launcher.metrics
       ? await launcherMetrics(
           view,
@@ -1899,6 +1907,7 @@ async function renderSurfaceRuntimeWithDataInContext(
             ...(metrics ? { metrics } : {}),
             ...(digest ? { digest } : {}),
             ...(starter ? { starter } : {}),
+            ...(reversals?.total ? { reversals } : {}),
           },
           status: 'LAUNCHER_READY',
         },
@@ -2649,6 +2658,13 @@ async function renderSurfaceRuntimeWithDataInContext(
                 ?.ofJournal(view, waitingFor, data.records[0])
                 .catch(() => null)
             : undefined;
+        const reversalsWaiting =
+          !url.searchParams.has('print') &&
+          data.records[0].entityId.endsWith(':entity.legal_entity')
+            ? await gateways.journalReversals
+                ?.waiting(view, data.records[0].recordId)
+                .catch(() => undefined)
+            : undefined;
         const creditsWaiting =
           waitingFor && !url.searchParams.has('print')
             ? await gateways
@@ -2660,6 +2676,7 @@ async function renderSurfaceRuntimeWithDataInContext(
             ...data,
             ...(creditsWaiting && { creditsWaiting }),
             ...(journalReversal && { journalReversal }),
+            ...(reversalsWaiting?.total && { reversalsWaiting }),
             openBalances:
               legalEntitySelection.length === 1
                 ? (await openBalances(
