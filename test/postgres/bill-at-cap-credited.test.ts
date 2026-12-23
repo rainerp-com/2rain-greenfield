@@ -307,7 +307,10 @@ test(
             await back.exchange(20 * DAY);
             await back(30 * DAY);
             await on.elapsed(30 * DAY + HOUR);
-            await on.generate();
+            // One press bills one period, with or without an exchange.
+            let presses = 0;
+            while (!/Nothing new to charge\./u.test(await on.generate()))
+              assert.ok(++presses < 5, 'every press bills something');
             // 1,000.00 for 28 days and two more days at 100.00.
             assert.deepEqual(
               (await ready.standing(on)).map((l) => l.cents),
