@@ -6489,7 +6489,9 @@ function listedChangeKindForms(targets: CustomizationTargets): string {
   return CHANGE_KINDS.flatMap((kind) => {
     const descriptor: AnyChangeKindDescriptor = kind;
     const { listed, reviewLabel, offerLabel } = descriptor.builder;
-    const offers = listed ? changeKindOffers(descriptor, targets as ServiceTargets) : [];
+    const offers = listed
+      ? changeKindOffers(descriptor, targets as ServiceTargets)
+      : [];
     if (!offers.length) return [];
     return [
       `<form method="get" action="/"><fieldset class="panel"><legend>${h(reviewLabel(''))}</legend><input type="hidden" name="customize" value=""><input type="hidden" name="changeKind" value="${h(descriptor.kind)}"><label>On <select name="offer">${offers.map((offer, at) => `<option value="${String(at)}">${h(offerLabel?.(offer) ?? `Choice ${String(at + 1)}`)}</option>`).join('')}</select></label><button class="primary-action">Continue</button></fieldset></form>`,

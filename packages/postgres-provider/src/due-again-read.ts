@@ -347,9 +347,7 @@ export function createDueAgainGateway(options: {
         // the statement, so the planner has no counts for them and would
         // otherwise compare every record with every reading, one by one.
         if (!asked.record && !asked.subjects)
-          await client.query(
-            "SELECT set_config('enable_nestloop','off',true)",
-          );
+          await client.query("SELECT set_config('enable_nestloop','off',true)");
         const today = (await companyAccountHorizon(client, asked.company))
           .businessDate;
         const values: unknown[] = [];
