@@ -66,7 +66,7 @@
         },
         {
           "file": "test/postgres/merge-stock.test.ts",
-          "name": "stock never comes back under a part that was merged away",
+          "name": "goods that come back under a merged part go on to the one that stayed, at what they cost",
           "expected": "'refused'"
         }
       ]
