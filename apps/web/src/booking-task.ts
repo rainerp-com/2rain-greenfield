@@ -599,7 +599,13 @@ export async function exchangeReview(
     other: string,
   ) => Promise<ExchangeStage | null> = () => Promise.resolve(null),
 ): Promise<
-  { readonly lines: readonly string[] } | { readonly refusal: string } | null
+  | {
+      readonly lines: readonly string[];
+      /** What the owner's rules on the other one's action warn of. */
+      readonly warnings?: readonly string[];
+    }
+  | { readonly refusal: string }
+  | null
 > {
   const other = exchangedFor(action, inputs);
   const slotId = actionBookingSlot(action);
@@ -664,33 +670,47 @@ export async function exchangeReview(
     bookings.titles.get(booking.bookingId) ?? 'The first one',
     title,
     parsePinnedOperationCatalog(view.projections.operation.payload).find(
-      (op) => op.operationId === stage.operationId,
+      (op) => op.operationId === (stage.operationId ?? stage.notHere),
     )?.label ?? 'its own action',
   );
-  return 'refusal' in said ? said : { lines: [...words.lines, said.line] };
+  return 'refusal' in said
+    ? said
+    : {
+        lines: [...words.lines, said.line],
+        ...(stage.warnings ? { warnings: stage.warnings } : {}),
+      };
 }
 
-/** BOOKING-EDGES-1: the record goes on having one at the same stage, or the
- * exchange is refused before the yes, with what to do instead. */
+/** BOOKING-EDGES-1: the record goes on having one at the stage its own action
+ * put the first at, or the exchange is refused before the yes, with what to do
+ * instead; a rule of the owner's in its own words. */
 export function exchangeStageWords(
   stage: ExchangeStage,
   first: string,
   other: string,
   action: string,
 ): { readonly line: string } | { readonly refusal: string } {
-  const [from, to] = [stage.fromStateId, stage.toStateId].map((id) =>
-    stateLabelFromId(id, stage.entityId),
-  );
+  const at = (id: string) => stateLabelFromId(id, stage.entityId);
+  const [from, to] = [at(stage.fromStateId), at(stage.toStateId)];
+  const has = `This record has ${first} as ${to}.`;
+  const instead = `Choose another one, or press Return for ${first} and book ${other} by itself.`;
   if (!stage.operationId)
     return {
-      refusal: `${first} is ${to!}, and this record has it. No action moves ${other} from ${from!} to ${to!}, so ${other} cannot take its place. Choose another one, or press Return for ${first} and book ${other} by itself.`,
+      refusal: stage.notHere
+        ? `${has} ${action} moves ${other} from ${from} to ${to}, but it cannot be pressed inside an exchange: it needs an approval, asks for more, or does a step of its own. ${instead}`
+        : `${has} No action moves ${other} from ${from} to ${to}, so ${other} cannot take its place. ${instead}`,
     };
   if (stage.denied)
     return {
-      refusal: `${first} is ${to!}, and this record has it. ${other} would have to be moved to ${to!} too (${action}), which you may not do. Ask somebody who may.`,
+      refusal: `${has} ${other} would have to be moved to ${to} too (${action}), which you may not do. Ask somebody who may.`,
     };
+  if (stage.refusal)
+    return {
+      refusal: `${other} would have to be moved to ${to} too (${action}). ${stage.refusal}`,
+    };
+  const stays = stage.firstStateId === null ? '' : ` ${at(stage.firstStateId)}`;
   return {
-    line: `This record has ${other} from then on, and ${other} moves from ${from!} to ${to!} (${action}), as ${first} is now. ${first} stays ${to!} until somebody moves it on its own page.`,
+    line: `This record has ${other} from then on, and ${other} moves from ${from} to ${to} (${action}), where this record had ${first}. ${first} stays${stays} until somebody moves it on its own page.`,
   };
 }
 

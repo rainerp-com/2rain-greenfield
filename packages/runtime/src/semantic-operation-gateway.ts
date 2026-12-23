@@ -540,6 +540,11 @@ export interface RegisteredCapabilityOperationExecutionRequest {
     company: string,
     idempotencyKey: string,
   ) => Promise<void>;
+  /** The first of these actions this person may press, as the review chose. */
+  readonly mayPressUnitMove?: (
+    operationIds: readonly string[],
+    company: string,
+  ) => Promise<string | null>;
   readonly confirmationGrant?: string;
   readonly authorization: RegisteredCapabilityOperationAuthorization;
   readonly channel: TrustedInvocationChannel;
@@ -619,6 +624,15 @@ export interface SemanticOperationExecutor {
     /** The moves its linked steps make on the linked record. */
     readonly linkedMoveTargets: readonly LinkedMoveTarget[];
   }): Promise<readonly string[]>;
+  /** BOOKING-EDGES-1: read-only; what the owner's own rules refuse this move
+   * for as the record stands now, in the words of the refusal; or null. */
+  previewMoveRefusal?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly definition: RegisteredTransitionOperationDefinition;
+    readonly recordId: string;
+    readonly company: string;
+  }): Promise<string | null>;
   /** LINKED-STEP S1: the runs a linked record shows, under its own read. */
   readLinkedStepRuns?(request: {
     readonly view: IssuedRequestRuntimeView;
@@ -892,16 +906,28 @@ export type TaskStepPreview =
   | ({ readonly kind: 'preview' } & Omit<OperationReview, 'input'>)
   | { readonly kind: 'refused'; readonly message: string };
 
-/** BOOKING-EDGES-1: the stage the unit that goes out in an exchange takes over
- * from the one the record has, and the action that brings it there. */
+/** BOOKING-EDGES-1: the stage the unit that goes out in an exchange takes over,
+ * the one into which the record's own action put the first, and the action
+ * that brings it there. */
 export interface ExchangeStage {
   readonly entityId: string;
   readonly fromStateId: string;
   readonly toStateId: string;
+  /** Where the first one is by now, whoever moved it since. */
+  readonly firstStateId: string | null;
   /** Null: no ordinary action goes that way, so the exchange is refused. */
   readonly operationId: string | null;
+  /** Every ordinary action that goes that way. */
+  readonly operationIds?: readonly string[];
+  /** The action that goes that way but cannot be pressed inside an exchange:
+   * it needs an approval, asks for values or does a step of its own. */
+  readonly notHere?: string;
   /** This person may not press it. */
   readonly denied?: true;
+  /** What the owner's rules on that action warn of for this unit. */
+  readonly warnings?: readonly string[];
+  /** What they refuse it for, in their own words. */
+  readonly refusal?: string;
 }
 
 /** Exact-ID registration for capability-backed O1 execution. */
@@ -2322,7 +2348,8 @@ export class SemanticOperationGateway {
 
   /**
    * BOOKING-EDGES-1: which stage the other unit of an exchange takes over, for
-   * the review. Null when none changes. Asked of who may press the exchange.
+   * the review, with what the owner's own rules on its action say of it. Null
+   * when none changes. Asked of who may press the exchange.
    */
   async previewExchangeStage(
     view: IssuedRequestRuntimeView,
@@ -2358,14 +2385,49 @@ export class SemanticOperationGateway {
         company,
         replacementResourceId,
       });
-    return stage?.operationId &&
-      (await this.previewTaskEligibility(
-        view,
-        [stage.operationId],
-        company,
-      )) !== 'eligible'
-      ? { ...stage, denied: true }
-      : (stage ?? null);
+    if (!stage?.operationId) return stage ?? null;
+    const mine = await this.#mayPressUnitMove(
+      view,
+      stage.operationIds ?? [stage.operationId],
+      company,
+    );
+    if (!mine) return { ...stage, denied: true };
+    const move = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === mine,
+    ) as RegisteredTransitionOperationDefinition;
+    const refusal = await this.executor?.previewMoveRefusal?.({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      definition: move,
+      recordId: replacementResourceId,
+      company,
+    });
+    const warnings = await this.previewMoveWarnings(
+      view,
+      mine,
+      replacementResourceId,
+      company,
+    );
+    return {
+      ...stage,
+      operationId: mine,
+      ...(warnings.length ? { warnings } : {}),
+      ...(refusal ? { refusal } : {}),
+    };
+  }
+
+  async #mayPressUnitMove(
+    view: IssuedRequestRuntimeView,
+    operationIds: readonly string[],
+    company: string,
+  ): Promise<string | null> {
+    for (const operationId of operationIds)
+      if (
+        (await this.previewTaskEligibility(view, [operationId], company)) ===
+        'eligible'
+      )
+        return operationId;
+    return null;
   }
 
   /** The person's own press of the action an exchange's review named: one
@@ -2391,7 +2453,7 @@ export class SemanticOperationGateway {
     )
       throw new NoSuchRegisteredOperationError(operationId, view);
     const input = { recordId: unitId, expectedRevision };
-    await this.invoke(
+    const pressed = await this.invoke(
       view,
       {
         schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
@@ -2406,6 +2468,9 @@ export class SemanticOperationGateway {
       },
       this.mediation.issueInvocation(view, channel, company),
     );
+    // Not thrown, but not done either: the exchange goes back with it.
+    if (pressed.outcome !== 'succeeded')
+      throw new SemanticOperationExecutionFailedError();
   }
 
   /** UNIT-STOCK-1: only the stock operation this booking operation names. */
@@ -3282,6 +3347,10 @@ export class SemanticOperationGateway {
                       commonExecution.channel,
                       ...move,
                     ),
+                  mayPressUnitMove: (
+                    operationIds: readonly string[],
+                    company: string,
+                  ) => this.#mayPressUnitMove(view, operationIds, company),
                 }
               : {}),
             ...(request.confirmationGrant

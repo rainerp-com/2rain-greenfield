@@ -18,6 +18,7 @@ import {
   whenWords,
   type LiveBookings,
 } from '../../apps/web/src/booking-task.js';
+import type { ExchangeStage } from '../../packages/runtime/src/semantic-operation-gateway.js';
 
 const NS = 'x.app';
 const SLOT = `${NS}:slot.visit_tool`;
@@ -291,24 +292,35 @@ test('the other one is asked for from the stated time; past its agreed end the b
   ]);
 });
 
-test('the one that goes out takes the stage the first one had, or is refused before the yes with what to do', () => {
+test('the one that goes out takes the stage this record put the first at, or is refused before the yes with what to do', () => {
+  const at = (local: string) => `${NS}:state.tool_${local}`;
   const stage = {
     entityId: `${NS}:entity.tool`,
-    fromStateId: `${NS}:state.tool_available`,
-    toStateId: `${NS}:state.tool_out`,
+    fromStateId: at('available'),
+    toStateId: at('out'),
+    firstStateId: at('in_repair'),
   };
-  const words = (more: { operationId: string | null; denied?: true }) =>
-    exchangeStageWords({ ...stage, ...more }, 'Saw 1', 'Saw 2', 'Hand out');
+  const words = (
+    more: Partial<ExchangeStage> & Pick<ExchangeStage, 'operationId'>,
+  ) => exchangeStageWords({ ...stage, ...more }, 'Saw 1', 'Saw 2', 'Hand out');
   const operationId = `${NS}:operation.tool_hand_out`;
   assert.deepEqual(words({ operationId }), {
-    line: 'This record has Saw 2 from then on, and Saw 2 moves from Available to Out (Hand out), as Saw 1 is now. Saw 1 stays Out until somebody moves it on its own page.',
+    line: 'This record has Saw 2 from then on, and Saw 2 moves from Available to Out (Hand out), where this record had Saw 1. Saw 1 stays In repair until somebody moves it on its own page.',
   });
   assert.deepEqual(words({ operationId, denied: true }), {
     refusal:
-      'Saw 1 is Out, and this record has it. Saw 2 would have to be moved to Out too (Hand out), which you may not do. Ask somebody who may.',
+      'This record has Saw 1 as Out. Saw 2 would have to be moved to Out too (Hand out), which you may not do. Ask somebody who may.',
+  });
+  assert.deepEqual(words({ operationId, refusal: 'Permit 7 is Open.' }), {
+    refusal:
+      'Saw 2 would have to be moved to Out too (Hand out). Permit 7 is Open.',
   });
   assert.deepEqual(words({ operationId: null }), {
     refusal:
-      'Saw 1 is Out, and this record has it. No action moves Saw 2 from Available to Out, so Saw 2 cannot take its place. Choose another one, or press Return for Saw 1 and book Saw 2 by itself.',
+      'This record has Saw 1 as Out. No action moves Saw 2 from Available to Out, so Saw 2 cannot take its place. Choose another one, or press Return for Saw 1 and book Saw 2 by itself.',
+  });
+  assert.deepEqual(words({ operationId: null, notHere: operationId }), {
+    refusal:
+      'This record has Saw 1 as Out. Hand out moves Saw 2 from Available to Out, but it cannot be pressed inside an exchange: it needs an approval, asks for more, or does a step of its own. Choose another one, or press Return for Saw 1 and book Saw 2 by itself.',
   });
 });

@@ -2160,6 +2160,82 @@ export class PostgresModuleRuntimeInterpreter
   }
 
   /**
+   * BOOKING-EDGES-1: what the owner's own rules refuse a move for as its
+   * record stands now, by the very checks the state writer makes and in its
+   * words: the older guard rules first, then the conditions of the move. Read
+   * only; the writer asks again under the record's lock.
+   */
+  previewMoveRefusal(
+    request: Parameters<
+      NonNullable<SemanticOperationExecutor['previewMoveRefusal']>
+    >[0],
+  ): Promise<string | null> {
+    const { view, context, definition, recordId, company } = request;
+    return withTrustedRequestTransaction(this.pool, context, async (client) => {
+      const storage = await this.#loadPinnedStorageTarget(client, request);
+      const entity = requiredEntity(storage, definition.effect.entity.targetId);
+      const prior = await withModuleRuntimeRole(client, () =>
+        loadRawRecord(client, entity, recordId, false, [], false, company),
+      );
+      // Gone, archived or another company's: the press says that itself.
+      if (!prior) return null;
+      const press = {
+        context,
+        definition,
+        input: { recordId, expectedRevision: prior.revision },
+        policyVersion: view.entryPolicyVersion,
+        view,
+      } as unknown as SemanticOperationExecutionRequest;
+      const input = {
+        ...parseMutationInput(
+          definition,
+          press.input,
+          view.projections.surface.payload,
+          view.projections.operation.payload,
+        ),
+        editCompany: company,
+      };
+      const readable = await withRecordCompanyPolicyClient(
+        this.pool,
+        client,
+        context,
+        () => this.#authorizeValidationReads(press, input, company),
+      );
+      const guards = validationBindingsFor(press, input).filter((binding) =>
+        binding.rule.boundOperationIds.includes(definition.operationId),
+      );
+      try {
+        await withModuleRuntimeRole(client, async () => {
+          if (guards.length)
+            await requireFormulaValidation(
+              client,
+              press,
+              storage,
+              entity,
+              input,
+              guards,
+              null,
+              readable,
+              prior,
+              undefined,
+              undefined,
+              true,
+            );
+          await requireConditionsMet(client, storage, press, recordId, company);
+        });
+        return null;
+      } catch (error) {
+        if (
+          error instanceof ModuleRuntimeInterpreterError &&
+          error.code === 'MODULE_TRANSITION_GUARD_REFUSED'
+        )
+          return error.message;
+        throw error;
+      }
+    });
+  }
+
+  /**
    * LINKED-STEP S1 (note §7): the runs the linked record B shows, read by the
    * definer under B's own owner-read permission for the linkable operation.
    */

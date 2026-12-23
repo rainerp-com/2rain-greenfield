@@ -150,7 +150,10 @@ import {
   unitExchangeNote,
   type ExchangeNote,
 } from './booking-exchanges.js';
-import { validationRefusalForOperation } from './validation-refusal.js';
+import {
+  moveRefusalOf,
+  validationRefusalForOperation,
+} from './validation-refusal.js';
 import {
   admitsZero,
   asksTakeQuantities,
@@ -5735,7 +5738,8 @@ async function submitTaskStage(
         );
       // BOOKING-EDGES-1 (N8): a move among the steps is warned of here too,
       // for every record it is asked to move that is known by now.
-      const looked: string[] = [];
+      // An exchange moves the other one by its own action: so do its rules.
+      const looked: string[] = [...(exchange?.warnings ?? [])];
       const unlooked = new Set<string>();
       const pinned = parsePinnedOperationCatalog(
         view.projections.operation.payload,
@@ -6571,7 +6575,18 @@ async function submitTaskStage(
         failure.name === 'LineStockDraftRefusal'
           ? { sentence: failure.message, returnsToEntry: true }
           : null;
+      // BOOKING-EDGES-1: an exchange was refused by a rule on the action of the
+      // one that goes out, met only now. All of it went back: another one can
+      // be chosen.
+      const moveRefused =
+        current.next === 0 && firstOperation?.booking?.operation === 'swap'
+          ? moveRefusalOf(failure)
+          : undefined;
       const refusal =
+        (moveRefused && {
+          sentence: moveRefused.message,
+          returnsToEntry: true,
+        }) ??
         reviewChanged ??
         depositChanged ??
         takeRefused ??

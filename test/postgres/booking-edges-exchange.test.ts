@@ -10,9 +10,8 @@
  */
 import assert from 'node:assert/strict';
 import test, { after } from 'node:test';
-import pg from 'pg';
 
-import { COMPANY, NS } from '../agent/agent-world.js';
+import { NS } from '../agent/agent-world.js';
 import { openingStock } from '../agent/arrange.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { bookingRuleTargets } from '../../packages/customization/src/booking-rules.js';
@@ -20,13 +19,12 @@ import {
   draftSlotExchange,
   slotExchangeTargets,
 } from '../../packages/customization/src/booking-slot-exchange.js';
-import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import {
   edgesRelease,
   edgesWorld,
   op,
 } from '../helpers/booking-edges-world.js';
-import { manager } from '../helpers/booking-slot-ui-world.js';
+import { booked, holds, refused } from '../helpers/booking-edges-exchange.js';
 import { composeThreeInOne, TYPES } from '../helpers/three-in-one-setup.js';
 
 type Patch = customization.CustomizationPatch;
@@ -191,98 +189,7 @@ after(async () => {
   await (await opened)?.world.close().catch(() => undefined);
 });
 type Edges = Awaited<ReturnType<typeof edgesWorld>>;
-interface Booked {
-  readonly bookingId: string;
-  readonly revision: number;
-}
-
-/** A hire of `unit`, booked from now on, with the presses of its page. */
-async function booked(w: Edges, type: Hire, name: string, unit: string) {
-  const id = (await w.world.create(type, { name }, { loader: unit })).recordId;
-  const stocked = type === HIRES[0];
-  const press = async (
-    verb: string,
-    args: Record<string, ImmutableJsonValue>,
-    other?: string,
-  ) => {
-    const operation = `${type}_loader_${verb}`;
-    const reviewed =
-      stocked && ['start', 'return', 'exchange'].includes(verb)
-        ? await w.world.runtime.entry.run(manager, (view) =>
-            w.world.runtime.operationGateway.previewUnitStock(
-              view,
-              op(operation),
-              id,
-              String(args.bookingId),
-              COMPANY,
-              ...(other ? ([other] as const) : []),
-            ),
-          )
-        : null;
-    return (
-      await w.world.invoke(operation, {
-        recordId: id,
-        expectedRevision: (await w.world.read(type, id)).revision,
-        arguments: { ...args, ...reviewed?.arguments },
-      })
-    ).capabilityResult as unknown as Booked;
-  };
-  const until = new Date(Date.now() + 6 * 3_600_000)
-    .toLocaleString('sv-SE', { timeZone: 'America/Edmonton' })
-    .replace(' ', 'T');
-  const held = await press('hold', {
-    resourceId: unit,
-    quantity: '1',
-    interval: { kind: 'now', end: until },
-  });
-  const { bookingId } = held;
-  let { revision } = await press('confirm', {
-    bookingId,
-    bookingRevision: held.revision,
-  });
-  const go = async (verb: string, other?: string) => {
-    ({ revision } = await press(
-      verb,
-      {
-        bookingId,
-        bookingRevision: revision,
-        reason: null,
-        ...(other ? { replacementResourceId: other } : {}),
-      },
-      other,
-    ));
-  };
-  return {
-    id,
-    handOver: () => go('start'),
-    exchange: (other: string) => go('exchange', other),
-    /** What the review says of the stage the other one takes over. */
-    stage: (other: string) =>
-      w.world.runtime.entry.run(manager, (view) =>
-        w.world.runtime.operationGateway.previewExchangeStage(
-          view,
-          op(`${type}_loader_exchange`),
-          id,
-          bookingId,
-          COMPANY,
-          other,
-        ),
-      ),
-    giveBack: () => go('return'),
-    /** One of its own actions; the unit it says it moves, and how. */
-    act: async (action: string) => {
-      const reviewed = await w.review(type, id, action);
-      const line = reviewed.review.moveLines![0]!;
-      if (reviewed.grant) await w.confirm(type, action, reviewed);
-      return [line.targetRecordId, line.outcome];
-    },
-  };
-}
-const refused = async (run: Promise<unknown>) =>
-  run.then(
-    () => null,
-    (error: unknown) => (error as { code?: string }).code ?? String(error),
-  );
+const stocked = (type: Hire) => type === HIRES[0];
 const HELD = 'MODULE_RECORD_STILL_HELD';
 /** Units of the type this hire books, the stocked ones with their stock. */
 async function loaders(w: Edges, type: Hire, code: string, count = 2) {
@@ -300,34 +207,13 @@ async function loaders(w: Edges, type: Hire, code: string, count = 2) {
   if (make) await openingStock(w.world, make.stock, make.kept, String(count));
   return units;
 }
-/** The holds of a unit, with the source and the moment each began or ended. */
-async function holds(w: Edges, unit: string) {
-  const admin = new pg.Pool({ connectionString: w.world.databaseUrl });
-  try {
-    return (
-      await admin.query<{
-        holder: string;
-        source: string;
-        from: string;
-        until: string | null;
-      }>(
-        `SELECT holder_id::text AS holder, source, taken_at::text AS "from", let_go_at::text AS until
-           FROM platform.record_holds WHERE held_id=$1 ORDER BY taken_at, hold_id`,
-        [unit],
-      )
-    ).rows;
-  } finally {
-    await admin.end();
-  }
-}
-
 for (const type of HIRES)
   test(`an exchanged loader passes the hold on, and the hire acts on the one it has (${type === HIRES[0] ? 'stock moves too' : 'no stock'})`, async () => {
     const w = await shared();
     const code = type === HIRES[0] ? 'X' : 'Y';
     const UNIT = BOOKS[type];
     const [first, second] = (await loaders(w, type, code)) as [string, string];
-    const hire = await booked(w, type, `Hire ${code}`, first);
+    const hire = await booked(w, type, `Hire ${code}`, first, stocked(type));
     await hire.handOver();
     assert.deepEqual(await hire.act('start'), [first, 'move']);
     assert.equal(await refused(w.move(UNIT, first, 'take_back')), HELD);
@@ -364,7 +250,13 @@ for (const type of HIRES)
     );
     // Another hire that ends does not bring it back either, and the first
     // loader goes on its next hire meanwhile.
-    const next = await booked(w, type, `Hire ${code} next`, first);
+    const next = await booked(
+      w,
+      type,
+      `Hire ${code} next`,
+      first,
+      stocked(type),
+    );
     await next.handOver();
     assert.deepEqual(await next.act('start'), [first, 'move']);
 
@@ -406,27 +298,21 @@ test('returned before the hire ends, and exchanged twice or before the hand-over
   await hire.exchange(c);
   assert.equal(await refused(w.move(UNIT, b, 'take_back')), null);
   assert.equal(await refused(w.move(UNIT, c, 'take_back')), HELD);
-  // At a stage no action of the other one leads to, it is refused, in the
-  // review and at the press, and nothing is changed.
+  // Moved on by hand it still is the hire's, and another one would take over
+  // the stage the hire's own Start gave, not where this one is by now. (Where
+  // no action leads there: `booking-edges-exchange-return.test.ts`.)
   await w.move(UNIT, c, 'take_to_check');
-  assert.deepEqual(await hire.stage(a), {
-    entityId: entity(UNIT),
-    fromStateId: `${NS}:state.${UNIT}_available`,
-    toStateId: `${NS}:state.${UNIT}_awaiting_check`,
-    operationId: null,
-  });
-  const refusal = await hire.exchange(a).then(
-    () => 'exchanged',
-    (error: unknown) => (error as Error).message,
+  const stage = await hire.stage(a);
+  assert.deepEqual(
+    [stage?.fromStateId, stage?.toStateId, stage?.firstStateId],
+    ['available', 'out', 'awaiting_check'].map(
+      (local) => `${NS}:state.${UNIT}_${local}`,
+    ),
   );
-  assert.equal(
-    refusal,
-    'booking.exchangeNoStage',
-    'the hire was given a loader its own next action cannot move',
-  );
+  assert.equal(stage?.operationId, op(`${UNIT}_action_hand_out`));
   assert.equal(await w.state(UNIT, a), 'available');
   assert.equal((await holds(w, c)).at(-1)!.until, null);
-  // The return lets go of it; the hire's own end still moves that one.
+  // The return ends the booking; the hire's own end lets go of that one.
   await hire.giveBack();
   assert.deepEqual(await hire.act('end'), [c, 'alreadyMoved']);
   assert.equal(await w.state(UNIT, c), 'awaiting_check');

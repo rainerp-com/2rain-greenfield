@@ -471,7 +471,9 @@ export function moveStepOn(
 }
 
 /** The record this step moves: the one A's link names, or, once A's booking
- * exchanged that one, the one A has now (`unitNow`). */
+ * exchanged that one, the one A has now (`unitNow`). Only a step that starts
+ * where B can be booked takes one anew: `keeps` alone also says of a step
+ * between two stopped stages that A still has what it has. */
 async function moveTargetNow(
   client: PoolClient,
   view: LinkedStepPreviewRequest['view'],
@@ -482,7 +484,7 @@ async function moveTargetNow(
   linkedId: string,
 ): Promise<string> {
   if (!target) return linkedId;
-  const { does } = stepOf(
+  const { does, stopped } = stepOf(
     parsePinnedOperationCatalog(view.projections.operation.payload),
     source,
     step.relationId,
@@ -495,7 +497,7 @@ async function moveTargetNow(
     step.relationId,
     step.targetEntityId,
     linkedId,
-    does === 'keeps',
+    does === 'keeps' && !stopped.has(target.definition.effect.fromStateId),
   );
 }
 
@@ -1122,9 +1124,10 @@ export async function runLinkedMove(
     if (decision === 'epoch') throw refuse('tryAgain');
   }
   // In A's transaction and under B's row lock: A has B from here on, or no
-  // longer. One that had it and keeps it has it still. Before B moves, or A's
-  // own hold would keep B back.
-  if (now.does !== 'other' && !(now.does === 'keeps' && now.has))
+  // longer. One that had it and keeps it has it by this move now, which says
+  // the stage an exchanged one takes over. Before B moves, or A's own hold
+  // would keep B back.
+  if (now.does !== 'other')
     await writeHold(
       client,
       request.view.release.releaseId,

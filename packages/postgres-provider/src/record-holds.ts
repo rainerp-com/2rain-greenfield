@@ -26,6 +26,11 @@ export interface RecordHolder {
   readonly entityId: string;
   readonly recordId: string;
 }
+/** The move by which a record has another one, and the link it is about. */
+export interface HeldBy {
+  readonly operationId: string;
+  readonly relationId: string;
+}
 type Move = RegisteredTransitionOperationDefinition;
 type Catalog = readonly RegisteredOperationDefinition[];
 
@@ -161,10 +166,14 @@ export async function readHolds(
   readonly holders: readonly RecordHolder[];
   /** The asking record had one over its link before. */
   readonly had: boolean;
+  /** Where the asking record has this one: the move of its own that says so. */
+  readonly by?: HeldBy | null;
 }> {
   if (!links.length) return { holders: [], had: false };
   const { rows } = await asRuntime(client, () =>
-    client.query<{ holds: { holders: RecordHolder[]; had: boolean } }>(
+    client.query<{
+      holds: { holders: RecordHolder[]; had: boolean; by: HeldBy | null };
+    }>(
       'SELECT north_star_internal.record_holds_of($1,$2,$3,$4,$5,$6,$7) AS holds',
       [
         releaseId,
@@ -183,8 +192,9 @@ export async function readHolds(
 /**
  * The record a link stands for now. The link stays as it was signed; a booking
  * of the holder that exchanged its record (UNIT-EXCHANGE-1) has another one,
- * and that is the one the holder's own actions move and wait for. `taking`: an
- * action that takes one begins again with the link once that booking is over.
+ * and that is the one the holder's own actions move and wait for, also once
+ * that booking is returned or cancelled. `taking`: only a step that starts
+ * where the linked record can be booked begins again with the link then.
  */
 export async function unitNow(
   client: PoolClient,
@@ -262,6 +272,24 @@ export async function writeExchange(
     await action(rows[0]!.before ?? '');
     return passed;
   });
+}
+
+/**
+ * The stage into which a record's own step put the record it has: that of the
+ * step of `by`, the move its hold names. Null where the release has no such
+ * step (a record that was opened about it).
+ */
+export function stagePutBy(catalog: Catalog, by: HeldBy): string | null {
+  const move = (operationId: string | undefined) =>
+    catalog.find(
+      (one): one is Move =>
+        one.operationId === operationId &&
+        one.effect.kind === 'transitionStateEffect',
+    )?.effect;
+  const step = move(by.operationId)?.linkedSteps?.find(
+    (one) => one.operationKind === 'move' && one.relationId === by.relationId,
+  );
+  return move(step?.operationId)?.toStateId ?? null;
 }
 
 /** Carries the refusal of the unit's own action through a stock posting, which
