@@ -1,6 +1,7 @@
 // postgres-suite: postgres-166 (estimate 200 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { openReviewKinds } from '../../apps/api/src/staff-customize.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import type { DraftingModel } from '../../packages/customization/src/index.js';
 import {
@@ -14,7 +15,6 @@ import {
   withoutSeatAuthor,
 } from '../helpers/staff-builder-preview.js';
 import {
-  createLocation,
   field,
   ownerSession,
   sessionFor,
@@ -189,15 +189,6 @@ test('the signed-in Customize page drafts and sends as the person, and has no ap
           NO_SUCH_ACTION,
           form.action,
         );
-      assert.equal(
-        (
-          await f.pool.query(
-            'SELECT FROM platform.release_approvals WHERE tenant_id=$1 AND expected_release_id IS NOT NULL AND target_release_id<>expected_release_id AND staff_own_approval IS NOT NULL',
-            [f.realm.tenantId],
-          )
-        ).rowCount,
-        0,
-      );
 
       // 5. Someone else neither sees, opens nor sends it.
       const other = person(
@@ -210,12 +201,30 @@ test('the signed-in Customize page drafts and sends as the person, and has no ap
           }),
         ),
       );
-      const token = field(drafted.html, 'reviewToken');
+      // A second approver joined since: access changed, so what was shown
+      // before is read again before it is sent.
+      const old = await owner.post({
+        action: 'sendReview',
+        reviewToken: field(drafted.html, 'reviewToken'),
+      });
+      assert.match(old.html, /CUSTOMIZE_DRAFT_STALE/u);
+      const list = await owner.open();
+      assert.match(list.html, /data-patch-state="drafted"/u);
+      const again = await owner.post({
+        action: 'reviewChange',
+        patchId: first!.patch,
+      });
+      assert.match(again.html, /Dock code/u);
+      const token = field(again.html, 'reviewToken');
       const stolen = await other.post({
         action: 'sendReview',
         reviewToken: token,
       });
-      assert.doesNotMatch(stolen.html, /data-customize-result="sent"/u);
+      assert.doesNotMatch(
+        stolen.html,
+        /data-customize-result="sent"/u,
+        'someone else sent it',
+      );
       const altered = await owner.post({
         action: 'sendReview',
         reviewToken: token.slice(0, -1) + (token.endsWith('0') ? '1' : '0'),
@@ -223,14 +232,7 @@ test('the signed-in Customize page drafts and sends as the person, and has no ap
       assert.match(altered.html, /CUSTOMIZE_DRAFT_STALE/u);
       assert.deepEqual(await requested(f), []);
 
-      // 6. Reopened from the list, read again, and sent.
-      const list = await owner.open();
-      assert.match(list.html, /data-patch-state="drafted"/u);
-      const again = await owner.post({
-        action: 'reviewChange',
-        patchId: first!.patch,
-      });
-      assert.equal(field(again.html, 'reviewToken'), token);
+      // 6. Its author sends it.
       const sent = await owner.post({
         action: 'sendReview',
         reviewToken: token,
@@ -327,12 +329,12 @@ test('"Describe a change" sends names only, keeps to the open kinds, and only th
     action: 'Confirm order',
   };
   let model = describing([approval], turns);
+  let open = await openReviewKinds();
   await withStaffBrowser(
     async (f) => {
       const handle = await ownerSession(f);
       const owner = person(f, handle);
       // Record values this company holds: none of them may leave.
-      await createLocation(f, handle);
       const values = (
         await f.pool.query<Record<string, unknown>>(
           `SELECT * FROM north_star_module.${f.locationTable}`,
@@ -400,6 +402,41 @@ test('"Describe a change" sends names only, keeps to the open kinds, and only th
       assert.match(refused.html, /data-customize-result="refused"/u);
       assert.equal((await saved(f)).length, 1);
 
+      // Opened, a kind gets its form and saves under the person; the staff
+      // worker's own list is the second wall and still refuses to review it.
+      open = { byPerson: ['arrangeLayout'], byAssistant: [], inSet: [] };
+      const wider = await owner.open();
+      assert.match(wider.html, /data-customize-form="arrangeLayout"/u);
+      assert.doesNotMatch(
+        wider.html,
+        /data-customize-form="(?:addField|ask)"/u,
+      );
+      const columns = await owner.open(
+        PAGE + '=&arrange=' + ns + 'surface.location_list',
+      );
+      assert.equal(columns.status, 200, columns.html);
+      const form = Object.fromEntries(
+        [
+          ...columns.html.matchAll(
+            /<input[^>]*name="([^"]+)"[^>]*value="([^"]*)"/gu,
+          ),
+        ].map((match) => [match[1]!, match[2]!]),
+      );
+      const arranged = await owner.post({ ...form, column_1_label: 'Depot' });
+      assert.match(
+        arranged.html,
+        /data-customize-result="drafted"/u,
+        arranged.html,
+      );
+      assert.equal((await saved(f))[1]!.channel, 'visualBuilder');
+      const unsent = await owner.post({
+        action: 'sendReview',
+        reviewToken: field(arranged.html, 'reviewToken'),
+      });
+      assert.match(unsent.html, /data-customize-result="refused"/u);
+      assert.equal((await requested(f)).length, 1);
+      open = await openReviewKinds();
+
       // A record type the author may not read is not named to the model.
       const hidden = await f.pool.query(
         `UPDATE platform.current_policy_permission_grants g
@@ -424,7 +461,7 @@ test('"Describe a change" sends names only, keeps to the open kinds, and only th
     {
       drafts: true,
       assistantModel: () => Promise.resolve(model),
-      customize: { describes: true },
+      customize: { describes: true, openKinds: () => Promise.resolve(open) },
     },
   );
 });

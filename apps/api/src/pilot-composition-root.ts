@@ -1,6 +1,7 @@
 import type { StaffDrafting } from './staff-drafting.js';
 import {
   staffCustomize,
+  type OpenReviewKinds,
   type StaffCustomizeSource,
 } from './staff-customize.js';
 import { readFileSync } from 'node:fs';
@@ -155,7 +156,11 @@ export async function createPilotApplication(options: {
    * `drafting`. Absent (the default), `/?customize` is not served.
    * `describes` also offers "Describe a change" by `assistantModel`.
    */
-  customize?: StaffCustomizeSource & { readonly describes?: boolean };
+  customize?: StaffCustomizeSource & {
+    readonly describes?: boolean;
+    /** Which kinds are open; absent, `openReviewKinds`. */
+    readonly openKinds?: () => Promise<OpenReviewKinds>;
+  };
   identityCa?: Buffer;
   contactEntry?: boolean;
   /** Pinned receipt root kids (NORTHSTAR_RECEIPT_ROOT_KIDS); none, nothing verifies. */
@@ -451,6 +456,9 @@ export async function createPilotApplication(options: {
             options.customize,
             {
               key: options.rateKey,
+              ...(options.customize.openKinds && {
+                openKinds: options.customize.openKinds,
+              }),
               ...(options.customize.describes &&
                 options.assistantModel && {
                   describe: options.assistantModel,

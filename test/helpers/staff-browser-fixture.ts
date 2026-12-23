@@ -298,7 +298,10 @@ export async function withStaffBrowser<T>(
      * with STAFF_ERP_CUSTOMIZE=on (`describes`: and STAFF_ERP_ASSISTANT set
      * to changes, with `assistantModel`). A deployed fixture sets the first.
      */
-    customize?: { readonly describes?: boolean };
+    customize?: Pick<
+      NonNullable<Parameters<typeof createPilotApplication>[0]['customize']>,
+      'describes' | 'openKinds'
+    >;
     /**
      * STORAGE-ON-1: runs once the first company is installed and before the
      * staff realm is bootstrapped, the only moment the installer can add
