@@ -4,20 +4,26 @@
 -- Entry 1 keeps the company's counter to commit; entry 2 then waited for rows of somebody
 -- who waits for that counter. Cure: one plan per transaction takes, before the first entry
 -- and for all entries together, every lock that precedes the counter and that another
--- posting may hold: policy epoch; number series; item rows; stock period rows; then the
--- books rows (platform.ledger_companies) of all companies, lowest ID first, FOR NO KEY
--- UPDATE, as stock_cost_lock (0261) takes one. Every writer of an entry, Close, books
--- start, the chart, the map and stock setup take that row before any account, map,
--- balance, dimension set or counter, and only ledger_write_entry writes the last three:
--- behind the books row none of them can be held by anybody else. The records and the stock
--- identity keys stand before the plan, taken by the caller (step-locks.ts, 0056's order).
+-- posting may hold, in this order: number series; item rows; stock period rows; the books
+-- rows (platform.ledger_companies) of all companies. Rows ascending by ID and FOR NO KEY
+-- UPDATE: with FOR SHARE two plans would each hold a share and wait for the other. Every
+-- writer of an entry, Close, books start, the chart, the map, stock setup and freight take
+-- the books row before a balance, a dimension set or the counter, which only
+-- ledger_write_entry writes, and nobody holds an account or the map exclusively without
+-- it: behind the books row none of them can be held by anybody else. The records and the
+-- stock identity keys stand before the plan, taken by the caller (step-locks.ts, in the
+-- order of 0056). The release pointer and the policy epoch are not in it: whoever changes
+-- one waits for no books row.
 --
 -- 1. north_star_internal.ledger_entry_plans: what this transaction locked, written by
---    platform.ledger_plan_entries alone, in the statement that locks. No role reads or writes it.
+--    platform.ledger_plan_entries alone, in the call that locks. No role reads or writes it.
 -- 2. platform.ledger_plan_entries: takes the locks. EXECUTE for the runtime login; it gives
---    no right: each entry still needs its own grant, review and checks.
--- 3. north_star_internal.ledger_entry_planned: whether one entry is of a kind whose rows are
---    known, and has all of them in the plan, read from stored rows and not from the caller.
+--    no right: each entry still needs its own grant, review and checks. It counts entries,
+--    not steps: a slip writes one only where the company keeps its stock in the books. With
+--    fewer than two it locks nothing. It waits at most four seconds for a lock.
+-- 3. north_star_internal.ledger_entry_planned: null without a plan; else whether the entry
+--    is of a kind whose rows are known and has all of them in the plan, read from stored
+--    rows and not from the caller.
 -- 4. ledger_write_entry (0210's body, unchanged but for the tripwire and one variable).
 
 CREATE TABLE north_star_internal.ledger_entry_plans (
@@ -38,19 +44,25 @@ ALTER TABLE north_star_internal.ledger_entry_plans ENABLE ROW LEVEL SECURITY;
 ALTER TABLE north_star_internal.ledger_entry_plans FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON north_star_internal.ledger_entry_plans FROM PUBLIC;
 
--- `plan`: [{"companyId": uuid, "items": [uuid], "sequences": [text]}], one row a company.
+-- `plan`: one object a company: {"companyId": uuid, "slips": n, "items": [uuid],
+-- "invoices": n, "sequences": [text]}. Items: of the slips, and those a new record names.
 CREATE FUNCTION platform.ledger_plan_entries(released uuid, plan jsonb)
-RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET lock_timeout = '4s' AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   storage jsonb; item_table text; period_table text; series text; held uuid[]; wanted uuid[]; BEGIN
   PERFORM north_star_internal.ledger_require_writer();
   IF t IS NULL OR e IS NULL OR released IS NULL OR jsonb_typeof(plan) IS DISTINCT FROM 'array'
      OR jsonb_array_length(plan) = 0
      OR EXISTS (SELECT FROM jsonb_array_elements(plan) p WHERE jsonb_typeof(p) <> 'object'
-          OR p - ARRAY['companyId','items','sequences'] <> '{}' OR p->>'companyId' IS NULL
-          OR jsonb_typeof(p->'items') IS DISTINCT FROM 'array' OR jsonb_typeof(p->'sequences') IS DISTINCT FROM 'array')
+          OR p - ARRAY['companyId','slips','items','invoices','sequences'] <> '{}' OR p->>'companyId' IS NULL
+          OR jsonb_typeof(p->'items') IS DISTINCT FROM 'array' OR jsonb_typeof(p->'sequences') IS DISTINCT FROM 'array'
+          OR jsonb_typeof(p->'slips') IS DISTINCT FROM 'number' OR jsonb_typeof(p->'invoices') IS DISTINCT FROM 'number')
      OR (SELECT count(*) <> count(DISTINCT (p->>'companyId')::uuid) FROM jsonb_array_elements(plan) p) THEN
     RAISE EXCEPTION 'ledger.invalidPlan'; END IF;
+  -- Enrolled in between: the slip then writes an entry nobody planned, which is refused.
+  IF (SELECT sum((p->>'invoices')::integer + CASE WHEN EXISTS (SELECT FROM platform.stock_accounting_companies b
+        WHERE (b.tenant_id, b.environment_id, b.company_id) = (t, e, (p->>'companyId')::uuid)) THEN (p->>'slips')::integer ELSE 0 END)
+      FROM jsonb_array_elements(plan) p) < 2 THEN RETURN; END IF;
   -- Asked again for what is held already (the list opens itself, then its action): nothing to do.
   IF NOT EXISTS (SELECT FROM jsonb_array_elements(plan) p WHERE NOT EXISTS (
       SELECT FROM north_star_internal.ledger_entry_plans s
@@ -59,10 +71,12 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
           AND s.items @> ARRAY(SELECT i::uuid FROM jsonb_array_elements_text(p->'items') i)
           AND s.sequences @> ARRAY(SELECT q FROM jsonb_array_elements_text(p->'sequences') q))) THEN RETURN; END IF;
   -- A plan after an entry, or a second and wider one, would take locks out of order.
+  -- The counter's own row says that an entry was written, also when the setting was cleared.
   IF coalesce(current_setting('north_star.ledger_entry_written', true), '') <> '' OR EXISTS (
-      SELECT FROM north_star_internal.ledger_entry_plans s WHERE (s.tenant_id, s.environment_id, s.planned_xact) = (t, e, pg_current_xact_id())) THEN
+      SELECT FROM north_star_internal.ledger_entry_plans s WHERE (s.tenant_id, s.environment_id, s.planned_xact) = (t, e, pg_current_xact_id()))
+      OR EXISTS (SELECT FROM platform.ledger_entry_counters n WHERE (n.tenant_id, n.environment_id) = (t, e)
+        AND n.last_number > 0 AND n.xmin = pg_current_xact_id()::xid) THEN
     RAISE EXCEPTION 'ledger.oneEntryPerTransaction'; END IF;
-  PERFORM platform.lock_current_policy_epoch(t, e);
   -- The key Issue by hand takes for a series (issue-locks.ts), sorted as there.
   FOR series IN SELECT DISTINCT 'northstar.openitem:number:' || t || ':' || e || ':' || (p->>'companyId')::uuid || ':' || q
       FROM jsonb_array_elements(plan) p, jsonb_array_elements_text(p->'sequences') q ORDER BY 1 LOOP
@@ -78,9 +92,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     EXECUTE format('SELECT array_agg(i.record_id) FROM (SELECT record_id FROM north_star_module.%I'
       ' WHERE (tenant_id, environment_id) = ($1, $2) AND record_id = ANY($3) ORDER BY record_id FOR NO KEY UPDATE) i', item_table)
       INTO held USING t, e, wanted;
+    -- Of EVERY planned company: a stock movement takes one key of the whole environment
+    -- (0020), which a slip in another planned company would hold behind its period row.
     EXECUTE format('SELECT count(*) FROM (SELECT FROM north_star_module.%I WHERE (tenant_id, environment_id) = ($1, $2)'
       ' AND legal_entity_id = ANY($3) AND archived_at IS NULL ORDER BY legal_entity_id FOR NO KEY UPDATE) p', period_table)
-      USING t, e, ARRAY(SELECT (p->>'companyId')::uuid FROM jsonb_array_elements(plan) p WHERE jsonb_array_length(p->'items') > 0); END IF;
+      USING t, e, ARRAY(SELECT (p->>'companyId')::uuid FROM jsonb_array_elements(plan) p); END IF;
   PERFORM FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id) = (t, e)
     AND c.company_id IN (SELECT (p->>'companyId')::uuid FROM jsonb_array_elements(plan) p)
     ORDER BY c.company_id FOR NO KEY UPDATE;
@@ -93,10 +109,14 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 
 -- One entry against the plan of its own transaction. Only two kinds: another kind locks
 -- more rows (a credit its invoice, a supplier bill its clearing rows), so a kind is added
--- here only together with its rows in ledger_plan_entries.
+-- here only together with its rows in ledger_plan_entries. A credit note and a receipt carry
+-- the reason of Issue too: the debit of the receivable tells an invoice from them.
 CREATE FUNCTION north_star_internal.ledger_entry_planned(company uuid, kind text, lines jsonb, provenance jsonb, original uuid)
 RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
-  SELECT kind = 'posting' AND original IS NULL AND EXISTS (SELECT FROM north_star_internal.ledger_entry_plans s
+  SELECT CASE WHEN EXISTS (SELECT FROM north_star_internal.ledger_entry_plans p WHERE (p.tenant_id, p.environment_id, p.planned_xact) =
+      (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), pg_current_xact_id())
+      AND p.began_at = transaction_timestamp())
+  THEN kind = 'posting' AND original IS NULL AND EXISTS (SELECT FROM north_star_internal.ledger_entry_plans s
     WHERE (s.tenant_id, s.environment_id, s.company_id, s.planned_xact) =
         (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, pg_current_xact_id())
       AND s.began_at = transaction_timestamp()
@@ -115,7 +135,10 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
           AND EXISTS (SELECT FROM jsonb_array_elements(lines) l
             WHERE l->>'roleId' = 'northstar.ledger:role.receivable' AND l->>'side' = 'D')
           AND NOT EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'roleId' = 'northstar.ledger:role.payable')
-        ELSE false END) $$;
+          -- A line that bills what was taken holds the key of its order line (0262): no class of the plan.
+          AND NOT EXISTS (SELECT FROM platform.open_item_supplied_lines o WHERE (o.tenant_id, o.environment_id, o.item_id) =
+            (s.tenant_id, s.environment_id, (provenance->>'recordId')::uuid) AND o.origin_line_id IS NOT NULL AND o.released_at IS NULL)
+        ELSE false END) END $$;
 
 CREATE OR REPLACE FUNCTION north_star_internal.ledger_write_entry(
   released uuid, company uuid, kind text, date_basis jsonb, currency text, lines jsonb, provenance jsonb, original_entry uuid
@@ -132,12 +155,12 @@ DECLARE
   line jsonb; n bigint; account uuid; line_role text; line_class text; acct record; accepted jsonb := '[]';
   reverses uuid; planned boolean; BEGIN
   PERFORM north_star_internal.ledger_require_writer();
-  -- R4 tripwire, before lock 3. One entry that no plan covers may stand alone in a
-  -- transaction. A further entry is written only where every entry is in the plan.
+  -- R4 tripwire, before lock 3. In a transaction with a plan every entry must be in it.
+  -- Without one, one entry stands alone, as before.
   planned := north_star_internal.ledger_entry_planned(company, kind, lines, provenance, original_entry);
-  IF coalesce(current_setting('north_star.ledger_entry_written', true), '') NOT IN ('', CASE WHEN planned THEN 'planned' ELSE '' END) THEN
+  IF NOT planned OR (planned IS NULL AND current_setting('north_star.ledger_entry_written', true) = 'yes') THEN
     RAISE EXCEPTION 'ledger.oneEntryPerTransaction'; END IF;
-  PERFORM set_config('north_star.ledger_entry_written', CASE WHEN planned THEN 'planned' ELSE 'yes' END, true);
+  PERFORM set_config('north_star.ledger_entry_written', 'yes', true);
   IF released IS NULL THEN RAISE EXCEPTION 'ledger.staleRelease'; END IF;
   IF original_entry IS NOT NULL THEN
     -- OO-1: an opening mirror is only the pre-seal void of one record's carry-in.

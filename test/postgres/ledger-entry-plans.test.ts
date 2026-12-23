@@ -15,6 +15,7 @@ import {
   loadMigrations,
   runMigrations,
 } from '../../packages/postgres-provider/src/migrations.js';
+import { numberLockText } from '../../packages/postgres-provider/src/issue-locks.js';
 import { seedBusinessCalendar } from '../helpers/business-calendar-seed.js';
 import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
@@ -121,7 +122,11 @@ test('several entries of one transaction', async (t) => {
           c: Company,
           record: string,
           day: string,
-          options: { readonly credit?: number; readonly payable?: true } = {},
+          options: {
+            readonly credit?: number;
+            readonly payable?: true;
+            readonly turned?: true;
+          } = {},
         ) =>
           client.query(
             "SELECT north_star_internal.ledger_write_entry(gen_random_uuid(),$1,'posting',$2,'CAD',$3,$4,NULL)",
@@ -129,35 +134,50 @@ test('several entries of one transaction', async (t) => {
               c.id,
               JSON.stringify({ civil: day }),
               JSON.stringify(
-                options.payable
+                options.turned
                   ? [
                       {
-                        accountId: c.receivable,
-                        roleId: role('receivable'),
+                        accountId: c.revenue,
+                        roleId: role('revenue'),
                         side: 'D',
                         amount: 100,
                       },
                       {
-                        accountId: c.payable,
-                        roleId: role('payable'),
+                        accountId: c.receivable,
+                        roleId: role('receivable'),
                         side: 'C',
                         amount: 100,
                       },
                     ]
-                  : [
-                      {
-                        accountId: c.receivable,
-                        roleId: role('receivable'),
-                        side: 'D',
-                        amount: 100,
-                      },
-                      {
-                        accountId: c.revenue,
-                        roleId: role('revenue'),
-                        side: 'C',
-                        amount: options.credit ?? 100,
-                      },
-                    ],
+                  : options.payable
+                    ? [
+                        {
+                          accountId: c.receivable,
+                          roleId: role('receivable'),
+                          side: 'D',
+                          amount: 100,
+                        },
+                        {
+                          accountId: c.payable,
+                          roleId: role('payable'),
+                          side: 'C',
+                          amount: 100,
+                        },
+                      ]
+                    : [
+                        {
+                          accountId: c.receivable,
+                          roleId: role('receivable'),
+                          side: 'D',
+                          amount: 100,
+                        },
+                        {
+                          accountId: c.revenue,
+                          roleId: role('revenue'),
+                          side: 'C',
+                          amount: options.credit ?? 100,
+                        },
+                      ],
               ),
               JSON.stringify({
                 sourceTypeId: 'example.sales:entity.invoice',
@@ -174,6 +194,7 @@ test('several entries of one transaction', async (t) => {
           client: PoolClient,
           companies: readonly Company[],
           sequences: readonly string[] = ['invoices'],
+          invoices = 2,
         ) =>
           client.query(
             'SELECT platform.ledger_plan_entries(gen_random_uuid(),$1)',
@@ -181,7 +202,9 @@ test('several entries of one transaction', async (t) => {
               JSON.stringify(
                 companies.map(({ id }) => ({
                   companyId: id,
+                  slips: 0,
                   items: [],
+                  invoices,
                   sequences,
                 })),
               ),
@@ -379,7 +402,8 @@ test('several entries of one transaction', async (t) => {
                 what,
               );
             };
-            const [a, b, other, abroad] = [
+            const [a, b, taken, other, abroad] = [
+              await numbered(c),
               await numbered(c),
               await numbered(c),
               await numbered(c, 'other'),
@@ -413,6 +437,53 @@ test('several entries of one transaction', async (t) => {
               await plan(w1, [c]);
               await post(w1, c, a, at);
               await post(w1, c, b, at, { payable: true });
+            });
+            await refused(
+              'a credit note or a receipt, whose series is in the plan',
+              async () => {
+                await plan(w1, [c]);
+                await post(w1, c, a, at);
+                await post(w1, c, b, at, { turned: true });
+              },
+            );
+            await refused(
+              'an invoice that bills what was taken, which holds the key of its order line',
+              async () => {
+                await admin.query('SET session_replication_role = replica');
+                await admin.query(
+                  `INSERT INTO platform.open_item_supplied_lines(tenant_id,environment_id,legal_entity_id,item_id,line_id,line_revision,
+                     counterparty_id,currency,supplier,supply_key,sources,invocation_id,quantity_line_id,origin_line_id,quantity,amount_minor,consume_once)
+                   VALUES ($1,$2,$3,$4,gen_random_uuid(),1,gen_random_uuid(),'CAD','northstar.docgen:capability.generate','k',
+                     '[{"recordId":"r"}]',gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),1,100,true)`,
+                  [tenant, environment, c.id, taken],
+                );
+                await admin.query('RESET session_replication_role');
+                await plan(w1, [c]);
+                await post(w1, c, a, at);
+                await post(w1, c, taken, at);
+              },
+            );
+            await refused(
+              'an entry nobody planned, after the marker was cleared',
+              async () => {
+                await plan(w1, [c]);
+                await post(w1, c, a, at);
+                await withoutTripwire(w1);
+                await post(w1, c, other, at);
+              },
+            );
+            await refused(
+              'a plan after an entry whose marker was cleared',
+              async () => {
+                await post(w1, c, a, at);
+                await withoutTripwire(w1);
+                await plan(w1, [c]);
+              },
+            );
+            await refused('a plan for one entry is no plan', async () => {
+              await plan(w1, [c], ['invoices'], 1);
+              await post(w1, c, a, at);
+              await post(w1, c, b, at);
             });
             await refused('a journal by hand', async () => {
               await plan(w1, [c]);
@@ -534,6 +605,37 @@ test('several entries of one transaction', async (t) => {
         );
 
         await t.test(
+          'the plan holds the very key Issue by hand takes for a series, and the books alone: a second plan waits instead of sharing',
+          async () => {
+            const c = await company();
+            await w1.query('BEGIN');
+            await w2.query('BEGIN');
+            try {
+              await plan(w1, [c]);
+              const { rows } = await w2.query<{ free: boolean }>(
+                'SELECT pg_try_advisory_xact_lock(hashtextextended($1,0)) AS free',
+                [
+                  numberLockText(
+                    { tenantId: tenant, environmentId: environment },
+                    c.id,
+                    'invoices',
+                  ),
+                ],
+              );
+              assert.equal(rows[0]!.free, false, 'another key than Issue');
+              const shared = await w2.query(
+                'SELECT 1 FROM platform.ledger_companies WHERE company_id=$1 FOR SHARE SKIP LOCKED',
+                [c.id],
+              );
+              assert.equal(shared.rowCount, 0, 'the books row can be shared');
+            } finally {
+              await w1.query('ROLLBACK');
+              await w2.query('ROLLBACK');
+            }
+          },
+        );
+
+        await t.test(
           'nobody but the function writes a plan, and it plans nothing outside the caller’s tenant',
           async () => {
             const c = await company();
@@ -555,7 +657,13 @@ test('several entries of one transaction', async (t) => {
                   'SELECT platform.ledger_plan_entries(gen_random_uuid(),$1)',
                   [
                     JSON.stringify([
-                      { companyId: c.id, items: [], sequences: [] },
+                      {
+                        companyId: c.id,
+                        slips: 0,
+                        items: [],
+                        invoices: 2,
+                        sequences: [],
+                      },
                     ]),
                   ],
                 ),
