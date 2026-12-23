@@ -1,5 +1,28 @@
 Verdict: ACCEPT
-8e3663f051c7978b6688b6cd814f7ff11d8fe55c
+97b53a8aedbc505a1cb0112ac2af270b07b89017
+
+STEPS-2, addition of 2026-12-23: only f587ee432..97b53a8ae (8 files) was read here. Everything below "Round 2" was judged at 8e3663f05. Read only, nothing was run.
+
+## The difference f587ee432..97b53a8ae
+- Blocking defects: none. No engine, posting, lock, right or stored choice changed. Only words, one eligibility question, controls and the record.
+- The button a refusal names is now asked first: the person's own right to that action, in the company of the page, through the same question every page asks (`previewTaskEligibility`). A "no", a failed answer or no company leaves it out.
+- It gives nothing away. Only the label of an action the person may press is said. Otherwise the page says "No other action that you may press leads to the stage", which does not tell whether one exists. No record is named or read for it.
+- The three small points about words are done: "it does not bill either" or "it takes no parts either", a way on for a job whose lines are all 0.00 (followed to Done in W8), and the approver is told when the invoice's page has no table of lines.
+- The control of the stock engine was wrong in the earlier tip, and my reading missed it. The database already refuses its commit in the review (0105), so P4 never reaches the old words. It now names the five tests it stops.
+- All 49 controls of STEPS-1 and STEPS-2 match once with existing titles, here and in the tree git makes with 263. The two open points "before the last commit" are closed; the gates are the lane's own report.
+
+## Merging it into batch 263 (read against 088454c48)
+Yes, it may be merged. The product code merges by itself. Two conflicts, neither in product code:
+1. `test/unit/g16-linked-reads-s2.test.ts`: keep 263's side everywhere. Its places in the list (7, 6, 4, 10) are right for its 14 files; this packet's (6, 5, 8) are wrong there. `step-postings.ts` is already in 263's list.
+2. `docs/execution/packets/STEPS-2.md`: take this packet's gates and limits, keep what 263 added.
+Then run in 263: `step-posting-words`, `step-posting`, both unit files, and the control `step-stock-commits-alone`. 263 has its old form now, which would not be red for the reason it names.
+
+## Small points of the difference (none holds up the merge)
+1. No test shows that a button the person may not press is left out: the tests press as Ana, who may do all. Add one with a person without the right to "Write off", and a control that drops the question.
+2. "It does not bill either" compares the exact step. If the other action bills by another button's step, the sentence is untrue.
+3. Point 6 of the join list below (empty end stages) does not stand any more: in 263 every action must have an end stage.
+
+## Round 2, judged at 8e3663f05 (kept as written)
 
 STEPS-2, review round 2 (round 1 is kept as STEPS-2.r1.md). Judged: d48884b07..8e3663f05, 44 files. The tip moved from 0f12849b4 to 8e3663f05 while I read ("nothing to take or to bill"); that commit is judged too. Read only: no test, database, browser or function was run in this round.
 
