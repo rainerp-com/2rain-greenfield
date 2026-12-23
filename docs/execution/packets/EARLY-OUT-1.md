@@ -2,7 +2,7 @@
 
 Status: STOP (review round 2 is answered; the last gates are running)
 CI tier: pending full
-Branch `packet/EARLY-OUT-1` from `packet/BATCH-256` with `packet/RATE-START-1` 48c013864, and since round 2 `packet/BATCH-258` 73b99c129 merged. For batch 259. Money: Critical. No migration, permission, grant, Customize change kind, AI exception or dependency. Surface reader 165; shards 266 and 267 (273 to 275 in the lane).
+Branch `packet/EARLY-OUT-1` from `packet/BATCH-256` with `packet/RATE-START-1` 48c013864, and since round 2 `packet/BATCH-258` 18f22d472 merged (its later tip, with UNIT-EXCHANGE-1, is for the join). Review round 3: ACCEPT at d7f9cfcad; since then only controls, 258's test repairs and this record. For batch 259. Money: Critical. No migration, permission, grant, Customize change kind, AI exception or dependency. Surface reader 165; shards 266 and 267 (273 to 275 in the lane).
 
 ## What exists, what was missing, what is built
 - Exists: a rule on the actual time refuses every bill when the hand-over is before the agreed start ("Change its start to ...").
@@ -29,25 +29,24 @@ Branch `packet/EARLY-OUT-1` from `packet/BATCH-256` with `packet/RATE-START-1` 4
 2. Back before the agreed start: 75.00 from the hand-over; refused from the agreed start, and the way out the sentence names bills 75.00.
 3. Issued, voided and billed again: the same line. Corrected across the agreed start after an issued bill, both ways, with prices doubled since: the first bill stands and 56 days cost 2,000.00 at the first prices, in one press.
 4. On PostgreSQL, two bills of 28 days with the start moved between them, dearer prices, then moved again and put back: nothing more, by an edited agreed start and by a corrected hand-over. A rule older than the choice, agreed start corrected by an hour: 2,100.00 and 1,000.00 stay (420.00 and 200.00 more before).
-5. At random, pure: 420 hires (early, exact, late) add up to one bill of the whole hire; 320 corrected once; 600 with two or three moves, bills issued, credited, drafted, voided; 150 with a new price list each month and moves of hours (483).
-   **New:** 400 hires moved by whole days, a price from any day between the bills: 1,948 bills are what a model that prices each day alone says, 148 are refused where it has no answer (putting the start back always works), and one press comes to the model's sum too.
+5. At random, pure: 420 hires (early, exact, late) add up to one bill of the whole hire; 320 corrected once; 600 with two or three moves, bills issued, credited, drafted, voided; 150 with a new price list each month and moves of hours (483). **New:** 400 hires moved by whole days, a price from any day between the bills: 1,948 bills are what a model that prices each day alone says, 148 are refused where it has no answer (putting the start back always works), and one press comes to the model's sum too.
 6. 300 random histories with no moved start, with and without the carried prices: the same bytes, identities and amounts.
 7. The form, preview, approver, assistant and staff worker carry the same choice. A form drawn before the choice still posts and keeps "ask".
 8. An older program refuses a release that states the choice.
 9. On PostgreSQL, reviewed while the unit is out: B1 6,600.00 billed each week; B2 4,200.00, then 6,900.00 after the start moved to before the price; the refusal by name.
-10. Beside "as soon as the 28-day price is reached": out an hour early, 1,000.00, corrected to twelve hours late: 7,000.00 to day 200, on PostgreSQL and pure. 200 random hires, each corrected three times: every one equals one bill. Ten days later: "billed too much so far", 300.00, and later bills take it off; under another rule it is refused.
+10. Beside "as soon as the 28-day price is reached": out an hour early, 1,000.00, corrected to twelve hours late: 7,000.00 to day 200, on PostgreSQL and pure. 200 random hires, each corrected three times: every one equals one bill. Ten days later: "billed too much so far", 300.00, and later bills take it off; under another rule it is refused aloud (listed below).
 
 ## Limits, listed
 - **Several units**: three units on one booking are proven on the pure engine only. The form books one named unit per record, so PostgreSQL has one unit per record.
 - A record billed by two rules, one of them older: the older one still refuses all of it, by name.
 - A recurring fee, charged from the hand-over: a corrected hand-over moves its periods, so issued fees must be voided first. It says so. The form makes no such fee.
-- Meter readings taken before the agreed start stay pending when time is charged from it. The form makes no meters.
-- The general Customize form for `bindRatePlan` offers neither this choice nor the early-return one; the signed-in price form and the assistant do.
+- Meter readings taken before the agreed start stay pending when time is charged from it (the form makes no meters). The general Customize form for `bindRatePlan` offers neither this choice nor the early-return one; the signed-in price form and the assistant do.
 - The booking itself still refuses a hand-over before the booked time, so an early one is booked from the earlier hour.
 - **One billed day decides the price of its whole new month**, and after a move of more than a day even one billed hour: a month can cost 3,100.00 instead of 6,200.00 after the price doubled. In the customer's favour when prices rose. Listed for the owner, not changed.
+- **A start moved days LATER, under a rule without the 28-day trigger, is refused aloud** ("already issued more than the record now owes") until those bills are voided or the start is put back, also when the whole time already costs more: 2,000.00 billed, 4,600.00 owed, refused. Older than this packet.
+- **After such a move under the 28-day trigger no invoice line names the days between**: "day 0 to 28", then "day 31 to 59". The money is right (2,100.00 for 57 days).
 - Lines billed before this packet whose start had already moved do not say it; their start is read from their dates.
-- N3: "no time to charge" also stops a once-only fee of the same Generate. N4: back before the agreed start and asked before that hour: "not due yet". N5: the last bill still says "Out since". N7: a once-only rule shows the sentence about time. N9 (older): an hour/day/week set month by month across the spring clock change can end in "cover state limit exceeded", without a sentence.
-- The sentence before the yes stands on the page only: the assistant's plan does not carry it.
+- N3: "no time to charge" also stops a once-only fee of the same Generate. N4: back before the agreed start and asked before that hour: "not due yet". N5: the last bill still says "Out since". N7: a once-only rule shows the sentence about time. N9 (older): an hour/day/week set month by month across the spring clock change can end in "cover state limit exceeded", without a sentence. The sentence before the yes stands on the page only: the assistant's plan does not carry it.
 
 ## For the owner ("Owner may change")
 1. "Charge from the agreed start" is offered first. A rule already live keeps asking for the start to be changed. To choose, roll it back and make it again: **it then has no prices until they are entered again, and every hire billed under the old one and still out, also one that went out on time, is refused at its next bill until those bills are voided. So change it when no billed hire is out.**
@@ -55,24 +54,24 @@ Branch `packet/EARLY-OUT-1` from `packet/BATCH-256` with `packet/RATE-START-1` 4
 3. A start moved by days after a price change: a pricing month that holds ONE billed day keeps that day's price for all of it (3,100.00 instead of 6,200.00). The alternative is to let a part below one day, or below some days, not count.
 
 ## Joined with BATCH-258
-- **One billing truth** (`reviewArrearsCharges`): the start, the refusals, the service end, back before the start, the checkpoint (left alone under `orWhen`), the carried prices; only then BILL-AT-CAP-1's copy of the evidence, its review and "billed too much". One function words every refusal of the calculation, in all three places that ask it.
+- **One billing truth** (`reviewArrearsCharges`): the start, the refusals, the service end, back before the start, the checkpoint (left alone under `orWhen`; no control can show it, because BILL-AT-CAP-1's `unbilledPeriod` finds the next period either way), the carried prices; only then BILL-AT-CAP-1's copy of the evidence, its review and "billed too much". One function words every refusal of the calculation, in all three places that ask it.
 - **A line keeps** `pricedAt`, `reached`, `startedAt` or `agreedAt`, and `quantity`. `refuseStoppedCharge` stays first.
 - **BOOKED-STAGES-1.** `hoursNotBillable` leaves out rules that made the choice from its `early` part only. `movedAcrossPrices`, `movedBeforePrices` and `returnedBeforeStart` name the action that makes a locked record editable; not where the way out is a void or the hand-over.
-- Its `rate-remade-world.ts` replaces this branch's copy. `lineFence` needs `coverage` and `set`; `coverageEvidence` returns `billedFrom`.
-- **For DAILY-STEP:** ask the review what is due, never the agreed start.
+- Its `rate-remade-world.ts` replaces this branch's copy. `lineFence` needs `coverage` and `set`; `coverageEvidence` returns `billedFrom`. For DAILY-STEP: ask the review what is due, never the agreed start.
 
 ## Controls (`test/evidence/EARLY-OUT-1.expected-red.json`, 21)
-`eo1-hour-before-start-charged`, `eo2-start-not-moved`, `eo2-refusals-left-out`, `eo3-old-rule-clamped`, `eo4-no-choice-becomes-a-choice`, `eo5-moved-months-priced-anew`, `eo6-old-reader-admits`, `eo7-approver-not-told`, `eo8-rule-remade-with-other-start`, `eo9-start-not-kept-with-line`, `eo10-line-silent`, `eo11-only-the-first-start-carried`, `eo12-agreed-start-edited-prices-anew`, `eo13-billed-period-loses-its-checkpoint`, `eo14-two-prices-guessed`, `eo15-early-hours-untold`. New: `eo16-new-month-at-old-price` (B1), `eo17-carried-price-not-applied-yet` (B2), `eo18-reached-line-without-its-start` (nothing is ever billed again), `eo19-too-much-from-other-start`, `eo20-hours-said-not-billable`.
+`eo1-hour-before-start-charged`, `eo2-start-not-moved`, `eo2-refusals-left-out`, `eo3-old-rule-clamped`, `eo4-no-choice-becomes-a-choice`, `eo5-moved-months-priced-anew`, `eo6-old-reader-admits`, `eo7-approver-not-told`, `eo8-rule-remade-with-other-start`, `eo9-start-not-kept-with-line`, `eo10-line-silent`, `eo11-only-the-first-start-carried`, `eo12-agreed-start-edited-prices-anew`, `eo13-billed-period-loses-its-checkpoint`, `eo14-two-prices-guessed`, `eo15-early-hours-untold`. New: `eo16-new-month-at-old-price` (B1), `eo17-carried-price-not-applied-yet` (B2), `eo18-reached-line-without-its-start` (shows a refusal said aloud, "counted it from another start", not billing that stops in silence), `eo19-too-much-from-other-start`, `eo20-hours-said-not-billable`.
 @@CONTROLS@@
 
-## Gates (round 1)
-- PostgreSQL (Node 22.22.2, sandbox PostgreSQL 16), 48 files, 257 passed, 0 failed: `early-out-moves` 8 (new), `early-out` 8, `rate-start` 8, `-corrections` 10, `rate-rule-remade` 9, `rate-card` 18, `rate-price-form` 9, `customer-price-form` 15, all 22 `billing-*` 107, the four `charge-so-far*` 20, `booking-times` 5, `booking-slot-tracked` 2, `-ui-tasks` 4, `rental-invoice-journey` 5, `engine-role-binding` 5, `build-eval-rate-plans` 6, `staff-stored-charge` 2, `time-billing` 10, `narrow-screens-charges` 1, `owner-clicks-rental` 1, `three-in-one-rental`, `-together`, `-rates`, `-long-rates` 1 each (the last two failed first on RATE-START-1's new sentence; they now read it as BATCH-258 does).
-- Unit 3,431 (three core shards) and compile-perf 5; integration 475, compiler 236; 0 failed. Architecture 403 passed, 6 failed: the known six. The walkthrough shard did not run (it waited for the architecture lock).
-- Typecheck, production build, eslint and prettier on touched files, boundaries, app release, `regen-shared --check`, `expected-red validate` (5,408): green.
-- Before it, by the build lane at 895846d5e: 31 PostgreSQL files 201 passed, unit 3,808, integration 475, compiler 243, 0 failed; architecture 403 passed and the six that also fail on `packet/BATCH-256` in a sandbox (real Docker, a user other than root).
+## Gates (round 2, joined with BATCH-258; Node 22.22.2, sandbox PostgreSQL 16)
+- PostgreSQL, 67 files, 350 passed, 0 failed: `early-out-earlier` 5 (new), `early-out-moves`, `early-out`, `booked-stages*`, `bill-at-cap*`, `ready-to-bill*`, `rate-*`, every `billing-*`, `charge-so-far*`, `generate-pool`, `pool-of-one`, `customer-price-form`, `time-billing*`, `rated-sources`, `builder-line-billing`, `rental-invoice-journey`, `staff-stored-charge`, `engine-role-binding`, `build-eval-rate-plans`, `narrow-screens-charges`, `booking-times`, `booking-slot-tracked`, `-ui-tasks`, `owner-clicks-rental`, `-rate-card`, `-bill-at-cap`, `-booked-stages`, `three-in-one-rental`, `-rates`, `-long-rates`, `-together`, `-money-in`. After they started, one comment moved and 258's test repairs came in.
+- Unit 3,561 passed, 1 failed (below), compile-perf 5 (alone on the machine; it runs out of time beside other suites), walkthroughs 482, integration 475, compiler 237.
+- **Two tests are red by the promised shard numbers alone**: `pack-postgres-shards` "the tree is packed" and architecture "numbered 1..N without a gap", because 273 to 275 leave a gap here. With 265 to 267 the first is green (tried, not committed); the join packs them.
+- Architecture 402 passed, 7 failed: that one and the known six (real Docker, a user other than root).
+- Typecheck, production build, app and demo release, eslint and prettier on touched files, `regen-shared --check`, `expected-red validate`: green.
 
 ## Not verified
-Full CI and GitHub's 256 MB database (the two new files peak at 122 MB). Whether the live assistant follows the guidance (no model call). `check:language-coverage` and `check:reachability` need a whole CI run. The joins above were read, not run.
+Full CI and GitHub's 256 MB database (the three new files peak at 124 MB). Browser specs. Whether the live assistant follows the guidance (no model call). `check:language-coverage` and `check:reachability` need a whole CI run. Several units, meters and recurring fees with a moved start are proven on the pure engine only.
 
 ## Test it yourself
 1. Customize, "Price rule for ...": per day, every 28 days, "When it goes out earlier than agreed": "Charge from the hand-over". Send, approve, enter 100.
