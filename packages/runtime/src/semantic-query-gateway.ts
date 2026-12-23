@@ -779,7 +779,9 @@ export class SemanticQueryGateway {
       return;
     const group = map.data.body.group;
     if (group?.fieldType !== 'relation') return;
-    const target = registeredQueryFromPinnedView(view, group.queryId);
+    const target = await this.#dependentAsRead(view, group.queryId, [
+      group.titleFieldId,
+    ]);
     if (
       !target ||
       target.queryType !== 'list' ||
@@ -1967,7 +1969,7 @@ export class SemanticQueryGateway {
           [intervalSource.relationId],
         ],
       ] as const) {
-        const dep = registeredQueryFromPinnedView(view, queryId);
+        const dep = await this.#dependentAsRead(view, queryId, fieldIds);
         if (
           !dep ||
           !fieldIds.every((id) => dep.selections.some((s) => s.fieldId === id))
@@ -1998,9 +2000,10 @@ export class SemanticQueryGateway {
     let windowAuthority: SemanticQueryExecutionRequest['windowAuthority'];
     if (windowAsk && definition.queryType === 'list' && definition.readModel) {
       const allowed = async (key: string, fields: string[]) => {
-        const dep = registeredQueryFromPinnedView(
+        const dep = await this.#dependentAsRead(
           view,
           definition.readModel!.queries[key]!.targetId,
+          fields,
         );
         if (
           !dep ||
@@ -2164,6 +2167,32 @@ export class SemanticQueryGateway {
       !(await mayReadItemCosts(this.currentPolicy, view, startsPriceOf))
       ? costs
       : new Set();
+  }
+
+  /**
+   * COST-HIDDEN-1: a query that another one reads titles, labels or facts
+   * from (a map's groups, a timeline, a booking window), without what tells an
+   * item's cost to a person who may not read it: a field that is gone is one
+   * the query does not state. The right is asked only when `fieldIds` or the
+   * query's own filter name a cost.
+   */
+  async #dependentAsRead(
+    view: IssuedRequestRuntimeView,
+    queryId: string,
+    fieldIds: readonly string[],
+  ): Promise<RegisteredQueryDefinition | undefined> {
+    const dependent = registeredQueryFromPinnedView(view, queryId);
+    const costs = itemCostFieldIds(view);
+    if (
+      !dependent ||
+      !namesField(
+        [fieldIds, dependent.filter, dependent.filterPlan ?? null],
+        costs,
+      ) ||
+      (await mayReadItemCosts(this.currentPolicy, view))
+    )
+      return dependent;
+    return dependentQueryWithoutFields(view, queryId, costs);
   }
 
   /**
