@@ -1,7 +1,7 @@
 # LOT-SERIAL-2 — Lots and serial numbers on every way stock moves, and one page that says where a number went
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51266147224
 Branch `packet/LOT-SERIAL-2` from `packet/BATCH-254` (tip `1e96c8c14` merged) with LOT-SERIAL-1 `e8e7635ba`. Critical: kernel. The owner's yes of 2026-12-22 is recorded in ADR-0016 v2 (Accepted). **Migration 0244** (0237 on this branch; BATCH-257 renumbered it) is LOT-SERIAL-1's own, rewritten here; no other. Readers 154 (page) and 155 (operation), 147 and 148 on this branch. No permission or grant is added; one is gone (`stock_tracking_enable`).
 
 ## What existed, what was missing, the slice (≤20 lines)

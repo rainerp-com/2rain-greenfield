@@ -39,10 +39,10 @@ export {
 
 /** A lower runtime would let a refused move through. Operation family; next
  * above the base's top, renumbered at merge. */
-export const MOVE_CONDITION_OPERATION_READER = 161;
+export const MOVE_CONDITION_OPERATION_READER = 183;
 /** GREEN-TAG-1: the three conditions on the record's own lines, parts and
  * clocks; a runtime that cannot read them refuses the catalog. */
-export const OWN_WORK_CONDITION_OPERATION_READER = 163;
+export const OWN_WORK_CONDITION_OPERATION_READER = 185;
 /** FACTS-1: the records that link here, and a count of the lines. */
 export const RECORD_FACT_OPERATION_READER = 174;
 

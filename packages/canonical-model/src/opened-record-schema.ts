@@ -11,7 +11,7 @@ import { z } from 'zod';
 
 /** A lower runtime would make the step and open nothing. Operation family;
  * next above the base's top, renumbered at merge. */
-export const OPENED_RECORD_OPERATION_READER = 162;
+export const OPENED_RECORD_OPERATION_READER = 184;
 /** Most lines one opened record is given. */
 export const OPENED_RECORD_LINE_CAP = 100;
 

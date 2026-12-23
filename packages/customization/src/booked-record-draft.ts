@@ -30,6 +30,11 @@ import { editableStageLabels } from './signed-terms.js';
 import { draftMoveApproval } from './move-approval-draft.js';
 import { NAMED_APPROVER_WAITS } from './render.js';
 import { CONSENT_REVISION_UNREAD } from './signature-consent.js';
+import {
+  slotExchangeMember,
+  slotExchangeSentence,
+} from './booking-slot-exchange.js';
+import { allowsExchange } from './stocked-booking-draft.js';
 import { openDocument } from './linked-document-draft.js';
 import {
   parseCustomizationPatch,
@@ -92,6 +97,8 @@ export interface BookedRecordChoice {
   /** The document the customer signs; it needs the stages, and the action that
    * waits is always this design's own Contract. */
   readonly contract?: ContractChoice;
+  /** UNIT-EXCHANGE-1: the booked one can be exchanged for another. */
+  readonly exchange?: true;
 }
 
 export interface BookedApproval {
@@ -537,6 +544,8 @@ export function draftBookedRecord(
     ...base,
     ...booking,
     ...(moved ?? []),
+    // After the stock link: an exchange moves what the hand-over moves.
+    ...(choice.exchange ? [slotExchangeMember(slot.slotId, true)] : []),
     ...(choice.stages
       ? stageMembers(before, entity, label, slot, choice.approval)
       : []),
@@ -1007,6 +1016,7 @@ export function matchesBookedRecord(
   // Its parts by what they are, never by place; the rebuild below then
   // compares the whole change, so nothing found here is trusted.
   const members = parsed.patch.patches;
+  const exchange = members.some((member) => allowsExchange(member));
   const slot = members.find((m) => m.kind === 'declareBookingSlot');
   if (slot?.kind !== 'declareBookingSlot') return false;
   const ownerId = slot.choices.owner.entityId;
@@ -1062,6 +1072,7 @@ export function matchesBookedRecord(
         ...(Object.keys(approval).length && { approval }),
         ...(amounts.length && { amounts }),
         ...(contract && { contract }),
+        ...(exchange && { exchange: true as const }),
       },
       contractConsentRevision(members) ?? undefined,
     ),
@@ -1174,6 +1185,15 @@ export function bookedRecordSentences(
       : []),
     ...(choice.contract
       ? contractSentences(label, waiting(choice.contract))
+      : []),
+    ...(choice.exchange
+      ? [
+          slotExchangeSentence({
+            role: booked,
+            ownerLabel: label,
+            resourceLabel: booked,
+          }),
+        ]
       : []),
     ...(choice.stock
       ? [

@@ -105,6 +105,11 @@ import {
   type SlotStockTarget,
 } from '../../../packages/customization/src/booking-slot-stock.js';
 import {
+  draftSlotExchange,
+  slotExchangeSentence,
+  type SlotExchangeTarget,
+} from '../../../packages/customization/src/booking-slot-exchange.js';
+import {
   SUGGESTED_WORK_LOG_CHOICES,
   workLogIds,
   workLogRevision,
@@ -291,6 +296,7 @@ interface CustomizationTargets {
   readonly bookingSlotTasks?: ServiceTargets['bookingSlotTasks'];
   readonly bookingSlotStock?: ServiceTargets['bookingSlotStock'];
   readonly bookingSlotPeriods?: ServiceTargets['bookingSlotPeriods'];
+  readonly bookingSlotExchange?: ServiceTargets['bookingSlotExchange'];
   readonly bookableResources?: ServiceTargets['bookableResources'];
   readonly bookingOwners?: ServiceTargets['bookingOwners'];
   readonly workLogs?: ServiceTargets['workLogs'];
@@ -1392,6 +1398,27 @@ export async function renderCustomizeScreen(
             ),
           );
         }
+        if (
+          submission.kind === 'addBookingSlotTasks' &&
+          submission.exchangeAction
+        )
+          return drafted(
+            await service.draft(
+              draftSlotExchange(
+                (await loadTargets()).bookingSlotExchange ?? [],
+                {
+                  action:
+                    submission.exchangeAction === 'stopExchange'
+                      ? 'stopExchange'
+                      : 'allowExchange',
+                  slotId: String(submission.slotId ?? ''),
+                },
+              ),
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
         if (submission.kind === 'addBookingSlotTasks') {
           const targets = (await loadTargets()).bookingSlotTasks ?? [];
           return drafted(
@@ -2269,6 +2296,7 @@ function overviewGroups(
         bookingSlotTasksForms(targets.bookingSlotTasks ?? []),
         bookingSlotStockForms(targets.bookingSlotStock ?? []),
         bookingSlotPeriodForms(targets.bookingSlotPeriods ?? []),
+        bookingSlotExchangeForms(targets.bookingSlotExchange ?? []),
         bookingStatesForms(targets.bookingStates ?? []),
         resourcePlanForms(targets.bookingRules?.blocks ?? []),
         metricPicker(targets),
@@ -3960,6 +3988,10 @@ function describe(patch: PatchSummary): string {
       return 'Booking role: adds Hold, Confirm and Cancel';
     case 'addBookingSlotTasks': {
       const { choices } = patch as { choices?: object };
+      if (choices && 'exchange' in choices)
+        return choices.exchange
+          ? 'The booked record can be exchanged for another'
+          : 'The booked record can no longer be exchanged';
       return choices && 'stock' in choices
         ? choices.stock
           ? 'Hand over and Return move stock'
@@ -6598,6 +6630,39 @@ function bookingSlotPeriodForms(targets: readonly SlotPeriodTarget[]): string {
           ? `<form method="post"><fieldset class="panel"><legend>Stop taking the hours of ${on} from its dates</legend><p>Hold asks for both times again. Bookings stay as they are.</p>${head}<input type="hidden" name="periodAction" value="leavePeriod"><button>Review removal</button></fieldset></form>`
           : ''
       }`;
+    })
+    .join('');
+}
+
+/** UNIT-EXCHANGE-1: whether a tracked role's booked record can be exchanged. */
+function bookingSlotExchangeForms(
+  targets: readonly SlotExchangeTarget[],
+): string {
+  return targets
+    .map((t) => {
+      const name = `${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}`;
+      const form = (
+        action: string,
+        legend: string,
+        words: string,
+        button: string,
+      ) =>
+        `<form method="post"><fieldset class="panel"><legend>${legend}</legend><p>${escapeHtml(words)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}"><input type="hidden" name="exchangeAction" value="${action}"><button>${button}</button></fieldset></form>`;
+      if (t.allowed)
+        return form(
+          'stopExchange',
+          `Stop exchanging ${name}`,
+          `The Exchange button goes. A ${t.resourceLabel} that is out stays out, and its Return works as before.`,
+          'Review removal',
+        );
+      return t.problem
+        ? `<fieldset class="panel"><legend>Exchange ${name}</legend><p>${escapeHtml(t.problem)}</p></fieldset>`
+        : form(
+            'allowExchange',
+            `Exchange ${name}`,
+            slotExchangeSentence(t),
+            'Review exchange',
+          );
     })
     .join('');
 }

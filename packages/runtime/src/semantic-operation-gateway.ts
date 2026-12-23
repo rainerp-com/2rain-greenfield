@@ -838,7 +838,8 @@ export interface IssueReviewRequest {
   readonly company: string;
 }
 
-/** UNIT-STOCK-2: a stock-linked Hand over or Return, reviewed before it runs. */
+/** UNIT-STOCK-2: a stock-linked Hand over, Return or Exchange, reviewed before
+ * it runs. */
 export interface UnitStockPreviewRequest {
   readonly view: IssuedRequestRuntimeView;
   readonly context: TrustedRequestContext;
@@ -846,6 +847,8 @@ export interface UnitStockPreviewRequest {
   readonly recordId: string;
   readonly bookingId: string;
   readonly company: string;
+  /** UNIT-EXCHANGE-1: the other unit, chosen for an exchange. */
+  readonly replacementResourceId?: string;
 }
 /** A record the review names, and the released read a person's own grant opens. */
 export interface UnitStockRecord {
@@ -853,18 +856,18 @@ export interface UnitStockRecord {
   readonly queryId: string;
   readonly recordId: string;
 }
-export interface UnitStockPreview {
+export interface UnitStockMove {
   readonly quantity: string;
   readonly unit: string;
   readonly item: UnitStockRecord;
   readonly from: UnitStockRecord;
   readonly to: UnitStockRecord;
+}
+export interface UnitStockPreview extends UnitStockMove {
+  /** UNIT-EXCHANGE-1: the other unit's movement, beside the one coming back. */
+  readonly goesOut?: UnitStockMove;
   /** What the confirmed input carries: another item or place is refused. */
-  readonly arguments: {
-    readonly stockItem: string;
-    readonly stockFrom: string;
-    readonly stockTo: string;
-  };
+  readonly arguments: Readonly<Record<string, string>>;
 }
 
 /**
@@ -2296,7 +2299,7 @@ export class SemanticOperationGateway {
   }
 
   /**
-   * UNIT-STOCK-2: what a Hand over or Return would move, for the person's
+   * UNIT-STOCK-2: what a Hand over, Return or Exchange would move, for the person's
    * review. Null when the operation moves no stock for this booking; refused
    * when the booking is not one that could. Asked
    * only of someone who may press both halves; `invoke` decides again.
@@ -2307,6 +2310,7 @@ export class SemanticOperationGateway {
     recordId: string,
     bookingId: string,
     company: string,
+    replacementResourceId?: string,
   ): Promise<UnitStockPreview | null> {
     assertRequestRuntimeView(view);
     const definition = readPinnedOperationCatalog(view).find(
@@ -2342,6 +2346,7 @@ export class SemanticOperationGateway {
       recordId,
       bookingId,
       company,
+      ...(replacementResourceId !== undefined && { replacementResourceId }),
     });
   }
 
