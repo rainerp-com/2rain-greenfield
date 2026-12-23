@@ -148,10 +148,40 @@ interface Asked<C> {
   readonly names: ConditionNames;
 }
 type Kind = CompiledMoveCondition['kind'];
-/** Why the fact does not hold now, in words the person may read, or null. */
+/**
+ * FACTS-1: what stands in the way, as a value, so that a page can show it
+ * without reading the sentence. It holds what the sentence may tell this
+ * person and nothing more; what they may not know is null, never 0.
+ */
+export interface FactValue {
+  /** The record type it is about: the lines, the bookings, the linked type. */
+  readonly entityId: string | null;
+  /** How many of them; null when it may not be told or is not known. */
+  readonly count: number | null;
+  /** The ones the sentence names, at most three for many records. */
+  readonly records: readonly {
+    readonly recordId: string;
+    readonly title: string | null;
+    readonly stateId: string | null;
+  }[];
+}
+/** Why the fact does not hold now: in words the person may read, and the same
+ * as a value; `value` is null when the person may know nothing of it. */
+export interface FactAnswer {
+  readonly sentence: string;
+  readonly value: FactValue | null;
+}
+const tells = (
+  sentence: string,
+  entityId: string | null = null,
+  count: number | null = null,
+  records: FactValue['records'] = [],
+): FactAnswer => ({ sentence, value: { entityId, count, records } });
+const hidden = (sentence: string): FactAnswer => ({ sentence, value: null });
+/** Null when the fact holds. */
 type Answer<K extends Kind> = (
   asked: Asked<Extract<CompiledMoveCondition, { kind: K }>>,
-) => Promise<string | null>;
+) => Promise<FactAnswer | null>;
 
 /** The compiled catalogs of a request, as `record-fact.ts` reads them. */
 export const factCatalogs = (view: RequestRuntimeView): FactCatalogs => ({
@@ -219,20 +249,26 @@ const linesFact: Answer<'linesIn'> = async ({
     condition.options.find((option) => option.id === value)?.label ?? value;
   // Which line, how many and what it says are the lines' own.
   if (!names.mayRead(condition.readQueryId))
-    return MOVE_CONDITION_SENTENCES.linesHidden(
+    return hidden(
+      MOVE_CONDITION_SENTENCES.linesHidden(
+        given.subject,
+        condition.fieldLabel,
+        condition.values.map(label),
+      ),
+    );
+  return tells(
+    MOVE_CONDITION_SENTENCES.lines(
       given.subject,
       condition.fieldLabel,
       condition.values.map(label),
-    );
-  return MOVE_CONDITION_SENTENCES.lines(
-    given.subject,
-    condition.fieldLabel,
-    condition.values.map(label),
-    unmet.map((row, index) => ({
-      line: `line ${row.number ?? String(index + 1)}${row.title ? ` (${row.title})` : ''}`,
-      answer: row.answer === null ? null : label(row.answer),
-    })),
-    none,
+      unmet.map((row, index) => ({
+        line: `line ${row.number ?? String(index + 1)}${row.title ? ` (${row.title})` : ''}`,
+        answer: row.answer === null ? null : label(row.answer),
+      })),
+      none,
+    ),
+    condition.lineEntityId,
+    unmet.length,
   );
 };
 
@@ -289,8 +325,12 @@ const partsFact: Answer<'partsTaken'> = async ({
   });
   if (!open.length) return null;
   return figure && held(figure)
-    ? MOVE_CONDITION_SENTENCES.parts(given.subject, open)
-    : MOVE_CONDITION_SENTENCES.partsHidden(given.subject);
+    ? tells(
+        MOVE_CONDITION_SENTENCES.parts(given.subject, open),
+        binding.host.lineEntity,
+        open.length,
+      )
+    : hidden(MOVE_CONDITION_SENTENCES.partsHidden(given.subject));
 };
 
 /** GREEN-TAG-1: somebody is still clocked in on the record. */
@@ -310,10 +350,11 @@ const clocksFact: Answer<'clocksStopped'> = async ({
   if (clocks === 0) return null;
   // FACTS-1: how many is told only to a person who may read the time here.
   const [read] = clocksRead(given.entityId, factCatalogs(given.view));
-  return MOVE_CONDITION_SENTENCES.clocks(
-    given.subject,
-    read && names.mayRead(read.queryId) ? clocks : null,
-  );
+  const told = read && names.mayRead(read.queryId) ? clocks : null;
+  const sentence = MOVE_CONDITION_SENTENCES.clocks(given.subject, told);
+  return told === null
+    ? hidden(sentence)
+    : tells(sentence, given.entityId, told);
 };
 
 /** BOOKING-EDGES-1: the bookings that wait, each named by its own read. */
@@ -328,8 +369,10 @@ const bookedFact: Answer<'notBooked'> = async ({ client, given, names }) => {
   );
   if (!booked.length) return null;
   const waiting: WaitingBooking[] = [];
+  const seen: FactValue['records'][number][] = [];
   for (const one of booked) {
     const title = await names.title(one.entityId, one.recordId);
+    if (title) seen.push({ recordId: one.recordId, title, stateId: null });
     waiting.push({
       by: title ? `${names.type(one.entityId)} ${title}` : null,
       state: one.state,
@@ -337,7 +380,17 @@ const bookedFact: Answer<'notBooked'> = async ({ client, given, names }) => {
       end: one.end.replace('T', ' ').slice(0, 16),
     });
   }
-  return MOVE_CONDITION_SENTENCES.booked(given.subject, waiting);
+  const sentence = MOVE_CONDITION_SENTENCES.booked(given.subject, waiting);
+  if (!seen.length) return hidden(sentence);
+  // Bookings of several types have no one type to name.
+  const types = new Set(booked.map((one) => one.entityId));
+  const all = seen.length === booked.length;
+  return tells(
+    sentence,
+    all && types.size === 1 ? booked[0]!.entityId : null,
+    all ? booked.length : null,
+    seen,
+  );
 };
 
 /** BOOKING-EDGES-1: the record this one links to is in another state. */
@@ -385,14 +438,21 @@ const linkedFact: Answer<'linkedIn'> = async ({
   const row = rows[0];
   if (row?.linked === null) return null;
   if (row?.state && condition.stateIds.includes(row.state)) return null;
-  return MOVE_CONDITION_SENTENCES.linked(
-    names.type(condition.targetEntityId),
+  const title =
     row?.state && row.linked
       ? await names.title(condition.targetEntityId, row.linked)
-      : null,
+      : null;
+  const sentence = MOVE_CONDITION_SENTENCES.linked(
+    names.type(condition.targetEntityId),
+    title,
     row?.state ? names.state(condition.targetEntityId, row.state) : null,
     condition.stateIds.map((id) => names.state(condition.targetEntityId, id)),
   );
+  return title && row?.state && row.linked
+    ? tells(sentence, condition.targetEntityId, 1, [
+        { recordId: row.linked, title, stateId: row.state },
+      ])
+    : hidden(sentence);
 };
 
 /** The refusal of a fact that cannot be decided at this moment. */
@@ -406,7 +466,8 @@ const busy = (subject: string) =>
  * FACTS-1: reads the records that hang on this one so that the answer is still
  * true when the move commits. A move that is refused locks first: this record
  * against a new one that links to it (its foreign key asks for a key lock),
- * then the ones that are there, archived ones too, in ID order. It never waits:
+ * then the ones that are there, archived ones too unless `only` leaves them
+ * out, in ID order. It never waits:
  * a linked step holds the other record and waits for this one, so waiting here
  * would be a deadlock. A warning only looks.
  */
@@ -418,8 +479,8 @@ async function hangingOn<R extends QueryResultRow>(
     of: Storage['entities'][number],
     column: (fieldId: string) => string,
   ) => string,
-  /** `live`: leave the archived ones alone. */
-  which: 'all' | 'live' = 'all',
+  /** Which of them, as a condition on `s` and its parameter `$2`. */
+  only?: { readonly sql: string; readonly value: readonly string[] },
 ): Promise<readonly (R & { readonly id: string })[]> {
   const own = storage.entities.find((e) => e.entityId === given.entityId);
   const source = storage.entities.find((e) => e.entityId === sourceEntityId);
@@ -455,10 +516,10 @@ async function hangingOn<R extends QueryResultRow>(
               ${columns(source, column)}
          FROM north_star_module.${q(source.physicalTableName)} s
         WHERE ${here} AND s.${q(link.relationColumn.physicalName)} = $1
-          ${which === 'live' ? `AND s.${q(source.archive.archivedAtColumn)} IS NULL` : ''}
+          ${only ? `AND (${only.sql})` : ''}
         ORDER BY s.${q(source.recordIdentity.column)}
         ${locks ? 'FOR SHARE NOWAIT' : ''}`,
-      [given.recordId],
+      [given.recordId, ...(only ? [only.value] : [])],
     );
     return rows.filter((row) => !row.archived);
   } catch (error) {
@@ -473,9 +534,10 @@ async function hangingOn<R extends QueryResultRow>(
  *
  * It looks first and holds nothing: one that is open answers at once, however
  * many there are. Only when none is does a move that refuses hold them still
- * (`hangingOn`) and look again. Archived ones are not asked about; one that is
- * not over is held too, so that it is not brought back meanwhile, unless they
- * are too many: then it counts as brought back afterwards.
+ * (`hangingOn`) and look again: the live ones, and the archived ones that are
+ * not over, so that none of those is brought back meanwhile. If these are more
+ * than one action may hold, one brought back counts as brought back afterwards.
+ * An archived one that is over changes no answer and is never held.
  */
 const linkedHereFact: Answer<'linkedHereIn'> = async (asked) => {
   const { client, storage, given, condition, names } = asked;
@@ -503,17 +565,20 @@ const linkedHereFact: Answer<'linkedHereIn'> = async (asked) => {
         WHERE s.tenant_id = north_star_internal.trusted_tenant_id()
           AND s.environment_id = north_star_internal.trusted_environment_id()
           AND s.${q(link.relationColumn.physicalName)} = $1`;
-  const say = (
-    seen: Parameters<typeof MOVE_CONDITION_SENTENCES.linkedHere>[3],
-    more = 0,
-  ) =>
-    MOVE_CONDITION_SENTENCES.linkedHere(
+  const say = (seen: FactValue['records'] | null, unmet = 0): FactAnswer => {
+    const stage = (id: string) => names.state(condition.sourceEntityId, id);
+    const sentence = MOVE_CONDITION_SENTENCES.linkedHere(
       given.subject,
       names.type(condition.sourceEntityId),
-      condition.stateIds.map((id) => names.state(condition.sourceEntityId, id)),
-      seen,
-      more,
+      condition.stateIds.map(stage),
+      seen &&
+        seen.map(({ title, stateId }) => ({ title, state: stage(stateId!) })),
+      seen ? unmet - seen.length : 0,
     );
+    return seen
+      ? tells(sentence, condition.sourceEntityId, unmet, seen)
+      : hidden(sentence);
+  };
   /** Why it does not hold as the records are now, and how many there are. */
   const look = async () => {
     const { rows } = await client.query<{
@@ -542,13 +607,14 @@ const linkedHereFact: Answer<'linkedHereIn'> = async (asked) => {
           ORDER BY s.${q(source.recordIdentity.column)} LIMIT 3`,
         [given.recordId, condition.stateIds],
       );
-      const seen: { title: string | null; state: string }[] = [];
+      const seen: FactValue['records'][number][] = [];
       for (const row of first)
         seen.push({
+          recordId: row.id,
           title: await names.title(condition.sourceEntityId, row.id),
-          state: names.state(condition.sourceEntityId, row.state),
+          stateId: row.state,
         });
-      return say(seen, found.unmet - seen.length);
+      return say(seen, found.unmet);
     };
     return { ...found, may: may && !found.elsewhere, told: await told() };
   };
@@ -556,11 +622,15 @@ const linkedHereFact: Answer<'linkedHereIn'> = async (asked) => {
   if (before.told || condition.otherwise !== 'refuse') return before.told;
   if (before.live > MAX_LINKED_HERE)
     return before.may
-      ? MOVE_CONDITION_SENTENCES.linkedHereMany(
-          given.subject,
-          names.type(condition.sourceEntityId),
+      ? tells(
+          MOVE_CONDITION_SENTENCES.linkedHereMany(
+            given.subject,
+            names.type(condition.sourceEntityId),
+            before.live,
+            MAX_LINKED_HERE,
+          ),
+          condition.sourceEntityId,
           before.live,
-          MAX_LINKED_HERE,
         )
       : say(null);
   const held = await hangingOn(
@@ -568,7 +638,13 @@ const linkedHereFact: Answer<'linkedHereIn'> = async (asked) => {
     condition.relationId,
     condition.sourceEntityId,
     () => 'NULL::text AS held',
-    before.live + before.buried > MAX_LINKED_HERE ? 'live' : 'all',
+    {
+      sql:
+        before.live + before.buried > MAX_LINKED_HERE
+          ? `${live} AND $2::text[] IS NOT NULL`
+          : `${live} OR ${open}`,
+      value: condition.stateIds,
+    },
   );
   const now = await look();
   // One added between the look and the lock is there now, and not yet held.
@@ -589,8 +665,15 @@ const countedFact: Answer<'countedInFull'> = async (asked) => {
   const may = condition.readQueryIds.every(names.mayRead);
   if (!lines.length)
     return may
-      ? MOVE_CONDITION_SENTENCES.countedNone(given.subject, condition.countedBy)
-      : MOVE_CONDITION_SENTENCES.countUnknown(given.subject, false);
+      ? tells(
+          MOVE_CONDITION_SENTENCES.countedNone(
+            given.subject,
+            condition.countedBy,
+          ),
+          condition.lineEntityId,
+          0,
+        )
+      : hidden(MOVE_CONDITION_SENTENCES.countUnknown(given.subject, false));
   // Asked once for all lines of the record: revision 0 (migration 0257).
   const { rows } = await asRuntime(client, () =>
     client.query<{
@@ -610,12 +693,14 @@ const countedFact: Answer<'countedInFull'> = async (asked) => {
   }));
   // Not known is never "nothing left".
   const unknown = counted.filter((line) => line.left === null);
-  if (unknown.length)
-    return MOVE_CONDITION_SENTENCES.countUnknown(
+  if (unknown.length) {
+    const sentence = MOVE_CONDITION_SENTENCES.countUnknown(
       given.subject,
       may,
       answers ? unknown.map((line) => line.number) : [],
     );
+    return may ? tells(sentence, condition.lineEntityId) : hidden(sentence);
+  }
   const open = counted.flatMap(({ number, left }) =>
     left!.remaining === '0' || left!.remaining.startsWith('-')
       ? []
@@ -623,12 +708,16 @@ const countedFact: Answer<'countedInFull'> = async (asked) => {
   );
   if (!open.length) return null;
   return may
-    ? MOVE_CONDITION_SENTENCES.counted(
-        given.subject,
-        condition.countedBy,
-        open.sort((a, b) => Number(a.number) - Number(b.number)),
+    ? tells(
+        MOVE_CONDITION_SENTENCES.counted(
+          given.subject,
+          condition.countedBy,
+          open.sort((a, b) => Number(a.number) - Number(b.number)),
+        ),
+        condition.lineEntityId,
+        open.length,
       )
-    : MOVE_CONDITION_SENTENCES.countUnknown(given.subject, false);
+    : hidden(MOVE_CONDITION_SENTENCES.countUnknown(given.subject, false));
 };
 
 /** The reader of what remains is granted to the runtime login, not to the role

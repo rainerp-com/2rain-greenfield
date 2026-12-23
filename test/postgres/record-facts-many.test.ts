@@ -2,7 +2,8 @@
 /**
  * FACTS-1 (review N1, N2) on the configured company: how many records link to
  * the one that moves does not decide how long everybody waits. An open one is
- * found without holding anything, more than 500 are refused in words, and what
+ * found without holding anything, more than 500 are refused in words, archived
+ * ones that are over are never held, and what
  * is left on an order's lines is asked once for all of them.
  */
 import assert from 'node:assert/strict';
@@ -105,7 +106,7 @@ test('more than 500 linked records are refused in words; an open one among 50,00
     const { answer, ms } = await timed(close);
     assert.equal(
       answer,
-      'Close is not possible now. 50000 Visits records link to Job M1, and one action can look at 500 at most. Archive those that are over, or have the rule only warn. Nothing was changed.',
+      'Close is not possible now. 50000 Visits records link to Job M1, and one action can look at 500 at most. Archive those that are over. Nothing was changed.',
       'more records than one action can look at were held for it',
     );
     t.diagnostic(`50,000 finished: ${String(ms)} ms`);
@@ -114,7 +115,8 @@ test('more than 500 linked records are refused in words; an open one among 50,00
       'Close is not possible now. Job M1 waits for something you cannot see. Nothing was changed.',
       'how many visits there are was told to a person who may not read them',
     );
-    // FIXTURE: all but 500 are archived; those are not asked about.
+    // FIXTURE: the owner archives all but 500, as the sentence says. They are
+    // over, so whoever has one of them in hand stops nobody.
     await admin.query('BEGIN');
     await admin.query('SET LOCAL session_replication_role = replica');
     await admin.query(
@@ -122,13 +124,94 @@ test('more than 500 linked records are refused in words; an open one among 50,00
       [ids.slice(498)],
     );
     await admin.query('COMMIT');
-    const last = await timed(close);
-    assert.equal(last.answer, null);
-    t.diagnostic(`500 held: ${String(last.ms)} ms`);
+    // Every row as it stands: a lock leaves its transaction in the row.
+    await admin.query(
+      `CREATE TEMP TABLE before AS SELECT record_id, xmax::text AS lock FROM ${table}`,
+    );
+    const held = async () =>
+      (
+        await admin.query<{ live: number; archived: number }>(
+          `SELECT count(*) FILTER (WHERE archived_at IS NULL)::int AS live,
+                  count(*) FILTER (WHERE archived_at IS NOT NULL)::int AS archived
+             FROM ${table} v JOIN before USING (record_id)
+            WHERE v.xmax::text <> before.lock AND record_id <> $1`,
+          [ids.at(-1)],
+        )
+      ).rows[0];
+    const reader = new pg.Client({ connectionString: w.world.databaseUrl });
+    await reader.connect();
+    try {
+      await reader.query('BEGIN');
+      await reader.query(
+        `SELECT 1 FROM ${table} WHERE record_id = $1 FOR UPDATE`,
+        [ids.at(-1)],
+      );
+      const last = await timed(close);
+      assert.equal(
+        last.answer,
+        null,
+        'an archived visit that is over was held for the job',
+      );
+      const now = await held();
+      assert.deepEqual(now, { live: 500, archived: 0 });
+      t.diagnostic(
+        `500 live and 49,500 archived: ${String(now!.live + now!.archived)} held, ${String(last.ms)} ms`,
+      );
+    } finally {
+      await reader.query('ROLLBACK');
+      await reader.end();
+    }
     assert.equal(await w.state(job, record), 'closed');
   } finally {
     await admin.end();
   }
+});
+
+test('an archived visit that is not over is held still, so that it is not brought back meanwhile', async () => {
+  const w = await shared();
+  const { job } = w.TYPES;
+  const make = await w.setting('M3');
+  const record = (await make.job('Job M3')).recordId;
+  await w.move(job, record, 'open');
+  const [done, open] = [
+    await w.world.create(VISIT, { name: 'Visit M3-1' }, { job: record }),
+    await w.world.create(VISIT, { name: 'Visit M3-2' }, { job: record }),
+  ];
+  await w.move(VISIT, done.recordId, 'finish');
+  await w.world.invoke(`${VISIT}_archive`, {
+    recordId: open.recordId,
+    expectedRevision: open.revision,
+  });
+  const close = () => refusal(w.move(job, record, 'close'));
+  const other = new pg.Client({ connectionString: w.world.databaseUrl });
+  await other.connect();
+  try {
+    const { rows } = await other.query<{ name: string }>(
+      `SELECT table_name AS name FROM information_schema.columns
+        WHERE table_schema = 'north_star_module' AND column_name = 'record_id'`,
+    );
+    await other.query('BEGIN');
+    // Somebody is bringing it back; whichever table it is stored in.
+    let found = 0;
+    for (const { name } of rows)
+      found +=
+        (
+          await other.query(
+            `SELECT 1 FROM north_star_module."${name}" WHERE record_id = $1 FOR UPDATE`,
+            [open.recordId],
+          )
+        ).rowCount ?? 0;
+    assert.equal(found, 1);
+    assert.match(
+      (await close()) ?? 'closed',
+      /Something that belongs to Job M3 is being changed by somebody else at this moment\./u,
+      'the job closed while an unfinished visit was being brought back',
+    );
+  } finally {
+    await other.query('ROLLBACK');
+    await other.end();
+  }
+  assert.equal(await close(), null);
 });
 
 test('what is left on 200 lines is asked once, and an earlier release still says who may be told', async (t) => {

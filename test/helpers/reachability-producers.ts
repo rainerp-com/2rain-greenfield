@@ -269,6 +269,7 @@ export const reachabilityProducers = [
     'test/unit/returned-unit.test.ts',
     'test/unit/record-facts.test.ts',
     'test/unit/record-wait-ring.test.ts',
+    'test/unit/record-fact-values.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',

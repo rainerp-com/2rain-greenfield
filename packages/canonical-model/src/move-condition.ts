@@ -472,7 +472,7 @@ export const MOVE_CONDITION_SENTENCES = Object.freeze({
     many: number,
     most: number,
   ) =>
-    `${String(many)} ${linkedType} records link to ${subject}, and one action can look at ${String(most)} at most. Archive those that are over, or have the rule only warn.`,
+    `${String(many)} ${linkedType} records link to ${subject}, and one action can look at ${String(most)} at most. Archive those that are over.`,
   /** FACTS-1: the lines on which something is left to count. */
   counted: (
     subject: string,

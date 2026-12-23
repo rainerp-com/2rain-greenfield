@@ -10,6 +10,7 @@ import type { CompiledMoveCondition } from '../../canonical-model/src/move-condi
 import {
   RECORD_FACT_ANSWERS,
   type ConditionNames,
+  type FactAnswer,
   type FactSubject,
   type Storage,
 } from './record-facts.js';
@@ -18,17 +19,19 @@ export {
   bookingsOfRecord,
   type BookedBy,
   type ConditionNames,
+  type FactAnswer,
+  type FactValue,
 } from './record-facts.js';
 
-/** The facts, in words, of the conditions this record does not meet now. */
-export async function unmetConditions(
+/** What this record does not meet now: each in words, and as a value. */
+export async function unmetFacts(
   client: PoolClient,
   storage: Storage,
   given: FactSubject,
   conditions: readonly CompiledMoveCondition[],
   names: ConditionNames,
-): Promise<readonly string[]> {
-  const facts: string[] = [];
+): Promise<readonly FactAnswer[]> {
+  const facts: FactAnswer[] = [];
   for (const condition of conditions) {
     const fact = await RECORD_FACT_ANSWERS[condition.kind]({
       client,
@@ -41,3 +44,9 @@ export async function unmetConditions(
   }
   return facts;
 }
+
+/** The same in words only: what a refusal and a warning say. */
+export const unmetConditions = async (
+  ...of: Parameters<typeof unmetFacts>
+): Promise<readonly string[]> =>
+  (await unmetFacts(...of)).map(({ sentence }) => sentence);
