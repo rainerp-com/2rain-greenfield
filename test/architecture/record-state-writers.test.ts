@@ -68,6 +68,9 @@ const MACHINE_LITERAL =
   /derived_state_field\.machine\.(?:([a-z][a-z0-9_]*)|\$\{spec\.entities\.order\}_lifecycle)/gu;
 const SQL_UPDATE = /UPDATE\s+(?:north_star_module\.|%I|%s|%\d\$I)/giu;
 
+const SUPPLIED =
+  'A supplied record type: Customize offers linked steps only on types an owner built, and this machine declares none, so its records never have another one.';
+
 interface StateWriter {
   readonly updates: number;
   /** Upserts (`ON CONFLICT ... DO UPDATE SET`) of a managed table. */
@@ -90,6 +93,15 @@ interface StateWriter {
   readonly initialStateBackfill?: true;
   /** Why its UPDATEs move no machine. */
   readonly reason?: string;
+  /**
+   * BOOKING-EDGES-1 (round 6): a record that moves may HAVE another one
+   * (`platform.record_holds`), and a hold that is not told of a move ends
+   * without a word. So every mover tells it, right after it names the move
+   * (`writeOwnMove`; in SQL `record_hold_answered`), or says here why a record
+   * it moves never has one. A shipped machine it lists must then declare no
+   * linked step, which is the only thing that takes one.
+   */
+  readonly holdsNothing?: string;
 }
 
 export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
@@ -105,6 +117,7 @@ export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       machines: ['purchase_order_lifecycle'],
       reason:
         'Close, reopen and cancel of a purchase order; the second UPDATE amends a line quantity.',
+      holdsNothing: SUPPLIED,
     },
     'packages/postgres-provider/src/fulfillment-lifecycle.ts': {
       updates: 4,
@@ -112,12 +125,14 @@ export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       machines: ['sales_order_lifecycle'],
       reason:
         'Close and cancel of a sales order; the other three write reservation_state, a choice field; the upsert writes a fulfilment balance projection.',
+      holdsNothing: SUPPLIED,
     },
     'packages/postgres-provider/src/settlement-capability-executor.ts': {
       updates: 1,
       // Families: receivables (order: sales_order), payables (order: purchase_order).
       machines: ['sales_order_lifecycle', 'purchase_order_lifecycle'],
       reason: 'Confirm (draft to released) and reopen (closed to released).',
+      holdsNothing: SUPPLIED,
     },
     'packages/postgres-provider/src/inventory-posting-service.ts': {
       updates: 6,
@@ -151,6 +166,8 @@ export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       namesChoice: true,
       reason:
         'CUSTOM-RESERVATION-SOURCE-1: a hold (a supplied reservation row) moves Active -> Released only from Active, by a release move of its record or by the posting that takes it; each release names its move (recordTransitions). APPROVAL-COMPOSES-1 (review round 4, rule C): the third changes only the reason of holds already Released by a declined approval, once a later move has answered it; no state moves.',
+      holdsNothing:
+        'A reservation has a choice field and no lifecycle, so no action of it does a linked step.',
     },
     'packages/postgres-provider/src/fulfillment-projections.ts': {
       updates: 1,
@@ -187,6 +204,8 @@ export const SQL_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       names: true,
       reason:
         'Issue and Apply name their declared state transitions. Re-review changes the draft posting date.',
+      holdsNothing:
+        "An open item is moved by its core alone: the compiler refuses an ordinary action on its machine ('Only the open-item core moves an open item's state'), and only an ordinary action does a linked step.",
     },
     'db/migrations/0079_ledger_document_post.sql': {
       updates: 1,
@@ -194,12 +213,14 @@ export const SQL_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       names: true,
       reason:
         'The effective definition of this writer is replaced by 0095, which records its guarded header move.',
+      holdsNothing: SUPPLIED,
     },
     'db/migrations/0095_document_transition_occurrence.sql': {
       updates: 1,
       machines: ['bookkeeping_draft_lifecycle'],
       names: true,
       reason: 'The replacement definer names the move after the one-row check.',
+      holdsNothing: SUPPLIED,
     },
     'db/migrations/0102_ledger_cost_objects.sql': {
       updates: 1,
@@ -207,6 +228,7 @@ export const SQL_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       names: true,
       reason:
         'The journal definer records the Ready-to-Posted move after its guarded header update.',
+      holdsNothing: SUPPLIED,
     },
     'db/migrations/0154_ledger_scheduled_reversals.sql': {
       updates: 1,
@@ -214,6 +236,7 @@ export const SQL_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       names: true,
       reason:
         'REVERSE-1 re-declares the journal definer (0102): the same Ready-to-Posted move after its guarded header update, plus the reverse-on obligation row.',
+      holdsNothing: SUPPLIED,
     },
     'db/migrations/0127_customer_link_decisions.sql': {
       updates: 1,
@@ -226,6 +249,12 @@ export const SQL_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       names: true,
       reason:
         'HOLD-WRITERS-1 re-declares the customer decision definer (0127): the same single move of a customer-designated edge, named the same way, plus one refusal while a slip waits on the record.',
+    },
+    'db/migrations/0238_record_holds.sql': {
+      updates: 1,
+      names: true,
+      reason:
+        'BOOKING-EDGES-1 re-declares the customer decision definer (0203): the same single move, which now also tells what the record has.',
     },
   });
 
@@ -400,6 +429,7 @@ test('every SQL UPDATE of a run-time table is classified', () => {
     'db/migrations/0127_customer_link_decisions.sql',
     'db/migrations/0154_ledger_scheduled_reversals.sql',
     'db/migrations/0203_customer_decision_stock_moves.sql',
+    'db/migrations/0238_record_holds.sql',
   ]);
   assert.deepEqual(
     found,
@@ -489,6 +519,77 @@ test('each admitted TypeScript writer names its moves at one call site', () => {
     ),
     'each admitted writer has one emitting call site',
   );
+});
+
+/** The live body of every SQL function: the last definition of its name. */
+function liveSqlFunctions(): Map<string, { path: string; body: string }> {
+  const live = new Map<string, { path: string; body: string }>();
+  for (const name of readdirSync('db/migrations').sort()) {
+    const path = `db/migrations/${name}`;
+    for (const match of readFileSync(path, 'utf8').matchAll(
+      /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+([a-z_.]+)\s*\(.*?\bAS\s+(\$[a-z_]*\$)(.*?)\2/gsu,
+    ))
+      live.set(match[1]!, { path, body: match[3]! });
+  }
+  return live;
+}
+
+// BOOKING-EDGES-1 (round 6, B1): the customer's door forgot it, and a unit
+// that a job had was freed. A mover added later fails here until it tells.
+test('every mover of a record tells what that record has, or says why it never has anything', () => {
+  const untold: string[] = [];
+  /** Each named move is told before the next one, close behind it. */
+  const tells = (source: string, names: RegExp, told: RegExp) =>
+    source
+      .split(names)
+      .slice(1)
+      .every((after) => told.test(after.slice(0, 900)));
+  const quiet = { ...RECORD_STATE_WRITERS, ...SQL_STATE_WRITERS };
+  for (const path of [...sources('packages'), ...sources('apps')]) {
+    const source = readFileSync(path, 'utf8');
+    const file = path.replaceAll('\\', '/');
+    const writer = RECORD_STATE_WRITERS[file];
+    const moves =
+      /await recordTransitions\(/u.test(source) ||
+      (writer?.machines?.length ?? 0) > 0;
+    if (!moves || writer?.holdsNothing) continue;
+    if (
+      !/await recordTransitions\(/u.test(source) ||
+      !tells(source, /await recordTransitions\(/u, /await writeOwnMove\(/u)
+    )
+      untold.push(file);
+  }
+  const movers = [...liveSqlFunctions()].filter(([, { body }]) =>
+    /PERFORM north_star_internal\.record_transitions\(/u.test(body),
+  );
+  assert.ok(
+    movers.some(([name]) => name === 'platform.contact_decide'),
+    'the census reads the live SQL movers',
+  );
+  for (const [name, { path, body }] of movers)
+    if (
+      !SQL_STATE_WRITERS[path]?.holdsNothing &&
+      !tells(
+        body,
+        /PERFORM north_star_internal\.record_transitions\(/u,
+        /PERFORM north_star_internal\.record_hold_answered\(/u,
+      )
+    )
+      untold.push(`${path}: ${name}`);
+  assert.deepEqual(untold, [], 'a mover does not tell what its record has');
+  // The reason is a fact of the shipped application, not only a sentence.
+  for (const [path, writer] of Object.entries(quiet))
+    for (const local of writer.holdsNothing ? (writer.machines ?? []) : []) {
+      const machine = authored.stateMachines.find(
+        ({ machineId }) =>
+          machineId === `${authored.package.namespace}:machine.${local}`,
+      ) as { transitions?: { linkedSteps?: unknown }[] } | undefined;
+      assert.ok(machine?.transitions?.length, `${path}: ${local} is shipped`);
+      assert.ok(
+        machine.transitions.every((move) => move.linkedSteps === undefined),
+        `${path} moves ${local}, whose actions do linked steps now: it must tell what its records have`,
+      );
+    }
 });
 
 test('no compiled caller-writable input contract admits a machine state field', () => {
@@ -586,6 +687,8 @@ export const POSTING_RULE_WRITER_CENSUS: Readonly<Record<string, string>> =
     'db/migrations/0127_customer_link_decisions.sql':
       'Customer decision: postingRule.customerDecision and the compiler sentence.',
     'db/migrations/0203_customer_decision_stock_moves.sql':
+      'Customer decision: postingRule.customerDecision and the compiler sentence.',
+    'db/migrations/0238_record_holds.sql':
       'Customer decision: postingRule.customerDecision and the compiler sentence.',
   });
 

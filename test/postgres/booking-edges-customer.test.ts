@@ -9,6 +9,7 @@
  */
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { digest } from '../../apps/api/src/staff-protocol.js';
@@ -17,7 +18,6 @@ import {
   bookingRuleTargets,
   lifecycleStateField,
 } from '../../packages/customization/src/booking-rules.js';
-import { draftCustomerLink } from '../../packages/customization/src/customer-link.js';
 import { edgesOver, op } from '../helpers/booking-edges-world.js';
 import type { World } from '../helpers/booking-slot-ui-world.js';
 import { company, withCustomerLink } from '../helpers/customer-link-fixture.js';
@@ -63,22 +63,16 @@ test(
     await withCustomerLink('booking-edges-customer', async (f) => {
       await f.enroll();
       const { tenantId, environmentId } = f.staff;
-      const definition = async () =>
-        customization.applyCustomizationPatches(
-          JSON.parse(
-            JSON.stringify(
-              (
-                await f.pool.query<{ app: Record<string, unknown> }>(
-                  'SELECT platform.document_app($1,$2) AS app',
-                  [tenantId, environmentId],
-                )
-              ).rows[0]!.app,
-            ),
-          ) as Record<string, unknown>,
-          [],
+      const base = JSON.parse(
+        readFileSync('apps/web/release/app.authored.json', 'utf8'),
+      ) as Record<string, unknown>;
+      /** The company with these changes, to draft the next one from. */
+      const patches: unknown[] = [];
+      const design = () => {
+        const read = customization.applyCustomizationPatches(
+          base,
+          patches as customization.CustomizationPatch[],
         );
-      const design = async () => {
-        const read = await definition();
         assert.ok(read.status === 'applied', JSON.stringify(read));
         return read.authored as never;
       };
@@ -108,80 +102,80 @@ test(
         ],
         pageNumbers: true,
       };
-      await f.live({
-        kind: 'changeSet',
-        patches: [
-          named('Machines'),
-          named('Jobs'),
-          named('Hires'),
-          lifecycle(UNIT, [
-            ['Send to repair', 'Available', 'In repair'],
-            ['Back in service', 'In repair', 'Available'],
-          ]),
-          lifecycle(JOB, [
-            ['Take unit in', 'New', 'Estimate sent'],
-            ['Accept', 'Estimate sent', 'Accepted'],
-            ['Turn down', 'Estimate sent', 'Turned down', 'cancels'],
-            ['Finish', 'Accepted', 'Done'],
-          ]),
-          {
-            kind: 'addLink',
-            entity: entity(JOB),
-            label: 'Machine',
-            target: entity(UNIT),
-            required: false,
-          },
-          {
-            kind: 'addLink',
-            entity: entity(JOB),
-            target: entity('party'),
-            label: 'Approver',
-            recipientScope: 'tenantShared',
-            required: false,
-          },
-          sheet,
-        ],
-      });
-      const now = await design();
+      patches.push(
+        named('Machines'),
+        named('Jobs'),
+        named('Hires'),
+        lifecycle(UNIT, [
+          ['Send to repair', 'Available', 'In repair'],
+          ['Back in service', 'In repair', 'Available'],
+        ]),
+        lifecycle(JOB, [
+          ['Take unit in', 'New', 'Estimate sent'],
+          ['Accept', 'Estimate sent', 'Accepted'],
+          ['Turn down', 'Estimate sent', 'Turned down', 'cancels'],
+          ['Finish', 'Accepted', 'Done'],
+        ]),
+        {
+          kind: 'addLink',
+          entity: entity(JOB),
+          label: 'Machine',
+          target: entity(UNIT),
+          required: false,
+        },
+        {
+          kind: 'addLink',
+          entity: entity(JOB),
+          target: entity('party'),
+          label: 'Approver',
+          recipientScope: 'tenantShared',
+          required: false,
+        },
+        sheet,
+      );
+      const now = design();
       const resources = customization.bookableResourceTargets(now);
       const resource = customization.draftBookableResource(resources, {
         kind: 'declareBookableResource',
         bookableResource: { action: 'declare', entityId: entity(UNIT) },
       });
-      await f.live({
-        kind: 'changeSet',
-        patches: [
-          resource,
-          customization.draftBookingSlot(
-            resources,
-            customization.bookingOwnerTargets(now),
-            {
-              kind: 'declareBookingSlot',
-              bookingSlot: {
-                action: 'declare',
-                ownerEntityId: entity(HIRE),
-                resourceEntityId: entity(UNIT),
-                role: 'machine',
-                roleLabel: 'Machine',
-              },
+      patches.push(
+        resource,
+        customization.draftBookingSlot(
+          resources,
+          customization.bookingOwnerTargets(now),
+          {
+            kind: 'declareBookingSlot',
+            bookingSlot: {
+              action: 'declare',
+              ownerEntityId: entity(HIRE),
+              resourceEntityId: entity(UNIT),
+              role: 'machine',
+              roleLabel: 'Machine',
             },
-            [resource],
-          ),
-        ],
-      });
-      const link = draftCustomerLink(
-        (await f.customize.service.targets()).customerLinkTargets ?? [],
-        {
-          kind: 'declareCustomerLink',
+          },
+          [resource],
+        ),
+      );
+      const booked = design();
+      const link = {
+        kind: 'declareCustomerLink',
+        schemaVersion: 'northstar.customer-link/v1',
+        label: 'Answer estimate',
+        definitionId: `${NS}:link.${JOB}_answer_estimate`,
+        entityId: entity(JOB),
+        contactRelationId: `${NS}:relation.${JOB}_approver`,
+        maximumLifetimeHours: 2,
+        purpose: {
+          kind: 'decide',
+          templateId: sheet.templateId,
           revisionId: sheet.revisionId,
-          label: 'Answer estimate',
-          contactRelationId: `${NS}:relation.${JOB}_approver`,
-          maximumLifetimeHours: 2,
+          disclosedFieldIds: [`${NS}:field.${JOB}_name`],
+          includeCompanyName: true,
           approveOperationId: op(`${JOB}_action_accept`),
           declineOperationId: op(`${JOB}_action_turn_down`),
         },
-      );
-      const booked = await design();
+      };
       const machine = (
         booked as {
           stateMachines: { machineId: string; entity: { targetId: string } }[];
@@ -194,23 +188,21 @@ test(
         link: `${NS}:relation.${JOB}_machine`,
         operation: op(`${UNIT}_action_${move}`),
       });
-      await f.live({
-        kind: 'changeSet',
-        patches: [
-          customization.draftResourceBlock(bookingRuleTargets(booked), {
-            kind: 'declareResourceBlock',
-            resourceBlock: {
-              action: 'declare',
-              resourceEntity: entity(UNIT),
-              fieldId: lifecycleStateField(machine.machineId),
-              values: [`${NS}:state.${UNIT}_in_repair`],
-            },
-          }),
-          step('Take unit in', 'send_to_repair'),
-          step('Finish', 'back_in_service'),
-          link,
-        ],
-      });
+      patches.push(
+        customization.draftResourceBlock(bookingRuleTargets(booked), {
+          kind: 'declareResourceBlock',
+          resourceBlock: {
+            action: 'declare',
+            resourceEntity: entity(UNIT),
+            fieldId: lifecycleStateField(machine.machineId),
+            values: [`${NS}:state.${UNIT}_in_repair`],
+          },
+        }),
+        step('Take unit in', 'send_to_repair'),
+        step('Finish', 'back_in_service'),
+        link,
+      );
+      await f.live({ kind: 'changeSet', patches });
       const disclosed = `${NS}:field.${JOB}_name`;
       await f.pool.query(
         `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
@@ -269,7 +261,9 @@ test(
           'SELECT digest FROM platform.contact_grants WHERE grant_id=$1',
           [claims.grant],
         );
-        const proof = digest(randomBytes(32).toString('base64url'));
+        const [yes, no] = [1, 2].map(() =>
+          digest(randomBytes(32).toString('base64url')),
+        );
         const session = [
           tenantId,
           environmentId,
@@ -279,11 +273,17 @@ test(
         ];
         await f.reader.query(
           'SELECT platform.contact_decision_open($1,$2,$3,$4,$5,$6,$7)',
-          [...session, proof, digest(randomBytes(32).toString('base64url'))],
+          [...session, yes, no],
         );
         const decided = await f.reader.query<Record<string, unknown>>(
           'SELECT * FROM platform.contact_decide($1,$2,$3,$4,$5,$6,$7,$8,$9)',
-          [...session, randomUUID(), choice, rows[0]!.digest, proof],
+          [
+            ...session,
+            randomUUID(),
+            choice,
+            rows[0]!.digest,
+            choice === 'approve' ? yes : no,
+          ],
         );
         assert.equal(decided.rows.length, 1, 'the customer could not answer');
         // What the customer gets back is what it was before holds.
