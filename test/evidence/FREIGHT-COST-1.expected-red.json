@@ -756,8 +756,8 @@
       "name": "late-cost-undo-withheld",
       "claim": "Who may not read what items cost reads only the bill's own amount when they undo.",
       "file": "db/migrations/0256_stock_cost_additions.sql",
-      "original": "THEN plan ELSE plan-'stocked' END); END $$;",
-      "replacement": "THEN plan ELSE plan END); END $$;",
+      "original": "THEN plan ELSE plan-'stocked' END); END",
+      "replacement": "THEN plan ELSE plan END); END",
       "test": {
         "files": ["test/postgres/owner-clicks-carriage.test.ts"]
       },
