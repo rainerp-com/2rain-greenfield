@@ -1,4 +1,4 @@
-// postgres-suite: postgres-302 (estimate 150 s)
+// postgres-suite: postgres-302 (estimate 190 s)
 /**
  * FEE-28-1 on PostgreSQL: a rule rolled back and made again under its own
  * name, with or without its percentages, through the Customize service. Time
@@ -38,6 +38,7 @@ const LOANS = {
   later: true,
 } as const;
 const WITH = { ...LOANS, percentages: ['Waiver'] } as const;
+const TWO = { ...LOANS, percentages: ['Waiver', 'Eco fee'] } as const;
 const AGREED = '2026-05-04T10:00';
 const REFUSAL =
   /Nothing was drafted\. The time of this record was billed under an earlier form of this rule \(“Loan rates”\), which priced it another way/u;
@@ -125,16 +126,40 @@ test(
         );
 
         const fee = await billed();
-        assert.deepEqual(await cents(fee), BOTH);
+        const drafts = [await billed(), await billed()];
+        for (const on of [fee, ...drafts])
+          assert.deepEqual(await cents(on), BOTH);
         await fee.issue();
+        await remake([HIRES, TWO]);
+        await price([...LOANS.prices, '2', '12']);
+        await t.test(
+          'made again with one more percentage: a draft that has one is made anew, all together',
+          async () => {
+            const [on] = drafts;
+            await on!.elapsed(18 * DAY);
+            await on!.generate();
+            assert.deepEqual(await cents(on!), [['eco_fee', '2000'], ...BOTH]);
+            assert.match(await fee.refused(), REFUSAL);
+          },
+        );
+        // The first rule again: the prices published for it apply again.
         await remake([HIRES, LOANS]);
-        await price(LOANS.prices);
         await t.test(
           'made again without it: an issued percentage stays, and nothing is billed beside it',
           async () => {
             await fee.elapsed(40 * DAY);
             assert.match(await fee.refused(), REFUSAL);
             assert.deepEqual(await cents(fee), BOTH);
+          },
+        );
+        await t.test(
+          'made again without it: a draft that has one is made anew, the time alone',
+          async () => {
+            for (const on of drafts) {
+              await on.elapsed(18 * DAY);
+              await on.generate();
+              assert.deepEqual(await cents(on), TIME);
+            }
           },
         );
         t.diagnostic(await databaseSize(pool));

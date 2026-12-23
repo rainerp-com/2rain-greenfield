@@ -297,7 +297,7 @@ export function percentageChargeWords(
     planned = BigInt(billed.planned ?? '0');
   const parts = [
     ...(before > planned
-      ? [`${centsWords(before - planned)} of it is billed already`]
+      ? [`${centsWords(before - planned)} of this percentage is billed already`]
       : []),
     ...(planned > 0n
       ? [`${centsWords(planned)} will be on the bills before this one`]
