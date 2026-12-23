@@ -26,7 +26,7 @@ import { sharesWorld } from '../helpers/billed-shares-world.js';
 import { migrationsDirectory } from '../helpers/customization-fixture.js';
 import { heldAt } from '../helpers/held-at.js';
 import { rentalApplication } from '../helpers/line-totals-fixture.js';
-import { designed } from '../helpers/many-makers-world.js';
+import { designed } from '../helpers/many-makers-fixture.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
