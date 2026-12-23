@@ -240,8 +240,8 @@
       "name": "facts-whole-and-parts",
       "file": "packages/canonical-model/src/record-wait-ring.ts",
       "claim": "A whole that waits for its parts and parts that wait for the whole never close; a type linked to itself is looked at too.",
-      "original": "  for (const { id, source } of links.filter((l) => l.source === l.to)) {\n",
-      "replacement": "  for (const { id, source } of links.filter((l) => !l.source)) {\n",
+      "original": "      return source && to ? [{ id, source, to }] : [];\n",
+      "replacement": "      return source && to && source !== to ? [{ id, source, to }] : [];\n",
       "test": {
         "files": ["test/unit/record-facts.test.ts"],
         "namePattern": "a whole that waits for its parts and parts that wait for the whole are refused in either order"
@@ -457,7 +457,7 @@
       "file": "packages/canonical-model/src/record-hold.ts",
       "claim": "A design with too many rules to follow is never passed in silence: the approver reads that it was not checked.",
       "original": "  waitProblem(revision) === TOO_MANY_WAITS;",
-      "replacement": "  waitProblem(revision) === null;",
+      "replacement": "  waitProblem(revision) === undefined;",
       "test": {
         "files": ["test/unit/record-wait-ring.test.ts"],
         "namePattern": "a design with too many rules between its types is answered within a second, and the approver reads so"

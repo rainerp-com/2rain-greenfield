@@ -18,16 +18,26 @@ Branch `packet/FACTS-1` from `packet/GREEN-TAG-1` (88d578bd1) with `packet/BATCH
 - **Bound (N2).** More than 500 linked records that are not archived are refused in words; the number only for who may read them. 50,000 linked: one open is found in 0.2 s, "too many" in 0.2 s, 500 held in 0.2 s.
 - **Asked once (N1).** The lines of a record are counted by one call. What each release said about counts is kept in its row of `progress_chain_releases` when it is first activated, so no old catalog is read. 200 lines, 50 releases: 158 s before, 0.2 s now; with one release 26 s and 0.16 s.
 - N3, N4 (test and control each), N5 (a retired type stops no release), N7 (names the line, no cause that is not known).
-- **Review round 2 (REVISE at eada74ff5), still open:** the walk takes a stage once reached as reached for good, so two dead designs still pass ("Plan again" beside the visit that closes the job; a repair that gives the machine back); archived finished records are held too; "have the rule only warn" names a way out that does not exist yet for a live rule.
+
+## Review round 2 (REVISE at eada74ff5): what changed
+- **B1 at the cause.** `record-wait-states.ts` follows every state of three records, two that link and the one they link to. Refused: a move that both can never make, only because of the rule, from where the action with the step begins (if they can really come to stand there) or from the first day. (a) "Plan again" and (b) the machine that goes round are refused, in every order. A move marked "cancels" is no way to finish, here or in the ring walk. One quote accepted and the others rejected stays allowed.
+- **Measured against a truth apart from the code** (`record-wait-truth.test.ts`; by hand 79,440 designs, 19,440 of them a job and its visits): none that can end was refused, none that two can never both finish was accepted. Ordinary designs by hand: job and visits, rental with several units, purchase with receipts and bills, repair with a check, whole and parts, quotes: accepted.
+- **Bounded.** Only links on a ring are followed and the work is counted, not timed. Too many: not refused; the approver reads "Not checked: ..." (24 types with two ruled links each: about 0.4 s).
+- **B2.** Held: the live records and the archived ones that are not over. 500 live and 49,500 archived finished: 500 rows held, 0.2 s, while somebody else has an archived one in hand. The sentences name only ways out that exist.
+- **For STEPS-1:** every linked move of an action is read; one with `whenRefused: 'goOn'` is no wait.
+- **An answer as a value:** `unmetFacts` gives `{ sentence, value }`: record type, how many, and which (ID, title, stage); `value` is null for who may not read it. `unmetConditions` says the same words as before.
 
 ## Decisions
 - `countedInFull` reads with the person's own rights. Without them the answer is "not known", never "nothing left": refused, and the approver reads so.
 - The one call is `platform.progress_remaining` with revision 0, which no record has: so no new function needs a grant to the runtime. Answers for one line are still 0149's own text. Releases activated before 0257 have no stored row and are read from their catalogs (49 of them: 0.7 s).
-- Archived records that are not over are held too, unless they and the live ones are more than 500 together: then one brought back at that moment counts as brought back afterwards.
+- Archived records that are not over are held, unless they and the live ones are more than 500 together: then one brought back at that moment counts as brought back afterwards.
 - In the walk, records of the types in between are taken to be linked to each other, and two links from one type to the same other type to name two records. A plain action without the step keeps a design allowed.
 - Filters, papers and formulas cannot ask a fact; a change that tries is refused with a sentence.
 
 ## Left, listed
+- **Accepted although dead:** a rule that asks only for stages nothing leads to (the owner's own dead end); a ring over three or more types that is dead only by the ORDER of work (between more than two types a stage once reached still counts as reached); two that wait for each other through other records than the one they both link to.
+- **Refused although another action ends in the same stage:** an action that waits for the job to be closed while the job waits for every visit: that action itself can never be made.
+- Changing or taking off a live rule: RULE-CHANGE-1.
 - After the action a visit can still be added or reopened on the closed job; the approver reads it. A rule on the visit's own action stops it.
 - A ring of three types made only of the OLDER rule (one record each) is still accepted, as before: refusing it could stop a design that is live.
 - The walk looks at a type linked to itself alone, not together with a third type.
@@ -38,10 +48,13 @@ Branch `packet/FACTS-1` from `packet/GREEN-TAG-1` (88d578bd1) with `packet/BATCH
 
 ## Join notes
 - **Numbers, provisional.** Migrations 0255 and 0256 are GREEN-TAG-1's two, **0257 is this packet's** and restates 0149's `progress_chain_activation` and `progress_remaining`. Readers 183 to 185 are GREEN-TAG-1's three, 174 is this packet's. **A design with a new fact also asks for 183, so at the join this packet's reader must be the highest of the four.** Shards 265 to 277 clash with others.
-- **BOOKING-EDGES-1 round 6 replaces the hold files.** This packet's lines in `record-hold.ts`: the import, the `else if` with `waitsHere` in `typeOf`, and `return manyWaitProblem(revision, type)` at the end of `mutualWaitProblem`. If that answers a list, add the ring to it. Lost, `facts-last-of-many` and its two neighbours cannot go green.
+- **BOOKING-EDGES-1 round 6 replaces the hold files.** This packet's lines in `record-hold.ts`: the import, the `else if` with `waitsHere` and the list `steps` in `typeOf`, `waitProblem` with `mutualWaitUnchecked`, and `manyWaitProblem(revision, type, ...)` at its end. There `mutualWaits` is a list with `older`: the ring joins it as `older: false`, in the before AND the after list of `apply.ts`. The older pair walk still reads the first step only (`step`) and takes a `goOn` step as a wait: STEPS-1's join.
+- **`unitNow` is lost without a conflict:** BOOKING-EDGES-1 asks the unit after an exchange inside `linkedIn` in `move-conditions.ts`; here that code is `linkedFact` in `record-facts.ts`. Carry it over, with its import.
+- **Reader** above BOOKING-EDGES-1's (176 to 178) and GREEN-TAG-1's, below STEPS-1's. `doneByOwnStep` must not count a `goOn` step.
+- `booking-task.ts`: `name()` takes the first plain get; use `pinnedRecordReadQuery` (READ-RIGHT-1).
 - `inventory-posting-service.ts`: the exchange's `joined` client stands before `writerConnection`; keep both.
 - Still owed by GREEN-TAG-1's join: `writeTogether` in `commitConfirmedSteps`, `lockedStatesOf` in `openedStagesProblem`. ONE-DOOR-1: conditions are asked before `recordMoveAfter`.
-- `block-pairs.ts` is not in the base. Changed: rule+count and stage+time (silent to together, with a limit); rule+stage by "links here" is together, with B1 refused.
+- `block-pairs.ts` is not in the base. Changed: rule+count and stage+time (silent to together, with a limit); rule+link is no longer "not their stage": it is together, with B1 refused.
 
 ## Controls (`test/evidence/FACTS-1.expected-red.json`, 22)
 All 22 red for their declared reason and restored in the sandbox: `facts-open-visit-lets-go`, `-reopened-at-the-same-moment`, `-added-at-the-same-moment`, `-hidden-visit-named`, `-hidden-figure-told`, `-hidden-item-named`, `-hidden-line-named`, `-order-closes-short`, `-not-known-is-not-nothing`, `-old-bytes`, `-condition-lost-in-the-release`, `-running-clock-unsaid`; new: `-last-of-many`, `-whole-and-parts`, `-ring-of-three`, `-many-not-held`, `-looks-before-it-holds`, `-many-counted-for-a-stranger`, `-people-counted-for-a-stranger`, `-return-lines-not-asked`, `-earlier-release-not-asked`, `-record-count-forgets-returns`. So are the two re-pointed ones: `gt-refused-check-keeps-the-stock`, `p2p2-dispatch-decided-once` (now 0257).
