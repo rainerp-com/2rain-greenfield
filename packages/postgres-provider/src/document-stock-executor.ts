@@ -199,6 +199,9 @@ export class DocumentStockExecutor {
     image: DocumentStockImage,
   ): Promise<ReadonlyMap<string, string>> {
     if (!image.original) return new Map();
+    const returns = binding.block.effect === 'return';
+    // Posted already: a retry is answered with what it did.
+    if (!returns && image.state !== binding.block.state.from) return new Map();
     return withTrustedRequestTransaction(
       this.service.pool,
       context,
@@ -210,7 +213,7 @@ export class DocumentStockExecutor {
           [...new Set(image.lines.map((l) => l.itemId))],
           (read) => withModuleRuntimeRole(client, read),
         );
-        if (leads.size && binding.block.effect !== 'return')
+        if (leads.size && !returns)
           throw new InventoryPostingError(
             'INVENTORY_ITEM_MERGED',
             itemMergedSentence(
