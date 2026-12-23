@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/UNIT-EXCHANGE-1` from `packet/BATCH-257` `f903acc18` (its record is BUILT). Critical: booking, stock, one migration, `0248_unit_exchange.sql`. Provisional numbers: migration 0248, operation reader 157, shards 258 and 259. No table, role, table grant, EXECUTE grant, new change kind, dependency or AI exception. One new right for each role that allows it, given by name only.
+Branch `packet/UNIT-EXCHANGE-1` from `packet/BATCH-257` `9bf2909d5` (its record is BUILT). Critical: booking, stock, one migration, `0248_unit_exchange.sql`. Provisional numbers: migration 0248, operation reader 157. No new shard: GitHub holds 256, so the files stand in 214, 250 and 251, and `booked-stock-orders` moved from 251 to 230. No table, role, table grant, EXECUTE grant, new change kind, dependency or AI exception. One new right for each role that allows it, given by name only.
 
 ## Start
 **Existed.** The booking engine's `swap` (0059) ends one unit's use and begins the other's at one instant inside one booking; billing reads one run of time. Hand over and Return of a unit that is stock move it in the booking's transaction (0221, 0224, `postUnitTransfer`). `addBookingSlotTasks` already changes a role after it was made (its `stock`). `byNameOnly` marks a right nobody gets by default (0216).
@@ -56,7 +56,7 @@ Full CI and hosted times. A real model call.
 4. An exchange is not tied to the stages in which a booking may be made, since a unit breaks down after them.
 
 ## Join notes
-BOOKING-EDGES-1, GREEN-TAG-1 and BOOKED-NUMBER-1: 0248 restates `booking_apply`, `booking_stock_paired`, `booking_stock_matches`, `inventory_custody_movements`, `inventory_document_receipt`, `booking_stock_booked`, `booking_stock_shown` and `booking_owner_live`; carry its additions when you restate one. Any reader of `custody` grants must ask for the leg (BOOKED-NUMBER-1's `booking_stock_numbers` too). Stored holds, by the ruling in ROUND-254: the exchange tells the hold writer the unit, in its own transaction; until that is built Customize refuses the two together. Numbers move at the join: migration, reader (162 or higher, it merges silently), shards. The review's other join points stand in `reviews/UNIT-EXCHANGE-1.md`.
+BOOKING-EDGES-1, GREEN-TAG-1 and BOOKED-NUMBER-1: 0248 restates `booking_apply`, `booking_stock_paired`, `booking_stock_matches`, `inventory_custody_movements`, `inventory_document_receipt`, `booking_stock_booked`, `booking_stock_shown` and `booking_owner_live`; carry its additions when you restate one. Any reader of `custody` grants must ask for the leg (BOOKED-NUMBER-1's `booking_stock_numbers` too). Stored holds, by the ruling in ROUND-254: the exchange tells the hold writer the unit, in its own transaction; until that is built Customize refuses the two together. Numbers move at the join: migration, reader (162 or higher, it merges silently). The review's other join points stand in `reviews/UNIT-EXCHANGE-1.md`.
 
 ## Test it yourself
 In the Builder open "Bookings that move stock", tick "The booked one can be exchanged for another while the booking goes on", publish. Receive five, make three units, hand the first over on a visit. Press Exchange, choose one that somebody else booked: the page says from when it is taken. Choose a free one, read both lines, confirm. "Stock by location" still says one is out; the visit and both units say when each was out. Return: the second one comes back.
