@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "packet": "BILLED-CHARGE-1",
+  "entries": [
+    {
+      "name": "bc1-archived-billed-twice",
+      "claim": "Billed twice: a collected record on an issued invoice is not archived. Archived, the button that raised it raises another, and the customer is billed 300.00 for a charge of 150.00.",
+      "file": "packages/postgres-provider/src/docgen-invoiced-guard.ts",
+      "original": "    write.effectKind === 'createRecordEffect' ||\n",
+      "replacement": "    write.effectKind === 'createRecordEffect' ||\n    write.effectKind === 'archiveRecordEffect' ||\n",
+      "test": {
+        "files": ["test/postgres/billed-charge.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-charge.test.ts",
+          "name": "F1: a charge of USD 150.00 on an issued invoice cannot be archived, raised again and billed a second time",
+          "expected": "the customer is billed 150\\.00 once, not 300\\.00"
+        },
+        {
+          "file": "test/postgres/billed-charge.test.ts",
+          "name": "R2: a time entry on an issued invoice keeps its hours and is not archived",
+          "expected": "succeeded"
+        },
+        {
+          "file": "test/postgres/billed-charge.test.ts",
+          "name": "R4: a void frees the charge: it may change, and is billed once more, once",
+          "expected": "succeeded"
+        }
+      ]
+    },
+    {
+      "name": "bc1-amount-changes-unseen",
+      "claim": "Wrong amount: the price of a collected record stays while its invoice is issued. Left out of what the line was made from, the record says 250.00, the invoice 150.00, and nobody bills the rest.",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "      ...(price.kind === 'field' ? [price.fieldId] : []),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/billed-charge.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-charge.test.ts",
+          "name": "F2: the rate of a charge on an issued invoice of USD 150.00 cannot become 250.00",
+          "expected": "the record still says what the invoice says"
+        },
+        {
+          "file": "test/postgres/billed-charge.test.ts",
+          "name": "R1: every value the invoice was made from stays, by every door, and the refusal names the invoice; a note and an unchanged value may be saved",
+          "expected": "succeeded"
+        },
+        {
+          "file": "test/postgres/billed-charge.test.ts",
+          "name": "R4: a void frees the charge: it may change, and is billed once more, once",
+          "expected": "succeeded"
+        },
+        {
+          "file": "test/postgres/billed-charge.test.ts",
+          "name": "R5: a change and Issue at the same moment: whoever is first wins and the other is told, never both",
+          "expected": "Issue won: the change waits for it and is refused"
+        }
+      ]
+    },
+    {
+      "name": "bc1-write-does-not-wait-for-issue",
+      "claim": "Both win: a write locks its record before it asks whether an invoice was issued, so it waits for an Issue under way. Without the lock it reads the invoice as a draft and changes the record of an invoice that is issued a moment later.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        AND ${quoted(entity.recordIdentity.column)} = $1\n      FOR NO KEY UPDATE`,\n    [recordId],\n",
+      "replacement": "        AND ${quoted(entity.recordIdentity.column)} = $1`,\n    [recordId],\n",
+      "test": {
+        "files": ["test/postgres/billed-charge.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-charge.test.ts",
+          "name": "R5: a change and Issue at the same moment: whoever is first wins and the other is told, never both",
+          "expected": "Issue won: the change waits for it and is refused"
+        }
+      ]
+    },
+    {
+      "name": "bc1-void-does-not-free",
+      "claim": "Never billed again: the void of an invoice releases its lines, and the guard counts only lines that were not released. Counting released ones too, a record billed once could never be corrected.",
+      "file": "db/migrations/0159_open_item_consumed_once.sql",
+      "original": "  SELECT s.line_id, s.issued_at IS NOT NULL\n    FROM platform.open_item_supplied_lines s\n    WHERE (s.tenant_id, s.environment_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())\n      AND s.released_at IS NULL\n",
+      "replacement": "  SELECT s.line_id, s.issued_at IS NOT NULL\n    FROM platform.open_item_supplied_lines s\n    WHERE (s.tenant_id, s.environment_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())\n",
+      "test": {
+        "files": ["test/postgres/billed-charge.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-charge.test.ts",
+          "name": "R4: a void frees the charge: it may change, and is billed once more, once",
+          "expected": "after the void the charge is free"
+        }
+      ]
+    }
+  ]
+}

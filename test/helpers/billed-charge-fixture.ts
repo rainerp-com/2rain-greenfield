@@ -21,6 +21,8 @@ export const CHARGE = {
   chargeJob: `${NS}relation.custom_charge_job`,
   visit: `${NS}entity.custom_visit`,
   visitCharge: `${NS}relation.custom_visit_charge`,
+  jobLines: `${NS}entity.custom_job_lines`,
+  jobLinesParent: `${NS}relation.custom_job_lines_parent`,
 } as const;
 
 const shared = [
@@ -176,8 +178,47 @@ export function collectCharges(): Record<string, unknown> {
   };
 }
 
+/** "Bill lines" on the Job, as Customize's form writes it: without a lock. */
+const jobLines = () => [
+  {
+    kind: 'addLineTable',
+    entity: CHARGE.job,
+    label: 'Lines',
+    fields: [
+      { label: 'Item', type: 'text' },
+      { label: 'Done on', type: 'date' },
+      {
+        label: 'Amount',
+        type: 'money',
+        currency: { kind: 'stored', fieldLabel: 'Currency' },
+      },
+    ],
+  },
+  {
+    kind: 'declareDocumentGeneration',
+    schemaVersion: 'v6',
+    label: 'Bill lines',
+    source: CHARGE.job,
+    target: {
+      kind: 'bill',
+      document: BILLABLE.invoice,
+      counterparty: CHARGE.jobClient,
+      currency: { fieldId: f('job_currency') },
+      lines: {
+        kind: 'relation',
+        relation: CHARGE.jobLinesParent,
+        amount: f('job_lines_amount'),
+        role: { roleId: 'northstar.ledger:role.revenue' },
+        copy: [{ from: f('job_lines_item'), to: f('invoice_lines_item') }],
+      },
+      earned: { kind: 'field', fieldId: f('job_lines_done_on') },
+    },
+  },
+];
+
 export const chargeChanges = () => [
   ...billableTypes(),
   ...chargeTypes(),
+  ...jobLines(),
   collectCharges(),
 ];

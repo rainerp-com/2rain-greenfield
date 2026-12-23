@@ -246,12 +246,6 @@ test(
             {},
             false,
           );
-          const beta = await create(
-            'client',
-            { [f('client_name')]: 'Beta' },
-            {},
-            false,
-          );
           const job = (name: string, on: string, rate = '150') =>
             create(
               'job',
@@ -363,7 +357,321 @@ test(
               assert.match(refusal, /issued invoice|on invoice/u);
             },
           );
-          void beta;
+          const set = (id: string, patch: Record<string, unknown>) =>
+            act('charge', 'update', id, { patch });
+          const cell = async (id: string, field: string) =>
+            (
+              await pool.query<{ value: string | null }>(
+                `SELECT ${col(CHARGE.charge, f(`charge_${field}`))}::text AS value FROM ${tableOf(CHARGE.charge)} WHERE record_id=$1`,
+                [id],
+              )
+            ).rows[0]!.value;
+          const amounts = async (invoiceId: string) =>
+            (await lines(invoiceId)).map((l) => l.amount);
+
+          await t.test(
+            'R1: every value the invoice was made from stays, by every door, and the refusal names the invoice; a note and an unchanged value may be saved',
+            async () => {
+              const { id, invoiceId } = await issuedCharge('Survey', day(-12));
+              const number = (
+                await pool.query<{ number: string }>(
+                  `SELECT ${col(b.invoice, f('invoice_number'))}::text AS number FROM ${tableOf(b.invoice)} WHERE record_id=$1`,
+                  [invoiceId],
+                )
+              ).rows[0]!.number;
+              for (const [label, patch] of [
+                ['Rate', { [f('charge_rate')]: '250' }],
+                ['Qty', { [f('charge_qty')]: '2' }],
+                ['Currency', { [f('charge_currency')]: 'CAD' }],
+                ['Charged on', { [f('charge_charged_on')]: day(-20) }],
+                ['Name', { [f('charge_name')]: 'Another item' }],
+              ] as const)
+                assert.equal(
+                  await set(id, patch),
+                  `“${label}” cannot change: it is on issued invoice ${number}. Void that invoice first, or leave the record as it is and credit the invoice.`,
+                );
+              assert.match(
+                await act(
+                  'charge',
+                  'update',
+                  id,
+                  { patch: { [f('charge_rate')]: '250' } },
+                  { channel: 'AGENT' },
+                ),
+                /“Rate” cannot change/u,
+                'the assistant is refused as a person is',
+              );
+              assert.equal(
+                await act('charge', 'action_take_back', id),
+                `This record cannot leave the stage it was billed in: it is on issued invoice ${number}. Void that invoice first, or leave the record as it is and credit the invoice.`,
+              );
+              const visit = await create(
+                'visit',
+                { [f('visit_name')]: 'V' },
+                { [CHARGE.visitCharge]: id },
+              );
+              assert.notEqual(
+                await act('visit', 'action_finish', visit),
+                'succeeded',
+                'a linked step cannot take the charge back',
+              );
+              // The value sent again as the form shows it, beside a new note.
+              assert.equal(
+                await set(id, {
+                  [f('charge_rate')]: '150',
+                  [f('charge_note')]: 'Paid by card',
+                }),
+                'succeeded',
+              );
+              assert.equal(await cell(id, 'note'), 'Paid by card');
+              // Another stage Collect bills in; back again with values asked.
+              assert.equal(
+                await act('charge', 'action_check', id),
+                'succeeded',
+              );
+              assert.match(
+                await act('charge', 'action_adjust', id, {
+                  arguments: { [f('charge_rate')]: '250' },
+                }),
+                /“Rate” cannot change/u,
+                "an action's own values are refused as an edit is",
+              );
+              assert.equal(await cell(id, 'rate'), '150.00');
+            },
+          );
+
+          await t.test(
+            'R2: a time entry on an issued invoice keeps its hours and is not archived',
+            async () => {
+              const on = day(-13);
+              const id = await create(
+                'time_entry',
+                {
+                  [f('time_entry_name')]: 'Repair',
+                  [f('time_entry_currency')]: 'USD',
+                  [f('time_entry_hours')]: '1.5',
+                  [f('time_entry_rate')]: '100',
+                  [f('time_entry_worked_on')]: on,
+                },
+                { [b.timeClient]: acme },
+              );
+              assert.equal(
+                await act('time_entry', 'action_approve', id),
+                'succeeded',
+              );
+              const invoiceId = await invoice(on, 'Time');
+              assert.equal(await press(invoiceId), 'succeeded');
+              assert.equal(await issue(invoiceId, '150.00'), 'succeeded');
+              assert.match(
+                await act('time_entry', 'update', id, {
+                  patch: { [f('time_entry_hours')]: '2.5' },
+                }),
+                /“Hours” cannot change: it is on issued invoice/u,
+              );
+              assert.match(
+                await act('time_entry', 'archive', id),
+                /cannot be archived: it is on issued invoice/u,
+              );
+            },
+          );
+
+          await t.test(
+            'R3: on a draft invoice nothing is refused: a changed charge is drafted again at its new amount, an archived one is taken off, and the one raised instead is billed once',
+            async () => {
+              const on = day(-14);
+              const { jobId, id } = await approved('Draft', on);
+              const invoiceId = await invoice(on, 'Draft');
+              assert.equal(await press(invoiceId), 'succeeded');
+              assert.equal(
+                await set(id, { [f('charge_rate')]: '250' }),
+                'succeeded',
+              );
+              assert.notEqual(await issue(invoiceId, '150.00'), 'succeeded');
+              assert.equal(await press(invoiceId), 'succeeded');
+              assert.deepEqual(await amounts(invoiceId), ['250.00']);
+              assert.equal(await act('charge', 'archive', id), 'succeeded');
+              assert.notEqual(
+                await issue(invoiceId, '250.00'),
+                'succeeded',
+                'an archived charge is not issued',
+              );
+              const again = await raise(jobId);
+              assert.deepEqual([again.pressed, again.live], ['succeeded', 1]);
+              assert.equal(
+                await act('charge', 'action_approve', again.id),
+                'succeeded',
+              );
+              assert.equal(await press(invoiceId), 'succeeded');
+              assert.deepEqual(await amounts(invoiceId), ['150.00']);
+              assert.equal(await issue(invoiceId, '150.00'), 'succeeded');
+              assert.equal(await billed(on), '150.00');
+              assert.notEqual(
+                await act('charge', 'restore', id),
+                'succeeded',
+                'the charge raised instead stands: the first does not come back beside it',
+              );
+            },
+          );
+
+          await t.test(
+            'R4: a void frees the charge: it may change, and is billed once more, once',
+            async () => {
+              const on = day(-15);
+              const { jobId, id, invoiceId } = await issuedCharge('Voided', on);
+              assert.match(
+                await set(id, { [f('charge_rate')]: '250' }),
+                /cannot change/u,
+              );
+              assert.equal(
+                await act('invoice', 'action_void', invoiceId, {
+                  arguments: {},
+                }),
+                'succeeded',
+              );
+              assert.equal(
+                await set(id, { [f('charge_rate')]: '250' }),
+                'succeeded',
+                'after the void the charge is free',
+              );
+              const second = await invoice(on, 'Second');
+              assert.equal(await press(second), 'succeeded');
+              assert.deepEqual(await amounts(second), ['250.00']);
+              assert.equal(await issue(second, '250.00'), 'succeeded');
+              const third = await invoice(on, 'Third');
+              assert.match(await press(third), /Nothing new to collect/u);
+              assert.equal(await billed(on), '250.00');
+              assert.match(
+                await act('charge', 'archive', id),
+                /cannot be archived/u,
+              );
+              assert.match((await raise(jobId)).pressed, /already raised one/u);
+            },
+          );
+
+          /** Holds `lock` until `count` other sessions wait, then lets go. */
+          const held = async (
+            lock: string,
+            parameters: unknown[],
+            starts: readonly (() => Promise<string>)[],
+          ) => {
+            const holder = await pool.connect();
+            const running: Promise<string>[] = [];
+            try {
+              await holder.query('BEGIN');
+              await holder.query(lock, parameters);
+              for (const [at, start] of starts.entries()) {
+                running.push(start());
+                const until = performance.now() + 20_000;
+                for (;;) {
+                  const { rows } = await pool.query<{ n: number }>(
+                    "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'",
+                  );
+                  if (rows[0]!.n > at) break;
+                  assert.ok(performance.now() < until, 'nobody waited');
+                  await new Promise((done) => setTimeout(done, 20));
+                }
+              }
+            } finally {
+              await holder.query('ROLLBACK');
+              holder.release();
+            }
+            return Promise.all(running);
+          };
+
+          await t.test(
+            'R5: a change and Issue at the same moment: whoever is first wins and the other is told, never both',
+            async () => {
+              const race = async (name: string, on: string) => {
+                const { id } = await approved(name, on);
+                const invoiceId = await invoice(on, name);
+                assert.equal(await press(invoiceId), 'succeeded');
+                return { id, invoiceId };
+              };
+              const change = (id: string) => () =>
+                set(id, { [f('charge_rate')]: '250' });
+              // Issue has marked its lines and waits for its entry number.
+              const first = await race('Issue first', day(-16));
+              assert.deepEqual(
+                (
+                  await held(
+                    'SELECT 1 FROM platform.ledger_entry_counters WHERE company_id=$1 FOR UPDATE',
+                    [COMPANY],
+                    [() => issue(first.invoiceId, '150.00'), change(first.id)],
+                  )
+                ).map((said) => said.replace(/ IN-?\d+/u, ' IN')),
+                [
+                  'succeeded',
+                  '“Rate” cannot change: it is on issued invoice IN. Void that invoice first, or leave the record as it is and credit the invoice.',
+                ],
+                'Issue won: the change waits for it and is refused',
+              );
+              assert.equal(await cell(first.id, 'rate'), '150.00');
+              // The change is written and waits to leave its evidence.
+              const second = await race('Change first', day(-17));
+              const [changed, issued] = await held(
+                'LOCK TABLE platform.trust_business_change_documents IN SHARE MODE',
+                [],
+                [change(second.id), () => issue(second.invoiceId, '150.00')],
+              );
+              assert.equal(changed, 'succeeded');
+              assert.match(issued!, /lineSourceChanged|changed/u);
+              assert.equal(await billed(day(-17)), '0.00');
+              assert.equal(await cell(second.id, 'rate'), '250.00');
+            },
+          );
+
+          await t.test(
+            'LISTED, not fixed here: a line of "Bill lines" whose design declares no lock can still be changed after Issue (the next press says so) and archived and typed again (nobody is told, and it is billed again)',
+            async () => {
+              const on = day(-18);
+              const jobId = await job('Unlocked lines', on);
+              const line = (amount: string) =>
+                create(
+                  'job_lines',
+                  {
+                    [f('job_lines_item')]: 'Labour',
+                    [f('job_lines_done_on')]: on,
+                    [f('job_lines_amount')]: amount,
+                  },
+                  { [CHARGE.jobLinesParent]: jobId },
+                );
+              const bill = async () => {
+                const result = await world.invoke(
+                  'custom_job_invoice_generate',
+                  {
+                    recordId: jobId,
+                    expectedRevision: await revision(CHARGE.job, jobId),
+                  },
+                );
+                return result.capabilityResult as {
+                  documentId: string;
+                  notes: string[];
+                };
+              };
+              const id = await line('150');
+              const { documentId } = await bill();
+              assert.equal(await issue(documentId, '150.00'), 'succeeded');
+              assert.equal(
+                await act('job_lines', 'update', id, {
+                  patch: { [f('job_lines_amount')]: '250' },
+                }),
+                'succeeded',
+              );
+              await line('10');
+              assert.match(
+                (await bill()).notes.join(' '),
+                /already on an issued invoice\. Void that invoice or add a line by hand\./u,
+              );
+              assert.equal(await act('job_lines', 'archive', id), 'succeeded');
+              await line('150');
+              const again = await bill();
+              assert.deepEqual(await amounts(again.documentId), [
+                '10.00',
+                '150.00',
+              ]);
+              assert.doesNotMatch(again.notes.join(' '), /issued invoice/u);
+            },
+          );
         } finally {
           await opened.close();
           await app.close();

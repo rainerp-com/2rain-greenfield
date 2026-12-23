@@ -25,6 +25,9 @@
  * - HAS-NOW-1: a move that ends the record while it still has something
  *   (`record-finish.ts`).
  *
+ * - BILLED-CHARGE-1: a move out of the stages Collect bills a record in,
+ *   while an issued invoice bills it (`docgen-invoiced-guard.ts`).
+ *
  * `assertGatedWrite` is the same rule for a field a change approval gates
  * (X18): while the header is in one of the approval's states, a capability
  * writes the field only as it declared, within its bound.
@@ -49,6 +52,7 @@ import {
   type RegisteredOperationDefinition,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { ModuleRuntimeInterpreterError } from './module-runtime-interpreter.js';
+import { billedStageRefusal } from './docgen-invoiced-guard.js';
 import { finishRefusal } from './record-finish.js';
 
 /** The operation writing, and the release it runs under. */
@@ -172,6 +176,13 @@ export async function assertRecordStateMove(
   // HAS-NOW-1: and it does not finish while it still has something, whichever
   // block handed it over. One question, after the owner's own booking rule.
   await requireNothingOut(client, view, writer, move);
+  // BILLED-CHARGE-1: and what an issued invoice bills stays billable.
+  const billed = await billedStageRefusal(
+    client,
+    view.projections.surface.payload,
+    move,
+  );
+  if (billed) refused(billed.code, billed.message, writer.operationId);
 }
 
 /**
