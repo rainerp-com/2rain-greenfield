@@ -29,3 +29,34 @@ export function registerServiceUseFence(
 export function serviceUseFence(binding: string): ServiceUseFence | undefined {
   return fences.get(binding);
 }
+
+/**
+ * INVOICE-WORDS-1: whether the owner still uses the same things as at an
+ * earlier cursor (`since`): the same machine out, whatever its times are now.
+ * Only the provider knows what was used, and it answers yes or no, never which.
+ */
+export type ServiceUseSameThings = (
+  client: PoolClient,
+  releaseId: string,
+  fence: number,
+  owner: { readonly queryId: string; readonly recordId: string },
+  since: string,
+) => Promise<boolean>;
+
+const sameThings = new Map<string, ServiceUseSameThings>();
+
+export function registerServiceUseSameThings(
+  binding: string,
+  same: ServiceUseSameThings,
+) {
+  const prior = sameThings.get(binding);
+  if (prior && prior !== same)
+    throw new Error(`Service-use binding ${binding} has two answers`);
+  sameThings.set(binding, same);
+}
+
+/** The provider's answer, or undefined when none registered one: then a
+ * consumer cannot tell, and says so by taking it for another thing. */
+export const serviceUseSameThings = (
+  binding: string,
+): ServiceUseSameThings | undefined => sameThings.get(binding);

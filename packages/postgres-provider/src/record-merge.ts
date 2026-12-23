@@ -41,6 +41,7 @@ import {
   readableLabelFields,
 } from './record-labels.js';
 import type { chargesSoFar } from './charge-so-far.js';
+import { creditsOwed, type CreditOwed } from './record-merge-credits.js';
 import { ALIKE_GROUPS, readAlikeGroups } from './record-merge-alike.js';
 import { billableTime, receivesWithoutBills } from './record-merge-owed.js';
 import { lockForMerge } from './record-merge-lock.js';
@@ -63,6 +64,7 @@ import {
   type MergeDocument,
   type MergeEntity,
 } from './record-merge-state.js';
+import { dueLeftBehind } from './due-merge.js';
 import { mergePairs } from './record-merge-carry.js';
 import {
   creditsOldSupplier,
@@ -107,6 +109,7 @@ export type MergeGuard =
   | 'stockRight'
   | 'stockReviewed'
   | 'chargesUnread'
+  | 'dueHistory'
   | MergeStockGuard;
 export type MergeRefusal =
   | 'unavailable'
@@ -166,6 +169,9 @@ export type RecordMergeAnswer =
       /** Goods received from it can still go back, in a company where the
        * supplier's credit for them has to name it. */
       readonly creditNeedsRestore: boolean;
+      /** RETURN-CREDIT-1: goods of finished records that came back from this
+       * customer and are not credited yet. */
+      readonly creditsOwed: readonly CreditOwed[];
       /** Its own lines, aliases and addresses, which stay with it. */
       readonly lines: readonly {
         readonly typeLabel: string;
@@ -463,6 +469,17 @@ async function readPlan(
         pair,
       )
     : null;
+  const due = judged
+    ? await dueLeftBehind(
+        client,
+        release.storage,
+        view.projections.surface.payload,
+        entity.entityId,
+        pair.duplicateId,
+        pair.keepId,
+        duplicate!.company,
+      )
+    : [];
   return {
     refusal,
     company: duplicate?.company ?? null,
@@ -483,12 +500,14 @@ async function readPlan(
           ...named.more,
           ...(await liveOn(client, release, finished, pair.duplicateId)),
           ...stock!.open,
+          ...due,
         ]
       : [],
     guards: judged
       ? [
           ...(await databaseGuard(client, entity.entityId, pair.duplicateId)),
           ...stock!.guards,
+          ...(due.length ? (['dueHistory'] as const) : []),
         ]
       : [],
     stock: stock?.plan ?? null,
@@ -511,6 +530,19 @@ const planDigest = (
     keep: [pair.keepId, plan.keep?.revision ?? null],
     stock: stock && [stock.digest, stock.costDigest],
   }).contentHash;
+
+/** The same, and the credits still owed that the page named: goods that came
+ * back since are read before the yes. */
+const seenDigest = (plan: string, credits: readonly CreditOwed[]) =>
+  credits.length
+    ? `${plan}.${
+        canonicalizeAndHash({
+          schema: 'northstar.record-merge-credits/v1',
+          credits: credits.map((c) => [c.recordId, c.amount]),
+        }).contentHash
+      }`
+    : plan;
+const planPart = (digest: string) => digest.split('.')[0]!;
 
 const refusedWrite = (message: string, recordId: string) =>
   new ModuleRuntimeInterpreterError('MODULE_MERGE_REFUSED', message, recordId);
@@ -855,6 +887,14 @@ export function createRecordMergeGateway(options: {
         (e) => [e.entityId, e.label],
       ),
     );
+    const credits = await creditsOwed(
+      pool,
+      queryGateway,
+      view,
+      release.storage,
+      { entityId: pair.entityId, recordId: pair.duplicateId },
+      plan.finished,
+    );
     return {
       kind: 'preview',
       typeLabel: type.label,
@@ -874,6 +914,7 @@ export function createRecordMergeGateway(options: {
           creditsOldSupplier(client, release, plan.finished),
         ),
       ),
+      creditsOwed: credits,
       lines: plan.lines.map(({ entityId, count }) => ({
         typeLabel: typeLabels.get(entityId) ?? 'Line',
         count,
@@ -892,7 +933,7 @@ export function createRecordMergeGateway(options: {
               view,
               mediation.issueOrdinaryGrant(view, type.archive, input),
             ),
-            digest: planDigest(pair, plan),
+            digest: seenDigest(planDigest(pair, plan), credits),
             stockToken:
               stock && right
                 ? await mediation.renderConfirmationGrant(
@@ -1230,7 +1271,7 @@ export function createRecordMergeGateway(options: {
           readPlan(client, view, release, type.entity, pair, false),
         ),
       );
-      if (plan.refusal || planDigest(pair, plan) !== pair.digest)
+      if (plan.refusal || planDigest(pair, plan) !== planPart(pair.digest))
         return { kind: 'refused', reason: 'changed' };
       const revision = Number(plan.duplicate!.revision);
       await mediation.resolveConfirmationGrant(view, pair.token);
@@ -1257,7 +1298,7 @@ export function createRecordMergeGateway(options: {
         // The reviewed stock has left by now; any other stock arrived since.
         if (locked.open.length || locked.guards.length || locked.stock)
           throw refusedWrite('open', pair.duplicateId);
-        if (planDigest(pair, locked, stock) !== pair.digest)
+        if (planDigest(pair, locked, stock) !== planPart(pair.digest))
           throw refusedWrite('changed', pair.duplicateId);
       };
       const archive = () =>

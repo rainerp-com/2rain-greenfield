@@ -558,7 +558,8 @@ export async function checkOpenBalances(
             ' from ' +
             paymentNumber +
             ' to ' +
-            reference.split(' · CAD ')[0] +
+            // The name may state an amount itself; the balance comes last.
+            reference.slice(0, reference.lastIndexOf(' · CAD ')) +
             '?',
           { exact: true },
         )

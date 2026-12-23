@@ -663,6 +663,8 @@ function scanForBypass(
     // collect form (BILLABLE-SOURCES-1), split out of customize-screen.ts and
     // imported only by it; same local-demo exception (batch 245).
     'apps/web/src/customize-formula.ts',
+    // INVOICE-WORDS-1: the one words control those forms and Customize share.
+    'apps/web/src/customize-line-words.ts',
     'apps/web/src/customize-collect-form.ts',
     // POSTING-RULES-3's posting rule form, imported only by
     // customize-screen.ts; same local-demo exception (BATCH-249C).

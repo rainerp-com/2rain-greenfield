@@ -79,8 +79,8 @@
       "name": "rc2-invoice-permission",
       "claim": "A person who may not read the invoices is not told what is on them (silent harm: billed amounts shown without the invoice permission). The probe skips the invoice check.",
       "file": "packages/postgres-provider/src/charge-so-far.ts",
-      "original": "      if (!readable) return false;",
-      "replacement": "      if (!readable) continue;",
+      "original": "      if (!read?.legalEntityScope || !(await eligible(read.queryId)))\n        return false;\n",
+      "replacement": "      if (!read?.legalEntityScope) return false;\n",
       "test": {
         "files": ["test/postgres/charge-so-far.test.ts"]
       },

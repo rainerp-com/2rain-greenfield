@@ -1133,6 +1133,29 @@ export class SemanticQueryGateway {
     return { scope, visible };
   }
 
+  /**
+   * SERVICE-DUE-1: whether a person may already open the ordinary, whole list
+   * of every named type in one company. Asks for nothing new and reads no
+   * record; an answer worked out over all of them is shown only then.
+   */
+  async authorizeWholeTypes(
+    view: IssuedRequestRuntimeView,
+    lists: readonly { readonly queryId: string; readonly entityId: string }[],
+    company: string,
+  ) {
+    assertRequestRuntimeView(view);
+    const scope = await issueLegalEntityReadScope(this.currentPolicy, view, [
+      company,
+    ]);
+    const read = await this.#authorizeWholeLists(
+      view,
+      lists.map((list) => ({ ...list, fields: [], party: false })),
+      company,
+      [],
+    );
+    return read && { scope };
+  }
+
   /** Every list, whole, by its own grants plus `own`; null withholds all. */
   async #authorizeWholeLists(
     view: IssuedRequestRuntimeView,

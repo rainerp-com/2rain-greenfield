@@ -544,6 +544,97 @@ test('billing never drafts an invoice for a customer who is being archived at th
   assert.equal(await drafts(), 0, 'a live draft names an archived customer');
 });
 
+test('INVOICE-WORDS-1: a merge and a press that drafts its lines again never wait for each other in a circle', async () => {
+  const kept = await client('Fir Ltd');
+  for (const first of ['press', 'merge'] as const) {
+    const who = await client(`Fir ${first}`);
+    const { confirmation } = await preview(b.client, who, kept);
+    const owed = await job(who, 'Repair', '60', true);
+    const { documentId } = await press('job', owed, 'invoice');
+    // Its line moved on: the press takes the old one off, with its words.
+    await pool.query(
+      `UPDATE ${table(JOB_LINE)} SET revision=revision+1 WHERE "${
+        storage.relations.find((r) => r.relationId === JOB_PARENT)!
+          .relationColumn.physicalName
+      }"=$1`,
+      [owed],
+    );
+    const other = await pool.connect();
+    const run = {
+      press: () =>
+        press('job', owed, 'invoice').then(
+          ({ drafted }) => `drafted ${String(drafted)}`,
+          (error: unknown) => (error as Error).message,
+        ),
+      merge: () =>
+        app.runtime.entry
+          .run(
+            { headers: { cookie: 'northstar-demo-actor=manager' } },
+            (view: RequestRuntimeView) =>
+              app.runtime.recordMerges.confirm(view, {
+                entityId: b.client,
+                duplicateId: who,
+                keepId: kept,
+                ...confirmation!,
+                requestKey: randomUUID(),
+              }),
+          )
+          .then(
+            ({ kind }) => kind,
+            (error: unknown) => (error as Error).message,
+          ),
+    };
+    /** Until this many wait, or the last one ended without waiting. */
+    const waiting = async (people: number, last: Promise<unknown>) => {
+      let done = false;
+      void last.then(() => {
+        done = true;
+      });
+      for (let tries = 0; tries < 200 && !done; tries++) {
+        const { rows } = await pool.query<{ n: number }>(
+          'SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND cardinality(pg_blocking_pids(pid)) > 0',
+        );
+        if (rows[0]!.n >= people) return;
+        await new Promise((next) => setTimeout(next, 50));
+      }
+    };
+    const second = first === 'press' ? 'merge' : 'press';
+    try {
+      // Both arrive while somebody else holds the customer.
+      await other.query('BEGIN');
+      await other.query(
+        `SELECT 1 FROM ${table(b.client)} WHERE record_id=$1 FOR UPDATE`,
+        [who],
+      );
+      const one = run[first]();
+      await waiting(1, one);
+      const two = run[second]();
+      await waiting(2, two);
+      await other.query('COMMIT');
+      const answers = { [first]: await one, [second]: await two };
+      assert.equal(answers.press, 'drafted 1', JSON.stringify(answers));
+      assert.equal(
+        answers.merge,
+        'preview',
+        'a customer with an open draft was merged away',
+      );
+    } finally {
+      await other.query('ROLLBACK').catch(() => undefined);
+      other.release();
+    }
+    assert.equal((await invoiceLines(documentId)).length, 1);
+    assert.deepEqual(
+      (
+        await pool.query<{ gone: boolean }>(
+          `SELECT archived_at IS NOT NULL AS gone FROM ${table(b.client)} WHERE record_id=$1`,
+          [who],
+        )
+      ).rows,
+      [{ gone: false }],
+    );
+  }
+});
+
 /** Until somebody waits for `pid`, or the press ended without waiting. */
 async function waitsFor(db: Pool, pid: number, ended: Promise<unknown>) {
   let done = false;

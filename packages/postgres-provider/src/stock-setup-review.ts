@@ -431,6 +431,12 @@ export type TaskInputReview =
       >;
       /** Said on the review, before the confirmation. */
       readonly notice?: string;
+      /** FREIGHT-COST-1: what the act would do, line by line. */
+      readonly table?: {
+        readonly summary: string;
+        readonly columns: readonly string[];
+        readonly rows: readonly (readonly string[])[];
+      };
     }
   | StockSetupRefusal;
 

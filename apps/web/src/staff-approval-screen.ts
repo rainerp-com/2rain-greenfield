@@ -33,6 +33,8 @@ export interface StaffApprovalOffer {
     readonly roleKey: string;
     readonly label: string;
   }[];
+  /** READ-RIGHT-1: live roles that may approve what they may not read. */
+  readonly blind?: readonly string[];
 }
 
 /** Nothing was saved or sent; the page says why. */

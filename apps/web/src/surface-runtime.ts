@@ -1,6 +1,15 @@
 import type { OrderedForGateway } from './ordered-for.js';
 import type { RecordSupply } from '../../../packages/canonical-model/src/ordered-for.js';
 import type { StockNumbersGateway } from './stock-numbers.js';
+import { dueAgainOf } from '../../../packages/canonical-model/src/due-again.js';
+import { slotBinding, type LiveBookings } from './booking-task.js';
+import {
+  bookingEndDay,
+  DUE_SHOWS,
+  dueHref,
+  readDueAsk,
+  type DuePageGateway,
+} from './due-again.js';
 import type { CreditsWaiting } from '../../../packages/canonical-model/src/credits-waiting.js';
 import {
   moveBillStopWarning,
@@ -16,6 +25,7 @@ import type {
 import { showsBookedStock, type BookedStockGateway } from './booked-stock.js';
 import type {
   LineStockPositionGateway,
+  ReturnCreditGateway,
   SlipStockPositionGateway,
 } from './line-position.js';
 import type {
@@ -248,14 +258,19 @@ import type {
   RecordApprovalGateway,
   RecordApprovalRequest,
 } from '../../../packages/runtime/src/record-approvals.js';
-import { APPROVAL_READ_UNAVAILABLE_SENTENCE } from '../../../packages/runtime/src/record-approvals.js';
+import {
+  APPROVAL_READ_CHANGE_SENTENCE,
+  APPROVAL_READ_UNDECLARED_SENTENCE,
+  APPROVAL_READ_UNAVAILABLE_SENTENCE,
+} from '../../../packages/runtime/src/record-approvals.js';
+import { pinnedRecordReadQuery } from '../../../packages/runtime/src/record-read-state.js';
 import { LineFillRefusal } from '../../../packages/canonical-model/src/line-fill.js';
 import {
   issueAccountGuidance,
   ledgerRefusalSentence,
 } from './ledger-refusals.js';
 import { plainRefusalSentence } from './plain-refusals.js';
-import { pressNotes } from './press-notes.js';
+import { pressNotes, pressNotesHtml } from './press-notes.js';
 import {
   moveDeclaresLinkedStep,
   parsePinnedOperationCatalog,
@@ -302,6 +317,7 @@ import {
   groupedReportHtml,
   mergedNoticeHtml,
   openAccountsBody,
+  duePageBody,
   recordMergeBody,
   openItemAccountsHtml,
   statementAccountActionsHtml,
@@ -640,9 +656,10 @@ export function savedPayablePrefill(result: {
     ).length !== 1
   )
     return undefined;
-  return Object.fromEntries(
-    terms.map((key) => [key, saved[key] as string]),
-  ) as unknown as StaffPayableChoice & { readonly label: string };
+  return {
+    ...Object.fromEntries(terms.map((key) => [key, saved[key] as string])),
+    ...(saved.stockCosts === true && { stockCosts: true }),
+  } as unknown as StaffPayableChoice & { readonly label: string };
 }
 
 /** The page a step was pressed on, as a link inside this site. */
@@ -795,6 +812,8 @@ export interface SurfaceRuntimeGateways {
   readonly lineStockPosition?: LineStockPositionGateway;
   /** RETURN-PART-2: what one confirmed slip took and is still out. */
   readonly slipStockPosition?: SlipStockPositionGateway;
+  /** RETURN-CREDIT-1: whether billed goods that came back can be credited. */
+  readonly returnCredit?: ReturnCreditGateway;
   /** REPAIR-EDGES-1: what was invoiced from a record, beside its costs. */
   readonly recordInvoiced?: RecordInvoicedGateway;
   /** REPAIR-EDGES-1: the records a bill or invoice was raised from. */
@@ -1063,6 +1082,8 @@ export interface SurfaceRuntimeGateways {
   readonly timeClock?: TimeClockPageGateway;
   /** AGEING-STATEMENTS-1: who owes what at a day, and one account. */
   readonly openAccounts?: OpenAccountsPageGateway;
+  /** SERVICE-DUE-1: what is due again, worked out when read. */
+  readonly dueAgain?: DuePageGateway;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
   readonly recordMerges?: RecordMergePageGateway;
   /** WORK-LOG: the signed-in person's display name (the viewer value). */
@@ -1169,8 +1190,18 @@ export function renderSurfaceRuntime(
   );
 }
 
+/** Whether the release says anything of this type is, or is about what is, due. */
+const dueOnType = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  entityId: string,
+) =>
+  dueAgainOf(view.projections.surface.payload).rules.some(
+    (rule) => rule.entityId === entityId || rule.about?.entityId === entityId,
+  );
+
 /**
- * What stands beside a record's margin: what was invoiced from it, and the
+ * What stands on a record's page beside its own values: what is due, and
+ * beside its margin what was invoiced from it, and the
  * figures of the records linked to it. Only where the margin panel is this
  * person's to see; nothing is asked where it is not.
  */
@@ -1180,12 +1211,23 @@ async function besideMargin(
   company: string,
   page: SemanticRecordDto,
 ) {
-  if (!page.costObjectProfitAndLoss) return {};
+  // SERVICE-DUE-1: what is due on, or about, this record. A part this person
+  // may not be told, or that cannot be read, never stops the page.
+  const due =
+    !page.archived && gateways.dueAgain && dueOnType(view, page.entityId)
+      ? await gateways.dueAgain.read(view as never, {
+          company,
+          record: { entityId: page.entityId, id: page.recordId },
+        })
+      : undefined;
+  const beside = due && due.kind !== 'undeclared' ? { due } : {};
+  if (!page.costObjectProfitAndLoss) return beside;
   const invoiced = await gateways
     .recordInvoiced?.(view, company, page)
     .catch(() => ({ status: 'withheld' }) as const);
   const linkedFigures = await gateways.linkedFigures?.(view, company, page);
   return {
+    ...beside,
     ...(invoiced && { invoiced }),
     ...(linkedFigures?.types.length && { linkedFigures }),
   };
@@ -2444,9 +2486,16 @@ async function renderSurfaceRuntimeWithDataInContext(
               .raisedFrom?.(view, compositionScope, page)
               .catch(() => undefined),
           ]);
+          const dueBooked = await dueBeforeBookingsEnd(
+            gateways,
+            view,
+            compositionScope,
+            data.composition?.bookings,
+          );
           data = {
             ...data,
             ...margin,
+            ...(dueBooked.length && { dueBooked }),
             ...(raisedFrom?.records.length && { raisedFrom }),
           };
         }
@@ -3091,6 +3140,7 @@ async function renderSurfaceRuntimeWithDataInContext(
               result.payable?.paymentLabel !== payable?.paymentLabel ||
               result.payable?.paymentPrefix !== payable?.paymentPrefix ||
               result.payable?.applicationLabel !== payable?.applicationLabel ||
+              result.payable?.stockCosts !== payable?.stockCosts ||
               (payable !== undefined &&
                 (result.payableAvailable !== true ||
                   fieldType !== 'text' ||
@@ -3118,6 +3168,7 @@ async function renderSurfaceRuntimeWithDataInContext(
               result.document?.stock !== stock ||
               result.document?.invoice?.label !== invoice?.label ||
               result.document?.invoice?.amountLabel !== invoice?.amountLabel ||
+              result.document?.invoice?.priceLabel !== invoice?.priceLabel ||
               result.document?.invoice?.prefix !== invoice?.prefix ||
               !isDeepStrictEqual(
                 result.document?.invoice?.stages,
@@ -4995,7 +5046,7 @@ export function renderReadyPage(
       ? `<section class="panel" role="status" aria-label="What was billed"><h2>What was billed</h2><ul>${outcomes
           .map(
             (o) =>
-              `<li><strong>${escapeHtml(o.name)}</strong>: ${o.billed === null ? 'not billed. ' : `draft invoice of ${escapeHtml(o.billed)} made. `}${escapeHtml(o.reason)}</li>`,
+              `<li><strong>${escapeHtml(o.name)}</strong>: ${o.billed === null ? 'not billed. ' : `draft invoice of ${escapeHtml(o.billed)} made. `}${escapeHtml(o.reason)}${o.notes ? pressNotesHtml(o.notes) : ''}</li>`,
           )
           .join('')}</ul></section>`
       : '') +
@@ -5201,29 +5252,8 @@ async function submitReadyToBill(
     view.projections.operation.payload,
   ).find((op) => op.operationId === route.generate);
   const { list, company, gateway } = route;
-  const get = binding.query.sourceEntityId;
-  const read = (
-    view.projections.query.payload as unknown as {
-      readonly queries: readonly {
-        readonly queryId: string;
-        readonly queryType: string;
-        readonly lifecycle: string;
-        readonly sourceEntityId: string;
-        readonly readModel?: unknown;
-        readonly legalEntityScope?: {
-          readonly operand: { readonly parameterId: string };
-        };
-      }[];
-    }
-  ).queries.find(
-    (query) =>
-      query.sourceEntityId === get &&
-      query.queryType === 'get' &&
-      query.lifecycle === 'active' &&
-      !query.readModel &&
-      query.legalEntityScope,
-  );
-  if (!operation || !read)
+  const read = pinnedRecordReadQuery(view, binding.query.sourceEntityId);
+  if (!operation || !read?.legalEntityScope)
     return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
   const title = list.columns.find((column) => column.role === 'title')?.field;
   const outcomes: PressOutcome[] = [];
@@ -5288,6 +5318,7 @@ async function submitReadyToBill(
           name,
           billed: `${charge.currency} ${moneyText(shown)}`,
           reason: '',
+          notes: pressNotes(pressed.done.capabilityResult),
         });
     } catch {
       refused(
@@ -6390,6 +6421,7 @@ async function submitSurfaceRuntimeIntentInContext(
   const stoppedOfDraft = async (
     company: string | undefined,
     refused = false,
+    told = false,
   ) => {
     const issued = parsePinnedOperationCatalog(
       view.projections.operation.payload,
@@ -6431,6 +6463,7 @@ async function submitSurfaceRuntimeIntentInContext(
       invoice.entityId,
       { ...drafted, records },
       refused,
+      told,
     );
   };
   const showIssue = async (changed = false, rechoose?: string) => {
@@ -6630,7 +6663,7 @@ async function submitSurfaceRuntimeIntentInContext(
         const why = await stoppedOfDraft(company);
         return {
           statusCode: 422,
-          html: `<main role="alert"><h1>Issue unavailable</h1><p>${escapeHtml(ledgerRefusalSentence(error) ?? error.message)}</p>${why ? `<p data-bill-stop>${escapeHtml(why)}</p>` : ''}</main>`,
+          html: `<main role="alert"><h1>Issue unavailable</h1><p>${escapeHtml(plainRefusalSentence(error) ?? error.message)}</p>${why ? `<p data-bill-stop>${escapeHtml(why)}</p>` : ''}</main>`,
         };
       }
       // UI-GAPS-1: a review the provider refused in words says those words.
@@ -7160,17 +7193,22 @@ async function submitSurfaceRuntimeIntentInContext(
       error instanceof Error &&
       error.message === 'openItem.lineSourceChanged'
     ) {
+      const own = plainRefusalSentence(error);
       const why = await stoppedOfDraft(
         legalEntitySelectionForSurface(
           binding,
           new URL(requestUrl, 'http://surface-runtime.local'),
         )[0],
         true,
+        own !== null,
       );
-      if (why)
+      // INVOICE-WORDS-1: the refusal that stopped it speaks first. A stage is
+      // said once: by the words that name the record, where there are some.
+      const first = why && 'stageRefusal' in error ? null : own;
+      if (first ?? why)
         return {
           statusCode: 422,
-          html: `<main role="alert"><h1>${escapeHtml(operation.label)}: not done</h1><p data-bill-stop>${escapeHtml(why)}</p></main>`,
+          html: `<main role="alert"><h1>${escapeHtml(operation.label)}: not done</h1>${first ? `<p>${escapeHtml(first)}</p>` : ''}${why ? `<p data-bill-stop>${escapeHtml(why)}</p>` : ''}</main>`,
         };
     }
     const entry = dateTimeEntryRefusal(error, input);
@@ -7240,16 +7278,20 @@ async function submitSurfaceRuntimeIntentInContext(
     // plain words, never by its name. UI-GAPS-1: so is every other refusal
     // the provider already words (plain-refusals.ts), one mechanism.
     const plainSentence = plainRefusalSentence(error);
-    if (plainSentence)
+    if (plainSentence) {
+      const title = ledgerRefusalSentence(error)
+        ? 'Not posted'
+        : `${operation.label}: not done`;
+      const from = new URL(requestUrl, 'http://surface-runtime.local');
       return {
         statusCode: 422,
         html: plainRefusalPage(
-          ledgerRefusalSentence(error)
-            ? 'Not posted'
-            : `${operation.label}: not done`,
+          title,
           plainSentence,
+          from.pathname + from.search,
         ),
       };
+    }
     // TASKS-SURVIVE-1 S0: a review drawn by another server, or before a
     // restart, says so and offers a fresh review with what was typed.
     if (
@@ -12003,9 +12045,13 @@ function printDocumentPage(
   });
 }
 
-/** A refusal said in words, as a page of its own like every other refusal. */
-function plainRefusalPage(title: string, sentence: string): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(title)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main role="alert" data-plain-refusal><h1>${escapeHtml(title)}</h1><p>${escapeHtml(sentence)}</p></main></body></html>`;
+/** A refusal said in words, as a page of its own like every other refusal, with a way back when it has one. */
+function plainRefusalPage(
+  title: string,
+  sentence: string,
+  back?: string,
+): string {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(title)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><div class="standalone__card"><main role="alert" data-plain-refusal><h1>${escapeHtml(title)}</h1><p>${escapeHtml(sentence)}</p>${back === undefined ? '' : `<a class="secondary-action" href="${escapeHtml(back)}">Back</a>`}</main></div></body></html>`;
 }
 
 export function renderApplicationDiagnostic(
@@ -12175,6 +12221,101 @@ export async function renderOpenAccounts(
       title,
     ),
     statusCode,
+  });
+}
+
+/** The record types something is due on, for the page's own choice. */
+const dueTypes = (view: RuntimeViewContract.RequestRuntimeView) =>
+  [
+    ...new Map(
+      dueAgainOf(view.projections.surface.payload).rules.map((rule) => [
+        rule.entityId,
+        rule.entityLabel,
+      ]),
+    ),
+  ].map(([entityId, label]) => ({ entityId, label }));
+
+/**
+ * SERVICE-DUE-1: what falls due on a booked unit before its booking ends, by
+ * unit. A note on the page of the record that books it; nothing is refused.
+ */
+async function dueBeforeBookingsEnd(
+  gateways: SurfaceRuntimeGateways,
+  view: RuntimeViewContract.RequestRuntimeView,
+  company: string,
+  bookings: LiveBookings | undefined,
+) {
+  const { dueAgain } = gateways;
+  if (!dueAgain || bookings?.status !== 'ready') return [];
+  const found = [];
+  // One at a time: each read takes a database connection of its own.
+  for (const [slotId, booking] of bookings.slots) {
+    const until = bookingEndDay(booking.agreed.end, bookings.zone);
+    if (!booking.resourceId || !until) continue;
+    const booked = slotBinding(view, slotId)?.resourceEntity;
+    if (booked === undefined || !dueOnType(view, booked)) continue;
+    const answer = await dueAgain.read(view as never, {
+      company,
+      subjects: [booking.resourceId],
+      until,
+      // With the use not known a day may still fall inside the booking.
+      show: ['overdue', 'soon', 'later', 'unknown'],
+    });
+    // Nothing due says nothing; an answer that is not whole is said.
+    if (answer.kind !== 'due' || answer.rows.length || answer.withheld)
+      found.push({
+        until,
+        unit: bookings.titles.get(booking.bookingId) ?? null,
+        answer,
+      });
+  }
+  return found;
+}
+
+/** SERVICE-DUE-1: everything that is due again in one company. */
+export async function renderDue(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  gateways: Pick<SurfaceRuntimeGateways, 'dueAgain' | 'queryGateway'>,
+): Promise<SurfaceRuntimeResponse> {
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  const ask = readDueAsk(url);
+  if (!ask || !gateways.dueAgain)
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const companies = await openAccountsCompanies(view, gateways.queryGateway);
+  const company =
+    ask.company ?? (companies.length === 1 ? companies[0]!.recordId : null);
+  const answer =
+    company === null
+      ? null
+      : await gateways.dueAgain.read(view as never, {
+          company,
+          show: DUE_SHOWS[ask.show].statuses,
+          ...(ask.type && { type: ask.type }),
+        });
+  return Object.freeze({
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      null,
+      duePageBody({ ...ask, company }, answer, companies, dueTypes(view), {
+        surfaces: selection.surfaces,
+        view,
+        ...(company && { legalEntitySelection: [company] }),
+      }),
+      null,
+      false,
+      null,
+      'Due',
+    ),
+    statusCode:
+      !answer || answer.kind === 'due' || answer.kind === 'undeclared'
+        ? 200
+        : answer.kind === 'unavailable'
+          ? 404
+          : 503,
   });
 }
 
@@ -12487,6 +12628,7 @@ export function renderRecordApprovals(
     readRequired:
       'You may not read this record, so you cannot approve this request. Someone who may read the record approves it.',
     readUnavailable: APPROVAL_READ_UNAVAILABLE_SENTENCE,
+    readUndeclared: APPROVAL_READ_UNDECLARED_SENTENCE,
     linkedReadRequired: APPROVAL_STEP_READ_REQUIRED_SENTENCE,
     invalid: 'Choose a decision and enter a reason of up to 1,000 characters.',
   };
@@ -12649,7 +12791,30 @@ export const WORKFLOW_READ_REQUIRED_SENTENCE =
 export const WORKFLOW_READ_UNAVAILABLE_SENTENCE =
   'This record could not be read just now, so this step cannot be approved. Try again in a moment, or decline it.';
 
+/** READ-RIGHT-1: nothing in the release reads a record of that type. */
+export const WORKFLOW_READ_UNDECLARED_SENTENCE =
+  'This application has nothing that reads a record of this type for a person, so nobody can approve this step. You can decline it.';
+const WORKFLOW_READ_REFUSALS = {
+  policy: [
+    'A step on a record you may not read',
+    'you may not read this record',
+    WORKFLOW_READ_REQUIRED_SENTENCE,
+  ],
+  undeclared: [
+    'A step on a record nobody can read here',
+    'nobody can read this record here',
+    WORKFLOW_READ_UNDECLARED_SENTENCE,
+  ],
+  unavailable: [
+    'A step on a record that could not be read just now',
+    'this record could not be read just now',
+    WORKFLOW_READ_UNAVAILABLE_SENTENCE,
+  ],
+} as const;
+
 function renderApprovalPlan(plan: ApprovalPlan): string {
+  const [title, hidden, refusal] =
+    WORKFLOW_READ_REFUSALS[plan.readRefused ?? 'policy'];
   const identity = {
     runId: plan.runId,
     cursor: String(plan.cursor),
@@ -12657,11 +12822,11 @@ function renderApprovalPlan(plan: ApprovalPlan): string {
     digest: plan.digest,
   };
   return `<article class="panel" data-workflow-approval>
-    <h3>${plan.valuesHidden ? (plan.readRefused === 'unavailable' ? 'A step on a record that could not be read just now' : 'A step on a record you may not read') : escapeHtml(plan.summary)}</h3>
+    <h3>${plan.valuesHidden ? title : escapeHtml(plan.summary)}</h3>
     <dl><dt>Company</dt><dd>${plan.companyId === null ? 'Tenant-wide' : `<code>${escapeHtml(plan.companyId)}</code>`}</dd>
         <dt>Operation</dt><dd><code>${escapeHtml(plan.operationId)}</code></dd></dl>
     <h4>Exact inputs</h4>
-    ${plan.valuesHidden ? (plan.readRefused === 'unavailable' ? `<p data-approval-values-hidden>Not shown: this record could not be read just now.</p><p data-approval-read-required>${escapeHtml(WORKFLOW_READ_UNAVAILABLE_SENTENCE)}</p>` : `<p data-approval-values-hidden>Not shown: you may not read this record.</p><p data-approval-read-required>${escapeHtml(WORKFLOW_READ_REQUIRED_SENTENCE)}</p>`) : `<pre class="workflow-plan-input"><code>${escapeHtml(JSON.stringify(plan.input, null, 2))}</code></pre>`}
+    ${plan.valuesHidden ? `<p data-approval-values-hidden>Not shown: ${hidden}.</p><p data-approval-read-required>${escapeHtml(refusal)}</p>${(plan.readRefused ?? 'policy') === 'policy' ? `<p data-approval-read-change>${escapeHtml(APPROVAL_READ_CHANGE_SENTENCE)}</p>` : ''}` : `<pre class="workflow-plan-input"><code>${escapeHtml(JSON.stringify(plan.input, null, 2))}</code></pre>`}
     <form action="${WORKFLOW_APPROVALS_HREF}" method="post">
       ${Object.entries(identity)
         .map(
@@ -12789,6 +12954,9 @@ function shellDocument(
         `<a href="${escapeHtml(openAccountsHref({ direction, company: workspaceContext?.selectedRecordId ?? null }))}">${OPEN_ACCOUNTS_WORDS[direction].title}</a>`,
     )
     .join('');
+  const due = dueAgainOf(view.projections.surface.payload).rules.length
+    ? `<a href="${escapeHtml(dueHref({ company: workspaceContext?.selectedRecordId ?? null }))}">Due</a>`
+    : '';
   const sidebarHtml = renderSidebarNavigation(
     view,
     sidebarNavigation(navigation, launcher),
@@ -12829,7 +12997,7 @@ function shellDocument(
           ${launcher ? renderShellSearch(view, launcher, workspaceContext) : ''}
           <details class="shell-account"><summary aria-label="Account and diagnostics"><span class="principal__avatar" aria-hidden="true">${escapeHtml(initials('Signed in'))}</span></summary><div class="shell-account__menu">
           <div class="principal" aria-label="Signed-in principal">Signed in</div>
-          ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${timeClock ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}
+          ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${timeClock ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}${due}
           <details class="shell-diagnostics"><summary>Diagnostics</summary><dl><dt>Tenant</dt><dd>${escapeHtml(view.tenantId)}</dd><dt>Environment</dt><dd>${escapeHtml(view.environmentId)}</dd><dt>Principal</dt><dd>${escapeHtml(view.principalId)}</dd><dt>Pinned release</dt><dd>${escapeHtml(view.release.releaseId)}</dd><dt>Release root</dt><dd>${escapeHtml(view.release.contentHash)}</dd><dt>Fence</dt><dd>${view.pointer.fence}</dd></dl></details>
           </div></details>
         </header>

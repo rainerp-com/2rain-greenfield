@@ -1,0 +1,21 @@
+{
+  "packet": "SERVICE-DUE-1",
+  "rationale": {
+    "unobserved": "SERVICE-DUE-1 adds meterReadings and dueRules (what is due again after a time or an amount of use of a meter, worked out when read). No first-party package declares either, so the coverage packages do not observe them. bindDueAgain is their one check, called by Customize apply and the compiler; test/unit/due-again-customize.test.ts observes every option of both kinds and each refusal, and test/postgres/due-again*.test.ts what they do on PostgreSQL. Reviewed with the packet; observe them here when a first-party package declares one."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.dueRules.$presence",
+    "authoredLanguage:$.dueRules[].aboutRelationId.$presence",
+    "authoredLanguage:$.dueRules[].start.$presence",
+    "authoredLanguage:$.dueRules[].start.readingFieldId.$presence",
+    "authoredLanguage:$.dueRules[].time.$presence",
+    "authoredLanguage:$.dueRules[].time.count.$presence",
+    "authoredLanguage:$.dueRules[].time.countFieldId.$presence",
+    "authoredLanguage:$.dueRules[].time.unit",
+    "authoredLanguage:$.dueRules[].use.$presence",
+    "authoredLanguage:$.dueRules[].use.amount.$presence",
+    "authoredLanguage:$.dueRules[].use.amountFieldId.$presence",
+    "authoredLanguage:$.meterReadings.$presence",
+    "authoredLanguage:$.meterReadings[].newMeterFieldId.$presence"
+  ]
+}

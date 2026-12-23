@@ -14,6 +14,9 @@ import {
   documentMatchTargets,
 } from './document-match-targets.js';
 import type { BookingSetTarget } from './booking-set.js';
+import type { MeterReadingOffer } from './change-kinds/add-meter-reading.js';
+import type { DueOffer } from './change-kinds/declare-due.js';
+import type { StockCostsOffer } from './change-kinds/declare-stock-costs.js';
 import type { LabourCostOffer } from './change-kinds/declare-labour-cost.js';
 import type { PermissionByNameOffer } from './change-kinds/declare-permission-by-name.js';
 import type { ResourceRowsTarget } from './resource-rows-revision.js';
@@ -53,8 +56,10 @@ import {
   ratePlanBindingTargets,
   type RatePlanBindingTargets,
 } from './billing-binding-draft.js';
+import { wordedButtons, type WordedButton } from './line-words-draft.js';
 import {
   lineBillingTargets,
+  takenBillingTargets,
   type LineBillingTarget,
   documentGenerationTargets,
   type DocumentGenerationTarget,
@@ -214,6 +219,8 @@ export interface CustomizationTargets {
   readonly ratePlanBindings?: RatePlanBindingTargets;
   /** CUSTOMIZE-FORMS-2: record types whose button may create another. */
   readonly lineBilling?: readonly LineBillingTarget[];
+  /** INVOICE-WORDS-1: live buttons whose lines can say what is billed. */
+  readonly wordedButtons?: readonly WordedButton[];
   /** HOURS-TO-BILL-1: records whose clocked time an invoice can bill. */
   readonly timeBilling?: readonly TimeBillingTarget[];
   /** RATED-SOURCES-1: invoice types a collect button can be put on. */
@@ -324,6 +331,9 @@ export interface CustomizationTargets {
   readonly resourceRows?: readonly ResourceRowsTarget[];
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
+  readonly meterReadingOffers?: readonly MeterReadingOffer[];
+  readonly dueOffers?: readonly DueOffer[];
+  readonly stockCostsOffers?: readonly StockCostsOffer[];
   readonly labourCostOffers?: readonly LabourCostOffer[];
   readonly permissionByNameOffers?: readonly PermissionByNameOffer[];
   readonly boards?: readonly BoardTarget[];
@@ -1997,6 +2007,7 @@ function formOffers(definition: unknown): {
   lineStockEdits?: readonly LineStockEditTarget[];
   ratePlanBindings?: RatePlanBindingTargets;
   lineBilling?: readonly LineBillingTarget[];
+  wordedButtons?: readonly WordedButton[];
   timeBilling?: readonly TimeBillingTarget[];
   collect?: readonly CollectTarget[];
   documentGenerations?: readonly DocumentGenerationTarget[];
@@ -2046,7 +2057,15 @@ function formOffers(definition: unknown): {
   );
   const lineBilling = safe(
     'line billing',
-    () => lineBillingTargets(definition),
+    () => [
+      ...lineBillingTargets(definition),
+      ...takenBillingTargets(definition),
+    ],
+    [],
+  );
+  const worded = safe(
+    'words of billing buttons',
+    () => wordedButtons(definition),
     [],
   );
   const timeBilling = safe(
@@ -2077,6 +2096,7 @@ function formOffers(definition: unknown): {
   );
   return {
     ...(lineBilling.length ? { lineBilling } : {}),
+    ...(worded.length ? { wordedButtons: worded } : {}),
     ...(timeBilling.length ? { timeBilling } : {}),
     ...(collect.length ? { collect } : {}),
     ...(documentGenerations.length ? { documentGenerations } : {}),

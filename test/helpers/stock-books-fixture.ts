@@ -152,12 +152,13 @@ export function stockReceipts(w: World, supplier: string) {
     lines: readonly { orderLine: number; movement: string; quantity: string }[],
     company: string,
     kind: 'reversal' | 'correction' = 'reversal',
+    effectiveAt = new Date().toISOString(),
   ) => {
     const receipt = await header(
       company,
       original.order,
       kind,
-      new Date().toISOString(),
+      effectiveAt,
       original.receipt,
     );
     for (const [index, line] of lines.entries())
@@ -182,12 +183,13 @@ export function stockReceipts(w: World, supplier: string) {
       unitCost: string;
     }[],
     company: string,
+    effectiveAt = new Date().toISOString(),
   ) => {
     const receipt = await header(
       company,
       original.order,
       'supplier_return',
-      new Date().toISOString(),
+      effectiveAt,
       original.receipt,
     );
     for (const [index, line] of lines.entries())

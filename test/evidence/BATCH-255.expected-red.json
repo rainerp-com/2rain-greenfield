@@ -23,9 +23,9 @@
     {
       "name": "b255-draft-total-told",
       "claim": "The total of another draft invoice, the sum of its lines, is told only to somebody who may read those lines.",
-      "file": "packages/postgres-provider/src/docgen-time.ts",
-      "original": "    item.entityId,\n    item.lines!.entityId,\n  ];",
-      "replacement": "    item.entityId,\n  ];",
+      "file": "packages/postgres-provider/src/docgen-open-drafts.ts",
+      "original": "  item.entityId,\n  ...(item.lines ? [item.lines.entityId] : []),\n];",
+      "replacement": "  item.entityId,\n];",
       "test": {
         "files": ["test/postgres/time-billing-invoice-type.test.ts"],
         "namePattern": "^time drafted onto an invoice type the button no longer uses is not lost, and never billed twice$"

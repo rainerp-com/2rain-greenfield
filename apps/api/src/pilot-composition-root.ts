@@ -20,6 +20,7 @@ import {
   staffFieldPreview,
   staffReviewWithdraw,
 } from '../../../packages/postgres-provider/src/staff-field-preview.js';
+import { returnCreditRead } from '../../../packages/postgres-provider/src/docgen-credit.js';
 import { chargesSoFar } from '../../../packages/postgres-provider/src/charge-so-far.js';
 import { unbilledLinesRead } from '../../../packages/postgres-provider/src/unbilled-lines-read.js';
 import { documentSendReader } from '../../../packages/postgres-provider/src/document-send.js';
@@ -34,6 +35,7 @@ import { staffRefundDraft } from '../../../packages/postgres-provider/src/staff-
 import { bankDepositTaskInputReview } from '../../../packages/postgres-provider/src/bank-deposit-review.js';
 import { intercompanyTaskInputReview } from '../../../packages/postgres-provider/src/intercompany-review.js';
 import { fixedAssetTaskInputReview } from '../../../packages/postgres-provider/src/fixed-asset-review.js';
+import { stockCostTaskInputReview } from '../../../packages/postgres-provider/src/stock-cost-review.js';
 import { stockSetupTaskInputReview } from '../../../packages/postgres-provider/src/stock-setup-review.js';
 import { supplierReturnReview } from '../../../packages/postgres-provider/src/supplier-return-review.js';
 import {
@@ -206,6 +208,7 @@ export async function createPilotApplication(options: {
       viewer,
       timeClock,
       openAccounts,
+      dueAgain,
       recordMerges,
     } = composeServingGateways(
       pool,
@@ -264,6 +267,18 @@ export async function createPilotApplication(options: {
           accountLinkStates(pool, view, entityId, ids),
         lineStockPosition: lineStockPositionRead(queryGateway, pool),
         slipStockPosition: slipStockPositionRead(queryGateway),
+        // RETURN-CREDIT-1: billed goods that came back, to a person who may
+        // press the button and read the invoices.
+        returnCredit: returnCreditRead(
+          pool,
+          queryGateway,
+          async (view, operationId, company) =>
+            (await operationGateway.previewTaskEligibility(
+              view as never,
+              [operationId],
+              company,
+            )) === 'eligible',
+        ),
         // REPAIR-EDGES-1: the stored link of a bill, read both ways.
         recordInvoiced: recordInvoicedRead(
           queryGateway,
@@ -385,6 +400,8 @@ export async function createPilotApplication(options: {
           intercompanyTaskInputReview(pool),
           // FIXED-ASSETS-WIRING-1: every fixed-asset Task's review.
           fixedAssetTaskInputReview(pool),
+          // FREIGHT-COST-1: a bill's cost added to stock, and its undo.
+          stockCostTaskInputReview(pool),
           supplierReturnReview(pool, queryGateway),
         ),
         // TASKS-SURVIVE-3 (B2): a confirmed Task survives a restart for a
@@ -396,6 +413,7 @@ export async function createPilotApplication(options: {
         // demo: it says who is clocked in, so Clock in and out are offered.
         timeClock: timeClock as never,
         openAccounts: openAccounts as never,
+        dueAgain: dueAgain as never,
         recordMerges: recordMerges as never,
         ...(hosted
           ? {

@@ -152,8 +152,9 @@ export const CAPABILITY_INSERTS: Readonly<Record<string, CapabilityInsertRow>> =
       variants: {
         create: 'generatedTarget',
         bill: 'generatedTarget',
+        credit: 'generatedTarget',
       },
-      why: 'create: the generated record type and its lines; bill (X5-DOCGEN-2): the invoice document and its lines, drafted through the open-item supply API; the source is only read; any other variant is unknown',
+      why: 'create: the generated record type and its lines; bill (X5-DOCGEN-2): the invoice document and its lines, drafted through the open-item supply API; the source is only read; credit (RETURN-CREDIT-1): the draft credit note and its lines, through their own create; any other variant is unknown',
       moves: 'none',
     },
     [LINE_STOCK_DRAFT_CAPABILITY]: one(
@@ -317,6 +318,16 @@ export const CAPABILITY_INSERTS: Readonly<Record<string, CapabilityInsertRow>> =
     'northstar.ledger:capability.ledger_recognition_run': one(
       'none',
       LEDGER_TABLES,
+      'none',
+    ),
+    'northstar.ledger:capability.ledger_stock_cost_add': one(
+      'none',
+      'writes platform.stock_cost_* and one journal entry; the bill is only locked and read',
+      'none',
+    ),
+    'northstar.ledger:capability.ledger_stock_cost_undo': one(
+      'none',
+      'writes platform.stock_cost_* and one journal entry; the bill is only locked and read',
       'none',
     ),
     'northstar.ledger:capability.fixed_assets': one('unknown', MODULE_WIDE),

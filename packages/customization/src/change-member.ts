@@ -121,6 +121,11 @@ const KIND_EFFECTS: Readonly<
   declarePermissionByName: PERMISSION,
   // LABOUR-COST-2: two permissions given by name only.
   declareLabourCost: PERMISSION,
+  // SERVICE-DUE-1: a check on readings, and what is shown as due.
+  addMeterReading: NONE,
+  declareDue: NONE,
+  // FREIGHT-COST-1: two permissions given by name only, and a new posting.
+  declareStockCosts: POSTING,
   saveStaffRole: PERMISSION,
   saveWorkflow: LIFECYCLE,
   saveLogicBlock: NONE,
@@ -195,6 +200,9 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declarePermissionByName:
     'Gives a record type only to roles that name it, or to all again',
   declareLabourCost: 'Adds pay rates and labour cost',
+  addMeterReading: 'Reads a meter',
+  declareDue: 'Says when it is due again',
+  declareStockCosts: 'Lets a bill’s costs be added to stock',
 };
 
 const LABEL_PATHS: readonly (readonly string[])[] = [
@@ -276,6 +284,18 @@ function linkedStepPhrase(member: { readonly kind: string }): string | null {
     : null;
 }
 
+/** INVOICE-WORDS-1: words on a live button add no button and bill nothing. */
+function wordsPhrase(member: { readonly kind: string }): string | null {
+  const { target } = member as {
+    readonly target?: { readonly kind?: unknown; readonly words?: unknown };
+  };
+  if (member.kind !== 'declareDocumentGeneration' || target?.kind !== 'words')
+    return null;
+  return target.words === null
+    ? 'Takes the words off the invoice lines of'
+    : 'Changes the words on the invoice lines of';
+}
+
 /** "Adds the field “Due date”", or the kind's phrase alone. */
 export function changeMemberTitle(member: { readonly kind: string }): string {
   const phrase =
@@ -283,6 +303,7 @@ export function changeMemberTitle(member: { readonly kind: string }): string {
     slotStockPhrase(member) ??
     slotExchangePhrase(member) ??
     linkedStepPhrase(member) ??
+    wordsPhrase(member) ??
     (Object.hasOwn(MEMBER_KINDS, member.kind)
       ? MEMBER_KINDS[member.kind as ChangeSetMember['kind']]
       : undefined) ??

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-268 (estimate 200 s)
+// postgres-suite: postgres-247 (estimate 200 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { netByRole, phaseClock } from '../helpers/from-blank-journey.js';

@@ -1,0 +1,1196 @@
+{
+  "version": 1,
+  "packet": "BILL-TAKEN-1",
+  "entries": [
+    {
+      "name": "taken-once-per-slip-line",
+      "file": "db/migrations/0262_supplied_quantity_claims.sql",
+      "claim": "One slip line has at most one live bill line, over every button and bill type (repeated billing): without the unique index two presses at once, or two bill types, bill the same goods twice.",
+      "original": "CREATE UNIQUE INDEX open_item_supplied_lines_quantity_line",
+      "replacement": "CREATE INDEX open_item_supplied_lines_quantity_line",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "one slip line has one live bill line",
+          "expected": "two presses at once billed one slip line twice"
+        }
+      ]
+    },
+    {
+      "name": "taken-not-more-than-out",
+      "file": "db/migrations/0262_supplied_quantity_claims.sql",
+      "claim": "A drafted bill of goods that came back is not issued (wrong amount): without the check at issue a bill for 7 is issued after the 7 were put back.",
+      "original": "          AND s.quantity > o.quantity_out) THEN",
+      "replacement": "          AND false) THEN",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "a draft of goods that came back is not issued",
+          "expected": "a bill of goods that came back was issued"
+        }
+      ]
+    },
+    {
+      "name": "taken-returned-then-shipped-again",
+      "file": "db/migrations/0262_supplied_quantity_claims.sql",
+      "claim": "Goods billed, put back and taken again are not billed a second time while the first bill stands (repeated billing): without the rule the customer owes for 14 after keeping 7.",
+      "original": "        AND c.quantity - north_star_internal.open_item_credited(c.line_id) > o.quantity_out) THEN",
+      "replacement": "        AND false) THEN",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "goods taken again are not billed while the first bill stands",
+          "expected": "the same goods were billed twice"
+        }
+      ]
+    },
+    {
+      "name": "taken-billed-other-way",
+      "file": "db/migrations/0262_supplied_quantity_claims.sql",
+      "claim": "A line billed whole is never billed again by slip (repeated billing): without the rule an order billed 50.00 whole is billed 35.00 more by its slip.",
+      "original": "        AND w.released_at IS NULL AND w.consume_once AND w.quantity_line_id IS NULL\n",
+      "replacement": "        AND false\n",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "a line is billed whole or by slip, never both",
+          "expected": "a line billed in full was billed again by slip"
+        },
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "both ways at once: the second waits, then refuses",
+          "expected": "a whole line and a slip of it were billed at once"
+        }
+      ]
+    },
+    {
+      "name": "taken-claims-serialized",
+      "file": "db/migrations/0262_supplied_quantity_claims.sql",
+      "claim": "A whole-line press and a slip press at once cannot both commit (repeated billing): without the lock per order line neither sees the other.",
+      "original": "    PERFORM pg_advisory_xact_lock(hashtextextended(",
+      "replacement": "    PERFORM (hashtextextended(",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "both ways at once: the second waits, then refuses",
+          "expected": "a whole line and a slip of it were billed at once"
+        }
+      ]
+    },
+    {
+      "name": "taken-other-company",
+      "file": "db/migrations/0262_supplied_quantity_claims.sql",
+      "claim": "What is out counts only the bill's own company (crossed company boundary): without the filter another company's movement changes what may be billed.",
+      "original": "        AND m.company_id = company\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "only this company’s movements count",
+          "expected": "another company’s movement changed what is out"
+        }
+      ]
+    },
+    {
+      "name": "taken-quantity-not-ordered",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "claim": "A bill charges the quantity taken, not the quantity ordered (wrong amount): with the ordered quantity an order for 10 at CAD 5 that took 7 is billed 50.00, not 35.00.",
+      "original": "takenCents(unit, line.cells.price ?? null)",
+      "replacement": "takenCents({ ...unit, out: line.cells.ordered! }, line.cells.price ?? null)",
+      "test": {
+        "files": ["test/postgres/bill-taken.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "7 of 10 taken is billed 35.00, once",
+          "expected": "the bill is not the quantity taken times the price"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "the other 3 are billed 15.00 on their own",
+          "expected": "the second shipment joined the first bill"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "goods that came back and left again wait for the first bill to be voided",
+          "expected": "the first press does not name the bill of returned goods"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a draft of goods that came back is not issued; the next press removes it",
+          "expected": "the books changed"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "two presses at once draft one bill line; new slips join the open draft",
+          "expected": "the draft is not what both slips took"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a typed total that is not quantity times price is said, and the price is billed",
+          "expected": "the price per unit was not billed"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a line an earlier design billed whole is never billed again by slip",
+          "expected": "the earlier bill was not named"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "after an edited line the words say what is billed and what is still to bill",
+          "expected": "openItem.totalChanged"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a person who may not read bills is not told a bill number",
+          "expected": "openItem.totalChanged"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a part taken is billed at the price of that part, never the whole line",
+          "expected": "4 of 10 at 5.00 is not billed 20.00"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a refused press counts the lines that wait on their draft",
+          "expected": "the bill is not the quantity taken times the price"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a discount is said before and after a press of a button added to an existing order type",
+          "expected": "the bill is not the quantity taken times the price"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a discount is said before and after a press of a button drafted by the assistant",
+          "expected": "the bill is not the quantity taken times the price"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a discount is said before and after a press of a button published without a line total",
+          "expected": "the bill is not the quantity taken times the price"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a bill typed by hand is named before Confirm and by the press",
+          "expected": "the bill is not the quantity taken times the price"
+        }
+      ]
+    },
+    {
+      "name": "taken-slip-read",
+      "file": "packages/postgres-provider/src/docgen-taken.ts",
+      "claim": "A person who may not read the stock slips learns nothing of them by pressing the button (wider access): without the check the press drafts a bill that names the slip and its quantity.",
+      "original": "  if (allowed !== 'eligible')",
+      "replacement": "  if (allowed === undefined)",
+      "test": {
+        "files": ["test/postgres/bill-taken.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "without the right to read slips the press refuses, slips or none",
+          "expected": "a person without the slip right was answered"
+        }
+      ]
+    },
+    {
+      "name": "taken-total-before-confirm",
+      "file": "apps/web/src/surface-composition.ts",
+      "claim": "A typed line total of 45.00 beside 10 at 5 is read, with both amounts, before the person confirms (wrong amount, nobody told).",
+      "original": "${cautions.length ? `<ul role=\"alert\"",
+      "replacement": "${cautions.length < 0 ? `<ul role=\"alert\"",
+      "test": {
+        "files": ["test/postgres/bill-taken.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a typed total that differs is read before Confirm and after it",
+          "expected": "both amounts were not said before Confirm"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a line that never takes stock is named on every press",
+          "expected": "the line was not named before Confirm"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a bill typed by hand is named before Confirm and by the press",
+          "expected": "the typed bills were not named before Confirm"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a discount is said before and after a press of a button added to an existing order type",
+          "expected": "both amounts were not said before Confirm"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a discount is said before and after a press of a button drafted by the assistant",
+          "expected": "both amounts were not said before Confirm"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a discount is said before and after a press of a button published without a line total",
+          "expected": "both amounts were not said before Confirm"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a total that is always in one currency is compared in it, and said not to be in another",
+          "expected": "the CAD order's agreed total was not told before Confirm"
+        }
+      ]
+    },
+    {
+      "name": "taken-total-said",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "claim": "The press itself says that the line's total is not quantity times price, on the page and in its receipt, whichever way its button was made.",
+      "original": "if (!notes.some((n) => n.text === note))",
+      "replacement": "if (notes.some((n) => n.text === note))",
+      "test": {
+        "files": ["test/postgres/bill-taken.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a typed total that is not quantity times price is said, and the price is billed",
+          "expected": "not the line's Charge of 33.06"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a typed total that differs is read before Confirm and after it",
+          "expected": ": done, with notes<"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a discount is said before and after a press of a button added to an existing order type",
+          "expected": "both amounts were not said after the press"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a discount is said before and after a press of a button drafted by the assistant",
+          "expected": "both amounts were not said after the press"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a discount is said before and after a press of a button published without a line total",
+          "expected": "both amounts were not said after the press"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a total that is always in one currency is compared in it, and said not to be in another",
+          "expected": "the CAD order's agreed total was not told by the press"
+        }
+      ]
+    },
+    {
+      "name": "taken-not-from-stock-named",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "claim": "An order line that never takes stock is named on every press (money never billed, nobody told).",
+      "original": "            !out.has(line.record_id) &&\n",
+      "replacement": "            out.has(line.record_id) &&\n",
+      "test": {
+        "files": ["test/postgres/bill-taken.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a line that never takes stock is named on every press",
+          "expected": "the first press left out the line in silence"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "what was taken is told only to a person who may read slip lines",
+          "expected": "a quantity was told to a person who may not read slip lines"
+        }
+      ]
+    },
+    {
+      "name": "taken-notes-in-refusal",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "claim": "A press with nothing new to bill keeps its warnings: they go into the refusal, because no result page follows.",
+      "original": "          ...notes,\n          ofRecord(",
+      "replacement": "          ofRecord(",
+      "test": {
+        "files": ["test/postgres/bill-taken.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "goods that came back and left again wait for the first bill to be voided",
+          "expected": "the first press does not name the bill of returned goods"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a line that never takes stock is named on every press",
+          "expected": "a later press left out the line in silence"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "after an edited line the words say what is billed and what is still to bill",
+          "expected": "the words after an edit are not what is billed and still to bill"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a person who may not read bills is not told a bill number",
+          "expected": "a bill was named to a person who may not read bills"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "what was taken is told only to a person who may read slip lines",
+          "expected": "a quantity was told to a person who may not read slip lines"
+        }
+      ]
+    },
+    {
+      "name": "taken-edited-line-words",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "claim": "After an edited order line the press says what is billed and what is still to bill, instead of nothing.",
+      "original": "if (!line || cameBack.has(lineId)) continue;",
+      "replacement": "if (line || cameBack.has(lineId)) continue;",
+      "test": {
+        "files": ["test/postgres/bill-taken.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "after an edited line the words say what is billed and what is still to bill",
+          "expected": "the words after an edit are not what is billed and still to bill"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a refused press counts the lines that wait on their draft",
+          "expected": "a line that waits on its draft is said to be still to bill"
+        }
+      ]
+    },
+    {
+      "name": "taken-returned-bill-named",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "claim": "When billed goods came back, every press names the bill that still charges for them (customer owes for goods returned).",
+      "original": "            if (row.issued)\n              notes.push(",
+      "replacement": "            if (!row.issued)\n              notes.push(",
+      "test": {
+        "files": ["test/postgres/bill-taken.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "goods that came back and left again wait for the first bill to be voided",
+          "expected": "the first press does not name the bill of returned goods"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a person who may not read bills is not told a bill number",
+          "expected": "a bill was named to a person who may not read bills"
+        }
+      ]
+    },
+    {
+      "name": "taken-every-source-compared",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "claim": "A draft line is compared with every record it was drafted from, as issue does: the slip line too, not the order line alone.",
+      "original": "(returned ||\n              String(row.sources[1]?.revision) !== unit?.revision)",
+      "replacement": "returned",
+      "test": {
+        "files": ["test/postgres/bill-taken.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a draft of a changed slip line is drafted again, as issue would refuse it",
+          "expected": "only the first source of the draft line was compared"
+        }
+      ]
+    },
+    {
+      "name": "taken-priced-document-refused",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "claim": "What was taken is never billed onto a document that prices its own lines (wrong amount): the press writes the amount itself and would skip the discount rules.",
+      "original": "const copies = bill.lines.kind === 'relation' ? bill.lines.copy : undefined;",
+      "replacement": "const copies = 'copy' in bill.lines ? bill.lines.copy : undefined;",
+      "test": {
+        "files": ["test/unit/taken-billing.test.ts"],
+        "namePattern": "^(a document that prices its own lines is refused, whatever is copied)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/taken-billing.test.ts",
+          "name": "a document that prices its own lines is refused, whatever is copied",
+          "expected": "what was taken was put onto a document that prices its lines"
+        }
+      ]
+    },
+    {
+      "name": "taken-not-from-stock-approved",
+      "file": "packages/customization/src/render.ts",
+      "claim": "The approver reads that this button never bills a line without stock.",
+      "original": "        'A line whose item is not kept in stock is not billed by this button; each press names it, with its amount. ' +\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/taken-billing.test.ts"],
+        "namePattern": "^(the approver reads that a line without stock is not billed)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/taken-billing.test.ts",
+          "name": "the approver reads that a line without stock is not billed",
+          "expected": "the approved text hides the lines this button leaves out"
+        }
+      ]
+    },
+    {
+      "name": "taken-page-says-overbilled",
+      "file": "apps/web/src/line-position.ts",
+      "claim": "The record page says when more is billed than the customer still has, also when nobody presses the button again.",
+      "original": "decimalUnits(line.billed) > out",
+      "replacement": "decimalUnits(line.billed) < out",
+      "test": {
+        "files": ["test/unit/taken-billing.test.ts"],
+        "namePattern": "^(the table of owed stock says when more is billed than is out)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/taken-billing.test.ts",
+          "name": "the table of owed stock says when more is billed than is out",
+          "expected": "only 3 EA still out"
+        }
+      ]
+    },
+    {
+      "name": "taken-bill-number-needs-read",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "claim": "A press names a bill by its number only to a person who may read bills (wider access).",
+      "original": "  const toldBill = [...told, document.entityId];",
+      "replacement": "  const toldBill = [...told];",
+      "test": {
+        "files": ["test/postgres/bill-taken.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a person who may not read bills is not told a bill number",
+          "expected": "a bill was named to a person who may not read bills"
+        }
+      ]
+    },
+    {
+      "name": "taken-told-from-slip-lines",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "claim": "A sentence that names a line, a quantity or a slip needs the right to read the slip's lines (wider access).",
+      "original": "    ...(taken ? [taken.slipEntityId, taken.slipLineEntityId] : []),",
+      "replacement": "    ...(taken ? [taken.slipEntityId] : []),",
+      "test": {
+        "files": ["test/postgres/bill-taken.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "what was taken is told only to a person who may read slip lines",
+          "expected": "a quantity was told to a person who may not read slip lines"
+        }
+      ]
+    },
+    {
+      "name": "taken-part-not-whole-line",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "claim": "A part taken is billed at the order's price for exactly that quantity (wrong amount, repeated billing): with the whole line's stored amount an order for 10 at CAD 5 that took 4, then 6, is billed 50.00 twice.",
+      "original": "            ? takenCents(unit, line.cells.price ?? null)\n            : cents(",
+      "replacement": "            ? cents(line.cells.total0 ?? null)\n            : cents(",
+      "test": {
+        "files": ["test/postgres/bill-taken.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "7 of 10 taken is billed 35.00, once",
+          "expected": "the bill is not the quantity taken times the price"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "the other 3 are billed 15.00 on their own",
+          "expected": "the second shipment joined the first bill"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "goods that came back and left again wait for the first bill to be voided",
+          "expected": "the first press does not name the bill of returned goods"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a draft of goods that came back is not issued; the next press removes it",
+          "expected": "the books changed"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "two presses at once draft one bill line; new slips join the open draft",
+          "expected": "the draft is not what both slips took"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a typed total that is not quantity times price is said, and the price is billed",
+          "expected": "the price per unit was not billed"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a line an earlier design billed whole is never billed again by slip",
+          "expected": "the earlier bill was not named"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a part taken is billed at the price of that part, never the whole line",
+          "expected": "4 of 10 at 5.00 is not billed 20.00"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "after an edited line the words say what is billed and what is still to bill",
+          "expected": "openItem.totalChanged"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a person who may not read bills is not told a bill number",
+          "expected": "openItem.totalChanged"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a refused press counts the lines that wait on their draft",
+          "expected": "the bill is not the quantity taken times the price"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a discount is said before and after a press of a button added to an existing order type",
+          "expected": "the bill is not the quantity taken times the price"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a discount is said before and after a press of a button drafted by the assistant",
+          "expected": "the bill is not the quantity taken times the price"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a discount is said before and after a press of a button published without a line total",
+          "expected": "both amounts were not said after the press"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a bill typed by hand is named before Confirm and by the press",
+          "expected": "the bill is not the quantity taken times the price"
+        }
+      ]
+    },
+    {
+      "name": "taken-typed-bill-said",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "claim": "A press beside a bill typed by hand for the same customer names that bill (possible second billing, nobody told).",
+      "original": "        if (lines.length)\n          for (const text of handTyped",
+      "replacement": "        if (lines.length < 0)\n          for (const text of handTyped",
+      "test": {
+        "files": ["test/postgres/bill-taken.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a bill typed by hand is named before Confirm and by the press",
+          "expected": "the typed bill was not named by the press"
+        }
+      ]
+    },
+    {
+      "name": "taken-typed-bill-before-confirm",
+      "file": "packages/postgres-provider/src/line-stock-position-read.ts",
+      "claim": "A bill typed by hand is named before the person confirms, not only after the draft exists.",
+      "original": "                  ...(typed.get(button.operationId) ?? []),",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bill-taken.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a bill typed by hand is named before Confirm and by the press",
+          "expected": "the typed bills were not named before Confirm"
+        }
+      ]
+    },
+    {
+      "name": "taken-typed-bill-of-other-order",
+      "file": "packages/postgres-provider/src/docgen-hand-typed.ts",
+      "claim": "A typed bill that names another record is not held against this one (a false warning teaches people to ignore the true one).",
+      "original": "IS NULL`).join(' AND ')}))` : ''}",
+      "replacement": "IS NULL`).join(' AND ')}) OR true)` : ''}",
+      "test": {
+        "files": ["test/postgres/bill-taken.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a bill typed by hand is named before Confirm and by the press",
+          "expected": "a bill of another order was named"
+        }
+      ]
+    },
+    {
+      "name": "taken-other-type-lost",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "claim": "Goods drafted onto another bill type are billable again once that draft or its line was removed (money never billed, nobody told): without it they count as drafted for ever.",
+      "original": "if (!row.issued && other && !other.live) {",
+      "replacement": "if (row.issued && other && !other.live) {",
+      "test": {
+        "files": ["test/postgres/bill-taken-drafts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken-drafts.test.ts",
+          "name": "what was taken shares one draft with time, and is never lost on a removed draft",
+          "expected": "goods were lost"
+        }
+      ]
+    },
+    {
+      "name": "taken-one-draft-with-time",
+      "file": "packages/postgres-provider/src/docgen-open-drafts.ts",
+      "claim": "One job gets one invoice: the button that bills time finds the draft that holds what the job took (two invoices for one job).",
+      "original": "        ['$taken', asked.entityId],\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bill-taken-drafts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken-drafts.test.ts",
+          "name": "what was taken shares one draft with time, and is never lost on a removed draft",
+          "expected": "Goods first: one job got more than one invoice"
+        }
+      ]
+    },
+    {
+      "name": "taken-line-total-listed",
+      "file": "packages/customization/src/document-generation-draft.ts",
+      "claim": "“Bill lines on an invoice” and the assistant name the line total to compare with when only one other amount fits (a discount billed away in silence).",
+      "original": "      { total: total?.id, states, words: said },\n",
+      "replacement": "      { states, words: said },\n",
+      "test": {
+        "files": ["test/unit/taken-billing.test.ts"],
+        "namePattern": "^(Customize and the AI drafter offer the same choice for a stock order)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/taken-billing.test.ts",
+          "name": "Customize and the AI drafter offer the same choice for a stock order",
+          "expected": "the assistant’s button compares with no line total"
+        }
+      ]
+    },
+    {
+      "name": "taken-line-total-asked",
+      "file": "packages/customization/src/document-generation-draft.ts",
+      "claim": "With several other amounts the line total is asked for on the form and of the assistant, never guessed.",
+      "original": "if (answer === undefined && totals.length < 2) return totals[0];",
+      "replacement": "if (answer === undefined) return totals[0];",
+      "test": {
+        "files": ["test/unit/taken-billing.test.ts"],
+        "namePattern": "^(with several other amounts the line total is asked for, on every route)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/taken-billing.test.ts",
+          "name": "with several other amounts the line total is asked for, on every route",
+          "expected": "a line total was guessed or left out"
+        }
+      ]
+    },
+    {
+      "name": "taken-line-total-any-route",
+      "file": "packages/customization/src/apply.ts",
+      "claim": "Whatever hands the change over, a new button without a line total is refused at design time in words.",
+      "original": "if (checkLinksOnLastChange && patches.length) {",
+      "replacement": "if (checkLinksOnLastChange && patches.length < 0) {",
+      "test": {
+        "files": ["test/unit/taken-billing.test.ts"],
+        "namePattern": "^(with several other amounts the line total is asked for, on every route)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/taken-billing.test.ts",
+          "name": "with several other amounts the line total is asked for, on every route",
+          "expected": "a button without a line total was drafted alone"
+        }
+      ]
+    },
+    {
+      "name": "taken-earlier-button-says-so",
+      "file": "packages/canonical-model/src/taken-billing-words.ts",
+      "claim": "A button already published without a line total compares the line's other amounts and says that it names none: on the page, before Confirm and in the press.",
+      "original": "    : price\n      ? bindings",
+      "replacement": "    : price === null\n      ? bindings",
+      "test": {
+        "files": ["test/postgres/bill-taken.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a discount is said before and after a press of a button published without a line total",
+          "expected": "both amounts were not said before Confirm"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a total that is always in one currency is compared in it, and said not to be in another",
+          "expected": "the CAD order's agreed total was not told before Confirm"
+        }
+      ]
+    },
+    {
+      "name": "taken-discount-approved",
+      "file": "packages/customization/src/render.ts",
+      "claim": "The approver reads which amount of the line is not billed and which discount is not taken off.",
+      "original": "        (others ? `${others} ` : '') +\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/taken-billing.test.ts"],
+        "namePattern": "^(the owner and the approver read the other amount and the discount)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/taken-billing.test.ts",
+          "name": "the owner and the approver read the other amount and the discount",
+          "expected": "the approved text hides the discount"
+        }
+      ]
+    },
+    {
+      "name": "taken-price-is-per-unit",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "claim": "An amount worked out from the line's quantity is never the price of one unit (ten taken billed ten times the whole line).",
+      "original": "fieldsBehind(derived, price.fieldId).includes(quantity)",
+      "replacement": "fieldsBehind(derived, price.fieldId).includes('')",
+      "test": {
+        "files": ["test/unit/taken-billing.test.ts"],
+        "namePattern": "^(the owner and the approver read the other amount and the discount)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/taken-billing.test.ts",
+          "name": "the owner and the approver read the other amount and the discount",
+          "expected": "ten would be billed at the amount of all ten, ten times"
+        }
+      ]
+    },
+    {
+      "name": "taken-draft-counts",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "claim": "After an edited line, goods on the button's own open draft are not said to be still to bill (typed by hand and billed twice).",
+      "original": "if (taken && shown) claims.push({ row, lineId, binding: issue });",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bill-taken.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "after an edited line the words say what is billed and what is still to bill",
+          "expected": "the third press says goods on a draft are still to bill"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a refused press counts the lines that wait on their draft",
+          "expected": "a line that waits on its draft is said to be still to bill"
+        }
+      ]
+    },
+    {
+      "name": "taken-draft-of-other-type-counts",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "claim": "The same for goods on a live draft of another bill type.",
+      "original": "            claims.push({ row, lineId, binding: other?.binding });",
+      "replacement": "            if (row.issued)\n              claims.push({ row, lineId, binding: other?.binding });",
+      "test": {
+        "files": ["test/postgres/bill-taken-drafts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken-drafts.test.ts",
+          "name": "what was taken shares one draft with time, and is never lost on a removed draft",
+          "expected": "goods on a draft of another type are said to be still to bill"
+        }
+      ]
+    },
+    {
+      "name": "taken-typed-amount-needs-lines",
+      "file": "packages/postgres-provider/src/line-stock-position-read.ts",
+      "claim": "What a typed bill comes to adds up its lines, so it is told only to a person who may read bill lines.",
+      "original": "      getOf(issue.item.lines.entityId),\n      company,\n    )) === 'eligible';",
+      "replacement": "      getOf(issue.item.lines.entityId),\n      company,\n    )) !== undefined;",
+      "test": {
+        "files": ["test/postgres/bill-taken.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a bill typed by hand is named before Confirm and by the press",
+          "expected": "an amount of bill lines was told before Confirm"
+        }
+      ]
+    },
+    {
+      "name": "taken-fixed-currency-compared",
+      "file": "packages/canonical-model/src/taken-billing-words.ts",
+      "claim": "An amount of the line that is always in one currency is compared, or said not to be: with only the amounts declared as the price is, 45.00 agreed is billed as 50.00 without a word.",
+      "original": "              b.logicalType === 'money',",
+      "replacement": "              b.logicalType === 'money' &&\n              !ownCurrency(b.currency, price.currency),",
+      "test": {
+        "files": ["test/postgres/bill-taken.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a discount is said before and after a press of a button published without a line total",
+          "expected": "a button without a line total does not say so"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a total that is always in one currency is compared in it, and said not to be in another",
+          "expected": "the CAD order's agreed total was not told before Confirm"
+        }
+      ]
+    },
+    {
+      "name": "taken-credit-frees-its-quantity",
+      "file": "db/migrations/0262_supplied_quantity_claims.sql",
+      "claim": "A credit note frees the quantity it took back and never more: with more, goods the customer has not paid back, or was not credited, are billed twice.",
+      "original": "coalesce(sum(c.quantity), 0) FROM",
+      "replacement": "coalesce(sum(c.quantity) * 1000, 0) FROM",
+      "test": {
+        "files": [
+          "test/postgres/bill-taken-credits.test.ts",
+          "test/postgres/bill-taken-credits-walk.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "7 billed, 2 back, 2 credited: the other 3 are billed, the 2 only when sent again",
+          "expected": "1998 EA was credited"
+        },
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "the whole amount without a quantity, and a price reduction, are settled as the sentence says",
+          "expected": "1998 EA was credited"
+        },
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "credits voided one after the other never leave more billed than was taken",
+          "expected": "Only 0 of what an invoice line was billed for"
+        },
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "goods credited but not back are named, and the last third takes the last cent",
+          "expected": "goods that are out and billed nowhere are not named"
+        },
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "a credit never frees more than the bill line was billed for",
+          "expected": "crediting 2 freed all 3 that came back"
+        },
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "a refused press takes off a draft whose own goods came back",
+          "expected": "more of the line is billed while its first bill is not settled"
+        },
+        {
+          "file": "test/postgres/bill-taken-credits-walk.test.ts",
+          "name": "a generated walk bills exactly what is out, also with two at once",
+          "expected": "what is stored is not what the model allows"
+        },
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "INVOICE-WORDS-1: words on a line taken off because its goods came back are quoted once, as gone",
+          "expected": "more of the line is billed though its first bill is not settled"
+        }
+      ]
+    },
+    {
+      "name": "taken-credit-without-quantity",
+      "file": "db/migrations/0262_supplied_quantity_claims.sql",
+      "claim": "A credit by amount only frees nothing to bill again.",
+      "original": "coalesce(sum(c.quantity), 0) FROM",
+      "replacement": "coalesce(sum(coalesce(c.quantity, 1000)), 0) FROM",
+      "test": {
+        "files": ["test/postgres/bill-taken-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "a credit without a quantity frees nothing, and says how it is settled",
+          "expected": "asks for more credit beside one without a quantity"
+        },
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "the whole amount without a quantity, and a price reduction, are settled as the sentence says",
+          "expected": "asks for a credit of which nothing is left"
+        }
+      ]
+    },
+    {
+      "name": "taken-voided-credit-counts-again",
+      "file": "db/migrations/0262_supplied_quantity_claims.sql",
+      "claim": "A voided credit frees nothing any more: forgotten, its goods stay billable beside the bill that charges for them.",
+      "original": "AND c.line_id = line AND c.released_at IS NULL AND",
+      "replacement": "AND c.line_id = line AND",
+      "test": {
+        "files": [
+          "test/postgres/bill-taken-credits.test.ts",
+          "test/postgres/bill-taken-credits-walk.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "a voided credit counts again; the words of an edited line leave out what was credited",
+          "expected": "a voided credit still frees what it took back"
+        },
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "credits voided one after the other never leave more billed than was taken",
+          "expected": "10 stay billed for 8 goods: the last credit was voided"
+        },
+        {
+          "file": "test/postgres/bill-taken-credits-walk.test.ts",
+          "name": "a generated walk bills exactly what is out, also with two at once",
+          "expected": "what is stored is not what the model allows"
+        }
+      ]
+    },
+    {
+      "name": "taken-credit-void-after-billing",
+      "file": "db/migrations/0262_supplied_quantity_claims.sql",
+      "claim": "A credit is not voided once something of the order line was billed in its place: the same goods would stand on two bills.",
+      "original": "AND n.released_at IS NULL AND n.line_id <> ALL (c.beside)",
+      "replacement": "AND false",
+      "test": {
+        "files": [
+          "test/postgres/bill-taken-credits.test.ts",
+          "test/postgres/bill-taken-credits-walk.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "7 billed, 2 back, 2 credited: the other 3 are billed, the 2 only when sent again",
+          "expected": "a credit was voided although its goods were billed elsewhere"
+        },
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "credits voided one after the other never leave more billed than was taken",
+          "expected": "10 stay billed for 8 goods: the last credit was voided"
+        },
+        {
+          "file": "test/postgres/bill-taken-credits-walk.test.ts",
+          "name": "a generated walk bills exactly what is out, also with two at once",
+          "expected": "what is stored is not what the model allows"
+        }
+      ]
+    },
+    {
+      "name": "taken-amount-credit-settled-first",
+      "file": "packages/canonical-model/src/taken-billing-words.ts",
+      "claim": "While a credit without a quantity stands on a bill line nobody is asked for more credit: with \"2 more\" the customer is credited twice for the same goods.",
+      "original": "  if (credit.amounts.length)\n    return amountCreditSentence(",
+      "replacement": "  if (!credit)\n    return amountCreditSentence(",
+      "test": {
+        "files": [
+          "test/postgres/bill-taken-credits.test.ts",
+          "test/unit/taken-billing.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "a credit without a quantity frees nothing, and says how it is settled",
+          "expected": "asks for more credit beside one without a quantity"
+        },
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "the whole amount without a quantity, and a price reduction, are settled as the sentence says",
+          "expected": "asks for a credit of which nothing is left"
+        },
+        {
+          "file": "test/unit/taken-billing.test.ts",
+          "name": "a credit without a quantity is settled first; nobody is asked for more",
+          "expected": "more credit is asked for beside one without a quantity"
+        }
+      ]
+    },
+    {
+      "name": "taken-credits-voided-in-turn",
+      "file": "db/migrations/0262_supplied_quantity_claims.sql",
+      "claim": "A later credit answers for what was billed because of the earlier one it stands in for: otherwise both are voided and 10 stay billed for 8 goods.",
+      "original": "AND p.released_at IS NULL AND p.quantity IS NOT NULL AND o.line_id <> ALL (p.beside)))",
+      "replacement": "AND false))",
+      "test": {
+        "files": [
+          "test/postgres/bill-taken-credits.test.ts",
+          "test/postgres/bill-taken-credits-walk.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "credits voided one after the other never leave more billed than was taken",
+          "expected": "10 stay billed for 8 goods: the last credit was voided"
+        },
+        {
+          "file": "test/postgres/bill-taken-credits-walk.test.ts",
+          "name": "a generated walk bills exactly what is out, also with two at once",
+          "expected": "what is stored is not what the model allows"
+        }
+      ]
+    },
+    {
+      "name": "taken-credit-not-over-quantity",
+      "file": "db/migrations/0262_supplied_quantity_claims.sql",
+      "claim": "A credit never takes back a greater quantity than the bill line was billed for, less what other credits took: both the review and the issue ask this one figure.",
+      "original": "      s.quantity, s.amount_minor, north_star_internal.open_item_credited(s.line_id, $3),",
+      "replacement": "      s.quantity, s.amount_minor, north_star_internal.open_item_credited(s.line_id, $3) - 1000,",
+      "test": {
+        "files": ["test/postgres/bill-taken-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "a credit never frees more than the bill line was billed for",
+          "expected": "Only 7 of what an invoice line was billed for"
+        },
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "goods credited but not back are named, and the last third takes the last cent",
+          "expected": "a cent stays billed for nothing without a word"
+        }
+      ]
+    },
+    {
+      "name": "taken-credited-still-out",
+      "file": "packages/postgres-provider/src/line-stock-position-read.ts",
+      "claim": "Goods credited by quantity that never came back are named on the order page: no button bills them again.",
+      "original": "(claim.credited !== '0' && more < 0n ? -more : 0n)",
+      "replacement": "0n",
+      "test": {
+        "files": ["test/postgres/bill-taken-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "goods credited but not back are named, and the last third takes the last cent",
+          "expected": "goods that are out and billed nowhere are not named"
+        }
+      ]
+    },
+    {
+      "name": "taken-last-cent",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "claim": "The last part of a bill line is compared with what is left of its amount, so no cent stays billed for nothing without a word.",
+      "original": "      const last = taken + decimalUnits(earlier) === of;",
+      "replacement": "      const last = taken < 0n;",
+      "test": {
+        "files": ["test/unit/taken-billing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/taken-billing.test.ts",
+          "name": "the review of a credit asks how many came back, and counts the last cent",
+          "expected": "is the last of it"
+        }
+      ]
+    },
+    {
+      "name": "taken-ticked-stages-lost",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "claim": "The stages ticked on the Builder's form hold for the button that bills what was taken; lost, it bills in every stage.",
+      "original": "{ total, states });",
+      "replacement": "{ total });",
+      "test": {
+        "files": ["test/unit/bill-stages.test.ts"],
+        "namePattern": "^a button that bills what was taken keeps the ticked stages and its line total"
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-stages.test.ts",
+          "name": "a button that bills what was taken keeps the ticked stages and its line total",
+          "expected": "the ticked stages did not reach the button that bills what was taken"
+        }
+      ]
+    },
+    {
+      "name": "taken-ticked-stages-lost-on-the-way",
+      "file": "apps/web/src/customize-screen.ts",
+      "claim": "The question which amount is the line total carries the ticked stages on.",
+      "original": "${stageAnswers(stages)}<label>What was agreed",
+      "replacement": "<label>What was agreed",
+      "test": {
+        "files": ["test/unit/bill-stages.test.ts"],
+        "namePattern": "^a button that bills what was taken keeps the ticked stages and its line total"
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-stages.test.ts",
+          "name": "a button that bills what was taken keeps the ticked stages and its line total",
+          "expected": "the question for the line total lost the ticked stages"
+        }
+      ]
+    },
+    {
+      "name": "taken-returned-draft-counts-billed",
+      "file": "packages/postgres-provider/src/unbilled-lines-read.ts",
+      "claim": "Before Cancel, a draft line whose goods came back in part does not count as billed: Issue refuses it.",
+      "original": "      if (!same) moved.add(lineId);",
+      "replacement": "      if (!same) moved.delete(lineId);",
+      "test": {
+        "files": ["test/postgres/taken-stages.test.ts"],
+        "namePattern": "^a cancelled order bills no slip"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-stages.test.ts",
+          "name": "a cancelled order bills no slip, and every place says what is lost",
+          "expected": "a draft that Issue refuses counts as billed"
+        }
+      ]
+    },
+    {
+      "name": "taken-unbilled-slips-untold",
+      "file": "packages/postgres-provider/src/unbilled-lines-read.ts",
+      "claim": "Before Cancel a person reads what slips took and nobody billed, with its amount.",
+      "original": "!held.has(unit.id) && decimalUnits(unit.out) > 0n",
+      "replacement": "held.has(unit.id) && decimalUnits(unit.out) > 0n",
+      "test": {
+        "files": ["test/postgres/taken-stages.test.ts"],
+        "namePattern": "^a cancelled order bills no slip"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-stages.test.ts",
+          "name": "a cancelled order bills no slip, and every place says what is lost",
+          "expected": "what slips took and nobody billed is not named before Cancel"
+        }
+      ]
+    }
+  ]
+}

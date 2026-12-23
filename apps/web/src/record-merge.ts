@@ -40,6 +40,14 @@ export interface MergeStockPreview {
   readonly values: readonly string[];
   readonly uncosted: string;
 }
+/** Billed goods that came back and are not credited; null: not told. */
+interface CreditOwed {
+  readonly recordId: string;
+  readonly label: string | null;
+  /** False: only that something is open. */
+  readonly told: boolean;
+  readonly amount: string | null;
+}
 /** What becomes of goods returned later on the duplicate's documents. */
 interface LaterReturns {
   readonly land: boolean;
@@ -65,6 +73,7 @@ export type RecordMergeAnswer =
       /** Goods received from it can still go back, in a company where the
        * supplier's credit for them has to name it. */
       readonly creditNeedsRestore: boolean;
+      readonly creditsOwed: readonly CreditOwed[];
       readonly lines: readonly {
         readonly typeLabel: string;
         readonly count: number;
@@ -227,6 +236,8 @@ export const RECORD_MERGE_GUARDS: Readonly<Record<string, string>> = {
     'It is on finished records that are charged by time, and you may not see whether all of that time was billed. Ask somebody who may see their prices and invoices to merge it.',
   stockReviewed:
     'It has stock, and in this design stock moved by hand has a review of its own that a merge cannot show. Use up or move its stock first.',
+  dueHistory:
+    'Work that is due again, or a meter, counts on its records, and they would not come along: the one that stays would read as not due, or as due too late. Do that work first on the one that stays (where nothing is due, enter the newer reading there), or keep the one whose records are newer.',
   stockRight: 'It has stock, and you do not have the right to post stock.',
 };
 
@@ -251,24 +262,58 @@ export function mergeReason(
         ? day
           ? `its time still runs, and it is billed again on ${longDay(day)}`
           : 'its time still runs, and more of it is still to be billed'
-        : ({
-            unbilled: 'something on it is not billed yet',
-            overBilled:
-              'the customer was billed more than its time costs, and has to be credited',
-            time: 'time clocked on it is not on an issued invoice yet',
-            credit: 'the supplier still has to credit goods that went back',
-            out: 'what it booked is still out',
-            booked: 'it has a booking that is held or confirmed',
-            clock: 'somebody is clocked in on it',
-            link: 'a customer link for it is still open',
-          }[kind] ??
-          `whether all of it was billed could not be worked out${say ? ` (${say.replace(/\.$/u, '')})` : ''}, so open it and settle that first`),
+        : kind === 'due'
+          ? `“${say ?? 'What is due'}” counts on it, and it would stay behind`
+          : ({
+              unbilled: 'something on it is not billed yet',
+              overBilled:
+                'the customer was billed more than its time costs, and has to be credited',
+              time: 'time clocked on it is not on an issued invoice yet',
+              credit: 'the supplier still has to credit goods that went back',
+              out: 'what it booked is still out',
+              booked: 'it has a booking that is held or confirmed',
+              clock: 'somebody is clocked in on it',
+              link: 'a customer link for it is still open',
+            }[kind] ??
+            `whether all of it was billed could not be worked out${say ? ` (${say.replace(/\.$/u, '')})` : ''}, so open it and settle that first`),
     )
     .join('; ');
 }
 
 /** "2026-12-22" of a stored instant. */
 export const mergeDay = (at: string) => at.slice(0, 10);
+
+/** The records named one by one; the rest are counted. */
+const OWED_SHOWN = 5;
+
+/** RETURN-CREDIT-1: goods came back and their customer is merged away. */
+export function creditsOwedWords(
+  owed: readonly CreditOwed[],
+  duplicate: string,
+): readonly string[] {
+  const named = (some: readonly CreditOwed[]) => {
+    const names = some
+      .slice(0, OWED_SHOWN)
+      .map(
+        ({ label, amount }) =>
+          `${label ?? 'a record you cannot open'}${amount === null ? '' : ` (${amount})`}`,
+      );
+    const more = some.length - names.length;
+    return [...names, ...(more ? [`${String(more)} more`] : [])].join(', ');
+  };
+  const told = owed.filter((one) => one.told);
+  const withheld = owed.filter((one) => !one.told);
+  const sentences: string[] = [];
+  if (told.length)
+    sentences.push(
+      `Billed goods came back and are not credited yet on ${named(told)}. Credit them first: once ${duplicate} is merged, no credit can be drafted for it until it is restored. Go on only if they were settled another way.`,
+    );
+  if (withheld.length)
+    sentences.push(
+      `Something is still open on ${named(withheld)} that you may not see. Ask someone who may see all of it before you go on: once ${duplicate} is merged, it may not be possible to settle it until ${duplicate} is restored.`,
+    );
+  return sentences;
+}
 
 /** What the merge does, every effect in one sentence. */
 export function mergeEffects(sides: {
@@ -278,6 +323,7 @@ export function mergeEffects(sides: {
   readonly laterReturns: LaterReturns | null;
   readonly receivedWithoutBill: boolean;
   readonly creditNeedsRestore: boolean;
+  readonly creditsOwed: readonly CreditOwed[];
   readonly lines: readonly {
     readonly typeLabel: string;
     readonly count: number;
@@ -327,6 +373,7 @@ export function mergeEffects(sides: {
           `If some goods of ${duplicate.label} came in without a supplier bill, a bill made later has to name ${keep.label}: this design has no supplier bill that takes up what was received.`,
         ]
       : []),
+    ...creditsOwedWords(sides.creditsOwed, duplicate.label),
     ...(sides.creditNeedsRestore
       ? [
           `If goods that were received from ${duplicate.label} go back later, its credit for them has to name ${duplicate.label}: restore it before you enter that credit.`,

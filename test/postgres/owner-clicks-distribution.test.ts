@@ -26,14 +26,15 @@ import {
   waitUntilLive,
 } from '../helpers/owner-clicks-designs.js';
 import {
+  billTaken,
   clickMoney,
   clickOrder,
   clickRefundDesign,
-  clickShipmentBill,
   issueRefund,
   minuteAfter,
   owedOnOrder,
   prepareSlip,
+  pressBillTaken,
   REFUND_DESIGN,
   shipNext,
   stockPage,
@@ -59,9 +60,10 @@ import { SALE_DESIGNS } from '../helpers/owner-clicks-purchase-designs.js';
 // cost it left at (not the average of that day) and is refunded from the
 // customer's own payment. After every movement the Inventory value page
 // shows quantity and cost, the order page shows ordered, taken, put back and
-// still owed, and at the end it equals the ledger's inventory
-// account and the stored movements. The bills are typed by hand for what
-// each slip took: "Bill lines" bills the whole order (listed gap).
+// still owed, and at the end it equals the ledger's inventory account and the
+// stored movements. BILL-TAKEN-1: each bill is drafted by the order's "Bill
+// what was taken", for what its slip took times the price per unit; pressed
+// again it finds nothing new, before and after the return.
 test('an owner alone ships an order in parts, bills it and takes some back by clicking', async (t) => {
   const clock = phaseClock();
   const debts = new DebtLedger();
@@ -87,7 +89,13 @@ test('an owner alone ships an order in parts, bills it and takes some back by cl
         await clickFirstLocation(o);
         clock.mark('sign-in and warehouse');
 
-        for (const design of [...SALE_DESIGNS, REFUND_DESIGN]) {
+        // BILL-TAKEN-1: this order's invoice names its price per unit.
+        const designs = SALE_DESIGNS.map((design) =>
+          design.kind === 'record' && design.invoice
+            ? { ...design, invoice: { ...design.invoice, price: 'Quote' } }
+            : design,
+        );
+        for (const design of [...designs, REFUND_DESIGN]) {
           const title = !('kind' in design)
             ? await clickRefundDesign(o)
             : design.kind === 'record'
@@ -219,27 +227,33 @@ test('an owner alone ships an order in parts, bills it and takes some back by cl
             [['Line 1 · Seal kit', 'EA', ...cells]],
             'the order page ' + when,
           );
-        await owes(['10', '0', '0', '10'], 'before anything shipped');
+        await owes(['10', '0', '0', '10', '0'], 'before anything shipped');
         const part = await shipNext(o, 'Order 1', shown('7', 'CAD -19.75'), {
           box: 'Line 1 · Seal kit · 10 EA left to take, at most 8 per slip',
           refused: ['9', /At most 8 per slip, not 9\./u],
           quantity: '7',
         });
-        await owes(['10', '7', '0', '3'], 'after the first shipment');
+        await owes(['10', '7', '0', '3', '0'], 'after the first shipment');
         await shows(
           { onHand: '0', owed: '3', value: '0.00', average: '—' },
           'after the first shipment, with 3 still owed',
         );
-        const billOne = await clickShipmentBill(o, {
-          name: 'Order 1, first shipment',
-          item: '7 Seal kit',
-          amount: '35',
+        const billOne = await billTaken(o, 'Order 1', {
+          line: '7 EA · Order 1/1',
+          amount: '35.00',
         });
         const billRows = (amount: string) => [
           ['1100 Accounts receivable', 'receivable', '', amount, ''],
           ['4000 Revenue', 'revenue', '', '', amount],
         ];
         assert.deepEqual(billOne.rows, billRows('35.00'));
+        const nothingNew = async (when: string) =>
+          assert.match(
+            await pressBillTaken(o, 'Order 1'),
+            /Nothing new to bill on Order 1\./u,
+            'the order was billed again ' + when,
+          );
+        await nothingNew('for the same slip');
         clock.mark('first shipment and bill');
 
         // More arrives after that shipment, at a third cost; the rest ships.
@@ -252,16 +266,15 @@ test('an owner alone ships an order in parts, bills it and takes some back by cl
           { onHand: '2', owed: '0', value: 'CAD 6.20', average: 'CAD 3.1' },
           'after the rest shipped',
         );
-        await owes(['10', '10', '0', '0'], 'after the rest shipped');
+        await owes(['10', '10', '0', '0', '7'], 'after the rest shipped');
         assert.match(
           await prepareSlip(o, 'Order 1'),
           /Nothing was taken from stock No slip was prepared: nothing is left to take/u,
           'a slip was prepared for more than was ordered',
         );
-        const billTwo = await clickShipmentBill(o, {
-          name: 'Order 1, second shipment',
-          item: '3 Seal kit',
-          amount: '15',
+        const billTwo = await billTaken(o, 'Order 1', {
+          line: '3 EA · Order 1/2',
+          amount: '15.00',
         });
         assert.deepEqual(billTwo.rows, billRows('15.00'));
         clock.mark('second shipment and bill');
@@ -276,10 +289,7 @@ test('an owner alone ships an order in parts, bills it and takes some back by cl
         await o.press('Issue');
         await o.press('Confirm Issue');
         await o.press('Show open balances');
-        await o.fill(
-          'Document',
-          'Order 1, first shipment · CB-000001 · CAD 35.00',
-        );
+        await o.fill('Document', 'CB-000001 · CAD 35.00');
         await o.fill('Amount to apply (CAD)', '35');
         await o.press('Review payment');
         await o.press('Confirm payment application');
@@ -320,7 +330,13 @@ test('an owner alone ships an order in parts, bills it and takes some back by cl
           },
           'after the return',
         );
-        await owes(['10', '10', '7', '7'], 'after the return');
+        await nothingNew('after a return');
+        assert.match(
+          await o.text(),
+          /7 EA taken on Order 1\/1 is billed on CB-000001, but 7 of it came back\. Void CB-000001\./u,
+          'the bill of returned goods is not named',
+        );
+        await owes(['10', '10', '7', '7', '10'], 'after the return');
         // The customer wants no replacement: closing drops what is owed.
         await o.sidebar('Dispatch orders');
         await o.open('Order 1');
@@ -336,7 +352,7 @@ test('an owner alone ships an order in parts, bills it and takes some back by cl
         await o.press('Release');
         await o.press('Confirm release of an applied amount');
         await o.sidebar('Customer bill');
-        await o.open('Order 1, first shipment');
+        await o.openRow('CB-000001');
         await o.press('Void');
         await o.press('Confirm Void');
         assert.match(await o.text(), /Void complete\./u);

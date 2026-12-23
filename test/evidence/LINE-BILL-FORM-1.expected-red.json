@@ -33,6 +33,16 @@
           "file": "test/unit/rental-customize-discovery.test.ts",
           "name": "S36b repair lines billed onto a separate invoice draft (X5 bill, slice 2)",
           "expected": "Accepted an unlisted billing amount"
+        },
+        {
+          "file": "test/unit/rental-customize-discovery.test.ts",
+          "name": "invoice picker and approval distinguish customer links beyond the list columns",
+          "expected": "Billing approval lost the customer link label"
+        },
+        {
+          "file": "test/unit/rental-customize-discovery.test.ts",
+          "name": "one billing picker handles project milestones and freight charges in the same workspace",
+          "expected": "Missing billing choice for Consignment"
         }
       ]
     },

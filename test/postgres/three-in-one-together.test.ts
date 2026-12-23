@@ -150,7 +150,7 @@ test('one company finishes a sale, a repair and a rental in one stock and one se
         amount: '40',
       });
       await issue(o);
-      await applyTo(o, `${sold.number} · CAD 40.00`, '40.00');
+      await applyTo(o, `${sold.called} · CAD 40.00`, '40.00');
       mark('sold, shipped, billed and paid');
 
       // Repair: three kits from the same stock, billed on the same series.
@@ -269,7 +269,7 @@ test('one company finishes a sale, a repair and a rental in one stock and one se
         amount: '165',
       });
       await issue(o);
-      await applyTo(o, `${repaired.number} · CAD 165.00`, '165.00');
+      await applyTo(o, `${repaired.called} · CAD 165.00`, '165.00');
       await o.visit(job.address);
       await move(o, 'Close');
       mark('job paid and closed');

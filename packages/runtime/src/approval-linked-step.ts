@@ -8,13 +8,14 @@ import type { RegisteredOperationDefinition } from './semantic-operation-gateway
  * - `read`: they may read the linked record: it is named.
  * - `policy`, `unavailable`: they may not, or it could not be read just now:
  *   told that there is one, never which one, and Approve is refused.
+ * - `undeclared`: nothing in the release reads a record of that type.
  * - `empty`: the record is linked to nothing now, so the action would stop.
  */
 export interface ApprovalLinkedStep {
   /** The design's facts: the step's action and the record type it acts on. */
   readonly operationId: string;
   readonly targetEntityId: string;
-  readonly access: 'read' | 'policy' | 'unavailable' | 'empty';
+  readonly access: 'read' | 'policy' | 'undeclared' | 'unavailable' | 'empty';
   /** Only when `read`. */
   readonly targetRecordId?: string;
   /** Its display name under the reader's own read, when it has one. */
@@ -35,6 +36,9 @@ export const APPROVAL_STEP_READ_REQUIRED_SENTENCE =
 export const APPROVAL_STEP_READ_UNAVAILABLE_SENTENCE =
   'This action also changes a linked record that could not be read just now, so it cannot be approved. Try again in a moment, or decline it.';
 
+export const APPROVAL_STEP_READ_UNDECLARED_SENTENCE =
+  'This action also changes a linked record, and this application has nothing that reads a record of its type for a person, so nobody can approve it. You can decline it; the owner can ask the assistant in Customize to take the approval off.';
+
 /** Why Approve is not offered, or null when the steps do not stand in the way. */
 export function approvalStepRefusal(
   steps: readonly Pick<ApprovalLinkedStep, 'access'>[] | undefined,
@@ -42,7 +46,9 @@ export function approvalStepRefusal(
   if (approvalStepsReadable(steps)) return null;
   return steps!.some(({ access }) => access === 'policy')
     ? APPROVAL_STEP_READ_REQUIRED_SENTENCE
-    : APPROVAL_STEP_READ_UNAVAILABLE_SENTENCE;
+    : steps!.some(({ access }) => access === 'undeclared')
+      ? APPROVAL_STEP_READ_UNDECLARED_SENTENCE
+      : APPROVAL_STEP_READ_UNAVAILABLE_SENTENCE;
 }
 
 /** One step in words, for the person who decides. */
@@ -63,7 +69,7 @@ export function approvalStepSentence(
   if (step.access === 'empty')
     return `This action also does ${does} on the ${target} it links to. It is linked to none now, so the action stops until it is, and then needs a new approval.`;
   if (step.access !== 'read')
-    return `This action also does ${does} on a linked ${target} that ${step.access === 'policy' ? 'you may not read' : 'could not be read just now'}. Your approval would cover that too.`;
+    return `This action also does ${does} on a linked ${target} that ${step.access === 'policy' ? 'you may not read' : step.access === 'undeclared' ? 'nobody can read here' : 'could not be read just now'}. Your approval would cover that too.`;
   const effect = operation?.effect;
   const from =
     effect?.kind === 'transitionStateEffect'

@@ -1,3 +1,4 @@
+import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
 import { standingAuthorityOf } from '@north-star/runtime';
 import type { PostgresCapabilityOperationExecutorFactory } from './capability-operation-executor-factory.js';
 import {
@@ -28,6 +29,11 @@ import {
   ORDERED_FOR_EXTRA_SENTENCE,
 } from './ordered-for-asked.js';
 import { requireAcyclicStructure } from './structure-guard.js';
+import { FOLLOW_UP_OPEN, openFollowUpOfNew } from './due-follow-up.js';
+import {
+  METER_READING_REFUSED,
+  requireMeterReading,
+} from './meter-readings.js';
 import {
   buildSearchKeyPredicate,
   keyReads,
@@ -7089,6 +7095,55 @@ async function prepareMutationOnClient(
   );
   if (!verifying && entity.legalEntity) {
     const { effect } = request.definition;
+    // SERVICE-DUE-1: an automation waits as the button does: while one
+    // follow-up is open it makes no second one.
+    if (
+      request.channel === 'WORKFLOW' &&
+      effect.kind === 'createRecordEffect'
+    ) {
+      const open = await openFollowUpOfNew(
+        client,
+        storage,
+        request.view.projections.surface.payload,
+        entity.entityId,
+        prepared.input.relations,
+        writerCompany(entity, prepared.input),
+      );
+      if (open)
+        throw failure(
+          FOLLOW_UP_OPEN,
+          `already open: ${open.title || open.id}`,
+          open.id,
+        );
+    }
+    // SERVICE-DUE-1: a meter reading never goes backwards without a word.
+    await requireMeterReading(
+      client,
+      storage,
+      request.view.projections.surface.payload,
+      {
+        effectKind: effect.kind,
+        entityId: entity.entityId,
+        recordId: prepared.input.recordId,
+        patch: prepared.input.patch,
+        relations: prepared.input.relations,
+        linkSet: prepared.input.linkSet,
+        company: async () =>
+          prepared.input.editCompany ??
+          writerCompany(entity, prepared.input) ??
+          (effect.kind === 'createRecordEffect'
+            ? null
+            : await readRecordCompany(client, entity, prepared.input.recordId)),
+        mayOpen: (queryId, company) => grant(client, queryId, company),
+      },
+      (message) =>
+        failure(
+          METER_READING_REFUSED,
+          message,
+          request.definition.operationId,
+          { sentence: message },
+        ),
+    );
     await requirePostingRuleUnlocked(
       client,
       request.view.projections.query.payload,
@@ -8189,13 +8244,13 @@ async function guardMoveRefusal(
   // A record's title is its list's title column, a text field its get
   // selects (A8: never a field the reader's get does not show).
   const titleColumn = (entity: StorageEntity, readQueryId?: string) => {
-    const getQuery = rows('queries').find(
-      (q) =>
-        (readQueryId
-          ? q.queryId === readQueryId
-          : q.lifecycle !== 'retired' && q.queryType === 'get') &&
-        ref(q.sourceEntity) === entity.entityId,
-    );
+    const getQuery = readQueryId
+      ? rows('queries').find(
+          (q) =>
+            q.queryId === readQueryId &&
+            ref(q.sourceEntity) === entity.entityId,
+        )
+      : recordReadQuery(definition, entity.entityId);
     const selected = new Set(
       ((getQuery?.selections ?? []) as Record<string, unknown>[]).map((s) =>
         ref(s.field),

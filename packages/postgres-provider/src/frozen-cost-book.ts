@@ -3,7 +3,12 @@ import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
-import { frozenCostBook, type FrozenCost } from './document-stock-cost.js';
+import {
+  addedCostEntries,
+  frozenCostBook,
+  type AddedCost,
+  type FrozenCost,
+} from './document-stock-cost.js';
 import type { CostMovement, FrozenCostBook } from './inventory-valuation.js';
 import {
   MODULE_RUNTIME_READ_ROLE,
@@ -37,6 +42,7 @@ export async function readFrozenCostBook(
             facts: Record<string, FrozenCost | null>;
             withheld: string[];
             minorUnits: Record<string, number>;
+            additions?: AddedCost[];
           } | null;
         }>('SELECT north_star_internal.inventory_value_costs($1,$2) AS book', [
           company,
@@ -57,6 +63,7 @@ export function readableCostBook(
     facts: Readonly<Record<string, FrozenCost | null>>;
     withheld: readonly string[];
     minorUnits: Readonly<Record<string, number>>;
+    additions?: readonly AddedCost[];
   },
   history: readonly CostMovement[],
 ): FrozenCostBook {
@@ -67,16 +74,22 @@ export function readableCostBook(
   const left = new Set(
     history.filter((m) => withheldItems.has(m.item)).map((m) => m.id),
   );
+  // FREIGHT-COST-1: costs added to received lines, for the same items only.
+  const added = addedCostEntries(
+    (book.additions ?? []).filter((a) => !withheldItems.has(a.item)),
+  );
   return {
     ...frozenCostBook(
-      new Map(
-        Object.entries(book.facts).filter(
+      new Map([
+        ...Object.entries(book.facts).filter(
           (entry): entry is [string, FrozenCost] =>
             entry[1] !== null && !left.has(entry[0]),
         ),
-      ),
+        ...added.facts,
+      ]),
       book.minorUnits,
     ),
+    added: added.movements,
     withheldItems,
   };
 }

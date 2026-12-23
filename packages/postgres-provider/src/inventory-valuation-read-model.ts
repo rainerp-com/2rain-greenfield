@@ -36,12 +36,16 @@ import {
   exact,
   itemCostFigures,
   landedCoverageSentence,
+  laterCostHeld,
+  laterCostWords,
+  positive,
   replayInventoryValue,
   type CostMovement,
   type Fraction,
   type FrozenCostBook,
   type ItemValuation,
   type ValuationEffect,
+  type ValuationReplay,
   type ReceiptCost,
 } from './inventory-valuation.js';
 import { readFrozenCostBook } from './frozen-cost-book.js';
@@ -224,6 +228,21 @@ async function valuationHistory(reader: ReturnType<typeof valuationReader>) {
   return { history, costs, replay: replayInventoryValue(history, costs) };
 }
 
+/** FREIGHT-COST-1: with no built-in bill to spread, an item whose arrivals
+ * were given a cost still says that it is in the value. */
+function withAddedCosts(replay: ValuationReplay, book: FrozenCostBook) {
+  const items = new Map(replay.items);
+  for (const { item } of book.added ?? []) {
+    const state = items.get(item);
+    if (state)
+      items.set(item, {
+        ...state,
+        landedCoverage: landedCoverageSentence(item, [], new Map(), book),
+      });
+  }
+  return { ...replay, items };
+}
+
 async function landedReplay(
   reader: ReturnType<typeof valuationReader>,
   input: Awaited<ReturnType<typeof valuationHistory>>,
@@ -243,7 +262,10 @@ async function landedReplay(
   ).filter(live);
   if (!bills.some((row) => exact(text(row, 'vendor_bill', 'charges')).n !== 0n))
     return book
-      ? replayInventoryValue(input.history, input.costs, new Map(), book)
+      ? withAddedCosts(
+          replayInventoryValue(input.history, input.costs, new Map(), book),
+          book,
+        )
       : input.replay;
   const headers = new Map(bills.map((row) => [row.recordId, row]));
   const purchaseLines = new Map(
@@ -395,6 +417,13 @@ export interface UnstatedReturn {
   readonly held: string;
 }
 
+/** FREIGHT-COST-1: a later cost, such as freight, that stays on the goods still here. */
+export interface LaterCostLeft {
+  readonly name: string;
+  readonly later: string;
+  readonly units: string;
+}
+
 /** The released query that states one item's value, if this release has it:
  * found by its read model, with the plain lists it is worked out from. */
 export function itemValueQuery(view: ModelContext['view']) {
@@ -431,7 +460,7 @@ export async function unstatedByReturn(
   gateway: ModelContext['gateway'],
   company: string,
   lines: readonly ProposedReturn[],
-): Promise<readonly UnstatedReturn[]> {
+): Promise<readonly (UnstatedReturn | LaterCostLeft)[]> {
   const definition = itemValueQuery(view);
   // A release without the value page has no value to lose.
   if (!definition) return [];
@@ -488,10 +517,28 @@ export async function unstatedByReturn(
   );
   const stated = (state: ItemValuation | undefined) =>
     !!state?.complete && state.landedComplete !== false;
-  const found: UnstatedReturn[] = [];
+  const found: (UnstatedReturn | LaterCostLeft)[] = [];
+  const laterCosts = book?.added?.length
+    ? laterCostHeld([...history, ...book.added], then.effects)
+    : undefined;
+  const named = async (item: string) => {
+    const row = await page(item);
+    const name = row && reader.value(row, 'item', 'name');
+    return typeof name === 'string' ? name : 'This product';
+  };
   for (const item of new Set(lines.map((line) => line.item))) {
     const [before, after] = [now.items.get(item), then.items.get(item)];
-    if (!before || !after || !stated(before) || stated(after)) continue;
+    if (!before || !after || !stated(before)) continue;
+    if (stated(after)) {
+      const later = laterCostWords(laterCosts?.get(item));
+      if (later && positive(after.quantity))
+        found.push({
+          name: await named(item),
+          later,
+          units: display(after.quantity, 18, true),
+        });
+      continue;
+    }
     const gone = proposed
       .filter((m) => m.item === item)
       .map((m) => then.effects.get(m.id)!);
@@ -503,10 +550,8 @@ export async function unstatedByReturn(
     )?.[0];
     const total = (of: (effect: ValuationEffect) => Fraction) =>
       neg(gone.reduce((sum, effect) => add(sum, of(effect)), zero));
-    const row = await page(item);
-    const name = row && reader.value(row, 'item', 'name');
     found.push({
-      name: typeof name === 'string' ? name : 'This product',
+      name: await named(item),
       ...(short === undefined
         ? {
             currency: null,

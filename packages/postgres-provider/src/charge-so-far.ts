@@ -1,3 +1,4 @@
+import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import {
   PROJECTION_FAMILY_IDS,
   type StorageTargetPayloadV1,
@@ -93,15 +94,6 @@ const PLANS_OF_ONE_READ = 16;
 /** How long a page works out charges before the rows left say so. A year of
  * hours that cost nearly a day takes most of a second for one record. */
 const PAGE_MS = 2_000;
-
-interface CatalogQuery {
-  readonly queryId: string;
-  readonly queryType: string;
-  readonly lifecycle: string;
-  readonly sourceEntityId: string;
-  readonly readModel?: unknown;
-  readonly legalEntityScope?: unknown;
-}
 
 /** The storage plan of a release, by content hash: it never changes. */
 const storagePlans = new Map<string, Promise<StorageTargetPayloadV1>>();
@@ -350,27 +342,12 @@ export function chargesSoFar(
       (await queryGateway.previewEligibility(view, queryId, company)) ===
       'eligible';
     for (const query of queries) if (!(await eligible(query))) return false;
-    const catalog = (
-      view.projections.query.payload as unknown as {
-        readonly queries: readonly CatalogQuery[];
-      }
-    ).queries;
+    // READ-RIGHT-1: the query that reads the type. Any other it has (its
+    // bookings) says nothing about who may see its amounts.
     for (const entityId of documentTypes) {
-      const reads = catalog.filter(
-        (q) =>
-          q.sourceEntityId === entityId &&
-          q.lifecycle === 'active' &&
-          !q.readModel &&
-          q.legalEntityScope &&
-          (q.queryType === 'get' || q.queryType === 'list'),
-      );
-      let readable = false;
-      for (const read of reads)
-        if (await eligible(read.queryId)) {
-          readable = true;
-          break;
-        }
-      if (!readable) return false;
+      const read = pinnedRecordReadQuery(view, entityId);
+      if (!read?.legalEntityScope || !(await eligible(read.queryId)))
+        return false;
     }
     return true;
   }
@@ -496,6 +473,7 @@ export function chargesSoFar(
         ? await withTrustedRequestRead(pool, context, (client) =>
             billingPageFacts(
               client,
+              view,
               storage,
               issued,
               { tenantId: view.tenantId, environmentId: view.environmentId },

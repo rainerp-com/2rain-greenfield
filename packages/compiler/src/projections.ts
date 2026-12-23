@@ -1,4 +1,9 @@
+import {
+  bindDueAgain,
+  declaresDueAgain,
+} from '../../canonical-model/src/due-again.js';
 import { STATEMENT_SURFACE_READER } from '../../canonical-model/src/customer-statement.js';
+import { namedDrafts } from '../../canonical-model/src/line-words.js';
 import {
   STOCK_NUMBERS_SURFACE_READER,
   takesStockNumbers,
@@ -12,15 +17,19 @@ import {
   DOCGEN_BUILT_IN_SURFACE_READER,
   DOCGEN_COLLECT_SURFACE_READER,
   DOCGEN_RATED_SURFACE_READER,
+  DOCGEN_CREDIT_SURFACE_READER,
   DOCGEN_TIME_SURFACE_READER,
+  DOCGEN_WORDS_SURFACE_READER,
   DOCGEN_PER_LINE_SURFACE_READER,
   DOCGEN_LINE_UNIT_SURFACE_READER,
   DOCGEN_LINE_LINK_SURFACE_READER,
   declaresGenerationLineLink,
   DOCGEN_SHORTFALL_SURFACE_READER,
   DOCGEN_SURFACE_READER,
+  DOCGEN_TAKEN_SURFACE_READER,
   documentGenerationsOf,
 } from '../../canonical-model/src/document-generation.js';
+import { declaresLineWords } from '../../canonical-model/src/line-words.js';
 import {
   billsPricedLines,
   DOCGEN_PRICED_SURFACE_READER,
@@ -1153,6 +1162,17 @@ export function lowerBaseProjectionPayloads(
       ),
     };
   }
+  // SERVICE-DUE-1: the resolved readings and rules ride the surface manifest;
+  // the operation catalog's floor asks for a runtime that keeps them.
+  if (declaresDueAgain(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      dueAgain: bindDueAgain(verificationPackageRevision),
+    };
+  }
   // X5-DOCGEN: the declared generations ride the surface manifest, read by
   // the generate capability; the surface reader rises to rung 101.
   const generations = documentGenerationsOf(verificationPackageRevision);
@@ -1162,7 +1182,10 @@ export function lowerBaseProjectionPayloads(
     )!;
     surface.payload = {
       ...(surface.payload as object),
-      documentGenerations: generations,
+      documentGenerations: namedDrafts(
+        verificationPackageRevision,
+        generations,
+      ),
     };
     surface.requiredRuntimeCapability = {
       ...surface.requiredRuntimeCapability,
@@ -1211,11 +1234,21 @@ export function lowerBaseProjectionPayloads(
         )
           ? DOCGEN_RATED_SURFACE_READER
           : DOCGEN_SURFACE_READER,
+        // BILL-TAKEN-1: billing what lines took needs its reader.
+        generations.some(
+          (g) => g.target.kind === 'bill' && g.target.lines.kind === 'taken',
+        )
+          ? DOCGEN_TAKEN_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
         // HOURS-TO-BILL-1: a bill of clocked time needs its reader.
         generations.some(
           (g) => g.target.kind === 'bill' && g.target.lines.kind === 'time',
         )
           ? DOCGEN_TIME_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // RETURN-CREDIT-1: a credit for what came back needs its reader.
+        generations.some((g) => g.target.kind === 'credit')
+          ? DOCGEN_CREDIT_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         // PRICED-SUPPLY-1: a runtime without it would bill a priced line's
         // amount before its discount.
@@ -1228,6 +1261,10 @@ export function lowerBaseProjectionPayloads(
             }),
         )
           ? DOCGEN_PRICED_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // INVOICE-WORDS-1: a line that says what is billed needs its reader.
+        generations.some(declaresLineWords)
+          ? DOCGEN_WORDS_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         surface.requiredRuntimeCapability.minimumVersion,
       ),
@@ -1765,6 +1802,10 @@ function operationCatalogPayload(
         ...('workLog' in operation && operation.workLog
           ? { workLog: operation.workLog }
           : {}),
+        // FREIGHT-COST-1: a bill's Add costs to stock or its undo.
+        ...('stockCost' in operation && operation.stockCost
+          ? { stockCost: operation.stockCost }
+          : {}),
         // X30-APPROVAL-BLOCK: a declared move approval travels in the compiled
         // effect, with the decider's resource resolved here so the runtime
         // never walks permissions; a change approval on the operation itself.
@@ -1846,6 +1887,8 @@ function operationCatalogPayload(
                     'timeClock' in operation ||
                     // WORK-LOG: add carries no entry id.
                     'workLog' in operation ||
+                    // FREIGHT-COST-1: both acts take text arguments.
+                    'stockCost' in operation ||
                     openItems.operations.has(operation.operationId) ||
                     (operation.effect.kind === 'registeredCapabilityEffect' &&
                       operation.effect.capability.targetId ===

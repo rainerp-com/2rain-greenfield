@@ -176,9 +176,12 @@ import {
   type TracedRecord,
 } from './stock-number-page.js';
 import { canonicalStockTrackingNumber } from '../../../packages/canonical-model/src/stock-tracking.js';
-import type {
-  LineStockPositionGateway,
-  SlipStockPositionGateway,
+import type { ReturnCreditOffer } from '../../../packages/canonical-model/src/return-credit.js';
+import {
+  takenBillingCautions,
+  type LineStockPositionGateway,
+  type ReturnCreditGateway,
+  type SlipStockPositionGateway,
 } from './line-position.js';
 import { LINE_STOCK_QUANTITIES } from '../../../packages/canonical-model/src/line-stock.js';
 import {
@@ -227,6 +230,7 @@ import type { SurfaceMessageCode } from './message-catalog.js';
 import {
   approvalDeciderSentence,
   approvalFormOffered,
+  APPROVAL_READ_CHANGE_SENTENCE,
   approvalReadSentence,
   type RecordApprovalGateway,
   type RecordApprovalRequest,
@@ -332,6 +336,9 @@ export interface CompositionData {
   exchanges?: readonly ExchangeNote[];
   /** Current-request advisory offers, never authority for a later invocation. */
   offeredActionIds: ReadonlySet<string>;
+  /** RETURN-CREDIT-1: what can be credited of what came back, on the record
+   * and on its return. */
+  returnCredits?: readonly ReturnCreditOffer[];
   /**
    * LINKED-STEP S1 (A6): composed actions withheld because a step is a move
    * that also does a linked step. Each is shown as a way to the move's own
@@ -1008,6 +1015,23 @@ async function stockStepRefusal(
   return back && lineStockStepRefusal(view, back, 'put back');
 }
 
+/** The buttons that draft a credit for what came back, by their operation. */
+const returnCreditOperations = (
+  view: RequestRuntimeView,
+): ReadonlySet<string> =>
+  new Set(
+    (
+      (
+        view.projections.surface.payload as {
+          documentGenerations?: readonly {
+            operationId: string;
+            target: { kind: string };
+          }[];
+        }
+      ).documentGenerations ?? []
+    ).flatMap((g) => (g.target.kind === 'credit' ? [g.operationId] : [])),
+  );
+
 export async function loadSurfaceComposition(
   view: RequestRuntimeView,
   surface: CompiledSurfaceDefinition,
@@ -1031,11 +1055,31 @@ export async function loadSurfaceComposition(
     offeredActionIds: new Set(),
   };
   const offeredActionIds = new Set<string>();
+  // RETURN-CREDIT-1: read once for the button and the words beside it. When
+  // it cannot be read the button is not offered: no rights are assumed.
+  const creditActions = returnCreditOperations(view);
+  if (creditActions.size && gateways.returnCredit && scope)
+    data.returnCredits = await gateways
+      .returnCredit(view, scope, record)
+      .catch(() => []);
   await Promise.all(
     composition.actions
       .filter((action) => !action.navigate)
       .map(async (action) => {
         try {
+          const credit = action.steps.find((step) =>
+            creditActions.has(step.operation.targetId),
+          );
+          if (
+            credit &&
+            gateways.returnCredit &&
+            !data.returnCredits?.some(
+              (offer) =>
+                offer.offered &&
+                offer.operationId === credit.operation.targetId,
+            )
+          )
+            return;
           if (
             action.steps.every(
               (step) => !requiresIssueReview(view, step.operation.targetId),
@@ -5674,6 +5718,13 @@ async function submitTaskStage(
           () =>
             `<div role="alert" data-task-review-refusal><p>${h(reviewed.message)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>${back}`,
         );
+      const cautions = await takenBillingCautions(
+        view,
+        gateways.lineStockPosition,
+        current.action.steps.map((step) => step.operation.targetId),
+        current.data.scope,
+        current.data.record,
+      );
       // UNIT-EXCHANGE-1: what goes out, what comes back and for how long; not
       // free for the rest of the time is said here, with the reason.
       const exchange = await exchangeReview(
@@ -5836,7 +5887,7 @@ async function submitTaskStage(
       else
         return taskDocument(
           () =>
-            `<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${reviewed?.kind === 'reviewed' && reviewed.notice ? `<div role="alert" data-task-review-notice><p>${h(reviewed.notice)}</p></div>` : ''}${hoursWarning ? `<div role="status" data-task-hours-warning><p>${h(hoursWarning)}</p></div>` : ''}${earlyNotice ? `<div role="status" data-task-early-charge><p>${h(earlyNotice)}</p></div>` : ''}${billStops}${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
+            `<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${reviewed?.kind === 'reviewed' && reviewed.notice ? `<div role="alert" data-task-review-notice><p>${h(reviewed.notice)}</p></div>` : ''}${hoursWarning ? `<div role="status" data-task-hours-warning><p>${h(hoursWarning)}</p></div>` : ''}${earlyNotice ? `<div role="status" data-task-early-charge><p>${h(earlyNotice)}</p></div>` : ''}${billStops}${reviewed?.kind === 'reviewed' && reviewed.table ? `<section data-task-step-preview><p>${h(reviewed.table.summary)}</p>${reviewPairs(reviewed.table.columns, reviewed.table.rows)}</section>` : ''}${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}${cautions.length ? `<ul role="alert" data-task-cautions>${cautions.map((caution) => `<li>${h(caution)}</li>`).join('')}</ul>` : ''}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
           inputs,
           prepared,
         );
@@ -7240,6 +7291,12 @@ export interface TaskInputReviewGateway {
         >;
         /** Said on the review, before the confirmation. */
         readonly notice?: string;
+        /** What the act would do, line by line. */
+        readonly table?: {
+          readonly summary: string;
+          readonly columns: readonly string[];
+          readonly rows: readonly (readonly string[])[];
+        };
       }
     | { readonly kind: 'refused'; readonly message: string }
   >;
@@ -7259,7 +7316,7 @@ export interface TaskInputReviewGateway {
  * or without a detail after the code.
  */
 const REVIEW_CHANGED =
-  /(?:^|\s)(?:bank\.reviewChanged|bank\.outstandingChanged|ledger\.previewChanged)(?::|$|\s)/u;
+  /(?:^|\s)(?:bank\.reviewChanged|bank\.outstandingChanged|ledger\.previewChanged|stockCost\.reviewChanged)(?::|$|\s)/u;
 const refusedAs = (error: unknown, codes: RegExp): boolean => {
   for (let e: unknown = error, depth = 0; e && depth < 8; depth++) {
     const message = (e as { message?: unknown }).message;
@@ -7319,6 +7376,8 @@ interface CompositionGateways {
   readonly stockNumbers?: StockNumbersGateway;
   /** RETURN-PART-2: what one confirmed slip took and is still out. */
   readonly slipStockPosition?: SlipStockPositionGateway;
+  /** RETURN-CREDIT-1: whether billed goods that came back can be credited. */
+  readonly returnCredit?: ReturnCreditGateway;
   readonly taskInputReview?: TaskInputReviewGateway;
   readonly taskJournal?: TaskJournalGateway;
   readonly recordApprovals?: RecordApprovalGateway;
@@ -7801,7 +7860,9 @@ export function recordApprovalFacts(
             'Proposed values',
             request.readRefused === 'policy'
               ? 'Not shown: you may not read this record.'
-              : 'Not shown: this record could not be read just now.',
+              : request.readRefused === 'undeclared'
+                ? 'Not shown: nobody can read this record here.'
+                : 'Not shown: this record could not be read just now.',
             ' data-approval-values-hidden',
           )
         : '';
@@ -7836,9 +7897,15 @@ export function recordApprovalForm(
     false;
   const replacement = request.status === 'APPROVED';
   const stepRefusal = recordApprovalStepRefusal(request);
+  // READ-RIGHT-1: only where a right is what is missing, on a waiting request.
+  const readChange =
+    request.status === 'PENDING' &&
+    (request.valuesHidden
+      ? request.readRefused === 'policy'
+      : request.linkedSteps?.some(({ access }) => access === 'policy'));
   const buttons = `${
     request.valuesHidden || stepRefusal
-      ? `<p data-approval-read-required>${h(stepRefusal ?? approvalReadSentence(request, requesterMayDecide))}</p>`
+      ? `<p data-approval-read-required>${h(stepRefusal ?? approvalReadSentence(request, requesterMayDecide))}</p>${readChange ? `<p data-approval-read-change>${h(APPROVAL_READ_CHANGE_SENTENCE)}</p>` : ''}`
       : `<button name="decision" value="APPROVED">${replacement ? 'Replace approval' : 'Approve'}</button>`
   }${replacement ? '' : '<button name="decision" value="DECLINED">Decline</button>'}`;
   return `<form method="post" action="/?recordApprovals"${attribute}><input type="hidden" name="approvalId" value="${h(request.approvalId)}"><label>Reason <textarea name="reason" required maxlength="1000"></textarea></label>${buttons}</form>`;

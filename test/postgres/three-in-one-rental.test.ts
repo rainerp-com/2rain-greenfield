@@ -167,7 +167,7 @@ test('the same company rents a unit out and back, billed once, its deposit used 
 
       // The deposit in one press: released, its hold voided, 50 used on the
       // invoice (CREDIT-PART-1). Then the CAD 250 left is given back.
-      await useDeposit(o, `${invoice.number} · CAD 50.00`, '50.00');
+      await useDeposit(o, `${invoice.called} · CAD 50.00`, '50.00');
       await money(o, 'Customer refunds', {
         name: 'Deposit back',
         customer: 'Customer A',
