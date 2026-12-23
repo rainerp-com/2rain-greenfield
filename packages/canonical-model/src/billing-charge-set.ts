@@ -571,6 +571,20 @@ export function unaccountedLines(
   return live.filter((line) => !rated.has(line.componentId));
 }
 
+/**
+ * EARLY-OUT-1: the live lines counted from the other kind of start than the
+ * rule now drafted counts from. A rule that was rolled back and made again
+ * under its own name with the other choice finds the old charges, and would
+ * count their time again from another moment, at prices chosen anew. In
+ * normal use every line of a rule that charges from the hand-over says its
+ * start and no other line does.
+ */
+export const countedFromOtherStart = (
+  live: readonly BillingCoverageLine[],
+  fromHandOver: boolean,
+): BillingCoverageLine[] =>
+  live.filter((line) => (line.fence.startedAt !== undefined) !== fromHandOver);
+
 /** A charge of a plan, with the days its amount is for. */
 export interface PlanPeriodCharge extends PlanCharge {
   readonly periodEnd: string;

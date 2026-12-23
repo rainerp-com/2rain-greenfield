@@ -17,6 +17,7 @@ import {
 } from '../../canonical-model/src/billing-evidence.js';
 import {
   chargeSetOf,
+  countedFromOtherStart,
   chargeDigest,
   chargedBefore,
   coverageEvidence,
@@ -782,7 +783,7 @@ export async function reviewChargeBinding(
   if (unaccountedLines(live, plan).length) throw versionUnknown(plan.id);
   // EARLY-OUT-1: a rule made again under its own name with the other choice
   // for an early hand-over would count billed time from another start.
-  if (live.some((l) => !l.fence.startedAt === chargesFromHandOver(plan)))
+  if (countedFromOtherStart(live, chargesFromHandOver(plan)).length)
     throw versionUnknown(plan.id);
   const customerId = first.evidence.customerId;
   const storedIds = new Set(stored.lines.map((line) => line.lineId));

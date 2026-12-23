@@ -281,7 +281,6 @@ function startService(
     readonly startedAt?: string | undefined;
   },
 ) {
-  if (use.earlyHandOver !== 'handOver') return;
   const agreed = evidence.anchor;
   const start = serviceUseStart(use, agreed);
   if (Date.parse(start) < Date.parse(agreed)) {

@@ -125,7 +125,10 @@ test(
           async () => {
             const on = await early(type);
             const page = words(await on.get());
-            assert.ok(page.includes(reason), page.slice(-2500));
+            assert.ok(
+              page.includes(reason),
+              `the record does not say from when it is charged: ${page.slice(-2500)}`,
+            );
             const shown = await on.generate();
             assert.ok(shown.includes(from), shown.slice(-900));
             assert.ok(shown.includes(reason), shown.slice(-900));

@@ -1,14 +1,21 @@
 /**
  * EARLY-OUT-1, pure: what a hand-over before the agreed start charges from.
- * Whatever the rule says, there is one start, the bills of a hire add up to
- * the price of the whole hire, and a corrected hand-over neither bills time
- * twice nor changes a price that was billed.
+ * One start for the clock, the line and the evidence; the form, the preview,
+ * the approver and the assistant; and the rules approved before the choice.
+ * The sums over random hires are in early-out-sums.test.ts.
  *
  * Hires are a test case only (rule 17).
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import {
+  staffDesignChoice,
+  staffDesignControls,
+} from '../../apps/web/src/staff-design-screen.js';
+import { countedFromOtherStart } from '../../packages/canonical-model/src/billing-charge-set.js';
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import {
   BILLING_EARLY_START_SURFACE_READER,
   BILLING_LINE_WORDS_LIMIT,
@@ -16,9 +23,21 @@ import {
 } from '../../packages/canonical-model/src/billing.js';
 import { earlyHandOver } from '../../packages/canonical-model/src/billing-evidence.js';
 import {
+  applyCustomizationPatches,
+  draftBookedRecord,
+  DRAFTER_KINDS,
+  draftPriceRule,
+  EARLY_START_EFFECTS,
   earlyChargeWords,
+  matchesPriceRule,
+  pinCompiledPostings,
+  preparePatchForRecording,
+  priceRuleSentences,
+  renderReleaseDiff,
   timeChargeWords,
+  type CustomizationPatch,
   type EarlyStart,
+  type PriceRuleChoice,
 } from '../../packages/customization/src/index.js';
 import { reviewArrearsCharges } from '../../packages/domain/src/billing/arrears.js';
 import { replayBillingQuote } from '../../packages/domain/src/billing/quote.js';
@@ -26,11 +45,9 @@ import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
 import { Hire, planOf, type EarlyRule } from '../helpers/early-out.js';
 import {
   at,
-  cheapest,
   DAY,
   FOUR,
   HOUR,
-  SETS,
   ZONE,
   type Prices,
 } from '../helpers/rate-start.js';
@@ -127,144 +144,6 @@ test('back before the agreed start: the hand-over is charged, the agreed start s
   // Billed to the agreed end: that time is owed whichever start it has.
   assert.deepEqual(early('agreedStart', 'agreedEnd'), [5 * 24 * 2500]);
   assert.deepEqual(early('handOver', 'agreedEnd'), [(5 * 24 + 5) * 2500]);
-});
-
-/** Numbers in [0, 1), the same on every run. */
-function numbers(seed: number) {
-  let state = seed;
-  return () => {
-    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
-    return state / 2 ** 32;
-  };
-}
-const ALL: readonly Prices[] = [
-  ...SETS,
-  { day: 100 },
-  { week: 400 },
-  { hour: 25 },
-];
-const OFFSETS = [-3 * DAY, -26 * HOUR, -HOUR, -600_000, 0, 600_000, 2 * DAY];
-
-test('early, exact and late: the bills of a hire add up to the price of the whole hire', (t) => {
-  const next = numbers(7);
-  const pick = <T>(from: readonly T[]) =>
-    from[Math.floor(next() * from.length)]!;
-  let bills = 0;
-  const seen = new Map<string, number>();
-  for (let k = 0; k < 420; k++) {
-    const prices = pick(ALL);
-    const early = pick(['agreedStart', 'handOver'] as const);
-    const eachPeriod = next() < 0.3;
-    const start = at(
-      pick([
-        '2026-05-04T09:00',
-        '2026-02-20T09:00',
-        '2026-10-20T15:30',
-        '2026-01-31T09:00',
-      ]),
-    );
-    const out = start + pick(OFFSETS);
-    const back = out + 4 * DAY + Math.floor(next() * 90 * 24 * 60) * 60_000;
-    const agreed = { start, end: start + 100 * DAY };
-    const schedule = pick(['days7', 'days28', 'month'] as const);
-    const parts = new Hire(
-      { prices, schedule, early, eachPeriod },
-      agreed,
-      out,
-      back,
-    );
-    // Pressed at moments of its own while it is out, then once it is back.
-    const lines = [];
-    for (let now = start; now < back; now += (1 + next() * 20) * DAY)
-      lines.push(...parts.pressAll(Math.floor(now)));
-    lines.push(...parts.pressAll(back + HOUR));
-    bills += lines.length;
-    const whole = new Hire(
-      { prices, schedule: 'end', early, eachPeriod },
-      agreed,
-      out,
-      back,
-    ).pressAll(back + HOUR);
-    const said = JSON.stringify({ prices, early, eachPeriod, schedule, out });
-    assert.equal(
-      parts.billed,
-      cents(whole).reduce((a, b) => a + b, 0),
-      `the parts and the whole differ: ${said}`,
-    );
-    const from = early === 'handOver' ? out : Math.max(start, out);
-    if (Object.keys(prices).length > 1 && !eachPeriod)
-      assert.deepEqual(
-        [parts.billed],
-        cheapest(prices, from, [back]),
-        `not the least cost of the time charged: ${said}`,
-      );
-    // No moment is on two lines, and none before the one start.
-    const spans = lines
-      .flatMap((line) => line.covers)
-      .map(([a, b]) => [Date.parse(a), Date.parse(b)] as const)
-      .sort((a, b) => a[0] - b[0]);
-    const service = early === 'handOver' ? Math.min(out, start) : start;
-    assert.ok(spans[0]![0] >= service, `before the start: ${said}`);
-    for (const [i, span] of spans.entries())
-      assert.ok(!i || span[0] >= spans[i - 1]![1], `billed twice: ${said}`);
-    const side = out < start ? 'early' : out > start ? 'late' : 'exact';
-    seen.set(side, (seen.get(side) ?? 0) + 1);
-  }
-  assert.ok([...seen.values()].every((n) => n > 25) && seen.size === 3);
-  t.diagnostic(`${String(bills)} bills, ${JSON.stringify([...seen])}`);
-});
-
-test('a hand-over corrected across the agreed start after a bill keeps the billed prices and bills no time twice', (t) => {
-  const next = numbers(11);
-  const pick = <T>(from: readonly T[]) =>
-    from[Math.floor(next() * from.length)]!;
-  const dearer = (prices: Prices) =>
-    Object.fromEntries(
-      Object.entries(prices).map(([unit, price]) => [unit, price * 2]),
-    ) as Prices;
-  let credits = 0,
-    more = 0;
-  for (let k = 0; k < 320; k++) {
-    const prices = pick(ALL);
-    const early = pick(['agreedStart', 'handOver'] as const);
-    // Month by month a later month has its own price, so this stays in one.
-    const eachPeriod = next() < 0.3;
-    const one = Object.keys(prices).length === 1 || eachPeriod;
-    const from = pick(OFFSETS.filter((o) => o !== 0));
-    const to = pick(OFFSETS.filter((o) => o < 0 !== from < 0));
-    const hire = new Hire(
-      { prices, schedule: 'days7', early, eachPeriod },
-      LONG,
-      START + from,
-      null,
-    );
-    const now = START + 11 * DAY;
-    assert.ok(hire.pressAll(now).length, 'nothing was billed first');
-    hire.published.push({ prices: dearer(prices), from: 0, at: now });
-    const back =
-      START + to + (one ? 12 : 12 + Math.floor(next() * 60)) * DAY + HOUR;
-    hire.correct({ out: START + to, back });
-    const expected = new Hire(
-      { prices, schedule: 'end', early, eachPeriod },
-      LONG,
-      START + to,
-      back,
-    );
-    expected.pressAll(back + HOUR);
-    const said = JSON.stringify({ prices, early, eachPeriod, from, to });
-    const before = hire.billed;
-    try {
-      hire.pressAll(Math.max(back, now) + HOUR);
-    } catch (error) {
-      assert.equal((error as Error).message, 'billing.negativeDifference');
-      credits++;
-      continue;
-    }
-    assert.equal(hire.billed, expected.billed, `billed time changed: ${said}`);
-    if (hire.billed > before) more++;
-  }
-  assert.ok(more > 140, String(more));
-  t.diagnostic(`${String(more)} billed more, ${String(credits)} need a credit`);
 });
 
 test('month by month, each billed month keeps its own price when the start moves', () => {
@@ -495,4 +374,168 @@ test('a rule that chose nothing keeps its bytes, and an older program refuses on
       earlyHandOver: early,
     });
   }
+});
+
+test('a rule made again with the other choice does not count billed time anew', () => {
+  const live = (early: EarlyStart) => {
+    const hire = new Hire(rule(early), LONG, START - HOUR, null);
+    hire.press(START + 29 * DAY);
+    assert.equal(hire.live.length, 1);
+    return hire.live;
+  };
+  const agreed = live('agreedStart'),
+    out = live('handOver');
+  assert.equal(countedFromOtherStart(agreed, false).length, 0);
+  assert.equal(countedFromOtherStart(out, true).length, 0);
+  assert.equal(countedFromOtherStart(agreed, true).length, 1);
+  assert.equal(countedFromOtherStart(out, false).length, 1);
+});
+
+// ------------------------------------------------ the form and its readers
+
+type Row = Record<string, unknown>;
+const NS = 'northstar.app:';
+const stored = (authored: Row, change: CustomizationPatch) => {
+  const recorded = preparePatchForRecording(change);
+  const result = applyCustomizationPatches(
+    authored,
+    [recorded],
+    undefined,
+    true,
+  );
+  assert.ok(result.status === 'applied', JSON.stringify(result).slice(0, 800));
+  const patch = pinCompiledPostings(
+    recorded,
+    normalizeApplicationPackage(result.authored) as never,
+  );
+  assert.ok(patch);
+  return { patch, authored: result.authored as Row };
+};
+const base = JSON.parse(
+  readFileSync('apps/web/release/app.authored.json', 'utf8'),
+) as Row;
+const visits = stored(
+  base,
+  draftBookedRecord(base, {
+    label: 'Service visits',
+    customer: { target: NS + 'entity.party', label: 'Customer' },
+    booked: { newLabel: 'Rooms' },
+  }),
+).authored;
+const choice = (over: Partial<PriceRuleChoice> = {}): PriceRuleChoice => ({
+  record: NS + 'entity.custom_service_visits',
+  name: 'Daily rate',
+  unit: 'day',
+  schedule: 'days28',
+  currency: 'CAD',
+  customer: NS + 'relation.custom_service_visits_customer',
+  currencyField: NS + 'field.custom_service_visits_currency',
+  start: NS + 'field.custom_service_visits_starts_at',
+  end: NS + 'field.custom_service_visits_ends_at',
+  zone: ZONE,
+  slot: NS + 'slot.custom_service_visits_rooms',
+  early: 'actualEnd',
+  invoice: { newLabel: 'Visit invoice', prefix: 'VI' },
+  ...over,
+});
+const bound = (change: CustomizationPatch) => {
+  const member = change.kind === 'changeSet' && change.patches.at(-1);
+  assert.ok(member && member.kind === 'bindRatePlan');
+  return member;
+};
+
+test('the form drafts each choice, the worker rebuilds it, and no choice is the rule as it was', () => {
+  const before = draftPriceRule(visits, choice());
+  assert.deepEqual(bound(before).source, {
+    kind: 'bookingPossession',
+    slotId: choice().slot,
+    earlyReturn: { bill: 'actualEnd' },
+  });
+  assert.ok(!('wordsField' in bound(before).drafts!));
+  assert.deepEqual(
+    draftPriceRule(visits, choice({ earlyStart: 'ask' })),
+    before,
+  );
+  for (const earlyStart of ['agreedStart', 'handOver'] as const) {
+    const change = draftPriceRule(visits, choice({ earlyStart }));
+    const { source, drafts } = bound(change);
+    assert.deepEqual(source, {
+      ...bound(before).source,
+      earlyHandOver: earlyStart,
+    });
+    // One price has no reason to give, but this line says from when.
+    assert.ok(drafts!.wordsField);
+    assert.ok(matchesPriceRule(visits, stored(visits, change).patch));
+  }
+  // The agreed time has no hand-over, so there is nothing to choose.
+  const { slot, ...agreed } = choice({ earlyStart: 'handOver' });
+  assert.ok(slot);
+  assert.deepEqual(bound(draftPriceRule(visits, agreed)).source, {
+    kind: 'agreedInterval',
+  });
+});
+
+test('the preview, the approver and the assistant say what each choice does', () => {
+  const said = (earlyStart?: EarlyStart) =>
+    priceRuleSentences(visits, choice(earlyStart && { earlyStart }));
+  const approver = (earlyStart?: EarlyStart) =>
+    renderReleaseDiff({
+      diff: { changes: [] },
+      storage: [],
+      from: normalizeApplicationPackage(visits),
+      to: normalizeApplicationPackage(
+        stored(
+          visits,
+          draftPriceRule(visits, choice(earlyStart && { earlyStart })),
+        ).authored,
+      ),
+    } as never).text;
+  for (const earlyStart of ['agreedStart', 'handOver'] as const) {
+    assert.ok(said(earlyStart).includes(EARLY_START_EFFECTS[earlyStart]));
+    assert.ok(
+      approver(earlyStart).includes(EARLY_START_EFFECTS[earlyStart]),
+      'the approver is not told what an early hand-over charges',
+    );
+  }
+  assert.match(
+    EARLY_START_EFFECTS.handOver,
+    /the customer pays for time before the agreed start/u,
+  );
+  assert.ok(said().includes(EARLY_START_EFFECTS.ask));
+  // Rules approved before the choice are described with the words they had.
+  assert.doesNotMatch(approver(), /goes out earlier/u);
+  const { input, guidance } = DRAFTER_KINDS.bindRatePlan;
+  assert.match(guidance, /earlyHandOver .* agreedStart unless/u);
+  // What the assistant writes has no version of the change kind.
+  const { schemaVersion, ...member } = bound(
+    draftPriceRule(visits, choice({ earlyStart: 'agreedStart' })),
+  );
+  assert.ok(schemaVersion);
+  assert.ok(input.safeParse(member).success, 'the assistant cannot draft it');
+});
+
+test('the posted choice round-trips; an older form keeps what it said; anything else is refused', () => {
+  const posted = (earlyStart?: EarlyStart): Record<string, string> => ({
+    previewBase: 'a'.repeat(64),
+    ...Object.fromEntries(
+      staffDesignControls({
+        kind: 'priceRule',
+        ...choice(earlyStart && { earlyStart }),
+      }),
+    ),
+  });
+  for (const earlyStart of ['agreedStart', 'handOver'] as const)
+    assert.deepEqual(staffDesignChoice(posted(earlyStart)), {
+      kind: 'priceRule',
+      ...choice({ earlyStart }),
+    });
+  const asked = { kind: 'priceRule', ...choice() };
+  assert.deepEqual(staffDesignChoice(posted('ask')), asked);
+  const { designEarlyStart, ...older } = posted('ask');
+  assert.equal(designEarlyStart, 'ask');
+  assert.deepEqual(staffDesignChoice(older), asked);
+  assert.equal(
+    staffDesignChoice({ ...older, designEarlyStart: 'yesterday' }),
+    null,
+  );
 });
