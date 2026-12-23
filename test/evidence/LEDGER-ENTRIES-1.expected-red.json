@@ -258,6 +258,11 @@
         },
         {
           "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "E3.c: the plan itself: it holds the item and the stock period of the company, nothing where only one entry is written, and it covers a slip only with each of its items",
+          "expected": "two plans could share a row"
+        },
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
           "name": "the database ended nobody in L1 to E6",
           "expected": "2 !== 0"
         }
@@ -324,6 +329,11 @@
       "kills": [
         {
           "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "E3.4: beside a slip by hand of an item that the job only names: he goes on, then the list posts both",
+          "expected": "40P01"
+        },
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
           "name": "E3.5: beside a list of another job that also changes the client: he goes on, then the list posts both",
           "expected": "MODULE_LINKED_STEP_REFUSED:tryAgain"
         },
@@ -335,7 +345,7 @@
         {
           "file": "test/postgres/step-posting-locks.test.ts",
           "name": "the database ended nobody in L1 to E6",
-          "expected": "1 !== 0"
+          "expected": "2 !== 0"
         }
       ]
     },
@@ -351,7 +361,7 @@
       "kills": [
         {
           "file": "test/postgres/step-posting-locks.test.ts",
-          "name": "E3.s: a line gets another item after the stock was locked, and somebody has that stock: the list says try again and does not wait",
+          "name": "E3.s: a line gets another item after the stock was locked, and somebody has that stock: the review says try again and does not wait",
           "expected": "it waits for that stock"
         }
       ]
@@ -368,7 +378,7 @@
       "kills": [
         {
           "file": "test/postgres/step-posting-locks.test.ts",
-          "name": "B5: Issue by hand of the draft that the list bills onto: only one can go on. Here the person at the invoice reads “try again”, and nothing of his is written",
+          "name": "B5: Issue by hand of the very draft that the list bills onto, and the list comes first: he is done, the other one reads that it changed and does nothing, and the database ends nobody",
           "expected": "Access denied"
         }
       ]
@@ -385,8 +395,18 @@
       "kills": [
         {
           "file": "test/postgres/step-posting-locks.test.ts",
-          "name": "x",
-          "expected": "xyz"
+          "name": "L2: somebody opens the review of such a list while another person issues an invoice of the same customer: the invoice is issued, and the review answers",
+          "expected": "stopped each other"
+        },
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "E3.3: beside Issue by hand, which has the number series: he goes on, then the list posts both",
+          "expected": "MODULE_LINKED_STEP_REFUSED:tryAgain"
+        },
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "the database ended nobody in L1 to E6",
+          "expected": "[1-9] !== 0"
         }
       ]
     },
@@ -402,8 +422,8 @@
       "kills": [
         {
           "file": "test/postgres/step-posting-locks.test.ts",
-          "name": "x",
-          "expected": "xyz"
+          "name": "E3.c: the plan itself: it holds the item and the stock period of the company, nothing where only one entry is written, and it covers a slip only with each of its items",
+          "expected": "two plans could share a row"
         }
       ]
     },
@@ -419,8 +439,18 @@
       "kills": [
         {
           "file": "test/postgres/step-posting-locks.test.ts",
-          "name": "x",
-          "expected": "xyz"
+          "name": "E3.4: beside a slip by hand of an item that the job only names: he goes on, then the list posts both",
+          "expected": "40P01"
+        },
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "E3.p: once the list has its plan it waits for nobody: whatever row of the application another person can still take, the list does not want it",
+          "expected": "it waits: "
+        },
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "the database ended nobody in L1 to E6",
+          "expected": "1 !== 0"
         }
       ]
     },
@@ -436,8 +466,13 @@
       "kills": [
         {
           "file": "test/postgres/step-posting-locks.test.ts",
-          "name": "x",
-          "expected": "xyz"
+          "name": "E3.p: once the list has its plan it waits for nobody: whatever row of the application another person can still take, the list does not want it",
+          "expected": "it waits: "
+        },
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "B5: Issue by hand of the very draft that the list bills onto, and the list comes first: he is done, the other one reads that it changed and does nothing, and the database ends nobody",
+          "expected": "they stopped each other"
         }
       ]
     }

@@ -475,11 +475,9 @@ test('a list with a costed slip and an invoice, beside Issue by hand', async (t)
   );
 
   await t.test(
-    'E3.s: a line gets another item after the stock was locked, and somebody has that stock: the list says try again and does not wait',
+    'E3.s: a line gets another item after the stock was locked, and somebody has that stock: the review says try again and does not wait',
     async () => {
       const id = await naming('E3s');
-      const prepared = await writeOff(id);
-      assert.ok(prepared.grant, why(prepared));
       const [writer, taker] = [await other(), await other()];
       try {
         const { rows } = await writer.query<{
@@ -507,7 +505,14 @@ test('a list with a costed slip and an invoice, beside Issue by hand', async (t)
               AND ${s.relation(`${NS}:relation.custom_work_order_lines_item`)}=$3`,
           [id, shelf, s.item],
         );
-        const list = confirm('work_order', 'write_off', prepared);
+        // A review compares no draft with what a person read, so nothing but
+        // this question stands between it and that stock.
+        const list = writeOff(id).then((prepared) => ({
+          outcome: prepared.grant
+            ? 'a yes'
+            : prepared.review.actionLines!.map((line) => line.outcome).join(),
+          why: why(prepared),
+        }));
         await waitsFor(writer);
         await writer.query('COMMIT');
         const done = await Promise.race([
@@ -517,11 +522,7 @@ test('a list with a costed slip and an invoice, beside Issue by hand', async (t)
             () => ({ outcome: 'never', why: '' }),
           ),
         ]);
-        assert.equal(
-          done.outcome,
-          'MODULE_LINKED_STEP_REFUSED:tryAgain',
-          done.why,
-        );
+        assert.match(done.outcome, /^tryAgain/u, done.why);
         assert.deepEqual(await journal(), held);
         assert.equal((await left('E3s', id)).stage, 'open');
       } finally {
