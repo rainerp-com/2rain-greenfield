@@ -180,7 +180,7 @@ test(
             ]);
             assert.ok(
               (await on.reasons()).includes(
-                'Waiver: 12 % of 1,200.00 for the time charged since the start; 120.00 of it is billed already.',
+                'Waiver: 12 % of 1,200.00 for the time charged since the start; 120.00 of this percentage is billed already.',
               ),
             );
           },

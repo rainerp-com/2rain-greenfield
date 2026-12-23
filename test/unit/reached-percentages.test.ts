@@ -369,7 +369,7 @@ test('the prices are told in full, the percentages by their names, and only for 
     'Waiver: 12 % of 1,000.00 for the time charged.',
   ]);
   assert.deepEqual(said(second), [
-    'Waiver: 12 % of 1,200.00 for the time charged since the start; 120.00 of it is billed already.',
+    'Waiver: 12 % of 1,200.00 for the time charged since the start; 120.00 of this percentage is billed already.',
   ]);
   assert.match(
     overBilledWords({ cents: '11400', goesOn: true }, true),

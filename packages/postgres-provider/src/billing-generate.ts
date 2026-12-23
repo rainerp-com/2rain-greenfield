@@ -47,6 +47,7 @@ import {
 import { pauseNeedsReadings } from '../../canonical-model/src/billing-refusals.js';
 import {
   coverSpans,
+  periodKind,
   runDays,
   type BillingCover,
 } from '../../canonical-model/src/billing-cover.js';
@@ -811,7 +812,17 @@ export async function reviewChargeBinding(
         ? 'counted it from another start'
         : 'priced it another way',
     );
-  const redraft = new Set(otherForm.map((line) => line.lineId));
+  // FEE-28-1: with a draft's time its percentages are drafted again too: one
+  // left standing would hold the earlier rule's price list.
+  const redraft = new Set(
+    (otherForm.length
+      ? stored.lines.filter(
+          (line) =>
+            otherForm.includes(line) || periodKind(line.occurrence) === 'time',
+        )
+      : []
+    ).map((line) => line.lineId),
+  );
   const states = await o.onClient((client) =>
     suppliedLineStates(
       client,

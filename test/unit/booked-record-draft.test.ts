@@ -1158,7 +1158,15 @@ test('FEE-28-1: the form takes percentages of the time, reads them back and says
     /Beside the time it charges percentages of it: Waiver, Eco fee\. Each is charged on the time this rule charges, on the same invoice, and on nothing else on it\./u,
   );
   assert.match(words, /It counts as income in the same place as the time\./u);
-  assert.match(words, /void those invoices first, or bill the rest/u);
+  // Also when it is made again without any.
+  for (const said of [
+    words,
+    priceRuleSentences(
+      authored,
+      rule({ ...WITH_PERCENTAGES, percentages: [] }),
+    ).join('\n'),
+  ])
+    assert.match(said, /void those invoices first, or bill the rest/u);
   assert.match(words, /The same words are written into/u);
   const form = {
     previewBase: 'a'.repeat(64),
