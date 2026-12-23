@@ -314,9 +314,20 @@ test('SUPPLIER-CREDIT-1: a supplier credits goods it had billed', async (t) => {
         const again = await w.draftAgain(sent, lot, '4');
         await assert.rejects(
           w.voidIt(T.bill, bill),
-          /Goods of this bill went back to the supplier, so the bill stays/u,
+          /Goods of this bill went back to the supplier, so the bill stays.*Only when all of them are taken in again/u,
           'a bill was voided under a return',
         );
+        // BATCH-258: what the sentence says is so. A credit does not free the
+        // bill, and with it entered the goods cannot come in until it is void.
+        const entered = await credit(sent, '4', '20');
+        await w.confirm(entered, op.issueCredit);
+        await assert.rejects(
+          w.voidIt(T.bill, bill),
+          /if a credit is entered for them already, void that credit first/u,
+          'a credit freed the bill',
+        );
+        await assert.rejects(w.confirm(again, op.takeBack));
+        await w.voidIt(T.credit, entered);
         const said = await w.confirm(again, op.takeBack);
         assert.match(
           said.summary,

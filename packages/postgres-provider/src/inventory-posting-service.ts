@@ -12508,7 +12508,7 @@ const STOCK_BOOKS_REFUSALS: Readonly<Record<string, string>> = {
   'stockAccounting.takeBackExceeds':
     'More is being taken in again than still waits for a credit from the supplier.',
   'billClaim.goodsReturned':
-    'Goods of this bill went back to the supplier. The bill stays; the credit from the supplier corrects it.',
+    'Goods of this bill went back to the supplier. The bill stays, and the supplier’s credit note corrects it. It can be voided only when all of them are taken in again.',
   'supplierCredit.exceedsDue':
     'More is credited than went back and is not credited yet.',
   'stockAccounting.returnAccount':

@@ -122,6 +122,27 @@ test('SUPPLIER-CREDIT-1: used goods, waiting goods, repeats and closed days', as
           null,
         );
         assert.equal(await w.agree('one waits'), '500');
+        // BATCH-258: without the right to read costs (or one other read of the
+        // return) the question answers nothing: no amount, no quantity.
+        // What goods cost is read from the supplier invoices among others.
+        const costRight = 'northstar.app:permission.vendor_bill_read';
+        const lost = await w.pool.query<{ role_id: string }>(
+          `UPDATE platform.current_policy_permission_grants SET revoked_at=now()
+            WHERE (tenant_id,environment_id)=($1,$2) AND permission_id=$3 AND revoked_at IS NULL RETURNING role_id`,
+          [w.scope.t, w.scope.e, costRight],
+        );
+        assert.ok(lost.rowCount);
+        try {
+          for (const [entity, id] of pages(sent))
+            assert.equal(await w.waiting(entity, id), null, entity);
+          assert.equal(await w.offTheBill(lot.lines[0]!), null);
+        } finally {
+          await w.pool.query(
+            `UPDATE platform.current_policy_permission_grants SET revoked_at=NULL
+              WHERE (tenant_id,environment_id)=($1,$2) AND permission_id=$3 AND role_id=ANY($4::uuid[])`,
+            [w.scope.t, w.scope.e, costRight, lost.rows.map((r) => r.role_id)],
+          );
+        }
         await w.confirm(await w.draftAgain(sent, lot, '1'), op.takeBack);
         for (const [entity, id] of pages(sent))
           assert.equal(await w.waiting(entity, id), null, entity);

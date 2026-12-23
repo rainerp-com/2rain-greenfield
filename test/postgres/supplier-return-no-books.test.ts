@@ -24,6 +24,14 @@ test('SUPPLIER-CREDIT-1: a company that keeps no stock in its books', async () =
       assert.doesNotMatch(said.summary, /credit expected/u);
       assert.equal(await w.waiting(T.sent, sent.id), null);
       assert.deepEqual(await w.balances(), {});
+      // BATCH-258: the true reason, and the ordinary credit note as the way.
+      const credit = await w.draftCredit(supplier, sent, [
+        { line: sent.lines[0]!, quantity: '4', amount: '20' },
+      ]);
+      await assert.rejects(
+        w.review(credit, op.issueCredit),
+        /does not keep its stock in the books.*Enter what the supplier credits as an ordinary credit note/u,
+      );
       const [left] = (
         await w.pool.query<{ quantity: string; minor: string }>(
           `SELECT trim_scale(sum(m.quantity_delta))::text AS quantity,sum(k.minor_delta)::text AS minor

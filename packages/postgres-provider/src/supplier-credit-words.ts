@@ -9,7 +9,7 @@ import { fraction, display } from './inventory-valuation.js';
 export function supplierCreditRefusal(error: unknown): string | undefined {
   const message = error instanceof Error ? error.message : '';
   if (message === 'billClaim.goodsReturned')
-    return 'Goods of this bill went back to the supplier, so the bill stays as it is. Enter the supplier’s credit for those goods, or take them in again first.';
+    return 'Goods of this bill went back to the supplier, so the bill stays as it is. Usually the supplier’s credit note for those goods corrects it, and the bill is not voided. Only when all of them are taken in again can the bill be voided; if a credit is entered for them already, void that credit first.';
   const [, key, detail = ''] =
     /^supplierCredit\.([a-z][A-Za-z]+)(?:: (.*))?$/u.exec(message) ?? [];
   if (key === 'moreThanReturned') {
@@ -29,6 +29,8 @@ const REFUSALS: Readonly<Record<string, string>> = {
     'A credit line names a line of another return. Every line must be of the return this credit names.',
   nothingWaits:
     'No credit is waiting for one of these lines. The goods went back before the supplier billed them, or have not gone back yet; then there is nothing to credit.',
+  stockNotInBooks:
+    'This company does not keep its stock in the books, so no credit waits for goods that went back. Enter what the supplier credits as an ordinary credit note, without naming the return.',
   lineTwice:
     'One return line is on this credit twice. Enter its whole quantity and amount on one line.',
   supplierDiffers:

@@ -187,6 +187,7 @@ test('every refusal is a sentence that names no code', () => {
     'returnMissing',
     'lineOfAnotherReturn',
     'nothingWaits',
+    'stockNotInBooks',
     'lineTwice',
     'supplierDiffers',
     'currencyDiffers',
@@ -213,5 +214,14 @@ test('every refusal is a sentence that names no code', () => {
     said('supplierCredit.moreThanReturned: 0 1')!,
     /credited or back in stock already/u,
   );
-  assert.match(said('billClaim.goodsReturned')!, /so the bill stays as it is/u);
+  // BATCH-258: entering the credit does not free the bill; only the goods do.
+  const stays = said('billClaim.goodsReturned')!;
+  assert.match(stays, /so the bill stays as it is/u);
+  assert.match(stays, /credit note for those goods corrects it/u);
+  assert.match(stays, /Only when all of them are taken in again/u);
+  assert.match(stays, /void that credit first/u);
+  assert.match(
+    said('supplierCredit.stockNotInBooks')!,
+    /does not keep its stock in the books.*ordinary credit note/u,
+  );
 });

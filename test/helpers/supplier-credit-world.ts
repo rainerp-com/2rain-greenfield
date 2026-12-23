@@ -22,6 +22,10 @@ import { billedReturns } from '../../packages/postgres-provider/src/supplier-cre
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { actualReceiptBooks } from './actual-receipt-books.js';
 import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
+import {
+  seatStaffAccount,
+  switchStockTracking,
+} from './stock-tracking-owner.js';
 import { supplierCreditApplication } from './supplier-credit-design.js';
 
 const NS = 'northstar.app:';
@@ -154,12 +158,25 @@ async function prepare(
     return recordId;
   };
   const location = await master('location');
-  const item = (sku: string) =>
+  /** LOT-SERIAL-2: `by` follows it by lot ('batch') or serial number. */
+  const item = (sku: string, by?: 'batch' | 'unit') =>
     master('item', {
       [`${NS}field.item_sku`]: sku,
       [`${NS}field.item_name`]: sku,
       [`${NS}field.item_base_unit`]: 'EA',
+      ...(by && {
+        [`${NS}field.item_tracking`]: `${NS}option.item_tracking_${by}`,
+      }),
     });
+  const followNumbers = async () => {
+    const at = { tenantId: scope.t, environmentId: scope.e };
+    await switchStockTracking(
+      pool,
+      at,
+      await seatStaffAccount(pool, at, 'staff-owner'),
+      COMPANY,
+    );
+  };
   const supplier = (name: string) =>
     master('party', {
       [`${NS}field.party_number`]: name,
@@ -183,6 +200,7 @@ async function prepare(
     issueCredit: `${NS}operation.${T.credit}_action_issue`,
     issuePlain: `${NS}operation.${T.plain}_action_issue`,
     takeOut: `${NS}operation.${T.sale}_lines_stock_slip_take`,
+    putBack: `${NS}operation.${T.sale}_lines_stock_return_put_back`,
   } as const;
   if (setup) {
     await account('2000', 'payable');
@@ -282,7 +300,7 @@ async function prepare(
   const buy = async (
     supplierId: string,
     itemId: string,
-    lines: readonly { quantity: string; cost: string }[],
+    lines: readonly { quantity: string; cost: string; number?: string }[],
     at = new Date(Date.now() - 86_400_000),
   ) => {
     const order = await create(
@@ -323,6 +341,7 @@ async function prepare(
             received: line.quantity,
             unit: 'EA',
             unit_cost: line.cost,
+            ...(line.number && { lot_or_serial: line.number }),
           },
           {
             parent: receipt,
@@ -474,13 +493,34 @@ async function prepare(
       { parent: order, product: itemId },
     );
     await move(T.sale, order, 'open');
+    await takeOf(order);
+    return order;
+  };
+  /** What the order still owes, taken; refused when it owes nothing. */
+  const takeOf = async (order: string) => {
     const drafted = succeeded(
       await world.invoke(T.sale + '_lines_stock_draft_take', {
         recordId: order,
       }),
       'take',
     );
-    return confirm(drafted.readBack!.recordId, operation.takeOut);
+    const slip = drafted.readBack!.recordId;
+    await confirm(slip, operation.takeOut);
+    slips.set(order, slip);
+    return slip;
+  };
+  /** The one confirmed slip of a sales order. */
+  const slips = new Map<string, string>();
+  const slipOf = (order: string) => slips.get(order)!;
+  /** A customer's whole slip comes back. */
+  const putBack = async (slip: string) => {
+    const drafted = succeeded(
+      await world.invoke(T.sale + '_lines_stock_draft_put_back', {
+        recordId: slip,
+      }),
+      'put back',
+    );
+    return confirm(drafted.readBack!.recordId, operation.putBack);
   };
   /** "Returned, credit expected" as a record's page reads it. */
   const waiting = (entity: string, recordId: string) =>
@@ -578,6 +618,10 @@ async function prepare(
     draftCredit,
     plainCredit,
     takeOut,
+    takeOf,
+    slipOf,
+    putBack,
+    followNumbers,
     waiting,
     offTheBill,
     balances,
