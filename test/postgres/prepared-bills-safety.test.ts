@@ -1,4 +1,4 @@
-// postgres-suite: postgres-226 (estimate 170 s)
+// postgres-suite: postgres-303 (estimate 170 s)
 /**
  * REPEAT-BILL-1 on PostgreSQL, what must never happen: a period prepared twice
  * (two workers, a lost answer, a person pressing at the same moment), a person's
@@ -218,6 +218,7 @@ test(
               const other = await agreement();
               await p.list(scheduleId, '2026-12-20');
               const tried: string[] = [];
+              const refusals: string[] = [];
               await p.drain(async (view, request) => {
                 if (tried.length) return p.act(view, request);
                 for (const operationId of [
@@ -232,7 +233,9 @@ test(
                         input: {
                           recordId: line!.invoice,
                           expectedRevision: 1,
-                          arguments: {},
+                          ...(operationId.includes('action') && {
+                            arguments: {},
+                          }),
                         },
                         idempotencyKey: randomUUID(),
                       })
@@ -241,8 +244,26 @@ test(
                         (error: Error) => error.name,
                       ),
                   );
+                // The database by itself, whatever the application let through.
+                for (const action of [
+                  `${NS}operation.${HIRE_INVOICE}_action_issue`,
+                  `${NS}operation.stock_move_post`,
+                  `${NS}operation.custom_hires_tools_approve`,
+                ])
+                  refusals.push(await p.recordAs(view, action, line!.invoice));
+                refusals.push(await p.publishAs(view));
                 return p.act(view, request);
               });
+              assert.deepEqual(
+                refusals,
+                [
+                  'standing.notListed',
+                  'standing.notListed',
+                  'standing.notListed',
+                  'standing.needsAPerson',
+                ],
+                'the database lets a run do more than draft',
+              );
               assert.equal(tried.length, 3);
               assert.ok(
                 tried.every((name) =>

@@ -311,6 +311,7 @@ import {
   alsoControl,
   EACH_PERIOD_CONTROL,
   EARLY_START_CONTROL,
+  PREPARED_CONTROL,
   staffDesignControls,
   type StaffDesignOffers,
   type StaffDesignScreen,
@@ -2755,7 +2756,7 @@ function priceRuleForm(
         ),
       ],
       values.designSchedule,
-    )}</select></label><p>${escapeHtml(PRICE_REACHED_WORDS)}</p>` +
+    )}</select></label><p>${escapeHtml(PRICE_REACHED_WORDS)}</p><label><input type="checkbox" name="${PREPARED_CONTROL}" value="1"${values[PREPARED_CONTROL] ? ' checked' : ''}>Prepare its draft invoices when they are due</label><p>Then the invoice list has “Ready to check”: a person checks the drafts there and issues them. Nothing is issued or sent by itself.</p>` +
     pick('Who pays', 'designCustomer', rule.customers) +
     pick('Record currency', 'designCurrencyField', rule.currencies) +
     pick(

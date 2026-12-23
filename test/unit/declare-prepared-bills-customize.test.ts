@@ -214,7 +214,7 @@ test('a fixed amount every month, 28 days or 3 months: whole periods, billed whe
     assert.ok(customization.matchesPriceRule(booked, saved));
     assert.match(
       customization.priceRuleSentences(booked, choice).join(' '),
-      /charged whole, also when it ends early/u,
+      /charged whole, also when the agreement is stopped on its second day/u,
     );
   }
   assert.throws(
@@ -223,10 +223,43 @@ test('a fixed amount every month, 28 days or 3 months: whole periods, billed whe
         booked,
         rule({ unit: 'eachQuarter', schedule: 'month' }),
       ),
-    /billed every 3 months from the start/u,
+    /billed every 3 months from the start, or once/u,
   );
   assert.throws(
     () => customization.draftPriceRule(booked, rule({ also: ['day'] })),
     /A fixed amount that repeats is a rule of its own/u,
   );
+});
+
+test('ticked on the price rule form, it is the same member, and the saved change is rebuilt from it', () => {
+  const choice = rule({ prepared: true });
+  const change = customization.draftPriceRule(booked, choice);
+  const made = applied(booked, change);
+  assert.equal(
+    canonicalize(made as never),
+    canonicalize(prepared as never),
+    'the form and the change of its own make two different designs',
+  );
+  const saved = customization.pinCompiledPostings(
+    customization.preparePatchForRecording(change),
+    normalizeApplicationPackage(made) as never,
+  );
+  assert.ok(customization.matchesPriceRule(booked, saved));
+  assert.match(
+    customization.priceRuleSentences(booked, choice).join(' '),
+    /Nothing is issued or sent by itself/u,
+  );
+  // A second rule of the record type shares it.
+  const fee = customization.draftPriceRule(
+    made,
+    rule({
+      name: 'Entry fee',
+      unit: 'atStart',
+      schedule: 'end',
+      prepared: true,
+      invoice: { target: NS + 'entity.custom_agreement_invoice' },
+    }),
+  );
+  assert.ok(fee.kind === 'changeSet');
+  assert.ok(!fee.patches.some((m) => m.kind === 'declarePreparedBills'));
 });

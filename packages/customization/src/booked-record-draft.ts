@@ -1,3 +1,4 @@
+import { preparedBillsHosts } from './apply/declare-prepared-bills.js';
 import { isDeepStrictEqual } from 'node:util';
 import { COMPANY_ACCESS_INDEX } from '@north-star/canonical-model';
 
@@ -274,6 +275,9 @@ export interface PriceRuleChoice {
   /** EARLY-OUT-1, with a slot: what a hand-over before the agreed start
    * charges from. Absent is `ask`, what every rule did before the choice. */
   readonly earlyStart?: EarlyStart;
+  /** REPEAT-BILL-1: its drafts are prepared when they are due. Every rule of the
+   * record type shares this, so it is added once. */
+  readonly prepared?: true;
   readonly invoice:
     | { readonly target: string; readonly roleId?: string }
     | { readonly newLabel: string; readonly prefix: string };
@@ -1044,7 +1048,22 @@ export function draftPriceRule(
       ...(wordsField && { wordsField }),
     },
   });
-  return applied(authored, [...base, member]).patch;
+  const rule = [...base, member];
+  const already = preparedBillsHosts(authored as Json).some(
+    (host) => host.entityId === choice.record && host.prepared,
+  );
+  return applied(authored, [
+    ...rule,
+    ...(choice.prepared && !already
+      ? [
+          {
+            kind: 'declarePreparedBills',
+            entity: choice.record,
+            prepare: 'whenDue',
+          },
+        ]
+      : []),
+  ]).patch;
 }
 
 /** The saved change, rebuilt from the choices it states, or refused. */
@@ -1149,7 +1168,8 @@ export function matchesPriceRule(authored: unknown, patch: unknown): boolean {
   const parsed = parseCustomizationPatch(patch);
   if (parsed.status !== 'parsed' || parsed.patch.kind !== 'changeSet')
     return false;
-  const members = parsed.patch.patches;
+  const prepared = parsed.patch.patches.at(-1)?.kind === 'declarePreparedBills';
+  const members = parsed.patch.patches.slice(0, prepared ? -1 : undefined);
   const bind = members.at(-1);
   const plan = members.at(-2);
   if (bind?.kind !== 'bindRatePlan' || plan?.kind !== 'addRatePlanVersion')
@@ -1181,6 +1201,7 @@ export function matchesPriceRule(authored: unknown, patch: unknown): boolean {
       start: bind.roles.start,
       end: bind.roles.end,
       zone: bind.roles.zone,
+      ...(prepared && { prepared: true as const }),
       ...(bind.source.kind === 'bookingPossession' && {
         slot: bind.source.slotId,
         ...(bind.source.earlyReturn && {
@@ -1322,6 +1343,11 @@ export function priceRuleSentences(
     'newLabel' in choice.invoice
       ? `Create ${invoice} with number prefix ${choice.invoice.prefix}. Issuing it debits receivables and credits revenue.`
       : `Its charges go onto a draft ${invoice}.`,
+    ...(choice.prepared
+      ? [
+          `The draft ${invoice} of each period is prepared when it is due: by “Prepare what is due” on the list of ${invoice}, one draft for each period and never twice. A person checks each one under “Ready to check” and issues it. Nothing is issued or sent by itself.`,
+        ]
+      : []),
     `A person presses Generate charges on the record. That drafts every price rule of ${record} onto one ${invoice}, and never the same time or fee twice. Issuing the invoice is a separate step.`,
     ...(units.length > 1 ? [reasonSentence(authored, choice, invoice)] : []),
     ...chargeStageWords(authored, choice, record),

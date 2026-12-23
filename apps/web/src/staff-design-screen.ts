@@ -153,7 +153,13 @@ export const EACH_PERIOD_CONTROL = 'designEachPeriod';
 /** EARLY-OUT-1: a form drawn before the choice existed posts without it, and
  * then keeps what it said: the start is asked for. */
 export const EARLY_START_CONTROL = 'designEarlyStart';
-const TICKS = [...TIME_PRICE_UNITS.map(alsoControl), EACH_PERIOD_CONTROL];
+/** REPEAT-BILL-1: ticked, the rule's drafts are prepared when they are due. */
+export const PREPARED_CONTROL = 'designPrepared';
+const TICKS = [
+  ...TIME_PRICE_UNITS.map(alsoControl),
+  EACH_PERIOD_CONTROL,
+  PREPARED_CONTROL,
+];
 /** UNIT-EXCHANGE-1: a tick, posted only when it is on. */
 const EXCHANGE = 'designExchange';
 export const DESIGN_CONTROLS: readonly string[] = [
@@ -282,6 +288,7 @@ export function staffDesignChoice(
     unit,
     ...(also.length && { also }),
     ...(eachPeriod && { eachPeriod }),
+    ...(form[PREPARED_CONTROL] !== undefined && { prepared: true as const }),
     schedule,
     currency,
     customer: value('designCustomer'),
@@ -347,6 +354,7 @@ export function staffDesignControls(
     ['designUnit', choice.unit],
     ...(choice.also ?? []).map((unit) => [alsoControl(unit), '1'] as const),
     ...(choice.eachPeriod ? [[EACH_PERIOD_CONTROL, '1'] as const] : []),
+    ...(choice.prepared ? [[PREPARED_CONTROL, '1'] as const] : []),
     ['designSchedule', choice.schedule],
     ['designCurrency', choice.currency],
     ['designCustomer', choice.customer],

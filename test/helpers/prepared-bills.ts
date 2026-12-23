@@ -27,6 +27,12 @@ import {
   drainDailyItems,
   type DailyAct,
 } from '../../packages/runtime/src/daily-work.js';
+import { standingAuthorityOf } from '../../packages/runtime/src/request-context.js';
+import {
+  trustedContextForRequestRuntimeView,
+  type RequestRuntimeView,
+} from '../../packages/runtime/src/request-runtime-view.js';
+import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import { runSchedulePass } from '../../packages/runtime/src/schedule-work.js';
 import { COMPANY } from '../agent/agent-world.js';
 import type { Hires } from './rate-hires.js';
@@ -117,7 +123,96 @@ export async function preparing({ app, pool }: Pick<Hires, 'app' | 'pool'>) {
       act: does,
       words: dailyRefusalWords,
       passBudgetMs: 120_000,
+    }).catch((error: unknown) => {
+      // What went wrong underneath, not only that a pass failed.
+      const chain = (e: unknown): string =>
+        e instanceof Error
+          ? `${e.name} ${String((e as { code?: unknown }).code)}: ${e.message}${e.cause ? ` <- ${chain(e.cause)}` : ''}`
+          : String(e);
+      if (error instanceof AggregateError)
+        error.message += `: ${error.errors.map(chain).join('; ')}`;
+      throw error;
     });
+  const said = (work: Promise<unknown>) =>
+    work.then(
+      () => 'done',
+      (error: Error) => error.message,
+    );
+  /** The audit row of an accepted operation, written as the run in the database's
+   * own rules, without the application's gateway. */
+  const recordAs = (
+    view: RequestRuntimeView,
+    action: string,
+    record: string,
+  ) => {
+    const context = trustedContextForRequestRuntimeView(view);
+    const standing = standingAuthorityOf(context)!;
+    const human = { kind: 'HUMAN' as const, principalId: standing.holderId };
+    const robot = {
+      kind: 'AUTOMATION' as const,
+      principalId: context.principalId,
+    };
+    const metadata = {
+      companyId: {
+        classification: 'INTERNAL' as const,
+        value: standing.companyId,
+      },
+      legalEntityId: {
+        classification: 'INTERNAL' as const,
+        value: standing.companyId,
+      },
+    };
+    return said(
+      withTrustedRequestTransaction(runtime, context, async (client) => {
+        await client.query(
+          `INSERT INTO platform.trust_action_invocations(tenant_id,environment_id,invocation_id,invocation_version,request_id,action_id,
+             channel,outcome,correlation_id,release_id,release_content_hash,execution_principal_kind,execution_principal_id,
+             initiating_human_id,delegation_id,delegating_principal_kind,delegating_principal_id,delegated_to_principal_kind,
+             delegated_to_principal_id,policy_evidence_version,policy_decision,policy_version,policy_evaluator_version,policy_inputs,
+             metadata,change_document_id,domain_event_id,outbox_id)
+           VALUES ($1,$2,gen_random_uuid(),'northstar.action-invocation/v1',$3,$4,'SYSTEM','SUCCEEDED',gen_random_uuid(),$5,$6,
+             $7,$8,$9,$10,$11,$9,$7,$8,'northstar.policy-decision-evidence/v1','ALLOW','1','test/v1',$12,'{}',$13,$13,$13)`,
+          [
+            context.tenantId,
+            context.environmentId,
+            context.requestId,
+            action,
+            view.release.releaseId,
+            view.release.contentHash,
+            robot.kind,
+            robot.principalId,
+            human.principalId,
+            standing.authorityId,
+            human.kind,
+            JSON.stringify(
+              Object.fromEntries(
+                Object.entries(metadata).map(([key, value]) => [
+                  key,
+                  { ...value, representation: 'VALUE' },
+                ]),
+              ),
+            ),
+            record,
+          ],
+        );
+      }),
+    );
+  };
+  /** Entering a price, asked of its own database function as the run. */
+  const publishAs = (view: RequestRuntimeView) =>
+    said(
+      withTrustedRequestTransaction(
+        runtime,
+        trustedContextForRequestRuntimeView(view),
+        (client) =>
+          client.query('SELECT platform.billing_publish($1,$2,$3,$4)', [
+            'northstar.app:operation.any',
+            randomUUID(),
+            '{}',
+            '{}',
+          ]),
+      ),
+    );
   let days = 0;
   /** One whole day of one schedule; each call is a day later. */
   const run = async (scheduleId: string) => {
@@ -180,6 +275,8 @@ export async function preparing({ app, pool }: Pick<Hires, 'app' | 'pool'>) {
     run,
     itemsOf,
     standing,
+    recordAs,
+    publishAs,
     async close() {
       await desk.close();
       await Promise.all([runtime.end(), worker.end()]);
