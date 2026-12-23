@@ -206,7 +206,7 @@ export function stoppedSources(
   const never: string[] = [];
   const off: string[] = [];
   const later: string[] = [];
-  const changed = new Set<string>();
+  const changed: { readonly what: string; readonly then: string }[] = [];
   /** Records of which nothing can be issued any more, and what takes them off. */
   const gone: { readonly dead: string; readonly off: string | undefined }[] =
     [];
@@ -240,6 +240,14 @@ export function stoppedSources(
         }),
       ),
     ];
+    /** Not billed in this stage any more: a line that changed only goes off. */
+    const stopOf = ({ operationId, states }: Part) => {
+      const button = states ? undefined : by(operationId);
+      const found =
+        button?.target.kind === 'bill' && billStop(view, button, stage);
+      return found && found.ended ? found : undefined;
+    };
+    const emptied = (part: Part) => part.changed && !!stopOf(part);
     let staying: readonly Part[] = parts;
     const blocked = parts.filter(
       ({ states }) => states && !states.includes(stage ?? ''),
@@ -319,28 +327,21 @@ export function stoppedSources(
           continue;
         }
       }
-    } else left = true;
+    } else left ||= !parts.every(emptied);
     // What stays was changed since: the press of its button puts it right.
     for (const part of staying.filter((part) => part.changed)) {
       const [press] = presses([part]);
-      changed.add(
-        `Something this draft bills for ${name ?? 'a record which is not shown to you'} was changed or taken off after it was drafted. ${
+      changed.push({
+        what: `Something this draft bills for ${name ?? 'a record which is not shown to you'} was changed or taken off after it was drafted`,
+        then:
           press && (name !== null || press.endsWith('this draft'))
             ? `Press ${press} first, then issue this draft.`
             : name === null
               ? 'Ask someone who may open that record to press its billing button first.'
-              : 'Press the button that billed it again, then issue this draft.'
-        }`,
-      );
+              : 'Press the button that billed it again, then issue this draft.',
+      });
     }
-    const stop = staying
-      .filter(({ states }) => !states)
-      .flatMap(({ operationId }) => {
-        const button = by(operationId);
-        const found =
-          button?.target.kind === 'bill' && billStop(view, button, stage);
-        return found && found.ended ? [found] : [];
-      })[0];
+    const stop = staying.map(stopOf).find((found) => found);
     if (stop)
       ended.push(
         name === null
@@ -354,17 +355,28 @@ export function stoppedSources(
     else never.push(dead);
   const dead = never.length > 0;
   const waits = held.length > 0 || later.length > 0;
+  // Every line that is left changed since, on records billed no more: the
+  // press takes them off and drafts nothing, so there is nothing to issue.
+  const empty = !dead && !left && changed.length > 0;
   const reasons = [
     ...never,
     ...(dead ? [`This draft can no longer be issued. ${BY_HAND}`] : []),
-    ...(dead ? [] : off),
+    // The move first: a press before it takes off what the move would save.
     ...held,
+    ...(dead ? [] : off),
     ...(dead ? [] : later),
     ...(held.length && !dead
       ? ['This draft cannot be issued before that.']
       : []),
     ...(off.length && !dead && !waits ? ['The rest can then be issued.'] : []),
-    ...(dead ? [] : changed),
+    ...(dead
+      ? []
+      : new Set(
+          changed.map(({ what, then }) =>
+            empty ? `${what}.` : `${what}. ${then}`,
+          ),
+        )),
+    ...(empty ? [`Nothing is left on this draft to issue. ${BY_HAND}`] : []),
     ...(draft.readdressed && !dead
       ? [
           'The customer or currency of this draft is not the one its lines were billed for. Set it back, then issue this draft.',
@@ -380,7 +392,7 @@ export function stoppedSources(
       ...reasons,
       ...ended,
       // Said only of a draft that can still be issued.
-      ...(ended.length && !waits && !dead
+      ...(ended.length && !waits && !dead && !empty
         ? [
             `This draft was made before that. Issue ${off.length ? 'the rest' : 'it'} only if the customer still owes it.`,
           ]

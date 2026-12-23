@@ -3,7 +3,7 @@
  * button, where the PostgreSQL journeys do not go: stages that suit no two
  * parts, collected records, a record that is not shown, and what a refusal
  * names first. The design is a plain one: Open leads to Approved and Closed,
- * Approved back to Open.
+ * Approved back to Open; Cancel ends it.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -42,6 +42,7 @@ const view = (() => {
     ['Approve', 'open', 'approved'],
     ['Take back', 'approved', 'open'],
     ['Close', 'open', 'closed'],
+    ['Cancel', 'open', 'cancelled'],
   ].map(([label, from, to]) => ({
     ...structuredClone(move),
     operationId: `${NS}:operation.move_${from!}_${to!}`,
@@ -50,6 +51,7 @@ const view = (() => {
       ...(move.effect as Row),
       fromStateId: state(from!),
       toStateId: state(to!),
+      ...(to === 'cancelled' ? { cancels: true } : {}),
     },
   }));
   const bill = (operationId: string, label: string, kind: string) => ({
@@ -161,6 +163,44 @@ test('a collected record that is lost is taken off by the button of the draft', 
     'R1 is Closed: it can no longer be billed by a button. Press “Collect” on this draft to take it off this draft. To bill it all the same, type an invoice for its customer by hand. The rest can then be issued.',
   );
   assert.equal(said([lost]), `R1 is Closed. ${DEAD}`);
+});
+
+test('beside a lost record, one that only has to be moved is moved before the press', () => {
+  // “Collect” takes off every record that is not in its stage at that moment.
+  const words = said([
+    { stage: 'closed', parts: [part(collect, open)] },
+    { stage: 'approved', name: 'R2', parts: [part(collect, open)] },
+  ])!;
+  assert.equal(
+    words,
+    'R2 is Approved; bill it once it is Open. Press “Take back” first. R1 is Closed: it can no longer be billed by a button. Press “Collect” on this draft to take it off this draft. To bill it all the same, type an invoice for its customer by hand. This draft cannot be issued before that.',
+  );
+});
+
+test('a cancelled record whose only line was taken off is not told to issue an empty draft', () => {
+  const gone = { stage: 'cancelled', parts: [part(lines, null, true)] };
+  const taken = (name: string) =>
+    `Something this draft bills for ${name} was changed or taken off after it was drafted.`;
+  assert.equal(
+    said([gone], { refused: true }),
+    `${taken('R1')} Nothing is left on this draft to issue. To bill what is still owed, type an invoice for its customer by hand. R1 is Cancelled.`,
+  );
+  // Something else stays on the draft: then the press and Issue are the way.
+  const after = `${taken('R1')} Press “Bill lines” on R1 first, then issue this draft. R1 is Cancelled. This draft was made before that. Issue it only if the customer still owes it.`;
+  assert.equal(said([gone], { refused: true, typed: true }), after);
+  assert.equal(
+    said([{ ...gone, parts: [part(lines, null, true), part(lines, null)] }], {
+      refused: true,
+    }),
+    after,
+  );
+  // A line changed on a record that is still billed is drafted again.
+  assert.match(
+    said([{ stage: 'open', parts: [part(lines, null, true)] }], {
+      refused: true,
+    })!,
+    /first, then issue this draft\.$/u,
+  );
 });
 
 test('a refusal names what stopped it and the button of that line', () => {

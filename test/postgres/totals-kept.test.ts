@@ -219,6 +219,12 @@ test(
         mark('company');
 
         // ---- a goods receipt ----
+        /** A press that may be refused: what stands after it is what counts. */
+        const either = (press: Promise<unknown>) =>
+          press.then(
+            () => 'done',
+            (error: unknown) => String(error),
+          );
         const arrival = async (
           who: OwnerClicks,
           name: string,
@@ -246,10 +252,10 @@ test(
         await o.chooseFast('Location', 'North', 'North depot');
         await o.chooseFast('Supplier', 'Supplier', 'Supplier A');
         await o.fill('Line 1 description', 'Goods of Lot 1');
-        await o.fill('Line 1 ordered', '3');
+        await o.fill('Line 1 ordered', '4');
         await o.fill('Line 1 unit', 'EA');
         await o.fill('Line 1 unit price', '5000');
-        await o.fill('Line 1 amount', '15000.00');
+        await o.fill('Line 1 amount', '20000.00');
         await o.chooseFast('Line 1 product', 'Compact', 'Compact loader');
         await o.press('Save draft');
         const order = { record: o.record(), address: o.address() };
@@ -308,6 +314,45 @@ test(
           await shown(o, receipt.address, 'Received in all'),
           units,
           'a received receipt does not total its lines',
+        );
+
+        // BATCH-260: a line of the very document that is being posted is
+        // edited at the same moment, on a connection of its own.
+        const late = { record: second.record(), address: second.address() };
+        await second.press('Mark ready');
+        await second.press('Confirm Mark ready');
+        await o.visit(late.address);
+        await second.press('Edit');
+        await second.fill('Line 1 received', '2');
+        await o.press('Receive stock');
+        const answers: string[] = [];
+        await atOnce(
+          shop,
+          [[RECEIPT, late.record]],
+          [
+            async () =>
+              answers.push(await either(o.press('Confirm Receive stock'))),
+            async () => answers.push(await either(second.press('Save'))),
+          ],
+        );
+        const held = await byHand(
+          shop,
+          `${RECEIPT}_lines`,
+          `${RECEIPT}_lines_parent`,
+          late.record,
+          `${RECEIPT}_lines_received`,
+        );
+        const onHand = Number((await stockOf(o, 'Compact loader')).onHand);
+        assert.equal(
+          await shown(o, late.address, 'Received in all'),
+          held,
+          `a receipt does not total the lines it holds: ${answers.join(' | ')}`,
+        );
+        // Posted first: the later edit is refused, and one came in.
+        assert.deepEqual(
+          [held, onHand],
+          [1, 3],
+          `what came in is not what the receipt says: ${answers.join(' | ')}; ${await second.text()}`,
         );
         mark('goods receipt');
 
@@ -388,7 +433,7 @@ test(
               ],
             ),
         );
-        assert.equal((await stockOf(o, 'Compact loader')).onHand, '2');
+        assert.equal((await stockOf(o, 'Compact loader')).onHand, '3');
         assert.equal(
           await byHand(shop, TYPES.unit, `${TYPES.unit}_group`, group.record),
           2,
