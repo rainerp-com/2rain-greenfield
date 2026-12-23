@@ -118,13 +118,14 @@ async function namesOf(
   const list = async (
     name: string,
     filters: Readonly<Record<string, string>>,
-    link: { relation: string; of: string; label: string },
+    /** Null where the release has no such record to name (HOLDS-HOME-1). */
+    link: { relation: string; of: string; label: string } | null,
   ) => {
     const fieldFilters = Object.entries(filters).map(([id, value]) => ({
       fieldId: field(id),
       value,
     }));
-    const relationId = `${ns}:relation.${link.relation}`;
+    const relationId = link && `${ns}:relation.${link.relation}`;
     const rows: { row: SemanticRecordDto; id?: string; label?: string }[] = [];
     let cursor: string | null = null;
     do {
@@ -141,13 +142,15 @@ async function namesOf(
             pageSize: 100,
             search: '',
             sort: [],
-            relationLabels: [
-              {
-                relationId,
-                queryId: `${ns}:query.${link.of}_list`,
-                fieldId: field(link.label),
-              },
-            ],
+            relationLabels: link
+              ? [
+                  {
+                    relationId: relationId!,
+                    queryId: `${ns}:query.${link.of}_list`,
+                    fieldId: field(link.label),
+                  },
+                ]
+              : [],
           },
         }),
       );
@@ -155,7 +158,7 @@ async function namesOf(
       if (JSON.stringify(applied) !== JSON.stringify(fieldFilters))
         throw new Error('RESERVATIONS_UNAVAILABLE');
       for (const row of read.records) {
-        const to = row.relationLabels?.[relationId];
+        const to = relationId ? row.relationLabels?.[relationId] : undefined;
         rows.push({
           row,
           ...(to?.recordId && { id: to.recordId }),
@@ -174,11 +177,17 @@ async function namesOf(
     await list(
       'reservation_list',
       { reservation_item_id: itemId, reservation_location_id: locationId },
-      {
-        relation: 'reservation_order_line',
-        of: 'sales_order_line',
-        label: 'sales_order_line_line_number',
-      },
+      // Without sales orders a hold is named by its own number.
+      registeredSemanticQueryFromPinnedView(
+        view,
+        `${ns}:query.sales_order_line_list`,
+      )
+        ? {
+            relation: 'reservation_order_line',
+            of: 'sales_order_line',
+            label: 'sales_order_line_line_number',
+          }
+        : null,
     )
   ).filter(({ row }) => {
     const held = row.values[field('reservation_tracking_number')];
