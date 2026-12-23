@@ -2084,6 +2084,7 @@ const bookingControls = [
   'previewBookedHome',
   'previewBookedOut',
   'previewBookedLate',
+  'previewBookedExchange',
 ];
 // BILL-LINES-STAGE-1: the ticked stages, each by its label.
 const INVOICE_STAGE_CONTROLS = PLANNED_STAGE_LABELS.map(
@@ -2268,9 +2269,8 @@ function previewCharge(form: Readonly<Record<string, string>>) {
 function previewBooking(form: Readonly<Record<string, string>>) {
   if (!bookingControls.some((key) => Object.hasOwn(form, key)))
     return undefined;
-  const [record, itemLink, homeLink, outLink, late] = bookingControls.map(
-    (key) => form[key]?.trim(),
-  );
+  const [record, itemLink, homeLink, outLink, late, exchange] =
+    bookingControls.map((key) => form[key]?.trim());
   const lateDays = Number(late || 0);
   return record &&
     itemLink &&
@@ -2280,7 +2280,14 @@ function previewBooking(form: Readonly<Record<string, string>>) {
     Number.isInteger(lateDays) &&
     lateDays >= 0 &&
     lateDays <= MAX_BOOKING_BACKDATE_DAYS
-    ? { record, itemLink, homeLink, outLink, ...(lateDays && { lateDays }) }
+    ? {
+        record,
+        itemLink,
+        homeLink,
+        outLink,
+        ...(lateDays && { lateDays }),
+        ...(exchange && { exchange: true as const }),
+      }
     : null;
 }
 

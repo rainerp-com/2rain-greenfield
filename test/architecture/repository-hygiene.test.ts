@@ -342,6 +342,8 @@ const suiteDefinitions = [
       'test/unit/ui-gaps-1.test.ts',
       'test/unit/unique-scope.test.ts',
       'test/unit/unit-down.test.ts',
+      'test/unit/unit-exchange-customize.test.ts',
+      'test/unit/unit-exchange-page.test.ts',
       'test/unit/unit-parts.test.ts',
       'test/unit/unit-stock-compile.test.ts',
       'test/unit/unit-stock-customize.test.ts',

@@ -404,6 +404,8 @@ export async function clickBookingDesign(
     readonly booked: string;
     readonly title: string;
     readonly lateDays?: string;
+    /** UNIT-EXCHANGE-1: tick that the booked one can be exchanged. */
+    readonly exchange?: true;
   },
 ) {
   await openBuilder(o);
@@ -415,6 +417,11 @@ export async function clickBookingDesign(
     await o.fill(
       'Days a hand-over or return may be recorded late',
       design.lateDays,
+      form(),
+    );
+  if (design.exchange)
+    await o.tick(
+      'The booked one can be exchanged for another while the booking goes on',
       form(),
     );
   await o.press('Preview booking');

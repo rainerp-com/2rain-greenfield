@@ -258,6 +258,16 @@ function slotStockPhrase(member: { readonly kind: string }): string | null {
     : 'Moves stock with a booking role';
 }
 
+/** UNIT-EXCHANGE-1: a booking role's exchange, or null for its other choices. */
+function slotExchangePhrase(member: { readonly kind: string }): string | null {
+  if (member.kind !== 'addBookingSlotTasks') return null;
+  const choices = (member as { readonly choices?: object }).choices;
+  if (!choices || !('exchange' in choices)) return null;
+  return choices.exchange === null
+    ? 'Stops the exchange of a booked record'
+    : 'Lets a booked record be exchanged for another';
+}
+
 /** LINKED-STEP-MOVE-2 (review N2): a member that takes a step off says so. */
 function linkedStepPhrase(member: { readonly kind: string }): string | null {
   return member.kind === 'addLinkedStep' &&
@@ -271,6 +281,7 @@ export function changeMemberTitle(member: { readonly kind: string }): string {
   const phrase =
     lifecyclePhrase(member) ??
     slotStockPhrase(member) ??
+    slotExchangePhrase(member) ??
     linkedStepPhrase(member) ??
     (Object.hasOwn(MEMBER_KINDS, member.kind)
       ? MEMBER_KINDS[member.kind as ChangeSetMember['kind']]
@@ -297,13 +308,15 @@ export function changeKindEffects(
  * The effects a member always has: its kind's ([] when its kind has no
  * entry), plus `stock` for an `extendLifecycle` that carries the owner's
  * stock answer (BATCH-249A, HOLD-EDIT-1 review I9), and `stock` and
- * `permission` for a booking role's stock setting (UNIT-STOCK-2).
+ * `permission` for a booking role's stock setting (UNIT-STOCK-2) or exchange
+ * (UNIT-EXCHANGE-1).
  */
 export function changeMemberKindEffects(member: {
   readonly kind: string;
 }): readonly ChangeSetEffect[] {
   const byKind = changeKindEffects(member.kind) ?? [];
-  if (slotStockPhrase(member) !== null) return ['permission', 'stock'];
+  if (slotStockPhrase(member) !== null || slotExchangePhrase(member) !== null)
+    return ['permission', 'stock'];
   const carriesStock =
     member.kind === 'extendLifecycle' &&
     (member as { readonly stock?: unknown }).stock !== undefined;

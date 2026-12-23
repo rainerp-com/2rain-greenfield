@@ -222,7 +222,9 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button name="taskStage" value="requestApproval">': 1,
     // TASKS-SURVIVE-1: the refused-journal review keeps Edit and Confirm;
     // an unfinished Task's Finish on its record page.
-    '<button class="secondary-action" name="taskStage" value="edit">': 3,
+    // UNIT-EXCHANGE-1 adds one: Edit inputs beside a refused exchange, which
+    // saves nothing.
+    '<button class="secondary-action" name="taskStage" value="edit">': 4,
     '<button name="taskStage" value="confirm">': 2,
     '<button name="taskStage" value="finish">': 1,
     // TASKS-SURVIVE-3 (M3): Dismiss on the record page's unfinished-task box
