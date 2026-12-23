@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import {
   CanonicalIdSchema,
   CanonicalSignedDecimalStringSchema,
@@ -295,21 +297,46 @@ const local = (entityId: string) =>
     .join('.')
     .replace(/^custom_/u, '');
 
-/** The stem every derived ID carries: source and target, unprefixed. */
-export function generationStem(patch: DeclareDocumentGeneration): string {
+/** The line table a button reads line by line; undefined when it reads none. */
+export function generationLineTable(
+  target: DeclareDocumentGeneration['target'],
+): string | undefined {
+  if (target.kind === 'create')
+    return target.lines?.from ?? target.perLine?.relation;
+  return target.kind === 'bill' && target.lines.kind !== 'time'
+    ? target.lines.relation
+    : undefined;
+}
+
+/** A stem in its 64 characters; a longer one keeps its difference as a hash. */
+const fitted = (stem: string): string =>
+  stem.length <= 64
+    ? stem
+    : `${stem.slice(0, 55).replace(/_+$/u, '')}_${createHash('sha256').update(stem).digest('hex').slice(0, 8)}`;
+
+/**
+ * The stem every derived ID carries: source and target, unprefixed; and, for
+ * a second button between the same two types (MANY-MAKERS-1, `beside`), the
+ * line table it reads.
+ */
+export function generationStem(
+  patch: DeclareDocumentGeneration,
+  beside = false,
+): string {
   const to =
     patch.target.kind === 'create'
       ? patch.target.entity
       : patch.target.kind === 'bill' || patch.target.kind === 'credit'
         ? patch.target.document
         : undefined;
-  const stem = (
+  const whole =
     to === undefined
       ? `${local(patch.source)}_collect`
-      : `${local(patch.source)}_${local(to)}`
-  )
-    .slice(0, 64)
-    .replace(/_+$/u, '');
+      : `${local(patch.source)}_${local(to)}`;
+  const table = beside ? generationLineTable(patch.target) : undefined;
+  if (table !== undefined)
+    return fitted(`${whole}_from_${local(table).replace(/_parent$/u, '')}`);
+  const stem = whole.slice(0, 64).replace(/_+$/u, '');
   // HOURS-TO-BILL-1: the same record may bill its lines and its time onto one
   // invoice type, by two buttons.
   return patch.target.kind === 'bill' && patch.target.lines.kind === 'time'
@@ -317,26 +344,37 @@ export function generationStem(patch: DeclareDocumentGeneration): string {
     : stem;
 }
 
+/**
+ * The IDs of a button, given `taken` operation IDs: the second one between
+ * two types is named after its own line table (MANY-MAKERS-1). Whether a
+ * second one is allowed is for apply to say, not for its name.
+ */
 export function deriveGenerationIds(
   patch: DeclareDocumentGeneration,
+  taken: (operationId: string) => boolean = () => false,
 ): RecordedGenerationIds {
   const namespace = patch.source.split(':')[0] ?? '';
-  const stem = generationStem(patch);
-  return RecordedGenerationIdsSchema.parse({
-    stem,
-    operationId: `${namespace}:operation.custom_${stem}_generate`,
-    permissionId: `${namespace}:permission.custom_${stem}_generate`,
-  });
+  const ids = (stem: string) =>
+    RecordedGenerationIdsSchema.parse({
+      stem,
+      operationId: `${namespace}:operation.custom_${stem}_generate`,
+      permissionId: `${namespace}:permission.custom_${stem}_generate`,
+    });
+  const first = ids(generationStem(patch));
+  return taken(first.operationId) && generationLineTable(patch.target)
+    ? ids(generationStem(patch, true))
+    : first;
 }
 
 /** Bind the IDs once, before persistence (replay parses them verbatim). */
 export function recordGenerationIds(
   patch: DeclareDocumentGeneration,
+  taken?: (operationId: string) => boolean,
 ): DeclareDocumentGeneration {
   // Words on a live button name that button and make nothing of their own.
   return patch.ids || patch.target.kind === 'words'
     ? patch
-    : { ...patch, ids: deriveGenerationIds(patch) };
+    : { ...patch, ids: deriveGenerationIds(patch, taken) };
 }
 
 /** An authored member (drafter, screen, HTTP) never carries `ids`. */

@@ -25,6 +25,7 @@ import {
 } from '@north-star/canonical-model';
 import {
   deriveGenerationIds,
+  generationLineTable,
   type DeclareDocumentGeneration,
   type LineWords,
 } from '../document-generation.js';
@@ -124,7 +125,16 @@ function buildGeneration(
     { stamp?: string[] } | undefined;
 
   // Derived IDs: recorded ones are replayed verbatim, never re-derived.
-  const ids = patch.ids ?? deriveGenerationIds(patch);
+  const ids =
+    patch.ids ??
+    deriveGenerationIds(patch, (id) =>
+      operations.some((o) => o.operationId === id),
+    );
+  const beside = besideProblem(authored, patch, made, {
+    source: sourceLabel,
+    created: String(created.label),
+  });
+  if (beside) return beside;
   const taken = (
     [
       ['Permission', 'permissions', 'permissionId', ids.permissionId],
@@ -370,6 +380,68 @@ function buildGeneration(
   if (!probe) for (const key of Object.keys(work)) authored[key] = work[key];
   return null;
 }
+
+/**
+ * MANY-MAKERS-1: a second button between the same two types reads a line table
+ * of its own and has a name of its own. One that reads the same lines, or
+ * none, would make the same thing twice.
+ */
+function besideProblem(
+  authored: Json,
+  patch: DeclareDocumentGeneration,
+  made: string,
+  label: { readonly source: string; readonly created: string },
+): Outcome | null {
+  const { target: asked } = patch;
+  // Clocked time is no line table: it stands beside a button for lines.
+  if (
+    (asked.kind !== 'create' && asked.kind !== 'bill') ||
+    (asked.kind === 'bill' && asked.lines.kind === 'time')
+  )
+    return null;
+  const there = (
+    (authored.documentGenerations ??
+      []) as unknown as DocumentGenerationDeclaration[]
+  ).filter(
+    ({ sourceEntityId, target, operationId }) =>
+      sourceEntityId === patch.source &&
+      operationId !== patch.ids?.operationId &&
+      (target.kind === 'create' ? target.entityId : madeBy(target)) === made,
+  );
+  const own = generationLineTable(asked);
+  const twin = there.find(
+    (g) => g.target.kind !== asked.kind || tableOf(g) === own,
+  );
+  if (twin)
+    return refusal(
+      'CUSTOMIZE_DUPLICATE_LABEL',
+      `Permission ${twin.operationId.replace(':operation.', ':permission.')} already exists. ${label.source} already has a button that creates a ${label.created}.`,
+    );
+  const name = (text: string) => text.trim().toLowerCase();
+  const named = there.find((g) => name(g.label) === name(patch.label));
+  return named
+    ? refusal(
+        'CUSTOMIZE_DUPLICATE_LABEL',
+        `${label.source} already has a button called ${named.label} that creates a ${label.created}. Give this one a name of its own, so people can tell them apart.`,
+      )
+    : null;
+}
+
+/** The invoice type a live bill of lines makes; clocked time is left out. */
+const madeBy = (target: DocumentGenerationDeclaration['target']) =>
+  target.kind === 'bill' && target.lines.kind !== 'time'
+    ? target.documentEntityId
+    : undefined;
+
+/** The line table a live button reads line by line, if it reads one. */
+const tableOf = ({
+  target,
+}: DocumentGenerationDeclaration): string | undefined =>
+  target.kind === 'create'
+    ? (target.lines?.fromRelationId ?? target.perLine?.relationId)
+    : target.kind === 'bill' && target.lines.kind !== 'time'
+      ? target.lines.relationId
+      : undefined;
 
 type BillMember = Extract<
   DeclareDocumentGeneration['target'],
