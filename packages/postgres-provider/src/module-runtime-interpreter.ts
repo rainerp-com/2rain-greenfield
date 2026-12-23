@@ -166,6 +166,7 @@ import { linkGroupKeySql, linkGroupRoutePredicate } from './link-group.js';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import {
   commitConfirmedSteps,
+  rehearseConfirmedSteps,
   recordWriterAttempt,
   withRecordRead,
   withRecordWrite,
@@ -433,6 +434,7 @@ import {
 } from '@north-star/canonical-model';
 import {
   LinkedStepRefusalError,
+  checkActionStep,
   prepareLinkedSteps,
   previewLinkedSteps,
   runLinkedMove,
@@ -445,14 +447,22 @@ import {
 } from './linked-step-runner.js';
 import { documentSendOf } from '../../runtime/src/document-send-operations.js';
 import { carryFault } from '../../runtime/src/operation-fault.js';
-import { isReviewedLinkedMove } from '../../canonical-model/src/linked-step.js';
+import {
+  isReviewedLinkedAction,
+  isReviewedLinkedMove,
+} from '../../canonical-model/src/linked-step.js';
+import { actionKind } from '../../runtime/src/step-actions.js';
+import { readStepDraft } from './step-draft.js';
 import {
   lockConflict,
   lockStepRecords,
   stepLockRecords,
 } from './step-locks.js';
 import { undoneStepNotes, undoneStepValue } from './step-notes.js';
-import type { LinkedMoveTarget } from '../../runtime/src/semantic-operation-gateway.js';
+import type {
+  LinkedMoveTarget,
+  StepDraft,
+} from '../../runtime/src/semantic-operation-gateway.js';
 
 const artifactMediaType = 'application/vnd.northstar.canonical+json';
 const identifierPattern = /^[a-z][a-z0-9_]{0,62}$/;
@@ -1182,6 +1192,46 @@ export class PostgresModuleRuntimeInterpreter
     work: () => Promise<T>,
   ): Promise<T> {
     return commitConfirmedSteps(this.pool, context, attemptId, work);
+  }
+
+  /** STEPS-1 (c): the same run, undone at its end, for a review. */
+  rehearseTogether<T>(
+    context: TrustedRequestContext,
+    attemptId: string,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    return rehearseConfirmedSteps(this.pool, context, attemptId, work);
+  }
+
+  /** STEPS-1 (c): what an engine action of the list drafted, in its transaction. */
+  async readStepDraft(
+    request: Parameters<
+      NonNullable<SemanticOperationExecutor['readStepDraft']>
+    >[0],
+  ): Promise<StepDraft> {
+    const { view, step } = request;
+    const kind = actionKind(
+      step,
+      parsePinnedOperationCatalog(view.projections.operation.payload),
+      (view.projections.surface.payload as { documentGenerations?: unknown })
+        .documentGenerations,
+    );
+    if (!kind) throw new LinkedStepRefusalError('refused', step.stepId);
+    return withRecordWrite(this.pool, request.context, async (client) =>
+      readStepDraft(
+        client,
+        await this.#loadPinnedStorageTarget(client, request),
+        view,
+        {
+          stepId: step.stepId,
+          operationId: step.operationId,
+          kind,
+          requestKey: request.requestKey,
+          result: request.result,
+        },
+        (run) => withModuleRuntimeRole(client, run),
+      ),
+    );
   }
 
   async recordNonAccepted(
@@ -2190,8 +2240,17 @@ export class PostgresModuleRuntimeInterpreter
           request,
           linkedDefinition,
           actor,
+          recordWriterAttempt(this.pool, request.context),
         )
       : null;
+    // STEPS-1 (c): the gateway runs the engine actions in the transaction of
+    // the whole list. Without one they would be left out in silence.
+    const ownAttempt = recordWriterAttempt(this.pool, request.context);
+    const unrun = linkedPlan?.steps.find(({ reviewed }) =>
+      isReviewedLinkedAction(reviewed),
+    );
+    if (unrun && !ownAttempt?.whole)
+      throw new LinkedStepRefusalError('refused', unrun.compiled.stepId);
     const receipt = await this.#trust
       .executeIdempotentAcceptedMutation<SemanticRecordDto | null>(
         request.context,
@@ -2942,6 +3001,20 @@ export class PostgresModuleRuntimeInterpreter
             const underModule = <T>(run: () => Promise<T>) =>
               withModuleRuntimeRole(client, run);
             const moved = movedCompanies.get(request) ?? null;
+            // STEPS-1 (c): before any step writes, each record an engine
+            // action will draft from is the one, and as it was, when reviewed.
+            for (const { compiled, reviewed } of linkedPlan.steps)
+              if (isReviewedLinkedAction(reviewed))
+                await checkActionStep(
+                  client,
+                  currentStorage,
+                  linkedDefinition.effect.entity.targetId,
+                  parsedInput.recordId,
+                  compiled,
+                  reviewed,
+                  moved,
+                  underModule,
+                );
             for (const prepared of linkedPlan.steps)
               if (isReviewedLinkedMove(prepared.reviewed))
                 moves.push(
@@ -2958,7 +3031,7 @@ export class PostgresModuleRuntimeInterpreter
                     underModule,
                   ),
                 );
-              else
+              else if (!isReviewedLinkedAction(prepared.reviewed))
                 runs.push(
                   ...(await runLinkedSteps(
                     client,
@@ -2977,9 +3050,12 @@ export class PostgresModuleRuntimeInterpreter
             );
             accepted = {
               ...accepted,
-              command: withLinkedMoveChanges(
-                withLinkedStepChanges(accepted.command, runs),
-                moves,
+              command: withActionStepChanges(
+                withLinkedMoveChanges(
+                  withLinkedStepChanges(accepted.command, runs),
+                  moves,
+                ),
+                linkedPlan,
               ),
             };
           };
@@ -8754,6 +8830,41 @@ function withLinkedMoveChanges(
               bChangeDocumentId: run.command?.change.changeDocumentId ?? null,
               // STEPS-1 (d): what did not happen, and why.
               ...undoneStepValue(run),
+            }),
+            oldState: Object.freeze({ state: 'ABSENT' }),
+          }),
+        ),
+      ]),
+    }),
+  });
+}
+
+/**
+ * STEPS-1 (c): A's change document names each engine action it also started
+ * and the record it acted on; the action's own receipt says what it drafted.
+ */
+function withActionStepChanges(
+  command: AcceptedMutationCommand,
+  plan: LinkedStepPlan,
+): AcceptedMutationCommand {
+  const actions = plan.steps.filter(({ reviewed }) =>
+    isReviewedLinkedAction(reviewed),
+  );
+  if (actions.length === 0) return command;
+  return Object.freeze({
+    ...command,
+    change: Object.freeze({
+      ...command.change,
+      changes: Object.freeze([
+        ...command.change.changes,
+        ...actions.map(({ compiled, reviewed }): BusinessFieldChangeInput =>
+          Object.freeze({
+            classification: 'INTERNAL',
+            fieldId: auditFieldId(compiled.stepId),
+            newState: valueState({
+              targetRecordId: reviewed.targetRecordId,
+              outcome: 'started',
+              operationId: compiled.operationId,
             }),
             oldState: Object.freeze({ state: 'ABSENT' }),
           }),

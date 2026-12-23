@@ -89,7 +89,7 @@ import { lineStockHoldsLive, lineStockRecordHolds } from './line-stock-hold.js';
 import { requireHeldBackPlace } from './document-stock.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
 import { lineStockStepRefusal } from '../../runtime/src/line-stock-step-words.js';
-import { withTrustedRequestTransaction } from './request-context.js';
+import { withRecordWrite } from './record-writer-transaction.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 
@@ -1273,7 +1273,7 @@ function draftExecutor(
       // replay reads the company its receipt recorded. The transaction only
       // reads and ends before any permission probe: the probe opens a
       // transaction of its own, and a Take never holds two pool connections.
-      const found = await withTrustedRequestTransaction(
+      const found = await withRecordWrite(
         ctx.pool,
         r.context,
         async (client): Promise<{ replayed?: string; owners: string[] }> => {

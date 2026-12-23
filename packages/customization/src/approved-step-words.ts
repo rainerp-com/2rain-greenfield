@@ -46,7 +46,8 @@ export function approvedStepSentences(from: Design, to: Design): string[] {
                   String(transition.label),
                   label(
                     definition,
-                    (relation?.targetEntity as Json | undefined)?.targetId,
+                    ((relation?.targetEntity ?? machine.entity) as Json)
+                      .targetId,
                   ),
                 ),
               ] as const;

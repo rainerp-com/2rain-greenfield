@@ -17,6 +17,10 @@ export interface ApprovalLinkedStep {
   readonly access: 'read' | 'policy' | 'unavailable' | 'empty';
   /** STEPS-1 (d): the action goes on when the linked record refuses this move. */
   readonly whenRefused?: 'goOn';
+  /** STEPS-1 (c): an engine action: it makes a draft, or runs a clock. */
+  readonly acts?: true;
+  /** STEPS-1 (c): on the approved record itself, not on a linked one. */
+  readonly own?: true;
   /** Only when `read`. */
   readonly targetRecordId?: string;
   /** Its display name under the reader's own read, when it has one. */
@@ -66,6 +70,8 @@ export function approvalStepSentence(
     return `This action also does ${does} on the ${target} it links to. It is linked to none now, so the action stops until it is, and then needs a new approval.`;
   if (step.access !== 'read')
     return `This action also does ${does} on a linked ${target} that ${step.access === 'policy' ? 'you may not read' : 'could not be read just now'}. Your approval would cover that too.`;
+  if (step.acts)
+    return `This action also does ${does} on ${step.own ? 'this record itself' : `${target} ${step.name ?? step.targetRecordId}`}, in the same confirmation: both are done, or neither. Your approval covers this step, but not its figures: what it drafts is worked out when the action is confirmed, and the person who confirms reads it first.`;
   const effect = operation?.effect;
   const from =
     effect?.kind === 'transitionStateEffect'

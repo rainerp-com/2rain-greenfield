@@ -5,11 +5,15 @@ import {
   ReviewedLinkedSteps,
   isReviewedLinkedMove,
   type CompiledLinkedStep,
+  isReviewedLinkedAction,
   type LinkedStepRefusal,
+  type ReviewedLinkedAction,
+  type ReviewedStep,
   type ReviewedLinkedMove,
   type ReviewedLinkedStep,
 } from '../../canonical-model/src/linked-step.js';
 import {
+  entryOfOutcome,
   outcomeActs,
   STEP_CATALOG,
   stepFamily,
@@ -18,6 +22,7 @@ import {
 import type { AcceptedMutationCommand } from '../../platform-runtime/src/trust/contracts.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import type {
+  LinkedActionReviewLine,
   LinkedMoveReviewLine,
   LinkedMoveTarget,
   LinkedStepPreview,
@@ -28,6 +33,7 @@ import type {
   SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import type { TrustedActorEnvelope } from '../../platform-runtime/src/trust/contracts.js';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import { buildBookingCommand } from './booking-capability-executor.js';
 
 /**
@@ -269,10 +275,15 @@ export async function readLinkedRecord(
   target: string | null;
 } | null> {
   const entity = storage.entities.find((e) => e.entityId === entityId);
+  // STEPS-1 (c): an action step without a link acts on the record itself.
+  const own =
+    step.relationId === undefined &&
+    stepFamily(step) === 'action' &&
+    step.targetEntityId === entityId;
   const relation = storage.relations.find(
     (r) => r.relationId === step.relationId && r.sourceEntityId === entityId,
   );
-  if (!entity || !relation || relation.targetEntityId !== step.targetEntityId)
+  if (!entity || (!own && relation?.targetEntityId !== step.targetEntityId))
     throw new LinkedStepRefusalError('unavailable', step.stepId);
   const row = await client.query<{
     revision: string;
@@ -281,7 +292,7 @@ export async function readLinkedRecord(
   }>(
     `SELECT ${q(entity.optimisticRevision.column)}::text AS revision,
             ${entity.legalEntity ? q(entity.legalEntity.column) : 'NULL::uuid'} AS company,
-            ${q(relation.relationColumn.physicalName)} AS target
+            ${q(own ? entity.recordIdentity.column : relation!.relationColumn.physicalName)} AS target
        FROM north_star_module.${q(entity.physicalTableName)}
       WHERE tenant_id = north_star_internal.trusted_tenant_id()
         AND environment_id = north_star_internal.trusted_environment_id()
@@ -474,8 +485,9 @@ interface StepReviewAt {
 interface StepReviewed {
   readonly line?: LinkedStepReviewLine;
   readonly moveLine?: LinkedMoveReviewLine;
+  readonly actionLine?: LinkedActionReviewLine;
   /** Present only when the step can run. */
-  readonly reviewed?: ReviewedLinkedStep | ReviewedLinkedMove;
+  readonly reviewed?: ReviewedStep;
 }
 const reviewBase = (step: CompiledLinkedStep, target: string | null) => ({
   stepId: step.stepId,
@@ -625,11 +637,145 @@ async function reviewBookingStep(
   };
 }
 
+/**
+ * STEPS-1 (c): an engine action's step. Here only the record it acts on is
+ * read, and the person's own open entry when it clocks them out; what the
+ * action would draft, and whether its own checks let it, the gateway learns by
+ * running the whole list and undoing it (`#rehearseActions`).
+ */
+async function reviewActionStep(
+  read: StepReviewRead,
+  step: CompiledLinkedStep,
+  a: StepReviewAt,
+): Promise<StepReviewed> {
+  const { client, storage, request, withModuleRole } = read;
+  const base = { kind: 'action' as const, ...reviewBase(step, a.target) };
+  const row = await withModuleRole(() =>
+    readActionTarget(client, storage, step, a.target),
+  );
+  if (!row || row.company !== a.company)
+    return { actionLine: { ...base, outcome: 'unavailable' } };
+  const clock = clockOf(request.view, step.operationId);
+  const open =
+    clock?.operation === 'clockOut'
+      ? await openEntryHere(
+          client,
+          request.view.release.releaseId,
+          clock.blockId,
+          a.target,
+        )
+      : null;
+  return {
+    actionLine: {
+      ...base,
+      outcome: 'run',
+      ...(open ? { clockedInAt: open.startedAt } : {}),
+    },
+    reviewed: {
+      stepId: step.stepId,
+      targetRecordId: a.target,
+      targetRevision: row.revision,
+      expect: 'run',
+      ...(open ? { entryId: open.entryId, entryRevision: open.revision } : {}),
+    },
+  };
+}
+
+/** The clock binding of a step's operation, from the pinned catalog. */
+function clockOf(
+  view: LinkedStepPreviewRequest['view'],
+  operationId: string,
+): { readonly operation?: string; readonly blockId: string } | null {
+  const operation = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((candidate) => candidate.operationId === operationId);
+  return operation && 'timeClock' in operation && operation.timeClock
+    ? (operation.timeClock as { operation?: string; blockId: string })
+    : null;
+}
+
+/** The pressing person's own open entry on this record and block, if any. */
+async function openEntryHere(
+  client: PoolClient,
+  releaseId: string,
+  blockId: string,
+  recordId: string,
+): Promise<{
+  readonly entryId: string;
+  readonly revision: number;
+  readonly startedAt: string;
+} | null> {
+  const mine = await client.query<{
+    mine: {
+      readonly entries: readonly {
+        readonly entryId: string;
+        readonly revision: number;
+        readonly recordId: string;
+        readonly blockId: string;
+        readonly startedAt: string;
+      }[];
+    } | null;
+  }>('SELECT platform.time_my_open_entries($1) AS mine', [releaseId]);
+  return (
+    mine.rows[0]?.mine?.entries.find(
+      (entry) => entry.recordId === recordId && entry.blockId === blockId,
+    ) ?? null
+  );
+}
+
+/** The acted record's revision and company, under the module role. */
+export async function readActionTarget(
+  client: PoolClient,
+  storage: StorageLike,
+  step: CompiledLinkedStep,
+  recordId: string,
+): Promise<{
+  readonly revision: number;
+  readonly company: string | null;
+} | null> {
+  const entity = storage.entities.find(
+    (e) => e.entityId === step.targetEntityId,
+  );
+  if (!entity) throw new LinkedStepRefusalError('unavailable', step.stepId);
+  const row = await client.query<{ revision: string; company: string | null }>(
+    `SELECT ${q(entity.optimisticRevision.column)}::text AS revision,
+            ${entity.legalEntity ? q(entity.legalEntity.column) : 'NULL::uuid'} AS company
+       FROM north_star_module.${q(entity.physicalTableName)}
+      WHERE tenant_id = north_star_internal.trusted_tenant_id()
+        AND environment_id = north_star_internal.trusted_environment_id()
+        AND ${q(entity.recordIdentity.column)} = $1
+        AND ${q(entity.archive.archivedAtColumn)} IS NULL`,
+    [recordId],
+  );
+  const found = row.rows[0];
+  return found
+    ? { revision: Number(found.revision), company: found.company }
+    : null;
+}
+
 /** The reader of each family of the catalogue: a new family needs one here. */
 const REVIEW_STEP: Readonly<Record<StepFamily, typeof reviewMoveStep>> = {
   booking: reviewBookingStep,
   move: reviewMoveStep,
+  action: reviewActionStep,
 };
+
+/** The line of a step that stops before its own record is read. */
+function stoppedLine(
+  step: CompiledLinkedStep,
+  target: string | null,
+  outcome: 'linkEmpty' | 'sameTwice',
+): StepReviewed {
+  const base = reviewBase(step, target);
+  switch (stepFamily(step)) {
+    case 'move':
+      return { moveLine: { kind: 'move', ...base, outcome } };
+    case 'action':
+      return { actionLine: { kind: 'action', ...base, outcome } };
+    default:
+      return { line: { ...base, outcome } };
+  }
+}
 
 /**
  * Review (note §3.1): read-only. Reads A, its stored link and what each step
@@ -648,7 +794,8 @@ export async function previewLinkedSteps(
   const entityId = definition.effect.entity.targetId;
   const lines: LinkedStepReviewLine[] = [];
   const moveLines: LinkedMoveReviewLine[] = [];
-  const reviewed: (ReviewedLinkedStep | ReviewedLinkedMove)[] = [];
+  const actionLines: LinkedActionReviewLine[] = [];
+  const reviewed: ReviewedStep[] = [];
   const read = { client, storage, request, withModuleRole, approvalStands };
   let revision = 0;
   const acts = new Set<string>();
@@ -666,29 +813,14 @@ export async function previewLinkedSteps(
     const act = `${target ?? step.stepId}\u0000${step.operationId}`;
     const twice = acts.has(act);
     acts.add(act);
-    const told: StepReviewed = twice
-      ? family === 'move'
-        ? {
-            moveLine: {
-              kind: 'move',
-              ...reviewBase(step, target),
-              outcome: 'sameTwice',
-            },
-          }
-        : { line: { ...reviewBase(step, target), outcome: 'sameTwice' } }
+    const told = twice
+      ? stoppedLine(step, target, 'sameTwice')
       : target
         ? await REVIEW_STEP[family](read, step, { target, company })
-        : family === 'move'
-          ? {
-              moveLine: {
-                kind: 'move',
-                ...reviewBase(step, null),
-                outcome: 'linkEmpty',
-              },
-            }
-          : { line: { ...reviewBase(step, null), outcome: 'linkEmpty' } };
+        : stoppedLine(step, null, 'linkEmpty');
     if (told.line) lines.push(told.line);
     if (told.moveLine) moveLines.push(told.moveLine);
+    if (told.actionLine) actionLines.push(told.actionLine);
     if (told.reviewed) reviewed.push(told.reviewed);
   }
   return {
@@ -696,6 +828,7 @@ export async function previewLinkedSteps(
     expectedRevision: revision,
     lines,
     ...(moveLines.length ? { moveLines } : {}),
+    ...(actionLines.length ? { actionLines } : {}),
     ...(steps.length > 1 ? { order: steps.map(({ stepId }) => stepId) } : {}),
     ...(reviewed.length === steps.length && steps.length > 0
       ? { linkedSteps: reviewed }
@@ -705,7 +838,7 @@ export async function previewLinkedSteps(
 
 export interface PreparedLinkedStep {
   readonly compiled: CompiledLinkedStep;
-  readonly reviewed: ReviewedLinkedStep | ReviewedLinkedMove;
+  readonly reviewed: ReviewedStep;
   /** handOver / return only: the derived booking request key, grant id and command. */
   readonly requestKey?: string;
   readonly grantId?: string;
@@ -729,6 +862,16 @@ export async function prepareLinkedSteps(
   request: SemanticOperationExecutionRequest,
   definition: RegisteredTransitionOperationDefinition,
   actor: TrustedActorEnvelope,
+  /**
+   * STEPS-1 (c): the one transaction a list with an engine action runs in. An
+   * approval given for it is usable there alone (0105). In the review's
+   * rehearsal nothing is approved: a booking step is shown from the booking's
+   * own state and does not run.
+   */
+  attempt?: {
+    readonly mode: 'commit' | 'rehearsal';
+    readonly attemptId: string;
+  },
 ): Promise<LinkedStepPlan> {
   const compiled = definition.effect.linkedSteps ?? [];
   const first = compiled[0]?.stepId ?? definition.operationId;
@@ -781,16 +924,21 @@ export async function prepareLinkedSteps(
     const step = compiled[index]!;
     // LINKED-STEP-MOVE (note §3.2): a move is a module write, not an engine
     // call; nothing is attested. The kinds must agree with the release.
-    if (isReviewedLinkedMove(reviewed) !== (stepFamily(step) === 'move'))
+    if (entryOfOutcome(reviewed.expect)?.family !== stepFamily(step))
       throw new LinkedStepRefusalError(
         'stale',
         step.stepId,
         'booking.approvalRequired',
       );
-    if (isReviewedLinkedMove(reviewed) || !outcomeActs(reviewed.expect)) {
+    if (
+      isReviewedLinkedMove(reviewed) ||
+      isReviewedLinkedAction(reviewed) ||
+      !outcomeActs(reviewed.expect)
+    ) {
       steps.push({ compiled: step, reviewed });
       continue;
     }
+    if (attempt?.mode === 'rehearsal') continue;
     const keys = linkedStepKeys(grantId, request.idempotencyKey, step.stepId);
     const command = buildBookingCommand(
       {
@@ -801,7 +949,7 @@ export async function prepareLinkedSteps(
       reviewed.targetRevision,
     );
     await authority.approvalPool.query(
-      'SELECT platform.attest_booking_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
+      `SELECT platform.attest_booking_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11${attempt ? ',$12,$13' : ''})`,
       [
         keys.grantId,
         request.context.tenantId,
@@ -814,6 +962,7 @@ export async function prepareLinkedSteps(
         keys.requestKey,
         command,
         request.channel,
+        ...(attempt ? [attempt.mode, attempt.attemptId] : []),
       ],
     );
     steps.push({
@@ -1036,6 +1185,46 @@ export async function runLinkedMove(
 }
 
 /**
+ * STEPS-1 (c): in A's transaction, before an engine action runs: the record it
+ * acts on is the one A's link names now, in A's company, exactly as reviewed.
+ * The pressed record itself was compared by its own write.
+ */
+export async function checkActionStep(
+  client: PoolClient,
+  storage: StorageLike,
+  sourceEntityId: string,
+  recordId: string,
+  step: CompiledLinkedStep,
+  reviewed: ReviewedLinkedAction,
+  movedCompany: string | null,
+  withModuleRole: <T>(run: () => Promise<T>) => Promise<T>,
+): Promise<void> {
+  const [a, b] = await withModuleRole(async () => {
+    const source = await readLinkedRecord(
+      client,
+      storage,
+      sourceEntityId,
+      step,
+      recordId,
+    );
+    return [
+      source,
+      source?.target
+        ? await readActionTarget(client, storage, step, source.target)
+        : null,
+    ] as const;
+  });
+  if (!a) throw new LinkedStepRefusalError('unavailable', step.stepId);
+  if (!a.target) throw new LinkedStepRefusalError('linkEmpty', step.stepId);
+  if (a.target !== reviewed.targetRecordId)
+    throw new LinkedStepRefusalError('stale', step.stepId);
+  if (!b || movedCompany === null || b.company !== movedCompany)
+    throw new LinkedStepRefusalError('unavailable', step.stepId);
+  if (step.relationId !== undefined && b.revision !== reviewed.targetRevision)
+    throw new LinkedStepRefusalError('stale', step.stepId);
+}
+
+/**
  * In A's transaction, after the module-role scope has closed (note §3.4, A3):
  * A's UPDATE and its occurrence are written; B is re-derived from A's stored
  * link (A is locked by its UPDATE) and the live booking is re-derived by the
@@ -1058,7 +1247,11 @@ export async function runLinkedSteps(
   for (const prepared of plan.steps) {
     const { compiled: step } = prepared;
     // LINKED-STEP-MOVE: a move step is run by `runLinkedMove`.
-    if (isReviewedLinkedMove(prepared.reviewed)) continue;
+    if (
+      isReviewedLinkedMove(prepared.reviewed) ||
+      isReviewedLinkedAction(prepared.reviewed)
+    )
+      continue;
     const reviewed = prepared.reviewed;
     const a = await withModuleRole(() =>
       readLinkedRecord(

@@ -12,7 +12,10 @@
  * mutual steps, no approval that asks for values, the rules of a list) is the compiler's, with
  * its own sentence; this member only places or removes the declaration.
  */
-import { LINKED_STEP_LIMIT } from '../../../canonical-model/src/linked-step.js';
+import {
+  linkableAction,
+  LINKED_STEP_LIMIT,
+} from '../../../canonical-model/src/linked-step.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { unsupported } from '../patch.js';
 import {
@@ -99,7 +102,24 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
       'a longer list of steps',
       `This action already does ${String(LINKED_STEP_LIMIT)} steps; take one off first.`,
     );
-  if (!patch.link || !patch.operation)
+  // STEPS-1 (c): an engine action of the catalogue, on the record a link
+  // names or, without a link, on the moved record itself.
+  const act = patch.operation
+    ? linkableAction(
+        authored as unknown as Parameters<typeof linkableAction>[0],
+        patch.operation,
+        patch.link
+          ? String(
+              (
+                list(authored, 'relations').find(
+                  (relation) => relation.relationId === patch.link,
+                )?.targetEntity as Json | undefined
+              )?.targetId,
+            )
+          : patch.entity,
+      )
+    : null;
+  if ((!patch.link && !act) || !patch.operation)
     return refusal(
       'CUSTOMIZE_TARGET_NOT_FOUND',
       'A linked step names a link and an operation.',
@@ -122,19 +142,30 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
   let stepId = ownId;
   for (let at = 2; taken.has(stepId); at += 1)
     stepId = `${ownId}.${String(at)}`;
+  // STEPS-1 (c): drafts and the clock run after every move, so a move added
+  // later goes before them; among themselves the owner's order stands.
+  const after = act
+    ? already.length
+    : already.findIndex(({ operationKind }) => operationKind === 'action');
+  const at = after < 0 ? already.length : after;
   transition.linkedSteps = [
-    ...already,
+    ...already.slice(0, at),
     {
       kind: 'linkedStep',
       operationId: patch.operation,
-      relationId: patch.link,
+      ...(patch.link ? { relationId: patch.link } : {}),
       schemaVersion: version,
       stepId: move ? `${stepId}.move` : stepId,
       time: 'confirmation',
       whenLinkEmpty: 'stop',
-      ...(move ? { operationKind: 'move' } : {}),
+      ...(move
+        ? { operationKind: 'move' }
+        : act
+          ? { operationKind: 'action' }
+          : {}),
       ...(patch.whenRefused ? { whenRefused: patch.whenRefused } : {}),
     },
+    ...already.slice(at),
   ];
   return null;
 }

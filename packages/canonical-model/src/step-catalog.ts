@@ -12,17 +12,29 @@
  */
 import type { LinkedStepRefusal } from './linked-step.js';
 
-/** How an entry runs: through the booking writer, or as the record's own move. */
-export type StepFamily = 'booking' | 'move';
-export type StepKind = 'handOver' | 'return' | 'move';
+/**
+ * How an entry runs: through the booking writer, as the record's own move, or
+ * (STEPS-1 c) as the engine action a button of the record starts, through that
+ * action's own door.
+ */
+export type StepFamily = 'booking' | 'move' | 'action';
+export type StepKind = 'handOver' | 'return' | 'move' | StepActionKind;
+/** The engine actions that make a draft, or run the person's own clock. */
+export type StepActionKind =
+  'makeSlip' | 'makeRecord' | 'billLines' | 'clockIn' | 'clockOut';
 
 export interface StepCatalogEntry {
   readonly kind: StepKind;
   readonly family: StepFamily;
-  /** The record it acts on: the one the action's own stored link names. */
-  readonly on: 'linked';
+  /**
+   * The record it acts on: the one a stored link of the record names, or
+   * also the record itself.
+   */
+  readonly on: 'linked' | 'ownOrLinked';
   /** What is on the page before the yes; without it there is no yes. */
-  readonly shows: readonly ('record' | 'state' | 'unit' | 'hours' | 'person')[];
+  readonly shows: readonly (
+    'record' | 'state' | 'unit' | 'hours' | 'person' | 'draft'
+  )[];
   /**
    * The right it takes: the step operation's own permission, held by the
    * person who presses, in the acted record's own company, at the locked
@@ -31,7 +43,12 @@ export interface StepCatalogEntry {
   readonly right: 'operationInRecordCompany';
   /** The outcomes a review may promise and a confirmation then keeps. */
   readonly does: string;
-  readonly already: string;
+  readonly already?: string;
+  /**
+   * The action takes the revision of the record it drafts from, so a list
+   * cannot also move that linked record.
+   */
+  readonly takesRevision?: true;
   /** STEPS-1 (d): it may stay undone, if the owner says so; then it reads so. */
   readonly undone?: string;
   /** Which refusals the acted record's OWN rules make: only those are passed. */
@@ -89,11 +106,41 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     mayPass: ['wrongState', 'rule', 'needsApproval'],
     refusals: [...CHANGED, 'wrongState', 'rule', 'needsApproval'],
   },
+  // Its button: Take. The slip is Ready, never taken: a person confirms it.
+  makeSlip: action('makeSlip', ['record', 'draft']),
+  // Its button: the one that makes a record from this one.
+  makeRecord: {
+    ...action('makeRecord', ['record', 'draft']),
+    takesRevision: true,
+  },
+  // Its button: Bill lines. The invoice stays a draft; Issue is never a step.
+  billLines: {
+    ...action('billLines', ['record', 'draft']),
+    takesRevision: true,
+  },
+  // The pressing person's own clock, never another person's.
+  clockIn: action('clockIn', ['record', 'person']),
+  clockOut: action('clockOut', ['record', 'person', 'hours']),
 };
+
+function action(
+  kind: StepActionKind,
+  shows: StepCatalogEntry['shows'],
+): StepCatalogEntry {
+  return {
+    kind,
+    family: 'action',
+    on: 'ownOrLinked',
+    shows,
+    right: 'operationInRecordCompany',
+    does: 'run',
+    refusals: [...CHANGED, 'rule'],
+  };
+}
 
 /** The family of a stored or compiled step; absent means a booking step. */
 export function stepFamily(step: {
-  readonly operationKind?: 'move' | undefined;
+  readonly operationKind?: 'move' | 'action' | undefined;
 }): StepFamily {
   return step.operationKind ?? 'booking';
 }

@@ -34,10 +34,12 @@ test('every entry says what it acts on, what is shown, whose right it takes and 
 });
 
 test('an outcome belongs to one entry, and only its "does" writes', () => {
-  const outcomes = Object.values(STEP_CATALOG).flatMap((entry) => [
-    entry.does,
-    entry.already,
-  ]);
+  const outcomes = Object.values(STEP_CATALOG)
+    .filter(({ family }) => family !== 'action')
+    .flatMap(({ does, already }) => [does, already!]);
+  // The engine actions share one outcome: they run, or the list does not.
+  assert.equal(entryOfOutcome('run')?.family, 'action');
+  assert.ok(!outcomes.includes('run'));
   assert.equal(new Set(outcomes).size, outcomes.length);
   assert.equal(entryOfOutcome('alreadyReturned')?.kind, 'return');
   assert.equal(entryOfOutcome('noBooking'), null);

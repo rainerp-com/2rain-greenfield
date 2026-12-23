@@ -330,6 +330,24 @@ const CONFIRMED_STEPS_LIMITS: WriterAttemptLimits = {
   totalMs: 30_000,
 };
 
+/** STEPS-1 (c): the same run for a review: whole, and undone at its end. */
+export function rehearseConfirmedSteps<T>(
+  pool: Pool,
+  context: TrustedRequestContext,
+  attemptId: string,
+  work: () => Promise<T>,
+): Promise<T> {
+  assertUuid(attemptId, 'attemptId');
+  return runRecordWriterAttempt(
+    'rehearsal',
+    pool,
+    context,
+    attemptId,
+    () => work(),
+    CONFIRMED_STEPS_LIMITS,
+  );
+}
+
 /** Several confirmed operations of one person, all or none. */
 export function commitConfirmedSteps<T>(
   pool: Pool,

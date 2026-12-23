@@ -55,9 +55,12 @@ import type {
 } from './capability-operation-executor-factory.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
+  withIdempotentRecordWrite,
+  withRecordWrite,
+} from './record-writer-transaction.js';
+import {
   withIdempotentTransaction,
   withTrustedRequestRead,
-  withTrustedRequestTransaction,
 } from './request-context.js';
 import type { TrustedActorEnvelopeIssuer } from './trust/trusted-actor-envelope.js';
 
@@ -167,7 +170,7 @@ class TimeCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
     // Discovery of the record's company for the gateway's company checks;
     // the writer reads it again under lock. Archived records are found: clock
     // out still works on them, and clock in refuses them in SQL (C13).
-    const scope = await withTrustedRequestTransaction(
+    const scope = await withRecordWrite(
       this.service.pool,
       request.context,
       (client) =>
@@ -225,7 +228,7 @@ class TimeCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
     )
       return refused();
     const actor = await this.service.actorIssuer.issue(request.context);
-    const result = await withIdempotentTransaction(
+    const result = await withIdempotentRecordWrite(
       this.service.pool,
       request.context,
       async (client) =>

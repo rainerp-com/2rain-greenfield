@@ -387,7 +387,9 @@ const requireApproval = z
  * stored link `link` names. S1: the confirmation moment and *Stop* on an empty
  * link are the only choices. STEPS-1: an action does up to four steps, in the
  * order they were added; `whenRefused: 'goOn'` lets the action go on when the
- * linked record's own rules refuse the move. `remove: true` takes a step off,
+ * linked record's own rules refuse the move; an engine action (a slip, a
+ * record, an invoice draft, the person's own clock) may name no link and then
+ * acts on the record itself. `remove: true` takes a step off,
  * and names it when the action does more than one.
  */
 const addLinkedStep = z
@@ -405,9 +407,9 @@ const addLinkedStep = z
   .refine(
     (patch) =>
       patch.remove === true
-        ? (patch.link === undefined) === (patch.operation === undefined) &&
+        ? (patch.link === undefined || patch.operation !== undefined) &&
           patch.whenRefused === undefined
-        : patch.link !== undefined && patch.operation !== undefined,
+        : patch.operation !== undefined,
     { message: 'a linked step names its link and operation, or is removed' },
   );
 

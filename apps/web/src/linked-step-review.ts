@@ -1,4 +1,5 @@
 import type {
+  LinkedActionReviewLine,
   LinkedMoveReviewLine,
   LinkedStepPreview,
   LinkedStepReviewLine,
@@ -174,6 +175,7 @@ export function linkedMoveLine(
     case 'needsApproval':
       return `${cap(b)} needs an approval before ${step}, and none covers it as it is now. Ask for approval of ${step} on the ${names.target.toLowerCase()}, then come back and confirm.`;
     case 'rule':
+      if (line.message) return line.message;
       return `${cap(b)} can't be moved to ${to} (${step}).`;
     default:
       return `${cap(b)} can't be moved to ${to} right now; ${step.toLowerCase()} it on the ${names.target.toLowerCase()} to see why.`;
@@ -185,6 +187,8 @@ export function linkedStepSummary(
   review: LinkedStepPreview,
   label: (line: LinkedStepReviewLine) => LinkedStepNames,
   moveLabel?: (line: LinkedMoveReviewLine) => LinkedMoveNames,
+  /** STEPS-1 (c): the sentence of an engine action's line. */
+  actionText?: (line: LinkedActionReviewLine) => string,
 ): { readonly text: string; readonly confirmable: boolean } {
   const said = [
     ...review.lines.map((line) => ({
@@ -195,6 +199,12 @@ export function linkedStepSummary(
       ? (review.moveLines ?? []).map((line) => ({
           stepId: line.stepId,
           text: linkedMoveLine(line, moveLabel(line)),
+        }))
+      : []),
+    ...(actionText
+      ? (review.actionLines ?? []).map((line) => ({
+          stepId: line.stepId,
+          text: actionText(line),
         }))
       : []),
   ];

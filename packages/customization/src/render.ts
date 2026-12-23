@@ -24,7 +24,11 @@ import {
 } from './priced-bill-copies.js';
 import { emptyStockLinks } from './booking-slot-stock.js';
 import { approvedStepSentences } from './approved-step-words.js';
-import { goesOnSentence, stepListSentences } from './step-list-words.js';
+import {
+  goesOnSentence,
+  stepListSentences,
+  storedActionSentence,
+} from './step-list-words.js';
 import {
   slotExchangeSentence,
   slotExchangeTargets,
@@ -3110,7 +3114,7 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
     stepId: string;
     relationId: string;
     operationId: string;
-    operationKind?: 'move';
+    operationKind?: 'move' | 'action';
     whenRefused?: 'goOn';
   };
   const stepsOf = (definition: DiffDefinition) => {
@@ -3143,6 +3147,8 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
     const relation = definition.relations?.find(
       (r) => r.relationId === step.relationId,
     );
+    if (step.operationKind === 'action' && !relation)
+      return `“${String(operation?.label ?? step.operationId)}” on the record itself`;
     const target = relation
       ? entityLabel(
           definition,
@@ -3183,6 +3189,15 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
       lines.push(
         `${actionOf(to, { machine, transition })} does another linked step from now on: ${does(to, step)}. It no longer does ${does(from, was.step)}.`,
       );
+    // STEPS-1 (c): an engine action's step, in its own file's words.
+    const acts = storedActionSentence(to, machine, transition, step);
+    if (acts) {
+      lines.push(
+        acts,
+        'A person confirms; no workflow or assistant can do this step on its own.',
+      );
+      continue;
+    }
     const entity = String((machine.entity as Json).targetId);
     const a = entityLabel(to, entity);
     const toState = String(
