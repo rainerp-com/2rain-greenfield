@@ -2,7 +2,7 @@
 
 Status: BUILT (first run of the three scenario files; what was not run is named as such)
 
-"Passes" means: run on PostgreSQL, set up only by drafts of Customize's own forms that were saved, approved and made live, and by the operations the pages press; every figure is the scenario's own. "Wrong today" is a test whose name starts with TODAY WRONG; it states today's answer and turns red when the cure is in. "Not run" means exactly that: nobody knows yet. Files: `test/postgres/proof-*.test.ts` and `test/unit/proof-refusals.test.ts`.
+"Passes" means: run on PostgreSQL, set up only by drafts of Customize's own forms (saved, approved and made live; for the runs on the signed-in pages compiled as the installed application), and by the operations the pages press; every figure is the scenario's own. "Wrong today" is a test whose name starts with TODAY WRONG; it states today's answer and turns red when the cure is in. "Not run" means exactly that: nobody knows yet. Files: `test/postgres/proof-*.test.ts` and `test/unit/proof-refusals.test.ts`.
 
 ## SCENARIOS-HIRE
 | No. | Result | Expected and got, or the refusal word for word |

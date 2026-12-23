@@ -40,12 +40,13 @@ The scenario list is `docs/execution/packets/PROOF-1-list.md`. What came out:
 - No expected-red controls: this packet changes no product code to break, and each TODAY WRONG test is itself red once the cure is in.
 
 ## Gates (sandbox PostgreSQL 16 en_US.UTF-8, Chromium, Node 22.22.2)
-@GATES@
+On this branch with BATCH-263 044fefa81 merged. PostgreSQL, 0 failed, 8 files, 70 scenarios or parts: `proof-hire-plans` 9, `-price` 8, `-rules` 4, `-staff` 1, `-stock` 18, `proof-make-price` 11, `proof-repair-bill` 10, `proof-repair-money` 9. Unit: `proof-refusals` 3 of 3. Typecheck, eslint and prettier on the touched files, `regen-shared --check`. The first staff run lost its browser to the memory of this machine, with four files at once; run again with less beside it, it passed.
+Architecture, `test-reachability` and `repository-hygiene`: 36 of 38. "matrix lock and legacy-process waits" needs a real `docker ps`. **"CI assigns each executed-file artifact to one bounded download" is red because of this packet**: BATCH-263 stands at 301 database shards, the most that fit 32 to a download; these files need seven more, and the download ending in 2 holds 33. Any packet with a new shard meets it. Packing again gives 304 and does not help. The cure is one more download step in ci.yml, which is the batch's to decide.
 
-**Time:** @TIME@
+**Time:** each file alone on one core, others beside it: plans 4:08, price 4:45, rules 9:19, staff 3:11, stock 4:14, make 6:06, money 12:25, bill 12:11. Side by side the set takes 12 to 13 minutes. **One after another on one core it takes 56, not the 15 the brief asks for**: eight set-ups take two to six minutes each before the first scenario.
 
 ## Not verified
-- @NOTRUN@
+- The scenarios the list names as not run: 11 of 44 HIRE, 28 of 41 MAKE and 32 of 41 REPAIR. Nobody knows about them yet. Of REPAIR were run S1, S2 a, b, f, S11, S25, S30, S31, S34, S36 and S37, most of them in part.
 - Hosted CI and the full matrix. Nothing was sent to a real model.
 - The scenarios signed in as ordinary staff are HIRE S1, S14, S20, S28 and S29. The repair jobs were run by the owner alone.
 
