@@ -261,3 +261,12 @@ Reader 164 (operation family) stays; the migration is the next free one where yo
 3. Small: a naming field that must be unique gets no name (say so in the preview) ; "drafted anew" is not said of a line that was taken off because its goods came back.
 4. Then merge packet/RETURN-CREDIT-1 once its last commit says "review round 2 done", and write the ruling's owed test (corrected words, goods back, the line taken off: quoted once, truthfully).
 5. The record as the review lists it, the gates with real counts. Last commit "review round 2 done".
+
+## BOOKING-EDGES-1 ROUND 7 (part 1 reviewed at 0cc107538: one small defect; review: reviews/BOOKING-EDGES-1.md on origin/claude/review-BOOKING-EDGES-1). Do it inside part 2, before its last gates
+1. **B1: the proposed answer.** `movesLater` (`packages/customization/src/linked-step.ts:355`) looks at the stages that stop bookings today; it must look at the list the owner is CHOOSING. Steps first and list last, and a list made longer by one stage, propose "No, no later action moves it" although "Finish" does. One screen test for each, all orders in the random test ask the proposal too, one control.
+2. The census also finds a mover written as `SELECT ... record_transitions(...)`.
+3. **UNIT-EXCHANGE-1 (your part 2):** after an exchange onto a unit in a free stage the holder's later step that keeps the unit is refused today. The exchange moves the new unit into the old one's stage in the same transaction, by that type's own action where there is one; where there is none, the exchange is refused in words before the yes, with what to do.
+4. **An answer names the STEP, not only record type and action**, because STEPS-1 gives an action several steps: add the link (or the step's own identity) to it now, while nothing is live.
+5. MERGE-RECORDS-1 is in batch 259 (its migrations, and 0259 as the highest): `require_record_archivable` refuses merging a unit that a record has, or a record that has a unit, in words; its reason at the end of the ranked list; start from the merge's body.
+6. Your migrations take the next two free numbers above 0259; the controls that name 0238 move with them.
+Last commit stays "review round 6 done".
