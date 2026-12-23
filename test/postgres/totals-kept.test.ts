@@ -319,11 +319,12 @@ test(
         // BATCH-260: a line of the very document that is being posted is
         // edited at the same moment, on a connection of its own.
         const late = { record: second.record(), address: second.address() };
-        await second.press('Mark ready');
-        await second.press('Confirm Mark ready');
-        await o.visit(late.address);
+        // A line is edited in the first stage only: the form is opened there.
         await second.press('Edit');
         await second.fill('Line 1 received', '2');
+        await o.visit(late.address);
+        await o.press('Mark ready');
+        await o.press('Confirm Mark ready');
         await o.press('Receive stock');
         const answers: string[] = [];
         await atOnce(
