@@ -148,6 +148,7 @@ import {
   changeKindDescriptor,
   changeKindFormInput,
   changeKindMembers,
+  CHANGE_KINDS,
   changeKindOffers,
   type AnyChangeKindDescriptor,
 } from '@north-star/customization';
@@ -2085,6 +2086,7 @@ function overviewGroups(
         timeTotalForm(targets) +
         workLogForm(targets) +
         guardMoveForms(targets) +
+        listedChangeKindForms(targets) +
         lineFillForm(targets) +
         lineStockForms(targets.lineStock ?? []) +
         lineStockEditForms(targets.lineStockEdits ?? []) +
@@ -6476,6 +6478,23 @@ export function formulaSubmission(
       : { kind: 'changeSet', patches: members }) as FormulaPatch,
     preview: `<section class="panel" aria-label="Formula preview"><p>${escapeHtml(`${fill.label} = ${formulaText(parsed.term, picker, aggregates)}`)}</p>${Object.keys(samples).length ? sample : ''}</section>`,
   };
+}
+
+/**
+ * SERVICE-DUE-1: a way to each declarative form its kind asks to be listed,
+ * one choice per record type it can be used on.
+ */
+function listedChangeKindForms(targets: CustomizationTargets): string {
+  const h = escapeHtml;
+  return CHANGE_KINDS.flatMap((kind) => {
+    const descriptor: AnyChangeKindDescriptor = kind;
+    const { listed, reviewLabel, offerLabel } = descriptor.builder;
+    const offers = listed ? changeKindOffers(descriptor, targets as ServiceTargets) : [];
+    if (!offers.length) return [];
+    return [
+      `<form method="get" action="/"><fieldset class="panel"><legend>${h(reviewLabel(''))}</legend><input type="hidden" name="customize" value=""><input type="hidden" name="changeKind" value="${h(descriptor.kind)}"><label>On <select name="offer">${offers.map((offer, at) => `<option value="${String(at)}">${h(offerLabel?.(offer) ?? `Choice ${String(at + 1)}`)}</option>`).join('')}</select></label><button class="primary-action">Continue</button></fieldset></form>`,
+    ];
+  }).join('');
 }
 
 /**

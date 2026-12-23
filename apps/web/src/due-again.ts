@@ -1,0 +1,131 @@
+import type {
+  DueAnswer,
+  DueGap,
+  DueRequest,
+  DueRow,
+  DueStatus,
+} from '../../../packages/canonical-model/src/due-again.js';
+
+/**
+ * SERVICE-DUE-1: what is due again: the page's address and every word it and
+ * a record's own Due part say. The markup is in the component registry.
+ */
+export const DUE_PARAMETER = 'due';
+
+export interface DuePageGateway {
+  read(view: never, request: DueRequest): Promise<DueAnswer>;
+}
+export type DueList = Extract<DueAnswer, { kind: 'due' }>;
+
+export const DUE_SHOWS = {
+  now: {
+    label: 'Overdue, due soon or not known',
+    statuses: ['overdue', 'soon', 'unknown'],
+  },
+  overdue: { label: 'Overdue', statuses: ['overdue'] },
+  soon: { label: 'Due soon', statuses: ['soon'] },
+  all: {
+    label: 'Everything',
+    statuses: ['overdue', 'soon', 'unknown', 'later'],
+  },
+} as const satisfies Record<
+  string,
+  { readonly label: string; readonly statuses: readonly DueStatus[] }
+>;
+export type DueShow = keyof typeof DUE_SHOWS;
+
+export interface DueAsk {
+  readonly company: string | null;
+  readonly show: DueShow;
+}
+
+/** The page's own address; each value may be given once. */
+export function readDueAsk(url: URL): DueAsk | null {
+  if (
+    [DUE_PARAMETER, 'company', 'show'].some(
+      (name) => url.searchParams.getAll(name).length > 1,
+    )
+  )
+    return null;
+  const show = url.searchParams.get('show')?.trim() || 'now';
+  if (!Object.hasOwn(DUE_SHOWS, show)) return null;
+  return {
+    company: url.searchParams.get('company')?.trim() || null,
+    show: show as DueShow,
+  };
+}
+
+export function dueHref(ask: Partial<DueAsk>): string {
+  const query = new URLSearchParams({ [DUE_PARAMETER]: '' });
+  if (ask.company) query.set('company', ask.company);
+  if (ask.show && ask.show !== 'now') query.set('show', ask.show);
+  return '/?' + query.toString();
+}
+
+export const DUE_REFUSALS: Record<Exclude<DueAnswer['kind'], 'due'>, string> = {
+  undeclared:
+    'Nothing is due again yet. In Customize, choose Due again on a record type.',
+  unavailable:
+    'This page is not available to you for this company. It needs your access to every list it is worked out from: what is due, the records that do it, and the readings.',
+  narrow:
+    'Working this out took too long, so nothing is shown. Open one record to see what is due on it.',
+  failed:
+    'What is due could not be worked out just now. Try again; if it keeps happening, ask for help.',
+};
+
+const GAPS: Record<DueGap, string> = {
+  neverDone: 'No day it was last done, so it cannot be said when it is due.',
+  noInterval: 'No interval is filled in, so it cannot be said when it is due.',
+  noReading: 'No reading yet, so the use is not known.',
+  noReadingWhenDone:
+    'No reading from when it was last done, so the use since then is not known.',
+};
+
+export const DUE_STATUS: Record<DueStatus, string> = {
+  overdue: 'Overdue',
+  soon: 'Due soon',
+  later: 'Not due yet',
+  unknown: 'Not known',
+};
+
+const days = (n: number) => `${String(n)} ${n === 1 ? 'day' : 'days'}`;
+
+/** One row in words; a part that cannot be told is said, never left out. */
+export function dueWords(row: DueRow): {
+  readonly status: string;
+  readonly next: string;
+  readonly last: string;
+  readonly notes: readonly string[];
+} {
+  const next: string[] = [];
+  if (row.dueOn !== null)
+    next.push(
+      row.daysLeft === null
+        ? row.dueOn
+        : row.daysLeft < 0
+          ? `${row.dueOn}, ${days(-row.daysLeft)} ago`
+          : row.daysLeft === 0
+            ? `${row.dueOn}, today`
+            : `${row.dueOn}, in ${days(row.daysLeft)}`,
+    );
+  const { use } = row;
+  if (use?.dueAt != null && use.left !== null) {
+    const over = use.left.startsWith('-');
+    next.push(
+      `at ${use.dueAt} ${use.meter}, ${over ? `${use.left.slice(1)} over` : /^0(?:\.0+)?$/u.test(use.left) ? 'reached' : `${use.left} left`}`,
+    );
+  }
+  return {
+    status: DUE_STATUS[row.status],
+    next: next.join(' or '),
+    last: row.lastDay ?? '',
+    notes: [
+      ...(row.gap ? [GAPS[row.gap]] : []),
+      ...(use && use.reading !== null && use.readingDay !== null
+        ? [
+            `${use.meter}: ${use.reading} on ${use.readingDay}${use.used === null ? '' : `, ${use.used} since it was last done`}.`,
+          ]
+        : []),
+    ],
+  };
+}

@@ -1,0 +1,462 @@
+// postgres-suite: postgres-235 (estimate 240 s)
+/**
+ * SERVICE-DUE-1 on PostgreSQL: a meter that never goes backwards without a
+ * word, and what is due again worked out when it is read, against this file's
+ * own arithmetic. Two people write one meter, and press one button, at once.
+ *
+ * Machines, plans and jobs are a test case only (rule 17).
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+import type { DueRow } from '../../packages/canonical-model/src/due-again.js';
+import { DUE } from '../helpers/due-fixture.js';
+import { plusDays, withDueWorld } from '../helpers/due-world.js';
+
+const companyDay = () =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Edmonton' }).format(
+    new Date(),
+  );
+const refusedWith = (words: RegExp) => (error: unknown) => {
+  assert.equal(
+    (error as { code?: string }).code,
+    'MODULE_METER_READING_REFUSED',
+    String(error),
+  );
+  assert.match((error as Error).message, words);
+  return true;
+};
+
+test(
+  'what is due again and the meter it counts on',
+  { timeout: 900_000 },
+  async (t) => {
+    await withDueWorld('due-again', async (w) => {
+      const { today } = w;
+      const machine = (name: string) => w.add('machine', { name });
+      const read = (
+        m: { recordId: string },
+        day: string,
+        hours: string,
+        more: Record<string, unknown> = {},
+      ) =>
+        w.add(
+          'reading',
+          { read_on: day, hours, ...more },
+          { machine: m.recordId },
+        );
+      const plan = (m: { recordId: string }, values: Record<string, unknown>) =>
+        w.add('plan', values, { machine: m.recordId });
+      const rowOf = async (p: { recordId: string }): Promise<DueRow> => {
+        const { rows } = await w.list({
+          record: { entityId: DUE.plan, id: p.recordId },
+        });
+        assert.equal(rows.length, 1);
+        return rows[0]!;
+      };
+
+      await t.test('the day is the company day', () => {
+        assert.equal(today, companyDay());
+      });
+
+      await t.test('time and use, by hand in a table', async () => {
+        const ago = (n: number) => plusDays(today, -n);
+        type Reading = readonly [string, string, Record<string, unknown>?];
+        const cases: readonly {
+          name: string;
+          plan: Record<string, unknown>;
+          readings?: readonly Reading[];
+          want: {
+            status: string;
+            dueOn?: string | null;
+            used?: string | null;
+            left?: string | null;
+            dueAt?: string | null;
+            gap?: string | null;
+          };
+        }[] = [
+          {
+            // 31 January 2024 plus one month: the last day of that February.
+            name: 'month end',
+            plan: { months: '1', last_done: '2024-01-31' },
+            want: { status: 'overdue', dueOn: '2024-02-29' },
+          },
+          {
+            name: 'twelve months from a leap day',
+            plan: { months: '12', last_done: '2024-02-29' },
+            want: { status: 'overdue', dueOn: '2025-02-28' },
+          },
+          {
+            name: 'done 20 days ago, every month: 8 to 11 days left',
+            plan: { months: '1', last_done: ago(20) },
+            want: { status: 'soon' },
+          },
+          {
+            name: 'done 5 days ago, every month: 23 days or more left',
+            plan: { months: '1', last_done: ago(5) },
+            want: { status: 'later' },
+          },
+          {
+            // 300 - 100 = 200 used; 250 - 200 = 50 left; at 300 + 50.
+            name: 'use, not yet',
+            plan: { every_hours: '250', last_done: ago(90), last_hours: '100' },
+            readings: [
+              [ago(90), '100'],
+              [ago(3), '300'],
+            ],
+            want: { status: 'later', used: '200', left: '50', dueAt: '350' },
+          },
+          {
+            // 325.5 - 100 = 225.5; 24.5 left, within 25.
+            name: 'use, soon',
+            plan: { every_hours: '250', last_done: ago(90), last_hours: '100' },
+            readings: [
+              [ago(90), '100'],
+              [ago(3), '325.5'],
+            ],
+            want: { status: 'soon', used: '225.5', left: '24.5', dueAt: '350' },
+          },
+          {
+            // Exactly reached is due now, not over.
+            name: 'use, reached',
+            plan: { every_hours: '250', last_done: ago(90), last_hours: '100' },
+            readings: [[ago(3), '350']],
+            want: { status: 'soon', used: '250', left: '0', dueAt: '350' },
+          },
+          {
+            name: 'use, over by 10',
+            plan: { every_hours: '250', last_done: ago(90), last_hours: '100' },
+            readings: [
+              [ago(90), '100'],
+              [ago(3), '360'],
+            ],
+            want: { status: 'overdue', used: '260', left: '-10', dueAt: '350' },
+          },
+          {
+            // 300 - 100, then a new meter from 0 to 40: 200 + 40 = 240.
+            name: 'a new meter starts anew and the use goes on',
+            plan: { every_hours: '250', last_done: ago(90), last_hours: '100' },
+            readings: [
+              [ago(90), '100'],
+              [ago(30), '300'],
+              [ago(29), '0', { new_meter: true }],
+              [ago(3), '40'],
+            ],
+            want: { status: 'soon', used: '240', left: '10', dueAt: '50' },
+          },
+          {
+            // 900 was a slip of the pen: 120 with a reason. 120 - 100 = 20.
+            name: 'a lower reading with a reason takes back',
+            plan: { every_hours: '250', last_done: ago(90), last_hours: '100' },
+            readings: [
+              [ago(90), '100'],
+              [ago(30), '900'],
+              [ago(29), '120', { reason: 'Typed wrong' }],
+            ],
+            want: { status: 'later', used: '20', left: '230', dueAt: '350' },
+          },
+          {
+            // Last done between two readings, at 180: 300 - 180 = 120.
+            name: 'last done between two readings',
+            plan: { every_hours: '250', last_done: ago(50), last_hours: '180' },
+            readings: [
+              [ago(90), '100'],
+              [ago(3), '300'],
+            ],
+            want: { status: 'later', used: '120', left: '130', dueAt: '430' },
+          },
+          {
+            // Months say later, hours say over: whichever comes first.
+            name: 'whichever comes first',
+            plan: {
+              months: '6',
+              every_hours: '250',
+              last_done: ago(20),
+              last_hours: '100',
+            },
+            readings: [[ago(3), '400']],
+            want: { status: 'overdue', used: '300', left: '-50', dueAt: '350' },
+          },
+          {
+            name: 'never done',
+            plan: { months: '6' },
+            want: { status: 'unknown', dueOn: null, gap: 'neverDone' },
+          },
+          {
+            name: 'no interval',
+            plan: { last_done: ago(5) },
+            want: { status: 'unknown', dueOn: null, gap: 'noInterval' },
+          },
+          {
+            // The months alone would say "not due yet": the use is not known.
+            name: 'no reading is never shown as fine',
+            plan: {
+              months: '6',
+              every_hours: '250',
+              last_done: ago(5),
+              last_hours: '100',
+            },
+            want: { status: 'unknown', used: null, gap: 'noReading' },
+          },
+          {
+            name: 'no reading from when it was last done',
+            plan: { every_hours: '250', last_done: ago(5) },
+            readings: [[ago(3), '400']],
+            want: { status: 'unknown', used: null, gap: 'noReadingWhenDone' },
+          },
+        ];
+        for (const one of cases) {
+          const m = await machine(one.name);
+          for (const [day, hours, more] of one.readings ?? [])
+            await read(m, day, hours, more);
+          const row = await rowOf(await plan(m, one.plan));
+          const got: Record<string, unknown> = {
+            status: row.status,
+            dueOn: row.dueOn,
+            used: row.use?.used ?? null,
+            left: row.use?.left ?? null,
+            dueAt: row.use?.dueAt ?? null,
+            gap: row.gap,
+          };
+          assert.deepEqual(
+            Object.fromEntries(Object.keys(one.want).map((k) => [k, got[k]])),
+            one.want,
+            `${one.name}: ${JSON.stringify(row)}`,
+          );
+        }
+        // The counts are of everything, whatever is asked for.
+        const all = await w.list();
+        const tally = (status: string) =>
+          cases.filter((c) => c.want.status === status).length;
+        assert.deepEqual(all.counts, {
+          overdue: tally('overdue'),
+          soon: tally('soon'),
+          later: tally('later'),
+          unknown: tally('unknown'),
+        });
+        assert.equal(all.rows.length, cases.length);
+        assert.equal(all.rows[0]!.status, 'overdue');
+        const over = await w.list({ show: ['overdue'] });
+        assert.deepEqual(over.counts, all.counts);
+        assert.equal(over.rows.length, tally('overdue'));
+      });
+
+      await t.test('a lower reading is refused without a reason', async () => {
+        const m = await machine('Guarded');
+        await read(m, plusDays(today, -10), '620');
+        await assert.rejects(
+          read(m, plusDays(today, -5), '602'),
+          refusedWith(/620 on .*Say why in Reason, or say with New meter/u),
+        );
+        // Another record type reads the same meter; its page names no figure of
+        // a type this person may not be able to read.
+        await assert.rejects(
+          w.add(
+            'job',
+            { done_on: today, hours: '602' },
+            { machine: m.recordId },
+          ),
+          (error) =>
+            refusedWith(/last reading of Hours is higher/u)(error) &&
+            !/620/u.test((error as Error).message),
+        );
+        // Behind a later one, it is refused the other way round.
+        await assert.rejects(
+          read(m, plusDays(today, -20), '700'),
+          refusedWith(/later reading of Hours is lower/u),
+        );
+        await assert.rejects(
+          read(m, plusDays(today, 3), '700'),
+          refusedWith(/in the future/u),
+        );
+        await assert.rejects(
+          w.add('reading', { hours: '700' }, { machine: m.recordId }),
+          refusedWith(/Fill in Read on/u),
+        );
+        const kept = await read(m, plusDays(today, -5), '602', {
+          reason: 'Read wrong last time',
+        });
+        // Taking the reason away, or lowering it by an edit, is the same act.
+        await assert.rejects(
+          w.edit('reading', kept, { reason: null }),
+          refusedWith(/higher/u),
+        );
+        const next = await read(m, plusDays(today, -2), '640');
+        await assert.rejects(
+          w.edit('reading', next, { hours: '600' }),
+          refusedWith(/higher/u),
+        );
+        // Another field of an old record is not the reading.
+        await w.edit('reading', next, { name: 'Weekly walk' });
+      });
+
+      await t.test('taking a reading away never hides a drop', async () => {
+        const m = await machine('Neighbours');
+        await read(m, plusDays(today, -10), '500');
+        const fresh = await read(m, plusDays(today, -8), '0', {
+          new_meter: true,
+        });
+        await read(m, plusDays(today, -6), '30');
+        await assert.rejects(
+          w.press('custom_reading_archive', fresh),
+          refusedWith(/Without this reading/u),
+        );
+      });
+
+      await t.test(
+        'two people read one meter at once: one is asked why',
+        async () => {
+          for (let round = 0; round < 6; round += 1) {
+            const m = await machine(`At once ${String(round)}`);
+            const both = await Promise.allSettled([
+              read(m, plusDays(today, -9), '200'),
+              w.add(
+                'reading',
+                { read_on: plusDays(today, -4), hours: '150' },
+                { machine: m.recordId },
+                { actor: 'buyer' },
+              ),
+            ]);
+            assert.deepEqual(
+              both.map((x) => x.status).sort(),
+              ['fulfilled', 'rejected'],
+              'both readings of one meter were stored though one is lower',
+            );
+          }
+        },
+      );
+
+      await t.test(
+        'one press, one follow-up, until it is finished',
+        async () => {
+          const m = await machine('Pressed');
+          await read(m, plusDays(today, -40), '100');
+          await read(m, plusDays(today, -4), '400');
+          let p = await plan(m, {
+            every_hours: '250',
+            last_done: plusDays(today, -40),
+            last_hours: '100',
+          });
+          assert.equal((await rowOf(p)).status, 'overdue');
+          const press = (actor: 'manager' | 'buyer') =>
+            w.world.invoke(
+              'custom_plan_job_generate',
+              { recordId: p.recordId, expectedRevision: p.revision },
+              { actor, idempotencyKey: randomUUID() },
+            );
+          const both = await Promise.allSettled([
+            press('manager'),
+            press('buyer'),
+          ]);
+          assert.equal(
+            both.filter(
+              (x) =>
+                x.status === 'fulfilled' && x.value.outcome === 'succeeded',
+            ).length,
+            1,
+            'two presses at once made two follow-ups',
+          );
+          const open = (await rowOf(p)).open;
+          assert.ok(open, 'the row names the one in progress');
+          await assert.rejects(press('manager'), /not finished yet/u);
+          // The job carries the machine and the plan; it is finished with its day
+          // and reading, and nothing is written on the plan.
+          let job: { recordId: string; revision: number } = await w.world.read(
+            'custom_job',
+            open.id,
+          );
+          job = await w.edit('job', job, { done_on: today, hours: '410' });
+          assert.equal(
+            (await rowOf(p)).status,
+            'overdue',
+            'not done until finished',
+          );
+          job = await w.press('custom_job_start', job);
+          job = await w.press('custom_job_finish', job);
+          const after = await rowOf(p);
+          assert.deepEqual(
+            [
+              after.status,
+              after.lastDay,
+              after.lastRecordId,
+              after.use?.used,
+              after.use?.dueAt,
+              after.open,
+            ],
+            ['later', today, job.recordId, '0', '660', null],
+          );
+          assert.equal(
+            (await w.world.read('custom_plan', p.recordId)).revision,
+            p.revision,
+          );
+          // And again; a cancelled one lets go without counting as done.
+          p = await w.edit('plan', p, { every_hours: '5' });
+          assert.equal((await press('manager')).outcome, 'succeeded');
+          const second = (await rowOf(p)).open!;
+          await w.press(
+            'custom_job_cancel',
+            await w.world.read('custom_job', second.id),
+          );
+          const cancelled = await rowOf(p);
+          assert.equal(cancelled.open, null);
+          assert.equal(cancelled.lastRecordId, job.recordId);
+          assert.equal((await press('manager')).outcome, 'succeeded');
+          // The machine's own page shows what is about it.
+          const about = await w.list({
+            record: { entityId: DUE.machine, id: m.recordId },
+          });
+          assert.deepEqual(
+            about.rows.map((r) => r.record.id),
+            [p.recordId],
+          );
+        },
+      );
+
+      await t.test('another company sees and counts only its own', async () => {
+        const second = await w.secondCompany();
+        const before = await w.list();
+        const m = await w.add(
+          'machine',
+          { name: 'B' },
+          {},
+          { company: second },
+        );
+        await w.add(
+          'plan',
+          { months: '1', last_done: '2024-01-31' },
+          { machine: m.recordId },
+          { company: second },
+        );
+        const theirs = await w.list({ company: second });
+        assert.equal(theirs.rows.length, 1);
+        assert.equal(theirs.counts.overdue, 1);
+        assert.deepEqual((await w.list()).counts, before.counts);
+        const crossed = await w.list({
+          company: w.company,
+          record: { entityId: DUE.machine, id: m.recordId },
+        });
+        assert.deepEqual(
+          crossed.rows,
+          [],
+          'a row crossed the company boundary',
+        );
+      });
+
+      await t.test(
+        'a person who may not open one list is told nothing',
+        async () => {
+          const changed = await w.admin.query(
+            `UPDATE platform.current_policy_permission_grants g SET revoked_at = transaction_timestamp()
+           FROM platform.current_policy_roles r
+          WHERE (r.tenant_id, r.environment_id, r.role_id) = (g.tenant_id, g.environment_id, g.role_id)
+            AND r.role_key = 'local-demo-full-release'
+            AND g.permission_id = 'northstar.app:permission.custom_reading_read'`,
+          );
+          assert.ok(changed.rowCount);
+          assert.deepEqual(await w.due({}, 'buyer'), { kind: 'unavailable' });
+        },
+      );
+    });
+  },
+);

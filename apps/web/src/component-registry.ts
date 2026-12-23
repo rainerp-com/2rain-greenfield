@@ -10,6 +10,17 @@ import type {
 } from '../../../packages/runtime/src/document-gateway.js';
 import type { OpenItemAccountsResult } from '../../../packages/canonical-model/src/open-item-detail.js';
 import type { BookedStock } from '../../../packages/canonical-model/src/booked-stock.js';
+import type {
+  DueAnswer,
+  DueRow,
+} from '../../../packages/canonical-model/src/due-again.js';
+import {
+  DUE_PARAMETER,
+  DUE_REFUSALS,
+  DUE_SHOWS,
+  dueWords,
+  type DueAsk,
+} from './due-again.js';
 import { bookedStockWords } from './booked-stock.js';
 import {
   invoicedWords,
@@ -457,6 +468,8 @@ export type SurfaceDataRenderState =
       readonly raisedFrom?: RaisedFromRecords;
       /** COST-MANY-1: figures of the cost-collecting records linked here. */
       readonly linkedFigures?: LinkedFigures;
+      /** SERVICE-DUE-1: what is due on, or about, this record. */
+      readonly due?: DueAnswer;
       /** BOOKED-STOCK-1: what bookings hold of the stock shown here. */
       readonly bookedStock?: BookedStock;
       /** LOT-SERIAL-2: one sentence about this record, shown above its sections. */
@@ -4875,6 +4888,99 @@ function recordPageOf(
   );
 }
 
+type DueLinks = Pick<
+  SurfaceComponentContext,
+  'surfaces' | 'view' | 'legalEntitySelection'
+>;
+
+/** SERVICE-DUE-1: rows of what is due; `own` leaves out the record itself. */
+function dueTable(
+  rows: readonly DueRow[],
+  links: DueLinks,
+  caption: string,
+  own?: string,
+): string {
+  const link = (entityId: string, recordId: string, title: string) => {
+    const page = recordPageOf(links as SurfaceComponentContext, entityId);
+    const name = escapeHtml(title || 'Open');
+    return page
+      ? `<a href="${escapeHtml(surfaceHref(page, recordId, false, links as SurfaceComponentContext))}">${name}</a>`
+      : name;
+  };
+  const columns = ['Due', 'Status', 'Next', 'Last done', 'In progress'];
+  return `<div class="data-table-wrap"><table class="review-pairs" role="table"><caption>${escapeHtml(caption)}</caption><thead role="rowgroup"><tr role="row">${columns.map((name) => `<th scope="col" role="columnheader">${name}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows
+    .map((row) => {
+      const words = dueWords(row);
+      const names = [
+        ...(row.record.id === own
+          ? []
+          : [link(row.record.entityId, row.record.id, row.title)]),
+        ...(row.about && row.about.id !== own
+          ? [link(row.about.entityId, row.about.id, row.about.title)]
+          : []),
+      ].join(' · ');
+      const cell = (column: string, html: string) =>
+        `<td role="cell" data-column-label="${column}">${html}</td>`;
+      return `<tr role="row" data-due="${row.status}" data-record-id="${escapeHtml(row.record.id)}"><th scope="row" role="rowheader">${escapeHtml(row.label)}${names ? `<br>${names}` : ''}</th>${cell('Status', escapeHtml(words.status))}${cell(
+        'Next',
+        [words.next, ...words.notes]
+          .filter(Boolean)
+          .map((text) => escapeHtml(text))
+          .join('<br>'),
+      )}${cell('Last done', escapeHtml(words.last))}${cell(
+        'In progress',
+        row.open ? link(row.open.entityId, row.open.id, row.open.title) : '',
+      )}</tr>`;
+    })
+    .join('')}</tbody></table></div>`;
+}
+
+const dueMore = (answer: Extract<DueAnswer, { kind: 'due' }>) =>
+  (answer.more
+    ? `<p>${String(answer.more)} more are not on this page. Finish or narrow what is shown to see them.</p>`
+    : '') +
+  (answer.withheld
+    ? `<p>${String(answer.withheld)} other kinds of due work are not shown: you may not open every list they are worked out from.</p>`
+    : '');
+
+/** SERVICE-DUE-1: what is due on this record, or about it. */
+function renderDuePanel(context: SurfaceComponentContext): string {
+  const data = context.data?.status === 'READY' ? context.data : undefined;
+  if (!data?.due) return '';
+  if (data.due.kind !== 'due')
+    return `<section class="panel" data-due-panel="${data.due.kind}"><h2>Due</h2><p>${data.due.kind === 'unavailable' ? 'Not shown: you may not open every list this is worked out from.' : escapeHtml(DUE_REFUSALS[data.due.kind])}</p></section>`;
+  const { rows, today } = data.due;
+  const own = (data.composition?.record ?? data.records[0])?.recordId;
+  return `<section class="panel" data-due-panel="due"><h2>Due</h2>${rows.length ? dueTable(rows, context, `Worked out for ${today}`, own) : '<p>Nothing is due again on this record.</p>'}${dueMore(data.due)}</section>`;
+}
+
+/** SERVICE-DUE-1: the body of the Due page. */
+export function duePageBody(
+  ask: DueAsk,
+  answer: DueAnswer | null,
+  companies: readonly { readonly recordId: string; readonly label: string }[],
+  links: DueLinks,
+): string {
+  const known = companies.some((c) => c.recordId === ask.company);
+  const form = `<form method="get" action="/" class="open-accounts-form"><input type="hidden" name="${DUE_PARAMETER}" value="">${
+    companies.length
+      ? `<label>Company <select name="company" required>${known ? '' : '<option value="">Choose a company</option>'}${companies.map((c) => `<option value="${escapeHtml(c.recordId)}"${c.recordId === ask.company ? ' selected' : ''}>${escapeHtml(c.label)}</option>`).join('')}</select></label>`
+      : `<input type="hidden" name="company" value="${escapeHtml(ask.company ?? '')}">`
+  }<label>Show <select name="show">${Object.entries(DUE_SHOWS)
+    .map(
+      ([value, { label }]) =>
+        `<option value="${value}"${value === ask.show ? ' selected' : ''}>${escapeHtml(label)}</option>`,
+    )
+    .join('')}</select></label><button type="submit">Show</button></form>`;
+  const body =
+    answer === null
+      ? '<p>Choose a company.</p>'
+      : answer.kind !== 'due'
+        ? `<p role="alert" data-due-refusal="${answer.kind}">${escapeHtml(DUE_REFUSALS[answer.kind])}</p>`
+        : `<p data-due-counts>Overdue: ${String(answer.counts.overdue)} · Due soon: ${String(answer.counts.soon)} · Not known: ${String(answer.counts.unknown)} · Not due yet: ${String(answer.counts.later)}</p>${answer.rows.length ? dueTable(answer.rows, links, `Worked out for ${answer.today}`) : '<p>Nothing to show here.</p>'}${dueMore(answer)}`;
+  return `<section class="panel open-accounts" data-due-page><header><h1>Due</h1></header>${form}${body}</section>`;
+}
+
 /** REPAIR-EDGES-1: the records this bill or invoice was raised from. */
 export function renderRaisedFrom(context: SurfaceComponentContext): string {
   const raised =
@@ -5390,6 +5496,7 @@ function renderSections(context: SurfaceComponentContext): string {
       ? (context.data.recordNote
           ? `<p class="panel" data-record-note>${escapeHtml(context.data.recordNote)}${context.data.recordNoteHref ? ` <a href="${escapeHtml(context.data.recordNoteHref)}">Where did a number go</a>` : ''}</p>`
           : '') +
+        renderDuePanel(context) +
         renderRaisedFrom(context) +
         renderBookedStock(context.data.bookedStock) +
         renderLinePosition(context.data.linePosition) +
