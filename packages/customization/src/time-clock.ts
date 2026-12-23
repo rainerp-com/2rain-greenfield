@@ -10,7 +10,6 @@ import {
   blockHost,
   canonicalize,
 } from '@north-star/canonical-model';
-import type { BlockHostSource } from '@north-star/canonical-model';
 import { z } from 'zod';
 import { recordComposition } from './apply/editor.js';
 import {
@@ -131,10 +130,6 @@ const ref = (kind: string, targetId: string) => ({
   targetId,
   schemaVersion: 'v6',
 });
-const target = (value: unknown) =>
-  typeof value === 'object' && value !== null
-    ? (value as Row).targetId
-    : undefined;
 function digest(value: unknown) {
   return createHash('sha256').update(canonicalize(value)).digest('hex');
 }

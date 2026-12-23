@@ -127,10 +127,6 @@ const ref = (kind: string, targetId: string) => ({
   targetId,
   schemaVersion: 'v6',
 });
-const target = (value: unknown) =>
-  typeof value === 'object' && value !== null
-    ? (value as Row).targetId
-    : undefined;
 function digest(value: unknown) {
   return createHash('sha256').update(canonicalize(value)).digest('hex');
 }

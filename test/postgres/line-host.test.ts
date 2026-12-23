@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import pg from 'pg';
 
+import { PostgresCurrentPolicyGateway } from '../../packages/postgres-provider/src/current-policy.js';
 import { COMPANY, NS, type DemoActor } from '../agent/agent-world.js';
 import {
   JOB,
@@ -59,9 +60,9 @@ async function task(
   w: TimeWorld,
   job: string,
   name: string,
-  company = COMPANY,
+  company: string = COMPANY,
+  recordId: string = randomUUID(),
 ) {
-  const recordId = randomUUID();
   const made = await w.world.invoke(`${TASK}_create`, {
     recordId,
     legalEntityId: company,
@@ -210,7 +211,18 @@ test('time on the record and time on its line are each counted once', async () =
   assert.deepEqual(
     [values[JOB_OWN], values[JOB_LINES], values[JOB_ALL]],
     ['1.00', '0.50', '1.5'],
-    'an entry was counted twice, or not at all',
+    'an entry was not counted',
+  );
+  // Even a line that carries its record's own ID has only its own time.
+  const same = await w.record(JOB, 'J-SAME');
+  await task(w, same, 'Paint the frame', COMPANY, same);
+  await clocked(at, JOB, same, 60);
+  await clocked(at, TASK, same, 30);
+  const twice = (await read(w, 'manager', JOB, same)).values;
+  assert.deepEqual(
+    [twice[JOB_OWN], twice[JOB_LINES], twice[JOB_ALL]],
+    ['1.00', '0.50', '1.5'],
+    'an entry was counted twice',
   );
 });
 
@@ -234,40 +246,56 @@ test('an open clock on a line is not counted, and one person has one clock at a 
   assert.equal((await read(w, 'manager', JOB, job)).values[JOB_LINES], '0.50');
 });
 
-test('who may not see the time of the lines reads Hidden on the record, never a smaller number', async () => {
+/** What Ben reads of a job without `permission`, then with it again. */
+async function hiddenWithout(permission: string) {
   const at = await world();
   const { w } = at;
   const job = await w.record(JOB, 'J-HIDDEN');
   await clocked(at, JOB, job, 60);
   await clocked(at, TASK, await task(w, job, 'Paint the frame'), 30);
   const none = await w.record(JOB, 'J-HIDDEN-EMPTY');
-  for (const permission of [
-    ENTRIES_PERMISSION(TASK),
-    // Who may not read the lines at all learns nothing of their time either.
-    `${NS}:permission.${TASK}_read`,
-  ]) {
-    const restore = await without(w, w.ben, permission);
-    try {
-      const shown = await read(w, 'buyer', JOB, job);
-      assert.ok(
-        shown.withheld.includes(JOB_LINES),
-        `the hours of the lines were shown without ${permission}`,
-      );
-      assert.equal(Object.hasOwn(shown.values, JOB_LINES), false);
-      // The sum of both is hidden with it: the job's own hour is no total.
-      assert.ok(
-        shown.withheld.includes(JOB_ALL),
-        'the sum was shown without the hours of the lines',
-      );
-      assert.equal(Object.hasOwn(shown.values, JOB_ALL), false);
-      assert.equal(shown.values[JOB_OWN], '1.00');
-      const empty = await read(w, 'buyer', JOB, none);
-      assert.ok(empty.withheld.includes(JOB_LINES), 'no lines read as 0');
-    } finally {
-      await restore();
-    }
+  const restore = await without(w, w.ben, permission);
+  try {
+    const shown = await read(w, 'buyer', JOB, job);
+    assert.ok(
+      shown.withheld.includes(JOB_LINES),
+      'the hours of the lines were shown to somebody who may not see them',
+    );
+    assert.equal(Object.hasOwn(shown.values, JOB_LINES), false);
+    // The sum of both is hidden with it: the job's own hour is no total.
+    assert.ok(shown.withheld.includes(JOB_ALL), 'a smaller sum was shown');
+    assert.equal(Object.hasOwn(shown.values, JOB_ALL), false);
+    assert.equal(shown.values[JOB_OWN], '1.00');
+    const empty = await read(w, 'buyer', JOB, none);
+    assert.ok(empty.withheld.includes(JOB_LINES), 'no lines read as 0');
+  } finally {
+    await restore();
   }
   assert.equal((await read(w, 'buyer', JOB, job)).values[JOB_LINES], '0.50');
+}
+
+test('who may not see the time of the lines reads Hidden on the record, never a smaller number', async (t) => {
+  await hiddenWithout(ENTRIES_PERMISSION(TASK));
+  // The database decides it again by itself, behind the first check.
+  const authorize = PostgresCurrentPolicyGateway.prototype.authorize;
+  t.mock.method(
+    PostgresCurrentPolicyGateway.prototype,
+    'authorize',
+    async function (
+      this: PostgresCurrentPolicyGateway,
+      request: Parameters<typeof authorize>[0],
+    ) {
+      const result = await authorize.call(this, request);
+      return request.permissionId === ENTRIES_PERMISSION(TASK)
+        ? { ...result, decision: 'ALLOW' }
+        : result;
+    },
+  );
+  await hiddenWithout(ENTRIES_PERMISSION(TASK));
+});
+
+test('who may not read the lines at all reads Hidden too', async () => {
+  await hiddenWithout(`${NS}:permission.${TASK}_read`);
 });
 
 test('a line of another company never adds to a record', async () => {
@@ -389,6 +417,16 @@ test('closing the record while somebody clocks in on its line: neither waits for
   }
   await at(30);
   await w.settle();
+  // One occurrence each for in and out, on the line itself: an automation on
+  // the line's own type hears it, one on the record does not.
+  const heard = await w.admin.query<{ record_id: string; times: number }>(
+    `SELECT record_id, count(*)::int AS times
+       FROM platform.record_creation_occurrences
+      WHERE tenant_id = $1 AND kind = 'engineFact' AND record_id = ANY($2)
+      GROUP BY record_id`,
+    [w.tenant, [job, line]],
+  );
+  assert.deepEqual(heard.rows, [{ record_id: line, times: 2 }]);
   // As a clock-in after the close, which a record allows today: it counts.
   assert.equal((await read(w, 'manager', JOB, job)).values[JOB_LINES], '0.50');
 });

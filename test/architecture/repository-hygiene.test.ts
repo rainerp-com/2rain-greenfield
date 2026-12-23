@@ -213,6 +213,7 @@ const suiteDefinitions = [
       'test/unit/line-fill-append.test.ts',
       'test/unit/line-fill-member.test.ts',
       'test/unit/line-fill.test.ts',
+      'test/unit/line-host.test.ts',
       'test/unit/line-logical-field.test.ts',
       'test/unit/line-pricing.test.ts',
       'test/unit/line-rows.test.ts',

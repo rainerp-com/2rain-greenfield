@@ -346,9 +346,9 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'time',
       'together',
-      'Limit: a type the owner built that belongs to one company.',
+      'Limit: a type the owner built that belongs to one company, or its lines.',
       CU + 'time-clock.ts',
-      'Time entries need a company-owned record type you built.',
+      'Time entries need a company-owned record type you built, or its lines.',
     ],
     [
       'paper',
@@ -622,10 +622,10 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     ],
     [
       'time',
-      'refused',
-      'Nobody can clock in on a line (one task of a job).',
-      CU + 'time-clock.ts',
-      'const isLine = (source.relations',
+      'together',
+      'People clock in and keep a log on one line, opened from its record, and the record can show the hours of its lines. Limit: that time has no pay rate and is not billed, and the record’s Time list shows its own entries only.',
+      T + 'line-host.test.ts',
+      'the hours of two lines stand on their record, their seconds added and rounded once',
     ],
     [
       'paper',
@@ -2107,7 +2107,6 @@ export const CAUSES = {
       'line+step',
       'line+price',
       'line+cost',
-      'line+time',
       'line+paper',
       'due+line',
     ],

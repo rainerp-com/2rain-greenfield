@@ -29,6 +29,7 @@ const at = (local: string) => `${NS}:${local}`;
 export const JOB = 'custom_job';
 export const TASK = 'custom_job_lines';
 export const TOOL = 'custom_tool';
+export const CHECK = 'custom_tool_lines';
 export const JOB_ID = at(`entity.${JOB}`);
 export const TASK_ID = at(`entity.${TASK}`);
 export const TOOL_ID = at(`entity.${TOOL}`);
@@ -73,6 +74,13 @@ export const lineTypes: readonly CustomizationPatch[] = [
     label: 'Tool',
     companyOwnership: 'entityOwned',
     fields: [{ label: 'Name', type: 'text', required: true }],
+  }),
+  // Lines without any block: their page is the plain one.
+  patch({
+    kind: 'addLineTable',
+    entity: TOOL_ID,
+    label: 'Checks',
+    fields: [{ label: 'What to check', type: 'text', required: true }],
   }),
 ];
 
