@@ -116,7 +116,7 @@ test('where another record has the unit too, the open job does not take it, and 
   const second = (
     await w.world.create(
       w.CHECK,
-      { name: 'Second check A2' },
+      { name: 'Second check A2', currency: 'CAD' },
       { fleet_unit: unit },
     )
   ).recordId;

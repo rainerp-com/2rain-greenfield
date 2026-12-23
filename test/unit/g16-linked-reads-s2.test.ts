@@ -1146,7 +1146,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
   // INVOICE-WORDS-1: the issue fence asks which fields of a drafted line
   // changed since it was billed. The database compares the values; only the
   // names of the changed fields come back.
-  const words = readFileSync(files[6]!, 'utf8');
+  const words = readFileSync(files[7]!, 'utf8');
   assert.deepEqual(
     words.match(/\.changes\b[^\n]*/gu),
     ['.changes) c', '.changes) c', '.changes) c'],
@@ -1188,7 +1188,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
   assert.match(billed, /auditFieldId\(stateFieldId\)\]/u);
   // STEPS-1: a repeated request says again which step stayed undone: the one
   // member its own action stored under that step's ID, chosen by a parameter.
-  const undone = readFileSync(files[4]!, 'utf8');
+  const undone = readFileSync(files[5]!, 'utf8');
   assert.deepEqual(
     undone.match(/\.changes\b[^\n]*/gu),
     ['.changes) WITH ORDINALITY c(value, at)'],
