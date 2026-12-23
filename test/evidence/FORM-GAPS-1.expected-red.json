@@ -141,7 +141,7 @@
         {
           "file": "test/postgres/given-text.test.ts",
           "name": "a linked step: the other record’s action is refused whole, and the one beside it goes",
-          "expected": "Reason” on T-"
+          "expected": "a linked step cancelled without a reason"
         }
       ]
     },

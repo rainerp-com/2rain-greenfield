@@ -334,7 +334,7 @@ test(
               const said = await onPage(CALL, none.call, 'Call off');
               assert.ok(
                 said.includes(`“Reason” on ${none.name} is empty.`),
-                said.slice(-900),
+                `a linked step cancelled without a reason: ${said.slice(-900)}`,
               );
               assert.equal(
                 await stage(none.recordId),
