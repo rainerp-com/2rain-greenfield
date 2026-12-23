@@ -19,10 +19,19 @@ import {
   docgenBillPosting,
   docgenBillTypes,
 } from '../helpers/docgen-fixture.js';
+import { designed } from '../helpers/many-makers-world.js';
+import { DOCGEN_PER_LINKED_SURFACE_READER } from '../../packages/canonical-model/src/document-generation.js';
 import {
   COSTS,
+  LINKED,
+  REQUEST,
+  bill,
   billCosts,
   costsTable,
+  linkedTypes,
+  makeJobs,
+  manyMakersDesign,
+  raiseRequest,
 } from '../helpers/many-makers-fixture.js';
 import { compileOpenItems } from '../helpers/open-item-fixture.js';
 
@@ -167,4 +176,209 @@ test('a long name keeps its difference in the ID', () => {
   const [one, two] = [at(`${long}_one`), at(`${long}_two`)];
   assert.notEqual(one.operationId, two.operationId);
   assert.ok(one.stem.length <= 64 && two.stem.length <= 64);
+});
+
+const linked = applied(types, { kind: 'changeSet', patches: linkedTypes() });
+const offers = (on: Json) =>
+  customization.customizationTargets(on as never).documentGenerations ?? [];
+
+test('(b) one for each linked record: every accepted one compiles, at its own reader', () => {
+  const outcome = apply(makeJobs(), linked);
+  assert.ok(outcome.status === 'applied', JSON.stringify(outcome));
+  const [press] = (outcome.authored.operations as Json[]).filter(
+    (o) => o.operationId === LINKED.operation,
+  );
+  assert.equal(press!.confirmation, 'humanRequired');
+  const compiled = compileOpenItems(
+    outcome.authored as never,
+    outcome.permissionBindings,
+  );
+  assert.ok(compiled.status === 'compiled', JSON.stringify(compiled));
+  const reader = (of: typeof compiled) =>
+    of.bundle.releaseManifest.projections.find((p) =>
+      p.familyId.endsWith('surface-manifest'),
+    )!.requiredRuntimeCapability.minimumVersion;
+  assert.equal(reader(compiled), DOCGEN_PER_LINKED_SURFACE_READER);
+  // Two plain buttons ask for no reader of their own.
+  const two = apply(billCosts(), applied(types, billWorkOrder()));
+  assert.ok(two.status === 'applied');
+  const plain = compileOpenItems(two.authored as never, two.permissionBindings);
+  assert.ok(plain.status === 'compiled');
+  assert.ok(reader(plain) < DOCGEN_PER_LINKED_SURFACE_READER);
+});
+
+test('(b) what cannot be kept safe is refused in words', () => {
+  const invalid = 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: ';
+  for (const [member, said] of [
+    [
+      makeJobs({ backLink: LINKED.jobProject }),
+      'Choose a link on Job to Phase, so the new record points back.',
+    ],
+    [
+      makeJobs({ repeat: 'eachPress' }),
+      'Make jobs makes one record for each linked record once; it never makes a second one for the same record.',
+    ],
+    [
+      makeJobs({
+        perLinked: {
+          link: LINKED.phaseProject,
+          states: ['northstar.app:state.custom_phase_gone'],
+        },
+      }),
+      'Choose the stages of Phase in which it gets a Job.',
+    ],
+    [
+      makeJobs({
+        perLinked: { link: LINKED.jobProject, states: [LINKED.approved] },
+      }),
+      'Make jobs makes a Job for each record that names a Project; choose three different record types.',
+    ],
+  ] as const)
+    assert.equal(refusal(member, linked), invalid + said);
+});
+
+test('(b) the form and the assistant draft the same change, and read the same words', () => {
+  const targets = offers(linked);
+  const offer = customization.generationTargetFor(
+    targets,
+    LINKED.project,
+    LINKED.job,
+    LINKED.phaseProject,
+  )!;
+  assert.deepEqual(
+    offer.forEach!.states.map(({ label }) => label),
+    ['Planned', 'Approved', 'Dropped'],
+  );
+  const choice = {
+    kind: 'declareDocumentGeneration',
+    label: 'Make jobs',
+    raiseFrom: LINKED.project,
+    creates: LINKED.job,
+    backLink: LINKED.jobPhase,
+    copy: (makeJobs().target as { header: Json[] }).header,
+    forEachLinked: { link: LINKED.phaseProject, states: [LINKED.approved] },
+  };
+  const drafted = customization.draftDocumentGenerationFromInput(
+    { documentGenerations: targets },
+    choice,
+  );
+  assert.deepEqual(
+    drafted,
+    customization.DeclareDocumentGenerationSchema.parse(makeJobs()),
+  );
+  assert.match(
+    customization.documentGenerationSentence(offer, drafted),
+    /creates a Job for each Phase that names it through Project, is Approved and has none yet, linked back to that Phase/u,
+  );
+  for (const [change, said] of [
+    [
+      { forEachLinked: { link: LINKED.phaseProject, states: [] } },
+      /Choose the stages of Phase in which it gets a Job: Planned, Approved, Dropped\./u,
+    ],
+    [{ repeat: 'eachPress' }, /makes one only where there is none yet/u],
+  ] as const)
+    assert.throws(
+      () =>
+        customization.draftDocumentGeneration(targets, {
+          ...choice,
+          ...change,
+        }),
+      said,
+    );
+  const live = applied(linked, drafted as unknown as Json);
+  const text = customization.renderReleaseDiff({
+    diff: { changes: [] } as never,
+    from: normalizeApplicationPackage(linked) as never,
+    to: normalizeApplicationPackage(live) as never,
+    storage: [],
+  }).text;
+  assert.match(
+    text,
+    /“Make jobs” on “Project”: creates one “Job” for each “Phase” that names it through “Project”, is “Approved” and has none yet, linked back to that “Phase”, copying .*more than 50 is refused\..*A “Phase” the person may not see is counted, never named, and gets none\./u,
+  );
+  // There already: the same one is not offered again.
+  assert.equal(
+    customization.generationTargetFor(
+      offers(live),
+      LINKED.project,
+      LINKED.job,
+      LINKED.phaseProject,
+    ),
+    undefined,
+  );
+});
+
+test('(a) the forms offer a second button with the lines that are free', () => {
+  const requests = designed(manyMakersDesign().slice(0, 3));
+  const between = (on: Json) =>
+    customization.generationTargetFor(offers(on), b.order, REQUEST.entity);
+  assert.equal(between(requests)!.beside, undefined);
+  const first = applied(
+    requests,
+    raiseRequest('Request help', 'hours', 'work'),
+  );
+  const second = between(first)!;
+  assert.equal(second.beside, 'Request help');
+  const free = second.lineTables.map(({ fromLabel }) => fromLabel);
+  assert.ok(free.includes('Costs') && !free.includes('Hours'));
+  const choice = {
+    kind: 'declareDocumentGeneration',
+    label: 'Request goods',
+    raiseFrom: b.order,
+    creates: REQUEST.entity,
+    backLink: REQUEST.backLink,
+    copy: [
+      {
+        from: 'northstar.app:field.custom_work_order_name',
+        to: 'northstar.app:field.custom_supply_request_name',
+      },
+    ],
+  };
+  assert.throws(
+    () => customization.draftDocumentGeneration([second], choice),
+    /“Request help” makes a Supply request from a Work order already\. Choose lines of its own/u,
+  );
+  const goods = raiseRequest('Request goods', 'costs', 'what');
+  const { from, to, map } = (goods.target as { lines: Json }).lines as {
+    from: string;
+    to: string;
+    map: Json[];
+  };
+  assert.deepEqual(
+    customization.draftDocumentGeneration([second], {
+      ...choice,
+      copyLines: { from, to, copy: map },
+    }),
+    customization.DeclareDocumentGenerationSchema.parse(goods),
+  );
+});
+
+test('(a) a line table is not given a second type of invoice, also in one change; what is live stays', () => {
+  const [record, more] = [designed(manyMakersDesign().slice(0, 3)), 'Bill it'];
+  const saved = (on: Json, member: Json) => {
+    const outcome = customization.applyCustomizationPatches(
+      on,
+      [
+        customization.preparePatchForRecording(
+          customization.CustomizationPatchSchema.parse(member),
+          on as never,
+        ),
+      ],
+      undefined,
+      true,
+    );
+    return outcome.status === 'refused' ? outcome.message : outcome.status;
+  };
+  const one = bill('Bill hours', 'hours', 'work');
+  const two = bill(more, 'hours', 'work', 'final_invoice');
+  const said =
+    'Hours are billed by Bill hours already, onto another type of invoice, and a line is billed once. Choose lines of another table.';
+  const first = applied(record, one);
+  assert.equal(saved(first, two), said);
+  assert.match(
+    saved(record, { kind: 'changeSet', patches: [one, two] }),
+    /and a line is billed once/u,
+  );
+  // A change recorded before the rule is applied as it was accepted.
+  assert.equal(buttons(applied(first, two)).length, 2);
 });

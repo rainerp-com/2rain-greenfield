@@ -104,6 +104,9 @@ import {
   type LineBillingTarget,
   documentGenerationSentence,
   draftDocumentGeneration,
+  forEachName,
+  generationTargetFor,
+  secondButtonName,
   type DocumentGenerationTarget,
 } from '../../../packages/customization/src/document-generation-draft.js';
 import {
@@ -1431,10 +1434,15 @@ export async function renderCustomizeScreen(
             targets,
             documentGenerationSubmission(targets, submission),
           );
-          const target = targets.find(
-            (t) =>
-              t.source === member.source &&
-              t.entity === (member.target as { entity: string }).entity,
+          const made = member.target as {
+            entity: string;
+            perLinked?: { link: string };
+          };
+          const target = generationTargetFor(
+            targets,
+            member.source,
+            made.entity,
+            made.perLinked?.link,
           )!;
           return drafted(
             await service.draft(member, 'visualBuilder', undefined, actor),
@@ -7141,7 +7149,11 @@ function documentGenerationForms(
   return targets
     .map(
       (t) =>
-        `<form method="post"><fieldset class="panel"><legend>A button on ${escapeHtml(t.sourceLabel)} creates a ${escapeHtml(t.entityLabel)}</legend><p>A person presses it on a ${escapeHtml(t.sourceLabel)} to create a ${escapeHtml(t.entityLabel)}${t.builtIn ? '' : ' that links back'}, with the values below copied. It never sets an amount you did not copy.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="raiseFrom" value="${escapeHtml(t.source)}"><input type="hidden" name="creates" value="${escapeHtml(t.entity)}"><label>Button name <input name="label" maxlength="60" required value="${escapeHtml(`Create ${t.entityLabel.toLowerCase()}`)}"></label>${
+        `<form method="post"><fieldset class="panel"><legend>A button on ${escapeHtml(t.sourceLabel)} creates a ${escapeHtml(t.entityLabel)}${t.forEach ? ` for each ${escapeHtml(t.forEach.entityLabel)}` : ''}</legend>${
+          t.forEach
+            ? `<p>A person presses it on a ${escapeHtml(t.sourceLabel)} to create a ${escapeHtml(t.entityLabel)} for every ${escapeHtml(t.forEach.entityLabel)} that names it through ${escapeHtml(t.forEach.linkLabel)} and has none yet. The names are shown first. All are made or none, at most 50 in one press; pressing again makes only the missing ones. One the person may not see is counted, never named.</p><input type="hidden" name="forEachLink" value="${escapeHtml(t.forEach.link)}">`
+            : `<p>A person presses it on a ${escapeHtml(t.sourceLabel)} to create a ${escapeHtml(t.entityLabel)}${t.builtIn ? '' : ' that links back'}, with the values below copied. It never sets an amount you did not copy.</p>`
+        }${t.beside === undefined ? '' : `<p>“${escapeHtml(t.beside)}” is there already. This second button copies lines of its own, each button once per ${escapeHtml(t.sourceLabel)}.</p>`}<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="raiseFrom" value="${escapeHtml(t.source)}"><input type="hidden" name="creates" value="${escapeHtml(t.entity)}"><label>Button name <input name="label" maxlength="60" required value="${escapeHtml(t.forEach ? forEachName(t) : t.beside === undefined ? `Create ${t.entityLabel.toLowerCase()}` : secondButtonName(t, t.lineTables[0]))}"></label>${
           // DOCUMENT-FROM-SOURCE-1: a built-in document needs no link back;
           // BUILTIN-LINKS-1: an owner link on it to the source may be one.
           t.builtIn && t.backLinks.length
@@ -7150,12 +7162,12 @@ function documentGenerationForms(
               ? `<input type="hidden" name="backLink" value=""><p>The new ${escapeHtml(t.entityLabel)} is a draft that goes through its own review and approval. Pressing again names the one it made.</p>`
               : `<label>Link back <select name="backLink">${choose(
                   t.backLinks.map((b) => [b.id, b.label] as const),
-                  t.sourceLabel,
+                  t.forEach?.entityLabel ?? t.sourceLabel,
                   (id) => t.backLinks.find((b) => b.id === id)?.label ?? '',
                 )}</select></label>`
         }<fieldset><legend>Copy into the ${escapeHtml(t.entityLabel)}</legend>${t.header.map((c) => copySelect(`copy ${c.to}`, c)).join('')}</fieldset>${
           t.lineTables.length
-            ? `<label>Copy lines <select name="lines"><option value="">No lines</option>${options(t.lineTables.map((l) => [pair(l.from, l.to), `each ${l.fromLabel} line as a ${l.toLabel} line`]))}</select></label>${t.lineTables
+            ? `<label>Copy lines <select name="lines">${t.beside === undefined ? '<option value="">No lines</option>' : ''}${options(t.lineTables.map((l) => [pair(l.from, l.to), `each ${l.fromLabel} line as a ${l.toLabel} line`]))}</select></label>${t.lineTables
                 .map(
                   (l) =>
                     `<fieldset><legend>${escapeHtml(l.fromLabel)} into ${escapeHtml(l.toLabel)} (when chosen above)</legend>${l.copies.map((c) => copySelect(`line ${l.from} ${l.to} ${c.to}`, c)).join('')}${
@@ -7167,10 +7179,14 @@ function documentGenerationForms(
                 .join('')}`
             : ''
         }${
+          t.forEach
+            ? `<fieldset><legend>For each ${escapeHtml(t.forEach.entityLabel)} that is (tick at least one)</legend>${t.forEach.states.map((st, i) => `<label><input type="checkbox" name="linked state ${String(i)}" value="${escapeHtml(st.id)}"> ${escapeHtml(st.label)}</label>`).join('')}</fieldset>`
+            : ''
+        }${
           t.states.length
             ? `<fieldset><legend>Only while the ${escapeHtml(t.sourceLabel)} is ${t.raisesItself ? '(tick at least one: a new one starts elsewhere)' : '(none ticked: in every state, a draft or cancelled one included)'}</legend>${t.states.map((st, i) => `<label><input type="checkbox" name="state ${String(i)}" value="${escapeHtml(st.id)}"> ${escapeHtml(st.label)}</label>`).join('')}</fieldset>`
             : ''
-        }<label>How often <select name="repeat"><option value="once">Once per ${escapeHtml(t.sourceLabel)}</option>${t.builtIn ? '' : '<option value="eachPress">Every press creates another</option>'}</select></label>${t.builtIn ? `<p class="hint">Once means once: lines added to the ${escapeHtml(t.sourceLabel)} after the press are not copied.</p>` : ''}<button>Review button</button></fieldset></form>`,
+        }${t.forEach ? '' : `<label>How often <select name="repeat"><option value="once">Once per ${escapeHtml(t.sourceLabel)}</option>${t.builtIn ? '' : '<option value="eachPress">Every press creates another</option>'}</select></label>`}${t.builtIn ? `<p class="hint">Once means once: lines added to the ${escapeHtml(t.sourceLabel)} after the press are not copied.</p>` : ''}<button>Review button</button></fieldset></form>`,
     )
     .join('');
 }
@@ -7189,8 +7205,12 @@ function documentGenerationSubmission(
   form: CustomizeScreenSubmission,
 ) {
   const value = (key: string) => String(form[key] ?? '').trim();
-  const target = targets.find(
-    (t) => t.source === value('raiseFrom') && t.entity === value('creates'),
+  const link = value('forEachLink');
+  const target = generationTargetFor(
+    targets,
+    value('raiseFrom'),
+    value('creates'),
+    link || undefined,
   );
   const chosen = (copies: DocumentGenerationTarget['header'], prefix: string) =>
     copies.flatMap((c) => {
@@ -7201,10 +7221,12 @@ function documentGenerationSubmission(
   const lines = target?.lineTables.find(
     (l) => l.from === fromLines && l.to === toLines,
   );
-  const states = Object.keys(form)
-    .filter((key) => key.startsWith('state '))
-    .map((key) => value(key))
-    .filter(Boolean);
+  const ticked = (prefix: string) =>
+    Object.keys(form)
+      .filter((key) => key.startsWith(prefix))
+      .map((key) => value(key))
+      .filter(Boolean);
+  const states = ticked('state ');
   const repeat = value('repeat');
   return {
     kind: 'declareDocumentGeneration',
@@ -7232,6 +7254,9 @@ function documentGenerationSubmission(
       },
     }),
     ...(repeat && { repeat }),
+    ...(link && {
+      forEachLinked: { link, states: ticked('linked state ') },
+    }),
   };
 }
 
