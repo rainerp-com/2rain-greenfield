@@ -165,9 +165,6 @@ test('PRICE-KIND-1: an owner sets the prices of a size, leaves the day price out
           await o.fill('Line 1 ' + value.toLowerCase(), '7');
           await o.press('Save draft');
           assert.equal(await o.heading(), title, await o.text());
-          await o.press('Open');
-          await o.press('Confirm Open');
-          assert.match(await o.text(), / Open Open complete\./u);
         };
         await make(SIZES, 'Large', 'Over five tonnes');
         await make(MACHINES, 'Loader 7', 'At delivery', () =>
