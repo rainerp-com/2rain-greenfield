@@ -56,7 +56,9 @@ import {
   comparedAmounts,
   lineTotalSentences,
   billAdvice,
+  billedMoreThanOutSentence,
 } from '../../packages/canonical-model/src/taken-billing-words.js';
+import { creditFreesSentence } from '../../packages/postgres-provider/src/open-item-capability-executor.js';
 import { firstPartyAuthored } from '../helpers/customization-fixture.js';
 import {
   agreedField,
@@ -819,18 +821,125 @@ test('an edited line counts drafts; a bill with a credit is voided after it', ()
       }),
       'Kit on Order 1 changed after it was billed. 35.00 stays billed on CB-1; 25.00 is on the draft customer bill of CAD 25.00; nothing more of it is to bill.',
     );
-  const none = { credited: false, unmeasured: false, offered: false };
-  assert.equal(billAdvice('CB-1', '2', none), 'Void CB-1');
+  // As they are stored: 18 places, which no press may stumble over.
+  assert.ok(
+    changedLineSentence({
+      ...line,
+      left: '2.000000000000000000',
+      takenLeft: '0.000000000000000000',
+    }).endsWith('2 EA of 12 EA is still to bill, at 5 each, once it is taken.'),
+  );
+  const none = {
+    credited: false,
+    amounts: [],
+    creditable: true,
+    offered: false,
+  };
+  assert.equal(billAdvice('CB-1', '2', none), 'Void CB-1.');
   assert.equal(
     billAdvice('CB-1', '2', { ...none, credited: true }),
-    'Void the credit first, then the bill',
+    'Void the credit first, then the bill.',
   );
   assert.equal(
     billAdvice('CB-1', '2', { ...none, offered: true }),
-    'Credit 2 of it by quantity, or void CB-1',
+    'Credit 2 of it by quantity, or void CB-1.',
   );
   assert.equal(
     billAdvice('CB-1', '1', { ...none, offered: true, credited: true }),
-    'Credit 1 more of it by quantity, or void the credit first, then the bill',
+    'Credit 1 more of it by quantity, or void the credit first, then the bill.',
   );
+});
+
+test('a credit without a quantity is settled first; nobody is asked for more', () => {
+  const one = {
+    credited: true,
+    amounts: [{ number: 'CN-1', cents: 1000n }],
+    creditable: true,
+    offered: true,
+  };
+  const said =
+    'CN-1 took back 10.00 without saying how many. If it was for these goods, void it and give it again with the quantity 2. If it was only a price reduction, credit the 2 by quantity.';
+  assert.equal(
+    billAdvice('CB-1', '2', one),
+    said,
+    'more credit is asked for beside one without a quantity',
+  );
+  const page = { ...one, standing: [], back: '2', stillOut: '0' };
+  assert.ok(
+    billedMoreThanOutSentence('Line 1', '7', '5', 'EA', page).endsWith(
+      `an issued one is corrected like this: ${said}`,
+    ),
+  );
+  // Nothing of the line is left to credit: the second way is not offered.
+  assert.equal(
+    billAdvice('CB-1', '2', {
+      ...one,
+      amounts: [{ number: 'CN-1', cents: 3500n }],
+      creditable: false,
+    }),
+    'CN-1 took back 35.00 without saying how many. If it was for these goods, void it and give it again with the quantity 2. If it was only a price reduction, do the same: nothing else of that line is left to credit.',
+  );
+  // Without the right to read credit notes: no number, no amount, no hint.
+  assert.equal(
+    billAdvice('CB-1', '2', {
+      ...one,
+      amounts: [{ number: null, cents: null }],
+      creditable: false,
+    }),
+    said.replace('CN-1 took back 10.00', 'A credit note took back an amount'),
+  );
+  assert.equal(
+    billAdvice('CB-1', '2', {
+      ...one,
+      amounts: [...one.amounts, { number: 'CN-2', cents: 50n }],
+    }),
+    'CN-1 took back 10.00 and CN-2 took back 0.50 without saying how many. If they were for these goods, void them and give them again with the quantity 2. If they were only a price reduction, credit the 2 by quantity.',
+  );
+  // No credit note here can name a quantity: only the void is left.
+  assert.equal(
+    billAdvice('CB-1', '2', { ...one, offered: false }),
+    'CN-1 took back 10.00 without saying how many. Void the credit first, then the bill.',
+  );
+});
+
+test('the review of a credit asks how many came back, and counts the last cent', () => {
+  const third = {
+    line: 'a',
+    taken: '1',
+    amount: '3.33',
+    claimed: '3',
+    claimedMinor: '1000',
+    earlier: '0',
+    earlierMinor: '0',
+  };
+  const ask = 'How many came back? Leave it empty only for a price reduction.';
+  assert.ok(creditFreesSentence('CAD', [third]).startsWith(`${ask} This`));
+  assert.doesNotMatch(creditFreesSentence('CAD', [third]), /gives back/u);
+  const last = { ...third, earlier: '2', earlierMinor: '666' };
+  assert.match(
+    creditFreesSentence('CAD', [last]),
+    /1 of 3 is the last of it, with CAD 3\.34 left to credit, and this credit gives back CAD 3\.33\./u,
+  );
+  assert.doesNotMatch(
+    creditFreesSentence('CAD', [{ ...last, amount: '3.34' }]),
+    /gives back/u,
+  );
+  // Two lines of one credit on one bill line are one part.
+  assert.doesNotMatch(
+    creditFreesSentence('CAD', [
+      { ...third, earlier: '1', earlierMinor: '333' },
+      { ...third, earlier: '1', earlierMinor: '333', amount: '3.34' },
+    ]),
+    /gives back/u,
+  );
+  assert.ok(
+    creditFreesSentence('CAD', [{ ...third, taken: null }]).startsWith(
+      `${ask} This credit names no quantity. The credited lines stay billed`,
+    ),
+  );
+  assert.match(
+    creditFreesSentence('CAD', [third, { ...third, line: 'b', taken: null }]),
+    /1 of the lines names no quantity\./u,
+  );
+  assert.match(creditFreesSentence('CAD', []), /^The credited lines stay/u);
 });

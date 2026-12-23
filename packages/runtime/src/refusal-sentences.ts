@@ -472,11 +472,11 @@ export const SUPPLY_REFUSALS: Readonly<Record<string, string>> = Object.freeze({
   'openItem.supplyOverTaken':
     'Some of what this bill charges for has come back to stock. Press the billing button on the record it came from again, then issue the bill.',
   'openItem.supplyReturnedUnsettled':
-    'Goods already billed on this line came back. Credit the quantity that came back, or void that bill, before billing more of the line.',
+    'Goods already billed on this line came back, and their bill still charges for them. Press the button again: it says how that is corrected before more of the line is billed.',
   'openItem.supplyBilledOtherWay':
     'This line is already billed another way, in full or by what was taken. Void that bill first.',
   'openItem.creditVoidBilledSince':
-    'After this credit, more of the same order line was billed or drafted in its place. Void that bill, or take the line off its draft, and then void this credit.',
+    'After this credit, more of the same order line was billed or drafted in its place. Void that bill first; while it is still a draft, issue it and then void it. After that this credit can be voided.',
 });
 
 export function supplyRefusalSentence(error: unknown): string | null {

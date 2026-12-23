@@ -115,7 +115,7 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
       async () => {
         await putBack(firstSlip);
         const standing =
-          'Seal kit on Order 1: 7 EA taken on Order 1/1 is billed on CB-000001, but 7 of it came back. Void CB-000001 to correct it.';
+          'Seal kit on Order 1: 7 EA taken on Order 1/1 is billed on CB-000001, but 7 of it came back. Void CB-000001.';
         for (const time of ['first', 'second'])
           assert.equal(
             await refusal(press(first.id)),
@@ -132,7 +132,7 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
         await ship(first.id);
         assert.equal(
           await refusal(press(first.id)),
-          `${standing} 7 of Seal kit on CB-000001 came back. Void that bill before billing more of this line.`,
+          `${standing} 7 of Seal kit on CB-000001 came back, so no more of this line is billed yet. Void that bill.`,
         );
         await invoke(`${BILL}_action_void`, {
           recordId: firstBill,

@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import { DOCGEN_CAPABILITY } from '../../canonical-model/src/document-generation.js';
+import type { AmountCredit } from '../../canonical-model/src/taken-billing-words.js';
 import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import {
@@ -93,6 +94,71 @@ export const creditsByQuantity = (
       credits?.quantityFieldId !== undefined &&
       credits.invoice.entityId === documentEntityId,
   );
+
+/** The credit notes that take back lines of bills, of any kind of bill. */
+export const creditTypesOf = (operationPayload: unknown) =>
+  invoiceTypesOf(operationPayload, '').filter(
+    ({ item }) => item.credits !== undefined,
+  );
+
+/** One credit without a quantity, as `open_item_supplied_by_key_prefix` has it. */
+export interface UnmeasuredCredit {
+  readonly credit: string;
+  readonly amountMinor: string;
+}
+
+/**
+ * The numbers of those credits, looked up only in the kinds of credit note in
+ * `types`: the caller names those the person may read, lines included.
+ */
+export async function creditNumbers(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  types: readonly OpenItemIssueBinding[],
+  scope: Scope,
+  credits: readonly UnmeasuredCredit[],
+): Promise<ReadonlyMap<string, string>> {
+  const numbers = new Map<string, string>();
+  if (!credits.length) return numbers;
+  for (const { item } of types) {
+    const entity = storage.entities.find((e) => e.entityId === item.entityId);
+    const number = entity?.columns.find(
+      (c) => c.canonicalFieldId === item.numberFieldId,
+    )?.physicalName;
+    if (!entity || !number)
+      throw new Error(`credits: storage is missing ${item.entityId}`);
+    const { rows } = await withModuleRuntimeRole(client, () =>
+      client.query<{ id: string; number: string | null }>(
+        `SELECT record_id::text AS id, ${identifier(number)}::text AS number
+           FROM ${fulfillmentTable(entity)}
+          WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])`,
+        [
+          scope.tenantId,
+          scope.environmentId,
+          credits.map(({ credit }) => credit),
+        ],
+      ),
+    );
+    for (const row of rows) if (row.number) numbers.set(row.id, row.number);
+  }
+  return numbers;
+}
+
+/** The credits of one bill line, in the words of `amountCreditSentence`. */
+export const amountsOf = (
+  credits: readonly UnmeasuredCredit[],
+  numbers: ReadonlyMap<string, string>,
+): readonly AmountCredit[] => {
+  const sums = new Map<string, bigint>();
+  for (const { credit, amountMinor } of credits)
+    sums.set(credit, (sums.get(credit) ?? 0n) + BigInt(amountMinor));
+  return [...sums].map(([credit, cents]) => {
+    const number = numbers.get(credit);
+    return number === undefined
+      ? { number: null, cents: null }
+      : { number, cents };
+  });
+};
 
 /** What a person must be able to read to be told what a draft comes to. */
 export const draftReads = ({ item }: OpenItemIssueBinding) => [

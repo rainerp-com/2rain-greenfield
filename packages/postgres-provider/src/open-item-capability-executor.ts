@@ -68,7 +68,10 @@ import {
   recordCreations,
   recordTransitions,
 } from './record-creation-occurrences.js';
-import { decimalUnits } from '../../canonical-model/src/line-stock.js';
+import {
+  decimalUnits,
+  unitsDecimal,
+} from '../../canonical-model/src/line-stock.js';
 import { supplyRefusalSentence } from '../../runtime/src/refusal-sentences.js';
 import { serviceUseFence } from './service-use-fence.js';
 import {
@@ -176,36 +179,75 @@ const INVOICE_CREDITED =
 const CREDIT_KEEPS_BILLED =
   'The credited lines stay billed: the same work or goods cannot be billed again from their source unless the invoice itself is voided.';
 /** BILL-TAKEN-1: one credit line on what was billed by what was taken (0243). */
-interface CreditedClaim {
+export interface CreditedClaim {
+  /** The bill line it takes something back of. */
+  readonly line: string;
   /** Null: an amount without a quantity. */
   readonly taken: string | null;
   readonly amount: string;
   readonly claimed: string;
   readonly claimedMinor: string;
+  /** What live credits took back of the line before, and their amount. */
+  readonly earlier: string;
+  readonly earlierMinor: string;
 }
+/** BILL-TAKEN-1: asked at the review of every credit of a line that bills goods. */
+const HOW_MANY =
+  'How many came back? Leave it empty only for a price reduction.';
 /** What a credit frees, said at its review: never more than its quantities. */
 export function creditFreesSentence(
   currency: string,
   claims: readonly CreditedClaim[],
 ): string {
+  if (!claims.length) return CREDIT_KEEPS_BILLED;
   const quantities = claims.flatMap((c) =>
     c.taken === null ? [] : [{ ...c, taken: c.taken }],
   );
-  if (!quantities.length) return CREDIT_KEEPS_BILLED;
-  const amounts = quantities.flatMap(
-    ({ taken, amount, claimed, claimedMinor }) => {
-      // What this much was billed at, to the cent; a fee kept back is allowed.
-      const [q, of] = [decimalUnits(taken), decimalUnits(claimed)];
-      const share = (2n * BigInt(claimedMinor) * q + of) / (2n * of);
-      const given = units(amount, 2);
-      return given === null || given === share
+  const empty = claims.length - quantities.length;
+  const asked = empty
+    ? `${HOW_MANY} ${
+        quantities.length
+          ? `${String(empty)} of the lines ${empty === 1 ? 'names' : 'name'} no quantity.`
+          : 'This credit names no quantity.'
+      }`
+    : HOW_MANY;
+  if (!quantities.length) return `${asked} ${CREDIT_KEEPS_BILLED}`;
+  const money = (minor: bigint) => `${currency} ${decimal(minor, 2)}`;
+  const amounts = [...new Set(quantities.map((c) => c.line))].flatMap(
+    (line) => {
+      const all = claims.filter((c) => c.line === line);
+      const { claimed, claimedMinor, earlier, earlierMinor } = all[0]!;
+      const sum = (values: readonly bigint[]) =>
+        values.reduce((n, v) => n + v, 0n);
+      const of = decimalUnits(claimed);
+      const taken = sum(
+        all.flatMap((c) => (c.taken === null ? [] : [decimalUnits(c.taken)])),
+      );
+      const given = (blank: boolean) =>
+        sum(
+          all
+            .filter((c) => (c.taken === null) === blank)
+            .map((c) => units(c.amount, 2) ?? 0n),
+        );
+      // The last of a line is compared with what is left of its amount, so
+      // three thirds of 10.00 are never 9.99 without a word.
+      const last = taken + decimalUnits(earlier) === of;
+      const share = last
+        ? BigInt(claimedMinor) - BigInt(earlierMinor) - given(true)
+        : // What this much was billed at, to the cent; a fee kept back is allowed.
+          (2n * BigInt(claimedMinor) * taken + of) / (2n * of);
+      const quantity = `${unitsDecimal(taken)} of ${claimed}`;
+      return given(false) === share
         ? []
         : [
-            `${taken} of ${claimed} was billed at ${currency} ${decimal(share, 2)}, and this credit gives back ${currency} ${decimal(given, 2)}.`,
+            last && decimalUnits(earlier) > 0n
+              ? `${quantity} is the last of it, with ${money(share)} left to credit, and this credit gives back ${money(given(false))}.`
+              : `${quantity} was billed at ${money(share)}, and this credit gives back ${money(given(false))}.`,
           ];
     },
   );
   return [
+    asked,
     `This credit takes back ${quantities.map((c) => `${c.taken} of ${c.claimed} billed`).join(', ')}: that much no longer counts as billed. Goods that came back can be billed again only when they are sent again.`,
     ...amounts,
     'Any other line, or a line without a quantity, stays billed unless the invoice itself is voided.',

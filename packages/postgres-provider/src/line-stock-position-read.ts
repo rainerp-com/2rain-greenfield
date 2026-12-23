@@ -19,7 +19,7 @@ import {
 import {
   comparedAmounts,
   type ComparedAmounts,
-  type BillCredit,
+  type LineCredits,
   handTypedSentences,
   notFromStockSentence,
   lineTotalSentences,
@@ -48,9 +48,14 @@ import { withTrustedRequestRead } from './request-context.js';
 import { storageOf } from './charge-so-far.js';
 import { handTypedBills, issueOf } from './docgen-hand-typed.js';
 import {
+  amountsOf,
+  creditNumbers,
   creditsByQuantity,
+  creditTypesOf,
   draftedElsewhere,
+  draftReads,
   invoiceTypesOf,
+  type UnmeasuredCredit,
 } from './docgen-open-drafts.js';
 import {
   frozenLineStockBindings,
@@ -330,7 +335,7 @@ async function billedQuantities(
   lineIds: readonly string[],
 ): Promise<ReadonlyMap<
   string,
-  { readonly quantity: string; readonly credit?: BillCredit }
+  { readonly quantity: string; readonly credit?: LineCredits }
 > | null> {
   const targets = takenButtons(view, binding, takeOperationId).map(
     (button) => button.documentEntityId,
@@ -349,9 +354,20 @@ async function billedQuantities(
     binding.host.lines,
     hostId,
   ]).slice(0, -1)},`;
-  // Before the read opens: one request never holds two connections.
+  // Before the read opens: one request never holds two connections. A credit
+  // note is told by number and amount only to a person who may read it.
+  const toldCredits: ReturnType<typeof creditTypesOf>[number][] = [];
+  for (const type of creditTypesOf(view.projections.operation.payload)) {
+    const answers: string[] = [];
+    for (const entityId of draftReads(type))
+      answers.push(
+        await queries.previewEligibility(view, getOf(entityId), company),
+      );
+    if (answers.every((answer) => answer === 'eligible'))
+      toldCredits.push(type);
+  }
   const storage = await storageOf(pool, view);
-  const { claims, whole } = await withTrustedRequestRead(
+  const { claims, whole, numbers } = await withTrustedRequestRead(
     pool,
     trustedContextForRequestRuntimeView(view),
     async (client) => {
@@ -362,12 +378,17 @@ async function billedQuantities(
           quantity: string | null;
           issued: boolean;
           credited: string;
-          unmeasured: boolean;
+          credited_minor: string;
+          amount_minor: string | null;
+          unmeasured: readonly UnmeasuredCredit[];
+          out: string;
         }>(
           `SELECT s.line_id::text AS id, to_jsonb(s)->>'origin_line_id' AS line,
                   trim_scale((to_jsonb(s)->>'quantity')::numeric - s.credited)::text AS quantity, s.issued,
-                  trim_scale(s.credited)::text AS credited, s.credited_unmeasured AS unmeasured
+                  trim_scale(s.credited)::text AS credited, s.credited_unmeasured AS unmeasured,
+                  s.credited_minor::text, s.amount_minor::text, trim_scale(coalesce(o.quantity_out, 0))::text AS out
              FROM platform.open_item_supplied_by_key_prefix($1,$2,$3) s
+             LEFT JOIN LATERAL north_star_internal.stock_line_out($2, ARRAY[s.quantity_line_id]) o ON true
             WHERE NOT s.released`,
           [DOCGEN_CAPABILITY, company, prefix],
         )
@@ -394,23 +415,49 @@ async function billedQuantities(
       return {
         claims: claims.filter((claim) => at?.get(claim.id)?.live !== false),
         whole: new Set(whole.rows.map((row) => row.line)),
+        numbers: await creditNumbers(
+          client,
+          storage,
+          toldCredits,
+          trustedContextForRequestRuntimeView(view),
+          claims.flatMap((claim) => claim.unmeasured),
+        ),
       };
     },
   );
   const sums = new Map<string, bigint>();
-  const credits = new Map<string, BillCredit>();
+  const credits = new Map<string, LineCredits>();
   const offered = targets.some((document) =>
     creditsByQuantity(view.projections.operation.payload, document),
   );
   // What credit notes took back by quantity is off `quantity` already.
-  for (const { line, quantity, credited, unmeasured } of claims) {
+  for (const claim of claims) {
+    const { line, quantity, unmeasured } = claim;
     if (line === null || quantity === null) return null;
     sums.set(line, (sums.get(line) ?? 0n) + decimalUnits(quantity));
     const before = credits.get(line);
+    const more = decimalUnits(quantity) - decimalUnits(claim.out);
+    const amounts = amountsOf(unmeasured, numbers);
+    // What came back, where a credit without a quantity stands on that bill.
+    const back = more > 0n && amounts.length ? more : 0n;
+    const left = unmeasured.reduce(
+      (n, c) => n - BigInt(c.amountMinor),
+      BigInt(claim.amount_minor ?? '0') - BigInt(claim.credited_minor),
+    );
     credits.set(line, {
-      credited: !!before?.credited || unmeasured || credited !== '0',
-      unmeasured: !!before?.unmeasured || unmeasured,
+      credited:
+        !!before?.credited || amounts.length > 0 || claim.credited !== '0',
       offered,
+      // Those of bills whose goods came back; the rest only stand.
+      amounts: [...(before?.amounts ?? []), ...(back ? amounts : [])],
+      standing: [...(before?.standing ?? []), ...(back ? [] : amounts)],
+      creditable: (before?.creditable ?? true) && (!back || left > 0n),
+      back: unitsDecimal(decimalUnits(before?.back ?? '0') + back),
+      // Credited by quantity, and never came back.
+      stillOut: unitsDecimal(
+        decimalUnits(before?.stillOut ?? '0') +
+          (claim.credited !== '0' && more < 0n ? -more : 0n),
+      ),
     });
   }
   return new Map(

@@ -17,7 +17,9 @@
 --     no longer counts in 3. It frees exactly that much, never the quantity
 --     line itself (1), and a credit without a quantity frees nothing. Voided,
 --     it counts again; the void is refused when something of the origin line
---     was supplied after the credit and would not have been without it.
+--     was supplied after the credit and would not have been without it. A later
+--     credit of the same line stands in for an earlier one, so it answers for
+--     what was supplied because of the earlier one too.
 -- A return takes no lock: whichever commits first, the issue refuses, or the
 -- issued bill stands and a correction is due. No return is ever blocked.
 ALTER TABLE platform.open_item_supplied_lines
@@ -60,7 +62,8 @@ DECLARE origin text; BEGIN
 
 -- Rule 6: what credit notes took back of claimed lines, one row per credit line,
 -- written when the credit is issued and closed when it is void. It is no claim.
--- "beside": the other live claims of the origin line when it was written.
+-- "beside": the live claims of the origin line that were there without any
+-- credit of this line: what another live credit of it leaves out stays out.
 CREATE TABLE platform.open_item_credited_claims (
   tenant_id uuid NOT NULL,
   environment_id uuid NOT NULL,
@@ -104,12 +107,15 @@ $$;
 -- are stored now. "quantity" is null where none was given or none is declared.
 CREATE FUNCTION north_star_internal.open_item_credit_claims(item jsonb, storage jsonb, credit uuid)
 RETURNS TABLE(credit_line_id uuid, line_id uuid, company uuid, origin uuid, taken numeric, amount numeric,
-  claimed numeric, claimed_minor bigint, earlier numeric)
+  claimed numeric, claimed_minor bigint, earlier numeric, earlier_minor bigint)
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE names jsonb := north_star_internal.open_item_credit_names(storage, item#>>'{lines,entityId}');
   quantity text := names#>>ARRAY['at', item#>>'{credits,quantityFieldId}']; BEGIN
   RETURN QUERY EXECUTE format('SELECT l.record_id, s.line_id, s.legal_entity_id, s.origin_line_id, %s, l.%I::numeric,
-      s.quantity, s.amount_minor, north_star_internal.open_item_credited(s.line_id, $3)
+      s.quantity, s.amount_minor, north_star_internal.open_item_credited(s.line_id, $3),
+      (SELECT coalesce(sum(p.amount_minor), 0)::bigint FROM platform.open_item_credited_claims p
+        WHERE (p.tenant_id, p.environment_id, p.line_id) = (s.tenant_id, s.environment_id, s.line_id)
+          AND p.released_at IS NULL AND p.credit_id <> $3)
     FROM north_star_module.%I l JOIN platform.open_item_supplied_lines s
       ON (s.tenant_id, s.environment_id, s.legal_entity_id, s.line_id) = (l.tenant_id, l.environment_id, l.legal_entity_id, l.%I)
     WHERE (l.tenant_id, l.environment_id, l.%I) = ($1, $2, $3) AND l.archived_at IS NULL
@@ -256,7 +262,10 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
         SELECT tenant, environment, c.company, item, c.credit_line_id, c.line_id, c.taken, round(c.amount * 100)::bigint,
           ARRAY(SELECT o.line_id FROM platform.open_item_supplied_lines o
             WHERE (o.tenant_id, o.environment_id, o.legal_entity_id, o.origin_line_id) = (tenant, environment, c.company, c.origin)
-              AND o.released_at IS NULL)
+              AND o.released_at IS NULL
+              AND NOT EXISTS (SELECT FROM platform.open_item_credited_claims p
+                WHERE (p.tenant_id, p.environment_id, p.line_id) = (tenant, environment, c.line_id)
+                  AND p.released_at IS NULL AND p.quantity IS NOT NULL AND o.line_id <> ALL (p.beside)))
         FROM north_star_internal.open_item_credit_claims(note, storage, item) c; END IF;
   ELSIF g.capability_id = 'northstar.openitem:capability.open_item_void' AND lines IS NULL THEN
     PERFORM north_star_internal.open_item_lock_origins(ARRAY(
@@ -288,7 +297,7 @@ DECLARE facts jsonb := north_star_internal.open_item_post_credit_facts(binding, 
   IF NOT coalesce(binding#>'{item,credits}' ? 'quantityFieldId', false) OR facts IS NULL THEN RETURN facts; END IF;
   RETURN facts || jsonb_build_object('creditedClaims', (SELECT coalesce(jsonb_agg(jsonb_build_object(
       'taken', trim_scale(c.taken)::text, 'amount', c.amount::text, 'claimed', trim_scale(c.claimed)::text,
-      'claimedMinor', c.claimed_minor::text, 'earlier', trim_scale(c.earlier)::text, 'line', c.line_id) ORDER BY c.credit_line_id), '[]')
+      'claimedMinor', c.claimed_minor::text, 'earlier', trim_scale(c.earlier)::text, 'earlierMinor', c.earlier_minor::text, 'line', c.line_id) ORDER BY c.credit_line_id), '[]')
     FROM north_star_internal.open_item_credit_claims(binding->'item', storage, item_id) c)); END $$;
 ALTER FUNCTION north_star_internal.open_item_post_plan(jsonb,uuid,uuid,jsonb,jsonb) RENAME TO open_item_post_credit_plan;
 CREATE FUNCTION north_star_internal.open_item_post_plan(binding jsonb, company uuid, item_id uuid, facts jsonb, components jsonb)
@@ -307,7 +316,8 @@ DECLARE plan jsonb; over record; BEGIN
   RETURN plan || jsonb_build_object('postingDigest', encode(sha256(convert_to(plan::text, 'UTF8')), 'hex')); END $$;
 
 -- 0159's reader of a supplier's rows, now with the claim and what credits took
--- back of it ("credited_unmeasured": a live credit of the line has no quantity). PostgreSQL cannot
+-- back of it ("credited_unmeasured": each live credit of the line without a
+-- quantity, with its amount). PostgreSQL cannot
 -- add result columns in place, so the function is replaced and 0159's one
 -- grant (EXECUTE, to the same role) is stated again.
 DROP FUNCTION platform.open_item_supplied_by_key_prefix(text, uuid, text);
@@ -315,7 +325,7 @@ CREATE FUNCTION platform.open_item_supplied_by_key_prefix(supplier text, company
 RETURNS TABLE(line_id uuid, item_id uuid, line_revision bigint, supply_key text, counterparty_id uuid, currency text,
   sources jsonb, header_fence jsonb, hold jsonb, declaration_digest text, earned_through date, issued boolean,
   released boolean, quantity_line_id uuid, origin_line_id uuid, quantity numeric, amount_minor bigint,
-  credited numeric, credited_minor bigint, credited_unmeasured boolean)
+  credited numeric, credited_minor bigint, credited_unmeasured jsonb)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT s.line_id, s.item_id, s.line_revision, s.supply_key, s.counterparty_id, s.currency, s.sources, s.header_fence,
          s.hold, s.declaration_digest, s.earned_through, s.issued_at IS NOT NULL, s.released_at IS NOT NULL,
@@ -323,7 +333,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
          north_star_internal.open_item_credited(s.line_id), c.amount_minor, c.unmeasured
     FROM platform.open_item_supplied_lines s
     CROSS JOIN LATERAL (SELECT coalesce(sum(q.amount_minor) FILTER (WHERE q.quantity IS NOT NULL), 0)::bigint AS amount_minor,
-          coalesce(bool_or(q.quantity IS NULL), false) AS unmeasured
+          coalesce(jsonb_agg(jsonb_build_object('credit', q.credit_id, 'amountMinor', q.amount_minor::text)
+            ORDER BY q.credited_at, q.credit_line_id) FILTER (WHERE q.quantity IS NULL), '[]') AS unmeasured
         FROM platform.open_item_credited_claims q
         WHERE (q.tenant_id, q.environment_id, q.line_id) = (s.tenant_id, s.environment_id, s.line_id) AND q.released_at IS NULL) c
     WHERE (s.tenant_id, s.environment_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())

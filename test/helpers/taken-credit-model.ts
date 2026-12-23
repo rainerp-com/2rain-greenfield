@@ -4,6 +4,10 @@
  * step is accepted, and what then counts as billed. One order line, whole
  * quantities, 5.00 each. `walk` makes the steps, some of them two at once;
  * `afterwards` gives every state that running them one after the other allows.
+ *
+ * It does not know by which rule a credit's void is refused. It knows only
+ * what must be true (`neverAbove`): live bills less live credited quantity
+ * were not above the goods out when the last of them was billed.
  */
 export interface Model {
   readonly ordered: number;
@@ -23,6 +27,8 @@ interface Claim {
   readonly edits: number;
   /** Claims issued together are on one bill. */
   readonly bill: number;
+  /** What every slip had out at the press that drafted it. */
+  readonly seen: readonly number[];
 }
 interface Credit {
   readonly at: number;
@@ -30,8 +36,6 @@ interface Credit {
   readonly claim: number;
   readonly quantity: number;
   readonly live: boolean;
-  /** How many claims there were: a later one was billed after it. */
-  readonly before: number;
 }
 
 export type Step =
@@ -60,6 +64,22 @@ const over = (m: Model, claim: number, but?: number) => {
 };
 const liveOn = (m: Model, slip: number) =>
   m.claims.findIndex((c) => c.live && c.slip === slip);
+
+/**
+ * The truth: of what is live now, no press billed more than was out then. Goods
+ * that come back later make a bill too high, but nobody billed them twice.
+ */
+export const neverAbove = (m: Model): boolean =>
+  m.claims.every(
+    (last, k) =>
+      !last.live ||
+      m.claims
+        .slice(0, k + 1)
+        .reduce(
+          (n, c, at) => n + (c.live ? c.quantity - credited(m, at) : 0),
+          0,
+        ) <= last.seen.reduce((n, out) => n + out, 0),
+  );
 
 /** Nothing live is more than what is out, and all that is out is claimed. */
 export const billable = (m: Model): boolean =>
@@ -124,6 +144,7 @@ export function after(m: Model, step: Step): Model | undefined {
             live: true,
             edits,
             bill: 0,
+            seen: m.slips,
           })),
         ],
       };
@@ -142,23 +163,18 @@ export function after(m: Model, step: Step): Model | undefined {
                 claim,
                 quantity: step.quantity,
                 live: true,
-                before: m.claims.length,
               },
             ],
           };
     }
     case 'voidCredit': {
       const c = m.credits.find((x) => x.at === step.credit && x.live);
-      if (
-        !c ||
-        (over(m, c.claim, c.at) &&
-          m.claims.some((x, k) => x.live && k >= c.before))
-      )
-        return undefined;
-      return {
+      if (!c) return undefined;
+      const next = {
         ...m,
         credits: m.credits.map((x) => (x === c ? { ...x, live: false } : x)),
       };
+      return neverAbove(next) ? next : undefined;
     }
     case 'voidBill': {
       const bill = m.claims[liveOn(m, step.slip)];
@@ -176,6 +192,21 @@ export function after(m: Model, step: Step): Model | undefined {
     }
   }
 }
+
+/**
+ * A void may be refused although it would have done no harm: goods of its bill
+ * line are back without it, and something else of the order line is billed.
+ * Voiding that other bill opens the way. Nothing else is refused without need.
+ */
+const carefully = (m: Model, step: Step): boolean => {
+  if (step.kind !== 'voidCredit') return false;
+  const c = m.credits.find((x) => x.at === step.credit && x.live);
+  return (
+    !!c &&
+    over(m, c.claim, c.at) &&
+    m.claims.some((x, k) => x.live && k !== c.claim)
+  );
+};
 
 /**
  * The states that agree with what was accepted. One step alone must be
@@ -201,10 +232,37 @@ export function afterwards(
       if (accepted[k]) {
         if (!next) return [];
         m = next;
-      } else if (next && steps.length === 1) return [];
+      } else if (next && steps.length === 1 && !carefully(m, steps[k]!))
+        return [];
     }
     return [m];
   });
+}
+
+/**
+ * One credit stands in for another, and both are voided: the second void would
+ * leave 10 billed for 8. Every size of it is refused at the void that does it.
+ */
+export function* standIn(
+  model: () => Model,
+  back = 2,
+): Generator<readonly Step[]> {
+  yield [{ kind: 'ship', quantity: 7 }];
+  yield [{ kind: 'press' }];
+  yield [{ kind: 'issue' }];
+  yield [{ kind: 'back', slip: 0, quantity: back }];
+  yield [{ kind: 'credit', slip: 0, quantity: back, at: 101 }];
+  yield [{ kind: 'ship', quantity: 3 }];
+  yield [{ kind: 'press' }];
+  yield [{ kind: 'issue' }];
+  yield [{ kind: 'credit', slip: 0, quantity: back, at: 102 }];
+  yield [{ kind: 'voidCredit', credit: 101 }];
+  yield [{ kind: 'voidCredit', credit: 102 }];
+  // Without the bill that took its place the same void goes through.
+  if (model().credits.some((c) => c.at === 102 && c.live)) {
+    yield [{ kind: 'voidBill', slip: 1 }];
+    yield [{ kind: 'voidCredit', credit: 102 }];
+  }
 }
 
 /** `length` turns from a fixed seed, each of one step or of two at once. */

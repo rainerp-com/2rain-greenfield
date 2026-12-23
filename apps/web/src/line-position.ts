@@ -4,8 +4,10 @@ import {
   type LineStockFigures,
 } from '../../../packages/canonical-model/src/line-stock.js';
 import {
+  amountCreditStands,
+  billAdvice,
   billedMoreThanOutSentence,
-  unmeasuredCreditSentence,
+  creditedStillOutSentence,
 } from '../../../packages/canonical-model/src/taken-billing-words.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 
@@ -130,21 +132,31 @@ export function linePositionWords(
       // BILL-TAKEN-1: a customer charged for goods they no longer have.
       ...position.lines.flatMap((line) => {
         const out = decimalUnits(line.taken) - decimalUnits(line.putBack);
-        const unmeasured = line.credit?.unmeasured
-          ? [unmeasuredCreditSentence(lineName(line))]
-          : [];
-        return line.billed != null && decimalUnits(line.billed) > out
-          ? [
-              billedMoreThanOutSentence(
-                lineName(line),
-                line.billed,
-                unitsDecimal(out),
-                line.unit,
-                line.credit,
-              ),
-              ...unmeasured,
-            ]
-          : unmeasured;
+        const name = lineName(line);
+        const { credit } = line;
+        const over = line.billed != null && decimalUnits(line.billed) > out;
+        return [
+          ...(over
+            ? [
+                billedMoreThanOutSentence(
+                  name,
+                  line.billed!,
+                  unitsDecimal(out),
+                  line.unit,
+                  credit,
+                ),
+              ]
+            : // More was taken since: the bill of what came back is still wrong.
+              credit?.amounts.length
+              ? [`${name}: ${billAdvice('that bill', credit.back, credit)}`]
+              : []),
+          ...(credit?.standing.length
+            ? [`${name}: ${amountCreditStands(credit.standing)}`]
+            : []),
+          ...(credit && decimalUnits(credit.stillOut) > 0n
+            ? [creditedStillOutSentence(name, credit.stillOut, line.unit)]
+            : []),
+        ];
       }),
     ],
   };
