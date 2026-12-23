@@ -287,8 +287,8 @@ export interface WaitProblem {
   readonly subject: string;
   readonly rule: string;
 }
-/** What one design may cost: well under a second. */
-const MAX_WORK = 1_000_000;
+/** What one design may cost, counted: about a second on a slow computer. */
+export const MAX_WAIT_WORK = 1_000_000;
 /** More rules and steps between record types than are followed. */
 export const TOO_MANY_WAITS = 'tooMany';
 
@@ -319,7 +319,7 @@ export function manyWaitProblem(
       const id = String(relation.relationId);
       return source && to ? [{ id, source, to }] : [];
     });
-  const budget = new WaitBudget(MAX_WORK);
+  const budget = new WaitBudget(MAX_WAIT_WORK);
   try {
     return (
       threeProblem(links, holdOf, budget, (three) => three.stepStuck()) ??
