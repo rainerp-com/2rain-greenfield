@@ -16,6 +16,7 @@ import {
 import {
   CREDIT_LINES_OPERATION_READER,
   creditUsedFor,
+  DOCUMENT_SENDING_OPERATION_READER,
 } from '../../packages/canonical-model/src/open-item.js';
 import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
 import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
@@ -116,6 +117,26 @@ test('a line credit reverses the invoice’s own account and is bound to its lin
     );
   assert.equal(floors(credited)[0], CREDIT_LINES_OPERATION_READER);
   assert.notEqual(floors(base)[0], CREDIT_LINES_OPERATION_READER);
+});
+
+test('BATCH-257: a line credit that also states its sending binds with both, under the later reader', () => {
+  const credited = structuredClone(apply(base, change()));
+  const credit = (
+    credited.openItems as { entityId: string; sending?: string }[]
+  ).find(({ entityId }) => entityId === ns + 'entity.custom_bill_credit')!;
+  credit.sending = 'marked';
+  const result = bind(credited);
+  assert.ok(result.status === 'bound', JSON.stringify(result));
+  const issue = result.binding.operations.get(
+    ns + 'operation.custom_bill_credit_action_issue',
+  );
+  assert.ok(issue?.bindingVersion === 'openItem.issue/v2');
+  assert.equal(issue.item.sending, 'marked');
+  assert.equal(issue.item.credits?.invoice.entityId, intent.target);
+  const floors = postingOperationReaderFloors(
+    normalizeApplicationPackage(withoutLineNumbers(credited) as never),
+  );
+  assert.equal(floors[0], DOCUMENT_SENDING_OPERATION_READER);
 });
 
 test('a typed credit counts with the line credits of its invoice, money received does not', () => {

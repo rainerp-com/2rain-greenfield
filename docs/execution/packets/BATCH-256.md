@@ -1,7 +1,7 @@
 # BATCH-256 — four finished pieces joined onto batch 255
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51229724316
 Branch `packet/BATCH-256` from `origin/packet/BATCH-255`, merged up to `1a9a3ae04`. Integrator lane: no new feature. Critical: migrations 0240 (what a role opens), 0241 (credits of an invoice), 0242 (stock a booking holds). Nobody is given a permission, role or grant; the owner may tick one new box on a role. Stops: none.
 
 ## Merges, each its own commit
