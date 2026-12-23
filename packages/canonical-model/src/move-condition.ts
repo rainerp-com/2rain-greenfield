@@ -465,6 +465,14 @@ export const MOVE_CONDITION_SENTENCES = Object.freeze({
       : seen.length === 0
         ? `No ${linkedType} record links to ${subject} yet, and one that is ${either(wanted)} has to.`
         : `${seen.map((one) => `${linkedType} ${one.title ?? 'without a name'} is ${one.state}`).join(', ')}${more ? `, and ${String(more)} more` : ''}. Every ${linkedType} record that links to ${subject} must be ${either(wanted)}.`,
+  /** More than one action can hold still; only live ones are counted. */
+  linkedHereMany: (
+    subject: string,
+    linkedType: string,
+    many: number,
+    most: number,
+  ) =>
+    `${String(many)} ${linkedType} records link to ${subject}, and one action can look at ${String(most)} at most. Archive those that are over, or have the rule only warn.`,
   /** FACTS-1: the lines on which something is left to count. */
   counted: (
     subject: string,
@@ -484,9 +492,14 @@ export const MOVE_CONDITION_SENTENCES = Object.freeze({
     `${subject} has no line that ${countedBy} could count.`,
   /** What remains is read with the person's own rights, so without them it is
    * not known, and not known is never "nothing left". */
-  countUnknown: (subject: string, may: boolean) =>
+  countUnknown: (
+    subject: string,
+    may: boolean,
+    /** The lines it is not known of; none when it is not known of any. */
+    lines: readonly string[] = [],
+  ) =>
     may
-      ? `Whether everything on ${subject} is counted could not be worked out: a line has no quantity or no unit.`
+      ? `Whether everything on ${subject} is counted could not be worked out${lines.length ? `: line ${lines.slice(0, 5).join(', ')}${lines.length > 5 ? ' and more' : ''} has no quantity or no unit, or was counted in a way that is no longer used` : ''}.`
       : `You may not see everything that decides whether ${subject} is counted in full. Ask somebody who may.`,
   /** FACTS-1: somebody holds what the fact is about at this very moment. */
   busy: (subject: string) =>

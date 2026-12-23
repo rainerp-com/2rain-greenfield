@@ -417,6 +417,8 @@ async function hangingOn<R extends QueryResultRow>(
     of: Storage['entities'][number],
     column: (fieldId: string) => string,
   ) => string,
+  /** `live`: leave the archived ones alone. */
+  which: 'all' | 'live' = 'all',
 ): Promise<readonly (R & { readonly id: string })[]> {
   const own = storage.entities.find((e) => e.entityId === given.entityId);
   const source = storage.entities.find((e) => e.entityId === sourceEntityId);
@@ -452,6 +454,7 @@ async function hangingOn<R extends QueryResultRow>(
               ${columns(source, column)}
          FROM north_star_module.${q(source.physicalTableName)} s
         WHERE ${here} AND s.${q(link.relationColumn.physicalName)} = $1
+          ${which === 'live' ? `AND s.${q(source.archive.archivedAtColumn)} IS NULL` : ''}
         ORDER BY s.${q(source.recordIdentity.column)}
         ${locks ? 'FOR SHARE NOWAIT' : ''}`,
       [given.recordId],
@@ -464,19 +467,44 @@ async function hangingOn<R extends QueryResultRow>(
   }
 }
 
-/** Every record that links here is in one of the wanted stages. */
+/** More records than this are not held still for one action. */
+export const MAX_LINKED_HERE = 500;
+
+/**
+ * Every record that links here is in one of the wanted stages.
+ *
+ * It looks first and holds nothing: one that is open answers at once, however
+ * many there are. Only when none is does a move that refuses hold them still
+ * (`hangingOn`) and look again. Archived ones are not asked about; one that is
+ * not over is held too, so that it is not brought back meanwhile, unless they
+ * are too many: then it counts as brought back afterwards.
+ */
 const linkedHereFact: Answer<'linkedHereIn'> = async (asked) => {
-  const { given, condition, names } = asked;
-  const rows = await hangingOn<{ state: string; company: string | null }>(
-    asked,
-    condition.relationId,
-    condition.sourceEntityId,
-    (of, column) =>
-      `${column(condition.sourceStateFieldId)}::text AS state,
-              ${of.legalEntity ? `s.${q(of.legalEntity.column)}::text` : 'NULL::text'} AS company`,
+  const { client, storage, given, condition, names } = asked;
+  const source = storage.entities.find(
+    (e) => e.entityId === condition.sourceEntityId,
   );
-  const unmet = rows.filter((row) => !condition.stateIds.includes(row.state));
-  if (!unmet.length && (rows.length || condition.whenNone)) return null;
+  const link = storage.relations.find(
+    (r) =>
+      r.relationId === condition.relationId &&
+      r.sourceEntityId === condition.sourceEntityId &&
+      r.targetEntityId === given.entityId,
+  );
+  const stage = source?.columns.find(
+    (c) => c.canonicalFieldId === condition.sourceStateFieldId,
+  );
+  if (!source || !link || !stage)
+    throw new Error(`move condition ${condition.relationId} has no storage`);
+  const state = `s.${q(stage.physicalName)}::text`;
+  const company = source.legalEntity
+    ? `s.${q(source.legalEntity.column)}::text`
+    : 'NULL::text';
+  const live = `s.${q(source.archive.archivedAtColumn)} IS NULL`;
+  const open = `COALESCE(${state} <> ALL($2::text[]), true)`;
+  const from = `FROM north_star_module.${q(source.physicalTableName)} s
+        WHERE s.tenant_id = north_star_internal.trusted_tenant_id()
+          AND s.environment_id = north_star_internal.trusted_environment_id()
+          AND s.${q(link.relationColumn.physicalName)} = $1`;
   const say = (
     seen: Parameters<typeof MOVE_CONDITION_SENTENCES.linkedHere>[3],
     more = 0,
@@ -488,18 +516,66 @@ const linkedHereFact: Answer<'linkedHereIn'> = async (asked) => {
       seen,
       more,
     );
-  if (
-    !names.mayRead(condition.readQueryId) ||
-    unmet.some((row) => row.company !== given.company)
-  )
-    return say(null);
-  const seen: { title: string | null; state: string }[] = [];
-  for (const row of unmet.slice(0, 3))
-    seen.push({
-      title: await names.title(condition.sourceEntityId, row.id),
-      state: names.state(condition.sourceEntityId, row.state),
-    });
-  return say(seen, unmet.length - seen.length);
+  /** Why it does not hold as the records are now, and how many there are. */
+  const look = async () => {
+    const { rows } = await client.query<{
+      live: number;
+      unmet: number;
+      buried: number;
+      elsewhere: boolean;
+      elsewhere_unmet: boolean;
+    }>(
+      `SELECT count(*) FILTER (WHERE ${live})::int AS live,
+              count(*) FILTER (WHERE ${live} AND ${open})::int AS unmet,
+              count(*) FILTER (WHERE NOT ${live} AND ${open})::int AS buried,
+              COALESCE(bool_or(${company} IS DISTINCT FROM $3::text) FILTER (WHERE ${live}), false) AS elsewhere,
+              COALESCE(bool_or(${company} IS DISTINCT FROM $3::text) FILTER (WHERE ${live} AND ${open}), false) AS elsewhere_unmet
+         ${from}`,
+      [given.recordId, condition.stateIds, given.company],
+    );
+    const found = rows[0]!;
+    const may = names.mayRead(condition.readQueryId);
+    const told = async () => {
+      if (!found.unmet && (found.live || condition.whenNone)) return null;
+      if (!may || found.elsewhere_unmet) return say(null);
+      const { rows: first } = await client.query<{ id: string; state: string }>(
+        `SELECT s.${q(source.recordIdentity.column)}::text AS id, ${state} AS state
+           ${from} AND ${live} AND ${open}
+          ORDER BY s.${q(source.recordIdentity.column)} LIMIT 3`,
+        [given.recordId, condition.stateIds],
+      );
+      const seen: { title: string | null; state: string }[] = [];
+      for (const row of first)
+        seen.push({
+          title: await names.title(condition.sourceEntityId, row.id),
+          state: names.state(condition.sourceEntityId, row.state),
+        });
+      return say(seen, found.unmet - seen.length);
+    };
+    return { ...found, may: may && !found.elsewhere, told: await told() };
+  };
+  const before = await look();
+  if (before.told || condition.otherwise !== 'refuse') return before.told;
+  if (before.live > MAX_LINKED_HERE)
+    return before.may
+      ? MOVE_CONDITION_SENTENCES.linkedHereMany(
+          given.subject,
+          names.type(condition.sourceEntityId),
+          before.live,
+          MAX_LINKED_HERE,
+        )
+      : say(null);
+  const held = await hangingOn(
+    asked,
+    condition.relationId,
+    condition.sourceEntityId,
+    () => 'NULL::text AS held',
+    before.live + before.buried > MAX_LINKED_HERE ? 'live' : 'all',
+  );
+  const now = await look();
+  // One added between the look and the lock is there now, and not yet held.
+  if (!now.told && now.live !== held.length) throw busy(given.subject);
+  return now.told;
 };
 
 /** Nothing is left to count on any line, by the one reader of what remains. */
@@ -517,31 +593,31 @@ const countedFact: Answer<'countedInFull'> = async (asked) => {
     return may
       ? MOVE_CONDITION_SENTENCES.countedNone(given.subject, condition.countedBy)
       : MOVE_CONDITION_SENTENCES.countUnknown(given.subject, false);
+  // Asked once for all lines of the record: revision 0 (migration 0257).
   const { rows } = await asRuntime(client, () =>
     client.query<{
-      id: string;
-      answer: { remaining: string; unit: string } | null;
-    }>(
-      `SELECT line::text AS id,
-              platform.progress_remaining($1,$2,$3,$4,line) AS answer
-         FROM unnest($5::uuid[]) AS line`,
-      [
-        given.releaseId,
-        given.view.pointer.fence,
-        condition.remainingQueryId,
-        given.company,
-        lines.map((line) => line.id),
-      ],
-    ),
+      answer: Record<string, { remaining: string; unit: string } | null> | null;
+    }>('SELECT platform.progress_remaining($1,$2,$3,$4,$5,0) AS answer', [
+      given.releaseId,
+      given.view.pointer.fence,
+      condition.remainingQueryId,
+      given.company,
+      given.recordId,
+    ]),
   );
-  const answers = new Map(rows.map((row) => [row.id, row.answer]));
+  const answers = rows[0]!.answer;
   const counted = lines.map((line, index) => ({
     number: line.number ?? String(index + 1),
-    left: answers.get(line.id) ?? null,
+    left: answers?.[line.id] ?? null,
   }));
   // Not known is never "nothing left".
-  if (counted.some((line) => line.left === null))
-    return MOVE_CONDITION_SENTENCES.countUnknown(given.subject, may);
+  const unknown = counted.filter((line) => line.left === null);
+  if (unknown.length)
+    return MOVE_CONDITION_SENTENCES.countUnknown(
+      given.subject,
+      may,
+      answers ? unknown.map((line) => line.number) : [],
+    );
   const open = counted.flatMap(({ number, left }) =>
     left!.remaining === '0' || left!.remaining.startsWith('-')
       ? []

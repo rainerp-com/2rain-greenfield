@@ -16,11 +16,17 @@ import { postingOperationReaderFloors } from '../../packages/canonical-model/src
 import {
   compiledMoveConditions,
   CompiledMoveConditions,
+  declaresRecordFacts,
   moveConditionProblem,
   RECORD_FACT_OPERATION_READER,
 } from '../../packages/canonical-model/src/move-condition.js';
+import { partsReads } from '../../packages/canonical-model/src/record-fact.js';
 import { mutualWaitProblem } from '../../packages/canonical-model/src/record-hold.js';
-import { applyCustomizationPatches } from '../../packages/customization/src/apply.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
+import {
+  applyCustomizationPatches,
+  customPermissionBindings,
+} from '../../packages/customization/src/apply.js';
 import { moveConditionLines } from '../../packages/customization/src/guard-move.js';
 import type { CustomizationTargets } from '../../packages/customization/src/index.js';
 import {
@@ -40,10 +46,12 @@ import {
   VISIT,
   visitsStep,
 } from '../helpers/record-facts-setup.js';
+import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
 import { composeReturnedUnit } from '../helpers/returned-unit-setup.js';
 import {
   companyInitial,
   entity,
+  link,
   normalized,
   relation,
   TYPES,
@@ -139,15 +147,15 @@ test('a release carries both new facts whole, on its own reader rung', () => {
   const definition = normalized(full.authored);
   for (const { c } of compiledOf(definition as unknown as Row))
     assert.ok(CompiledMoveConditions.safeParse(c).success);
+  // Provisional numbers: GREEN-TAG-1's three stand above this one until the
+  // join puts it on top, so the floor is asked for, not the number alone.
+  assert.ok(declaresRecordFacts(definition));
   assert.ok(
-    postingOperationReaderFloors(definition).includes(
+    Math.max(...postingOperationReaderFloors(definition)) >=
       RECORD_FACT_OPERATION_READER,
-    ),
   );
   assert.ok(
-    !postingOperationReaderFloors(normalized(bare.authored)).includes(
-      RECORD_FACT_OPERATION_READER,
-    ),
+    !declaresRecordFacts(normalized(bare.authored)),
     'a design without the facts asks for a newer reader',
   );
 });
@@ -324,4 +332,175 @@ test('a job that waits for its visits, and visits that wait for the job, are ref
   );
   assert.equal(mutualWaitProblem(full.authored), null);
   assert.equal(FACT_STEPS.length, 4);
+});
+
+/** What the owner reads when these changes come after the company's own. */
+const after = (...changes: readonly unknown[]) =>
+  applyCustomizationPatches(full.base, [
+    ...bare.changes.map((one) => one.patch),
+    ...changes.map(member),
+  ]);
+const refusedAs = (outcome: ReturnType<typeof after>, why: string) => {
+  assert.equal(outcome.status, 'refused', why);
+  return (outcome as { message: string }).message;
+};
+
+test('a job that waits for every visit, and a visit that closes the job, are refused in either order', async () => {
+  const everyVisit = {
+    ...FACT_RULES.close,
+    requires: { ...FACT_RULES.close.requires, states: ['Finished'] },
+  };
+  const closes = {
+    kind: 'addLinkedStep',
+    entity: entity(VISIT),
+    action: 'Finish',
+    link: relation(`${VISIT}_job`),
+    operation: `${NS}:operation.${job}_action_close`,
+  };
+  const why = 'two visits could never be finished, and it was accepted';
+  const said = refusedAs(after(everyVisit, closes), why);
+  assert.equal(
+    said,
+    '“Finish” on Visits also does “Close” on the linked Jobs, and “Close” on Jobs waits until every Visits record that links to it is Finished. With two open Visits records, neither could ever do “Finish”. Leave the linked step off and do “Close” by hand, or let the rule only warn.',
+  );
+  assert.equal(refusedAs(after(closes, everyVisit), why), said);
+  // "Cancelled" ticked too does not finish either of them.
+  assert.match(
+    refusedAs(after(closes, FACT_RULES.close), why),
+    /With two open Visits records, neither could ever do “Finish”/u,
+  );
+  // A rule that only warns stops nobody.
+  assert.equal(
+    after(closes, { ...everyVisit, otherwise: 'warn' }).status,
+    'applied',
+  );
+  // The form and the assistant write the same rule, so they read the same.
+  const target = targets.guardMoves!.find((t) => t.entityId === entity(job))!;
+  const formed = {
+    kind: 'guardMove',
+    entity: entity(job),
+    action: 'Close',
+    requires: ownWorkSubmission(target, {
+      requires: 'linkedHereIn',
+      linkedHere: relation(`${VISIT}_job`),
+      [`stage:${stage('finished')}`]: 'on',
+      whenNone: 'allow',
+    } as never),
+  };
+  assert.equal(refusedAs(after(closes, formed), why), said);
+  const drafted = await assistant({
+    kind: 'guardMove',
+    entity: entity(job),
+    action: target.moves.find((m) => m.label === 'Close')!.operationId,
+    linkedHereIn: {
+      link: relation(`${VISIT}_job`),
+      states: [stage('finished')],
+      whenNone: 'allow',
+    },
+  });
+  assert.ok('status' in drafted && drafted.status === 'parsed');
+  assert.equal(refusedAs(after(closes, drafted.patch), why), said);
+  // The compiler, whatever wrote the design.
+  const stepped = after(closes);
+  const ruled = after(everyVisit);
+  assert.ok(stepped.status === 'applied' && ruled.status === 'applied');
+  const tampered = structuredClone(stepped.authored) as unknown as Row;
+  const machineOf = (of: unknown) =>
+    ((of as Row).stateMachines as Row[]).find((m) =>
+      String(m.machineId).endsWith(`machine.${job}`),
+    )!;
+  for (const move of machineOf(tampered).transitions as Row[]) {
+    const conditions = (machineOf(ruled.authored).transitions as Row[]).find(
+      (one) => one.transitionId === move.transitionId,
+    )?.conditions;
+    if (conditions) move.conditions = conditions;
+  }
+  tampered.package = full.base.package;
+  assert.throws(
+    () =>
+      nextPlatformRelease(
+        readCompiledRelease('apps/web/release/app.compiled'),
+        tampered as never,
+        customPermissionBindings(tampered as never),
+      ),
+    /neither could ever do “Finish”/u,
+    'the compiler accepted a rule over many records that waits for itself',
+  );
+});
+
+test('a whole that waits for its parts and parts that wait for the whole are refused in either order', () => {
+  const partOf = link(entity(job), 'Part of', entity(job), false);
+  const down = {
+    kind: 'guardMove',
+    entity: entity(job),
+    action: 'Close',
+    requires: {
+      kind: 'linkedHereIn',
+      link: relation(`${job}_part_of`),
+      states: ['Closed'],
+      whenNone: 'allow',
+    },
+  };
+  const up = {
+    ...down,
+    requires: {
+      kind: 'linkedIn',
+      link: relation(`${job}_part_of`),
+      states: ['Closed'],
+      whenEmpty: 'allow',
+    },
+  };
+  const why = 'a part and its whole wait for each other, and it was accepted';
+  const said = refusedAs(after(partOf, down, up), why);
+  assert.match(
+    said,
+    /^“Close” on Jobs waits until the linked Jobs is Closed\. “Close” on Jobs waits until every Jobs record that links to it is Closed\. Neither could ever be done\./u,
+  );
+  assert.equal(refusedAs(after(partOf, up, down), why), said);
+  for (const one of [[down], [up], [down, { ...up, otherwise: 'warn' }]])
+    assert.equal(after(partOf, ...one).status, 'applied');
+});
+
+test('what is left to take rests on the lines of a return too, where it has any', () => {
+  const read = (of: string) => ({
+    queryId: `${of}_get`,
+    queryType: 'get',
+    tier: 'q0',
+    sourceEntityId: of,
+  });
+  const reads = (lines: unknown) =>
+    partsReads('t:take', {
+      operations: [
+        {
+          operationId: 't:take',
+          lineStock: {
+            host: { entity: 't:job', lineEntity: 't:job_lines' },
+            slip: { issueOperation: 't:issue' },
+            return: { returnOperation: 't:back' },
+          },
+        },
+        {
+          operationId: 't:issue',
+          documentPosting: { header: { entity: 't:slip' } },
+        },
+        {
+          operationId: 't:back',
+          documentPosting: { header: { entity: 't:return' }, lines },
+        },
+      ],
+      queries: [
+        't:job_lines',
+        't:slip',
+        't:slip_lines',
+        't:return',
+        't:return_lines',
+      ].map(read),
+    }).figure?.map((one) => one.of);
+  const whole = ['t:job_lines', 't:slip', 't:slip_lines', 't:return'];
+  assert.deepEqual(reads(undefined), whole);
+  assert.deepEqual(
+    reads({ relation: 't:of' }),
+    [...whole, 't:return_lines'],
+    'a figure that rests on return lines is told without the right to read them',
+  );
 });

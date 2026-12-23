@@ -415,19 +415,21 @@ export function partsReads(
       }
     | undefined;
   if (!binding) return { figure: null, item: [] };
+  const postingOf = (operationId: string) =>
+    find(operationId)?.documentPosting as Json | undefined;
   const headerOf = (operationId: string) =>
-    String(
-      (
-        (find(operationId)?.documentPosting as Json | undefined)?.header as
-          Json | undefined
-      )?.entity,
-    );
+    String((postingOf(operationId)?.header as Json | undefined)?.entity);
   const slip = headerOf(binding.slip.issueOperation);
+  const back = headerOf(binding.return.returnOperation);
   const figure = [
     binding.host.lineEntity,
     slip,
     `${slip}_lines`,
-    headerOf(binding.return.returnOperation),
+    back,
+    // A return of part of a slip has lines, and the figure rests on them.
+    ...(postingOf(binding.return.returnOperation)?.lines
+      ? [`${back}_lines`]
+      : []),
   ].map((entityId) => compiledGet(catalogs, entityId));
   return {
     figure: figure.every((one) => one.length) ? figure.flat() : null,

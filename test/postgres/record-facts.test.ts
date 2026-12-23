@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import test, { after } from 'node:test';
 
 import { returnedUnitWorld } from '../helpers/returned-unit-world.js';
+import { ENTRIES_PERMISSION, timeWorld } from '../helpers/time-clock-world.js';
 
 let opened: ReturnType<typeof returnedUnitWorld> | undefined;
 const shared = () => (opened ??= returnedUnitWorld('record-facts'));
@@ -97,4 +98,46 @@ test('what a repair still waits for is told in figures and names only to who may
   await w.answer(w.FINDINGS, repair, ['pass']);
   assert.equal(await press(), null);
   assert.equal(await w.state(job, repair), 'closed');
+});
+
+test('how many people are clocked in is told only to who may read the time', async () => {
+  const w = await shared();
+  const { job, unit } = w.TYPES;
+  const make = await w.setting('L2');
+  const loader = (await make.unit('Loader L2')).recordId;
+  const repair = (await make.job('Job L2', loader)).recordId;
+  await w.move(job, repair, 'open');
+  await w.confirm(
+    job,
+    'take_unit_in',
+    await w.review(job, repair, 'take_unit_in'),
+  );
+  const t = await timeWorld('record-facts-clocks', undefined, w.world);
+  for (const who of [t.ana, t.ben]) {
+    await t.link(who);
+    await t.clockIn(who, job, repair);
+  }
+  const press = async () =>
+    refusal(
+      w.confirm(
+        job,
+        'return_unit_to_service',
+        await w.review(job, repair, 'return_unit_to_service'),
+      ),
+    );
+  assert.match(
+    String(await press()),
+    /2 people are still clocked in on Job L2\./u,
+  );
+  const hidden = String(
+    await w.without(ENTRIES_PERMISSION(job).split(':permission.')[1]!, press),
+  );
+  assert.match(
+    hidden,
+    /Someone is still clocked in on Job L2\./u,
+    'how many people work on a job was told to a person who may not read its time',
+  );
+  assert.doesNotMatch(hidden, /2 people/u);
+  // The last test: it closes the world with its own connections.
+  await t.close();
 });

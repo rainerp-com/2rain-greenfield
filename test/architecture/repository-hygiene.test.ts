@@ -285,6 +285,7 @@ const suiteDefinitions = [
       'test/unit/record-invoiced-words.test.ts',
       'test/unit/record-profitability-web.test.ts',
       'test/unit/record-type-reuse.test.ts',
+      'test/unit/record-wait-ring.test.ts',
       'test/unit/record-writer-request-key.test.ts',
       'test/unit/regen-shared.test.ts',
       'test/unit/remerge-packet.test.ts',

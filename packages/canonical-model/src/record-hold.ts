@@ -1,4 +1,5 @@
 import { compiledMoveConditions, linkedStatesOf } from './move-condition.js';
+import { manyWaitProblem, waitsHere } from './record-wait-ring.js';
 
 /**
  * BOOKING-EDGES-1: when a record holds the bookable record it links to, and
@@ -168,9 +169,6 @@ interface Type {
   readonly name: (stateId: string) => string;
 }
 
-/** FACTS-1: the same link, asked from the record it points to. */
-const waitsHere = (relationId: string) => `here:${relationId}`;
-
 function typeOf(revision: unknown, machine: Json): Type {
   const entityId = target(machine.entity);
   const operations = rows(revision, 'operations').filter(live);
@@ -287,8 +285,6 @@ export function mutualWaitProblem(
           target(r.targetEntity) === a.entityId,
       )
       .map((r) => String(r.relationId));
-    if (b.moves.some((m) => m.waits.has(waitsHere(link))))
-      back.push(waitsHere(link));
     if (
       !a.moves.some((m) => m.waits.has(link)) &&
       !b.moves.some((m) => back.some((r) => m.waits.has(r)))
@@ -304,7 +300,8 @@ export function mutualWaitProblem(
       if (problem) return problem;
     }
   }
-  return null;
+  // FACTS-1 (B1): a rule over many records that waits for itself.
+  return manyWaitProblem(revision, type);
 }
 
 type Pair = readonly [a: string, b: string];
