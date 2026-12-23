@@ -158,6 +158,7 @@ export const reachabilityProducers = [
     'test/unit/merge-costs.test.ts',
     'test/unit/merge-points-at.test.ts',
     'test/unit/record-move-after.test.ts',
+    'test/unit/part-for-record.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',
@@ -276,6 +277,7 @@ export const reachabilityProducers = [
     'test/unit/declare-stock-costs-customize.test.ts',
     'test/unit/totals-kept.test.ts',
     'test/unit/bill-stage-issue-words.test.ts',
+    'test/unit/totals-shown.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',

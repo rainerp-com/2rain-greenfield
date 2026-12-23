@@ -58,10 +58,14 @@ import {
   applyLineStockHoldRelief,
   lineStockHoldIdentityKey,
   lineStockHoldReadBackColumns,
+  holdReliefEnds,
   lineStockHoldReliefAt,
+  lockArrivalHosts,
   lockLineStockHost,
+  planLineStockArrivals,
   planLineStockHoldRelief,
   planLineStockPutBackHold,
+  planLineStockSentBack,
   type LineStockHoldRelief,
   type LineStockHoldReliefWrite,
 } from './line-stock-hold.js';
@@ -2450,6 +2454,27 @@ export class PostgresInventoryPostingService {
           posting.request.company,
           posting.request.image.original?.record ?? posting.request.recordId,
         );
+      // PART-FOR-JOB-1: and the records a receipt brings something in for, or
+      // whose goods go back to the supplier or come in from there again. The
+      // lines of all three are the receipt's own.
+      const incoming =
+        isDocumentPosting(posting) &&
+        ['receive', 'sendBack', 'takeBack'].includes(
+          posting.binding.block.effect,
+        ) &&
+        this.#binding.fulfillment
+          ? posting
+          : null;
+      const awaiting = incoming
+        ? await lockArrivalHosts(
+            client,
+            this.registration.storageTarget,
+            incoming.binding.view.projections.operation.payload,
+            incoming.request.operationId,
+            incoming.request.company,
+            incoming.request.image.lines.map((line) => line.id),
+          )
+        : null;
       const trackingModes = await assertPostingMasters(
         client,
         this.registration.storageTarget,
@@ -2540,6 +2565,33 @@ export class PostgresInventoryPostingService {
                   })),
               )
             : null;
+      // PART-FOR-JOB-1: what a receipt brings in, or takes in again, for the
+      // lines of records its order was made for is held for them, in this
+      // transaction; what goes back to the supplier takes its hold with it.
+      const holdReliefs = incoming
+        ? await (
+            incoming.binding.block.effect === 'sendBack'
+              ? planLineStockSentBack
+              : planLineStockArrivals
+          )(
+            client,
+            this.registration.storageTarget,
+            incoming.binding.view.projections.operation.payload,
+            incoming.request.operationId,
+            context,
+            incoming.request.company,
+            awaiting!,
+            incoming.request.image.lines.map((line) => ({
+              receiptLineId: line.id,
+              itemId: line.itemId,
+              locationId: line.locationId,
+              unitId: line.unitId,
+              quantity: line.quantity,
+            })),
+          )
+        : holdRelief
+          ? [holdRelief]
+          : [];
       // RETURN-PART-2: what a return's "No" closes is decided at its confirm,
       // under the lock of the record it belongs to.
       const closing =
@@ -2566,7 +2618,7 @@ export class PostgresInventoryPostingService {
               command: posting.command,
             }
           : null,
-        lineStockHoldReliefAt(holdRelief),
+        lineStockHoldReliefAt(holdReliefs),
       );
       // LOT-SERIAL-1: a unit-tracked number is on hand at most once in the
       // company, under the item row locks `assertPostingMasters` now holds.
@@ -2915,14 +2967,14 @@ export class PostgresInventoryPostingService {
           ? await closeReturnedLines(client, closing)
           : [])
           coverage.observed(closeReturnedLines, written);
-        if (holdRelief)
+        for (const relief of holdReliefs)
           await verifyLineStockHoldRelief(
             client,
             this.#binding,
             context,
-            holdRelief,
-            await priorHoldRows(client, this.#binding, context, holdRelief),
-            await applyLineStockHoldRelief(client, holdRelief),
+            relief,
+            await priorHoldRows(client, this.#binding, context, relief),
+            await applyLineStockHoldRelief(client, relief),
             coverage,
           );
         await verifyDocumentCompanions(
@@ -8053,7 +8105,7 @@ async function verifyLineStockHoldRelief(
           ...before,
           revision: Number(before.revision) + 1,
           [c.state]: row.state,
-          [c.reason]: `Taken on ${relief.slipName}`.slice(0, 200),
+          [c.reason]: holdReliefEnds(relief),
         },
         {},
       );
@@ -8071,6 +8123,7 @@ async function verifyLineStockHoldRelief(
           [c.unit]: row.unit,
           [c.record]: row.heldForRecord,
           [c.line]: row.heldForLine,
+          [c.reason]: row.reason ?? null,
         },
         { [c.quantity]: row.quantity },
       );

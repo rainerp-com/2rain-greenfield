@@ -108,6 +108,7 @@ import {
 } from './apply.js';
 import { authoringRuleLines } from './authoring-rules.js';
 import { calculatedDisplayDraft } from './calculated-display-draft.js';
+import { withTotalPlaces } from './derived-value.js';
 import {
   addressFieldMember,
   documentFieldMembers,
@@ -340,7 +341,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       : []),
     ...(targets.recordAdditions?.length
       ? [
-          'Existing record types that can gain clocked time, the cost of taken stock, returns of part of a slip, a customer invoice or goods that go back to the supplier (changeSet selection recordAdditions; target is the ID; "together" boxes need another one with them):',
+          'Existing record types that can gain clocked time, the cost of taken stock, returns of part of a slip, ordering for their lines, a customer invoice or goods that go back to the supplier (changeSet selection recordAdditions; target is the ID; "together" boxes need another one with them):',
           ...targets.recordAdditions.map((offer) =>
             JSON.stringify({
               target: offer.entityId,
@@ -355,6 +356,11 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
                     : boxes,
                 {},
               ),
+              ...(offer.orderedOn?.state === 'offered' && {
+                orderedOn: offer.orderedOn.choices.map(
+                  ({ recordType, label }) => ({ recordType, label }),
+                ),
+              }),
               ...(offer.goodsBack?.state === 'offered' && {
                 goodsBack: 'offered',
               }),
@@ -755,6 +761,15 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ...targets.childLifecycles.map(
             (offer) =>
               `- ${offer.entityId} — ${offer.label}: ${offer.stages.join(', ')}`,
+          ),
+        ]
+      : []),
+    ...(targets.unshownTotals?.length
+      ? [
+          'Totals that exist and are not shown everywhere they could be (addDerivedValue value { kind: "show", label, showOn }):',
+          ...targets.unshownTotals.map(
+            ({ entityId, label, missing }) =>
+              `- ${entityId} — "${label}": not on ${missing.join(', ')}`,
           ),
         ]
       : []),
@@ -1322,6 +1337,7 @@ function recordAdditionChoices(
         offer.timeEntries,
         offer.recordCost,
         offer.partReturns,
+        offer.orderedOn,
         offer.invoice,
         offer.goodsBack,
       ].some((box) => box?.state === 'offered')
@@ -2044,6 +2060,10 @@ function convertMember(
       prior,
     });
   switch (kindOf(input)) {
+    // TOTALS-SHOWN-1: a total the request says nothing more about is seen,
+    // as the forms' two boxes are ticked until a person clears them.
+    case 'addDerivedValue':
+      return [withTotalPlaces(req)];
     case 'declareLineFill':
       return [lineFillMember(req, local())];
     case 'addValidation':
@@ -2817,7 +2837,7 @@ const CHANGE_SET_SELECTION_READERS: Readonly<
       .safeParse(selection);
     if (!request.success)
       return invalid(
-        'selection: use only kind, target, timeEntries, recordCost, partReturns, goodsBack and invoice, as described.',
+        'selection: use only kind, target, timeEntries, recordCost, partReturns, orderedOn, goodsBack and invoice, as described.',
       );
     const { kind: _kind, target, ...boxes } = request.data;
     void _kind;
@@ -2830,6 +2850,13 @@ const CHANGE_SET_SELECTION_READERS: Readonly<
       )
     )
       return invalid('selection: invoice uses a listed amount and customer.');
+    if (
+      boxes.orderedOn &&
+      !offer.orderedOn?.choices.some(
+        (c) => c.recordType === boxes.orderedOn?.recordType,
+      )
+    )
+      return invalid('selection: orderedOn uses a listed order type.');
     // The same builder as the Customize form, so the saved proposal opens in
     // it and the reviewed change is the form's change.
     const change = draftRecordAdditions(

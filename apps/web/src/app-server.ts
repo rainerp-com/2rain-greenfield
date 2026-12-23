@@ -2185,6 +2185,7 @@ const additionControls = [
   'previewAddTime',
   'previewAddCost',
   'previewAddPartReturns',
+  'previewAddOrderedOn',
   'previewAddGoodsBack',
   'previewAddGoodsAgain',
   'previewAddBill',
@@ -2482,10 +2483,21 @@ function previewAdditions(
     (paid[0]!.length > 80 || !prefixed.test(paid[1]!) || paid[2]!.length > 80)
   )
     return null;
+  // PART-FOR-JOB-1: the record type to order on; its offer decides the rest.
+  const orderedOn = form.previewAddOrderedOn;
+  if (
+    orderedOn &&
+    (!orderedOn.includes(':entity.') ||
+      !CanonicalIdSchema.safeParse(orderedOn).success)
+  )
+    return null;
   const boxes = {
     ...(form.previewAddTime && { timeEntries: true as const }),
     ...(form.previewAddCost && { recordCost: true as const }),
     ...(form.previewAddPartReturns && { partReturns: true as const }),
+    ...(orderedOn && {
+      orderedOn: { recordType: orderedOn, expected: true as const },
+    }),
     ...(goods && {
       goodsBack: { label: goods[0]!, againLabel: goods[1]! },
     }),

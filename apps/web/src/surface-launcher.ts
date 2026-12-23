@@ -815,9 +815,9 @@ export function renderLauncherTiles(
     .filter((tile) => tile.preview)
     .map((tile) => {
       const preview = tile.preview!;
-      // RUNNING-CHARGE: a queue preview reads no charge.
+      // RUNNING-CHARGE: a queue preview reads no charge, and no total.
       const columns = orderedColumns(preview.list, preview.viewId).filter(
-        (column) => !column.charge,
+        (column) => !column.charge && !column.total,
       );
       const body =
         preview.rows === null

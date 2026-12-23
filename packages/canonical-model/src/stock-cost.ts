@@ -25,7 +25,7 @@ export const STOCK_COST_ARGUMENTS: Readonly<
   undo: ['addition', 'digest'],
 });
 /** A runtime below this rung does not know the binding. */
-export const STOCK_COST_OPERATION_READER = 174;
+export const STOCK_COST_OPERATION_READER = 176;
 
 // The language schemas import this file, so it declares its own ID shape.
 const id = z

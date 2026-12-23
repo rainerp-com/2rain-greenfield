@@ -5,7 +5,7 @@
     {
       "name": "books-one-rounding",
       "claim": "A receipt's actual cost is rounded once per document and currency, residual cents by largest remainder: 10 @ 8.00 plus 3 @ 0.3333 books 81.00, not 80.99.",
-      "file": "db/migrations/0260_stock_cost_additions.sql",
+      "file": "db/migrations/0261_stock_cost_additions.sql",
       "original": "round(sum(exact) OVER ())-sum(floor_minor) OVER () AS residual",
       "replacement": "0 AS residual",
       "test": {
@@ -44,7 +44,7 @@
     {
       "name": "books-closed-ledger-hold",
       "claim": "A closed ledger day commits the stock and holds the journal, with zero writer calls (X22 Q2, amendment 12).",
-      "file": "db/migrations/0260_stock_cost_additions.sql",
+      "file": "db/migrations/0261_stock_cost_additions.sql",
       "original": "IF books.closed_through IS NOT NULL AND north_star_internal.ledger_business_day(c,instant)<=books.closed_through THEN held:='ledgerClosed';",
       "replacement": "IF false AND books.closed_through IS NOT NULL AND north_star_internal.ledger_business_day(c,instant)<=books.closed_through THEN held:='ledgerClosed';",
       "test": {
@@ -71,7 +71,7 @@
     {
       "name": "books-partial-reversal",
       "claim": "An enrolled company refuses a partial compensation: only a full mirror of one booked receipt reaches the books (X22:101).",
-      "file": "db/migrations/0260_stock_cost_additions.sql",
+      "file": "db/migrations/0261_stock_cost_additions.sql",
       "original": "IF EXISTS (SELECT FROM (SELECT o.movement_id,o.quantity_delta,o.disposition,o.effect",
       "replacement": "IF false AND EXISTS (SELECT FROM (SELECT o.movement_id,o.quantity_delta,o.disposition,o.effect",
       "test": {
@@ -88,7 +88,7 @@
     {
       "name": "books-mirror-cents",
       "claim": "A full reversal negates the stored components, so stock value and the mirrored entry restore the original cents (I11).",
-      "file": "db/migrations/0260_stock_cost_additions.sql",
+      "file": "db/migrations/0261_stock_cost_additions.sql",
       "original": "SELECT t,e,c,m.movement_id,k.currency,k.minor_scale,-k.minor_delta,",
       "replacement": "SELECT t,e,c,m.movement_id,k.currency,k.minor_scale,k.minor_delta,",
       "test": {
@@ -183,7 +183,7 @@
     {
       "name": "books-mixed-currency",
       "claim": "Claim 4 / finding 3: a receipt in two currencies refuses; without the guard 1 @ 8 CAD + 1 @ 8 USD books 16.00 CAD, balanced and reconciled.",
-      "file": "db/migrations/0260_stock_cost_additions.sql",
+      "file": "db/migrations/0261_stock_cost_additions.sql",
       "original": "IF total<>1 OR scale IS NULL THEN",
       "replacement": "IF scale IS NULL THEN",
       "test": {
@@ -200,7 +200,7 @@
     {
       "name": "books-zero-value",
       "claim": "Claim 3: an all-zero receipt settles as zeroValue with no journal, claim or entitlement.",
-      "file": "db/migrations/0260_stock_cost_additions.sql",
+      "file": "db/migrations/0261_stock_cost_additions.sql",
       "original": "IF total=0 THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -217,7 +217,7 @@
     {
       "name": "books-missing-map",
       "claim": "Claim 5: an inactive designated account commits the stock and holds the journal (missingMap) with zero writer calls.",
-      "file": "db/migrations/0260_stock_cost_additions.sql",
+      "file": "db/migrations/0261_stock_cost_additions.sql",
       "original": ")<>2 THEN held:='missingMap';",
       "replacement": ")<>2 AND false THEN held:='missingMap';",
       "test": {
@@ -234,7 +234,7 @@
     {
       "name": "books-held-reversal",
       "claim": "Claim 7: reversing a receipt whose journal is still held refuses by name until it is released.",
-      "file": "db/migrations/0260_stock_cost_additions.sql",
+      "file": "db/migrations/0261_stock_cost_additions.sql",
       "original": "IF source.disposition='held' AND NOT EXISTS",
       "replacement": "IF false AND source.disposition='held' AND NOT EXISTS",
       "test": {
@@ -251,7 +251,7 @@
     {
       "name": "books-rounding-line-order",
       "claim": "Claim 1: residual cents go by largest remainder, then the lower line id: two lines of 1 @ 0.005 book one cent, on the lower line.",
-      "file": "db/migrations/0260_stock_cost_additions.sql",
+      "file": "db/migrations/0261_stock_cost_additions.sql",
       "original": "ORDER BY exact-floor_minor DESC,source_line_id) AS rank",
       "replacement": "ORDER BY exact-floor_minor DESC,source_line_id DESC) AS rank",
       "test": {
@@ -373,7 +373,7 @@
     {
       "name": "books-entitlement-lock",
       "claim": "BILL-CLAIM amendment 3 / X22 A8: a receipt reversal locks the original entitlements FOR UPDATE, so it waits for a bill holding one.",
-      "file": "db/migrations/0260_stock_cost_additions.sql",
+      "file": "db/migrations/0261_stock_cost_additions.sql",
       "original": "ORDER BY r.movement_id FOR UPDATE; END IF;",
       "replacement": "ORDER BY r.movement_id; END IF;",
       "test": {
@@ -390,7 +390,7 @@
     {
       "name": "books-retire-at-once",
       "claim": "BILL-CLAIM amendment 3: a full mirror retires every original entitlement in stock_clearing_retirements when it is decided, booked or held.",
-      "file": "db/migrations/0260_stock_cost_additions.sql",
+      "file": "db/migrations/0261_stock_cost_additions.sql",
       "original": "IF source.transaction_id IS NOT NULL AND NOT shipping THEN",
       "replacement": "IF false AND source.transaction_id IS NOT NULL AND NOT shipping THEN",
       "test": {

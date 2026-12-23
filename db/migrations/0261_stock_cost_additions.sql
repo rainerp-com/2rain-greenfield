@@ -1155,12 +1155,19 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
 -- (given by name only), its own confirmation and its own trust receipt.
 
 -- A record type's rows this person may read here, and its column of a field.
+-- Whether this person may read a record of the type: the query its create reads back, never another of the type,
+-- such as its bookings. With no create, the only plain one; not to be told apart is not readable.
 CREATE FUNCTION north_star_internal.stock_cost_reads(c uuid,released uuid,entity text) RETURNS boolean
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
-  SELECT EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released,
-      'northstar.compiler:projection-family.query-catalog')->'queries') q
-    WHERE q->>'sourceEntityId'=entity AND q->>'queryType'='get' AND NOT q ? 'readModel'
-      AND north_star_internal.ledger_may(c,q->>'permissionId',entity))
+  WITH made AS (SELECT DISTINCT o->>'readBackQueryId' AS query FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released,
+        'northstar.compiler:projection-family.operation-catalog')->'operations') o
+      WHERE o#>>'{effect,kind}'='createRecordEffect' AND o#>>'{effect,entity,targetId}'=entity AND o->>'lifecycle' IS DISTINCT FROM 'retired'),
+    plain AS (SELECT q->>'permissionId' AS permission FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released,
+        'northstar.compiler:projection-family.query-catalog')->'queries') q
+      WHERE q->>'sourceEntityId'=entity AND q->>'queryType'='get' AND NOT q ? 'readModel' AND q->>'lifecycle' IS DISTINCT FROM 'retired'
+        AND (NOT EXISTS (SELECT FROM made) OR q->>'queryId' IN (SELECT query FROM made)))
+  SELECT coalesce((SELECT bool_and(north_star_internal.ledger_may(c,permission,entity)) FROM plain
+    HAVING count(*)=1 AND (SELECT count(*) FROM made)<=1),false)
 $$;
 CREATE FUNCTION north_star_internal.stock_cost_texts(released uuid,entity text,field text,ids uuid[]) RETURNS jsonb
 LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
