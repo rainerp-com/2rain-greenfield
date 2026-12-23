@@ -182,10 +182,10 @@ export function linkedReadsWithWriters(): {
 /**
  * Fix round 2 (item 4): the writers' fixture, plus an approval of the
  * header's edits while Released, decided by its requester, on a header whose
- * edit holds in every state. Customize puts a header's edit in its first
- * state only, where no change approval may be declared (unit test, fix
- * round 3); this is the first-party shape that can reach an approved change
- * of a header with lines.
+ * edit holds in every state. Customize cannot make it: it puts a header's edit
+ * in its first state only, where no change approval may be declared. Since
+ * GREEN-TAG-1 the compiler refuses it too, with its sentence (unit test,
+ * BATCH-262); it is here to be refused.
  */
 export function linkedReadsWithApprovedChanges(): {
   authored: Authored;

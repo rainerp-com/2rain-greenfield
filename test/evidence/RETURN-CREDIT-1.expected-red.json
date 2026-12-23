@@ -686,6 +686,16 @@
           "file": "test/postgres/return-credit-one-draft.test.ts",
           "name": "a reduction of a whole bill, and goods of both bills back",
           "expected": "the page advises to void a true price reduction"
+        },
+        {
+          "file": "test/postgres/return-credit-one-draft.test.ts",
+          "name": "a reduction, and goods of the other bill later",
+          "expected": "the page gives goods that came back later no way out"
+        },
+        {
+          "file": "test/postgres/return-credit-one-draft.test.ts",
+          "name": "a reduction on each bill, and the other goods later",
+          "expected": "the page gives goods that came back later no way out"
         }
       ]
     },
