@@ -24,10 +24,10 @@ export function applyDocumentEmail(
     (row) => row.entityId === patch.entity && row.lifecycle !== 'retired',
   );
   // A statement is about a customer, and a customer may be a built-in type.
-  const pointer = list(authored, 'documentTemplatePointers').find(
+  const pointer = ((authored.documentTemplatePointers ?? []) as Json[]).find(
     (row) => row.templateId === patch.template,
   );
-  const statement = list(authored, 'documentTemplateRevisions').some(
+  const statement = ((authored.documentTemplateRevisions ?? []) as Json[]).some(
     (row) =>
       row.revisionId === pointer?.activeRevisionId &&
       row.documentKind === 'customerStatement',

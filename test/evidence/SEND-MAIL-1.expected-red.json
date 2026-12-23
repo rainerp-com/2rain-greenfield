@@ -67,6 +67,11 @@
           "file": "test/postgres/document-emails.test.ts",
           "name": "two people at once: one email, and the second is told",
           "expected": "a second email was approved by somebody who did not see the first"
+        },
+        {
+          "file": "test/postgres/document-emails.test.ts",
+          "name": "straight to the writer: only the person who acts, the right company, this file and these words",
+          "expected": "'openItem.emailEarlier'"
         }
       ]
     },
@@ -84,6 +89,11 @@
           "file": "test/postgres/document-emails.test.ts",
           "name": "voided, archived, another address, another customer, marked as sent, right lost: stopped by name",
           "expected": "a voided document was handed over"
+        },
+        {
+          "file": "test/postgres/document-emails.test.ts",
+          "name": "no log line, audit row or confirmation holds an address, a subject or a word",
+          "expected": "DOCUMENT_EMAIL_STOPPED"
         }
       ]
     },
@@ -237,6 +247,11 @@
           "file": "test/postgres/document-email-reminders.test.ts",
           "name": "one yes sends one reminder with what is still to pay; it leaves the list",
           "expected": "one reminder was sent twice"
+        },
+        {
+          "file": "test/postgres/document-email-reminders.test.ts",
+          "name": "part paid between the page, the yes and the handing over: the old amount never goes",
+          "expected": "a reminder of 50.00 went out when 40.00 was still to pay"
         }
       ]
     },

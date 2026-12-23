@@ -42,8 +42,8 @@ export const CHANGE_KINDS = Object.freeze([
   meterReadingKind,
   dueKind,
   bookingSet,
-  stockCostsKind,
   documentEmailKind,
+  stockCostsKind,
 ] as const);
 
 export type DescribedChangeKind = (typeof CHANGE_KINDS)[number]['kind'];
