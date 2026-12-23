@@ -5578,7 +5578,8 @@ async function submitSurfaceRuntimeIntentInContext(
       view.projections.operation.payload,
     ).find((o) => o.operationId === operation.operationId);
     const item = issued && 'openItem' in issued ? issued.openItem : undefined;
-    if (!isOpenItemIssue(item) || !company || !submission.recordId) return {};
+    if (!isOpenItemIssue(item) || !company || !submission.recordId)
+      return undefined;
     const { entityId } = item.item;
     const raised = await gateways
       .raisedFrom?.(view, company, {
@@ -5722,7 +5723,7 @@ async function submitSurfaceRuntimeIntentInContext(
           ? { ...review, summary: `${review.summary} ${credit.words}` }
           : review,
         changed,
-        [await heldWarning(), (await stoppedOfDraft(company)).ended]
+        [await heldWarning(), await stoppedOfDraft(company)]
           .filter(Boolean)
           .join(' ') || undefined,
       );
@@ -5800,10 +5801,7 @@ async function submitSurfaceRuntimeIntentInContext(
         /^(?:openItem(?:Post)?|ledger|tax)\.[a-zA-Z]+$/u.test(error.message) &&
         !/unavailable/iu.test(error.message)
       ) {
-        const why =
-          error.message === 'openItem.lineSourceChanged'
-            ? (await stoppedOfDraft(company)).why
-            : undefined;
+        const why = await stoppedOfDraft(company);
         return {
           statusCode: 422,
           html: `<main role="alert"><h1>Issue unavailable</h1>${why ? `<p data-bill-stop>${escapeHtml(why)}</p>` : ''}<p>${escapeHtml(ledgerRefusalSentence(error) ?? error.message)}</p></main>`,

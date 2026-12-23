@@ -1,0 +1,316 @@
+/**
+ * BILL-LINES-STAGE-1: the one choice "Billed in these stages". What it
+ * writes, what a design that says nothing means, that form and assistant
+ * draft the same bytes, and what author and approver read.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  billStageAnswers,
+  timeBillingForms,
+} from '../../apps/web/src/customize-screen.js';
+import {
+  billStagesOf,
+  chosenBillStages,
+  isCancelledEnd,
+  normalizeApplicationPackage,
+} from '../../packages/canonical-model/src/index.js';
+import { billStageChanges } from '../../packages/customization/src/bill-stage-words.js';
+import { draftDocumentGenerationFromInput } from '../../packages/customization/src/document-generation-draft.js';
+import {
+  applyCustomizationPatches,
+  draftLinkedDocument,
+  draftLineBilling,
+  draftTimeBilling,
+  lineBillingKey,
+  lineBillingTargets,
+  renderReleaseDiff,
+  timeBillingTargets,
+  type CustomizationPatch,
+  type DiffDefinition,
+} from '../../packages/customization/src/index.js';
+import {
+  BEFORE_BUTTONS,
+  BILL,
+  timeBillingAuthored,
+} from '../helpers/time-billing-fixture.js';
+
+type Row = Record<string, unknown>;
+const NS = 'northstar.app';
+const JOB = 'custom_orders';
+const state = (name: string) => `${NS}:state.${JOB}_${name}`;
+/** The form's own record with lines and clocked time, and no button yet. */
+const { authored } = timeBillingAuthored(BEFORE_BUTTONS, [
+  (now) =>
+    draftLinkedDocument(
+      now,
+      `${NS}:entity.location`,
+      'Orders',
+      'exactDecimal',
+      {
+        linesLabel: 'Order lines',
+        valueLabel: 'Quantity',
+        columns: [{ label: 'Charge', format: 'money' }],
+        headerReference: { label: 'Customer', target: `${NS}:entity.party` },
+        reference: { label: 'Product', target: `${NS}:entity.item` },
+        stock: 'demandAndTake',
+        timeEntries: true,
+      },
+    ),
+]);
+const bills = lineBillingTargets(authored).filter(
+  (t) =>
+    t.source === `${NS}:entity.${JOB}` && t.document === `${NS}:entity.${BILL}`,
+);
+const times = timeBillingTargets(authored).filter((t) =>
+  t.mapping.startsWith(`["${NS}:entity.${JOB}"`),
+);
+const applied = (from: Row, patch: unknown): Row => {
+  const result = applyCustomizationPatches(
+    from as never,
+    [patch as CustomizationPatch],
+    undefined,
+    true,
+  );
+  assert.ok(result.status === 'applied', JSON.stringify(result));
+  return result.authored as unknown as Row;
+};
+const normalized = (d: Row) =>
+  structuredClone(normalizeApplicationPackage(d)) as unknown as DiffDefinition;
+const said = (from: Row, to: Row) =>
+  renderReleaseDiff({
+    diff: { changes: [] } as never,
+    from: normalized(from),
+    to: normalized(to),
+    storage: [],
+  }).text;
+const lifecycle = (entity: string, more: Row): Row => ({
+  kind: 'extendLifecycle',
+  entity,
+  states: [],
+  transitions: [],
+  ...more,
+});
+
+test('a cancelled end is told by its marks, never by its name', () => {
+  const move = (from: string, to: string, cancels = false) => ({
+    from,
+    to,
+    cancels,
+  });
+  const close = move('open', 'closed');
+  const cancel = move('open', 'cancelled', true);
+  assert.equal(isCancelledEnd('cancelled', [close, cancel], false), true);
+  assert.equal(isCancelledEnd('closed', [close, cancel], false), false);
+  // Named "cancelled", with neither mark: not guessed.
+  assert.equal(
+    isCancelledEnd('cancelled', [move('open', 'cancelled')], false),
+    false,
+    'a stage was taken for a cancelled one without a mark',
+  );
+  assert.equal(
+    isCancelledEnd('cancelled', [move('open', 'cancelled')], true),
+    true,
+  );
+  // One way in that does not cancel, or a way out: not a cancelled end.
+  assert.equal(
+    isCancelledEnd('closed', [close, move('late', 'closed', true)], false),
+    false,
+  );
+  assert.equal(
+    isCancelledEnd('cancelled', [cancel, move('cancelled', 'open')], true),
+    false,
+  );
+  // An action that stays in the stage leads nowhere.
+  assert.equal(
+    isCancelledEnd('cancelled', [cancel, move('cancelled', 'cancelled')], true),
+    true,
+  );
+});
+
+test('the lines button lists every stage of its record and marks the cancelled one', () => {
+  assert.equal(bills.length, 1);
+  assert.deepEqual(
+    bills[0]!.stages?.map((s) => [s.label, s.cancelled, s.unmarkedEnd]),
+    [
+      ['Draft', false, false],
+      ['Open', false, false],
+      ['Closed', false, false],
+      ['Cancelled', true, false],
+    ],
+  );
+  assert.deepEqual(times[0]!.stages, bills[0]!.stages);
+});
+
+test('form and assistant draft the same choice, in the order of the stages; none ticked keeps the bytes', () => {
+  const key = lineBillingKey(bills[0]!);
+  const ticked = billStageAnswers({
+    billMapping: key,
+    label: 'Bill lines',
+    [`billStage_${state('closed')}`]: state('closed'),
+    [`billStage_${state('open')}`]: state('open'),
+  });
+  const { member, stages } = draftLineBilling(bills, key, 'Bill', {}, ticked);
+  assert.deepEqual(member.gate, { states: [state('open'), state('closed')] });
+  assert.equal(stages, 'Billed only while the record is “Open” or “Closed”.');
+  const ai = (input: Row) =>
+    draftDocumentGenerationFromInput(
+      { lineBilling: bills, timeBilling: times },
+      { kind: 'declareDocumentGeneration', label: 'Bill', ...input },
+    );
+  assert.deepEqual(
+    ai({
+      billMapping: key,
+      whenStates: [state('closed'), state('open')],
+    }),
+    member,
+  );
+  const plain = draftLineBilling(bills, key, 'Bill', {}, billStageAnswers({}));
+  assert.ok(!('gate' in plain.member));
+  assert.equal(plain.stages, 'Billed in every stage except “Cancelled”.');
+
+  const time = {
+    mapping: times[0]!.mapping,
+    rate: times[0]!.rates[0]!.id,
+    rounding: 'exact',
+    detail: 'total',
+    describe: times[0]!.describe[0]!.id,
+  };
+  const timed = draftTimeBilling(times, 'Bill', time, ticked);
+  assert.deepEqual(timed.gate, member.gate);
+  assert.deepEqual(ai({ time, whenStates: ticked }), timed);
+  assert.ok(!('gate' in draftTimeBilling(times, 'Bill', time)));
+  assert.throws(
+    () =>
+      draftTimeBilling(
+        times,
+        'Bill',
+        { ...time, approvedStates: [state('open')] },
+        ticked,
+      ),
+    /not both\.$/u,
+  );
+  assert.match(
+    timeBillingForms(times),
+    /<legend>Billed in these stages<\/legend>/u,
+  );
+});
+
+test('a stage of another record, or one that is not listed, is refused in words', () => {
+  assert.throws(
+    () =>
+      draftLineBilling(bills, lineBillingKey(bills[0]!), 'Bill', {}, [
+        `${NS}:state.custom_jobs_open`,
+      ]),
+    /^Error: Choose listed stages in which it is billed: Draft, Open, Closed, Cancelled\.$/u,
+    'a stage of another record was accepted',
+  );
+});
+
+test('the button keeps its chosen stages, also for a draft at Issue', () => {
+  const { member } = draftLineBilling(
+    bills,
+    lineBillingKey(bills[0]!),
+    'Bill again',
+    {},
+    [state('open'), state('closed')],
+  );
+  const to = applied(authored, member);
+  const button = (to.documentGenerations as Row[]).find(
+    (g) => g.label === 'Bill again',
+  ) as unknown as {
+    gateStateIds: string[];
+    target: { holdStateIds: string[] };
+  };
+  const states = [state('open'), state('closed')];
+  assert.deepEqual(button.gateStateIds, states);
+  assert.deepEqual(button.target.holdStateIds, states);
+  assert.deepEqual(chosenBillStages(button), states);
+  assert.match(said(authored, to), /\(when it is “Open” and “Closed”\)/u);
+  assert.doesNotMatch(said(authored, to), /in every stage except/u);
+});
+
+test('the approver reads where nothing is billed, and when a later change starts or stops it', () => {
+  const entity = `${NS}:entity.${JOB}`;
+  const { member } = draftLineBilling(
+    bills,
+    lineBillingKey(bills[0]!),
+    'Bill again',
+  );
+  const to = applied(authored, member);
+  assert.match(
+    said(authored, to),
+    /“Bill again” bills a “Orders” in every stage except “Cancelled”\./u,
+    'the approver is not told where nothing is billed',
+  );
+  // An action that leads on from Cancelled: it is billed there again.
+  const reopened = applied(
+    to,
+    lifecycle(entity, {
+      transitions: [{ label: 'Reopen', from: 'Cancelled', to: 'Open' }],
+    }),
+  );
+  assert.match(
+    said(to, reopened),
+    /“Bill again” bills a “Orders” that is “Cancelled” again\./u,
+  );
+  // A new cancelled end stops it.
+  const refused = applied(
+    to,
+    lifecycle(entity, {
+      states: [{ label: 'Refused' }],
+      transitions: [
+        { label: 'Refuse', from: 'Open', to: 'Refused', cancels: true },
+      ],
+    }),
+  );
+  assert.match(
+    said(to, refused),
+    /“Bill again” does not bill a “Orders” that is “Refused”: that is a cancelled record\./u,
+  );
+  // An end nobody marked is billed, and the author and approver read it.
+  const unmarked = applied(
+    authored,
+    lifecycle(entity, {
+      states: [{ label: 'Void' }],
+      transitions: [{ label: 'Leave', from: 'Open', to: 'Void' }],
+    }),
+  );
+  const stages = billStagesOf(unmarked, entity);
+  assert.deepEqual(
+    stages.filter((s) => s.unmarkedEnd).map((s) => s.label),
+    ['Void'],
+  );
+  assert.match(
+    said(unmarked, applied(unmarked, member)),
+    /No action leaves “Void”, and nothing says whether that is a finish or a cancellation, so it is billed there too\./u,
+  );
+  // A change that touches neither says nothing.
+  assert.deepEqual(billStageChanges(normalized(to), normalized(to)), []);
+});
+
+test('a stage added after the owner chose is not billed, and the approver reads it', () => {
+  const { member } = draftLineBilling(
+    bills,
+    lineBillingKey(bills[0]!),
+    'Bill again',
+    {},
+    [state('open')],
+  );
+  const to = applied(authored, member);
+  const later = applied(
+    to,
+    lifecycle(`${NS}:entity.${JOB}`, {
+      states: [{ label: 'Checked' }],
+      transitions: [
+        { label: 'Check', from: 'Open', to: 'Checked' },
+        { label: 'Close checked', from: 'Checked', to: 'Closed' },
+      ],
+    }),
+  );
+  assert.match(
+    said(to, later),
+    /“Bill again” does not bill a “Orders” that is “Checked”: the stages it bills in were chosen before\./u,
+  );
+});

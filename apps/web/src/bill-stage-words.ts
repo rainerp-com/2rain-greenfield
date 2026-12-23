@@ -103,9 +103,9 @@ export async function moveBillStopWarning(
 
 /**
  * Before a person issues a draft: the records it bills that are in a stage
- * they are not billed in. `ended`: they were cancelled after it was drafted,
- * and the draft can still be issued. `why`: said when Issue is refused. Only
- * a record this person may open is named.
+ * they are not billed in now, named with why. One cancelled after it was
+ * drafted can still be issued; one held to the stages the owner chose cannot.
+ * Only a record this person may open is named.
  */
 export function stoppedSources(
   view: RequestRuntimeView,
@@ -115,7 +115,7 @@ export function stoppedSources(
     readonly record: SemanticRecordDto | null;
     readonly name: string;
   }[],
-): { readonly ended?: string; readonly why?: string } {
+): string | undefined {
   const stops = sources.flatMap(({ entityId, record, name }) => {
     const stage = record ? stageOf(view, record) : undefined;
     if (stage === undefined) return [];
@@ -125,17 +125,28 @@ export function stoppedSources(
           target.kind === 'bill' &&
           target.documentEntityId === documentEntityId,
       )
-      .map((button) => billStop(view, button, stage))
-      .find((found) => found !== null);
+      .flatMap((button) => {
+        const found = billStop(view, button, stage);
+        const held = (
+          button.target as { readonly holdStateIds?: readonly string[] }
+        ).holdStateIds;
+        // A stage a draft may still be issued in is no reason to wait.
+        return found && (found.ended || !held?.includes(stage)) ? [found] : [];
+      })[0];
     return stop ? [{ stop, name }] : [];
   });
   const ended = stops.filter(({ stop }) => stop.ended);
-  return {
-    ...(ended.length && {
-      ended: `${ended.map(({ stop, name }) => stop.stageOnly(name)).join(' ')} This draft was made before that. Issue it only if the customer still owes it.`,
-    }),
-    ...(stops.length && {
-      why: stops.map(({ stop, name }) => stop.sentence(name)).join(' '),
-    }),
-  };
+  const held = stops.filter(({ stop }) => !stop.ended);
+  return (
+    [
+      ...ended.map(({ stop, name }) => stop.stageOnly(name)),
+      ...(ended.length
+        ? [
+            'This draft was made before that. Issue it only if the customer still owes it.',
+          ]
+        : []),
+      ...held.map(({ stop, name }) => stop.sentence(name)),
+      ...(held.length ? ['This draft cannot be issued before that.'] : []),
+    ].join(' ') || undefined
+  );
 }
