@@ -11,3 +11,9 @@ NEVER in this public repository: a name, a file or a number of any other product
 STOP AND ASK (push `docs(REPEAT-BILL-1): STOP, a question`): a new or wider right, a new ledger account, tax, anything that posts or sends without a person's yes.
 NUMBERS: migration 0290 only if needed; reader 204 only if needed. New PostgreSQL files: pack-postgres-shards, then regen-shared.
 Push early and often. Push the code alone as `fix(REPEAT-BILL-1): code final`; the review starts there. Then gates, controls red, record (at most 80 lines). No PR, never main, never force.
+
+## Rulings on the design read (21:10Z)
+Migration numbers: take the next free number after the ones on your base, without a gap; the join renumbers. The design read is on claude/review-REPEAT-BILL-1: GO, with every numbered change there to be built, plus:
+- An invoice at the START of its period stays refused by the books as today: say it on the page in plain words and offer the next possible day. No change to the books.
+- A changed price or quantity counts from the first period not yet invoiced; months already invoiced never change. A changed price LIST reaches a running agreement only when a person says so on that record.
+- Nothing prepares by itself in the real sign-in: a person presses "Prepare what is due". The scheduled run is built, tested, and stays off.
