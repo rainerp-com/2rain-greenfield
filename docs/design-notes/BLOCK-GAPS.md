@@ -96,7 +96,9 @@ condition on two fields. A meter is not a block of its own.
 | 22 Assistant|T|T|T|T|T|T|R|T|t|T|T|T|t|T|T|R|t|T|T|T|T|· |
 
 The most connected blocks are Records, Roles and the Assistant. The least connected are Clocked time and
-Documents (11 gaps each), and Bookings and Automations (10 each). Linked steps had 11 and have 7 (STEPS-1, STEPS-2).
+Documents (11 gaps each), and Bookings and Automations (10 each). Linked steps had 11 and have 7 (STEPS-1, STEPS-2). One limit is the
+journal's, not the step's: where the stock is in the books, one action cannot take parts at cost and issue the invoice
+(one entry in a transaction, ADR-0093; STEPS-TWO-ENTRIES-1).
 
 **The one that breaks** (Linked steps + Bookings). Two jobs take the same unit out of service. The first job to finish
 brings it back, and it can be booked while the second job still says "Unit in repair"
