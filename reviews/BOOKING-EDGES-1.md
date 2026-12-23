@@ -1,63 +1,71 @@
 Verdict: REVISE
-0cc107538db1a2a6dc6c61e093f797c6b8b3d967
+8860a7cab1ebb7bfa35b501b638e7cddcf44031b
 
-Round 6, part 1. Read: the packet's own seven commits after f5d0f478b, `0238` line by line, the census, the drafts, the form, the approver's text. "Ran" means pure functions of this commit with node in a folder of my own; no database. Both defects of round 5 are closed at the cause. One new defect stands: a false sentence with the wrong answer preselected, in the order in which this repository sets up its own company. The fix is a few lines; part 2 need not wait for it.
+Round 7. Read: the packet's own commits after 0cc107538 (d6650bc05, 8161fbcba, b3a04a439, 094091def, 76853476f, 8860a7cab) and what its merges of batch 259 changed by hand; `0260` and `0261` against the last live bodies. "Ran" means pure functions of this commit with node in a folder of my own; no database. Round 7's points 1, 2, 4, 5 and 6 are done at the cause; point 3 is done for the ordinary case. Part 2 of round 6 is reviewed here for the first time, and the first defect is in it.
 
 ## Blocking
 
-**B1. With the steps first and the list last, the form always proposes "No", and says something untrue.** `packages/customization/src/linked-step.ts:355` (`movesLater`), used by `liveMoveSteps().proposed` and shown by `customize-screen.ts:5554` (`keepsProposal`).
-- `movesLater` counts a later action only when its step starts in a stage that stops bookings TODAY (`edge.stopped`, read from the design as it is). The question is asked because of the list being CHOSEN. For a first list nothing is stopped yet, so no later action ever counts.
-- Ran through the real screen. Loaders: Available, Needs repair, In repair, In paint. Jobs: "Take in" does Fetch [Needs repair > In repair], "To paint" does Paint [In repair > In paint], "Finish" does Back [In paint > Available]. No list yet; the owner ticks the three stages. The page reads, for both actions: "No later action of Jobs moves the Loaders, so no is proposed", with "No, it passes it on" ticked. "Finish" moves the loader; the sentence is false.
-- Accepted as proposed, a job at work holds nothing: "Back" by hand or a second job's "Finish" frees a loader that is in pieces, without a word. That is the damage of round 5's B2, now with the owner's yes to a wrong statement.
-- The same when a list is widened. In use: In repair. Added: In paint. "To paint" is asked, "Finish" starts in the stage just added, and no is proposed.
-- All 24 orders of those four changes, each answered as proposed: in all 6 with the list last, both actions pass the loader on; in the others the result is "keeps/keeps" 4 times, "keeps/passes" 6, "passes/keeps" 4, "passes/passes" 4. The new order test gives its answers itself, so it does not see this.
-- Ruling 3 says yes when a later action still moves that unit. Fix: give `movesLater` the stages of the list that is being chosen (`askedByBlock` knows them), and let the assistant's listing (`steps[].proposed`) say the same or leave it out.
-- Test: the three steps, then the first list, through the screen: yes ticked for "Take in" and "To paint"; the same for a widened list; a hire whose last action is asked still gets no. One control that reads the present list again.
+**B1. After an exchange and the Return, the record's next action takes the unit it gave back.** `packages/postgres-provider/src/linked-step-runner.ts:475` (`moveTargetNow`, `taking` is `does === 'keeps'`), `0261` `record_unit_now` (a returned booking counts only `NOT taking`), and `record_hold_write('took')`, which always asks with `taking` true.
+- `keeps` means two things: a step that TAKES a free unit, and a step between two stopped stages after which the record still has it. For the second one the unit must not begin again with the link.
+- Ran, with `stepOf` and `moveStepOn` of this commit and `record_unit_now` written over by hand. Hire: Start [Available > Out], End [Out > Awaiting check, "yes, it keeps it"], Close [Awaiting check > Available]. That yes is what the form proposes. Start with loader 1; exchange for loader 2 (loader 1 stays Out, as the review says); the customer brings loader 2, Return; then End:
+  - loader 1 still Out: End moves LOADER 1 to Awaiting check, and the hire has loader 1. Close then moves loader 2 from Out straight to Available. The loader that came back from the customer can be booked without its check, and loader 1 stays in Awaiting check with nobody.
+  - loader 1 already brought back by hand: End is refused ("not where the step starts"). The hire cannot be ended by its own action; only a change of the signed link helps.
+- The review of the action does name loader 1, so a careful person can see it; the right answer is offered nowhere. Without an exchange the same three presses are right.
+- In my random model (353,000 walks, 12.7 million presses): 328 moves of the wrong unit, 2,898 refusals of this kind. The same cause for a booking CANCELLED after an exchange, there also for a step that lets go: loader 1 is brought back, loader 2 stays.
+- Fix, which I ran in the same model (194,000 walks, 7 million presses, none of these left): (a) begin with the link only for a step that starts in a stage that can be booked; (b) the hold of an exchange ends as every other hold ends, by the record's own step, its cancel or archive, or the next exchange, and not by the booking's Return. (a) alone is not enough: the hold written at End would not count, and the unit could be freed by hand. No column changes, only the rule for `exchange` in `record_hold_counts` and `record_unit_now`.
+- (b) departs from round 6's sentence "the order's return lets go of loader 2", if that meant the booking's Return. The orchestrator says so in one line. A hire that never exchanged keeps its unit after Return today, so (b) makes the two alike.
+- Test: the hire above on PostgreSQL, Return before End, with loader 1 still Out and with loader 1 back; and a cancelled booking after an exchange. The lane's test has Return before End only with a step that passes on. One control that gives (a) back. The lane's model has no exchange and no Return; add both.
 
-## Settle in the same round if it is cheap, not blocking
-- **The list first, the actions in their natural order.** "Take in" is drafted before "Finish" has its step: "no later action" is true at that moment, no is proposed, and nobody asks again when "Finish" gets its step. A sentence at the later step would do: "Take in" passes the loader on today; the list's form changes that.
-- **Census.** It looks for `PERFORM ... record_transitions`. A mover written as an SQL-language function (`SELECT ... record_transitions`) passes the new test untold (ran); the older count test asks for a classification only if it has a recognised UPDATE. Match the name without the word before it. It does not look at `ends` either: `document-stock`, `line-stock-draft` and `open-item` pass a fixed false. True today, because none of their moves is marked as cancelling and can carry a step.
-- **Older, but the new form shows it now.** A type that first had its list as a class member and is later booked by name too: the form shows no stage ticked although the class list is live, and sending any list is refused with a bare revision ID (ran; `applyBookingRule`, `prior?.choices`). Say it in words, or take the class list over.
-- A customer's answer that cancels lets go, and the unit stays where it stands. No page tells staff, as it does when they cancel themselves. One line in the record.
+**B2. An exchange does not say what the owner's own rule on the unit's action says.** `apps/web/src/booking-task.ts:659` (`exchangeReview`), `booking-capability-executor.ts` `#exchangeStage`, `ordinaryMove`.
+- A rule that WARNS ("Hand out": warn when the linked inspection is not Passed) is read by nobody: the Task looks for warnings only among its own steps (`surface-composition.ts`, `current.action.steps`), and the unit's action is not one. Loader 2 goes out and the owner's warning is lost in silence. Claim 3 of the record says a warning is read before the yes in a Task.
+- A rule that REFUSES (a condition, or an older guard rule) is not looked at in the review: it says "Loader 2 moves from Available to Out (Hand out)", and the yes is refused. Nothing is done, stock and booking go back: that part is right. But the reason is lost: the page has no words for `MODULE_TRANSITION_GUARD_REFUSED` of another action, so it shows the code, "earlier steps may have committed" and "Retry same request".
+- Fix: ask `previewMoveWarnings` for the action the exchange will press and show it in the review; give the refusal's own sentence (`moveRefusalOf`) on the page, better already in the review. Test: one rule of each kind on "Hand out", through the exchange's page.
+- Right already: a right the person lacks and an action that is missing are refused before the yes, at the press again, with nothing done.
 
-## 1. B1 of round 5: every door tells
-- `contact_decide` in 0238 is 0203's body with the comment and one line more, nothing else (compared by program). 0203 is the last definition here and on batch 259. Owner, SECURITY DEFINER, search_path and the grant to `north_star_contact` stand. Both inner functions are revoked from PUBLIC and granted to nobody.
-- The customer learns nothing: same columns, no new refusal, no name. The line runs after the record moved and before the receipt; it cannot refuse. An answer that cancels waits for the unit's row if staff hold it at that moment: a wait, not information. Lock order is record, then unit, as everywhere.
-- The release it reads is the active one: a link of an older release is refused before (`contact_recipient`). The SQL rule for "this type takes something" equals `holdLinks`; I compared them term by term.
-- My census: 0117 (issue, apply), 0127/0203/0238, 0079/0095/0102/0154; `transitionRecordState`, `document-stock`, `line-stock-draft`, `open-item`, the kernel's purchase, sales, settlement and journal writers, `line-stock-hold`; archive in the interpreter, archived lines in `open-item`. It is the packet's list. A new SQL mover with `PERFORM` that does not tell fails two tests (ran).
-- Archiving is not in the census. An archived holder never counts, so nothing is lost by it.
+**B3. Seven older controls now change a body that is no longer live.** `0261` states `require_record_archivable` whole again, and the controls on it still name `db/migrations/0257_merged_records.sql`: MERGE-RECORDS-1 `merge-unit-still-out`, `merge-customer-link-open`, `merge-credit-still-expected`, `merge-clocked-time-lost`, `merge-asset-in-the-books`; G19-CLASS-RESERVATION `booking-class-archive-member`; BOOKING-1 `booking-archive-check-unscoped`. Mutated there, nothing changes and none can go red. Point them at `0261` and run them. `merge-points-at.test.ts:274` reads 0257 for the same function: it must read the live body.
 
-## 2. The card door is no gap
-True. The compiler refuses every active ordinary action on the machine of any open item (`open-item.ts:1227`), and a step whose action has not exactly one active ordinary operation (`linked-step.ts:471`). So no action of an open item or of the payment behind it carries a step, for owner-built and supplied types alike; and `linkedStepTargets` offers steps on an owner's types only.
+## For the orchestrator to decide, not blocking
+**Which stage does the second unit take?** Built as ruled: the one the first has NOW. Units are exchanged because they break down. If loader 1 was already marked "In repair" when Exchange is pressed, the healthy loader 2 goes to the customer as "In repair" ("Take to repair"); without such an action the exchange is refused and the person is told to Return and book anew, which starts the price again. The page says it before the yes, and nobody is stuck. Better: the stage into which the record's own step put the first one. The hold keeps that action (`taken_by`), so no storage changes.
 
-## 3. The list of stages
-- Ran: 50 random companies, 277 changes: two record types with steps on one unit type, steps added, taken off, put back, lists longer, shorter and gone, answers given or kept, each change saved and all replayed. The page asked about exactly the steps that lie between two stopped stages; a list without a needed answer was always refused; what each step does was always the owner's last answer. No difference.
-- A rollback is the older chain of changes and gives the older design. An answer in a list that is later replaced does not linger.
-- Form, assistant and save refuse by name; the approver reads each step whose meaning changes. The compiler cannot refuse and the record says why. Acceptable.
+## Not blocking
+- `#pressUnitMove` throws the answer away. `invoke` can answer "unsupported" without throwing; then the exchange would be saved and the unit left free. I found no such case; `invokeTogether` checks `outcome !== 'succeeded'`, do the same.
+- An action that needs an approval, or has a step of its own, is refused before the yes, but the sentence says "No action moves loader 2 from Available to Out". Say that the action exists and cannot be pressed here.
+- With two ordinary actions between the same stages the first is taken, even when only the second is allowed to this person.
+- The stage is looked at before the transaction. If the record takes its unit in that very moment, the hold goes over and the stage does not. Ask again when a hold was passed and no stage was planned.
+- After Return, a unit without a counting hold can be merged away; a later step then looks for the merged one (`booking_resources`) and is refused. B1 (b) closes most of it; the rest (an exchange before the first step) needs the survivor.
+- Still open from round 6: the list first, then the actions in their natural order: "no" is proposed for "Take in" and nobody asks again when "Finish" gets its step (ran).
 
-## 4. A list that was live before round 6
-- Nobody is stuck: the check looks only at the change being saved and at steps that did not ask before it. The list's form shows the present answer as no and lets it be changed.
-- A unit can come free while a record of such a design has it: its step passes on, as every design does today. No worse than before, but nobody is told. A line on the Customize page would be better: "Take in passes the loader on; nobody was asked."
+## 1. Round 7's points
+- **Proposal.** Ran: steps first and list last, a list one stage longer, part of the list: right each time. 24 random companies with 127 changes, each saved: asked steps, answers and meaning agree.
+- **An answer names the link**, in the form, for the assistant, in the saved answer and where it is written. Two actions of one type cannot share a name, so the three together name one step.
+- **Census.** `record_transitions(` is found whatever stands before it; ran, green.
+- **Exchange.** Same transaction, after both stock transfers; the unit's own right, revision and receipt; its automations once, and none when the same press comes again (the hold is not passed a second time). A linked step of the unit's action cannot run: such an action is not ordinary.
+- **Merge.** Both sides of a hold are refused in words, also among finished records that name the duplicate; the one that stays may have a unit.
 
-## 5. The model
-- The table and the truth are apart now, with untold moves, "stood free since" and the customer's door; the second test forgets that door and is caught. It would have found B1 of round 5. It cannot find B2 or today's B1: those are about drafting.
-- Mine, written apart: three records of two types, two units, the real `stepOf`, `moveStepOn`, `linksThatHold`, `holdLinks`; occurrences and transaction numbers as 0238 compares them; steps, customer moves, cancels, archives, links changed, exchanges. 115,000 walks, 4.6 million presses: no unit freed while a live record has it, none that nobody has and cannot be freed, the table and the truth equal everywhere. With the customer's door forgotten: 3,176 units freed.
-- One finding, for part 2: after an exchange onto a unit that stands in a FREE stage, a later step of the holder that keeps the unit is refused ("not where the step starts"), 899 times. The exchange must bring the new unit into the stage of the old one in the same transaction, before the hold is written, or refuse.
+## 2. The model
+Mine, written apart: three records, three units, bookings with hand-over, Return and cancel, exchanges, merges, the customer's door, archives, links changed. Besides B1: no unit freed while a live record has it; every exchange leaves exactly the second one held; nobody is stuck by a hold. Early hand-over and a changed first hand-over move only times; no rule about who has a unit reads them.
 
-## 6. For HAS-NOW-1
-The writer, the reader and "a source counts by its own rule" can stay. Too narrow today, each a column or a CHECK, not a rebuild: `relation_id` is required (a running clock has no link); `source` is a closed list of three; one open row for each holder, link and source; no end time (a booking's hold runs out); no quantity or amount (held money); and "stood free since" is read from stages, so a thing without a list of stages is free at its first own move. That last rule must belong to the source, as the exchange's does.
+## 3. SQL
+- Compared by program with the last body up to 0259 (batch 260 adds none): `contact_decide` (0203) one line and its comment; `require_record_archivable` (0257) the seventh reason and the last refusal; `booking_move_open` (0205) the live bookings of the record. No clause is lost. Grants are the same: two functions for `north_star_runtime`, every other one revoked and granted to nobody.
+- A live company: nothing is filled in. A unit already out has no hold until its record's next step. An exchange of such a unit moves no stage, as in batch 259: the second unit stands Available while it is out. Say it in the record.
+
+## 4. Batch 259 at the merge
+The approvals page takes goods first and warnings second, and every caller agrees. Exchange, stock pairing, booked numbers and early hand-over keep their code. I found nothing broken except B3.
 
 ## Controls
-The seven new ones and the nine that were pointed anew: each `original` occurs once, same mutant, and each takes away what it names. 115 controls on the files touched: none is lost. Missing: B1 above.
+5,763 controls in the tree: each `original` occurs once. The five new ones and the two pointed anew take away what they name. Missing: B1, B2, and one for "refused where no action leads there".
 
-## Join notes
-- **GREEN-TAG-1.** `keeps: true` on its queued step, as its record says. Opening links must go into BOTH twins: `holdLinks` and, in SQL, `record_hold_answered`, which returns at once for a type without a step of its own; else a customer's answer on an opened record ends its hold in silence, B1 again. Simplest: let the SQL tell whenever an open row exists. No test compares the two twins; add one.
-- **ONE-DOOR-1** (d391197d1). It binds the compiled step, so the word `keeps` is in. A step that takes or lets go says that by the LIST, not by a word: bind what `stepDoes` answers, or a list changed after the approval changes what was approved. `keepsSentence` belongs in the approver's text. `writeOwnMove` stays in `transitionRecordState`.
-- **STEPS-1** (more than one step on an action). An answer names record type and action, not the step: `saySteps` writes it on every step of the action, `undecidedSteps`, the form's `step:n` and `answersFor` look by the same pair, and `typeOf` in `record-hold.ts` reads the first move only. Add the link or the step's ID to the answer before that list grows. A cancel with several steps must let go once.
-- **MERGE-RECORDS-1** (0257, `require_record_archivable`). Merging points links at the survivor, so a job's hold on the duplicate unit ends without a word and the survivor may stand Available. Refuse, for a merge, a unit that some record has and a record that has a unit; ask `platform.record_holds` in that function, and mind that 0257 is then the live body.
-- **FACTS-1** (631c92411): as in round 5; take the hold files from here and carry `waitsHere` into `typeOf` and `mutualWaits`.
-- **UNIT-EXCHANGE-1**: section 5, besides the five points of round 5.
-- Numbers as ruled: readers 176 to 178; migrations are the next free ones above batch 259 (it ends at 0259 today). The controls that now name 0238 (HOLD-EDIT-1, X14-CUSTOMER-LINKS-S3 and this packet's) move with it.
+## Join notes for BATCH-261 (on 260)
+- **ONE-DOOR-1.** Bind what `stepDoes` answers AND which unit is meant (`unitNow`): an exchange between the asking and the approval changes the unit. `approvalStepsReadable` refuses a word it does not know, so teach it `keeps`.
+- **GREEN-TAG-1.** Opening links go into `holdLinks` and into its SQL twin, now one function, `record_hold_link` (used by the customer's door and by the merge). Add the test that compares the two. An exchange for a unit that an opened record has: `exchangedLinks` reads `holdLinks`, so it follows.
+- **FACTS-1.** `unitNow` inside `linkedIn` with `taking` false; its lines in `record-hold.ts` (`waitsHere` in `typeOf`, the ring) are added to `mutualWaits`, which answers a list.
+- **STEPS-1.** Answers carry the link now. `typeOf` and `saySteps` still have to go through all steps; `#exchangeStage` reads the first link only; a cancel with several steps lets go once; `goesOn` and `letGo` become outcomes of its catalogue.
+- **READ-RIGHT-1.** `booking-task.ts` `name()` uses `pinnedRecordReadQuery`; `readHolds` names holders by `readBackQueryId`: change both.
+- Readers 176 to 178 are free in 260. Migrations: 260 ends at 0259, so 0260 and 0261 stand unless a later piece of 260 takes them; ten controls and `merge-live-bodies` move with them, with B3's seven.
+- **HAS-NOW-1.** The one writer, the one reader and a rule per source can carry it, and B1's fix fits in them. Not without touching the table: a closed list of three sources, a required `relation_id`, one open row per holder, link and source, no end time. Each is a CHECK or a column, not a rebuild. "Has stood free since" must belong to the source.
+
+## The record must say
+B1's rule in one sentence (when a record's unit begins again with the link); that a unit out before the migration is exchanged without a stage; what a person does when no action leads to the stage; numbers 0260 and 0261, readers 176 to 178, the number of controls. "A step after an exchange still moves the unit the LINK names" and every "0237/0238" are out of date.
 
 ## Not verified
-No PostgreSQL test, browser or build was run by me: the customer's test, the claim that `contact_decide` works with the line, and the schema snapshot were read only. I ran the lane's order test (8 of 8) and the census. Speed of the SQL twin on a large application was not measured. Of the other packets I read their records and the lines named.
+No PostgreSQL test, browser or build was run by me; B1's SQL half is read, not run. The lane's exchange and merge tests were read only. Its order test and its hold model did not finish on the busy laptop; its exchange page, live-body and census tests passed. Deadlocks between an exchange and a step on the same two units were not tried.
