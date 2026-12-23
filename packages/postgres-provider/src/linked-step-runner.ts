@@ -27,6 +27,7 @@ import type {
 import type { TrustedActorEnvelope } from '../../platform-runtime/src/trust/contracts.js';
 import { buildBookingCommand } from './booking-capability-executor.js';
 import { linkedMoveBypassesRule } from './posting-rule-step.js';
+import { RECORD_STILL_HAS } from './record-finish.js';
 import {
   holdLinks,
   readHolds,
@@ -581,6 +582,7 @@ export function refusalForMoveCode(
     case 'LINE_STOCK_HOLD_REFUSED':
     case 'LINE_STOCK_DRAFT_REFUSED':
     case 'MODULE_MOVE_BOOKINGS_OPEN': // CANCEL-EFFECTS-1: an open booking blocks B's move; says why.
+    case RECORD_STILL_HAS: // HAS-NOW-1: B would finish with something still out; says what.
       return 'rule';
     // LINKED-STEP-MOVE-2: no standing decision covers B as it is now.
     case 'MODULE_MOVE_APPROVAL_REQUIRED':
