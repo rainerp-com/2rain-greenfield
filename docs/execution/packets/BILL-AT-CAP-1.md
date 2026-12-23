@@ -35,6 +35,7 @@ Branch `packet/BILL-AT-CAP-1` from `packet/RATE-START-1` 844167145. Money: Criti
 - The list follows the record list's own order and looks at 25 at a time; it cannot sort by what is due.
 
 ## Join notes
+- **RATE-START-1, still open:** its last commit did not say `review round 1 done` when this was finished (2026-12-23 00:35 UTC), so its round is NOT merged. Without it a hand-over corrected after an early bill can bill the period again at a dearer price: `bill-at-cap-corrected.test.ts` shows it and is marked `todo`. **Do not go live without that merge.** Tried with 2d0727bd8 and not pushed: the test passes, types are clean, `bill-at-cap`, `ready-to-bill`, `charge-so-far-periods` and its own `rate-start-corrections` pass. At the merge: remove the mark, keep both sides of `rate-hires.ts`, move one of the two files on shard 222.
 - **BILLING-FOLLOWUPS-1:** its stored days (`covers`) of an early line reach to the period's end; its `refuseChargedBefore` belongs in `against` too. Its migration also adds to charge lines; mine only reads them.
 - **BILL-TAKEN-1:** also edits `charge-so-far.ts` (one line) and the open-item executor; keep both sides. **HOURS-TO-BILL-1, BOOKED-STAGES-1:** their charges are not time prices, so they are on the list through Generate only. **CREDIT-PART-1:** a credit frees no charge and holds nothing.
 - **Daily run:** use `billingPageFacts` and `pressedOnList`.
@@ -43,7 +44,11 @@ Branch `packet/BILL-AT-CAP-1` from `packet/RATE-START-1` 844167145. Money: Criti
 9 of 9 red and restored in the sandbox: `bc1-billed-before-reached`, `bc2-billed-early-billed-again`, `bc3-return-gives-back`, `bc4-open-pause-is-final`, `bc5-two-bills-one-period`, `bc6-old-reader-admits`, `bc7-shown-amount-not-asked-again`, `bc8-list-bills-voided-again` and `bc9-list-writes-over-a-person` (PostgreSQL). Follow moved text, not run again: `bm1-other-binding-not-drafted`, `rc2-every-unbilled-period`, `rc2-part-never-whole`.
 
 ## Gates
-GATES_HERE
+Sandbox, Node 22.22.2, PostgreSQL 16, Chromium already there. No workflow was dispatched.
+- typecheck, production build, eslint and prettier on touched files, `regen-shared --check`, language coverage, schema snapshot regenerated (237 migrations): green.
+- Unit: `bill-at-cap` 11, `ready-to-bill` 3, `rate-start` and `rate-card` with `charge-so-far`; 116 files that touch billing, readers or the surface: 1,942 passed. Four fail only for want of a real Docker (`matrix ...`), and preflight's `lock-observability` because the sandbox is root: all fail the same on the base commit.
+- PostgreSQL, every file that generates charges: `bill-at-cap` 7, `ready-to-bill` 9, `owner-clicks-bill-at-cap` 1 (clicked), `billing-drafts` 8, `billing-many-bindings` 12, `billing-binding-button` 5, `-interval` 4, `-rollback` 10, `charge-so-far` 8, `-at-end` 3, `-periods` 3, `-possession` 6, `customer-price-form` 15, `rate-price-form` 9, `rate-start` 8, `rate-card` 18, `owner-clicks-rate-card` 1, `owner-clicks-rental` 1, `narrow-screens-charges` 1, `rental-invoice-journey` 5. Database at most 118 MB. Of these, `bill-at-cap`, `ready-to-bill`, `-periods` and the clicked one ran again after the last speed change.
+- **Not verified:** full CI; the fresh-tenant replay; the three older controls that follow moved text.
 
 ## Decisions
 - `untilNothingIsDue` moved to `billing-generate.ts`; three older controls follow it (BILLING-MANY-1, RUNNING-CHARGE-2).
