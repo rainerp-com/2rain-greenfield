@@ -454,17 +454,17 @@ async function otherHolders(
  * taken together. One that takes B again after A let go is refused while
  * another record holds B.
  */
-async function moveStepOutcome(
-  client: PoolClient,
-  storage: StorageLike,
-  view: LinkedStepPreviewRequest['view'],
+export async function moveStepOn(
+  catalog: Parameters<typeof stepHold>[0],
   /** A's own move and the link its step follows. */
   source: { readonly operationId: string },
   relationId: string,
-  target: LinkedMoveTarget,
-  targetId: string,
-  b: { readonly state: string | null; readonly company: string | null },
-  sourceId: string,
+  target: Pick<LinkedMoveTarget, 'definition' | 'elsewhere'>,
+  state: string | null,
+  /** The other records that hold B, asked only where it matters. */
+  holders: () => Promise<readonly RecordHolder[]>,
+  /** Whether a posting rule must see B's other move pressed by hand. */
+  byHandOnly: (move: LinkedMoveElsewhere['definition']) => boolean,
 ): Promise<{
   readonly outcome:
     'move' | 'alreadyMoved' | 'wrongState' | 'stillHeld' | 'letGo';
@@ -473,27 +473,19 @@ async function moveStepOutcome(
   /** B's move from where it stands, when it is not the step's own. */
   readonly other?: LinkedMoveElsewhere;
 }> {
-  const reached = linkedMoveOutcome(target, b.state);
+  const reached = linkedMoveOutcome(target, state);
   const { does, blocked } = stepHold(
-    parsePinnedOperationCatalog(view.projections.operation.payload),
+    catalog,
     source,
     relationId,
     target.definition.effect,
   );
-  if (does === 'other' || b.state === null) return { outcome: reached };
+  if (does === 'other' || state === null) return { outcome: reached };
   if (does === 'lets') {
     if (reached === 'alreadyMoved') return { outcome: reached };
-    if (!blocked.has(b.state)) return { outcome: 'letGo', stays: 'free' };
+    if (!blocked.has(state)) return { outcome: 'letGo', stays: 'free' };
   }
-  const heldBy = await otherHolders(
-    client,
-    storage,
-    view,
-    target,
-    targetId,
-    b.company,
-    sourceId,
-  );
+  const heldBy = await holders();
   if (does === 'again')
     return heldBy.length
       ? { outcome: 'wrongState', heldBy }
@@ -501,12 +493,47 @@ async function moveStepOutcome(
   if (heldBy.length) return { outcome: 'stillHeld', heldBy };
   if (reached === 'move') return { outcome: 'move' };
   const ways = (target.elsewhere ?? []).filter(
-    ({ definition }) => definition.effect.fromStateId === b.state,
+    ({ definition }) => definition.effect.fromStateId === state,
   );
   const other = ways.find(
-    ({ definition: { effect }, usable }) =>
-      usable &&
-      !linkedMoveBypassesRule(
+    ({ definition, usable }) => usable && !byHandOnly(definition),
+  );
+  if (other) return { outcome: 'move', other };
+  return ways[0]
+    ? { outcome: 'letGo', stays: 'byHand', other: ways[0] }
+    : { outcome: 'letGo', stays: 'noMove' };
+}
+
+/** `moveStepOn` for B as it was read; under the module role. */
+function moveStepOutcome(
+  client: PoolClient,
+  storage: StorageLike,
+  view: LinkedStepPreviewRequest['view'],
+  source: { readonly operationId: string },
+  relationId: string,
+  target: LinkedMoveTarget,
+  targetId: string,
+  b: { readonly state: string | null; readonly company: string | null },
+  sourceId: string,
+): ReturnType<typeof moveStepOn> {
+  return moveStepOn(
+    parsePinnedOperationCatalog(view.projections.operation.payload),
+    source,
+    relationId,
+    target,
+    b.state,
+    () =>
+      otherHolders(
+        client,
+        storage,
+        view,
+        target,
+        targetId,
+        b.company,
+        sourceId,
+      ),
+    ({ effect }) =>
+      linkedMoveBypassesRule(
         view.projections.query.payload,
         effect.entity.targetId,
         {
@@ -516,10 +543,6 @@ async function moveStepOutcome(
         },
       ),
   );
-  if (other) return { outcome: 'move', other };
-  return ways[0]
-    ? { outcome: 'letGo', stays: 'byHand', other: ways[0] }
-    : { outcome: 'letGo', stays: 'noMove' };
 }
 
 /**

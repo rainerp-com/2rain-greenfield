@@ -59,7 +59,7 @@ export function holdSteps<M extends HoldMove>(
   /** Also the steps that go on holding, which are among `gives` too. */
   readonly takes: readonly M[];
   readonly gives: readonly M[];
-  /** The takes of a record that had let go before. */
+  /** The takes from a stage in which a record may have let go before. */
   readonly again: readonly M[];
   readonly states: readonly string[];
   readonly unclear: UnclearHold<M> | null;
@@ -87,21 +87,25 @@ export function holdSteps<M extends HoldMove>(
 
   // Where a record surely does not hold: where it begins, and where it let go.
   const taken = new Set(own(into).map((m) => m.to));
+  const given = back.map((m) => m.to);
+  const begins = [...first, ...moves]
+    .map((m) => m.from)
+    .filter((state) => !taken.has(state) && !moves.some((m) => m.to === state));
+  // Without a stage nothing leads to, the ones it takes from: rather one that
+  // no record comes to after it gave back.
+  const takenFrom = first.map((m) => m.from).filter((s) => !taken.has(s));
+  const returned = [new Set(reach(given, plain)), new Set(given), new Set()];
   const starts = new Set(
-    [...first, ...moves]
-      .map((m) => m.from)
-      .filter(
-        (state) =>
-          !taken.has(state) &&
-          (first.some((m) => m.from === state) ||
-            !moves.some((m) => m.to === state)),
-      ),
+    [
+      begins,
+      ...returned.map((not) => takenFrom.filter((s) => !not.has(s))),
+    ].find((stages) => stages.length),
   );
   const begun = reach(starts, moves);
   for (const { own: m } of between)
     if (!begun.has(m.from) && !taken.has(m.from)) starts.add(m.from);
   const letGo = new Set([
-    ...back.map((m) => m.to),
+    ...given,
     ...moves.filter((m) => m.cancels).map((m) => m.to),
   ]);
 
@@ -136,26 +140,26 @@ export function holdSteps<M extends HoldMove>(
         }
         const step = between.find((s) => s.own === m);
         if (!step || retakes.includes(m)) continue;
-        // Where another way there leaves it free, this one lets go too.
-        const later = free.has(m.to)
-          ? []
-          : steps.filter(
-              (s) => s.from === step.to && reach([m.to], plain).has(s.own.from),
-            );
+        const later = steps.filter(
+          (s) => s.from === step.to && reach([m.to], plain).has(s.own.from),
+        );
         const goesBack = (to: string) =>
           starts.has(to) || !reach(roots, moves, to).has(m.to);
         const goesOn = (to: string) =>
           !starts.has(to) &&
           !(reach(roots, moves, m.to).has(to) && reach([to], moves).has(m.to));
-        const doubtful = later.find(
-          ({ own: { to }, ...s }) => !goesBack(to) || !blocked.has(s.to),
-        );
-        if (later.some((s) => goesOn(s.own.to)) || doubtful) {
-          if (!later.some((s) => goesOn(s.own.to)))
+        const on = later.some((s) => goesOn(s.own.to));
+        // Where another way there leaves it free, this one lets go too.
+        const doubtful =
+          on || free.has(m.to)
+            ? undefined
+            : later.find((s) => !goesBack(s.own.to) || !blocked.has(s.to));
+        if (on || doubtful) {
+          if (doubtful)
             unsure ??= {
               stage: m.to,
               holding: m,
-              free: doubtful!.own,
+              free: doubtful.own,
               why: 'back',
             };
           onward.push(m);
@@ -218,9 +222,7 @@ export function holdSteps<M extends HoldMove>(
   return {
     takes,
     gives,
-    again: [...first, ...retakes].filter(
-      (m) => after.has(m.from) && !starts.has(m.from),
-    ),
+    again: [...first, ...retakes].filter((m) => after.has(m.from)),
     states,
     unclear: unclear(),
   };

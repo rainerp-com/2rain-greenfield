@@ -56,6 +56,8 @@ export function edgesRelease(
   more: readonly CustomizationPatch[] = [],
   /** Another stage list for the units that cannot be booked. */
   blocked?: readonly string[],
+  /** What no Customize change makes yet, written into the design by hand. */
+  revise?: (authored: Record<string, unknown>) => void,
 ) {
   const { base, authored: own, changes } = composeThreeInOne();
   const applied = more.length
@@ -174,6 +176,7 @@ export function edgesRelease(
     transitions: { approval?: { approver?: unknown } }[];
   }[])
     for (const move of machine.transitions) delete move.approval?.approver;
+  revise?.(authored as unknown as Record<string, unknown>);
   return nextPlatformRelease(
     readCompiledRelease('apps/web/release/app.compiled'),
     authored,
