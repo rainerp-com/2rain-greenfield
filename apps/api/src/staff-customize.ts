@@ -337,9 +337,9 @@ export function staffCustomize(
     readonly key: Buffer;
     /** Absent, "Describe a change" is not offered and nothing is sent. */
     readonly describe?: () => Promise<DraftingModel>;
-    /** Absent, `openReviewKinds`. Asked once per request, for its person. */
     /** Writes the real reason to the log; true while the app is updated. */
     readonly failed?: ReturnType<typeof goLiveProbe>;
+    /** Absent, `openReviewKinds`. Asked once per request, for its person. */
     readonly openKinds?: (
       person: TrustedRequestContext,
     ) => Promise<OpenReviewKinds>;

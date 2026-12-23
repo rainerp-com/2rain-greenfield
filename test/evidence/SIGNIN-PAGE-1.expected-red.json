@@ -163,6 +163,42 @@
           "expected": "a type the person may not read was drafted on"
         }
       ]
+    },
+    {
+      "name": "customize-assistant-unreadable-type-refused",
+      "file": "apps/api/src/staff-customize.ts",
+      "claim": "What the assistant proposes on a type the person may not read is not saved: without the check on its draft the change is saved and shown, and the signed-in test fails.",
+      "original": "                    if (namesUnavailable(change, read)) return noSuchType();\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-customize-page.test.ts"],
+        "namePattern": "Describe a change"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-customize-page.test.ts",
+          "name": "\"Describe a change\" sends names only, keeps to the open kinds, and only the person sends its draft",
+          "expected": "the assistant drafted on a type the person may not read"
+        }
+      ]
+    },
+    {
+      "name": "customize-saved-unreadable-type-closed",
+      "file": "apps/api/src/staff-customize.ts",
+      "claim": "A change saved while its type could still be read is neither opened nor sent once it may not: without the check the saved change is opened and the signed-in test fails.",
+      "original": "      if (parsed.status !== 'parsed' || namesUnavailable(parsed.patch, read))\n        return null;\n",
+      "replacement": "      if (parsed.status !== 'parsed') return null;\n",
+      "test": {
+        "files": ["test/postgres/staff-customize-page.test.ts"],
+        "namePattern": "Describe a change"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-customize-page.test.ts",
+          "name": "\"Describe a change\" sends names only, keeps to the open kinds, and only the person sends its draft",
+          "expected": "a saved change on a type the person may not read was opened"
+        }
+      ]
     }
   ]
 }

@@ -302,6 +302,7 @@ test('with the setting absent the page is not served and nothing posted to it do
 function describing(
   changes: readonly Record<string, unknown>[],
   turns: unknown[],
+  kinds: readonly string[] = ['requireApproval'],
 ): DraftingModel {
   let next = 0;
   return {
@@ -317,7 +318,7 @@ function describing(
             name: tool,
             input:
               tool === 'choose_customization_kinds'
-                ? { kinds: ['requireApproval'] }
+                ? { kinds }
                 : changes[Math.min(next++, changes.length - 1)],
           },
         ],
@@ -471,6 +472,11 @@ test('"Describe a change" sends names only, keeps to the open kinds, and only th
       assert.equal((await requested(f)).length, 1);
       open = await openReviewKinds();
 
+      // Saved, and its send token read, while its type could still be read.
+      const early = await owner.post(NEW_FIELD);
+      const earlyToken = field(early.html, 'reviewToken');
+      const earlyPatch = (await saved(f))[2]!.patch;
+
       // A record type the author may not read is not named to the model.
       const hidden = await f.pool.query(
         `UPDATE platform.current_policy_permission_grants g
@@ -509,17 +515,47 @@ test('"Describe a change" sends names only, keeps to the open kinds, and only th
       }
       t.diagnostic(`two refused posts took ${String(Date.now() - started)} ms`);
       assert.equal(answers[0], answers[1]);
-      model = describing([{ ...approval, entity: LOCATION }], turns);
-      const named = await ask('Locations need an approval');
-      assert.match(named.html, /data-customize-result="refused"/u);
+      // The assistant's proposal meets the same wall: were its kind open and
+      // the type readable, this very change would be saved.
+      open = { byPerson: ['addField'], byAssistant: ['addField'], inSet: [] };
+      model = describing(
+        [
+          {
+            kind: 'addField',
+            entity: LOCATION,
+            field: { label: 'Gate', type: 'text' },
+          },
+        ],
+        turns,
+        ['addField'],
+      );
+      const named = await ask('Add a gate');
+      assert.match(
+        named.html,
+        /data-customize-result="refused"/u,
+        'the assistant drafted on a type the person may not read',
+      );
       assert.doesNotMatch(named.html, /Location/u);
-      const old = rowsBefore[1]!.patch;
-      assert.ok(!(await owner.open()).html.includes(old));
+      open = await openReviewKinds();
+      const list = (await owner.open()).html;
+      for (const { patch } of rowsBefore.slice(1))
+        assert.ok(!list.includes(patch), 'a change on that type is listed');
       const reopened = await owner.post({
         action: 'reviewChange',
-        patchId: old,
+        patchId: earlyPatch,
       });
-      assert.match(reopened.html, /This saved change is unavailable/u);
+      assert.match(
+        reopened.html,
+        /This saved change is unavailable/u,
+        'a saved change on a type the person may not read was opened',
+      );
+      const sentLate = await owner.post({
+        action: 'sendReview',
+        reviewToken: earlyToken,
+      });
+      assert.match(sentLate.html, /data-customize-result="refused"/u);
+      assert.doesNotMatch(sentLate.html, /Location|Dock code/u);
+      assert.equal((await requested(f)).length, 1);
       assert.deepEqual(await saved(f), rowsBefore);
     },
     {
