@@ -562,7 +562,11 @@ test('a long list goes on over many turns and is never a failed day', () =>
       places.length,
       'what was looked at is never looked at again',
     );
-    assert.equal(places.length, 30);
+    assert.equal(
+      places.length,
+      30,
+      'a run that got further has not used up an attempt',
+    );
     const [run] = await w.schedules.occurrences(
       w.ann.context,
       w.west,

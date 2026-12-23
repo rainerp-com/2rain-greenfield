@@ -805,7 +805,7 @@
         {
           "file": "test/postgres/daily-step.test.ts",
           "name": "a long list goes on over many turns and is never a failed day",
-          "expected": "it was cut off six times|a long list is not a failed day"
+          "expected": "a run that got further has not used up an attempt"
         }
       ]
     }
