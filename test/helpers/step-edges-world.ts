@@ -191,7 +191,11 @@ export async function stepEdgesWorld(name: string) {
     const prepared = await review(host, action, recordId);
     return prepared.grant
       ? confirm(host, action, prepared)
-      : { outcome: 'no yes is offered', why: JSON.stringify(prepared.review) };
+      : {
+          outcome: 'no yes is offered',
+          why: JSON.stringify(prepared.review),
+          result: undefined,
+        };
   };
   const count = async (sql: string, args: readonly unknown[] = []) =>
     Number((await admin.query<{ n: string }>(sql, [...args])).rows[0]!.n);
@@ -205,7 +209,10 @@ export async function stepEdgesWorld(name: string) {
     ).rows;
     const { rows } = await admin.query<{ name: string; n: string }>(
       tables
-        .map(({ name }) => `SELECT '${name}' AS name, count(*)::text AS n FROM ${name}`)
+        .map(
+          ({ name }) =>
+            `SELECT '${name}' AS name, count(*)::text AS n FROM ${name}`,
+        )
         .join(' UNION ALL '),
     );
     return Object.fromEntries(rows.map(({ name, n }) => [name, n]));

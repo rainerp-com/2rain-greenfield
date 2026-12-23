@@ -7,6 +7,7 @@ import {
   STEP_CATALOG,
   stepFamily,
   type StepActionKind,
+  type StepFamily,
 } from './step-catalog.js';
 
 /**
@@ -88,6 +89,9 @@ export const LINKED_STEP_REFUSALS = [
   // STEPS-1: two links of the record name one record, and the list would do
   // the same action on it twice.
   'sameTwice',
+  // STEPS-1: two links of the record name one record; the list moves it
+  // through one, and a later step takes it as it was before that move.
+  'sameRecord',
 ] as const;
 export type LinkedStepRefusal = (typeof LINKED_STEP_REFUSALS)[number];
 
@@ -388,6 +392,7 @@ export function linkableMove(
   targetEntityId: string,
 ): {
   readonly transitionId: string;
+  readonly toStateId?: string | undefined;
   readonly problem: string | null;
   /** B's move runs only with a standing approval of B as it is. */
   readonly needsApproval: boolean;
@@ -415,19 +420,22 @@ export function linkableMove(
   );
   if (!transition) return null;
   const needsApproval = transition.approval !== undefined;
+  const toStateId = transition.toState?.targetId;
   if (transition.argumentFields !== undefined)
     return {
       transitionId,
+      toStateId,
       needsApproval,
       problem: 'A move that asks for values cannot be a linked step yet.',
     };
   if (transition.linkedSteps !== undefined)
     return {
       transitionId,
+      toStateId,
       needsApproval,
       problem: 'A linked step cannot do a move that has a linked step itself.',
     };
-  return { transitionId, needsApproval, problem: null };
+  return { transitionId, toStateId, needsApproval, problem: null };
 }
 
 const DOCGEN = 'northstar.docgen:capability.generate';
@@ -575,42 +583,97 @@ export interface LinkedStepEndpoint {
   readonly transitionId: string;
 }
 
+/** What the rules of a list ask of one step, whoever knows it: a compiled
+ * design, or a choice of the form and the assistant. */
+export interface ListedStepFacts {
+  readonly link?: string | undefined;
+  readonly operation: string;
+  readonly family: StepFamily;
+  /** Which engine action it is, when it is one. */
+  readonly acts?: StepActionKind | null | undefined;
+  /** The stages its button works in; absent, all of them. */
+  readonly stateIds?: readonly string[] | undefined;
+  /** The stage a move leads to. */
+  readonly leadsTo?: string | undefined;
+}
+
 /**
  * STEPS-1: what a list says about itself, whatever each step is. The steps run
- * in the owner's order, so an order that could never finish is refused here.
+ * in the owner's order, so a list that could never finish is refused here, in
+ * the design, by one rule for the compiler, the form and the assistant.
+ * `ownStage`: the stage the action itself leads to.
  */
-function stepListRule(
-  steps: readonly LinkedStepDefinition[],
+export function stepListProblem(
+  steps: readonly ListedStepFacts[],
+  ownStage: string | undefined,
 ): string | undefined {
   if (steps.length < 1 || steps.length > LINKED_STEP_LIMIT)
     return `A move does up to ${String(LINKED_STEP_LIMIT)} linked steps.`;
   const said = new Set<string>();
-  const moved = new Set<string>();
+  const moved = new Map<string, string | undefined>();
+  const clocked = new Set<'clockIn' | 'clockOut'>();
+  // Of a linked record that the list does not move: the stages left in which
+  // every button asked of it works.
+  const open = new Map<string, readonly string[]>();
   let acted = false;
-  for (const step of steps) {
-    const act = `${step.relationId ?? ''}\u0000${step.operationId}`;
+  for (const { link, operation, family, acts, stateIds, leadsTo } of steps) {
+    const act = `${link ?? ''}\u0000${operation}`;
     if (said.has(act))
       return 'A list of steps does the same action on the same record only once.';
     said.add(act);
+    if (family === 'action') {
+      acted = true;
+      if (acts && moved.has(link ?? '') && STEP_CATALOG[acts].takesRevision)
+        return 'A list of steps cannot move a linked record and also make a draft from it.';
+      // The stage the record is in by then: where the list, or for the record
+      // itself its own action, has moved it.
+      const stage = link === undefined ? ownStage : moved.get(link);
+      if (stateIds && stage && !stateIds.includes(stage))
+        return link === undefined
+          ? 'This step’s button does not work in the stage the action leads to.'
+          : 'This step’s button does not work in the stage this list moves the linked record to.';
+      if (stateIds && !stage && link !== undefined) {
+        const left = (open.get(link) ?? stateIds).filter((id) =>
+          stateIds.includes(id),
+        );
+        if (!left.length)
+          return 'Two steps of this list never work in the same stage of the linked record.';
+        open.set(link, left);
+      }
+      // One person has one open entry at most (0256).
+      if (acts === 'clockIn' || acts === 'clockOut') {
+        if (clocked.has(acts))
+          return `A list of steps clocks the person ${acts === 'clockIn' ? 'in' : 'out'} only once: nobody is clocked in on two records at the same time.`;
+        if (acts === 'clockOut' && clocked.has('clockIn'))
+          return 'A list of steps clocks the person out before it clocks them in, not after.';
+        clocked.add(acts);
+      }
+      continue;
+    }
+    // The order that runs is the order that is read: a draft is made from the
+    // records as the moves before it leave them.
+    if (acted)
+      return 'A list of steps hands over, takes back and moves records first; then it makes drafts or uses the clock.';
+    if (family === 'move') {
+      if (moved.has(link!))
+        return 'A list of steps moves a linked record only once.';
+      moved.set(link!, leadsTo);
+    } else if (moved.has(link!))
+      return 'A list of steps hands over or takes back before it moves the same linked record.';
+  }
+  return undefined;
+}
+
+/** What each declared step may say by itself, before its operation is known. */
+function declaredStepRule(
+  steps: readonly LinkedStepDefinition[],
+): string | undefined {
+  for (const step of steps) {
     const family = stepFamily(step);
     if (family !== 'action' && step.relationId === undefined)
       return 'A linked step follows a single stored link on the moved record type.';
     if (step.whenRefused !== undefined && family !== 'move')
       return 'Only a move of a linked record may stay undone when it is refused.';
-    // The order that runs is the order that is read: a draft is made from the
-    // records as the moves before it leave them.
-    if (family === 'action') {
-      acted = true;
-      continue;
-    }
-    if (acted)
-      return 'A list of steps hands over, takes back and moves records first; then it makes drafts or uses the clock.';
-    if (family === 'move') {
-      if (moved.has(step.relationId!))
-        return 'A list of steps moves a linked record only once.';
-      moved.add(step.relationId!);
-    } else if (moved.has(step.relationId!))
-      return 'A list of steps hands over or takes back before it moves the same linked record.';
   }
   return undefined;
 }
@@ -644,7 +707,35 @@ export function compiledLinkedSteps(revision: StepSource): {
       const declared = transition.linkedSteps;
       if (declared === undefined) continue;
       const subject = transition.transitionId;
-      const listRule = stepListRule(declared);
+      const listRule =
+        declaredStepRule(declared) ??
+        stepListProblem(
+          declared.map((step): ListedStepFacts => {
+            const family = stepFamily(step);
+            const on =
+              step.relationId === undefined
+                ? machine.entity.targetId
+                : revision.relations.find(
+                    (r) => r.relationId === step.relationId,
+                  )?.targetEntity.targetId;
+            const act =
+              family === 'action' && on
+                ? linkableAction(revision, step.operationId, on)
+                : null;
+            return {
+              link: step.relationId,
+              operation: step.operationId,
+              family,
+              acts: act?.kind,
+              stateIds: act?.stateIds,
+              leadsTo:
+                family === 'move' && on
+                  ? linkableMove(revision, step.operationId, on)?.toStateId
+                  : undefined,
+            };
+          }),
+          transition.toState?.targetId,
+        );
       if (listRule) {
         refuse(subject, listRule);
         continue;
@@ -711,22 +802,9 @@ export function compiledLinkedSteps(revision: StepSource): {
         );
         if (family === 'action') {
           const act = linkableAction(revision, step.operationId, target);
-          const moved = declared.some(
-            (other) =>
-              stepFamily(other) === 'move' &&
-              other.relationId === step.relationId,
-          );
           const rule = !act
             ? 'A step makes a slip, a record or an invoice draft with a button of the record, or clocks the person in or out.'
-            : (act.problem ??
-              (!own && moved && act.kind && STEP_CATALOG[act.kind].takesRevision
-                ? 'A list of steps cannot move a linked record and also make a draft from it.'
-                : own &&
-                    act.stateIds &&
-                    transition.toState &&
-                    !act.stateIds.includes(transition.toState.targetId)
-                  ? 'This step’s button does not work in the stage the action leads to.'
-                  : null));
+            : act.problem;
           if (rule) {
             refuse(step.stepId, rule);
             continue;

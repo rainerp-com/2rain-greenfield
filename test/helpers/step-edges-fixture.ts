@@ -25,7 +25,11 @@ import {
 } from '../../packages/customization/src/index.js';
 import { nextPlatformRelease } from './application-before-stock-count-workflow.js';
 import { visitId } from './booking-rule-fixture.js';
-import { DOCGEN_BILL, billWorkOrder, docgenBillTypes } from './docgen-fixture.js';
+import {
+  DOCGEN_BILL,
+  billWorkOrder,
+  docgenBillTypes,
+} from './docgen-fixture.js';
 import {
   linkedStepBase,
   linkedStepChain,
@@ -138,7 +142,11 @@ export function edgesBefore(base: Row): Row {
       from,
       patches as readonly CustomizationPatch[],
     );
-    assert.equal(result.status, 'applied', JSON.stringify(result).slice(0, 900));
+    assert.equal(
+      result.status,
+      'applied',
+      JSON.stringify(result).slice(0, 900),
+    );
     return (result as { authored: Row }).authored;
   };
   const bill = billWorkOrder();

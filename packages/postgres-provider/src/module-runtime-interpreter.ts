@@ -58,7 +58,10 @@ import {
 import { quantityOutputs } from '../../canonical-model/src/quantity-entry.js';
 import { prepareQuantities, type QuantityGrant } from './quantity-mutation.js';
 import { registeredQueryFromPinnedView } from '../../runtime/src/semantic-query-gateway.js';
-import { issueLegalEntityReadScope } from '../../runtime/src/request-runtime-view.js';
+import {
+  issueLegalEntityReadScope,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
 import {
   readOpenItemDetail,
   companyAccountHorizon,
@@ -180,6 +183,7 @@ import {
   commitConfirmedSteps,
   rehearseConfirmedSteps,
   recordWriterAttempt,
+  withConfirmedStepRequest,
   withRecordRead,
   withRecordWrite,
 } from './record-writer-transaction.js';
@@ -449,6 +453,7 @@ import {
   checkActionStep,
   prepareLinkedSteps,
   previewLinkedSteps,
+  readActionTarget,
   runLinkedMove,
   runLinkedSteps,
   type LinkedMoveHooks,
@@ -463,10 +468,12 @@ import {
   isReviewedLinkedAction,
   isReviewedLinkedMove,
 } from '../../canonical-model/src/linked-step.js';
-import { actionKind } from '../../runtime/src/step-actions.js';
+import { actionKind, stepRequestId } from '../../runtime/src/step-actions.js';
 import { readStepDraft } from './step-draft.js';
 import {
+  billedLineRecords,
   lockConflict,
+  lockStepKeys,
   lockStepRecords,
   stepLockRecords,
 } from './step-locks.js';
@@ -1215,6 +1222,15 @@ export class PostgresModuleRuntimeInterpreter
     return rehearseConfirmedSteps(this.pool, context, attemptId, work);
   }
 
+  /** STEPS-1: one engine action of the list, under a request of its own. */
+  withStepRequest<T>(
+    view: RequestRuntimeView,
+    requestId: string,
+    run: (step: RequestRuntimeView) => Promise<T>,
+  ): Promise<T> {
+    return withConfirmedStepRequest(view, requestId, run);
+  }
+
   /** STEPS-1 (c): what an engine action of the list drafted, in its transaction. */
   async readStepDraft(
     request: Parameters<
@@ -1239,6 +1255,7 @@ export class PostgresModuleRuntimeInterpreter
           operationId: step.operationId,
           kind,
           requestKey: request.requestKey,
+          pressKey: request.pressKey,
           result: request.result,
         },
         (run) => withModuleRuntimeRole(client, run),
@@ -2980,6 +2997,7 @@ export class PostgresModuleRuntimeInterpreter
           // over, or already handed over by whom and when), so A's history
           // shows it beside the move.
           let linkedCommands: readonly AcceptedMutationCommand[] = [];
+          const linkedRequests = new Map<string, string>();
           const runSteps = async () => {
             if (!linkedDefinition || !linkedPlan) return;
             // LINKED-STEP-MOVE (note §3-§7): a move step runs B's by-hand
@@ -2996,8 +3014,27 @@ export class PostgresModuleRuntimeInterpreter
                   request.context,
                   decide,
                 ),
-              run: (target, recordId, expectedRevision, company) =>
-                this.#runLinkedMove(
+              run: async (
+                target,
+                recordId,
+                expectedRevision,
+                company,
+                stepId,
+              ) => {
+                // STEPS-1: each move of a list is a request of its own, so an
+                // automation hears two of the same action. One step alone
+                // stays under its action's request, as it always was.
+                const own =
+                  linkedPlan.steps.length > 1
+                    ? stepRequestId(request.idempotencyKey, stepId)
+                    : null;
+                const under = (requestId: string) =>
+                  client.query(
+                    "SELECT set_config('north_star.request_id', $1, true)",
+                    [requestId],
+                  );
+                if (own) await under(own);
+                const command = await this.#runLinkedMove(
                   client,
                   currentStorage,
                   request,
@@ -3007,7 +3044,14 @@ export class PostgresModuleRuntimeInterpreter
                   company,
                   policyVersion,
                   parent.correlationId,
-                ),
+                  own,
+                );
+                if (own) {
+                  await under(request.context.requestId);
+                  linkedRequests.set(command.invocationId, own);
+                }
+                return command;
+              },
             };
             const runs: LinkedStepRun[] = [];
             const moves: LinkedMoveRun[] = [];
@@ -3106,7 +3150,9 @@ export class PostgresModuleRuntimeInterpreter
             command: accepted.command,
             mutationResult: accepted.mutationResult,
             ...(furtherCommands.length > 0 && { furtherCommands }),
-            ...(linkedCommands.length ? { linkedCommands } : {}),
+            ...(linkedCommands.length
+              ? { linkedCommands, linkedRequests }
+              : {}),
             ...accepted.after.counting(
               async (connection: PoolClient, guardAgain) => {
                 if (!progress) return;
@@ -3184,6 +3230,34 @@ export class PostgresModuleRuntimeInterpreter
                     client,
                     request,
                   );
+                  const under = <T>(run: () => Promise<T>) =>
+                    withModuleRuntimeRole(client, run);
+                  // The keys first, as each engine's own button takes them.
+                  const company =
+                    request.recordCompanyId ??
+                    (
+                      await under(() =>
+                        readActionTarget(
+                          client,
+                          storage,
+                          {
+                            stepId: linkedPlan.steps[0]!.compiled.stepId,
+                            targetEntityId:
+                              request.definition.effect.entity.targetId,
+                          },
+                          parsedInput.recordId,
+                        ),
+                      )
+                    )?.company;
+                  if (company)
+                    await lockStepKeys(
+                      client,
+                      storage,
+                      request.view,
+                      request.context,
+                      company,
+                      linkedPlan.steps,
+                    );
                   const records = await stepLockRecords(
                     client,
                     request.view.release.releaseId,
@@ -3196,8 +3270,17 @@ export class PostgresModuleRuntimeInterpreter
                     },
                     linkedPlan.steps,
                   );
-                  await withModuleRuntimeRole(client, () =>
-                    lockStepRecords(client, storage, request.context, records),
+                  await under(async () =>
+                    lockStepRecords(client, storage, request.context, [
+                      ...records,
+                      ...(await billedLineRecords(
+                        client,
+                        storage,
+                        request.view,
+                        request.context,
+                        linkedPlan.steps,
+                      )),
+                    ]),
                   );
                 }
               : undefined),
@@ -3487,6 +3570,8 @@ export class PostgresModuleRuntimeInterpreter
     company: string,
     policyVersion: string,
     correlationId: string,
+    /** STEPS-1: the step's own request in a list of several, else absent. */
+    ownRequest: string | null = null,
   ): Promise<AcceptedMutationCommand> {
     // Fix round 1 item 7: B's own input, and its own digest.
     const input = Object.freeze({ recordId, expectedRevision });
@@ -3494,7 +3579,7 @@ export class PostgresModuleRuntimeInterpreter
       channel: parent.channel,
       context: parent.context,
       definition: target.definition,
-      idempotencyKey: parent.idempotencyKey,
+      idempotencyKey: ownRequest ?? parent.idempotencyKey,
       input,
       inputDigest: digestOperationInput(input),
       parentGuards: parent.parentGuards,

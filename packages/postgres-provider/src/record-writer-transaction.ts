@@ -199,6 +199,64 @@ export async function withRecordWriterChildRequest<T>(
   }
 }
 
+/**
+ * STEPS-1: one step of a confirmed list (`commitConfirmedSteps`, or its
+ * rehearsal) writes under a request of its own, so two steps that do the same
+ * action are two events for whoever listens. It has no savepoint: a row
+ * written under one carries another transaction number, which the checks of a
+ * bill and of a counted line refuse. A step that fails ends the whole list.
+ */
+export async function withConfirmedStepRequest<T>(
+  view: RequestRuntimeView,
+  requestId: string,
+  run: (child: RequestRuntimeView) => Promise<T>,
+): Promise<T> {
+  assertUuid(requestId, 'requestId');
+  const parent = held.getStore();
+  if (
+    !parent?.active ||
+    parent.pending ||
+    !parent.attempt?.whole ||
+    parent.context !== trustedContextForRequestRuntimeView(view)
+  )
+    throw new Error('A step needs the active transaction of its list');
+  const work = async () => {
+    const stepView = await issueRecordWriterChildView(
+      view,
+      recordWriterHost,
+      requestId,
+    );
+    const { client } = parent;
+    const child: HeldWriter = {
+      pool: parent.pool,
+      client,
+      attempt: parent.attempt!,
+      active: true,
+      context: trustedContextForRequestRuntimeView(stepView),
+    };
+    try {
+      bindWriterChildSession(parent.context, child.context);
+      await setTrustedIdentity(client, child.context);
+      const result = await held.run(child, () => run(stepView));
+      if (child.pending) throw new Error('A step outlived its request');
+      await client.query("SELECT set_config('north_star.request_id',$1,true)", [
+        parent.context.requestId,
+      ]);
+      return result;
+    } finally {
+      child.active = false;
+      await child.pending;
+    }
+  };
+  const pending = work();
+  parent.pending = pending;
+  try {
+    return await pending;
+  } finally {
+    delete parent.pending;
+  }
+}
+
 /** Live policy reads use the host connection that already holds the staff
  * session and policy epoch. A different request or pool cannot borrow it. */
 export function recordWriterPolicyClient(
@@ -352,6 +410,12 @@ const CONFIRMED_STEPS_LIMITS: WriterAttemptLimits = {
   statementMs: 10_000,
   totalMs: 30_000,
 };
+/** STEPS-1: a review only reads for the person, so it gives way sooner: it
+ * neither waits nor holds the list's locks for as long as a confirmation. */
+const REVIEWED_STEPS_LIMITS: WriterAttemptLimits = {
+  statementMs: 5_000,
+  totalMs: 15_000,
+};
 
 /** STEPS-1 (c): the same run for a review: whole, and undone at its end. */
 export function rehearseConfirmedSteps<T>(
@@ -367,7 +431,7 @@ export function rehearseConfirmedSteps<T>(
     context,
     attemptId,
     () => work(),
-    CONFIRMED_STEPS_LIMITS,
+    REVIEWED_STEPS_LIMITS,
   );
 }
 

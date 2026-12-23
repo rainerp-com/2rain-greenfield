@@ -45,6 +45,7 @@ import {
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import {
   declaresLinkedStep,
+  linkedStepWhere,
   evaluateRegisteredOperationPrecondition,
   moveDeclaresLinkedStep,
   parsePinnedOperationCatalog,
@@ -347,6 +348,8 @@ export interface CompositionData {
      * its engine before confirmation (prepareIssueConfirmation), not a move.
      */
     readonly reviewed?: true;
+    /** Which record its steps are on (`linkedStepWhere`). */
+    readonly where?: string;
   }[];
   /**
    * BOOKING-SLOT-UI T3: the owner's live bookings, read once per render when
@@ -1183,6 +1186,7 @@ export async function loadSurfaceComposition(
           label: action.label,
           operationId: linked.operation.targetId,
           door: action.steps.length === 1 && bound,
+          where: linkedStepWhere(steps),
           // STEPS-1: a list is not one hand-over; its review names each step.
           sentence:
             steps.length > 1
@@ -3151,7 +3155,7 @@ export function linkedStepDoorForms(
         return `<p data-linked-step-door-note="${h(door.actionId)}">${h(door.sentence)}</p>`;
       if (door.reviewed)
         return `<form method="post" action="${h(data.url)}" data-review-door="${h(door.actionId)}"><input type="hidden" name="operationId" value="${h(door.operationId)}"><input type="hidden" name="recordId" value="${h(data.record.recordId)}"><input type="hidden" name="expectedRevision" value="${h(String(data.record.revision))}"><p>${h(door.sentence)} You review what it will do before you confirm it.</p><button data-action-id="${h(door.operationId)}">Review ${h(door.label)}</button></form>`;
-      return `<form method="post" action="${h(data.url)}" data-linked-step-door="${h(door.actionId)}"><input type="hidden" name="operationId" value="${h(door.operationId)}"><input type="hidden" name="recordId" value="${h(data.record.recordId)}"><input type="hidden" name="expectedRevision" value="${h(String(data.record.revision))}"><p>${h(door.label)} also does a step on the record it links to; a person reviews and confirms it.</p><button data-action-id="${h(door.operationId)}">Review ${h(door.label)}</button></form>`;
+      return `<form method="post" action="${h(data.url)}" data-linked-step-door="${h(door.actionId)}"><input type="hidden" name="operationId" value="${h(door.operationId)}"><input type="hidden" name="recordId" value="${h(data.record.recordId)}"><input type="hidden" name="expectedRevision" value="${h(String(data.record.revision))}"><p>${h(door.label)} also does ${h(door.where ?? 'a step on the record it links to')}; a person reviews and confirms it.</p><button data-action-id="${h(door.operationId)}">Review ${h(door.label)}</button></form>`;
     })
     .join('');
 }

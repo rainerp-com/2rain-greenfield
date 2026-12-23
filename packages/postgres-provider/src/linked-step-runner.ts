@@ -32,6 +32,7 @@ import type {
   SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import type { TrustedActorEnvelope } from '../../platform-runtime/src/trust/contracts.js';
+import { actionKind } from '../../runtime/src/step-actions.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import { buildBookingCommand } from './booking-capability-executor.js';
 
@@ -733,7 +734,7 @@ async function openEntryHere(
 export async function readActionTarget(
   client: PoolClient,
   storage: StorageLike,
-  step: CompiledLinkedStep,
+  step: Pick<CompiledLinkedStep, 'stepId' | 'targetEntityId'>,
   recordId: string,
 ): Promise<{
   readonly revision: number;
@@ -770,7 +771,7 @@ const REVIEW_STEP: Readonly<Record<StepFamily, typeof reviewMoveStep>> = {
 function stoppedLine(
   step: CompiledLinkedStep,
   target: string | null,
-  outcome: 'linkEmpty' | 'sameTwice',
+  outcome: 'linkEmpty' | 'sameTwice' | 'sameRecord',
 ): StepReviewed {
   const base = reviewBase(step, target);
   switch (stepFamily(step)) {
@@ -781,6 +782,22 @@ function stoppedLine(
     default:
       return { line: { ...base, outcome } };
   }
+}
+
+/** An engine action that is asked of the record as it is then, whatever it was. */
+function takesRecordAsMoved(
+  step: CompiledLinkedStep,
+  request: LinkedStepPreviewRequest,
+): boolean {
+  if (stepFamily(step) !== 'action') return false;
+  const { projections } = request.view;
+  const kind = actionKind(
+    step,
+    parsePinnedOperationCatalog(projections.operation.payload),
+    (projections.surface.payload as { documentGenerations?: unknown })
+      .documentGenerations,
+  );
+  return kind !== null && !STEP_CATALOG[kind].takesRevision;
 }
 
 /**
@@ -813,6 +830,9 @@ export async function previewLinkedSteps(
   };
   let revision = 0;
   const acts = new Set<string>();
+  // The records this list will have moved: a later step that was reviewed on
+  // such a record as it is now would find it changed, every time.
+  const moved = new Set<string>();
   for (const step of steps) {
     const a = await withModuleRole(() =>
       readLinkedRecord(client, storage, entityId, step, request.recordId),
@@ -827,11 +847,19 @@ export async function previewLinkedSteps(
     const act = `${target ?? step.stepId}\u0000${step.operationId}`;
     const twice = acts.has(act);
     acts.add(act);
-    const told = twice
+    let told = twice
       ? stoppedLine(step, target, 'sameTwice')
       : target
         ? await REVIEW_STEP[family](read, step, { target, company })
         : stoppedLine(step, null, 'linkEmpty');
+    if (
+      told.reviewed &&
+      target &&
+      moved.has(target) &&
+      !takesRecordAsMoved(step, request)
+    )
+      told = stoppedLine(step, target, 'sameRecord');
+    if (told.moveLine?.outcome === 'move') moved.add(target!);
     if (told.line) lines.push(told.line);
     if (told.moveLine) moveLines.push(told.moveLine);
     if (told.actionLine) actionLines.push(told.actionLine);
@@ -879,8 +907,9 @@ export async function prepareLinkedSteps(
   /**
    * STEPS-1 (c): the one transaction a list with an engine action runs in. An
    * approval given for it is usable there alone (0105). In the review's
-   * rehearsal nothing is approved: a booking step is shown from the booking's
-   * own state and does not run.
+   * rehearsal nobody has approved anything yet and nothing is attested: the
+   * booking engine tries the command inside that transaction, which can never
+   * commit (0260), so no approval is left behind.
    */
   attempt?: {
     readonly mode: 'commit' | 'rehearsal';
@@ -952,7 +981,6 @@ export async function prepareLinkedSteps(
       steps.push({ compiled: step, reviewed });
       continue;
     }
-    if (attempt?.mode === 'rehearsal') continue;
     const keys = linkedStepKeys(grantId, request.idempotencyKey, step.stepId);
     const command = buildBookingCommand(
       {
@@ -962,6 +990,15 @@ export async function prepareLinkedSteps(
       reviewed.targetRecordId,
       reviewed.targetRevision,
     );
+    if (attempt?.mode === 'rehearsal') {
+      steps.push({
+        compiled: step,
+        reviewed,
+        requestKey: keys.requestKey,
+        command,
+      });
+      continue;
+    }
     await authority.approvalPool.query(
       `SELECT platform.attest_booking_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11${attempt ? ',$12,$13' : ''})`,
       [
@@ -1041,6 +1078,7 @@ export interface LinkedMoveHooks {
     recordId: string,
     expectedRevision: number,
     company: string,
+    stepId: string,
   ) => Promise<AcceptedMutationCommand>;
 }
 
@@ -1165,7 +1203,16 @@ export async function runLinkedMove(
   if (reviewed.expect === 'move') {
     try {
       if (mayPass) await client.query('SAVEPOINT linked_move_optional');
-      command = await hooks.run(target, a.target, expectedRevision, b.company);
+      command = await hooks.run(
+        target,
+        a.target,
+        expectedRevision,
+        b.company,
+        step.stepId,
+      );
+      // Released on both ways out: a row written later in the list must carry
+      // the list's own transaction number, not this step's (0082, 0114).
+      if (mayPass) await client.query('RELEASE SAVEPOINT linked_move_optional');
     } catch (error) {
       if (error instanceof LinkedStepRefusalError) throw error;
       // Note §4 (fix round 1 item 1): only B's declared by-hand refusals are
@@ -1176,6 +1223,7 @@ export async function runLinkedMove(
       if (reason === null) throw error;
       if (mayPass && passes(reason)) {
         await client.query('ROLLBACK TO SAVEPOINT linked_move_optional');
+        await client.query('RELEASE SAVEPOINT linked_move_optional');
         return undone(
           reason,
           reason === 'rule' && error instanceof Error
@@ -1335,7 +1383,9 @@ export async function runLinkedSteps(
             prepared.command,
             {
               ...actor.actor,
-              approvalGrantId: prepared.grantId,
+              ...(prepared.grantId === undefined
+                ? {}
+                : { approvalGrantId: prepared.grantId }),
               requestId: actor.requestId,
               channel: request.channel,
               policyVersion,

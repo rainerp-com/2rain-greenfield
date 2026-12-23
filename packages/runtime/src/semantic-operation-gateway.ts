@@ -129,6 +129,7 @@ import {
   isPassingFault,
   joinedStepNotes,
   StepActionRefusal,
+  stepRequestId,
 } from './step-actions.js';
 import { SET_RELATION_ARGUMENT_KEYS } from '../../canonical-model/src/link-set.js';
 import {
@@ -613,8 +614,19 @@ export interface SemanticOperationExecutor {
     readonly context: TrustedRequestContext;
     readonly step: CompiledLinkedStep;
     readonly requestKey: string;
+    /** The key of the press that carries the list. */
+    readonly pressKey: string;
     readonly result: SemanticOperationResultEnvelope;
   }): Promise<StepDraft>;
+  /**
+   * STEPS-1 (c): runs one step of `runTogether`'s work under a request of its
+   * own, in the same transaction and without a savepoint.
+   */
+  withStepRequest?<T>(
+    view: IssuedRequestRuntimeView,
+    requestId: string,
+    run: (step: IssuedRequestRuntimeView) => Promise<T>,
+  ): Promise<T>;
   /** CREDIT-PART-1: runs the work as one commit, all or nothing. */
   runTogether?<T>(
     context: TrustedRequestContext,
@@ -689,6 +701,32 @@ export function moveDeclaresLinkedStep(
     (op) => op.operationId === operationId,
   );
   return !!definition && declaresLinkedStep(definition);
+}
+
+/** STEPS-1: which record the steps of a move are on, for the pages that lead to
+ * its review: never “it links to” of a step on the record itself. */
+export function linkedStepWhere(
+  steps: readonly Pick<CompiledLinkedStep, 'relationId'>[],
+): string {
+  const own = steps.filter(({ relationId }) => relationId === undefined);
+  return own.length === 0
+    ? 'a step on the record it links to'
+    : own.length < steps.length
+      ? 'steps on the record itself and on one it links to'
+      : 'a step on the record itself';
+}
+export function moveLinkedStepWhere(
+  view: IssuedRequestRuntimeView,
+  operationId: string,
+): string {
+  const definition = readPinnedOperationCatalog(view).find(
+    (op) => op.operationId === operationId,
+  );
+  return linkedStepWhere(
+    definition && declaresLinkedStep(definition)
+      ? definition.effect.linkedSteps
+      : [],
+  );
 }
 
 /** One step's read-only review: what the person sees above the button. */
@@ -778,6 +816,8 @@ export interface StepDraft {
   readonly recordIds: readonly string[];
   /** Of what is stored in it, without numbers and times given at the press. */
   readonly digest: string;
+  /** The same request did this before: what stands there now is not compared. */
+  readonly before?: true;
 }
 
 export interface LinkedStepPreview {
@@ -2461,7 +2501,8 @@ export class SemanticOperationGateway {
       ? executor?.rehearseTogether?.bind(executor)
       : executor?.runTogether?.bind(executor);
     const readStepDraft = executor?.readStepDraft?.bind(executor);
-    if (!together || !readStepDraft)
+    const withStepRequest = executor?.withStepRequest?.bind(executor);
+    if (!together || !readStepDraft || !withStepRequest)
       throw new NoSuchRegisteredOperationError(definition.operationId, view);
     this.mediation.assertInvocation(view, invocation);
     const request = parseSemanticOperationRequest(requestInput);
@@ -2519,23 +2560,32 @@ export class SemanticOperationGateway {
             ]);
             let made: SemanticOperationResultEnvelope;
             try {
-              made = await this.#invokeOne(
+              made = await withStepRequest(
                 view,
-                Object.freeze({
-                  confirmationGrant:
-                    operation.confirmation === 'humanRequired'
-                      ? this.mediation.issueConfirmationGrant(
-                          view,
-                          operation.operationId,
-                          input,
-                        )
-                      : null,
-                  idempotencyKey: requestKey,
-                  input,
-                  operationId: operation.operationId,
-                  schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-                }),
-                invocation,
+                stepRequestId(request.idempotencyKey, step.stepId),
+                (own) =>
+                  this.#invokeOne(
+                    own,
+                    Object.freeze({
+                      confirmationGrant:
+                        operation.confirmation === 'humanRequired'
+                          ? this.mediation.issueConfirmationGrant(
+                              own,
+                              operation.operationId,
+                              input,
+                            )
+                          : null,
+                      idempotencyKey: requestKey,
+                      input,
+                      operationId: operation.operationId,
+                      schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                    }),
+                    this.mediation.issueInvocation(
+                      own,
+                      invocation.channel,
+                      invocation.recordCompanyId,
+                    ),
+                  ),
               );
               if (made.outcome !== 'succeeded')
                 throw new SemanticOperationExecutionFailedError();
@@ -2555,10 +2605,11 @@ export class SemanticOperationGateway {
               context,
               step,
               requestKey,
+              pressKey: request.idempotencyKey,
               result: made,
             });
             if (rehearse) await rehearse(step, made, draft);
-            else if (draft.digest !== told.shown)
+            else if (!draft.before && draft.digest !== told.shown)
               throw new StepActionRefusal('stale', step);
             done.push({
               label: operation.label ?? 'A step',
@@ -2650,12 +2701,17 @@ export class SemanticOperationGateway {
         'rule') as LinkedStepRefusal;
       const known =
         at !== undefined &&
-        [...(review.moveLines ?? []), ...(review.actionLines ?? [])].some(
-          ({ stepId }) => stepId === at,
-        );
+        [
+          ...review.lines,
+          ...(review.moveLines ?? []),
+          ...(review.actionLines ?? []),
+        ].some(({ stepId }) => stepId === at);
       if (!known) return { ...told, stopped: error };
       return {
         ...told,
+        lines: review.lines.map((line) =>
+          line.stepId === at ? { ...line, outcome } : line,
+        ),
         moveLines: (review.moveLines ?? []).map((line) => {
           const message = (error as { details?: { message?: unknown } }).details
             ?.message;

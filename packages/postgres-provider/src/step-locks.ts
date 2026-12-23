@@ -1,6 +1,8 @@
 /**
  * STEPS-1 (b): one lock order for every action that does steps, whatever the
- * owner's order of the steps is. Before anything is written, the pressed
+ * owner's order of the steps is. First the keys (`lockStepKeys`), as each
+ * engine's own button takes them before any row; then the rows. Before
+ * anything is written, the pressed
  * record, every record a step acts on, every booked unit and all their owning
  * parents are locked at once, in the one global row-lock order the booking
  * writer uses (0056): the deepest record type first, then its ID, then the
@@ -12,11 +14,19 @@
  * and compares it with what the person reviewed.
  */
 import type { PoolClient } from 'pg';
+import type { z } from 'zod';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import type { CompiledLinkedStep } from '../../canonical-model/src/linked-step.js';
 import { linkableBooking } from '../../canonical-model/src/linked-step.js';
 import { stepFamily } from '../../canonical-model/src/step-catalog.js';
+import { documentGenerationSchemas } from '../../canonical-model/src/document-generation.js';
+import { CanonicalIdSchema } from '../../canonical-model/src/schemas.js';
+import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import {
+  parsePinnedOperationCatalog,
+  type RegisteredOperationDefinition,
+} from '../../runtime/src/semantic-operation-gateway.js';
 import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
@@ -31,6 +41,121 @@ export interface StepLockRecord {
 interface Scope {
   readonly tenantId: string;
   readonly environmentId: string;
+}
+
+interface ListedStep {
+  readonly compiled: CompiledLinkedStep;
+  readonly reviewed: { readonly targetRecordId: string };
+}
+type Generations = NonNullable<
+  z.infer<ReturnType<typeof documentGenerationSchemas>['documentGenerations']>
+>;
+const generationsOf = (view: RequestRuntimeView) =>
+  documentGenerationSchemas(CanonicalIdSchema).documentGenerations.parse(
+    (view.projections.surface.payload as { documentGenerations?: unknown })
+      .documentGenerations,
+  ) ?? [];
+
+/**
+ * The keys the engine actions of a list take for themselves, as the texts they
+ * hash: the bill's (`docgen-bill.ts`), the raised record's
+ * (`docgen-capability-executor.ts`), and the number sequences of what a list
+ * creates (`assignDocumentNumbers`). All sorted, so a list holds nothing a
+ * button or another list still needs while it waits.
+ */
+export function stepKeyTexts(
+  generations: Generations,
+  operations: readonly RegisteredOperationDefinition[],
+  storage: Pick<StorageTargetPayloadV1, 'relations'>,
+  scope: Scope,
+  steps: readonly (ListedStep & { readonly company: string })[],
+): {
+  readonly engines: readonly string[];
+  readonly sequences: readonly string[];
+} {
+  const engines = new Set<string>();
+  const sequences = new Set<string>();
+  const at = [scope.tenantId, scope.environmentId];
+  for (const { compiled, reviewed, company } of steps) {
+    const generation = generations.find(
+      ({ operationId }) => operationId === compiled.operationId,
+    );
+    if (!generation) continue;
+    const { target, sourceEntityId } = generation;
+    const recordId = reviewed.targetRecordId;
+    if (target.kind === 'bill' && target.lines.kind === 'relation')
+      engines.add(
+        `northstar.docgen.bill:${JSON.stringify([
+          ...at,
+          company,
+          sourceEntityId,
+          target.lines.relationId,
+          target.documentEntityId,
+          recordId,
+        ])}`,
+      );
+    if (target.kind !== 'create') continue;
+    engines.add(
+      `northstar.docgen:${JSON.stringify([...at, company, recordId])}`,
+    );
+    const made = [
+      target.entityId,
+      storage.relations.find(
+        ({ relationId }) => relationId === target.lines?.toRelationId,
+      )?.sourceEntityId,
+    ];
+    for (const operation of operations)
+      if (
+        operation.lifecycle === 'active' &&
+        operation.effect.kind === 'createRecordEffect' &&
+        made.includes(operation.effect.entity.targetId)
+      )
+        for (const { sequenceId } of operation.inputContract?.assignedFields ??
+          [])
+          sequences.add([...at, sequenceId].join(':'));
+  }
+  return { engines: [...engines].sort(), sequences: [...sequences].sort() };
+}
+
+/**
+ * Before any row: the engines' keys, then the booked units' diaries (which
+ * Hand over and Return lock before their records), then the sequences.
+ */
+export async function lockStepKeys(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  view: RequestRuntimeView,
+  scope: Scope,
+  company: string,
+  steps: readonly ListedStep[],
+): Promise<void> {
+  const { engines, sequences } = stepKeyTexts(
+    generationsOf(view),
+    parsePinnedOperationCatalog(view.projections.operation.payload),
+    storage,
+    scope,
+    // Every step acts in the pressed record's company; one that does not is
+    // refused by its own step.
+    steps.map((step) => ({ ...step, company })),
+  );
+  const take = async (texts: readonly string[]) => {
+    for (const text of texts)
+      await client.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [text],
+      );
+  };
+  await take(engines);
+  const booked = steps
+    .filter(({ compiled }) => stepFamily(compiled) === 'booking')
+    .map(({ compiled, reviewed }) => [
+      compiled.targetEntityId,
+      reviewed.targetRecordId,
+    ])
+    .sort((a, b) => (a.join(' ') < b.join(' ') ? -1 : 1));
+  for (const owner of booked)
+    await client.query('SELECT platform.lock_record_allocations($1,$2)', owner);
+  await take(sequences);
 }
 
 /** The longest owning path from a type to a root: a child is above its parent. */
@@ -102,16 +227,49 @@ export async function lockStepRecords(
     );
 }
 
+/**
+ * The lines a bill of the list reads, which it locks before their record as a
+ * line edit does. Under the module role.
+ */
+export async function billedLineRecords(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  view: RequestRuntimeView,
+  scope: Scope,
+  steps: readonly ListedStep[],
+): Promise<readonly StepLockRecord[]> {
+  const records: StepLockRecord[] = [];
+  for (const { compiled, reviewed } of steps) {
+    if (stepFamily(compiled) !== 'action') continue;
+    const target = generationsOf(view).find(
+      ({ operationId }) => operationId === compiled.operationId,
+    )?.target;
+    if (target?.kind !== 'bill' || target.lines.kind !== 'relation') continue;
+    const { relationId } = target.lines;
+    const relation = storage.relations.find((r) => r.relationId === relationId);
+    const entity = storage.entities.find(
+      (e) => e.entityId === relation?.sourceEntityId,
+    );
+    if (!relation || !entity) continue;
+    const { rows } = await client.query<{ id: string }>(
+      `SELECT record_id::text AS id FROM ${fulfillmentTable(entity)}
+        WHERE tenant_id=$1 AND environment_id=$2
+          AND ${identifier(relation.relationColumn.physicalName)}=$3 AND archived_at IS NULL`,
+      [scope.tenantId, scope.environmentId, reviewed.targetRecordId],
+    );
+    for (const { id } of rows)
+      records.push({ entityId: entity.entityId, recordId: id });
+  }
+  return records;
+}
+
 /** The records a reviewed list touches: each acted record and each booked unit. */
 export async function stepLockRecords(
   client: PoolClient,
   releaseId: string,
   operations: readonly Parameters<typeof linkableBooking>[0][],
   own: StepLockRecord,
-  steps: readonly {
-    readonly compiled: CompiledLinkedStep;
-    readonly reviewed: { readonly targetRecordId: string };
-  }[],
+  steps: readonly ListedStep[],
 ): Promise<readonly StepLockRecord[]> {
   const records: StepLockRecord[] = [own];
   for (const { compiled, reviewed } of steps) {

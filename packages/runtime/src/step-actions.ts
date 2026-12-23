@@ -5,6 +5,8 @@
  * carries the list, so all of it is committed or none. This file says what
  * such a step sends, how its refusal is told, and how its words join.
  */
+import { createHash } from 'node:crypto';
+
 import type {
   CompiledLinkedStep,
   LinkedStepRefusal,
@@ -40,6 +42,18 @@ export const actionSteps = (
   steps: readonly CompiledLinkedStep[],
 ): readonly CompiledLinkedStep[] =>
   steps.filter(({ operationKind }) => operationKind === 'action');
+
+/**
+ * The request one step of a list writes under: the same press and step give
+ * the same one, two steps never do. An automation then hears each of two
+ * steps that do one action, and the list's own request stays the press's.
+ */
+export function stepRequestId(pressKey: string, stepId: string): string {
+  const hex = createHash('sha256')
+    .update(`northstar.step-request/v1:${pressKey}:${stepId}`)
+    .digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
 
 /** Which entry of the catalogue a pinned action step is. */
 export function actionKind(

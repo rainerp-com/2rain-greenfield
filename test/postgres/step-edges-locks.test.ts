@@ -149,10 +149,70 @@ test('K3: two lists that make two numbered records in opposite order: no deadloc
       JSON.stringify(answers),
     );
   }
+  // And once with the wait that makes the ring: somebody numbers a sale; the
+  // list that raises the sale first waits, then the one that raises it second.
+  const [a, b] = [await request('K3c'), await request('K3d')];
+  const forward = await w.review('request', 'forward', a);
+  const reverse = await w.review('request', 'reverse', b);
+  const other = await w.admin.connect();
+  try {
+    await other.query('BEGIN');
+    await other.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
+      `${w.tenant}:${w.time.environment}:northstar.app:document_sequence.sales_order`,
+    ]);
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 900));
+    const second = w.confirm('request', 'reverse', reverse);
+    await pause();
+    const first = w.confirm('request', 'forward', forward);
+    await pause();
+    await other.query('ROLLBACK');
+    assert.deepEqual(
+      (await Promise.all([first, second])).map(({ outcome }) => outcome),
+      ['done', 'done'],
+      'two lists took the number sequences in opposite order',
+    );
+  } finally {
+    await other.query('ROLLBACK').catch(() => undefined);
+    other.release();
+  }
+  assert.equal((await w.deadlocks()) - before, 0);
+});
+
+test('K5: Return pressed on the booking while a list returns the same unit: no deadlock, returned once', async () => {
+  const w = await world();
+  const before = await w.deadlocks();
+  for (let round = 0; round < 8; round += 1) {
+    const label = `K5-${String(round)}`;
+    const { visit, bookingId } = await w.visitOut(label);
+    const job = await w.job('J-K5');
+    const trip = await w.create('trip', { name: label }, { visit, job });
+    assert.equal((await w.doBoth('trip', 'leave', trip)).outcome, 'done');
+    const prepared = await w.review('trip', 'end', trip);
+    assert.ok(prepared.grant, JSON.stringify(prepared.review));
+    const returned = w
+      .press('visit', 'rental_return', visit, {
+        arguments: { bookingId, bookingRevision: 3 },
+      })
+      .then(() => 'done')
+      .catch((error: Error) => error.message);
+    // One press of the two, now one and now the other, is a moment ahead.
+    await new Promise((resolve) => setTimeout(resolve, round * 6));
+    const [listed, pressed] = await Promise.all([
+      w.confirm('trip', 'end', prepared),
+      returned,
+    ]);
+    assert.doesNotMatch(
+      `${listed.outcome} ${pressed}`,
+      /deadlock|40P01/iu,
+      'a database word reached the page',
+    );
+    assert.equal(await w.booking(bookingId), 'returned');
+    if (listed.outcome !== 'done') await w.time.settle();
+  }
   assert.equal(
     (await w.deadlocks()) - before,
     0,
-    'two lists took the number sequences in opposite order',
+    'the list and Return waited for each other',
   );
 });
 

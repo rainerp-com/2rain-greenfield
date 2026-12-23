@@ -392,6 +392,7 @@ export const reachabilityProducers = [
     'test/unit/workflow-happened.test.ts',
     'test/unit/step-catalog.test.ts',
     'test/unit/merge-owed.test.ts',
+    'test/unit/step-edges.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

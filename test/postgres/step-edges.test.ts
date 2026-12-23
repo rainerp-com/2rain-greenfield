@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { pressNotes } from '../../apps/web/src/press-notes.js';
+import { buildBookingCommand } from '../../packages/postgres-provider/src/booking-capability-executor.js';
 import { edge, jobMessage } from '../helpers/step-edges-fixture.js';
 import { stepEdgesWorld } from '../helpers/step-edges-world.js';
 
@@ -115,48 +116,71 @@ test('E3: return the unit, close the visit, clock me out: reviewed and confirmed
     ),
   ];
   assert.deepEqual(await after(), ['ended', 'closed', 'returned', 0]);
+  // The note that a transaction of this kind began is its only trace.
+  const attempts = 'platform.record_writer_attempts';
   const written = await w.written();
   const again = await w.confirm('trip', 'end', prepared, key);
   assert.equal(again.outcome, 'done', JSON.stringify(again));
-  assert.deepEqual(await w.written(), written, 'the same request wrote again');
+  assert.deepEqual(
+    { ...(await w.written()), [attempts]: null },
+    { ...written, [attempts]: null },
+    'the same request wrote again',
+  );
 });
 
-test('E4: the runtime cannot commit a booking that only the review may try', async () => {
+test('E4: without an approval the serving login books nothing: in a review’s transaction it may try, and never keep it', async () => {
   const w = await world();
   const { visit, bookingId } = await w.visitOut('E4');
   const revision = await w.revisionOf('visit', visit);
-  // The serving login itself, with no approval, in an ordinary transaction.
-  await assert.rejects(
+  /** The Return itself, by the login, with no approval named. */
+  const tried: unknown[] = [];
+  const attempt = (rehearse: boolean) =>
     w.time.asRuntimeWrite('manager', async (client, view) => {
+      if (rehearse)
+        await client.query(
+          'SELECT platform.begin_record_writer_attempt($1,$2)',
+          [randomUUID(), 'rehearsal'],
+        );
       const { rows: epoch } = await client.query<{ epoch: string }>(
         'SELECT platform.lock_current_policy_epoch($1,$2) AS epoch',
         [w.time.tenant, w.time.environment],
       );
-      const { rows } = await client.query<{ revision: number }>(
-        'SELECT 3 AS revision',
+      const { rows } = await client.query<{ result: { state?: string } }>(
+        'SELECT platform.booking_apply($1,$2,$3,$4,$5,$6) AS result',
+        [
+          view.release.releaseId,
+          view.pointer.fence,
+          'northstar.app:operation.custom_visit_rental_return',
+          randomUUID(),
+          buildBookingCommand(
+            { bookingId, bookingRevision: 3 },
+            visit,
+            revision,
+          ),
+          {
+            executionPrincipal: {
+              principalId: view.principalId,
+              kind: 'HUMAN',
+            },
+            requestId: view.requestId,
+            channel: 'UI',
+            policyVersion: `northstar.current-policy/${epoch[0]!.epoch}`,
+          },
+        ],
       );
-      await client.query('SELECT platform.booking_apply($1,$2,$3,$4,$5,$6)', [
-        view.release.releaseId,
-        view.pointer.fence,
-        'northstar.app:operation.custom_visit_rental_return',
-        randomUUID(),
-        {
-          recordId: visit,
-          bookingId,
-          expectedOwnerRevision: revision,
-          expectedBookingRevision: rows[0]!.revision,
-        },
-        {
-          executionPrincipal: { principalId: view.principalId, kind: 'HUMAN' },
-          requestId: view.requestId,
-          channel: 'UI',
-          policyVersion: `northstar.current-policy/${epoch[0]!.epoch}`,
-        },
-      ]);
-    }),
+      tried.push(rows[0]!.result.state);
+    });
+  await assert.rejects(
+    attempt(false),
     /booking\.approvalRequired/u,
     'a booking was written without an approval',
   );
+  await assert.rejects(
+    attempt(true),
+    /import\.rehearsalCannotCommit/u,
+    'a rehearsed booking was kept',
+  );
+  assert.deepEqual(tried, ['returned']);
   assert.equal(await w.booking(bookingId), 'inUse');
 });
 

@@ -1,5 +1,6 @@
 import type { LinkedActionReviewLine } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import type { StepActionKind } from '../../../packages/canonical-model/src/step-catalog.js';
+import { sameRecord } from './linked-step-review.js';
 import { plainRefusalSentence } from './plain-refusals.js';
 import { timeClockSentence } from './time-clock.js';
 
@@ -65,6 +66,8 @@ export function stepActionLine(
       return `${cap(target)} changed; check and confirm again.`;
     case 'sameTwice':
       return `Two links of this record name ${target}, and this action would do ${step} on it twice. Change one of the links first.`;
+    case 'sameRecord':
+      return sameRecord(target);
     case 'notOut':
       return `You are not clocked in on ${target}, so there is nothing to clock out of.`;
     default:

@@ -199,6 +199,11 @@ test('the form and the assistant offer a further step, and only a move may stay 
       link: deliveryVisit,
       operation: handOverOp,
       words: 'Hand over Rental unit on the Visit',
+      facts: {
+        link: deliveryVisit,
+        operation: handOverOp,
+        family: 'booking',
+      },
     },
   ]);
   const draft = (more: Row) =>
@@ -226,7 +231,7 @@ test('the form and the assistant offer a further step, and only a move may stay 
   );
   assert.match(
     sentence,
-    /does 2 steps in this order, all of them or none: 1\. Hand over Rental unit on the Visit; 2\. Start on the Job\./u,
+    /does 2 steps in this order: 1\. Hand over Rental unit on the Visit; 2\. Start on the Job \(may stay undone\)\. Everything else is done together, or none of it\./u,
   );
   assert.ok(sentence.includes(goesOnSentence('Delivery', 'Job', 'Start')));
   assert.throws(
@@ -258,7 +263,7 @@ test('whoever approves the design reads the whole list, also when only its order
     sendOutOp,
   ];
   assert.deepEqual(stepListSentences(list(one), list(one, two)), [
-    '“Complete” on a Check does 2 steps in this order, all of them or none: 1. “Start” on the Job its “Job” link names (may stay undone); 2. “Send out” on the Visit its “Visit” link names.',
+    '“Complete” on a Check does 2 steps in this order: 1. “Start” on the Job its “Job” link names (may stay undone); 2. “Send out” on the Visit its “Visit” link names. Everything else is done together, or none of it.',
   ]);
   assert.deepEqual(stepListSentences(list(one, two), list(one, two)), []);
   assert.match(
@@ -307,6 +312,21 @@ test('the review numbers the steps in the order they run, and says what stays un
   );
   assert.match(
     text,
-    /^1\. Job X-1 will not be moved to Started \(Start\): it is Started\. This action goes on without that step\. 2\. This will also move Job X-1 .* All of it is done together, or none of it\.$/u,
+    /^1\. Job X-1 will not be moved to Started \(Start\): it is Started\. This action goes on without that step\. 2\. This will also move Job X-1 .* Everything else is done together, or none of it\.$/u,
+  );
+  // Without such a step it is the whole list.
+  assert.match(
+    linkedStepSummary(
+      {
+        ...review,
+        moveLines: [
+          review.moveLines[0],
+          { ...review.moveLines[0], stepId: 'b' },
+        ],
+      },
+      () => assert.fail('no booking line'),
+      () => names('Job', 'Start'),
+    ).text,
+    / All of it is done together, or none of it\.$/u,
   );
 });

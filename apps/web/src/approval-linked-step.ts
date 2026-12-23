@@ -4,6 +4,7 @@ import {
 } from '../../../packages/runtime/src/approval-linked-step.js';
 import type { RecordApprovalRequest } from '../../../packages/runtime/src/record-approvals.js';
 import type { RegisteredOperationDefinition } from '../../../packages/runtime/src/semantic-operation-gateway.js';
+import { listWholeness } from '../../../packages/customization/src/step-list-words.js';
 import { stateLabelFromId } from './linked-step-review.js';
 
 /**
@@ -26,17 +27,21 @@ export function recordApprovalSteps(
 ): string {
   const steps = request.linkedSteps ?? [];
   // STEPS-1: the approver reads every step, in the order they run.
-  return steps
+  const told = steps
     .map(
       (step, at) =>
         `<p data-approval-linked-step="${step.access}">${steps.length > 1 ? `Step ${String(at + 1)} of ${String(steps.length)}. ` : ''}${h(
           approvalStepSentence(step, operations, {
             target: typeLabel(step.targetEntityId),
             state: (stateId) => stateLabelFromId(stateId, step.targetEntityId),
+            listed: steps.length > 1,
           }),
         )}</p>`,
     )
     .join('');
+  return steps.length > 1
+    ? `${told}<p data-approval-steps-together>The action and its steps are one confirmation. ${listWholeness(steps.some(({ whenRefused }) => whenRefused !== undefined))}</p>`
+    : told;
 }
 
 /** Why Approve is withheld for the step's sake, or null. */

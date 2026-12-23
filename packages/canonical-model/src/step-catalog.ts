@@ -64,6 +64,7 @@ const CHANGED = [
   'tryAgain',
   'refused',
   'sameTwice',
+  'sameRecord',
 ] as const;
 
 export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {

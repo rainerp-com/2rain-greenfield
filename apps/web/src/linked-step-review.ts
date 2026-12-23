@@ -6,6 +6,8 @@ import type {
   LinkedStepRunLine,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 
+import { listWholeness } from '../../../packages/customization/src/step-list-words.js';
+
 /**
  * LINKED-STEP S1 + S2 (note §4, §5, §7, §11): the plain lines a person reads about a
  * linked step -- on the move page of record A before confirming, and on the
@@ -42,6 +44,9 @@ const unitRef = (names: LinkedStepNames) => names.unitName ?? 'the unit';
 /** STEPS-1: two links of the record name one record, for the same action. */
 const sameTwice = (target: string) =>
   `Two links of this record name ${target}, and this action would do the same step on it twice. Change one of the links first.`;
+/** STEPS-1: they name one record that the list has moved by then. */
+export const sameRecord = (target: string) =>
+  `Two links of this record name ${target}: this action would move it, and then do another step that needs it as it was before. Change one of the links first.`;
 const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 export function linkedStepLine(
@@ -92,6 +97,8 @@ export function linkedStepLine(
       return `The linked ${names.target.toLowerCase()} can't be found.`;
     case 'sameTwice':
       return sameTwice(targetRef(names));
+    case 'sameRecord':
+      return sameRecord(targetRef(names));
     case 'refused':
     case 'wrongState':
     case 'rule':
@@ -154,6 +161,8 @@ export function linkedMoveLine(
   switch (line.outcome) {
     case 'sameTwice':
       return sameTwice(b);
+    case 'sameRecord':
+      return sameRecord(b);
     case 'move':
       if (optional)
         return `This will also move ${b} from ${from} to ${to} (${step}) if its own checks allow it when you confirm. If they do not, this action goes on without that step and the page says why.`;
@@ -209,15 +218,20 @@ export function linkedStepSummary(
       : []),
   ];
   const order = review.order ?? [];
-  // STEPS-1: a list reads as numbered steps in the order they run, and that
-  // it is all of them or none; one step reads as it did.
+  // STEPS-1: a list reads as numbered steps in the order they run, and what
+  // is done together; one step reads as it did.
   if (said.length > 1)
     return {
       text: [
         ...said
           .sort((a, b) => order.indexOf(a.stepId) - order.indexOf(b.stepId))
           .map(({ text }, at) => `${String(at + 1)}. ${text}`),
-        'All of it is done together, or none of it.',
+        listWholeness(
+          (review.moveLines ?? []).some(
+            ({ whenRefused, outcome }) =>
+              whenRefused === 'goOn' && outcome !== 'alreadyMoved',
+          ),
+        ),
       ].join(' '),
       confirmable: review.linkedSteps !== undefined,
     };

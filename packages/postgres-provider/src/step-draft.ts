@@ -103,11 +103,23 @@ export async function readStepDraft(
     readonly operationId: string;
     readonly kind: StepActionKind;
     readonly requestKey: string;
+    /** The key of the press that carries the list. */
+    readonly pressKey: string;
     readonly result: SemanticOperationResultEnvelope;
   },
   withModuleRole: <T>(run: () => Promise<T>) => Promise<T>,
 ): Promise<StepDraft> {
   const { stepId } = request;
+  // The press was carried out before: its draft is a person's to change since,
+  // and is no longer what was shown.
+  const again = await client.query<{ done: boolean }>(
+    `SELECT EXISTS (SELECT FROM platform.semantic_operation_receipts r
+              WHERE (r.tenant_id,r.environment_id,r.idempotency_key)=($1,$2,$3)
+                AND r.xmin<>pg_current_xact_id()::xid) AS done`,
+    [view.tenantId, view.environmentId, request.pressKey],
+  );
+  if (again.rows[0]!.done)
+    return { stepId, entityId: null, recordIds: [], digest: '', before: true };
   const type = draftedType(view, request.kind, request.operationId);
   const recordIds = type
     ? await draftedRecords(client, view, request.requestKey, request.result)

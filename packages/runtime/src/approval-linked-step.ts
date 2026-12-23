@@ -59,6 +59,8 @@ export function approvalStepSentence(
     /** The linked record type's name ("Visit"). */
     readonly target: string;
     readonly state: (stateId: string) => string;
+    /** STEPS-1: one of several: what is done together is said once, after them. */
+    readonly listed?: boolean;
   },
 ): string {
   const operation = operations.find(
@@ -70,12 +72,15 @@ export function approvalStepSentence(
     return `This action also does ${does} on the ${target} it links to. It is linked to none now, so the action stops until it is, and then needs a new approval.`;
   if (step.access !== 'read')
     return `This action also does ${does} on a linked ${target} that ${step.access === 'policy' ? 'you may not read' : 'could not be read just now'}. Your approval would cover that too.`;
+  const together = words.listed
+    ? ''
+    : ', in the same confirmation: both are done, or neither';
   if (step.acts)
-    return `This action also does ${does} on ${step.own ? 'this record itself' : `${target} ${step.name ?? step.targetRecordId}`}, in the same confirmation: both are done, or neither. Your approval covers this step, but not its figures: what it drafts is worked out when the action is confirmed, and the person who confirms reads it first.`;
+    return `This action also does ${does} on ${step.own ? 'this record itself' : `${target} ${step.name ?? step.targetRecordId}`}${together}. Your approval covers this step, but not its figures: what it drafts is worked out when the action is confirmed, and the person who confirms reads it first.`;
   const effect = operation?.effect;
   const from =
     effect?.kind === 'transitionStateEffect'
       ? `, from ${words.state(effect.fromStateId)} to ${words.state(effect.toStateId)}`
       : '';
-  return `This action also does ${does} on ${target} ${step.name ?? step.targetRecordId}${from}, in the same confirmation: ${step.whenRefused ? `if the ${target}'s own rules refuse it then, the action goes on without it` : 'both are done, or neither'}. Your approval covers this step. A later change of the ${target} does not end your approval; the ${target}'s own checks run when the action is confirmed.`;
+  return `This action also does ${does} on ${target} ${step.name ?? step.targetRecordId}${from}${step.whenRefused ? `${words.listed ? ':' : ', in the same confirmation:'} if the ${target}'s own rules refuse it then, the action goes on without it` : together}. Your approval covers this step. A later change of the ${target} does not end your approval; the ${target}'s own checks run when the action is confirmed.`;
 }

@@ -32,6 +32,15 @@ export function goesOnSentence(
   return `If the ${lower}'s own rules refuse ${step} — it is in another stage, a check refuses, or an approval is missing — the ${source.toLowerCase()} goes on without it, and the page says what did not happen and why. A person who may not do ${step} stops everything: a missing right is never passed over.`;
 }
 
+/**
+ * What a list says of itself as a whole. A step that may stay undone is not
+ * part of “all or none”: every page says the same of it.
+ */
+export const listWholeness = (mayStayUndone: boolean): string =>
+  mayStayUndone
+    ? 'Everything else is done together, or none of it.'
+    : 'All of it is done together, or none of it.';
+
 /** `“Take” on the Job itself`, or `on the Visit its “Visit” link names`. */
 export function stepPlace(
   step: string,
@@ -73,9 +82,9 @@ export function actionStepSentence(
 export function stepListSentence(
   source: string,
   action: string,
-  steps: readonly string[],
+  steps: readonly { readonly words: string; readonly mayStayUndone: boolean }[],
 ): string {
-  return `“${action}” on a ${source} does ${String(steps.length)} steps in this order, all of them or none: ${steps.map((step, at) => `${String(at + 1)}. ${step}`).join('; ')}.`;
+  return `“${action}” on a ${source} does ${String(steps.length)} steps in this order: ${steps.map(({ words, mayStayUndone }, at) => `${String(at + 1)}. ${words}${mayStayUndone ? ' (may stay undone)' : ''}`).join('; ')}. ${listWholeness(steps.some((step) => step.mayStayUndone))}`;
 }
 
 /** The sentence for one stored action step, or null for another kind. */
@@ -143,17 +152,20 @@ export function stepListSentences(from: Design, to: Design): string[] {
                     const relation = design.relations?.find(
                       (row) => row.relationId === step.relationId,
                     );
-                    return `${stepPlace(
-                      labelOf(
-                        design.operations,
-                        'operationId',
-                        step.operationId,
+                    return {
+                      words: stepPlace(
+                        labelOf(
+                          design.operations,
+                          'operationId',
+                          step.operationId,
+                        ),
+                        entity(refOf(relation?.targetEntity ?? machine.entity)),
+                        step.relationId
+                          ? linkLabel(String(step.relationId))
+                          : null,
                       ),
-                      entity(refOf(relation?.targetEntity ?? machine.entity)),
-                      step.relationId
-                        ? linkLabel(String(step.relationId))
-                        : null,
-                    )}${step.whenRefused ? ' (may stay undone)' : ''}`;
+                      mayStayUndone: step.whenRefused !== undefined,
+                    };
                   }),
                 ),
               ] as const,
