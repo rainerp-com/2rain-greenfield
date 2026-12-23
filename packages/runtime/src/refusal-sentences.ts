@@ -216,6 +216,12 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
       returnsToEntry: false,
       ofStatedTime: true,
     },
+    'booking.lateEntryNeedsCorrectionRight': {
+      sentence: () =>
+        'That is longer ago than a hand-over may be entered late. Whoever may correct hand-overs and returns can enter it. Nothing was changed.',
+      returnsToEntry: false,
+      ofStatedTime: true,
+    },
     'booking.staleEvidence': {
       sentence: () =>
         'That entry was changed or taken off since you opened this. Open the record again. Nothing was changed.',

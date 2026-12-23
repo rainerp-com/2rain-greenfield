@@ -156,8 +156,10 @@ export interface SlotPauseTarget {
   readonly role: string;
   readonly ownerLabel: string;
   readonly resourceLabel: string;
-  /** How many days late it may be entered: the role's own number. */
+  /** How many days late it may be entered: as the role's hand-overs. */
   readonly lateDays: number;
+  /** And by who may correct them: as long as the role's use can be. */
+  readonly correctDays: number;
   /** The name of the role's right to correct hand-overs and returns. */
   readonly correct: string;
   /** It is recorded today. */
@@ -178,6 +180,7 @@ export function slotPauseTargets(source: unknown): SlotPauseTarget[] {
         ownerLabel: labelOf(source, String(b.ownerEntity)),
         resourceLabel: labelOf(source, String(b.resourceEntity)),
         lateDays: Number(b.maxBackdateDays),
+        correctDays: Number(b.maxCorrectionAgeDays),
         correct: String(
           rows(source, 'permissions').find(
             (p) => p.permissionId === b.stewardPermission,
@@ -196,11 +199,9 @@ export function slotPauseTargets(source: unknown): SlotPauseTarget[] {
 
 /** What the owner turns on, in full: the form and the approver read the same. */
 export function slotPauseSentence(t: SlotPauseTarget): string {
-  const late =
-    t.lateDays === 0
-      ? 'It can be entered on the day it happened, not later.'
-      : `It can be entered up to ${String(t.lateDays)} day${t.lateDays === 1 ? '' : 's'} late, with a note.`;
-  return `A person can record on a ${t.ownerLabel} that the ${t.resourceLabel} booked for “${t.role}” did not work: since when, until when if that is known, and why. That time is not charged by the price rules that charge from the hand-over to the return, and the invoice line says so. ${late} An invoice that is issued already does not change: the next one is smaller, or a credit is owed. The ${t.resourceLabel} stays out and its booking goes on. Whoever may edit a ${t.ownerLabel} and hand over its ${t.resourceLabel} may do this; taking an entry back needs “${t.correct}”, which exists already. Nobody gets a new right.`;
+  const count = (n: number) => `${String(n)} day${n === 1 ? '' : 's'}`;
+  const late = `It can be entered ${t.lateDays === 0 ? 'on the day it happened' : `up to ${count(t.lateDays)} late`} by whoever may hand over, and up to ${count(t.correctDays)} late by whoever also has “${t.correct}”, with a note.`;
+  return `A person can record on a ${t.ownerLabel} that the ${t.resourceLabel} booked for “${t.role}” did not work: since when, until when if that is known, and why. That time is not charged by the price rules that charge from the hand-over to the return, and the invoice line says so. ${late} An invoice that is issued already does not change: the next one is smaller, or a credit is owed. The ${t.resourceLabel} stays out and its booking goes on. Taking an entry back needs “${t.correct}” too. Both rights exist already, and nobody gets a new one.`;
 }
 
 /** A role that records down time from now on, or no longer: what the approver
@@ -321,14 +322,18 @@ export function applySlotPause(
     booking: { ...plain, ...booking },
   });
   operations.push(
-    operation(ids.pauseOperationId, `${name} is down`, { operation: 'pause' }),
+    operation(ids.pauseOperationId, `${name} is down`, {
+      operation: 'pause',
+      records: 'pauses',
+    }),
     operation(ids.resumeOperationId, `${name} works again`, {
       operation: 'resume',
+      records: 'pauses',
     }),
     {
       ...operation(ids.undoOperationId, `Take off down time of ${name}`, {
         operation: 'correctActuals',
-        corrects: 'pause',
+        records: 'pauses',
       }),
       permission: ref('permissionReference', String(b.stewardPermission)),
     },

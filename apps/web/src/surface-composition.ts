@@ -6431,7 +6431,7 @@ async function submitTaskStage(
           ? {
               downTime: pauseReviewLines(
                 firstStepBooking(view, current.action)?.operation,
-                firstStepBooking(view, current.action)?.corrects,
+                firstStepBooking(view, current.action)?.records,
                 pausesOf(),
                 { from: statedAt, until: statedUntil },
                 bookingZone(current.data),

@@ -1333,7 +1333,7 @@ export interface StepBooking {
   readonly bindingVersion?: string;
   readonly kind?: string;
   readonly operation?: string;
-  readonly corrects?: string;
+  readonly records?: string;
 }
 export function firstStepBooking(
   view: RequestRuntimeView,

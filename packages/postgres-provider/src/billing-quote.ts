@@ -226,6 +226,7 @@ export type BillingServiceReview =
       readonly period: ReviewSide['period'];
       readonly notCharged: ReviewSide['notCharged'];
       readonly owed: OwedThrough | undefined;
+      readonly owedUnpaused: OwedThrough | undefined;
       readonly source: {
         readonly entityId: string;
         readonly recordId: string;
@@ -613,6 +614,7 @@ async function reviewService(
         period: side.period,
         notCharged: side.notCharged,
         owed: side.owed,
+        owedUnpaused: side.owedUnpaused,
         source: {
           entityId: row.entityId,
           recordId: row.recordId,
@@ -734,6 +736,8 @@ export interface ReviewSide {
   notCharged?: PausesOfUse;
   /** What a due review owed through earlier instants. */
   owed?: OwedThrough | undefined;
+  /** PAUSE-RENT-1: the same with its pauses counted as use. */
+  owedUnpaused?: OwedThrough | undefined;
 }
 
 /** BILLING-G8: the billed record's cumulative readings. A pair with either

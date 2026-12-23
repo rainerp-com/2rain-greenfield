@@ -826,7 +826,7 @@ function stockTransferProblem(
     const booking = bookingOf(o);
     return (
       booking?.operation === 'correctActuals' &&
-      !('corrects' in booking && booking.corrects === 'pause')
+      !('records' in booking && booking.records === 'pauses')
     );
   };
   if (slot.filter((o) => bookingOf(o)!.operation === 'swap').length > 1)

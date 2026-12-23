@@ -20,7 +20,7 @@ export function recordsPauses(source: unknown, ownerEntity: string): boolean {
   return rows(source, 'operations').some(
     (op) =>
       op.lifecycle !== 'retired' &&
-      (op.booking as Row | undefined)?.corrects === 'pause' &&
+      (op.booking as Row | undefined)?.records === 'pauses' &&
       (op.booking as Row).ownerEntity === ownerEntity,
   );
 }

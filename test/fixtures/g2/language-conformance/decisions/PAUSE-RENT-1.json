@@ -1,0 +1,10 @@
+{
+  "packet": "PAUSE-RENT-1",
+  "rationale": {
+    "unobserved": "PAUSE-RENT-1 lets a booking role record when its booked record did not work. The optional key `records` on the role's pause, resume and correctActuals operations bounds them to pauses; absent stays absent, so every recorded definition keeps its bytes. It is set only by addBookingSlotTasks with downTime, and no corpus package declares one. test/unit/pause-rent-customize.test.ts covers the member, both refusals beside a rule that cannot see a pause, the approver's text and the compiled release; test/postgres/pause-rent.test.ts, pause-rent-page.test.ts and pause-rent-safe.test.ts run the three operations, their page and a release without them."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].booking.records",
+    "authoredLanguage:$.operations[].booking.records.$presence"
+  ]
+}

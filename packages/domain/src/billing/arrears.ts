@@ -360,6 +360,9 @@ export function reviewArrearsCharges(
      * service now starts at another moment. */
     readonly billedFrom?: readonly BilledStart[] | undefined;
     owed?: OwedThrough | undefined;
+    /** PAUSE-RENT-1: the same with its pauses counted as use, only when it has
+     * any: whether taking them off changes the price is asked, never guessed. */
+    owedUnpaused?: OwedThrough | undefined;
   },
 ) {
   // The protocol shape is enforced where it is consumed, so any provider's
@@ -477,13 +480,25 @@ function overBilledOf(
   }
 }
 
+interface LeftOwed {
+  owed?: OwedThrough | undefined;
+  owedUnpaused?: OwedThrough | undefined;
+}
+function leaveOwed(
+  left: LeftOwed,
+  plan: BillingPlan,
+  evidence: BillingQuoteEvidence,
+) {
+  left.owed = owedThrough(plan, evidence);
+  if (evidence.pauses.length)
+    left.owedUnpaused = owedThrough(plan, { ...evidence, pauses: [] });
+}
+
 function reviewCharges(
   plan: BillingPlan,
   evidence: BillingQuoteEvidence,
   use: ServiceUseInput | undefined,
-  options:
-    | { readonly checkpoint?: boolean; owed?: OwedThrough | undefined }
-    | undefined,
+  options: ({ readonly checkpoint?: boolean } & LeftOwed) | undefined,
   said: Said,
 ) {
   // The service end is current here (actual use moved it above).
@@ -494,7 +509,7 @@ function reviewCharges(
   if (reached?.quote) {
     const { quote, cycle } = reached;
     Object.assign(evidence, reached.evidence);
-    if (options) options.owed = owedThrough(plan, evidence);
+    if (options) leaveOwed(options, plan, evidence);
     return {
       status: 'due' as const,
       cycle,
@@ -560,7 +575,7 @@ function reviewCharges(
     evidence.periodStart = cycle.start;
     quote = rate(cycle.end);
   }
-  if (options) options.owed = owedThrough(plan, evidence);
+  if (options) leaveOwed(options, plan, evidence);
   const quoteDigest = digest({
     cycle,
     inputDigest: quote.inputDigest,

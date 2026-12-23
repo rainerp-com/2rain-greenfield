@@ -71,7 +71,8 @@ DECLARE
       IF input->>'pauseReason' IS NULL OR input->>'pauseReason' NOT IN ('operatorRequested','serviceInterrupted')
         THEN RAISE EXCEPTION 'booking.invalidPause'; END IF;
       ev:=NULL; ev.evidence_kind:='pause'; ev.reason:=input->>'pauseReason'; ev.effective_start:=effective;
-      ev.effective_end:=north_star_internal.booking_effective_instant(input->>'until',decision,zone_name,(f.binding->>'maxBackdateDays')::integer,reason);
+      ev.effective_end:=north_star_internal.booking_effective_instant(input->>'until',decision,zone_name,CASE WHEN binding->>'records' IS NOT DISTINCT FROM 'pauses'
+        THEN actual_day_limit ELSE (f.binding->>'maxBackdateDays')::integer END,reason);
       IF ev.effective_end<=ev.effective_start THEN RAISE EXCEPTION 'booking.invalidPause'; END IF;
     ELSIF command='pause' THEN
       IF FOUND OR input->>'pauseReason' IS NULL OR input->>'pauseReason' NOT IN ('operatorRequested','serviceInterrupted')
@@ -109,10 +110,10 @@ DECLARE
       THEN RAISE EXCEPTION 'booking.inconsistentTimeline'; END IF;
     -- PAUSE-RENT-1: an operation that corrects pauses only takes one back, also
     -- one that still goes on, and touches nothing else.
-    IF binding->>'corrects' IS NOT DISTINCT FROM 'pause' AND (ev.evidence_kind<>'pause' OR NOT input ? 'void'
+    IF binding->>'records' IS NOT DISTINCT FROM 'pauses' AND (ev.evidence_kind<>'pause' OR NOT input ? 'void'
       OR input ?| ARRAY['start','end','outcome']) THEN RAISE EXCEPTION 'booking.invalidCorrection'; END IF;
     IF input ? 'void' THEN
-      IF ev.evidence_kind<>'pause' OR (ev.effective_end IS NULL AND binding->>'corrects' IS DISTINCT FROM 'pause') OR input->'void'<>'true'::jsonb THEN RAISE EXCEPTION 'booking.invalidCorrection'; END IF;
+      IF ev.evidence_kind<>'pause' OR (ev.effective_end IS NULL AND binding->>'records' IS DISTINCT FROM 'pauses') OR input->'void'<>'true'::jsonb THEN RAISE EXCEPTION 'booking.invalidCorrection'; END IF;
       ev.voided:=true; END IF;
     IF input ? 'outcome' THEN
       IF ev.evidence_kind<>'attendance' OR input->>'outcome' NOT IN ('completed','noShow') THEN RAISE EXCEPTION 'booking.invalidCorrection'; END IF;
@@ -193,7 +194,7 @@ DECLARE
     AND north_star_internal.booking_stock_link(t,e,r,released_binding->>'slotId') IS NOT NULL
     AND NOT (command='swap' AND released_binding ? 'stock')
     -- PAUSE-RENT-1: taking a pause back changes neither who has the unit nor when.
-    AND NOT (command='correctActuals' AND released_binding->>'corrects' IS NOT DISTINCT FROM 'pause') THEN RAISE EXCEPTION 'booking.stockLinkedRole'; END IF;
+    AND NOT (command='correctActuals' AND released_binding->>'records' IS NOT DISTINCT FROM 'pauses') THEN RAISE EXCEPTION 'booking.stockLinkedRole'; END IF;
   storage := north_star_internal.booking_projection(t,e,r,'storageTargetPayload');
   -- Discovery reads identities only. Recheck the endpoints, including parents, under locks below.
   IF command NOT IN ('hold','setCapacity','recordExisting') THEN
@@ -392,7 +393,18 @@ DECLARE
         blocked_units:=north_star_internal.booking_blocked_members(t,e,r,classes);
         PERFORM north_star_internal.booking_check_class_confirm(prior_fact,decision,blocked_units); END IF;
       IF released_binding->>'bindingVersion'='booking.fulfilment/v1' THEN
-        effective:=north_star_internal.booking_effective_instant(input->>'effectiveAt',decision,prior_fact.calendar->>'zone',(prior_fact.binding->>'maxBackdateDays')::integer,input->>'reason');
+        -- PAUSE-RENT-1: down time is often heard of later than a hand-over. It may be
+        -- entered as late as this role's use may be corrected; later than its hand-overs,
+        -- only by who holds the role's right to correct them.
+        IF command IN ('pause','resume') AND released_binding->>'records' IS NOT DISTINCT FROM 'pauses' THEN
+          effective:=north_star_internal.booking_effective_instant(input->>'effectiveAt',decision,prior_fact.calendar->>'zone',
+            (released_binding->>'maxCorrectionAgeDays')::integer,input->>'reason');
+          IF (decision AT TIME ZONE (prior_fact.calendar->>'zone'))::date-(effective AT TIME ZONE (prior_fact.calendar->>'zone'))::date
+              >coalesce((prior_fact.binding->>'maxBackdateDays')::integer,0) THEN BEGIN
+              PERFORM north_star_internal.booking_require_permission(t,e,principal,owner_company,released_binding->>'stewardPermission',released_binding->>'ownerEntity');
+            EXCEPTION WHEN raise_exception THEN RAISE EXCEPTION 'booking.lateEntryNeedsCorrectionRight'; END; END IF;
+        ELSE
+          effective:=north_star_internal.booking_effective_instant(input->>'effectiveAt',decision,prior_fact.calendar->>'zone',(prior_fact.binding->>'maxBackdateDays')::integer,input->>'reason'); END IF;
         fact:=north_star_internal.booking_fulfil(prior_fact,diary,dest,command,input,released_binding,decision,effective);
       ELSIF command='changeInterval' THEN
         SELECT * INTO term FROM north_star_internal.booking_resolve_window(input->'interval',prior_fact.calendar,decision,prior_fact.agreed_interval);
@@ -421,7 +433,7 @@ CREATE FUNCTION north_star_internal.booking_owner_pauses(own platform.booking_ow
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $$
   WITH roles AS (SELECT DISTINCT op#>>'{booking,slotId}' AS slot_id
       FROM jsonb_array_elements(north_star_internal.booking_projection(own.tenant_id,own.environment_id,r,'operationCatalogPayload')->'operations') op
-      WHERE op->>'lifecycle'='active' AND op#>>'{booking,corrects}'='pause' AND op#>>'{booking,ownerEntity}'=own.entity_id),
+      WHERE op->>'lifecycle'='active' AND op#>>'{booking,records}'='pauses' AND op#>>'{booking,ownerEntity}'=own.entity_id),
     latest AS (SELECT DISTINCT ON (f.slot_id) f.* FROM platform.booking_commitments f JOIN roles USING (slot_id)
       WHERE (f.tenant_id,f.environment_id,f.owner_key)=(own.tenant_id,own.environment_id,own.owner_key) AND f.parent_id IS NULL
         AND f.state IN ('inUse','returned')

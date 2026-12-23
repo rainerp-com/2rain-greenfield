@@ -121,7 +121,7 @@ export function pauseProblem(
 /** What the person confirms, in words: the length and what it does. */
 export function pauseReviewLines(
   operation: string | undefined,
-  corrects: unknown,
+  records: unknown,
   of: BookingPauses | undefined,
   stated: { readonly from: string | null; readonly until: string | null },
   zone: string | null,
@@ -152,7 +152,7 @@ export function pauseReviewLines(
         ]
       : [];
   }
-  if (operation === 'correctActuals' && corrects === 'pause') {
+  if (operation === 'correctActuals' && records === 'pauses') {
     const last = lastPause(of);
     return last
       ? [

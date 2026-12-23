@@ -144,9 +144,12 @@ const fulfilment = commitment.extend({
    * (UNIT-EXCHANGE-1). The declared stock operation (documentStock/v6) that
    * moves the unit's stock in the same transaction, under its own permission. */
   stock: z.strictObject({ operationId: id }).optional(),
-  /** PAUSE-RENT-1: on `correctActuals` only. It takes back a pause and nothing
-   * else, so a role whose units are stock may have it too. */
-  corrects: z.literal('pause').optional(),
+  /** PAUSE-RENT-1: on a role's `pause`, `resume` and `correctActuals`. They
+   * record pauses and nothing else: the correction only takes one back, so a
+   * role whose units are stock may have it too; an entry may be as late as the
+   * role's use may be corrected (`maxCorrectionAgeDays`), and later than its
+   * hand-overs only by who holds the steward permission. */
+  records: z.literal('pauses').optional(),
 });
 const kit = commitment.extend({
   bindingVersion: z.literal('booking.kit/v1'),

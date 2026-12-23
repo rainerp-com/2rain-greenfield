@@ -87,7 +87,7 @@ export const BOOKING_PLAN_OPERATION_READER = 132;
  * send the booking alone, which the pairing check refuses at commit. */
 export const BOOKING_EXCHANGE_OPERATION_READER = 163;
 /** PAUSE-RENT-1: a role that records when its unit did not work. The key that
- * bounds its correction, the end of a pause and the pauses of the live read
+ * bounds its operations, the end of a pause and the pauses of the live read
  * need migration 0272; an older runtime would refuse the key unnamed. */
 export const BOOKING_PAUSE_OPERATION_READER = 195;
 /** The commands a state limit applies to; Cancel is never limited (C1). */
@@ -162,13 +162,12 @@ export function hasStockedExchange(value: unknown): boolean {
   );
 }
 
-/** Any operation of a definition or catalog that takes back pauses only: a role
- * that records them has one. */
+/** Any operation of a definition or catalog that records pauses and only them. */
 export function hasBookingPauses(value: unknown): boolean {
   if (!record(value) || !Array.isArray(value.operations)) return false;
   return (value.operations as unknown[]).some(
     (op) =>
-      record(op) && record(op.booking) && op.booking.corrects !== undefined,
+      record(op) && record(op.booking) && op.booking.records !== undefined,
   );
 }
 
@@ -866,7 +865,8 @@ export function bookingDeclarationProblem(
       // Slice 1 of G19: a class claim is swapped by assignment and is never
       // imported or corrected by evidence (it has no unit of its own).
       if (
-        (b.corrects !== undefined && b.operation !== 'correctActuals') ||
+        (b.records !== undefined &&
+          !['pause', 'resume', 'correctActuals'].includes(b.operation)) ||
         (b.operation === 'swap' && b.kind !== 'unit') ||
         (b.operation === 'changeQuantity' && b.kind === 'unit') ||
         (b.kind === 'class' &&

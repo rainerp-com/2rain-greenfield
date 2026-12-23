@@ -30,6 +30,7 @@ import {
   type PriceRuleChoice,
   type TimePriceUnit,
 } from '../../packages/customization/src/index.js';
+import { slotPauseMember } from '../../packages/customization/src/booking-slot-pause.js';
 import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-item.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
@@ -68,6 +69,8 @@ export interface HireRule {
   readonly fee?: string;
   /** UNIT-EXCHANGE-1: the booked one can be exchanged for another. */
   readonly exchange?: true;
+  /** PAUSE-RENT-1: it is recorded when the booked one does not work. */
+  readonly downTime?: true;
   /** Its price rule goes live in a release of its own, which `remake`
    * rolls back. Never for the first type, whose rule brings the invoice. */
   readonly later?: true;
@@ -174,14 +177,27 @@ async function openHires(
         );
       };
       for (const type of types) {
-        add(
-          draftBookedRecord(authored, {
-            label: type.label,
-            customer: { target: NS + 'entity.party', label: 'Customer' },
-            booked: { newLabel: type.tools },
-            ...(type.exchange && { exchange: true as const }),
-          }),
-        );
+        const booked = draftBookedRecord(authored, {
+          label: type.label,
+          customer: { target: NS + 'entity.party', label: 'Customer' },
+          booked: { newLabel: type.tools },
+          ...(type.exchange && { exchange: true as const }),
+        });
+        assert.ok(booked.kind === 'changeSet');
+        add({
+          ...booked,
+          patches: [
+            ...booked.patches,
+            ...(type.downTime
+              ? [
+                  slotPauseMember(
+                    `${NS}slot.${type.local}_${slotOf(type)}`,
+                    true,
+                  ),
+                ]
+              : []),
+          ],
+        });
         if (type.contracted) {
           add({
             kind: 'declareLifecycle',
