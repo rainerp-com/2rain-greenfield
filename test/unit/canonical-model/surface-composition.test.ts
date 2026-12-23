@@ -258,6 +258,7 @@ test('the composed pages declare alerts, progression, multi-row Tasks and a rela
       .map((input) => input.inputId),
     [
       id('input', 'receive_lines_quantity'),
+      id('input', 'receive_lines_numbers'),
       id('input', 'receive_lines_unit'),
       id('input', 'receive_lines_cost'),
     ],
