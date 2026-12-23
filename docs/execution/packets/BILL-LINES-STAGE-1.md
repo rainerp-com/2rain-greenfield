@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/BILL-LINES-STAGE-1` from `packet/BATCH-258`, its tip 938225d38 merged before the last gates. Money: Critical. No migration, reader rung, permission, grant, dependency or AI exception. Shards 266 and 267 are provisional.
+Branch `packet/BILL-LINES-STAGE-1` from `packet/BATCH-258`, its tip 41284b110 merged before the last gates. Money: Critical. No migration, reader rung, permission, grant, dependency or AI exception. Shards 265 and 266 are provisional.
 
 ## Start
 **Exists.** A billing button carries a limit already (`gateStateIds`, `document-generation-schema.ts`): "Bill lines" (`docgen-bill.ts`) and "Bill clocked time" (`docgen-time.ts`) refuse outside it, and the approver reads it (`render.ts`). A lifecycle says what an end means: an action may be marked as cancelling the record, a stage as Success or Blocked.
@@ -29,14 +29,18 @@ Branch `packet/BILL-LINES-STAGE-1` from `packet/BATCH-258`, its tip 938225d38 me
 bls-cancelled-lines-billed, bls-cancelled-time-billed, bls-chosen-stages-ignored, bls-cancelled-meanwhile-billed, bls-cancel-unbilled-untold, bls-issue-cancelled-unnamed, bls-cancelled-guessed, bls-approver-untold, bls-decision-loses-stages. `expected-red validate`: no older control lost its text.
 
 ## Gates (Node 22.22.2, sandbox PostgreSQL 16, merged tree)
-@@GATES@@
+- PostgreSQL on the final tree, passed/failed: bill-stages 8/0 (new; pressed by a buyer, not the owner; 203 MB at its peak, so the larger volume), owner-clicks-bill-stages 1/0 (new; the clicked journey from a blank company, 198 s), time-billing 10/0, docgen-bill 21/0, booked-stages-billing 7/0, owner-clicks-add-boxes 1/0.
+- PostgreSQL before the second merge of the base (938225d38), not run again: priced-supply 4/0, builder-line-billing 4/0, time-billing-invoice-type 1/0, staff-record-additions 1/0, three-in-one-repair-billed 1/0, three-in-one-together 1/0, owner-clicks-sale 1/0.
+- Unit (all files), integration, agent, compiler and web contracts, also before that merge: 4845 passed, 3 failed. The three fail on the base alone too: a digest in `inventory-definition` (the same two values there) and two time budgets in `compiler/performance-budget`. On the final tree: bill-stages 9/0 (new), the Builder's contract tests, assistant parity and record-additions, 159/0 together.
+- Architecture 403 passed, 6 failed: the same six as on earlier batches (real Docker, a lock deadline, two leases).
+- Clean: typecheck, production build (`tsconfig.build.json`), eslint and prettier on touched files, `regen-shared --check`, `check:boundaries`, `check:app-release`, `check:demo-release`, `expected-red validate`.
 
 ## Not verified
 Full CI and GitHub's machines. The assistant's own wording was not run against a model (none may be called); its input is tested to draft the form's bytes.
 
 ## Join notes
 - **BILL-TAKEN-1**: its `taken` source runs through the same `stop` in `executeBill`, so the rule holds there without more code. To do at the join: pass the stages in `withLineInvoice`'s taken branch (`lineBillingMember` takes them as its third argument; that packet's third is `total`), and answer its open amount in `unbilled-lines-read.ts`, which says no amount for it until then.
-- **BILL-AT-CAP-1**: "Ready to bill" is not on this base and lists price rules only, not lines or hours. A list of these asks `billStop` for each row.
+- **"Ready to bill"** (BILL-AT-CAP-1, joined on the base at the end of this lane) lists price rules only, with the stage limit of Generate charges; it shows neither lines nor hours, so nothing of this rule is said there. A list of lines or hours asks `billStop` for each row.
 - **BOOKING-EDGES-1, GREEN-TAG-1**: `heldWarning` in `surface-runtime.ts` has three parts now; keep all.
 - **INVOICE-WORDS-1**: the general words of `openItem.lineSourceChanged` are unchanged; this packet only adds the record above them.
 
