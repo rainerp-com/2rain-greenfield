@@ -56,6 +56,11 @@ test('a step meets a role that becomes stock: what left before returns without, 
           },
         ),
       );
+      // It reads the stock tables of this release, which stay the same.
+      const u = await unitStockWorld(world, admin, {
+        role: 'equipment',
+        values: {},
+      });
       const stockTargets = async () =>
         (await service.targets()).bookingSlotStock ?? [];
       const slotId = (await stockTargets()).find((one) => one.linked)!.slotId;
@@ -81,10 +86,6 @@ test('a step meets a role that becomes stock: what left before returns without, 
           }),
         );
       }
-      const u = await unitStockWorld(world, admin, {
-        role: 'equipment',
-        values: {},
-      });
       const j = jobsWorld(world, admin);
       const s = await u.stockedUnit();
       const early = await u.confirmedVisit(s.unit);

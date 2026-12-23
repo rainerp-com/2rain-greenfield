@@ -6,10 +6,13 @@
  */
 import assert from 'node:assert/strict';
 
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import {
   applyCustomizationPatches,
+  draftResourceBlock,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import { bookingRuleTargets } from '../../packages/customization/src/booking-rules.js';
 import { bookingRuleDrafts, visitId } from './booking-rule-fixture.js';
 import {
   completeOp,
@@ -135,19 +138,26 @@ export function withJobs(app: Authored, dispatch = false): Authored {
     ...deliveryPatches(),
     ...pickupPatches(),
     returnStep(),
-    ...(dispatch
-      ? [
-          ...dispatchPatches(),
-          ...roundPatches(),
-          // A unit that is down cannot be booked.
-          bookingRuleDrafts.RB01 as unknown as CustomizationPatch,
-        ]
-      : []),
+    ...(dispatch ? [...dispatchPatches(), ...roundPatches()] : []),
   ]);
   assert.equal(result.status, 'applied', JSON.stringify(result).slice(0, 900));
   const authored = result.authored as Authored;
   authored.package = app.package;
-  return authored;
+  if (!dispatch) return authored;
+  // A unit that is down cannot be booked.
+  const blocked = applyCustomizationPatches(authored, [
+    draftResourceBlock(
+      bookingRuleTargets(normalizeApplicationPackage(authored) as never),
+      bookingRuleDrafts.RB01,
+    ) as CustomizationPatch,
+  ]);
+  assert.equal(blocked.status, 'applied', JSON.stringify(blocked));
+  const whole = blocked.authored as Authored;
+  whole.package = app.package;
+  assert.ok(
+    (whole.operations as Authored[]).some((op) => op.booking?.resourceBlocks),
+  );
+  return whole;
 }
 
 /** The first test release: the Visit also takes parts on its own lines, and

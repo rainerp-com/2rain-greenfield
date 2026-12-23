@@ -1,33 +1,50 @@
 # DELIVER-UNIT-1 — a linked step hands over or takes back a unit whose stock moves
 
-Status: DESIGN (ready to read; building goes on)
-Branch `packet/DELIVER-UNIT-1` from `origin/packet/BATCH-263` 088454c48. Critical: stock, bookings. Released from the hold by the owner on 2026-12-23 for exactly this gap.
-Trades that use it: rental (a delivery job puts the hire out, a pick-up job brings it back) and repair (a drop-off visit hands over the loan unit, the visit that brings the repaired one back takes it in). No trade word in code.
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+CI tier: pending full
+Lane 2026-12-23, `packet/DELIVER-UNIT-1` from `packet/BATCH-263` 088454c48, with LEDGER-ENTRIES-1 merged in. Tier: Critical (stock, bookings). Reader 197, migration 0273. No permission, grant, role, change kind or setting is added.
 
-## Searched first (what exists, reused as it is)
-- LINKED-STEP S1/S2: a move on record A also does Hand over or Return on the booking of the record its link names, in one transaction. It calls `platform.booking_apply` alone, so `compiledLinkedSteps` refuses a role whose unit is stock.
-- UNIT-STOCK-1/2: `postUnitTransfer` in the posting kernel: stock keys, booking engine, one pair of movements. `booking_stock_paired` (0221, 0254) refuses at commit a hand-over without its stock, or stock without its hand-over, whatever the door.
-- UNIT-EXCHANGE-1: the kernel already posts inside a transaction its caller opened (`joined`).
-- STEPS-1/2: one lock plan for a list; the rehearsal; a step is a request of its own.
-- GREEN-TAG-1: a Return that also opens a record. Refused today as a linked step.
-- Unmerged branches: none does this. LEDGER-ENTRIES-1 is **not needed**: a unit's transfer writes a `neutralTransfer` outcome and no ledger entry (0224), so the journal's one entry stays free. To be proven with stock in the books, alone and beside a step that issues an invoice.
+## What it does
+A driver presses "Delivered" on the delivery job. The page says which unit goes out, from which place to which, from which day and time the hire counts, how to give the real time if it was earlier, which other booked units this does NOT hand over, and how to undo it. After the yes the job is done, the unit has left stock and the hire is out: all three in one commit, or none. A pick-up job does the same the other way, and opens the return check if the booking's own Return does.
+Two trades use the same part: rental (delivery and pick-up of a hire) and repair (a visit that lends a unit out, and the one that takes it back). No word of either is in the code. An app that has not added the step is byte for byte the same.
 
-## Design
-1. **Compiler.** The refusal goes for `start` and `return` of a unit role with `booking.stock`. Everything else stays refused. New operation reader 197, asked only when a release declares such a step: an older runtime would call the booking engine alone and every press would fail at commit.
-2. **One engine.** What the booking's own button does after its checks (read what moves, attest the stock grant, `postUnitTransfer`, turn a stock refusal into words) moves out of `booking-capability-executor.ts` into one file that both the button and the step call. The step hands the kernel A's own connection. No second path, no SQL that writes stock.
-3. **Review.** The step's line also says: the unit, the item, from where to where, its own number, and that the use (and what is charged by it) starts, or ends, when the person confirms. The reviewed token binds item, both places and number. Names are read under the person's own reads; one they may not see is a refusal.
-4. **Rights.** The move's right, the hand-over's right on B and the stock operation's own right are each the pressing person's, asked at the review and again at the locked policy epoch. No permission, grant or role is added.
-5. **Lock order** (ADR-0093; ADR-0094 point 9; ruling K1 amendment A): stock keys of the unit's item at both places, in the one sorted plan `#lockListStock` takes before the press's key; then the press's key, the fence, A, the booking diary, B and the unit, the policy epoch, the item and places. This is the order of the booking's own button with A in front of the diary, where LINKED-STEP S1 already has it.
-6. **All or none.** No savepoint of its own. The unit read again under the locks must be the one reviewed (item, places, number), else "changed; check and confirm again" and nothing is done.
-7. **Refused by name, nothing done:** a unit out on another record, down, reserved by an order, not in stock at the place its record names, with an empty item or place, a closed stock period, no right to move stock. The engine's own sentences, with the unit and the place.
-8. **Swapped unit:** the unit is always read from the booking, never from A. An exchange after the review changes the booking's revision: refused, review again. An exchange before it: the page names the other unit.
-9. **Already out / already back:** as today, recorded and nothing moves, so no stock is asked for either.
-10. **Undo:** the booking's own way (Return on the booking; a new booking after a return). A's page says so and names the unit; the booking's page names the delivery that handed it over (`linked_step_runs`, exists).
-11. **A Return that opens a record** (the return check): the same confirmation opens it, through GREEN-TAG-1's host, for the booking's record and not for A. Named on the page before the yes. A list that also drafts or posts, and a move that opens a record of its own, stay refused beside it.
-12. **Customize and the assistant** offer the step from the one choice list both read; the approver's text says that stock moves with it.
+## How
+- One engine: what the booking's own button does after its checks is now `unit-stock-transfer.ts`, and both the button and the step (`linked-step-stock.ts`) call it. The step gives the stock kernel the connection of the action, so there is one transaction.
+- Locks (ADR-0093, ADR-0094 point 9): the stock of every unit of the list first, in one order, then the press's key, the job, the booking, the unit, the item and places. With two journal entries in one press the unit's keys stay first in the plan of LEDGER-ENTRIES-1.
+- The stock approval is given before the transaction, so a press needs no second connection.
+- A review tries the list out in a transaction that cannot commit. 0273 lets that trial write the approval row it needs itself, only there, only for the person who reviews; nothing stays.
 
-## Claims to prove, one control each
-Stock and hire move together or not at all; the same press twice moves once; two people at once: one wins, no deadlock; another company's unit never moves; no stock right, no hand-over; a unit changed after the review is refused; an app that has not added it keeps its release digests; an older runtime refuses the release; a rollback while a unit is out waits as today.
+## Claims, and where each is proven
+1. Exactly one unit moves, with its job and its hire, or nothing: `delivered-unit` (0/1 at both places, four movements after the round trip, a planted fault after the posting).
+2. The same press twice, at once and later: one movement. Two people on two jobs, or a job and the booking's own button: one wins, the other is told, nothing deadlocks. Two rounds over the same two units in opposite order: one wins whole.
+3. Refused by name and nothing done: a unit that is down (at the review and at the press), out elsewhere, kept elsewhere by now, not in stock where it should be, other stock than was read, no right to move that stock, a job of another company.
+4. Pressed late with the real time: hire and stock carry that time. Later than now, or a return before the hand-over, is refused.
+5. One return, one check, counted in the database: the button alone, the action alone, both at once, the same press twice, after an exchange, two returns in one press, a check open already.
+6. No approval is left by a review, and a trial's approval works nowhere else (called directly as the serving login).
+7. Beside an invoice and parts taken at cost: two journal entries, none for the unit, and a refusal of the unit keeps both back.
+8. Published on a running app: a unit that left before its role became stock comes back without stock and without an error; the next one moves with it; going back waits while one is out.
+9. Clicked in a browser: the step is chosen in Customize, approved, activated, and used for a delivery and a pick-up. The assistant drafts the same change as the form.
 
-## Not in this packet
-Pools, classes, sets and exchanges as a step; a stated time (the step records the moment of the yes); choosing another place on return.
+## Decisions
+- Undo is the booking's own Return. The job stays done; pressing it again hands nothing over.
+- A unit marked down does not leave by a job, unless one of the two records of the press has it there. The booking's own button still lets it go, as before: not changed here.
+- The real time is asked only where the unit is stock; other linked steps keep recording the moment of the yes.
+- 0273 replaces the body of one function (0099) and gives nobody anything new. Next free number, without a gap.
+- The refusal "Remove that linked step first" is gone from the stock setting: a role may become stock while a step uses it. The approver reads that those steps move stock from then on.
+- Kept refused: a Return that opens a record beside a step that drafts or posts, on an action that needs an approval, or on one a customer decides.
+- Controls of older packets whose text moved name the new place; their claims are the same (GREEN-TAG-1, LINKED-STEP S1 and S2, UNIT-EXCHANGE-1, UNIT-STOCK-1, X9-S1B).
+
+## Listed
+- Two records opened by one press: the answer links the first; both stand on the booking and in their lists.
+- That a due check is open already is not said before the yes for a linked return; it is taken over, as with the button.
+- Pools, classes, sets and exchanges as a step are not built.
+
+## Gates
+@@GATES@@
+
+## Test it yourself
+1. Customize, "A move on Delivery also does a step on a linked record": choose "Hand over", read that its stock moves with it, approve and activate. Do the same for the pick-up with "Return".
+2. Book a unit that is in stock, make a delivery for that booking and press its button. Read the unit, both places and the start. Confirm: the unit is at its out place, the booking is out, the job is done.
+3. Press a pick-up: the unit is back, and the return check is open if your Return opens one.
+4. Book another unit, mark it down, press its delivery: you read why, and nothing happened.
+5. Press a delivery a day late and enter yesterday's time: the hire starts yesterday.

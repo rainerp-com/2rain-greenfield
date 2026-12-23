@@ -73,9 +73,11 @@ test('the owner clicks the step together, and a person delivers and collects a u
       const said = async () =>
         (await page.locator('main').innerText()).replace(/\s+/gu, ' ');
       const press = async (name: string | RegExp) => {
-        const button = page
-          .locator('main')
+        // A move is a button or a link that opens its review.
+        const main = page.locator('main');
+        const button = main
           .getByRole('button', { name, exact: true })
+          .or(main.getByRole('link', { name, exact: true }))
           .first();
         await button.waitFor().catch(async () => {
           assert.fail(`no ${String(name)}: ${(await said()).slice(0, 2500)}`);
