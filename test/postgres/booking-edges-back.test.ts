@@ -1,24 +1,20 @@
 // postgres-suite: postgres-232 (estimate 200 s)
 /**
- * BOOKING-EDGES-1, review round 3: when a record holds a unit. A return and a
- * repair that pass the unit on to a check hold nothing afterwards, although
- * an undo may follow; the undo takes the unit again, and only when it is
- * free. And a step that takes a unit out is refused when the unit is not
- * where the step starts.
+ * BOOKING-EDGES-1: a return and a repair that pass the unit on to a check
+ * have it no longer, although an undo may follow; the undo takes the unit
+ * again, and only while nobody else has it. And a step that takes a unit is
+ * refused when the unit is not where the step starts.
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 import test, { after } from 'node:test';
 
 import {
   edgesRelease,
   edgesWorld,
   op,
+  withLinkChange,
 } from '../helpers/booking-edges-world.js';
 import { TYPES } from '../helpers/three-in-one-setup.js';
-import { COMPANY } from '../agent/agent-world.js';
-import { manager } from '../helpers/booking-slot-ui-world.js';
-import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import type { CustomizationPatch } from '../../packages/customization/src/index.js';
 
 const NS = 'northstar.app';
@@ -95,33 +91,7 @@ const CHANGES = [
   step(TYPES.job, 'Return unit for check', 'fleet_unit', 'send_to_check'),
   step(TYPES.job, 'Check failed again', 'fleet_unit', 'repair_again', 'keeps'),
 ] as unknown as CustomizationPatch[];
-const SET_UNIT = op(`${TYPES.rental}_set_unit_out`);
-
-/** “Change the unit” of a rental: no Customize change makes this action yet,
- * so it is added to the design as `unit-link-later` does. */
-function withSwap(authored: Record<string, unknown>) {
-  const operations = authored.operations as {
-    operationId: string;
-    effect: { entity: unknown; schemaVersion: unknown };
-    precondition?: unknown;
-  }[];
-  const update = structuredClone(
-    operations.find((o) => o.operationId === op(`${TYPES.rental}_update`))!,
-  );
-  delete update.precondition;
-  operations.push({
-    ...update,
-    operationId: SET_UNIT,
-    label: 'Change the unit',
-    confirmation: 'humanRequired',
-    effect: {
-      entity: update.effect.entity,
-      kind: 'setRelationEffect',
-      relationId: `${NS}:relation.${TYPES.rental}_unit_out`,
-      schemaVersion: update.effect.schemaVersion,
-    },
-  } as (typeof operations)[number]);
-}
+const SET_UNIT = `${TYPES.rental}_set_unit_out`;
 
 let opened: ReturnType<typeof edgesWorld> | undefined;
 const shared = () =>
@@ -130,7 +100,7 @@ const shared = () =>
     edgesRelease(
       CHANGES,
       ['in_repair', 'being_prepared', 'out', 'awaiting_check'],
-      withSwap,
+      withLinkChange(TYPES.rental, 'unit_out'),
     ),
   ));
 after(async () => {
@@ -320,33 +290,7 @@ test('a prepared rental whose unit was changed does not go on hire without it', 
   const w = await shared();
   const { make, unit, rental } = await prepared(w, 'B4');
   const second = (await make.unit('Loader B4 second')).recordId;
-  const link = async (target: string) => {
-    const input = {
-      recordId: rental,
-      expectedRevision: (await w.world.read(TYPES.rental, rental)).revision,
-      target,
-    };
-    const { entry, operationGateway, operationMediation } = w.world.runtime;
-    const done = await entry.run(manager, (view) =>
-      operationGateway.invoke(
-        view,
-        {
-          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-          operationId: SET_UNIT,
-          input,
-          idempotencyKey: randomUUID(),
-          confirmationGrant: operationMediation.issueConfirmationGrant(
-            view,
-            SET_UNIT,
-            input,
-          ),
-        },
-        operationMediation.issueInvocation(view, 'UI', COMPANY),
-      ),
-    );
-    assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
-  };
-  await link(second);
+  await w.relink(SET_UNIT, TYPES.rental, rental, second);
   const line = await refused(
     w,
     TYPES.rental,

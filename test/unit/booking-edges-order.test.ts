@@ -127,85 +127,119 @@ test('a rule that stops the giving-back move itself is refused in either order, 
     entity: JOB,
     action: 'Close',
     requires: { kind: 'linkedIn', link: UNIT_LINK, states: ['Available'] },
-  };
+  } as unknown as CustomizationPatch;
   const said = (outcome: ReturnType<typeof apply>) => {
     assert.equal(outcome.status, 'refused', 'a dead end was accepted');
     return (outcome as { message: string }).message;
   };
   const after = said(apply(always));
-  assert.equal(said(ruleFirst(always)), after);
+  // The rule first: the change that says a unit in repair cannot be booked
+  // completes the dead end, and is the one refused.
+  const steps = chain().slice(
+    STEP_AT(),
+    placed('A unit in repair cannot be booked') + 1,
+  );
+  const before = chain().slice(0, STEP_AT());
+  assert.equal(
+    said(applyCustomizationPatches(composed().base, [...before, always, ...steps])),
+    after,
+  );
   assert.equal(
     after,
     `“${GIVE}” on Jobs waits until the linked Fleet units is Available, but the linked step of “${GIVE}” on Jobs is what lets the Fleet units go from In repair. Neither could ever be done. Make the rule leave out a record with no Fleet units linked: then it does not stop the action that brings the Fleet units there itself. If that rule is live already, leave the linked step off “${GIVE}” instead.`,
   );
 });
 
-test('the compiler refuses the dead end too, whatever wrote it', () => {
-  // The rule as it would stand, had nobody looked when it was drafted.
-  const always = authored(
-    applyCustomizationPatches(composed().base, [
-      ...chain().slice(0, STEP_AT()),
+/** A dead end as it would stand, had nobody looked when it was drafted: the
+ * older kind of rule on Return itself, or a new one on an earlier action. */
+const deadEnd = (rule: 'older' | 'newer') => {
+  if (rule === 'older') {
+    const tampered = structuredClone(composed().authored);
+    tampered.formulaRules = authored(
+      applyCustomizationPatches(composed().base, [
+        ...chain().slice(0, STEP_AT()),
+        {
+          kind: 'guardMove',
+          entity: JOB,
+          action: 'Close',
+          requires: { kind: 'linkedIn', link: UNIT_LINK, states: ['Available'] },
+        },
+      ]),
+    ).formulaRules;
+    return tampered;
+  }
+  const step = { kind: 'addLinkedStep', entity: JOB };
+  const tampered = authored(
+    apply(
       {
-        kind: 'guardMove',
+        kind: 'extendLifecycle',
         entity: JOB,
-        action: 'Close',
-        requires: { kind: 'linkedIn', link: UNIT_LINK, states: ['Available'] },
+        states: [{ label: 'Ready', role: 'inProgress' }],
+        transitions: [
+          { label: 'Mark ready', from: 'Unit in repair', to: 'Ready' },
+          { label: 'Return later', from: 'Ready', to: 'Closed' },
+        ],
       },
-    ]),
+      { ...step, action: GIVE, remove: true },
+      {
+        ...step,
+        action: 'Return later',
+        link: UNIT_LINK,
+        operation: `${NS}:operation.${TYPES.unit}_action_back_in_service`,
+      },
+    ),
   );
-  const tampered = structuredClone(composed().authored);
-  tampered.formulaRules = always.formulaRules;
+  const moves = (tampered.stateMachines as Row[]).find(
+    (m) => (m.entity as Row).targetId === JOB,
+  )!.transitions as Row[];
+  const of = (label: string) => moves.find((one) => one.label === label)!;
+  assert.ok(of('Close').conditions);
+  of('Mark ready').conditions = structuredClone(of('Close').conditions);
+  tampered.package = composed().base.package;
+  return tampered;
+};
+const compile = (design: Row) => () =>
+  nextPlatformRelease(
+    readCompiledRelease('apps/web/release/app.compiled'),
+    design,
+    customPermissionBindings(design),
+  );
+
+test('the compiler refuses the dead end too, whatever wrote it; one that could be live before is not in the way of other changes', () => {
   assert.throws(
-    () =>
-      nextPlatformRelease(
-        readCompiledRelease('apps/web/release/app.compiled'),
-        tampered,
-        customPermissionBindings(tampered),
-      ),
-    /“Return unit to service” on Jobs waits until the linked Fleet units is Available, but/u,
+    compile(deadEnd('newer')),
+    /waits until the linked Fleet units is Available, but the linked step of “Return later” on Jobs/u,
     'the compiler accepted a design in which two records wait for each other',
+  );
+  // Only the older kind of rule waits: a company may have it live, from
+  // before a record had its unit, and every change compiles its whole design.
+  const older = deadEnd('older');
+  assert.doesNotThrow(compile(older), 'a live design blocks every other change');
+  const base = { ...older, package: composed().base.package };
+  const other = applyCustomizationPatches(base, [
+    {
+      kind: 'addField',
+      entity: `${NS}:entity.${TYPES.unit}`,
+      field: { label: 'Colour', type: 'text' },
+    } as unknown as CustomizationPatch,
+  ]);
+  assert.equal(
+    other.status,
+    'applied',
+    `a live design blocks every other change: ${JSON.stringify(other).slice(0, 300)}`,
   );
 });
 
-test('an undo that takes the unit again goes with its step in one change; without it nobody could tell when a job holds, and it is refused', () => {
-  const reopen = {
-    kind: 'extendLifecycle',
-    entity: JOB,
-    states: [],
-    transitions: [
-      { label: 'Repair again', from: 'Closed', to: 'Unit in repair' },
-    ],
-  };
-  const again = {
-    kind: 'addLinkedStep',
-    entity: JOB,
-    action: 'Repair again',
-    link: UNIT_LINK,
-    operation: `${NS}:operation.${TYPES.unit}_action_send_to_repair`,
-  };
-  const both = authored(apply(reopen, again));
-  const alone = apply(reopen);
-  assert.equal(alone.status, 'refused', 'the stage was guessed');
-  const sentence =
-    'A record of Jobs in Unit in repair could hold its Fleet units or not: after “Take unit in” it does, after “Repair again” it does not. Nobody could tell which. Change “Repair again” on Jobs: give it, in the same change, a linked step that moves the Fleet units too, or let it lead to a stage of its own.';
-  assert.equal((alone as { message: string }).message, sentence);
-  // The compiler too, whatever wrote it: the same design without the step.
-  const tampered = structuredClone(both);
-  tampered.package = composed().base.package;
-  const move = (tampered.stateMachines as Row[])
-    .flatMap((machine) => machine.transitions as Row[])
-    .find((one) => one.label === 'Repair again')!;
-  assert.ok(move.linkedSteps);
-  delete move.linkedSteps;
-  assert.throws(
-    () =>
-      nextPlatformRelease(
-        readCompiledRelease('apps/web/release/app.compiled'),
-        tampered,
-        customPermissionBindings(tampered),
-      ),
-    /Nobody could tell which\. Change “Repair again” on Jobs/u,
-    'the compiler accepted a stage nobody could tell',
+test('no design is refused because of who has a unit: a plain undo is accepted, and has nothing', () => {
+  authored(
+    apply({
+      kind: 'extendLifecycle',
+      entity: JOB,
+      states: [],
+      transitions: [
+        { label: 'Repair again', from: 'Closed', to: 'Unit in repair' },
+      ],
+    }),
   );
 });
 

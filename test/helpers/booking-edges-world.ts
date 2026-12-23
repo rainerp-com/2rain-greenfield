@@ -184,6 +184,39 @@ export function edgesRelease(
   );
 }
 
+/** “Change the unit” of a record type: no Customize change makes this action
+ * yet, so it is added to the design as `unit-link-later` does. */
+export const withLinkChange =
+  (...links: readonly (readonly [type: string, link: string] | string)[]) =>
+  (authored: Record<string, unknown>) => {
+    const pairs = (
+      typeof links[0] === 'string' ? [links] : links
+    ) as readonly (readonly [string, string])[];
+    const operations = authored.operations as {
+      operationId: string;
+      effect: { entity: unknown; schemaVersion: unknown };
+      precondition?: unknown;
+    }[];
+    for (const [type, link] of pairs) {
+      const update = structuredClone(
+        operations.find((o) => o.operationId === op(`${type}_update`))!,
+      );
+      delete update.precondition;
+      operations.push({
+        ...update,
+        operationId: op(`${type}_set_${link}`),
+        label: 'Change the unit',
+        confirmation: 'humanRequired',
+        effect: {
+          entity: update.effect.entity,
+          kind: 'setRelationEffect',
+          relationId: `${NS}:relation.${type}_${link}`,
+          schemaVersion: update.effect.schemaVersion,
+        },
+      } as (typeof operations)[number]);
+    }
+  };
+
 export async function edgesWorld(name: string, release = edgesRelease()) {
   const { world } = await visitWorld(name, release);
   return { world, ...edgesOver(world) };
@@ -382,6 +415,38 @@ export function edgesOver(world: World) {
         world.runtime.operationMediation.issueInvocation(view, 'UI'),
       ),
     );
+  /** Presses the action `withLinkChange` adds. */
+  const relink = async (
+    action: string,
+    type: string,
+    recordId: string,
+    target: string,
+  ) => {
+    const input = {
+      recordId,
+      expectedRevision: (await world.read(type, recordId)).revision,
+      target,
+    };
+    const { entry, operationGateway, operationMediation } = world.runtime;
+    const done = await entry.run(manager, (view) =>
+      operationGateway.invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+          operationId: op(action),
+          input,
+          idempotencyKey: randomUUID(),
+          confirmationGrant: operationMediation.issueConfirmationGrant(
+            view,
+            op(action),
+            input,
+          ),
+        },
+        operationMediation.issueInvocation(view, 'UI', COMPANY),
+      ),
+    );
+    if (done.outcome !== 'succeeded') throw new Error(JSON.stringify(done));
+  };
   const warnings = (type: string, recordId: string, action: string) =>
     world.runtime.entry.run(manager, (view) =>
       world.runtime.operationGateway.previewMoveWarnings(
@@ -491,6 +556,7 @@ export function edgesOver(world: World) {
     review,
     confirm,
     state,
+    relink,
     warnings,
     agreedRental,
     book,
