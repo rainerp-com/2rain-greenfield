@@ -377,6 +377,7 @@ test(
         role: string,
         record: string,
         hours: readonly [string, string],
+        free = false,
       ) => {
         const row = await world.read(local, record);
         const [start, end] = await Promise.all(hours.map(instantOf));
@@ -387,6 +388,7 @@ test(
               { entityId: id('entity.' + local), values: row.values },
               id(`slot.${local}_${role}`),
               { start: start!.getTime(), end: end!.getTime() },
+              free,
             ),
           ),
         );
@@ -442,6 +444,10 @@ test(
             /^The record starts at .*09:00\. These hours can be billed only after the record is changed: press “Change the contract” once it is back\.$/u,
           );
           assert.equal(await warned(visit, 'tool', record, own), null);
+          assert.match(
+            (await warned(visit, 'tool', record, real, true)) ?? 'not said',
+            /press “Change the contract” now, or later once it is back\.$/u,
+          );
           const booking = await booked(visit, 'tool', record, own, real);
           await outAndBack(
             visit,

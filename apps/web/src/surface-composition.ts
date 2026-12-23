@@ -4847,7 +4847,13 @@ async function submitTaskStage(
         : interval && moment(interval.end, interval.endOffsetSeconds);
     return start === null
       ? null
-      : hoursNotBillable(view, current.data.record, slot, { start, end });
+      : hoursNotBillable(
+          view,
+          current.data.record,
+          slot,
+          { start, end },
+          operation === 'hold',
+        );
   };
   // §3.2.5-6: Confirm/Cancel show the booking they act on, pinned at review.
   const reviewSlot = current.action.steps[0]?.bindings.some(

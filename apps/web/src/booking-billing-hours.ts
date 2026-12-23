@@ -46,6 +46,8 @@ export function hoursNotBillable(
   },
   slotId: string,
   hours: { readonly start: number; readonly end: number | null },
+  /** Nothing is held yet, so the record can still be taken back first. */
+  free = false,
 ): string | null {
   const { billingPlans } = view.projections.surface.payload as {
     readonly billingPlans?: unknown;
@@ -93,7 +95,7 @@ export function hoursNotBillable(
     `The ${what} ${early ? 'starts' : 'ends'} at ${said}. ` +
     `${early ? 'These hours' : 'If it comes back before the later of the two ends, these hours'} can be billed only after the ${what} is changed${signed ? ' and signed again' : ''}` +
     (way.length
-      ? `: press ${way.map((name) => `“${name}”`).join(' or ')} once it is back.`
+      ? `: press ${way.map((name) => `“${name}”`).join(' or ')} ${free ? 'now, or later once it is back' : 'once it is back'}.`
       : ', and no action makes that possible in its present stage.')
   );
 }

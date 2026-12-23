@@ -79,7 +79,7 @@ test(
         await o.press('Review Hold Tool');
         assert.match(
           await o.text(),
-          /The record starts at .*\. These hours can be billed only after the record is changed: press “Change the contract” once it is back\./u,
+          /The record starts at .*\. These hours can be billed only after the record is changed: press “Change the contract” now, or later once it is back\./u,
           'hours that cannot be billed are not said',
         );
         const opened = await clickBooking(o);

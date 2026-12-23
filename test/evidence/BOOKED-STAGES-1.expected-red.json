@@ -200,7 +200,7 @@
       "kills": [
         {
           "file": "test/postgres/owner-clicks-contract-money.test.ts",
-          "name": "an owner alone holds a deposit, books, bills the time once and gives the rest of the deposit back",
+          "name": "an owner alone bills a contracted record once, and never while it is a quote again",
           "expected": "the same time was billed twice"
         }
       ]
@@ -212,12 +212,12 @@
       "original": "          isOpenItemIssue(binding) ||\n          binding.bindingVersion === 'openItem.void/v1'\n        )\n          await this.#post(",
       "replacement": "          isOpenItemIssue(binding)\n        )\n          await this.#post(",
       "test": {
-        "files": ["test/postgres/owner-clicks-contract-money.test.ts"]
+        "files": ["test/postgres/owner-clicks-contract-deposit.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/owner-clicks-contract-money.test.ts",
-          "name": "an owner alone holds a deposit, books, bills the time once and gives the rest of the deposit back",
+          "file": "test/postgres/owner-clicks-contract-deposit.test.ts",
+          "name": "an owner alone holds a deposit for a contracted record and gives it back",
           "expected": "the deposit is still on the books"
         }
       ]
@@ -443,6 +443,89 @@
           "file": "test/postgres/booked-stages-billing.test.ts",
           "name": "picked up an hour early: refused, changed, then billed once",
           "expected": "Not billed yet: CAD 45"
+        }
+      ]
+    },
+    {
+      "name": "bs1-charged-as-a-quote",
+      "claim": "Charges are generated only in the stage that books and after it, whichever way they are asked for (silent harm: a customer billed on dates and prices nobody approved or signed). The mutation removes the server's condition.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "  if (stopped) refused(`Nothing was drafted. ${stopped.sentence}`);",
+      "replacement": "  if (stopped === undefined) refused('Nothing was drafted.');",
+      "test": {
+        "files": ["test/postgres/booked-stages-billing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "picked up an hour early: refused, changed, then billed once",
+          "expected": "charges are generated in this stage"
+        },
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "extended, and charged until the agreed end: refused, changed, then billed once",
+          "expected": "charges are generated in this stage"
+        },
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "Generate and Change the contract at the same moment: nothing is drafted from the Quote, then billed once",
+          "expected": "charges are generated in this stage"
+        },
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "a cancelled record is never billed",
+          "expected": "charges are generated in this stage"
+        }
+      ]
+    },
+    {
+      "name": "bs1-charge-limit-left-out",
+      "claim": "A price rule on a record whose bookings are limited to stages carries the limit of its charges, and the staff worker admits none without it (silent harm: a design whose quotes can be billed).",
+      "file": "packages/customization/src/billing-binding-draft.ts",
+      "original": "    ...(choice.drafts && type.chargeStages && { stages: type.chargeStages }),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/booked-record-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "review B2: charges are generated only where the unit is booked, and once it is closed",
+          "expected": "charges can be generated in other stages"
+        }
+      ]
+    },
+    {
+      "name": "bs1-charge-limit-old-reader",
+      "claim": "A program that does not know the limit refuses such a release (silent harm: an older program bills quotes).",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "  if (declaresChargeStages(revision))",
+      "replacement": "  if (declaresChargeStages(null))",
+      "test": {
+        "files": ["test/unit/booked-record-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "review B2: charges are generated only where the unit is booked, and once it is closed",
+          "expected": "an older program would charge in every stage"
+        }
+      ]
+    },
+    {
+      "name": "bs1-cancelled-unbilled-untold",
+      "claim": "Cancelling a record with time not billed says that it can no longer be billed (silent harm: used time lost by one press).",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "            ? 'Generate charges first: after this they can no longer be generated.'",
+      "replacement": "            ? 'Generate charges first, or after this.'",
+      "test": {
+        "files": ["test/postgres/booked-stages-billing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "Generate and Change the contract at the same moment: nothing is drafted from the Quote, then billed once",
+          "expected": "after this they can no longer be generated"
         }
       ]
     }

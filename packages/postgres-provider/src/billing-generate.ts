@@ -1260,6 +1260,8 @@ function generateExecutor(
           // row is locked before anything is read, in the group's one order:
           // two presses queue here and never wait on each other in a circle.
           const held = await lockCoverage();
+          const groupIds = bindings.map(({ plan }) => plan.id);
+          const stored = await readCoverage(groupIds);
           await refuseChargeStage(
             client,
             r.view,
@@ -1273,8 +1275,6 @@ function generateExecutor(
               expectedRevision,
             ],
           );
-          const groupIds = bindings.map(({ plan }) => plan.id);
-          const stored = await readCoverage(groupIds);
           // Fix 6, BILLING-FOLLOWUPS-1: the record's live charges under plans
           // this Generate does not draft (a rule rolled back or replaced). It
           // stops only when a live charge is for work another plan here would
