@@ -70,3 +70,6 @@ No new change kind, and no new option on an existing one, that configures what a
 12. One copy of 0261/0268; new shards; all 49 STEPS controls (12 and 37) after the join.
 13. Add no choice while joining (the owner's direction).
 When all five are in: push the code ALONE as `merge(BATCH-263): all five pieces joined, code final`; the join review starts there.
+
+## Beside you: LEDGER-ENTRIES-1 (starts 19:25Z on your branch)
+It lets one confirmed transaction write more than one journal entry (ADR-0093 R4), with STEPS-2's list as its first caller. It is NOT part of batch 263: do not wait for it, do not join it. Keep `ledger.oneEntryPerTransaction` and STEPS-2's warning words as they are. Migration 0275 is its number: yours go up to 0274.
