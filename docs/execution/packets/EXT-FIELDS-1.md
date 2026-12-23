@@ -1,7 +1,7 @@
 # EXT-FIELDS-1 — built-in records take every field kind, items and locations take links, and a customer's own rate is billed
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending
+CI tier: pending full
 Branch `packet/EXT-FIELDS-1`, cut from `packet/BATCH-251L` b242149d0; `packet/BATCH-263` 088454c48 merged 2026-12-23. Critical by subject (what an hour is billed at, who sees a price). No migration, reader rung, permission, role, grant or change kind. PostgreSQL shards 302 and 303 are provisional (Join notes).
 
 **Built first (22 December).** Decimal, quantity, long text, currency and money fields on item, location, party, purchase order and sales order, always optional. An optional link from an item or location to a shared owner record. The Customize form and the assistant draft the same bytes for all of it.
