@@ -89,6 +89,11 @@
           "file": "test/unit/line-account.test.ts",
           "name": "two units are never added: 10 BOX less 6 EA is not 4",
           "expected": "EA were taken off BOX"
+        },
+        {
+          "file": "test/unit/line-account.test.ts",
+          "name": "FINDING: 6 EA were taken, then the line was changed to 10 BOX",
+          "expected": "EA were taken off BOX"
         }
       ]
     },

@@ -420,7 +420,11 @@ test('FINDING: 6 EA were taken, then the line was changed to 10 BOX', () => {
   const slipLines = [slip('A', '6')];
   // The page and Take say 4: a number of no unit. Not switched here.
   assert.equal(lineStockFigures([box], slipLines)[0]!.owed, '4');
-  assert.equal(account({ lines: [box], slipLines }).toTake.quantity, null);
+  assert.equal(
+    account({ lines: [box], slipLines }).toTake.quantity,
+    null,
+    'EA were taken off BOX',
+  );
 });
 
 test('each credit is named once, beside the item its bill is of', () => {
