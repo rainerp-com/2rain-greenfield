@@ -110,6 +110,19 @@ export const BindRatePlanSchema = z.strictObject({
       earlyHandOver: z.enum(['agreedStart', 'handOver']).optional(),
     }),
   ]),
+  /** PRICE-KIND-1: what its prices may differ by: what a tracked role hands
+   * over or a link of the billed type (`item`), and a link of that item, or
+   * of the billed type itself (`group`). Absent: one set for everything. */
+  pricedBy: z
+    .strictObject({
+      item: z
+        .union([z.strictObject({ slotId: id }), z.strictObject({ link: id })])
+        .optional(),
+      group: id.optional(),
+      /** A price a set leaves out comes from the list instead. */
+      gaps: z.literal('fromList').optional(),
+    })
+    .optional(),
   /** Component timing, only while the plan version is unbound. */
   timing: z
     .record(

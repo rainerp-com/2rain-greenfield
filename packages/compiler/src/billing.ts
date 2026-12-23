@@ -17,6 +17,7 @@ import {
   BILLING_PARENT_QUERY_KEY,
   billingPlanRoles,
 } from '../../canonical-model/src/billing-role-sources.js';
+import { pricedByResolves } from '../../canonical-model/src/billing-priced-by.js';
 import { serviceUseProvider } from '../../canonical-model/src/service-evidence.js';
 import {
   PRICED_LINES_NOT_SUPPLIED,
@@ -233,6 +234,11 @@ export function billingBindingProblem(
         p.components.some((c) => c.kind === 'meter'))
     )
       return 'BILLING_SOURCE_FIELDS_REQUIRED';
+    if (
+      b.pricedBy &&
+      !(source && pricedByResolves(def, p, source.sourceEntity.targetId))
+    )
+      return 'BILLING_PRICED_BY_UNRESOLVED';
     if (
       owners.has(b.quoteQueryId) ||
       publishers.has(b.publishOperationId) ||

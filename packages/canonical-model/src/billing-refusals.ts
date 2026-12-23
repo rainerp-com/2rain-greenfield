@@ -109,6 +109,14 @@ export function issuedChargesUnmatched(
   );
 }
 
+/** PRICE-KIND-1: a rule prices what is booked, and nothing is. */
+export const pricedItemMissing = () =>
+  new BillingReviewRefusal(
+    'billing.pricedItemMissing',
+    'The billed record has nothing booked to price',
+    'The price of this record goes by what is booked on it, and nothing is booked now. Book it first, then generate charges again.',
+  );
+
 const quotedNames = (names: readonly string[]) =>
   names.map((name) => `“${name}”`).join(' or ');
 

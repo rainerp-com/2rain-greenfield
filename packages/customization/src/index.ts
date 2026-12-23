@@ -14,6 +14,8 @@ export * from './supplier-return-draft.js';
 export * from './starter.js';
 export * from './rate-price-words.js';
 export * from './early-start-words.js';
+export * from './price-source-words.js';
+export * from './priced-by-words.js';
 export {
   customerCreditRefundPreview,
   refundReferenceTargets,

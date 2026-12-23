@@ -24,7 +24,8 @@ export class BillingReviewRefusal extends Error {
       | 'billing.quantitiesDisagree'
       | 'billing.readingsInvalid'
       | 'billing.periodTooLong'
-      | 'billing.pricesReplaced',
+      | 'billing.pricesReplaced'
+      | 'billing.pricedItemMissing',
     message: string,
     readonly sentence?: string,
     /** The instants a sentence was built from, so a caller that knows more
@@ -152,6 +153,15 @@ export const BillingQuoteEvidenceSchema = z.strictObject({
         tableDigest: z.string().regex(/^[0-9a-f]{64}$/u),
         version: id,
         assignment: assignment.nullable(),
+        // PRICE-KIND-1: the set of the list level that filled its gaps.
+        fill: z
+          .strictObject({
+            publishedAt: time,
+            tableDigest: z.string().regex(/^[0-9a-f]{64}$/u),
+            version: id,
+            assignment: assignment.nullable(),
+          })
+          .optional(),
       }),
     )
     .max(8192)
@@ -163,6 +173,11 @@ export const BillingQuoteEvidenceSchema = z.strictObject({
   // EARLY-OUT-1, only when the plan charges from an early hand-over and there
   // was one: the start that was agreed. `anchor` is then the hand-over.
   agreedStart: time.optional(),
+  // PRICE-KIND-1, only for a plan with `bindings.pricedBy`: what the billed
+  // record's prices may be for, beside the record (`serviceId`) itself.
+  priced: z
+    .strictObject({ itemId: id.optional(), groupId: id.optional() })
+    .optional(),
 });
 export type BillingQuoteEvidence = z.infer<typeof BillingQuoteEvidenceSchema>;
 

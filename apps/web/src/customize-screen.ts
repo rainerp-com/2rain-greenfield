@@ -539,6 +539,11 @@ import {
   postingRulePreview,
   postingRuleSubmission,
 } from './customize-posting-rule.js';
+import {
+  GAPS_WORDS,
+  PRICED_BY_ORDER,
+  pricedByOf,
+} from '../../../packages/customization/src/priced-by-words.js';
 import { draftCollect } from '../../../packages/customization/src/collect-draft.js';
 import {
   logicBlockFromForm,
@@ -7016,7 +7021,7 @@ function ratePlanForms(targets: RatePlanBindingTargets | undefined): string {
   return targets.billedTypes
     .map(
       (t) =>
-        `<form method="post"><fieldset class="panel"><legend>Bill ${escapeHtml(t.label)} by a rate plan</legend><p>Quotes the plan on each ${escapeHtml(t.label)}, adds the person-confirmed price actions and, with an invoice type, a person-confirmed Generate charges action. Prices are published separately.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="bindRatePlan"><input type="hidden" name="billedType" value="${escapeHtml(t.entityId)}">${t.boundAs ? `<label>Binding name (${escapeHtml(t.label)} is billed already: name this way of billing it, such as fees) <input name="binding" required maxlength="23" pattern="[a-z][a-z0-9]*(_[a-z0-9]+)*"></label>` : ''}<label>Rate plan <select name="plan">${plans}</select></label><label>Customer <select name="customer">${options(t.customers.map((c) => [c.id, c.label]))}</select></label><label>Currency <select name="currency">${options(t.currencies.map((c) => [c.id, c.label]))}</select></label><label>Starts ${dateSelect('start', t.dateTimes, START, END)}</label><label>Ends ${dateSelect('end', t.dateTimes, END, START)}</label>${t.quantities.length ? `<label>Quantity <select name="quantity"><option value="">None</option>${options(t.quantities.map((c) => [c.id, c.label]))}</select></label>` : ''}<label>Time zone <input name="zone" required maxlength="100" placeholder="America/Edmonton"></label><label>What is billed <select name="source"><option value="">The agreed start to end</option>${options(t.slots.map((c) => [c.id, `Each hand-over to its return of ${c.label}`]))}</select></label><label>When charges are billed <select name="timing"><option value="">As the plan says</option><option value="advance">In advance</option><option value="arrears">In arrears</option></select></label><label>Generate charges onto <select name="documentType"><option value="">No invoice (quote only)</option>${options(invoices)}</select></label>${
+        `<form method="post"><fieldset class="panel"><legend>Bill ${escapeHtml(t.label)} by a rate plan</legend><p>Quotes the plan on each ${escapeHtml(t.label)}, adds the person-confirmed price actions and, with an invoice type, a person-confirmed Generate charges action. Prices are published separately.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="bindRatePlan"><input type="hidden" name="billedType" value="${escapeHtml(t.entityId)}">${t.boundAs ? `<label>Binding name (${escapeHtml(t.label)} is billed already: name this way of billing it, such as fees) <input name="binding" required maxlength="23" pattern="[a-z][a-z0-9]*(_[a-z0-9]+)*"></label>` : ''}<label>Rate plan <select name="plan">${plans}</select></label><label>Customer <select name="customer">${options(t.customers.map((c) => [c.id, c.label]))}</select></label><label>Currency <select name="currency">${options(t.currencies.map((c) => [c.id, c.label]))}</select></label><label>Starts ${dateSelect('start', t.dateTimes, START, END)}</label><label>Ends ${dateSelect('end', t.dateTimes, END, START)}</label>${t.quantities.length ? `<label>Quantity <select name="quantity"><option value="">None</option>${options(t.quantities.map((c) => [c.id, c.label]))}</select></label>` : ''}<label>Time zone <input name="zone" required maxlength="100" placeholder="America/Edmonton"></label><label>What is billed <select name="source"><option value="">The agreed start to end</option>${options(t.slots.map((c) => [c.id, `Each hand-over to its return of ${c.label}`]))}</select></label>${t.pricedBy ? `<label>Its prices are <select name="pricedBy"><option value="">The same for everything</option>${options(t.pricedBy.map((o) => [o.id, `Can differ for ${o.label}`]))}</select></label><label><input type="checkbox" name="fillGaps" value="1">Take a price that is left out from the price list</label><p>${escapeHtml(PRICED_BY_ORDER)} ${escapeHtml(GAPS_WORDS.leave)}</p>` : ''}<label>When charges are billed <select name="timing"><option value="">As the plan says</option><option value="advance">In advance</option><option value="arrears">In arrears</option></select></label><label>Generate charges onto <select name="documentType"><option value="">No invoice (quote only)</option>${options(invoices)}</select></label>${
           targets.invoices.some((i) => i.taxed)
             ? `<label>Tax code for every charge (taxed invoices: ${escapeHtml(
                 targets.invoices
@@ -7065,6 +7070,10 @@ function ratePlanSubmission(
     throw new Error(
       'A posting role or tax code applies to drafted charges: choose an invoice to generate charges onto, or leave them empty.',
     );
+  const pricedBy = value('pricedBy') ? pricedByOf(value('pricedBy')) : null;
+  // Its lines then say which price was used, in their first text field.
+  const words = targets.invoices.find((i) => i.entityId === documentType)
+    ?.lineTexts?.[0]?.id;
   return {
     kind: 'bindRatePlan',
     ...(value('binding') && { binding: value('binding') }),
@@ -7081,6 +7090,12 @@ function ratePlanSubmission(
     source: value('source')
       ? { kind: 'bookingPossession', slotId: value('source') }
       : { kind: 'agreedInterval' },
+    ...(pricedBy && {
+      pricedBy: {
+        ...pricedBy,
+        ...(value('fillGaps') && { gaps: 'fromList' }),
+      },
+    }),
     ...(timing && {
       timing: Object.fromEntries(
         components.map((componentId) => [componentId, { when: timing }]),
@@ -7089,6 +7104,7 @@ function ratePlanSubmission(
     ...(documentType && {
       drafts: {
         documentType,
+        ...(pricedBy && words && { wordsField: words }),
         ...((roleId || taxCode) && {
           lines: components.map((componentId) => ({
             componentId,

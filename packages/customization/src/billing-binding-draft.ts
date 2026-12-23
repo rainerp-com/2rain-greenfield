@@ -1,10 +1,14 @@
 import { catalogDefinition } from './document-generation-draft.js';
 import { bindOpenItems, isOpenItemIssue } from '@north-star/canonical-model';
+import { isDeepStrictEqual } from 'node:util';
+
 import type { z } from 'zod';
 
 import { BILLING_LINE_WORDS_LIMIT } from '../../canonical-model/src/billing.js';
 import { canonicalZone } from '../../canonical-model/src/date-time-field.js';
 import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
+import { linkTarget } from './apply/editor.js';
+import { pricedByKey, type PricedByChoice } from './priced-by-words.js';
 import { isTenantId, localOf } from './apply/shared.js';
 import {
   BindRatePlanSchema,
@@ -48,6 +52,85 @@ export interface BindingChoice {
   readonly label: string;
 }
 
+/** One way a rule's prices may differ, as the form offers it. */
+export interface PricedByOffer {
+  readonly id: string;
+  /** "each Pump, and each Kind of Pump". */
+  readonly label: string;
+  readonly by: PricedByChoice;
+  /** The record types whose names it reads. */
+  readonly reads: readonly string[];
+}
+
+/** What prices may go by on one record type: what each tracked role hands
+ * over and each link of the type, alone or with a link of that thing. */
+function pricedByOffers(
+  source: unknown,
+  entityId: string,
+  slots: readonly BindingChoice[],
+  relations: readonly Row[],
+  linkLabel: (id: string) => string,
+): readonly PricedByOffer[] {
+  const linksOf = (from: string) =>
+    relations.filter(
+      (r) =>
+        targetOf(r.sourceEntity) === from &&
+        r.cardinality === 'manyToOne' &&
+        r.ownership !== 'parentScopedChild' &&
+        linkTarget(source as Row, String(targetOf(r.targetEntity))) !== null,
+    );
+  const resourceOf = (slotId: string) =>
+    rows(source, 'operations')
+      .map((op) => op.booking as Row | undefined)
+      .find((b) => b?.slotId === slotId && b.kind === 'unit')?.resourceEntity;
+  const offers = (
+    label: string,
+    item: NonNullable<PricedByChoice['item']>,
+    entity: string,
+  ): PricedByOffer[] => [
+    {
+      id: pricedByKey({ item }),
+      label: `each ${label}`,
+      by: { item },
+      reads: [entity],
+    },
+    ...linksOf(entity).map((r) => {
+      const group = String(r.relationId);
+      return {
+        id: pricedByKey({ item, group }),
+        label: `each ${label}, and each ${linkLabel(group)} of ${label}`,
+        by: { item, group },
+        reads: [entity, String(targetOf(r.targetEntity))],
+      };
+    }),
+  ];
+  return [
+    ...slots.flatMap((slot) => {
+      const resource = resourceOf(slot.id);
+      return typeof resource === 'string' &&
+        linkTarget(source as Row, resource) !== null
+        ? offers(slot.label, { slotId: slot.id }, resource)
+        : [];
+    }),
+    ...linksOf(entityId).flatMap((r) => {
+      const link = String(r.relationId);
+      const label = linkLabel(link);
+      // By the linked record alone: the group of the billed record itself.
+      const target = String(targetOf(r.targetEntity));
+      const [, ...withGroup] = offers(label, { link }, target);
+      return [
+        {
+          id: link,
+          label: `each ${label}`,
+          by: { group: link },
+          reads: [target],
+        },
+        ...withGroup,
+      ];
+    }),
+  ];
+}
+
 export interface RatePlanBindingTargets {
   readonly plans: readonly {
     readonly id: string;
@@ -73,6 +156,8 @@ export interface RatePlanBindingTargets {
     readonly texts: readonly BindingChoice[];
     /** Tracked roles it owns: billing from possession reads them. */
     readonly slots: readonly BindingChoice[];
+    /** PRICE-KIND-1: what its prices may differ by, each in words. */
+    readonly pricedBy?: readonly PricedByOffer[];
     /**
      * BILLING-MANY-1: the names its bindings already use ('' is the first,
      * unnamed one), present only once it is billed; a new binding names
@@ -165,6 +250,10 @@ export function ratePlanBindingTargets(
         r.ownership === 'parentScopedChild' && targetOf(r.sourceEntity) === id,
     );
   const slots = bookingSetTargets(source as never);
+  const trackedOf = (entityId: string) =>
+    (slots.find((s) => s.entityId === entityId)?.roles ?? [])
+      .filter((r) => r.fulfilment === 'tracked')
+      .map((r) => ({ id: r.slotId, label: r.roleLabel }));
   const billedTypes = [...entities.values()]
     .filter((e) => {
       const entityId = String(e.entityId);
@@ -186,6 +275,13 @@ export function ratePlanBindingTargets(
       const entityId = String(e.entityId);
       const bound = billed.get(entityId);
       const chargeStages = chargeStagesFor(source, entityId);
+      const pricedBy = pricedByOffers(
+        source,
+        entityId,
+        trackedOf(entityId),
+        relations,
+        linkLabel,
+      );
       const own = fields.filter((f) => targetOf(f.entity) === entityId);
       const choose = (keep: (f: Row, type: Row) => boolean) =>
         own
@@ -226,9 +322,8 @@ export function ratePlanBindingTargets(
               type.kind === 'quantityFieldType'),
         ),
         texts: choose((_, type) => type.kind === 'textFieldType'),
-        slots: (slots.find((s) => s.entityId === entityId)?.roles ?? [])
-          .filter((r) => r.fulfilment === 'tracked')
-          .map((r) => ({ id: r.slotId, label: r.roleLabel })),
+        slots: trackedOf(entityId),
+        ...(pricedBy.length && { pricedBy }),
         ...(bound && {
           boundAs: [...bound.names].sort(),
           ...(bound.customer !== undefined && {
@@ -441,6 +536,36 @@ export function draftRatePlanBinding(
     throw new Error(
       `Choose a tracked booking role ${type.label} owns${type.slots.length ? `: ${type.slots.map((s) => s.label).join(', ')}` : ''}.`,
     );
+  if (choice.pricedBy) {
+    const { item, group } = choice.pricedBy;
+    const offer = type.pricedBy?.find((o) =>
+      isDeepStrictEqual(o.by, {
+        ...(item && { item }),
+        ...(group !== undefined && { group }),
+      }),
+    );
+    if (!offer || group === choice.roles.customer)
+      throw new Error(
+        `Choose what the prices of ${type.label} go by${type.pricedBy ? `: ${type.pricedBy.map((o) => o.label).join('; ')}` : ''}.`,
+      );
+    if (
+      item &&
+      'slotId' in item &&
+      (choice.source.kind !== 'bookingPossession' ||
+        choice.source.slotId !== item.slotId)
+    )
+      throw new Error(
+        'Prices that go by what is booked need a rule that bills the actual time of that same booking, hand-over to return.',
+      );
+    // The invoice says which price was used, whenever it has room for words.
+    const texts = targets.invoices.find(
+      (i) => i.entityId === choice.drafts?.documentType,
+    )?.lineTexts;
+    if (texts?.length && choice.drafts?.wordsField === undefined)
+      throw new Error(
+        `Name a text field of the invoice’s lines for the words that say which price was used: ${texts.map((t) => t.label).join(', ')}.`,
+      );
+  }
   for (const componentId of Object.keys(choice.timing ?? {}))
     if (!plan.components.includes(componentId))
       throw new Error(
@@ -530,6 +655,7 @@ export function draftRatePlanBinding(
       zone: choice.roles.zone,
     },
     source: choice.source,
+    ...(choice.pricedBy && { pricedBy: choice.pricedBy }),
     ...(choice.timing && { timing: choice.timing }),
     ...(choice.drafts && {
       drafts: {

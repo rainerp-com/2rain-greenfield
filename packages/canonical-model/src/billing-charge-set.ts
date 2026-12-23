@@ -963,5 +963,9 @@ export function usablePins(
       return digest(table);
     }),
   );
-  return coverage.termPins.filter((pin) => known.has(pin.tableDigest));
+  return coverage.termPins.filter(
+    (pin) =>
+      known.has(pin.tableDigest) &&
+      (!pin.fill || known.has(pin.fill.tableDigest)),
+  );
 }

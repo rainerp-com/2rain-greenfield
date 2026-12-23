@@ -55,6 +55,11 @@ import {
   PRICE_REACHED_WORDS,
   PRICING_WINDOW_WORDS,
 } from './pricing-window-words.js';
+import {
+  pricedByKey,
+  pricedBySentences,
+  type PricedByChoice,
+} from './priced-by-words.js';
 import { oncePerRelease } from './release-authored.js';
 
 /**
@@ -253,6 +258,11 @@ export interface PriceRuleChoice {
   /** EARLY-OUT-1, with a slot: what a hand-over before the agreed start
    * charges from. Absent is `ask`, what every rule did before the choice. */
   readonly earlyStart?: EarlyStart;
+  /** PRICE-KIND-1: what its prices may differ by, one of the offers. Absent:
+   * one set of prices for everything, what every rule had before. */
+  readonly pricedBy?: PricedByChoice;
+  /** With it: a price a set leaves out comes from the list. */
+  readonly fillGaps?: true;
   readonly invoice:
     | { readonly target: string; readonly roleId?: string }
     | { readonly newLabel: string; readonly prefix: string };
@@ -266,6 +276,8 @@ export interface PriceRuleTarget {
   readonly currencies: readonly BindingChoice[];
   readonly dateTimes: readonly BindingChoice[];
   readonly slots: readonly BindingChoice[];
+  /** PRICE-KIND-1: what the prices of a rule on it may differ by. */
+  readonly pricedBy?: readonly BindingChoice[];
   /** The rules it already carries, by rate plan. */
   readonly rules: readonly string[];
   readonly invoices: readonly {
@@ -661,6 +673,11 @@ export function priceRuleTargets(
         currencies: t.currencies,
         dateTimes: t.dateTimes,
         slots: t.slots,
+        ...(t.pricedBy?.some((o) => o.reads.every((e) => readable.has(e))) && {
+          pricedBy: t.pricedBy
+            .filter((o) => o.reads.every((e) => readable.has(e)))
+            .map((o) => ({ id: o.id, label: o.label })),
+        }),
         rules: (t.bound ?? []).map((b) => b.planId).sort(),
         invoices: offered.invoices
           .filter(
@@ -949,7 +966,9 @@ export function draftPriceRule(
   const earlyStart = (choice.slot && choice.earlyStart) || 'ask';
   const time = planPatch.ratePlan.components[0]!.kind === 'time';
   const wordsField =
-    planPatch.ratePlan.slots.length > 1 || (time && earlyStart !== 'ask')
+    planPatch.ratePlan.slots.length > 1 ||
+    choice.pricedBy ||
+    (time && earlyStart !== 'ask')
       ? targets.invoices.find((i) => i.entityId === invoice.target)
           ?.lineTexts?.[0]?.id
       : undefined;
@@ -973,6 +992,12 @@ export function draftPriceRule(
           ...(earlyStart !== 'ask' && { earlyHandOver: earlyStart }),
         }
       : { kind: 'agreedInterval' },
+    ...(choice.pricedBy && {
+      pricedBy: {
+        ...choice.pricedBy,
+        ...(choice.fillGaps && { gaps: 'fromList' }),
+      },
+    }),
     drafts: {
       documentType: invoice.target,
       ...(invoice.roleId && {
@@ -1132,6 +1157,15 @@ export function matchesPriceRule(authored: unknown, patch: unknown): boolean {
           earlyStart: bind.source.earlyHandOver,
         }),
       }),
+      ...(bind.pricedBy && {
+        pricedBy: {
+          ...(bind.pricedBy.item && { item: bind.pricedBy.item }),
+          ...(bind.pricedBy.group !== undefined && {
+            group: bind.pricedBy.group,
+          }),
+        },
+        ...(bind.pricedBy.gaps && { fillGaps: true as const }),
+      }),
       invoice:
         document?.kind === 'addRecordType' && item?.kind === 'declareOpenItem'
           ? { newLabel: document.label, prefix: item.numbering.prefix }
@@ -1263,10 +1297,29 @@ export function priceRuleSentences(
       ? `Create ${invoice} with number prefix ${choice.invoice.prefix}. Issuing it debits receivables and credits revenue.`
       : `Its charges go onto a draft ${invoice}.`,
     `A person presses Generate charges on the record. That drafts every price rule of ${record} onto one ${invoice}, and never the same time or fee twice. Issuing the invoice is a separate step.`,
-    ...(units.length > 1 ? [reasonSentence(authored, choice, invoice)] : []),
+    ...pricedByWords(authored, choice),
+    ...(units.length > 1 || choice.pricedBy
+      ? [reasonSentence(authored, choice, invoice)]
+      : []),
     ...chargeStageWords(authored, choice, record),
     `This sets no price. After it is live, publish ${units.length === 1 ? 'the price' : 'all its prices together'} on one of the records${priceStages(authored, choice.record)}.`,
   ];
+}
+
+/** What its prices go by, by the offer's own label. */
+function pricedByWords(
+  authored: unknown,
+  choice: PriceRuleChoice,
+): readonly string[] {
+  const { pricedBy } = choice;
+  if (!pricedBy) return [];
+  const label = priceRuleTargets(authored, everyEntity(authored))
+    .find((t) => t.record === choice.record)
+    ?.pricedBy?.find((o) => o.id === pricedByKey(pricedBy))?.label;
+  return pricedBySentences(label ?? 'what it names', {
+    booked: !!pricedBy.item && 'slotId' in pricedBy.item,
+    gaps: choice.fillGaps === true,
+  });
 }
 
 /** In which stages its charges are generated, read from the change itself. */

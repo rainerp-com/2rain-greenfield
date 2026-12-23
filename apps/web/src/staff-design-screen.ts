@@ -1,3 +1,7 @@
+import {
+  pricedByKey,
+  pricedByOf,
+} from '../../../packages/customization/src/priced-by-words.js';
 import { isEarlyStart } from '../../../packages/customization/src/early-start-words.js';
 import { CanonicalIdSchema } from '@north-star/canonical-model';
 import {
@@ -153,7 +157,15 @@ export const EACH_PERIOD_CONTROL = 'designEachPeriod';
 /** EARLY-OUT-1: a form drawn before the choice existed posts without it, and
  * then keeps what it said: the start is asked for. */
 export const EARLY_START_CONTROL = 'designEarlyStart';
-const TICKS = [...TIME_PRICE_UNITS.map(alsoControl), EACH_PERIOD_CONTROL];
+/** PRICE-KIND-1: what the prices go by; a form without it, or an empty one,
+ * says one set for everything. And a tick: gaps come from the list. */
+export const PRICED_BY_CONTROL = 'designPricedBy';
+export const FILL_GAPS_CONTROL = 'designFillGaps';
+const TICKS = [
+  ...TIME_PRICE_UNITS.map(alsoControl),
+  EACH_PERIOD_CONTROL,
+  FILL_GAPS_CONTROL,
+];
 /** UNIT-EXCHANGE-1: a tick, posted only when it is on. */
 const EXCHANGE = 'designExchange';
 export const DESIGN_CONTROLS: readonly string[] = [
@@ -161,6 +173,7 @@ export const DESIGN_CONTROLS: readonly string[] = [
   EXCHANGE,
   ...TICKS,
   EARLY_START_CONTROL,
+  PRICED_BY_CONTROL,
   ...CONTROLS.bookedRecord,
   ...BOOKED_EXTRAS,
   ...CONTROLS.priceRule,
@@ -198,6 +211,7 @@ export function staffDesignChoice(
         !extras.includes(key) &&
         !(COMMON as readonly string[]).includes(key) &&
         !(kind === 'priceRule' && key === EARLY_START_CONTROL) &&
+        !(kind === 'priceRule' && key === PRICED_BY_CONTROL) &&
         !(kind === 'priceRule' && TICKS.includes(key) && form[key] === '1') &&
         !(kind === 'bookedRecord' && key === EXCHANGE && form[key] === '1'),
     )
@@ -260,6 +274,8 @@ export function staffDesignChoice(
   const slot = value('designSource');
   const early = value('designEarly');
   const earlyStart = form[EARLY_START_CONTROL] ?? 'ask';
+  const pricedKey = value(PRICED_BY_CONTROL);
+  const pricedBy = pricedKey ? pricedByOf(pricedKey) : undefined;
   const [invoice = '', roleId, extra] = value('designInvoice').split(' ');
   if (
     !id(form.designRecord, 'entity') ||
@@ -270,6 +286,8 @@ export function staffDesignChoice(
     (slot && !id(slot, 'slot')) ||
     !isEarlyReturn(early) ||
     !isEarlyStart(earlyStart) ||
+    pricedBy === null ||
+    pricedKey.length > 400 ||
     (invoice && !id(invoice, 'entity')) ||
     (roleId !== undefined && !id(roleId, 'role')) ||
     extra !== undefined
@@ -293,6 +311,10 @@ export function staffDesignChoice(
       slot,
       early,
       ...(earlyStart !== 'ask' && { earlyStart }),
+    }),
+    ...(pricedBy && {
+      pricedBy,
+      ...(form[FILL_GAPS_CONTROL] && { fillGaps: true as const }),
     }),
     invoice: invoice
       ? { target: invoice, ...(roleId && { roleId }) }
@@ -359,6 +381,10 @@ export function staffDesignControls(
     ...(choice.slot
       ? [[EARLY_START_CONTROL, choice.earlyStart ?? 'ask'] as const]
       : []),
+    ...(choice.pricedBy
+      ? [[PRICED_BY_CONTROL, pricedByKey(choice.pricedBy)] as const]
+      : []),
+    ...(choice.fillGaps ? [[FILL_GAPS_CONTROL, '1'] as const] : []),
     ['designInvoice', 'target' in invoice ? invoiceKey(invoice) : ''],
     ['designInvoiceLabel', 'newLabel' in invoice ? invoice.newLabel : ''],
     ['designInvoicePrefix', 'newLabel' in invoice ? invoice.prefix : ''],

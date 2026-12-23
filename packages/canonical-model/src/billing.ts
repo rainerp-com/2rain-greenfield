@@ -87,6 +87,12 @@ export const BILLING_PRICE_REACHED_SURFACE_READER = 162;
  * reader strict-parses the source and would refuse the release unnamed.
  * Provisional: renumbered at merge. */
 export const BILLING_EARLY_START_SURFACE_READER = 165;
+/**
+ * PRICE-KIND-1: a plan that says what it prices by (`bindings.pricedBy`). Its
+ * rate tables may be for one record, item or group and may leave a time price
+ * out, which an older program would neither read nor charge.
+ */
+export const BILLING_PRICED_BY_SURFACE_READER = 206;
 /** The longest reason written on a line; its field holds at least this. */
 export const BILLING_LINE_WORDS_LIMIT = 240;
 /** The Generate charges operation's capability (s3b). */
@@ -269,6 +275,32 @@ const component = z.discriminatedUnion('kind', [
     base: z.strictObject({ componentId: id, stage: z.enum(['gross', 'net']) }),
   }),
 ]);
+/** Where a record type's name is read: its own exact get and one text field. */
+const named = { entityId: id, queryId: id, nameFieldId: id };
+const PricedBySchema = z
+  .strictObject({
+    item: z
+      .strictObject({
+        source: z.discriminatedUnion('kind', [
+          z.strictObject({ kind: z.literal('booked'), slotId: id }),
+          z.strictObject({ kind: z.literal('link'), relationId: id }),
+        ]),
+        ...named,
+      })
+      .optional(),
+    group: z
+      .strictObject({
+        /** On the item, when there is one; else on the billed record. */
+        relationId: id,
+        ...named,
+      })
+      .optional(),
+    // A price a set leaves out is not charged. `fromList`: it is taken from
+    // the price list, or the price for everyone, instead.
+    gaps: z.literal('fromList').optional(),
+  })
+  .refine((by) => by.item ?? by.group, 'Prices by nothing');
+export type BillingPricedBy = z.infer<typeof PricedBySchema>;
 export const BillingPlanSchema = z
   .strictObject({
     schemaVersion: z.literal('v6'),
@@ -399,6 +431,11 @@ export const BillingPlanSchema = z
             wordsFieldId: id.optional(),
           })
           .optional(),
+        // PRICE-KIND-1: what the prices of this plan may differ by, by stable
+        // ID. `item`: what a tracked role of the billed record hands over, or
+        // a link of the record. `group`: a link of that item, or of the record
+        // itself. Absent: one set of prices for everything, as before.
+        pricedBy: PricedBySchema.optional(),
         publishOperationId: id,
         overrideOperationId: id,
         assignmentOperationId: id,
@@ -741,6 +778,10 @@ export const BillingPlansSchema = z
 export type AuthoredBillingPlan = z.infer<typeof BillingPlanSchema>;
 export type { BillingPlan, TimeComponent } from './billing-normalization.js';
 export type BillingSchedule = z.infer<typeof schedule>;
+const rateValues = z.record(
+  id,
+  z.string().regex(/^(0|[1-9]\d{0,17})(\.\d{1,9})?$/u),
+);
 export const BillingRateTableSchema = z.strictObject({
   schemaVersion: z.literal('northstar.billing-rate-table/v1'),
   version: id,
@@ -752,8 +793,30 @@ export const BillingRateTableSchema = z.strictObject({
     z.strictObject({ kind: z.literal('base') }),
     z.strictObject({ kind: z.literal('customer'), customerId: id }),
     z.strictObject({ kind: z.literal('priceList'), listId: id }),
+    // PRICE-KIND-1, only for a plan with `bindings.pricedBy`.
+    z.strictObject({ kind: z.literal('record'), recordId: id }),
+    z.strictObject({ kind: z.literal('item'), itemId: id }),
+    z.strictObject({ kind: z.literal('group'), groupId: id }),
+    z.strictObject({
+      kind: z.literal('customerItem'),
+      customerId: id,
+      itemId: id,
+    }),
+    z.strictObject({
+      kind: z.literal('customerGroup'),
+      customerId: id,
+      groupId: id,
+    }),
   ]),
-  values: z.record(id, z.string().regex(/^(0|[1-9]\d{0,17})(\.\d{1,9})?$/u)),
+  values: rateValues,
+  // PRICE-KIND-1, only on one record's prices: the percentage that was agreed
+  // and the prices it was taken off. The values must be exactly that.
+  agreed: z
+    .strictObject({
+      percentOff: z.string().regex(/^(0|[1-9]\d{0,2})(\.\d{1,4})?$/u),
+      before: rateValues,
+    })
+    .optional(),
 });
 export type BillingRateTable = z.infer<typeof BillingRateTableSchema>;
 
@@ -936,6 +999,16 @@ export function hasBillingEarlyHandOver(plan: unknown): boolean {
   );
 }
 
+/** Whether a plan says what its prices differ by (the priced-by reader). It
+ * reads the stored JSON shape. */
+export function hasBillingPricedBy(plan: unknown): boolean {
+  return (
+    isRecord(plan) &&
+    isRecord(plan.bindings) &&
+    plan.bindings.pricedBy !== undefined
+  );
+}
+
 /** Whether a plan also bills a period as soon as its price is reached (the
  * price-reached reader). It reads the stored JSON shape. */
 export function hasBillingPriceReached(plan: unknown): boolean {
@@ -1009,6 +1082,7 @@ export function billingReleaseTerms(
       list.some(hasBillingServiceTerm)
         ? BILLING_SERVICE_TERM_SURFACE_READER
         : 0,
+      list.some(hasBillingPricedBy) ? BILLING_PRICED_BY_SURFACE_READER : 0,
       list.some(hasBillingEarlyHandOver)
         ? BILLING_EARLY_START_SURFACE_READER
         : 0,
@@ -1108,6 +1182,7 @@ export function billingReleaseMismatch(
         BILLING_SERVICE_TERM_SURFACE_READER,
         BILLING_PRICE_REACHED_SURFACE_READER,
         BILLING_EARLY_START_SURFACE_READER,
+        BILLING_PRICED_BY_SURFACE_READER,
       ].includes(surfaceFloor))
   );
 }

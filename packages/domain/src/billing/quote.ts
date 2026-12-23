@@ -49,6 +49,12 @@ import { periodUsage, readingSegments } from './meter-readings.js';
 import { committedIntervalId } from './service-use.js';
 import { issuedChargesUnmatched } from '../../../canonical-model/src/billing-refusals.js';
 import {
+  pricedThing,
+  selectedValues,
+  type PricedThing,
+  type SelectedPrices,
+} from '../../../canonical-model/src/billing-selection.js';
+import {
   compileRatePlan,
   digest,
   publishRateTable,
@@ -214,7 +220,51 @@ function termPin(at: number, selection: ReturnType<typeof selectTable>) {
     tableDigest: digest(table),
     version: table.version,
     assignment: selection.assignment,
+    ...(selection.fill && { fill: fillPin(selection.fill) }),
   };
+}
+function fillPin({ table, assignment }: NonNullable<SelectedPrices['fill']>) {
+  const { publishedAt, ...body } = table;
+  return {
+    publishedAt,
+    tableDigest: digest(body),
+    version: body.version,
+    assignment,
+  };
+}
+/** What a pinned set is for, by its own selector: it was chosen for this
+ * service already, whatever the item belongs to since. */
+const pinnedFor = (
+  { selector }: Pick<SelectedPrices['table'], 'selector'>,
+  thing: PricedThing | undefined,
+): PricedThing | undefined =>
+  thing && {
+    recordId: thing.recordId,
+    ...('itemId' in selector && { itemId: selector.itemId }),
+    ...('groupId' in selector && { groupId: selector.groupId }),
+  };
+/** The component with only the rates these prices offer: a price left out
+ * (PRICE-KIND-1) is no way to cover time. */
+function offered(
+  c: TimeComponent,
+  values: Readonly<Record<string, string>>,
+): TimeComponent {
+  const all = Object.entries(c.rates);
+  const rates = all.filter(([, slot]) => values[slot] !== undefined);
+  return rates.length === all.length
+    ? c
+    : { ...c, rates: Object.fromEntries(rates) };
+}
+/** PRICE-KIND-1: which published prices a line was charged at. */
+export interface PriceSource {
+  readonly componentId: string;
+  readonly occurrence: string;
+  readonly selector: SelectedPrices['table']['selector'];
+  /** The percentage agreed on this record, when its prices were set by one. */
+  readonly percentOff?: string;
+  /** The time prices the set leaves out, and those the list level supplied. */
+  readonly leftOut: readonly BillingPeriod[];
+  readonly filled: readonly BillingPeriod[];
 }
 
 /** EARLY-OUT-1: a price list that billed a period stays its list when the start
@@ -625,30 +675,41 @@ function calculate(
       }
     : undefined;
   const prices = new Map<number, ReturnType<typeof selectTable>>();
+  const thing = pricedThing(plan, e);
+  if (e.priced && !thing)
+    throw new Error('Only a plan priced by something names what it prices');
   function terms(at: number) {
     let selection = prices.get(at);
     if (!selection) {
       const pin = termPins.get(at);
       const publishedThrough = algorithm === legacyCalculation ? at : asOf;
       if (pin) {
-        const table = tables.find((t) => t.version === pin.version);
-        // The plan's terms changed since the record was first billed.
-        if (!table)
-          throw new Error('Pinned billing terms are no longer published');
-        const assignments = pin.assignment
-          ? e.assignments.filter(
-              (a) =>
-                a.listId === pin.assignment!.listId &&
-                a.revision === pin.assignment!.revision,
-            )
-          : [];
-        selection = selectTable(
-          [table],
-          e.customerId,
-          assignments,
-          withinValidity(at, [table, ...assignments]),
-          publishedThrough,
-        );
+        const pinned = (of: Pick<typeof pin, 'version' | 'assignment'>) => {
+          const table = tables.find((t) => t.version === of.version);
+          // The plan's terms changed since the record was first billed.
+          if (!table)
+            throw new Error('Pinned billing terms are no longer published');
+          const assignments = of.assignment
+            ? e.assignments.filter(
+                (a) =>
+                  a.listId === of.assignment!.listId &&
+                  a.revision === of.assignment!.revision,
+              )
+            : [];
+          return selectTable(
+            [table],
+            e.customerId,
+            assignments,
+            withinValidity(at, [table, ...assignments]),
+            publishedThrough,
+            pinnedFor(table, thing),
+          );
+        };
+        selection = pinned(pin);
+        if (pin.fill) {
+          const { table, assignment } = pinned(pin.fill);
+          selection = { ...selection, fill: { table, assignment } };
+        }
         if (digest(termPin(at, selection)) !== digest(pin))
           throw new Error('Pinned billing terms disagree');
       } else {
@@ -658,6 +719,7 @@ function calculate(
           e.assignments,
           at,
           publishedThrough,
+          thing,
         );
       }
       termPins.set(at, termPin(at, selection));
@@ -671,6 +733,8 @@ function calculate(
   if (allocations.size !== e.allocations.length)
     throw new Error('Duplicate prior allocation');
   const lines: BillingQuoteLine[] = [];
+  // Beside the result, never in its digest: which prices each line used.
+  const sources: PriceSource[] = [];
   // Each rated line's exact gross and net, for percentage components, which
   // are rated after their base although components sort by id.
   const rated: {
@@ -699,6 +763,8 @@ function calculate(
     // discounted it window by window (time); otherwise the table discounts.
     priced: {
       opening: number;
+      /** Of time: the opening of its last window's prices. */
+      pricedLast?: number;
       table?: { version: string; values: Readonly<Record<string, string>> };
       net?: Fraction;
     },
@@ -730,6 +796,7 @@ function calculate(
       gross,
       net: earned,
     });
+    if (thing) sources.push(sourceOf(c, occurrence, priced));
     const cents = earned.cents(),
       allocated = prior?.allocatedCents ?? '0',
       reserved = prior?.reservedCents ?? '0';
@@ -770,6 +837,31 @@ function calculate(
         },
       }),
     });
+  }
+  function sourceOf(
+    c: BillingPlan['components'][number],
+    occurrence: string,
+    { opening, pricedLast = opening }: { opening: number; pricedLast?: number },
+  ): PriceSource {
+    const { table, fill } = terms(pricedLast);
+    const values = selectedValues({ table, ...(fill && { fill }) });
+    const rates = c.kind === 'time' ? c.rates : {};
+    const those = (is: (slot: string) => boolean) =>
+      billingPeriods.filter((period) => {
+        const slot = rates[period];
+        return slot !== undefined && is(slot);
+      });
+    return {
+      componentId: c.id,
+      occurrence,
+      selector: table.selector,
+      ...(table.agreed && { percentOff: table.agreed.percentOff }),
+      leftOut: those((slot) => values[slot] === undefined),
+      filled: those(
+        (slot) =>
+          table.values[slot] === undefined && values[slot] !== undefined,
+      ),
+    };
   }
   const budget = { remaining: 100000 };
   const winning = new Map<
@@ -848,7 +940,7 @@ function calculate(
    * moment, whatever is paused, returned or extended.
    */
   const reachOf = (
-    c: TimeComponent,
+    declared: TimeComponent,
     band: (typeof coverage.bands)[number],
     w: (typeof windows)[number],
     values: Readonly<Record<string, string>>,
@@ -865,6 +957,7 @@ function calculate(
       ...clipped(band.active, anchor, asOf),
       ...clipped(band.eligible, asOf, through),
     ]);
+    const c = offered(declared, values);
     const segments = timeline(rating, w.day, w.next, most);
     // Every place a way of the search gets to, and what it cost until there.
     const ways: { readonly pos: Fraction; readonly price: Fraction }[] = [];
@@ -904,9 +997,10 @@ function calculate(
   // A rule billed by its reached price is asked at every moment of a period:
   // its reasons, two more searches, are worked out only for a real charge.
   const spare = hasBillingPriceReached(plan);
-  for (const c of advanceOnly
+  for (const declared of advanceOnly
     ? advanceTime
     : plan.components.filter((c) => c.kind === 'time')) {
+    const c = declared;
     if (e.basis === 'usageOnly')
       throw new Error('Time component requires service intervals');
     const inAdvance = isAdvanceTime(c) && advancedThrough > anchor;
@@ -935,12 +1029,16 @@ function calculate(
         opening: number | null = null;
       const trace = [];
       let reach: ReturnType<typeof reachOf> | null = null;
+      let lastPriced: number | null = null;
       let explain: (() => RatedWindow) | null = null;
       for (const w of timeWindows) {
         const segments = timeline(rating, w.day, w.next, active);
         if (!segments.length) continue;
-        const t = windowTerms(w.start).table,
-          values = t.values;
+        const chosen = windowTerms(w.start);
+        const t = chosen.table,
+          values = selectedValues(chosen),
+          c = offered(declared, values);
+        lastPriced = pricedAt ?? w.start;
         const lengths = term
           ? continuousMonths(term, w.next, active)
           : w.monthDays;
@@ -950,7 +1048,7 @@ function calculate(
         }
         const cover =
           reach?.cover ?? priceCover(segments, lengths, c, values, budget);
-        if (explained && choosesRates(c)) {
+        if (explained && choosesRates(declared)) {
           const why = () => ({
             ...ratedWindow(
               c,
@@ -1014,6 +1112,7 @@ function calculate(
           end: iso(w.end),
           windowEnd: iso(w.fullEnd),
           rateVersion: t.version,
+          ...(chosen.fill && { filledFrom: chosen.fill.table.version }),
           raw: cover.price.toString(),
           floor: floor.toString(),
           cap: cap?.toString() ?? null,
@@ -1047,6 +1146,7 @@ function calculate(
         trace,
         {
           opening: opening ?? anchor,
+          pricedLast: lastPriced ?? opening ?? anchor,
           ...(c.discount && { net: totalNet.times(band.quantity) }),
         },
       );
@@ -1438,6 +1538,7 @@ function calculate(
     inputDigest: digest({ plan, evidence: e }),
     resultDigest: digest(result),
     ...(ratedWindows.length && { timeWindows: ratedWindows }),
+    ...(thing && { priceSources: sources }),
     ...(pricedAt !== null && { pricedAt: iso(pricedAt) }),
   };
 }

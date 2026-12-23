@@ -58,6 +58,9 @@ export const priceWords = (
   table: Pick<BillingRateTable, 'values'>,
 ) =>
   slotsInOrder(plan).map((slot) => {
+    // PRICE-KIND-1: a price this set leaves out is said, never shown as 0.
+    if (table.values[slot.id] === undefined)
+      return `no price ${slotWords(plan, slot)}`;
     const value = amountText(table.values[slot.id] ?? '', slot);
     const amount =
       slot.kind === 'money'
@@ -259,6 +262,8 @@ export function timeChargeWords(
   },
   /** EARLY-OUT-1: what is said first, whatever else has room. */
   lead = '',
+  /** The room these words have: less when something is said after them. */
+  limit = BILLING_LINE_WORDS_LIMIT,
 ): string | null {
   const alone = lead || null;
   if ((planPriceUnits(plan)?.length ?? 0) < 2) return alone;
@@ -342,7 +347,7 @@ export function timeChargeWords(
       ].join('; then ') +
       '.' +
       then;
-    if (words.length <= BILLING_LINE_WORDS_LIMIT) return words;
+    if (words.length <= limit) return words;
   }
   return [lead, early.trim()].filter(Boolean).join(' ') || null;
 }
@@ -463,6 +468,14 @@ export function priceProposalWords(
       ? 'everyone'
       : selector.kind === 'customer'
         ? one(selector.customerId)
-        : `price list ${selector.listId}`;
+        : selector.kind === 'priceList'
+          ? `price list ${selector.listId}`
+          : {
+              record: 'this record',
+              item: 'one of what it prices',
+              group: 'one kind',
+              customerItem: 'one customer and one of what it prices',
+              customerGroup: 'one customer and one kind',
+            }[selector.kind];
   return `Last entered here: ${priceWords(plan, table.data).join(', ')} for ${whom}, ${span(table.data)}. ${seen}`;
 }

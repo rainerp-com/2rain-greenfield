@@ -1,0 +1,121 @@
+import type { BillingRateTable } from '../../canonical-model/src/billing.js';
+import type { TimePriceUnit } from './booked-record-draft.js';
+
+/**
+ * PRICE-KIND-1: which published price a charge used and where it comes from, in
+ * one wording for the record page, the price confirmations, the review of
+ * Generate charges and the invoice line. The engine's own selection decides;
+ * these only word it.
+ */
+export type PriceSelector = BillingRateTable['selector'];
+/** The kinds of price a rule with `pricedBy` takes, by what they are for. */
+export const PRICED_KINDS = [
+  'record',
+  'item',
+  'group',
+  'customerItem',
+  'customerGroup',
+] as const;
+export type PricedKind = (typeof PRICED_KINDS)[number];
+/** The names a person may read; null or absent when they may not. */
+export interface PricedNames {
+  readonly item?: string | null | undefined;
+  readonly group?: string | null | undefined;
+  readonly customer?: string | null | undefined;
+}
+
+const NAME_LIMIT = 48;
+const name = (text: string | null | undefined, otherwise: string) =>
+  !text
+    ? otherwise
+    : text.length > NAME_LIMIT
+      ? `${text.slice(0, NAME_LIMIT - 1)}…`
+      : text;
+
+/** "Price for Large pumps": whom or what a set of prices is for. */
+export function pricedForWords(
+  selector: PriceSelector,
+  names: PricedNames,
+): string {
+  const item = name(names.item, 'this one'),
+    group = name(names.group, 'its kind'),
+    customer = name(names.customer, 'this customer');
+  switch (selector.kind) {
+    case 'record':
+      return 'Price agreed for this record';
+    case 'customerItem':
+      return `Price of ${customer} for ${item}`;
+    case 'customerGroup':
+      return `Price of ${customer} for ${group}`;
+    case 'item':
+      return `Price for ${item}`;
+    case 'group':
+      return `Price for ${group}`;
+    case 'customer':
+      return `Price of ${customer}`;
+    case 'priceList':
+      return `Price list ${selector.listId}`;
+    case 'base':
+      return 'Price for everyone';
+  }
+}
+
+const ORDER = ['hour', 'day', 'week', 'fourWeek', 'month'] as const;
+const NAMES: Record<TimePriceUnit, string> = {
+  hour: 'hourly',
+  day: 'daily',
+  week: 'weekly',
+  fourWeek: '4-week',
+  month: 'monthly',
+};
+const ONE: Record<TimePriceUnit, string> = {
+  hour: 'one hour',
+  day: 'one day',
+  week: 'one week',
+  fourWeek: '4 weeks',
+  month: 'one month',
+};
+const listed = (units: readonly TimePriceUnit[], last: string) =>
+  units
+    .map((unit) => NAMES[unit])
+    .join(', ')
+    .replace(/, ([^,]*)$/u, ` ${last} $1`);
+
+/** What a set leaves out and what that does; empty when it leaves out nothing.
+ * `offered` are the prices that are charged, `leftOut` the ones that are not. */
+export function leftOutWords(
+  offered: readonly TimePriceUnit[],
+  leftOut: readonly TimePriceUnit[],
+): string {
+  if (!leftOut.length) return '';
+  const shortest = ORDER.find((unit) => offered.includes(unit));
+  const shorter =
+    shortest !== undefined &&
+    leftOut.some((unit) => ORDER.indexOf(unit) < ORDER.indexOf(shortest));
+  return `it has no ${listed(leftOut, 'or')} price${shorter ? `, so at least ${ONE[shortest]} is charged` : ''}`;
+}
+
+/** "Price for Large pumps; it has no daily price, so at least one week is
+ * charged." */
+export function priceSourceWords(
+  source: {
+    readonly selector: PriceSelector;
+    readonly percentOff?: string | undefined;
+    readonly offered: readonly TimePriceUnit[];
+    readonly leftOut: readonly TimePriceUnit[];
+    readonly filled: readonly TimePriceUnit[];
+  },
+  names: PricedNames,
+): string {
+  return `${[
+    source.percentOff === undefined
+      ? pricedForWords(source.selector, names)
+      : `${source.percentOff}% off, agreed for this record`,
+    leftOutWords(source.offered, source.leftOut),
+    source.filled.length
+      ? `its ${listed(source.filled, 'and')} price is the list’s`
+      : '',
+  ]
+    .filter(Boolean)
+    .join('; ')}.`;
+}

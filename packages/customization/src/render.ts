@@ -165,6 +165,7 @@ import type {
   ValidationPredicate,
 } from '../../canonical-model/src/formula-validation.js';
 import type { ReleaseDiffEnvelope } from '@north-star/compiler';
+import { pricedBySentences } from './priced-by-words.js';
 import { EARLY_START_EFFECTS } from './early-start-words.js';
 import {
   PRICE_REACHED_WORDS,
@@ -2683,6 +2684,27 @@ function billingBindingSentence(
     );
     if (possession.earlyHandOver)
       parts.push(EARLY_START_EFFECTS[possession.earlyHandOver]);
+  }
+  const by = b.pricedBy;
+  if (by) {
+    const linkLabel = relationLabels(to);
+    const item = by.item && label(to.entities, 'entityId', by.item.entityId);
+    parts.push(
+      ...pricedBySentences(
+        [
+          ...(item ? [`each ${item}`] : []),
+          ...(by.group
+            ? [
+                `each ${linkLabel(by.group.relationId)}${item ? ` of ${item}` : ''}`,
+              ]
+            : []),
+        ].join(', and '),
+        {
+          booked: by.item?.source.kind === 'booked',
+          gaps: by.gaps !== undefined,
+        },
+      ),
+    );
   }
   // The labels the actions carry, so the approver reads the real buttons.
   const action = (id: string, usual: string) =>

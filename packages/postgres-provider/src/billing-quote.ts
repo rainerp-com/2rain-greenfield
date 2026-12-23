@@ -48,6 +48,7 @@ import { wayToEdit } from '../../runtime/src/way-to-edit.js';
 import type { OwedThrough } from '../../canonical-model/src/billing-cover.js';
 import {
   billingAnswer,
+  pricedItemMissing,
   QUANTITY_INVALID,
   withIssuedStart,
   withWayToEdit,
@@ -437,26 +438,52 @@ async function reviewService(
     // customer's); a single quote and Generate read alone, as before.
     const pricing = canonicalize(billingPricingPlan(plan));
     const termsScope = `billing-quote-terms:${view.requestId}:${view.release.releaseId}:${company}:${pricing}`;
-    const snapshot = await rowRead(`${termsScope}:${customerId}`, () =>
-      pageBatchedRead<QuoteTerms>(
-        termsScope,
-        customerId,
-        (customers) =>
-          readQuoteTermsPage(pool, view, company, pricing, customers),
-        () =>
-          withTrustedRequestRead(
-            pool,
-            trustedContextForRequestRuntimeView(view),
-            async (client) => {
-              const result = await client.query<QuoteTerms>(
-                'SELECT * FROM platform.billing_quote_terms($1,$2,$3,$4)',
-                [view.release.releaseId, company, pricing, customerId],
-              );
-              return result.rows[0]!;
-            },
-          ),
-      ),
+    // PRICE-KIND-1: such a plan's prices are the record's own, too.
+    const asked: PricedRead = { recordId: base.recordId, customerId };
+    const askedKey = pricedReadKey(asked);
+    const snapshot = await rowRead(
+      `${termsScope}:${b.pricedBy ? askedKey : customerId}`,
+      () =>
+        b.pricedBy
+          ? pageBatchedRead<QuoteTerms>(
+              termsScope,
+              askedKey,
+              (keys) =>
+                readPricedTerms(
+                  pool,
+                  view,
+                  company,
+                  pricing,
+                  keys.map((key) => JSON.parse(key) as PricedRead),
+                ),
+              async () =>
+                (
+                  await readPricedTerms(pool, view, company, pricing, [asked])
+                ).get(askedKey)!,
+            )
+          : pageBatchedRead<QuoteTerms>(
+              termsScope,
+              customerId,
+              (customers) =>
+                readQuoteTermsPage(pool, view, company, pricing, customers),
+              () =>
+                withTrustedRequestRead(
+                  pool,
+                  trustedContextForRequestRuntimeView(view),
+                  async (client) => {
+                    const result = await client.query<QuoteTerms>(
+                      'SELECT * FROM platform.billing_quote_terms($1,$2,$3,$4)',
+                      [view.release.releaseId, company, pricing, customerId],
+                    );
+                    return result.rows[0]!;
+                  },
+                ),
+            ),
     );
+    // A rule that prices what a booking holds never falls to the list price
+    // because nothing is booked: nothing is known to be out then.
+    if (b.pricedBy?.item?.source.kind === 'booked' && !snapshot.item)
+      throw pricedItemMissing();
     // No price was ever published for the plan (an empty list does not parse
     // as evidence); a price that does not reach the date is the domain's.
     if (!snapshot.tables.length) throw new Error('No published rate table');
@@ -519,6 +546,12 @@ async function reviewService(
         usage: [],
         tables: snapshot.tables,
         assignments,
+        ...(b.pricedBy && {
+          priced: {
+            ...(snapshot.item && { itemId: snapshot.item }),
+            ...(snapshot.item_group && { groupId: snapshot.item_group }),
+          },
+        }),
         allocations: prior?.allocations ?? [],
         ...(prices?.termPins.length && { termPins: prices.termPins }),
         ...(prices?.pricedAt &&
@@ -682,7 +715,63 @@ interface QuoteTerms {
   readonly tables: unknown[];
   readonly assignments: unknown[];
   readonly as_of: Date;
+  /** PRICE-KIND-1: what the record's prices are for, as the database found it;
+   * only for a plan with `bindings.pricedBy`. */
+  readonly item?: string | null;
+  readonly item_group?: string | null;
 }
+/** One record whose own prices are asked, with the customer it bills. */
+export interface PricedRead {
+  readonly recordId: string;
+  readonly customerId: string;
+}
+const pricedReadKey = ({ recordId, customerId }: PricedRead) =>
+  JSON.stringify({ recordId, customerId });
+/** `platform.billing_quote_terms_for`: the terms of records of a plan that
+ * prices by something, by `pricedReadKey`; the same checks as the others. */
+async function readPricedTerms(
+  pool: Pool,
+  view: ReadModelRequest['view'],
+  company: string,
+  pricing: string,
+  asked: readonly PricedRead[],
+): Promise<ReadonlyMap<string, QuoteTerms>> {
+  const rows = await withTrustedRequestRead(
+    pool,
+    trustedContextForRequestRuntimeView(view),
+    async (client) =>
+      (
+        await client.query<QuoteTerms & { record: string }>(
+          'SELECT * FROM platform.billing_quote_terms_for($1,$2,$3,$4,$5)',
+          [
+            view.release.releaseId,
+            company,
+            pricing,
+            asked.map((one) => one.recordId),
+            asked.map((one) => one.customerId),
+          ],
+        )
+      ).rows,
+  );
+  const byRecord = new Map(rows.map(({ record, ...terms }) => [record, terms]));
+  return new Map(
+    asked.flatMap((one) => {
+      const terms = byRecord.get(one.recordId);
+      return terms ? [[pricedReadKey(one), terms] as const] : [];
+    }),
+  );
+}
+/** The same for one record of the price form. */
+export const pricedTermsOf = async (
+  pool: Pool,
+  view: ReadModelRequest['view'],
+  company: string,
+  pricing: string,
+  asked: PricedRead,
+) =>
+  (await readPricedTerms(pool, view, company, pricing, [asked])).get(
+    pricedReadKey(asked),
+  )!;
 
 /**
  * RUNNING-CHARGE-2: the terms of a page's customers in one read

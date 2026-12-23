@@ -13,6 +13,8 @@ import {
 } from '@north-star/compiler';
 import {
   BILLING_GENERATE_CAPABILITY,
+  BILLING_LINE_WORDS_LIMIT,
+  billingPeriods,
   billingEvidenceQuery,
   hasBillingPriceReached,
   MOST_PERIODS,
@@ -103,6 +105,7 @@ import {
   withTrustedRequestTransaction,
 } from './request-context.js';
 import { planPriceUnits } from '../../customization/src/booked-record-draft.js';
+import { priceSourceWords } from '../../customization/src/price-source-words.js';
 import { earlyChargeWords } from '../../customization/src/early-start-words.js';
 import {
   nextDueWords,
@@ -110,6 +113,9 @@ import {
   timeChargeWords,
   type RatedTime,
 } from '../../customization/src/rate-price-words.js';
+import type { PriceSource } from '../../domain/src/billing/quote.js';
+import { pricedNames } from './priced-names.js';
+import { billedCustomerName } from './rate-prices.js';
 import { serviceUseFence, serviceUseSameThings } from './service-use-fence.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { holdBusinessWriteFence } from './write-fence.js';
@@ -1037,6 +1043,12 @@ export async function reviewChargeBinding(
         ? chargeReasons(
             plan,
             due.quote,
+            await sourceWords(
+              o,
+              plan,
+              due.quote.priceSources ?? [],
+              customerId,
+            ),
             earlyHandOver(reviewed.evidence),
             together
               ? []
@@ -1101,19 +1113,23 @@ function chargeReasons(
       readonly occurrence: string;
     })[];
   },
+  /** PRICE-KIND-1: which prices each charge used, said after its rates. */
+  sources: ReadonlyMap<string, string>,
   early: ReturnType<typeof earlyHandOver>,
   planned: readonly BillingCoverageLine[],
 ): ReadonlyMap<string, string> {
   const reasons = new Map<string, string>();
   const said =
     early && earlyChargeWords(early, plan.bindings!.agreedInterval!.zone);
-  if ((planPriceUnits(plan)?.length ?? 0) < 2 && !said) return reasons;
+  if ((planPriceUnits(plan)?.length ?? 0) < 2 && !said && !sources.size)
+    return reasons;
   const windows = quote.timeWindows ?? [];
   const time = new Set(
     plan.components.filter((c) => c.kind === 'time').map((c) => c.id),
   );
   for (const line of quote.lines) {
     const lead = said && time.has(line.componentId) ? said : '';
+    const source = sources.get(reasonKey(line)) ?? '';
     const words = timeChargeWords(
       plan,
       windows.filter(
@@ -1135,10 +1151,50 @@ function chargeReasons(
         ),
       },
       lead,
+      BILLING_LINE_WORDS_LIMIT - (source ? source.length + 1 : 0),
     );
-    if (words) reasons.set(reasonKey(line), words);
+    if (words || source)
+      reasons.set(reasonKey(line), [words, source].filter(Boolean).join(' '));
   }
   return reasons;
+}
+/** PRICE-KIND-1: which published prices each charge used, by component and
+ * occurrence, with the names the person may read. */
+async function sourceWords(
+  { queryGateway, view, company }: ChargeReviewReads,
+  plan: ChargePlan,
+  sources: readonly PriceSource[],
+  customerId: string,
+): Promise<ReadonlyMap<string, string>> {
+  const words = new Map<string, string>();
+  const customer = () =>
+    billedCustomerName(view, queryGateway, plan, customerId, company);
+  for (const source of sources) {
+    const component = plan.components.find((c) => c.id === source.componentId);
+    words.set(
+      reasonKey(source),
+      priceSourceWords(
+        {
+          ...source,
+          offered: billingPeriods.filter(
+            (period) =>
+              component?.kind === 'time' &&
+              component.rates[period] !== undefined &&
+              !source.leftOut.includes(period),
+          ),
+        },
+        await pricedNames(
+          view,
+          queryGateway,
+          plan,
+          company,
+          source.selector,
+          customer,
+        ),
+      ),
+    );
+  }
+  return words;
 }
 /** INVOICE-WORDS-1: the withdrawn line of the same charge and period. */
 const replacedCharge = (
