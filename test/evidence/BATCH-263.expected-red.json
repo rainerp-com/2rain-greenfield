@@ -166,6 +166,24 @@
           "expected": "a button this person may not press is named"
         }
       ]
+    },
+    {
+      "name": "batch-263-end-sent-twice-checks-twice",
+      "claim": "A unit that comes back gets one check, also when the confirmation arrives twice. The mutant makes one for each arrival of the action that ends the record.",
+      "file": "packages/runtime/src/opened-record-run.ts",
+      "original": "    .update(`northstar.opened-record/v1\\u0000${requestKey}\\u0000${part}`)",
+      "replacement": "    .update(`northstar.opened-record/v1\\u0000${String(process.hrtime.bigint())}\\u0000${part}`)",
+      "test": {
+        "files": ["test/postgres/returned-unit-exchange-over.test.ts"],
+        "namePattern": "the booking is marked as a no-show$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-exchange-over.test.ts",
+          "name": "after an exchange the check is about the unit the record had: the booking is marked as a no-show",
+          "expected": "one unit came back and has two checks"
+        }
+      ]
     }
   ]
 }
