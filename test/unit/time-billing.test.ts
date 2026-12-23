@@ -31,6 +31,7 @@ import {
   timeButton,
   VISIT,
 } from '../helpers/time-billing-fixture.js';
+import { withoutNumberInputs } from '../helpers/without-line-numbers.js';
 
 type Json = Record<string, unknown>;
 const NS = 'northstar.app';
@@ -162,8 +163,9 @@ test('an accepted button compiles at its reader rung, with no wider grant than c
     4,
     'the job keeps its Bill lines button beside Bill time',
   );
+  // The shipped Tasks ask for lots and serials, a later reader (154).
   const compiled = compileOpenItems(
-    authored as never,
+    withoutNumberInputs(authored) as never,
     customization.customPermissionBindings(authored),
   );
   assert.ok(
