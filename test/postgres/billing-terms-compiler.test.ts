@@ -28,6 +28,7 @@ import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
 import { projectionPayload } from '../compiler/helpers.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
 import { firstPartyAuthored } from '../helpers/customization-fixture.js';
+import { withoutNumberInputs } from '../helpers/without-line-numbers.js';
 import { archivedBillingMigration } from '../helpers/archived-billing-probes.js';
 import type { FixtureMode } from '../helpers/billing-terms-suite.js';
 import {
@@ -259,7 +260,8 @@ test('BILLING-G8: meter readings beside an interval bind selected quantity and i
 
 test('each arrears source kind compiles at the arrears reader with the cycle calculation, and absence keeps the allocation reader', () => {
   const family = PROJECTION_FAMILY_IDS.surfaceManifest;
-  const authored = { ...firstPartyAuthored };
+  // The shipped forms ask for lot and serial numbers, a later reader (154).
+  const authored = withoutNumberInputs({ ...firstPartyAuthored });
   delete authored.staffRoles;
   const billingBase = { ...currentBase, authored };
   const surface = (mode: FixtureMode) => {

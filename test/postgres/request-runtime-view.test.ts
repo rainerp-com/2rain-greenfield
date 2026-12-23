@@ -24,6 +24,7 @@ import {
   SURFACE_READER_MAXIMUM,
   SURFACE_READER_RUNGS,
 } from '../../packages/canonical-model/src/reader-rungs.js';
+import { withoutNumberInputs } from '../helpers/without-line-numbers.js';
 import { STOCK_COUNT_PRECEDING_READER } from '../helpers/application-before-stock-count-workflow.js';
 import {
   archivedStockCountQuery,
@@ -1900,7 +1901,7 @@ function mustCompile(bytes: Uint8Array): CompileSuccess {
 }
 
 function groupedNavigationDefinitionBytes(): Uint8Array {
-  const definition = structuredClone(composedApplicationDefinition());
+  const definition = withoutNumberInputs(composedApplicationDefinition());
   // Isolate the inventory surface floor from newer declarations.
   for (const entity of definition.entities as { reportSource?: unknown }[])
     delete entity.reportSource;
