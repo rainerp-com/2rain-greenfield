@@ -25,7 +25,7 @@ Join review, round 1, by reading only: no test, control, migration or build was 
 - Deposit and part credit on one invoice: the deposit is money and is not counted against what was billed; both are held to the invoice's open balance under its row lock.
 
 ## 6. Tests and controls
-- 48 older or piece controls were moved or changed text; each original occurs once in the file it now names, with the same mutation (`role-usable-in-another-company` carries the new surrounding text). No expected message of an older control disappeared from a test the join changed.
+- 44 controls were re-pointed: 41 changed only the file they name, 3 follow changed text (`cost-many-rule-not-said`, `role-draft-delegation-check-removed`, `role-usable-in-another-company`) with the same meaning. Each original occurs once. No expected message of an older control disappeared from a test the join changed.
 - The three new controls are genuine: each puts back the untrue sentence or drops the older live credit. The counts add up to 79.
 - Goods-back now types its invoice and credits it by line. Nobody clicks a line credit on a "Bill lines" invoice any more; the record says why. No other weakening found.
 
