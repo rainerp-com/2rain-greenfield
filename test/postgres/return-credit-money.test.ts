@@ -283,6 +283,33 @@ test('money without a quantity is taken off once, and every way out works', asyn
         );
       });
 
+      await t.test('two reviewed drafts, then both confirmed', async () => {
+        // A draft for the older invoice is removed; the newest invoice gets
+        // one for the same 2 goods; the first is put back. Each review is
+        // right when it is read, because the other is only a draft.
+        const s = await sold('Both', '5', '100');
+        await w.back(s.id, s.slip, [[s.line, '2']]);
+        await w.done(w.draftCredit(s.id));
+        const first = await only(s.invoice.id);
+        await w.discard(first);
+        const newest = await billedAgain(s);
+        await w.done(w.draftCredit(s.id));
+        const second = await only(newest.id);
+        await w.restore(first);
+        const [one, two] = [
+          await w.review(first.id),
+          await w.review(second.id),
+        ];
+        await w.confirm(one);
+        const books = await b.ledger();
+        await assert.rejects(
+          w.confirm(two),
+          /This draft says that 2 of a line came back, and only 0 came back and are not on another credit note\./u,
+          'the same goods were credited on both invoices',
+        );
+        assert.deepEqual(await b.ledger(), books);
+      });
+
       await t.test('a person credits goods the customer keeps', async () => {
         const s = await sold('Kept', '7', '252');
         const typed = await w.credit(s.invoice, [[s.invoice.lines[0]!, '72']]);

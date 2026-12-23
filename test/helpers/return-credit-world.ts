@@ -26,6 +26,7 @@ import { billInitialWith, creditBench } from './staff-credit-lines.js';
 import { staffDocumentGateway } from './staff-document-stock.js';
 import { BILL, CREDIT, ORDER } from './staff-held-money.js';
 import type { planningSession } from './staff-planning-session.js';
+import type { composeSteps } from './three-in-one-setup.js';
 
 const ns = 'northstar.app:';
 export const LINES = ORDER + '_lines';
@@ -40,12 +41,15 @@ export const returnCreditInitial = (
   order: NonNullable<Parameters<typeof billInitialWith>[0]['order']> = {},
   /** The bill is added to the order afterwards, by "Add to". */
   billLater = false,
+  /** Made on the order before the bill reads its lines. */
+  first: readonly Parameters<typeof composeSteps>[0][number][] = [],
 ) =>
   billInitialWith(
     {
       order: { stock: 'demandAndTake', partReturns: true, ...order },
       ...(billLater && {
         bill: [
+          ...first,
           {
             name: 'Customer bill',
             draft: (authored: unknown) =>
@@ -301,10 +305,16 @@ export function returnCreditMoves(g: MovesOver) {
     );
 
   /** An open order; each line is [item, quantity, amount], and the unit the
-   * quantity is entered in where the design asks for one. */
+   * quantity is entered in where the design asks for one. In place of an
+   * amount, the values the design works it out from. */
   const order = async (
     name: string,
-    ...lines: readonly (readonly [string, string, string, string?])[]
+    ...lines: readonly (readonly [
+      string,
+      string,
+      string | Readonly<Record<string, string>>,
+      string?,
+    ])[]
   ) => {
     const id = await g.create(
       ORDER,
@@ -328,7 +338,14 @@ export function returnCreditMoves(g: MovesOver) {
                   [`${ns}field.${LINES}_entered_quantity`]: quantity,
                   [`${ns}field.${LINES}_entered_unit`]: unit,
                 }),
-            [`${ns}field.${LINES}_charge`]: charge,
+            ...(typeof charge === 'string'
+              ? { [`${ns}field.${LINES}_charge`]: charge }
+              : Object.fromEntries(
+                  Object.entries(charge).map(([key, value]) => [
+                    `${ns}field.${LINES}_${key}`,
+                    value,
+                  ]),
+                )),
           },
           relations: {
             [`${ns}relation.${LINES}_parent`]: id,

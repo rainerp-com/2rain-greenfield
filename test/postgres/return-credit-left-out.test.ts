@@ -129,6 +129,11 @@ test('what is not credited is said, and nothing is guessed', async (t) => {
             f.realm,
             `${ns}permission.${BILL}_lines_read`,
           );
+          assert.deepEqual(
+            await w.offers(order),
+            [],
+            'the page tells a person without the right about the bill',
+          );
           const said = await w.refusedCredit(
             s.id,
             /You need the right to read the invoice and its amounts to draft a credit\./u,
