@@ -149,6 +149,7 @@ const suiteDefinitions = [
       'test/unit/decisions-title-reads.test.ts',
       'test/unit/declare-labour-cost-customize.test.ts',
       'test/unit/declare-permission-by-name-customize.test.ts',
+      'test/unit/declare-prepared-bills-customize.test.ts',
       'test/unit/declare-stock-costs-customize.test.ts',
       'test/unit/derived-chains.test.ts',
       'test/unit/derived-value-member.test.ts',

@@ -325,6 +325,7 @@ import {
   PRICE_SCHEDULE_WORDS,
   PRICE_UNITS,
   PRICE_UNIT_WORDS,
+  REPEATING_PRICE_WORDS,
   TIME_PRICE_UNITS,
   type PriceRuleTarget,
 } from '../../../packages/customization/src/booked-record-draft.js';
@@ -2714,7 +2715,7 @@ function priceRuleForm(
     `<label>The price is<select name="designUnit">${designOptions(
       PRICE_UNITS.map((unit) => [unit, PRICE_UNIT_WORDS[unit]]),
       values.designUnit ?? 'day',
-    )}</select></label>` +
+    )}</select></label><p>${escapeHtml(REPEATING_PRICE_WORDS)}</p>` +
     `<fieldset><legend>More time prices in this rule (optional)</legend><p>With several, the cheapest combination is charged: a price for 4 weeks (28 days), the usual long price, is used for three weeks when it costs less than three week prices. ${escapeHtml(PRICING_WINDOW_WORDS.serviceTerm)} ${escapeHtml(PRICE_LENGTH_WORDS)}</p>${TIME_PRICE_UNITS.map(
       (unit) =>
         `<label><input type="checkbox" name="${alsoControl(unit)}" value="1"${values[alsoControl(unit)] ? ' checked' : ''}>Also ${escapeHtml(PRICE_UNIT_WORDS[unit])}</label>`,
@@ -2745,7 +2746,7 @@ function priceRuleForm(
       [
         [
           '',
-          'As usual for these prices: with a price per 4 weeks beside others, at least every 28 days and as soon as the 28-day price is reached; else once, when it has ended',
+          'As usual for these prices: with a price per 4 weeks beside others, at least every 28 days and as soon as the 28-day price is reached; a fixed amount that repeats, when each period has ended; else once, when it has ended',
         ],
         ...PRICE_SCHEDULES.map(
           (key) => [key, PRICE_SCHEDULE_WORDS[key]] as const,

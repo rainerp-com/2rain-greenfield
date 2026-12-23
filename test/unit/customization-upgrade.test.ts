@@ -1619,6 +1619,18 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_other_bill'),
   },
+  // DECLARE-PREPARED-BILLS-1: scaffolded; a retired record type identifies it.
+  declarePreparedBills: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    change: {
+      kind: 'declarePreparedBills',
+      entity: id('entity.custom_repair_order'),
+      label: 'Example',
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
+  },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 
 test('booking rules replay active and retired over label edits, a new field and a list arrangement', async () => {

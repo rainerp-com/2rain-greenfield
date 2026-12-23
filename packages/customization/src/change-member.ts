@@ -126,6 +126,8 @@ const KIND_EFFECTS: Readonly<
   declareDue: NONE,
   // FREIGHT-COST-1: two permissions given by name only, and a new posting.
   declareStockCosts: POSTING,
+  // REPEAT-BILL-1: when an invoice is drafted, never an amount.
+  declarePreparedBills: PRICE,
   saveStaffRole: PERMISSION,
   saveWorkflow: LIFECYCLE,
   saveLogicBlock: NONE,
@@ -202,6 +204,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareLabourCost: 'Adds pay rates and labour cost',
   addMeterReading: 'Reads a meter',
   declareDue: 'Says when it is due again',
+  declarePreparedBills: 'Says when invoices are prepared',
   declareStockCosts: 'Lets a bill’s costs be added to stock',
 };
 

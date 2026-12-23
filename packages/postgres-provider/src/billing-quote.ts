@@ -128,7 +128,16 @@ export function billingPlansIn(payload: unknown) {
 }
 /** A plan's compiled digest (s3b: a charge set records it). */
 export function billingPlanDigest(plan: BillingPlansItem) {
-  return canonicalizeAndHash(compileRatePlan(plan).plan).contentHash;
+  const compiled = compileRatePlan(plan).plan;
+  if (!compiled.bindings?.drafts?.prepared)
+    return canonicalizeAndHash(compiled).contentHash;
+  // REPEAT-BILL-1: the same plan, whoever presses Generate charges.
+  const drafts = { ...compiled.bindings.drafts };
+  delete drafts.prepared;
+  return canonicalizeAndHash({
+    ...compiled,
+    bindings: { ...compiled.bindings, drafts },
+  }).contentHash;
 }
 type BillingPlansItem = ReturnType<typeof billingPlansIn>[number];
 

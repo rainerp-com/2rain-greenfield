@@ -84,7 +84,7 @@ export const BLOCKS = {
   },
   price: {
     label: 'Price rules',
-    kinds: ['addRatePlanVersion', 'bindRatePlan'],
+    kinds: ['addRatePlanVersion', 'bindRatePlan', 'declarePreparedBills'],
     engines: ['billing'],
   },
   owed: {

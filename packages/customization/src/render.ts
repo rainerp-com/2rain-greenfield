@@ -135,6 +135,7 @@ import {
   olderRecordsBillingSentence,
 } from './existing-record-cautions.js';
 import { stockActionStopSentences } from './stock-action-meaning.js';
+import { preparedBillsSentences } from './apply/declare-prepared-bills.js';
 import { stockCostChangeSentences } from './stock-cost-words.js';
 import { lineFillSentences } from './line-fill.js';
 import { dueAgainChangeSentences } from './due-again-offers.js';
@@ -693,6 +694,12 @@ export function renderReleaseDiff(input: {
     if (!plan.bindings || before?.bindings) continue;
     lines.push(billingBindingSentence(from, to, plan));
   }
+  // REPEAT-BILL-1: drafts the daily run prepares (declarePreparedBills).
+  for (const sentence of preparedBillsSentences(
+    from as unknown as Json,
+    to as unknown as Json,
+  ))
+    lines.push(sentence);
   // PARTS-FROM-STOCK slice 1: lines that take stock (declareLineStock).
   for (const sentence of lineStockSentences(from, to)) lines.push(sentence);
   // STOCK-BOOKS-CARRY-2: stock actions whose accounts must be confirmed again.
@@ -2796,6 +2803,11 @@ function billingBindingSentence(
   if (generate && !together.length)
     parts.push(
       `Once this is live and priced, “${generate}” on an existing “${billedLabel}” drafts these charges for its earlier dates too.${billedBefore}`,
+    );
+  // REPEAT-BILL-1: a rule that joins one whose drafts are prepared.
+  if (together.some((p) => p.bindings!.drafts?.prepared))
+    parts.push(
+      `The drafts of “${billedLabel}” are prepared on the day they are due already, and from then on with these charges too.`,
     );
   // BOOKED-STAGES-1: where Generate is limited to stages, its approver reads it.
   const stages =

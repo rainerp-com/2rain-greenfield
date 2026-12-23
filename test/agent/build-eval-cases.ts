@@ -3759,6 +3759,15 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       reason:
         'Scored offline by a scripted model (the form and the drafter give the same member over a listed record type with time entries); a BUILD_CASES case is a capped live model run, which lanes may not make.',
     },
+    // REPEAT-BILL-1: scored offline by a scripted model through the same
+    // member the Customize form saves
+    // (test/unit/declare-prepared-bills-customize.test.ts).
+    declarePreparedBills: {
+      since: '2026-12-23',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over a listed record type with a price rule); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
     // FREIGHT-COST-1: scored offline by a scripted model through the same
     // member the Customize form saves
     // (test/unit/declare-stock-costs-customize.test.ts).

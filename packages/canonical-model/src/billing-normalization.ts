@@ -49,8 +49,11 @@ export type TimeComponent = Extract<
 
 /** Pricing and term pins share a table across changes to supplied classifications. */
 export function billingPricingPlan(plan: BillingPlan): BillingPlan {
-  if (!plan.bindings?.drafts?.lines) return plan;
+  const { lines, prepared } = plan.bindings?.drafts ?? {};
+  if (!plan.bindings?.drafts || (!lines && !prepared)) return plan;
   const drafts = { ...plan.bindings.drafts };
   delete drafts.lines;
+  // REPEAT-BILL-1: who presses changes no price (0290 leaves it out too).
+  delete drafts.prepared;
   return { ...plan, bindings: { ...plan.bindings, drafts } };
 }
