@@ -6,7 +6,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { mutualWaitProblem } from '../../packages/canonical-model/src/record-hold.js';
+import {
+  mutualWaitProblem,
+  mutualWaitUnchecked,
+} from '../../packages/canonical-model/src/record-hold.js';
+import {
+  MUTUAL_WAIT_UNCHECKED,
+  moveConditionLines,
+} from '../../packages/customization/src/guard-move.js';
 
 type Row = Record<string, unknown>;
 type Edge = readonly [label: string, from: string, to: string, more?: Row];
@@ -86,7 +93,7 @@ test('the last of many that would do what waits for them all is refused', () => 
     does('of', 'Job.Close'),
   ];
   const said =
-    '“Finish” on Visit also does “Close” on the linked Job, and “Close” on Job waits until every Visit record that links to it is Finished. With two open Visit records, neither could ever do “Finish”. Leave the linked step off and do “Close” by hand, or let the rule only warn.';
+    '“Finish” on Visit also does “Close” on the linked Job, and “Close” on Job waits until every Visit record that links to it is Finished. With two open Visit records, neither could ever do “Finish”. Leave the linked step off and do “Close” by hand, or let the rule only warn if it is not live yet.';
   assert.equal(
     problem({ Visit: [finish], Job: job(every('of', 'Finished')) }, [ofJob]),
     said,
@@ -172,7 +179,7 @@ test('a whole and its parts that wait for each other are refused; one direction 
   };
   assert.equal(
     problem(work(both), [partOf]),
-    '“Close” on Work waits until the linked Work is Closed. “Close” on Work waits until every Work record that links to it is Closed. Neither could ever be done. Let one of these rules only warn, or take one of them off.',
+    '“Close” on Work waits until the linked Work is Closed. “Close” on Work waits until every Work record that links to it is Closed. Neither could ever be done. Let the rule you add now only warn, or leave it out: one that is live stays as it is.',
   );
   assert.equal(problem(work(linked('partOf', 'Closed')), [partOf]), null);
   assert.equal(problem(work(every('partOf', 'Closed')), [partOf]), null);
@@ -216,7 +223,7 @@ test('a chain over three types with one link of many is refused by the same walk
     );
   assert.equal(
     three(linked('paidBy', 'Paid'), linked('for', 'Closed')),
-    '“Finish” on Visit waits until the linked Bill is Paid. “Pay” on Bill waits until the linked Job is Closed. “Close” on Job waits until every Visit record that links to it is Finished. None of them could ever be done. Let one of these rules only warn, or take one of them off.',
+    '“Finish” on Visit waits until the linked Bill is Paid. “Pay” on Bill waits until the linked Job is Closed. “Close” on Job waits until every Visit record that links to it is Finished. None of them could ever be done. Let the rule you add now only warn, or leave it out: one that is live stays as it is.',
     'three records that wait for each other were accepted',
   );
   // The same ring closed by a step.
@@ -285,5 +292,318 @@ test('two links to one type name two records, and a dead end of the owner’s is
       [ofJob],
     ),
     null,
+  );
+});
+
+/** The steps of one action, in its order. */
+const steps = (
+  ...of: readonly (readonly [link: string, does: string, goOn?: true])[]
+) => ({
+  linkedSteps: of.map(([relationId, operationId, goOn]) => ({
+    operationKind: 'move',
+    relationId,
+    operationId,
+    ...(goOn ? { whenRefused: 'goOn' } : {}),
+  })),
+});
+const CANCELS = { meaning: 'cancels' };
+const VISITS: readonly Edge[] = [
+  ['Start', 'Planned', 'Started'],
+  ['Cancel', 'Planned', 'Cancelled', CANCELS],
+  ['Plan again', 'Cancelled', 'Planned'],
+];
+const machine = (give: Row): readonly Edge[] => [
+  ['Take in', 'Free', 'In repair'],
+  ['Give back', 'In repair', 'Free', give],
+];
+const ofMachine: Link = ['on', 'Fix', 'Machine'];
+
+test('a stage once reached and left again helps nobody', () => {
+  const why = 'two begun records could never both finish, and it was accepted';
+  // A cancelled visit can be planned again.
+  const visits = (finish: Row, close: Row) =>
+    problem(
+      {
+        Visit: [...VISITS, ['Finish', 'Started', 'Finished', finish]],
+        Job: job(close),
+      },
+      [ofJob],
+    );
+  const close = every('of', 'Finished', 'Cancelled');
+  assert.match(
+    visits(does('of', 'Job.Close'), close) ?? 'accepted',
+    /neither could ever do “Finish”/u,
+    why,
+  );
+  // A machine is free, in repair and free again; begun and closed by steps.
+  const fixes = (close: Row, ...states: string[]) =>
+    problem(
+      {
+        Fix: [
+          ['Begin', 'Planned', 'Begun', does('on', 'Machine.Take in')],
+          ['Close', 'Begun', 'Closed', close],
+        ],
+        Machine: machine(every('on', ...states)),
+      },
+      [ofMachine],
+    );
+  for (const states of [['Closed'], ['Planned', 'Closed']])
+    assert.match(
+      fixes(does('on', 'Machine.Give back'), ...states) ?? 'accepted',
+      /neither could ever do “Close”/u,
+      why,
+    );
+  assert.equal(fixes({}, 'Planned', 'Closed'), null);
+  // The same without a step: the repair waits until the machine is free.
+  assert.equal(
+    fixes(linked('on', 'Free'), 'Planned', 'Closed'),
+    '“Close” on Fix waits until the linked Machine is Free. “Give back” on Machine waits until every Fix record that links to it is Planned or Closed. With two open Fix records, neither could ever do “Close”. Let the rule you add now only warn, or leave it out: one that is live stays as it is.',
+  );
+  // A job that is cancelled lets the visit go, and can never be closed.
+  assert.match(
+    visits(linked('of', 'Closed', 'Cancelled'), every('of', 'Finished')) ??
+      'accepted',
+    /could ever be done/u,
+  );
+});
+
+test('a step that may stay undone is no wait, and every step of an action is read', () => {
+  const visits = (more: Row) =>
+    problem(
+      {
+        Visit: [...VISITS, ['Finish', 'Started', 'Finished', more]],
+        Job: job(every('of', 'Finished', 'Cancelled')),
+        Van: [['Park', 'Out', 'Parked']],
+      },
+      [ofJob, ['by', 'Visit', 'Van']],
+    );
+  assert.equal(
+    visits(steps(['of', 'Job.Close', true])),
+    null,
+    'the last visit that closes the job was refused',
+  );
+  assert.match(
+    visits(steps(['by', 'Van.Park'], ['of', 'Job.Close'])) ?? 'accepted',
+    /neither could ever do “Finish”/u,
+    'the second step of an action was not looked at',
+  );
+  assert.equal(
+    visits(steps(['by', 'Van.Park'], ['of', 'Job.Close', true])),
+    null,
+  );
+  // The ring over several records reads them alike.
+  const bills = (more: Row) =>
+    problem(
+      {
+        Visit: [['Finish', 'Planned', 'Finished', linked('paidBy', 'Paid')]],
+        Bill: [['Pay', 'Sent', 'Paid', more]],
+        Van: [['Park', 'Out', 'Parked']],
+        Job: job(every('of', 'Finished')),
+      },
+      [
+        ofJob,
+        ['paidBy', 'Visit', 'Bill'],
+        ['for', 'Bill', 'Job'],
+        ['with', 'Bill', 'Van'],
+      ],
+    );
+  assert.match(
+    bills(steps(['with', 'Van.Park'], ['for', 'Job.Close'])) ?? 'accepted',
+    /could ever be done/u,
+  );
+  assert.equal(
+    bills(steps(['with', 'Van.Park'], ['for', 'Job.Close', true])),
+    null,
+  );
+});
+
+test('ordinary designs are accepted', () => {
+  const ordinary: Readonly<Record<string, Parameters<typeof design>>> = {
+    'the first visit opens the job, a person closes it': [
+      {
+        Visit: [
+          ['Start', 'Planned', 'Started', does('of', 'Job.Open')],
+          ['Finish', 'Started', 'Finished'],
+          ['Cancel', 'Planned', 'Cancelled', CANCELS],
+          ['Plan again', 'Cancelled', 'Planned'],
+        ],
+        Job: [
+          ['Open', 'Draft', 'Open'],
+          ['Close', 'Open', 'Closed', every('of', 'Finished', 'Cancelled')],
+          ['Reopen', 'Closed', 'Open'],
+        ],
+      },
+      [ofJob],
+    ],
+    'a rental order with several units': [
+      {
+        Unit: [
+          ['Hand over', 'Booked', 'Out', linked('in', 'Confirmed', 'Running')],
+          ['Take back', 'Out', 'Back'],
+        ],
+        Order: [
+          ['Confirm', 'Draft', 'Confirmed'],
+          ['Run', 'Confirmed', 'Running'],
+          ['Finish', 'Running', 'Finished', every('in', 'Back')],
+        ],
+      },
+      [['in', 'Unit', 'Order']],
+    ],
+    'a purchase order with receipts and bills': [
+      {
+        Receipt: [['Post', 'Draft', 'Posted', linked('for', 'Ordered')]],
+        Bill: [
+          ['Approve', 'Draft', 'Approved', linked('of', 'Ordered', 'Closed')],
+          ['Pay', 'Approved', 'Paid', linked('of', 'Closed')],
+        ],
+        Purchase: [
+          ['Order', 'Draft', 'Ordered'],
+          [
+            'Close',
+            'Ordered',
+            'Closed',
+            {
+              conditions: [
+                ...every('for', 'Posted').conditions,
+                ...every('of', 'Approved', 'Paid').conditions,
+              ],
+            },
+          ],
+        ],
+      },
+      [
+        ['for', 'Receipt', 'Purchase'],
+        ['of', 'Bill', 'Purchase'],
+      ],
+    ],
+    'a repair with a check': [
+      {
+        Check: [
+          ['Pass', 'Open', 'Passed'],
+          ['Fail', 'Open', 'Failed'],
+          ['Check again', 'Failed', 'Open'],
+        ],
+        Repair: [
+          ['Begin', 'New', 'Begun', does('unit', 'Unit.Take in')],
+          ['Ready', 'Begun', 'Ready', every('of', 'Passed')],
+          ['Close', 'Ready', 'Closed', does('unit', 'Unit.Give back')],
+        ],
+        Unit: machine({}),
+      },
+      [
+        ['of', 'Check', 'Repair'],
+        ['unit', 'Repair', 'Unit'],
+      ],
+    ],
+    'a whole and its parts': [
+      {
+        Work: [
+          ['Start', 'New', 'Open', linked('part', 'Open')],
+          ['Close', 'Open', 'Closed', every('part', 'Closed')],
+        ],
+      },
+      [['part', 'Work', 'Work']],
+    ],
+    'one quote accepted, the others rejected': [
+      {
+        Quote: [
+          ['Accept', 'Sent', 'Accepted', does('for', 'Job.Award')],
+          ['Reject', 'Sent', 'Rejected'],
+        ],
+        Job: [
+          ['Award', 'Open', 'Awarded', every('for', 'Accepted', 'Rejected')],
+        ],
+      },
+      [['for', 'Quote', 'Job']],
+    ],
+  };
+  for (const [name, of] of Object.entries(ordinary))
+    assert.equal(problem(...of), null, `refused: ${name}`);
+});
+
+test('where a stage stops bookings, a repair that ends lets go and another still holds: accepted', () => {
+  const of = design(
+    {
+      Fix: [
+        ['Begin', 'Planned', 'Begun', does('on', 'Machine.Take in')],
+        ['Close', 'Begun', 'Closed', does('on', 'Machine.Give back')],
+      ],
+      Machine: [['Buy', 'New', 'Free'], ...machine(every('on', 'Closed'))],
+    },
+    [ofMachine],
+  );
+  assert.match(
+    mutualWaitProblem(of)?.rule ?? 'accepted',
+    /neither could ever do “Close”/u,
+  );
+  const books = {
+    operationId: 'Order.Book',
+    booking: {
+      resourceEntity: 'Machine',
+      resourceBlocks: {
+        fieldId: 't.x:derived_state_field.machine.Machine',
+        values: ['In repair'],
+      },
+    },
+  };
+  // The first of the two closes and leaves the machine where it is.
+  assert.equal(
+    mutualWaitProblem({ ...of, operations: [...of.operations, books] }),
+    null,
+    'the first repair only lets go while another holds the machine',
+  );
+});
+
+test('a design with too many rules between its types is answered within a second, and the approver reads so', () => {
+  // Every type waits for the next by two links, and the last asks the first.
+  const large = (types: number, finish: Row = {}) => {
+    const of = [...Array(types).keys()];
+    const links = of.slice(1).flatMap((n): Link[] => [
+      [`a${n}`, `T${n - 1}`, `T${n}`],
+      [`b${n}`, `T${n - 1}`, `T${n}`],
+    ]);
+    return design(
+      Object.fromEntries(
+        of.map((n): [string, readonly Edge[]] => [
+          `T${n}`,
+          [
+            ['Begin', 'New', 'Open'],
+            [
+              'Close',
+              'Open',
+              'Closed',
+              n === types - 1
+                ? every('back', 'Open', 'Closed')
+                : {
+                    conditions: [`a${n + 1}`, `b${n + 1}`].flatMap(
+                      (link) => linked(link, 'Open', 'Closed').conditions,
+                    ),
+                    ...(n === 0 ? finish : {}),
+                  },
+            ],
+          ],
+        ]),
+      ),
+      [...links, ['back', 'T0', `T${types - 1}`]],
+    );
+  };
+  const few = large(5);
+  assert.equal(mutualWaitProblem(few), null);
+  assert.equal(mutualWaitUnchecked(few), false);
+  const many = large(24);
+  const started = performance.now();
+  const found = mutualWaitUnchecked(many);
+  const ms = performance.now() - started;
+  assert.equal(found, true, 'a design nobody followed to the end was passed');
+  assert.equal(mutualWaitProblem(many), null);
+  assert.ok(ms < 1_000, `${ms.toFixed(0)} ms`);
+  const none = { ...many, stateMachines: [] };
+  const last = (from: unknown, to: unknown) =>
+    moveConditionLines(from as never, to as never).at(-1);
+  assert.equal(last(none, many), MUTUAL_WAIT_UNCHECKED);
+  assert.equal(last(many, many), undefined);
+  assert.notEqual(
+    last({ ...few, stateMachines: [] }, few),
+    MUTUAL_WAIT_UNCHECKED,
   );
 });

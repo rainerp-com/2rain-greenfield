@@ -381,6 +381,7 @@ export const reachabilityProducers = [
     'test/unit/rate-other-form.test.ts',
     'test/unit/bill-at-cap-over.test.ts',
     'test/unit/unit-exchange-customize.test.ts',
+    'test/unit/record-wait-truth.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

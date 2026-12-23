@@ -1,5 +1,11 @@
 import { compiledMoveConditions, linkedStatesOf } from './move-condition.js';
-import { manyWaitProblem, waitsHere } from './record-wait-ring.js';
+import {
+  manyWaitProblem,
+  TOO_MANY_WAITS,
+  waitsHere,
+  type RingStep,
+  type WaitProblem,
+} from './record-wait-ring.js';
 
 /**
  * BOOKING-EDGES-1: when a record holds the bookable record it links to, and
@@ -158,6 +164,8 @@ interface Move extends HoldMove {
   /** What the move waits for, by link. */
   readonly waits: ReadonlyMap<string, readonly Wait[]>;
   readonly step?: { readonly relationId: string; readonly move: string };
+  /** FACTS-1: every linked move of the action, in its order. */
+  readonly steps: readonly RingStep[];
   readonly id: string;
 }
 interface Type {
@@ -205,10 +213,18 @@ function typeOf(revision: unknown, machine: Json): Type {
       const shape = linkedStatesOf(rule.predicate);
       if (shape) add(shape.relationId, { states: shape.stateIds, guard: true });
     }
-    const step = rows(transition, 'linkedSteps').find(
-      (one) => one.operationKind === 'move',
-    );
-    const moved = operations.find((op) => op.operationId === step?.operationId);
+    const steps = rows(transition, 'linkedSteps').flatMap((one): RingStep[] => {
+      const moved = operations.find((op) => op.operationId === one.operationId);
+      return one.operationKind === 'move' && moved
+        ? [
+            {
+              relationId: String(one.relationId),
+              move: target((moved.effect as Json).transition),
+              ...(one.whenRefused === 'goOn' ? { goesOn: true } : {}),
+            },
+          ]
+        : [];
+    });
     return {
       id,
       label: String(transition.label),
@@ -216,14 +232,8 @@ function typeOf(revision: unknown, machine: Json): Type {
       to: target(transition.toState),
       cancels: transition.meaning === 'cancels',
       waits,
-      ...(step && moved
-        ? {
-            step: {
-              relationId: String(step.relationId),
-              move: target((moved.effect as Json).transition),
-            },
-          }
-        : {}),
+      steps,
+      ...(steps[0] ? { step: steps[0] } : {}),
     };
   });
   const states = rows(machine, 'states');
@@ -257,9 +267,18 @@ const either = (labels: readonly string[]) =>
  * if the other did not wait for it, or a move that never comes for the same
  * reason. A dead end that is not mutual (a scrapped unit) is the owner's.
  */
-export function mutualWaitProblem(
+export function mutualWaitProblem(revision: unknown): WaitProblem | null {
+  const found = waitProblem(revision);
+  return found === TOO_MANY_WAITS ? null : found;
+}
+/** FACTS-1: the design has more rules and steps between its record types than
+ * are followed, so whether they wait for each other for good is not known. */
+export const mutualWaitUnchecked = (revision: unknown): boolean =>
+  waitProblem(revision) === TOO_MANY_WAITS;
+
+function waitProblem(
   revision: unknown,
-): { readonly subject: string; readonly rule: string } | null {
+): WaitProblem | null | typeof TOO_MANY_WAITS {
   const machines = rows(revision, 'stateMachines').filter(live);
   const relations = rows(revision, 'relations').filter(live);
   const types = new Map<string, Type>();
@@ -301,7 +320,31 @@ export function mutualWaitProblem(
     }
   }
   // FACTS-1 (B1): a rule over many records that waits for itself.
-  return manyWaitProblem(revision, type);
+  return manyWaitProblem(revision, type, (a, b, link) => {
+    const [own, to] = [types.get(a.entityId)!, types.get(b.entityId)!];
+    const blocked = blockedStatesOf(
+      rows(revision, 'operations'),
+      to.entityId,
+      to.stateField,
+    );
+    const { gives, states } = holdSteps(
+      own.moves.flatMap((move) =>
+        move.steps.flatMap((step) => {
+          const does = to.moves.find((m) => m.id === step.move);
+          return step.relationId === link && does
+            ? [{ own: move, from: does.from, to: does.to }]
+            : [];
+        }),
+      ),
+      own.moves,
+      blocked,
+    );
+    return {
+      gives: new Set(gives.map((move) => move.id)),
+      holding: new Set(states),
+      blocked,
+    };
+  });
 }
 
 type Pair = readonly [a: string, b: string];

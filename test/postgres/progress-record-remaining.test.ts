@@ -33,7 +33,7 @@ test(
       await post(kinds.reverse, reversed, '4');
       await move(await post(kinds.receive, undone, '4'), 'reopen');
       const lines = [billed, reversed, untouched, undone];
-      const whole = async (measure: string, company = COMPANY) =>
+      const whole = async (measure: string, company: string = COMPANY) =>
         (await sqlRead(measure, parent, company, {
           whole: true,
         })) as unknown as Record<string, Record<string, string>> | null;

@@ -53,6 +53,7 @@ import {
   entity,
   link,
   normalized,
+  recordType,
   relation,
   TYPES,
 } from '../helpers/three-in-one-setup.js';
@@ -361,7 +362,7 @@ test('a job that waits for every visit, and a visit that closes the job, are ref
   const said = refusedAs(after(everyVisit, closes), why);
   assert.equal(
     said,
-    '“Finish” on Visits also does “Close” on the linked Jobs, and “Close” on Jobs waits until every Visits record that links to it is Finished. With two open Visits records, neither could ever do “Finish”. Leave the linked step off and do “Close” by hand, or let the rule only warn.',
+    '“Finish” on Visits also does “Close” on the linked Jobs, and “Close” on Jobs waits until every Visits record that links to it is Finished. With two open Visits records, neither could ever do “Finish”. Leave the linked step off and do “Close” by hand, or let the rule only warn if it is not live yet.',
   );
   assert.equal(refusedAs(after(closes, everyVisit), why), said);
   // "Cancelled" ticked too does not finish either of them.
@@ -425,6 +426,140 @@ test('a job that waits for every visit, and a visit that closes the job, are ref
       ),
     /neither could ever do “Finish”/u,
     'the compiler accepted a rule over many records that waits for itself',
+  );
+});
+
+/** A record type with stages of its own, for the designs of review round 2. */
+const staged = (
+  label: string,
+  states: readonly string[],
+  moves: readonly (readonly [string, string, string, boolean?])[],
+  links: readonly unknown[] = [],
+) => [
+  recordType(label, [{ label: 'Name', type: 'text', required: true }]),
+  ...links,
+  {
+    kind: 'declareLifecycle',
+    entity: entity(`custom_${label.toLowerCase()}`),
+    initial: states[0],
+    states: states.map((state) => ({ label: state })),
+    transitions: moves.map(([name, from, to, cancels]) => ({
+      label: name,
+      from,
+      to,
+      ...(cancels ? { cancels: true } : {}),
+    })),
+  },
+];
+const action = (of: string, name: string) =>
+  `${NS}:operation.${of}_action_${name}`;
+
+test('a stage that is come out of again does not help two begun visits to finish', () => {
+  const calls = (again: boolean) =>
+    staged(
+      'Calls',
+      ['Planned', 'Started', 'Finished', 'Cancelled'],
+      [
+        ['Start', 'Planned', 'Started'],
+        ['Finish', 'Started', 'Finished'],
+        ['Cancel', 'Planned', 'Cancelled', true],
+        ['Call off', 'Started', 'Cancelled', true],
+        ...(again ? ([['Plan again', 'Cancelled', 'Planned']] as const) : []),
+      ],
+      [link(entity('custom_calls'), 'Job', entity(job))],
+    );
+  const rule = {
+    kind: 'guardMove',
+    entity: entity(job),
+    action: 'Close',
+    requires: {
+      kind: 'linkedHereIn',
+      link: relation('custom_calls_job'),
+      states: ['Finished', 'Cancelled'],
+      whenNone: 'allow',
+    },
+  };
+  const closes = {
+    kind: 'addLinkedStep',
+    entity: entity('custom_calls'),
+    action: 'Finish',
+    link: relation('custom_calls_job'),
+    operation: action(job, 'close'),
+  };
+  const why =
+    'two begun visits could never be finished, because one can be planned again';
+  for (const again of [true, false])
+    for (const order of [
+      [rule, closes],
+      [closes, rule],
+    ])
+      assert.match(
+        refusedAs(after(...calls(again), ...order), why),
+        /^“Finish” on Calls also does “Close” on the linked Jobs, and “Close” on Jobs waits until every Calls record that links to it is Finished or Cancelled\. With two open Calls records, neither could ever do “Finish”\./u,
+      );
+  for (const one of [
+    [rule],
+    [closes],
+    [closes, { ...rule, otherwise: 'warn' }],
+  ])
+    assert.equal(after(...calls(true), ...one).status, 'applied');
+});
+
+test('a machine that goes round, free, in repair and free again, does not help two begun repairs', () => {
+  const fixes = relation('custom_fixes_machine');
+  const design = [
+    ...staged(
+      'Machines',
+      ['Free', 'In repair'],
+      [
+        ['Take in', 'Free', 'In repair'],
+        ['Give back', 'In repair', 'Free'],
+      ],
+    ),
+    ...staged(
+      'Fixes',
+      ['Planned', 'Begun', 'Closed'],
+      [
+        ['Begin', 'Planned', 'Begun'],
+        ['Close', 'Begun', 'Closed'],
+      ],
+      [link(entity('custom_fixes'), 'Machine', entity('custom_machines'))],
+    ),
+  ];
+  const step = (own: string, does: string) => ({
+    kind: 'addLinkedStep',
+    entity: entity('custom_fixes'),
+    action: own,
+    link: fixes,
+    operation: action('custom_machines', does),
+  });
+  const [begin, close] = [step('Begin', 'take_in'), step('Close', 'give_back')];
+  const rule = (...states: string[]) => ({
+    kind: 'guardMove',
+    entity: entity('custom_machines'),
+    action: 'Give back',
+    requires: {
+      kind: 'linkedHereIn',
+      link: fixes,
+      states,
+      whenNone: 'allow',
+    },
+  });
+  const why = 'two begun repairs of one machine could never be closed';
+  for (const all of [rule('Closed'), rule('Planned', 'Closed')])
+    for (const order of [
+      [begin, close, all],
+      [all, begin, close],
+      [begin, all, close],
+    ])
+      assert.match(
+        refusedAs(after(...design, ...order), why),
+        /^“Close” on Fixes also does “Give back” on the linked Machines, and “Give back” on Machines waits until every Fixes record that links to it is (?:Planned or )?Closed\. With two open Fixes records, neither could ever do “Close”\./u,
+      );
+  // The last repair is closed, and then somebody gives the machine back.
+  assert.equal(
+    after(...design, begin, rule('Planned', 'Closed')).status,
+    'applied',
   );
 });
 

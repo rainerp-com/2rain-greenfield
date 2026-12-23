@@ -26,6 +26,7 @@ import {
   type LineAnswers,
   type MoveConditionDefinition,
 } from '../../canonical-model/src/move-condition.js';
+import { mutualWaitUnchecked } from '../../canonical-model/src/record-hold.js';
 import { z } from 'zod';
 
 import { VALIDATION_NODE_VERSION } from '../../canonical-model/src/formula-validation.js';
@@ -899,6 +900,10 @@ export function moveConditionSentence(
   ].join(' ');
 }
 
+/** FACTS-1: said to the approver, never left out. */
+export const MUTUAL_WAIT_UNCHECKED =
+  'Not checked: whether actions of these record types could wait for each other for good. There are too many rules and linked steps between them to follow. Try each action once with two open records before you rely on it.';
+
 /** The conditions a change adds or takes off, in words (render.ts). */
 export function moveConditionLines(from: Source, to: Source): string[] {
   const listed = (source: Source) => {
@@ -939,7 +944,24 @@ export function moveConditionLines(from: Source, to: Source): string[] {
   const before = listed(from);
   const said = (one: { actions: string[]; itself: string[] } | undefined) =>
     JSON.stringify([one?.actions, one?.itself]);
-  return [...listed(to)].flatMap(([key, one]) =>
+  /** FACTS-1: a rule or a linked step changed, and there are too many. */
+  const waits = (source: Source) =>
+    JSON.stringify(
+      (source.stateMachines ?? [])
+        .filter((machine) => machine.lifecycle !== 'retired')
+        .flatMap((machine) =>
+          ((machine.transitions ?? []) as Row[]).map((move) => [
+            move.transitionId,
+            move.conditions ?? [],
+            move.linkedSteps ?? [],
+          ]),
+        ),
+    );
+  const unchecked =
+    waits(from) !== waits(to) && mutualWaitUnchecked(to)
+      ? [MUTUAL_WAIT_UNCHECKED]
+      : [];
+  const lines = [...listed(to)].flatMap(([key, one]) =>
     said(before.get(key)) === said(one)
       ? []
       : [
@@ -952,6 +974,7 @@ export function moveConditionLines(from: Source, to: Source): string[] {
           ),
         ],
   );
+  return [...lines, ...unchecked];
 }
 
 /**
