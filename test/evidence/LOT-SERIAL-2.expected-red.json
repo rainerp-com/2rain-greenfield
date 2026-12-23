@@ -261,6 +261,11 @@
           "file": "test/postgres/stock-tracking-many.test.ts",
           "name": "LOT-SERIAL-2 many: the list says how many there are, and number 550 is typed and shipped",
           "expected": "not on hand"
+        },
+        {
+          "file": "test/postgres/stock-tracking-many.test.ts",
+          "name": "LOT-SERIAL-2 many: a number past the list is held, and is then kept for its order",
+          "expected": "not on hand"
         }
       ]
     }
