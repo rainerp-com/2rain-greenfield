@@ -844,6 +844,8 @@ function addOrderedOn(
   const relation = list(work, 'relations').find(
     (r) => !before.has(r.relationId),
   )!;
+  // What was ordered stays ordered: it never keeps the line it was for.
+  relation.archiveBehavior = 'retainReference';
   const expectedId = `${order.replace(':entity.', ':field.')}_expected_on`;
   if (
     expected &&

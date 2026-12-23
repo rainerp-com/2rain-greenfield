@@ -338,7 +338,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       : []),
     ...(targets.recordAdditions?.length
       ? [
-          'Existing record types that can gain clocked time, the cost of taken stock, returns of part of a slip or a customer invoice (changeSet selection recordAdditions; target is the ID; "together" boxes need another one with them):',
+          'Existing record types that can gain clocked time, the cost of taken stock, returns of part of a slip, ordering for their lines or a customer invoice (changeSet selection recordAdditions; target is the ID; "together" boxes need another one with them):',
           ...targets.recordAdditions.map((offer) =>
             JSON.stringify({
               target: offer.entityId,
@@ -353,6 +353,11 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
                     : boxes,
                 {},
               ),
+              ...(offer.orderedOn?.state === 'offered' && {
+                orderedOn: offer.orderedOn.choices.map(
+                  ({ recordType, label }) => ({ recordType, label }),
+                ),
+              }),
               ...(offer.invoice.state === 'offered' && {
                 invoice: offer.invoice.choices.map(
                   ({ amount, amountLabel, customer, customerLabel }) => ({
@@ -1295,6 +1300,7 @@ function recordAdditionChoices(
         offer.timeEntries,
         offer.recordCost,
         offer.partReturns,
+        offer.orderedOn,
         offer.invoice,
       ].some((box) => box?.state === 'offered')
       ? [offer]
@@ -2784,7 +2790,7 @@ const CHANGE_SET_SELECTION_READERS: Readonly<
       .safeParse(selection);
     if (!request.success)
       return invalid(
-        'selection: use only kind, target, timeEntries, recordCost, partReturns and invoice, as described.',
+        'selection: use only kind, target, timeEntries, recordCost, partReturns, orderedOn and invoice, as described.',
       );
     const { kind: _kind, target, ...boxes } = request.data;
     void _kind;

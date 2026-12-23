@@ -1,3 +1,4 @@
+import type { OrderedForGateway } from './ordered-for.js';
 import type { StockNumbersGateway } from './stock-numbers.js';
 import { isDeepStrictEqual } from 'node:util';
 import type {
@@ -736,6 +737,8 @@ export interface SurfaceRuntimeGateways {
   readonly recordInvoiced?: RecordInvoicedGateway;
   /** REPAIR-EDGES-1: the records a bill or invoice was raised from. */
   readonly raisedFrom?: RaisedFromGateway;
+  /** PART-FOR-JOB-1: ordered for a record, and what an order's lines are for. */
+  readonly orderedFor?: OrderedForGateway;
   /** COST-MANY-1: figures of the cost-collecting records that link here. */
   readonly linkedFigures?: LinkedFiguresGateway;
   /** BOOKED-STOCK-1: what bookings hold of one item, or of every item. */
@@ -1114,6 +1117,28 @@ async function besideMargin(
     ...(invoiced && { invoiced }),
     ...(linkedFigures?.types.length && { linkedFigures }),
   };
+}
+
+/** PART-FOR-JOB-1: offered only to somebody who may make such an order and its
+ * lines here; saving it is decided again by those very rights. */
+async function mayMakeOrder(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  orderEntityId: string,
+  company: string,
+): Promise<boolean> {
+  const create = (entityId: string) =>
+    entityId.replace(':entity.', ':operation.') + '_create';
+  return gateways.operationGateway
+    .previewEligibility(
+      view,
+      [create(orderEntityId), create(orderEntityId + '_lines')],
+      company,
+    )
+    .then(
+      (answer) => answer === 'eligible',
+      () => false,
+    );
 }
 
 async function documentEditorPage(
@@ -2231,6 +2256,38 @@ async function renderSurfaceRuntimeWithDataInContext(
             .slipStockPosition?.(view, compositionScope, data.records[0]!)
             .catch(() => null);
           if (slipPosition) data = { ...data, slipPosition };
+        }
+        if (
+          gateways.orderedFor &&
+          compositionScope &&
+          selection.selected.surfaceRole === 'record' &&
+          !url.searchParams.has('print')
+        ) {
+          const page = data.records[0]!;
+          const [supply, purposes] = await Promise.all([
+            gateways.orderedFor
+              .forRecord(view, compositionScope, page)
+              .catch(() => null),
+            gateways.orderedFor
+              .forOrder(view, compositionScope, page)
+              .catch(() => null),
+          ]);
+          data = {
+            ...data,
+            ...(supply && {
+              supply:
+                supply.offered &&
+                !(await mayMakeOrder(
+                  view,
+                  gateways,
+                  supply.orderEntityId,
+                  compositionScope,
+                ))
+                  ? { ...supply, offered: false }
+                  : supply,
+            }),
+            ...(purposes && { purposes }),
+          };
         }
         if (
           compositionScope &&

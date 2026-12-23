@@ -22,6 +22,18 @@ import {
   type LineStockFigures,
   type SlipStockFigures,
 } from '../../../packages/canonical-model/src/line-stock.js';
+import type {
+  OrderPurposes,
+  RecordSupply,
+} from '../../../packages/canonical-model/src/ordered-for.js';
+import {
+  ORDER_FOR,
+  orderForValue,
+  purposeName,
+  purposeWords,
+  SUPPLY_COLUMNS,
+  supplyWords,
+} from './ordered-for.js';
 import {
   linePositionWords,
   slipPositionWords,
@@ -455,6 +467,9 @@ export type SurfaceDataRenderState =
       /** REPAIR-EDGES-1: invoiced from this record; raised from which. */
       readonly invoiced?: RecordInvoiced;
       readonly raisedFrom?: RaisedFromRecords;
+      /** PART-FOR-JOB-1: ordered for this record; what this order is for. */
+      readonly supply?: RecordSupply;
+      readonly purposes?: OrderPurposes;
       /** COST-MANY-1: figures of the cost-collecting records linked here. */
       readonly linkedFigures?: LinkedFigures;
       /** BOOKED-STOCK-1: what bookings hold of the stock shown here. */
@@ -2706,6 +2721,9 @@ function recordAdditionTerms(
   const picked = offers.invoice.choices.find(
     (c) => c.amount === invoice?.amount && c.customer === invoice.customer,
   );
+  const ordered = offers.orderedOn?.choices.find(
+    (c) => c.recordType === additions.orderedOn?.recordType,
+  );
   return (
     (additions.timeEntries
       ? timeEntryTerms(offers.label) +
@@ -2721,6 +2739,10 @@ function recordAdditionTerms(
         (offers.stockCaution && !additions.recordCost
           ? `<p>${escapeHtml(PUT_BACK_ACCOUNTS_CAUTION)}</p>`
           : '')
+      : '') +
+    (ordered
+      ? `<p><strong>What it is short of can be ordered for it.</strong> ${escapeHtml(ordered.sentence)}</p>` +
+        `<p>Each line of <strong>${escapeHtml(ordered.label)}</strong> gains an optional link “For ${escapeHtml(offers.label)}”, and each record of it an optional date, Expected on. What was ordered before this goes live is for nobody.</p>`
       : '') +
     (invoice && picked
       ? customerInvoiceTerms({
@@ -2752,9 +2774,16 @@ function recordAdditionForm(
     timeEntries: time,
     recordCost: cost,
     partReturns: parts,
+    orderedOn: order,
     invoice: bill,
   } = offers;
-  const boxes = [time, cost, bill, ...(parts ? [parts] : [])];
+  const boxes = [
+    time,
+    cost,
+    bill,
+    ...(parts ? [parts] : []),
+    ...(order ? [order] : []),
+  ];
   const box = (
     offer: RecordAdditionOffers['timeEntries'],
     name: string,
@@ -2778,6 +2807,7 @@ function recordAdditionForm(
     ...(time.state === 'present' ? ['clocked time'] : []),
     ...(cost.state === 'present' ? ['the cost of taken stock'] : []),
     ...(parts?.state === 'present' ? ['returns of part of a slip'] : []),
+    ...(order?.state === 'present' ? ['ordering for its lines'] : []),
     ...(bill.state === 'present' ? ['billing of its lines'] : []),
   ];
   return (
@@ -2808,6 +2838,18 @@ function recordAdditionForm(
           given?.partReturns === true,
         )
       : '') +
+    (order?.state === 'offered'
+      ? '<label>Order what its lines are short of on<select name="previewAddOrderedOn"><option value="">Not now</option>' +
+        order.choices
+          .map(
+            (c) =>
+              `<option value="${escapeHtml(c.recordType)}"${c.recordType === given?.orderedOn?.recordType ? ' selected' : ''}>${escapeHtml(c.label)}</option>`,
+          )
+          .join('') +
+        '</select></label>'
+      : order?.state === 'unavailable'
+        ? `<p data-addition-unavailable><strong>Order what its lines are short of:</strong> not possible. ${escapeHtml(order.why ?? '')}</p>`
+        : '') +
     (bill.state === 'offered'
       ? `<details class="draft-more"${invoice ? ' open' : ''}><summary>Customer invoice for its lines</summary>` +
         '<p>Fill in all three fields to bill each unbilled line at its full amount. Leave all three blank to skip invoicing.</p>' +
@@ -2860,6 +2902,7 @@ function recordAdditionControls(additions: RecordAdditions): string {
     previewAddTime: additions.timeEntries && 'yes',
     previewAddCost: additions.recordCost && 'yes',
     previewAddPartReturns: additions.partReturns && 'yes',
+    previewAddOrderedOn: additions.orderedOn?.recordType,
     previewAddBill: invoice?.label,
     previewAddBillPrefix: invoice?.prefix,
     previewAddBillFrom: invoice && `${invoice.amount}|${invoice.customer}`,
@@ -4889,6 +4932,68 @@ export function renderRaisedFrom(context: SurfaceComponentContext): string {
   return `<section class="panel" data-raised-from><h2>Raised from</h2><ul>${items.join('')}</ul>${raised.more ? `<p>And ${String(raised.more)} more.</p>` : ''}</section>`;
 }
 
+/** PART-FOR-JOB-1: what was ordered for this record's lines, what is here for
+ * them, and the way to order the rest. */
+export function renderSupply(context: SurfaceComponentContext): string {
+  const data = context.data?.status === 'READY' ? context.data : undefined;
+  const supply = data?.supply;
+  const record = data?.composition?.record ?? data?.records[0];
+  const words = supply && supplyWords(supply);
+  if (!supply || !words || !record) return '';
+  const page = recordPageOf(context, supply.orderEntityId);
+  const rows = words.rows.map(
+    ({ line, order, cells }) =>
+      `<tr role="row"><th scope="row" role="rowheader">${escapeHtml(line)}</th><td role="cell" data-column-label="Order">${order && page ? `<a href="${escapeHtml(surfaceHref(page, order.recordId, false, context))}">${escapeHtml(order.name)}</a>` : escapeHtml(order?.name ?? '')}</td>${cells.map((cell, k) => `<td role="cell" data-column-label="${SUPPLY_COLUMNS[k + 2]!}">${escapeHtml(cell)}</td>`).join('')}</tr>`,
+  );
+  const form = supply.offered
+    ? context.surfaces?.find(
+        (surface) =>
+          surface.lifecycle === 'active' &&
+          surface.surfaceRole === 'form' &&
+          surface.documentEditor &&
+          surfaceSourceEntityId(context.view, surface) === supply.orderEntityId,
+      )
+    : undefined;
+  const link = (recordId: string | undefined, label: string) =>
+    `<a class="secondary-action" href="${escapeHtml(`${surfaceHref(form!, recordId, false, context)}&${ORDER_FOR}=${encodeURIComponent(orderForValue(record))}`)}">${escapeHtml(label)}</a>`;
+  const drafts = supply.status === 'ready' ? supply.drafts : [];
+  return `<section class="panel" data-ordered-for="${supply.status}"><h2>Ordered for this record</h2>${
+    rows.length
+      ? `<div class="data-table-wrap"><table class="review-pairs" role="table"><thead role="rowgroup"><tr role="row">${SUPPLY_COLUMNS.map((column) => `<th scope="col" role="columnheader">${column}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows.join('')}</tbody></table></div>`
+      : ''
+  }${words.notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('')}${
+    form
+      ? `<p>${link(undefined, 'Order for this')}</p>${drafts.length ? `<p>Or add it to an order that is still a draft: ${drafts.map((draft) => link(draft.recordId, draft.name)).join(' ')}</p>` : ''}`
+      : ''
+  }</section>`;
+}
+
+/** PART-FOR-JOB-1: which record each line of this order is bought for. */
+export function renderPurposes(context: SurfaceComponentContext): string {
+  const purposes =
+    context.data?.status === 'READY' ? context.data.purposes : undefined;
+  if (!purposes || (purposes.status === 'ready' && !purposes.lines.length))
+    return '';
+  const body =
+    purposes.status === 'withheld'
+      ? '<p>Not shown to you.</p>'
+      : `<ul>${purposes.lines
+          .map((line) => {
+            const page =
+              line.record && recordPageOf(context, line.record.entityId);
+            const name =
+              line.record &&
+              `${line.record.name}, line ${String(line.record.lineNumber)}`;
+            return `<li>${escapeHtml(purposeName(line))}: ${
+              name
+                ? `for ${page ? `<a href="${escapeHtml(surfaceHref(page, line.record!.recordId, false, context))}">${escapeHtml(name)}</a>` : escapeHtml(name)}. `
+                : ''
+            }${escapeHtml(purposeWords(line))}</li>`;
+          })
+          .join('')}</ul>`;
+  return `<section class="panel" data-order-purposes="${purposes.status}"><h2>What these lines are for</h2>${body}</section>`;
+}
+
 /** REPAIR-EDGES-1: what was invoiced from the record, beside its costs. */
 export function renderInvoiced(context: SurfaceComponentContext): string {
   const data = context.data?.status === 'READY' ? context.data : undefined;
@@ -5393,6 +5498,8 @@ function renderSections(context: SurfaceComponentContext): string {
         renderRaisedFrom(context) +
         renderBookedStock(context.data.bookedStock) +
         renderLinePosition(context.data.linePosition) +
+        renderSupply(context) +
+        renderPurposes(context) +
         renderSlipPosition(context.data.slipPosition) +
         renderChargeSources(context.data.chargeSources) +
         renderRecordInquirySection(context.data.inquirySection) +

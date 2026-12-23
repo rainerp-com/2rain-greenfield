@@ -327,7 +327,10 @@ export async function partForRecordWorld(
         name,
         currency: 'CAD',
         // Yesterday noon of the company's own day.
-        received_at: `${companyDay(-1)}T12:00`,
+        received_at: {
+          schemaVersion: 'northstar.date-time-value/v1',
+          civil: `${companyDay(-1)}T12:00`,
+        },
       },
       { source, location: main },
     );

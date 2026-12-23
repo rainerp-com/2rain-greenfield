@@ -5,6 +5,12 @@ import {
 } from '../../../packages/runtime/src/civil-date.js';
 import { addressFromForm } from './address-field.js';
 import { renderLayoutSection, surfaceHref } from './component-registry.js';
+import {
+  offerNotice,
+  ORDER_FOR,
+  ORDER_FOR_UNREAD,
+  readOrderFor,
+} from './ordered-for.js';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import {
@@ -32,6 +38,7 @@ import type {
 import {
   readCompiledSurfaceDataBinding,
   readCompiledSurfaceManifest,
+  surfaceSourceEntityId,
   type CompiledLogicalField,
   type CompiledSurfaceDefinition,
   type CompiledSurfaceField,
@@ -478,6 +485,46 @@ async function editorResponse(
     }
     return draft;
   };
+  /**
+   * PART-FOR-JOB-1: the form was opened from a record that is short of
+   * something. Its lines start in the form, unsaved, each naming the record's
+   * line; the person changes or removes them and saves with their own right.
+   * Only fields this form has are filled.
+   */
+  const fillForRecord = async (draft: Buffer) => {
+    const asked = readOrderFor(url.searchParams.get(ORDER_FOR));
+    const type = surfaceSourceEntityId(view, recordRead);
+    if (!asked || !scope || !type || !gateways.orderedFor) return;
+    const offer = await gateways.orderedFor
+      .offer(view, scope, type, asked)
+      .catch(() => null);
+    if (!offer) {
+      draft.notice = `<div role="status" class="draft-note" data-order-for><p>${h(ORDER_FOR_UNREAD)}</p></div>`;
+      return;
+    }
+    const known = new Set<string>(
+      [...definition.lineFields, ...(definition.lineRelations ?? [])].map(
+        (field) => field.fieldId,
+      ),
+    );
+    const links = new Set<string>(
+      (definition.headerRelations ?? []).map((field) => field.fieldId),
+    );
+    if (!draft.header.record)
+      for (const [id, value] of Object.entries(offer.header))
+        if (links.has(id)) draft.header.values[id] = value;
+    const filled = [];
+    for (const line of offer.lines) {
+      const added = await newRow(definition.lineFields);
+      for (const [id, value] of Object.entries(line.values))
+        if (known.has(id)) added.values[id] = value;
+      filled.push(added);
+    }
+    // A new order starts with one empty line; these take its place.
+    if (filled.length)
+      draft.lines = draft.header.record ? [...draft.lines, ...filled] : filled;
+    draft.notice = `<div role="status" class="draft-note" data-order-for><p>${h(offerNotice(offer))}</p></div>`;
+  };
   let buffer: Buffer;
   if (submission?.draftSession) {
     buffer = continuation!;
@@ -531,6 +578,7 @@ async function editorResponse(
         )
       ).map((value) => row(value));
     else buffer.lines.push(await newRow(definition.lineFields));
+    await fillForRecord(buffer);
     buffers.set(buffer.id, buffer);
   }
   const manualValue = (draft: DraftRow, id: string) => {

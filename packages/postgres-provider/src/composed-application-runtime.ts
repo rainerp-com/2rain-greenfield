@@ -1,3 +1,4 @@
+import { orderedForRead } from './ordered-for-read.js';
 import { customCatalogOverride } from '../../runtime/src/priced-customer.js';
 import { releaseScopeLockKey } from './verification-leftovers.js';
 import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
@@ -312,6 +313,8 @@ export interface ComposedApplicationRuntime {
   /** REPAIR-EDGES-1: a bill's stored link to its source, read both ways. */
   readonly recordInvoiced: ReturnType<typeof recordInvoicedRead>;
   readonly raisedFrom: ReturnType<typeof raisedFromRead>;
+  /** PART-FOR-JOB-1: what was ordered for a record, and what an order is for. */
+  readonly orderedFor: ReturnType<typeof orderedForRead>;
   /** COST-MANY-1: figures of the cost-collecting records that link here. */
   readonly linkedFigures: ReturnType<typeof recordLinkedFiguresRead>;
   /** LOT-SERIAL-2: the lot and serial switch, and the item page's note. */
@@ -652,6 +655,7 @@ export async function createComposedApplicationRuntime(
         storedInvoiceLinks(runtimePool),
       ),
       raisedFrom: raisedFromRead(queryGateway, storedInvoiceLinks(runtimePool)),
+      orderedFor: orderedForRead(queryGateway, runtimePool),
       linkedFigures: recordLinkedFiguresRead(
         queryGateway,
         recordInvoicedRead(queryGateway, storedInvoiceLinks(runtimePool)),

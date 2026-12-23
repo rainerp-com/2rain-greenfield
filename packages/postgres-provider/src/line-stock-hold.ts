@@ -1462,6 +1462,75 @@ export async function planLineStockArrivals(
   return plans;
 }
 
+/**
+ * PART-FOR-JOB-1: for the record's page and the order's form, without a lock:
+ * per line of the record its item, its place, what is held for it now, and
+ * what is free of each item at each place. The caller has checked that the
+ * person may read stock and reservations; every write decides again.
+ */
+export async function arrivalStockFacts(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  binding: LineStockBinding,
+  scope: Scope,
+  company: string,
+  hostId: string,
+): Promise<{
+  readonly lines: ReadonlyMap<
+    string,
+    { readonly shelf: string | null; readonly held: string }
+  >;
+  readonly free: ReadonlyMap<string, string>;
+}> {
+  const cols = holdColumns(target);
+  if (!cols) throw new Error('line-stock hold storage is missing');
+  const { lines } = await readLines(
+    client,
+    target,
+    new LineStockStorage(target),
+    binding,
+    hostId,
+    company,
+  );
+  const held = await client.query<{ line: string; quantity: string }>(
+    `SELECT ${cols.line} AS line, trim_scale(sum(${cols.quantity}))::text AS quantity
+       FROM ${cols.table}
+      WHERE tenant_id = $1 AND environment_id = $2 AND ${cols.company} = $3
+        AND ${cols.record} = $4 AND ${cols.orderLine} IS NULL
+        AND ${cols.state} = ANY($5::text[]) AND archived_at IS NULL
+      GROUP BY 1`,
+    [scope.tenantId, scope.environmentId, company, hostId, cols.live],
+  );
+  const holds = new Map(held.rows.map((r) => [r.line, r.quantity]));
+  const free = new Map<string, string>();
+  for (const { item, location } of lines) {
+    if (!item || !location) continue;
+    const shelf = lineStockHoldIdentityKey(item, location);
+    if (!free.has(shelf))
+      free.set(
+        shelf,
+        fulfillmentDecimal(
+          await freeAt(client, cols, scope, company, item, location),
+        ),
+      );
+  }
+  return {
+    lines: new Map(
+      lines.map((l) => [
+        l.id,
+        {
+          shelf:
+            l.item && l.location
+              ? lineStockHoldIdentityKey(l.item, l.location)
+              : null,
+          held: holds.get(l.id) ?? '0',
+        },
+      ]),
+    ),
+    free,
+  };
+}
+
 /** Whether a change of this record can leave a line holding too much. */
 export const holdsArrivalsFor = (catalog: unknown, entityId: string): boolean =>
   lineStockBindings(catalog).some(

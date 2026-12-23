@@ -1,3 +1,4 @@
+import { orderedOnSentence } from './ordered-on-words.js';
 import { PART_RETURNS_SENTENCE } from '../../canonical-model/src/line-stock.js';
 import {
   BY_NAME_COPIES_SENTENCE,
@@ -3350,6 +3351,34 @@ function partReturns(
   return back !== undefined && posting?.lines !== undefined;
 }
 
+/** PART-FOR-JOB-1: what ordering for this take's lines means, or nothing. */
+function orderedOnDiff(
+  definition: DiffDefinition,
+  take: Json | undefined,
+): string | undefined {
+  const host = (take?.lineStock as Json | undefined)?.host as Json | undefined;
+  const on = host?.orderedOn as Json | undefined;
+  const relation = (id: unknown) =>
+    definition.relations?.find((r) => r.relationId === id);
+  const line = (relation(on?.relation)?.sourceEntity as Json | undefined)
+    ?.targetId;
+  const order = (
+    definition.relations?.find(
+      (r) =>
+        r.ownership === 'parentScopedChild' &&
+        (r.sourceEntity as Json).targetId === line,
+    )?.targetEntity as Json | undefined
+  )?.targetId;
+  return on && order !== undefined
+    ? orderedOnSentence(
+        definition,
+        String(host!.entity),
+        String(order),
+        on as never,
+      )
+    : undefined;
+}
+
 function lineStockSentences(
   from: DiffDefinition,
   to: DiffDefinition,
@@ -3417,6 +3446,12 @@ function lineStockSentences(
         out.push(
           `From now on part of a slip of a "${host}" can come back. ${PART_RETURNS_SENTENCE} What is back already stays back.`,
         );
+      const ordered = orderedOnDiff(to, take);
+      if (
+        ordered &&
+        ordered !== orderedOnDiff(from, lineStockDraftOf(from, slip))
+      )
+        out.push(ordered);
       continue;
     }
     const takeLabel = String(take.label);
@@ -3437,6 +3472,8 @@ function lineStockSentences(
       `While a slip waits, the lines of that ${host} cannot be changed${guarded ? ' and it cannot be moved back to where it started' : ''}. Nobody can make or change a slip by hand.`,
     );
     if (partReturns(to, take)) out.push(PART_RETURNS_SENTENCE);
+    const ordered = orderedOnDiff(to, take);
+    if (ordered) out.push(ordered);
     // COST-OBJECT-SOURCES-1
     if (block.costObjectLink !== undefined)
       out.push(

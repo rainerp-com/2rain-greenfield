@@ -46,24 +46,24 @@ import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operatio
 const MAXIMUM_SLIPS = 100;
 const MAXIMUM_ROWS = 1000;
 
-const unavailable = (): never => {
+export const unavailable = (): never => {
   throw new Error('LINE_STOCK_FIGURES_UNAVAILABLE');
 };
-const queryOf = (entityId: string) =>
+export const queryOf = (entityId: string) =>
   `${entityId.replace(':entity.', ':query.')}_list`;
-const getOf = (entityId: string) =>
+export const getOf = (entityId: string) =>
   `${entityId.replace(':entity.', ':query.')}_get`;
-const fieldOf = (entityId: string, suffix: string) =>
+export const fieldOf = (entityId: string, suffix: string) =>
   `${entityId.replace(':entity.', ':field.')}_${suffix}`;
 
-function cell(row: SemanticRecordDto, fieldId: string): string | null {
+export function cell(row: SemanticRecordDto, fieldId: string): string | null {
   if (row.withheldFieldIds?.includes(fieldId) || !(fieldId in row.values))
     return unavailable();
   const value = row.values[fieldId];
   return value === null || value === undefined ? null : String(value);
 }
 /** A fact that is only words beside a figure: null when it is not readable. */
-const readable = (row: SemanticRecordDto, fieldId: string): string | null => {
+export const readable = (row: SemanticRecordDto, fieldId: string): string | null => {
   const value = row.withheldFieldIds?.includes(fieldId)
     ? null
     : row.values[fieldId];
@@ -72,9 +72,9 @@ const readable = (row: SemanticRecordDto, fieldId: string): string | null => {
 const required = (value: string | null | undefined): string =>
   value === null || value === undefined || value === '' ? unavailable() : value;
 /** A stored decimal arrives at its column's scale; its value is kept exactly. */
-const exact = (value: string | null) =>
+export const exact = (value: string | null) =>
   value !== null && value.includes('.') ? value.replace(/\.?0+$/u, '') : value;
-const linked = (row: SemanticRecordDto, relationId: string) =>
+export const linked = (row: SemanticRecordDto, relationId: string) =>
   row.relationLabels?.[relationId];
 
 /** A few reads at a time: a page never takes every pool connection at once. */
@@ -328,7 +328,7 @@ async function billedQuantities(
 }
 
 /** The person's own reads these tables are made of. */
-function listsOf(
+export function listsOf(
   queries: Pick<SemanticQueryGateway, 'invoke'>,
   view: RequestRuntimeView,
   company: string,
@@ -494,7 +494,7 @@ async function returnedOf(
   return { whole, back, notAgain };
 }
 
-async function figuresOf(
+export async function figuresOf(
   queries: Pick<SemanticQueryGateway, 'invoke'>,
   view: RequestRuntimeView,
   company: string,
