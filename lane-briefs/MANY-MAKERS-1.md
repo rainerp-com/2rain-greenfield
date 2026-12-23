@@ -11,3 +11,8 @@ NEVER in this public repository: a name, a file or a number of any other product
 STOP AND ASK (push `docs(MANY-MAKERS-1): STOP, a question`): a new or wider right, a new ledger account, tax, anything that posts or sends without a person's yes.
 NUMBERS: migration 0292 only if needed; reader 199 only if needed. New PostgreSQL files: pack-postgres-shards, then regen-shared.
 Push early and often. Push the code alone as `fix(MANY-MAKERS-1): code final`; the review starts there. Then gates, controls red, record (at most 80 lines). No PR, never main, never force.
+
+## Rulings on the design read (21:15Z)
+Migration numbers: take the next free number after the ones on your base, without a gap; the join renumbers. The design read is on claude/review-MANY-MAKERS-1 (line 1 says REVISE only because the script knows no other word: it is GO). Every numbered change there is to be built, plus:
+- You join BEFORE EVERY-LINKED-1: keep `docgen-bill.ts` changes small and push your code final early.
+- Change 3 is wrong money that is possible TODAY: refuse it in the database for every new bill, whatever change made the buttons, in words that name the other bill; old bills stay as they are, and one read lists the ones that already stand twice.
