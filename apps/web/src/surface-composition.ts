@@ -111,7 +111,7 @@ import {
 import { operationMessageRef } from './gateway-error-codes.js';
 import { plainRefusalSentence } from './plain-refusals.js';
 import {
-  closeStoppedByReversals,
+  closeStoppedWords,
   reversalStopsClose,
   type JournalReversalsGateway,
 } from './journal-reversal.js';
@@ -7184,17 +7184,23 @@ async function submitTaskStage(
           const company = current.data.record.recordId;
           const asked = current.stepInputs[0]?.arguments as
             Readonly<Record<string, unknown>> | undefined;
-          const words = await closeStoppedByReversals(
+          const words = await closeStoppedWords(
             view,
             gateways.journalReversals,
             company,
             asked?.date,
-            ({ entityId, recordId }) => {
-              const page = lineRecordPage(view, entityId);
-              return page ? linePageHref(view, page, recordId, company) : null;
-            },
           );
-          return taskDocument(() => words + previewInputs() + back);
+          const items = words.journals.map((journal) => {
+            const page = lineRecordPage(view, journal.entityId);
+            const name = page
+              ? `<a href="${h(linePageHref(view, page, journal.recordId, company))}">${h(journal.name)}</a>`
+              : h(journal.name);
+            return `<li>${name}${h(journal.when)}</li>`;
+          });
+          return taskDocument(
+            () =>
+              `<div role="alert" data-close-stopped="reversals"><p>${h(words.why)}</p>${items.length ? `<ul>${items.join('')}</ul>` : ''}${words.more ? `<p>${h(words.more)}</p>` : ''}<p>${h(words.wayOut)}</p></div>${previewInputs()}${back}`,
+          );
         }
         // BILL-TAKEN-1: the first step's engine said no, in its own words.
         const words =

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-162 (estimate 60 s)
+// postgres-suite: postgres-173 (estimate 50 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -140,14 +140,6 @@ test('a journal that was to be reversed is reversed by hand, once, and the month
               ([, cell]) => cell,
             ),
           );
-          assert.deepEqual(
-            rows,
-            [
-              ['6000', '', '350.00', 'Unit 17'],
-              ['1000', '350.00', '', ''],
-            ],
-            'the review does not show the exact opposite of the entry',
-          );
           assert.equal(
             (await books.stored(draft)).length,
             1,
@@ -171,6 +163,14 @@ test('a journal that was to be reversed is reversed by hand, once, and the month
             ),
           };
           assert.deepEqual(await books.stored(draft), [original, mirror]);
+          assert.deepEqual(
+            rows,
+            [
+              ['6000', '', '350.00', 'Unit 17'],
+              ['1000', '350.00', '', ''],
+            ],
+            'the review does not show the exact opposite of the entry',
+          );
           // The same press again, and a new look: nothing more to post.
           await visit(journal, confirm);
           assert.deepEqual(await books.stored(draft), [original, mirror]);

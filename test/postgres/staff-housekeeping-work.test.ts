@@ -1,4 +1,4 @@
-// postgres-suite: postgres-83 (estimate 12 s)
+// postgres-suite: postgres-178 (estimate 12 s)
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -190,7 +190,11 @@ test('named housekeeping works for its own environment, and one failure stops no
           'accepted, they are ended here and nowhere else',
           async () => {
             const accepted = worker(['bookings', 'bookingBacklog']);
-            assert.match(await accepted.pass(), /"waiting":1,/u);
+            assert.match(
+              await accepted.pass(),
+              /"waiting":1,/u,
+              'the old hold is no longer there to be accepted',
+            );
             assert.deepEqual(await states(old), ['hold']);
             assert.match(
               await accepted.pass(),

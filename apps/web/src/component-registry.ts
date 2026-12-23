@@ -1,5 +1,5 @@
 import {
-  renderJournalReversal,
+  journalReversalWords,
   type JournalReversalPanel,
 } from './journal-reversal.js';
 import {
@@ -5481,6 +5481,21 @@ export function renderSupply(context: SurfaceComponentContext): string {
   }</section>`;
 }
 
+/** SIGNIN-CARE-1: the reversal this journal named, still to be posted, and
+ * from its day the press that reviews it. */
+function renderJournalReversal(context: SurfaceComponentContext): string {
+  const data = context.data?.status === 'READY' ? context.data : undefined;
+  const reversal = data?.journalReversal;
+  const record = data?.records[0];
+  if (!reversal || !record) return '';
+  const { sentence, press } = journalReversalWords(reversal);
+  return `<section class="panel" data-journal-reversal="${reversal.due ? 'due' : 'later'}"><h2>Reversal of this journal</h2><p>${escapeHtml(sentence)}</p>${
+    press
+      ? `<form method="post" action="${escapeHtml(surfaceHref(context.surface, record.recordId, false, context))}"><input type="hidden" name="operationId" value="${escapeHtml(reversal.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(record.recordId)}"><button class="secondary-action" type="submit">${escapeHtml(press)}</button></form>`
+      : ''
+  }</section>`;
+}
+
 /** HAS-NOW-1: who has this record now, and what this record still has. */
 export function renderHasNow(context: SurfaceComponentContext): string {
   const now =
@@ -6082,15 +6097,7 @@ function renderSections(context: SurfaceComponentContext): string {
       ? (context.data.recordNote
           ? `<p class="panel" data-record-note>${escapeHtml(context.data.recordNote)}${context.data.recordNoteHref ? ` <a href="${escapeHtml(context.data.recordNoteHref)}">Where did a number go</a>` : ''}</p>`
           : '') +
-        renderJournalReversal(context.data.journalReversal, {
-          action: surfaceHref(
-            context.surface,
-            context.data.records[0]?.recordId,
-            false,
-            context,
-          ),
-          recordId: context.data.records[0]?.recordId ?? '',
-        }) +
+        renderJournalReversal(context) +
         renderDueBooked(context) +
         renderDuePanel(context) +
         renderRaisedFrom(context) +

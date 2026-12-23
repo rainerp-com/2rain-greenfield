@@ -4,7 +4,7 @@ import { staffHousekeeping } from '../../apps/api/src/staff-housekeeping.js';
 import { draftLinkedDocument } from '../../packages/customization/src/index.js';
 import { composeSteps } from '../helpers/three-in-one-setup.js';
 import {
-  closeStoppedByReversals,
+  closeStoppedWords,
   reversalStopsClose,
 } from '../../apps/web/src/journal-reversal.js';
 
@@ -85,19 +85,15 @@ test('the refused close says what to do also when the journals cannot be read', 
           }),
   });
   const words = (total: number) =>
-    closeStoppedByReversals(
-      {} as never,
-      read(total),
-      'company',
-      '2026-01-31',
-      () => null,
-    );
-  assert.match(
-    await words(3),
-    /<li>Journal entry 7, to be reversed on 2026-01-31<\/li><\/ul><p>And 2 more\./u,
+    closeStoppedWords({} as never, read(total), 'company', '2026-01-31');
+  const named = await words(3);
+  assert.deepEqual(
+    named.journals.map(({ name, when }) => name + when),
+    ['Journal entry 7, to be reversed on 2026-01-31'],
   );
+  assert.equal(named.more, 'And 2 more.');
   const unread = await words(-1);
-  assert.match(unread, /The books were not closed\. A journal was to be/u);
-  assert.match(unread, /choose Review the reversal/u);
-  assert.doesNotMatch(unread, /<ul>/u);
+  assert.match(unread.why, /The books were not closed\. A journal was to be/u);
+  assert.match(unread.wayOut, /choose Review the reversal/u);
+  assert.deepEqual([unread.journals, unread.more], [[], null]);
 });

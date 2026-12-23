@@ -33,6 +33,11 @@
           "file": "test/postgres/staff-housekeeping-work.test.ts",
           "name": "old bookings: the first pass counts them and ends none, now or later",
           "expected": "an old hold was ended though only counted"
+        },
+        {
+          "file": "test/postgres/staff-housekeeping-work.test.ts",
+          "name": "accepted, they are ended here and nowhere else",
+          "expected": "the old hold is no longer there to be accepted"
         }
       ]
     },
