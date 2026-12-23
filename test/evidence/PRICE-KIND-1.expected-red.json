@@ -15,7 +15,27 @@
         {
           "file": "test/unit/price-kind.test.ts",
           "name": "the closest set wins, whatever was published last",
-          "expected": "the closest of 8 was not charged"
+          "expected": "'2000' !== '1000'"
+        },
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "a price agreed for one thing is never charged for another, and never replaced in silence",
+          "expected": "Missing expected exception"
+        },
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "with nothing billed any more, a price agreed since wins over the old pins; one taken back does not come back",
+          "expected": "0 !== 1"
+        },
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "agreed once a week is billed: it counts from there, and taken back from its own day",
+          "expected": "'120000' !== '70000'"
+        },
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "the prices found at the hand-over stay; what is published later is for others",
+          "expected": "'60000' !== '1500'"
         }
       ]
     },
@@ -32,12 +52,12 @@
         {
           "file": "test/unit/price-kind.test.ts",
           "name": "a price left out is not offered: the brief’s two kinds, by hand",
-          "expected": "large, 3 days"
+          "expected": "'21000' !== '60000'"
         },
         {
           "file": "test/unit/price-kind.test.ts",
           "name": "gaps from the list: only when the rule says so, only the missing price, and both sets are pinned",
-          "expected": "'27000'"
+          "expected": "'27000' !== '60000'"
         }
       ]
     },
@@ -88,7 +108,7 @@
         {
           "file": "test/unit/price-kind.test.ts",
           "name": "agreed once a week is billed: it counts from there, and taken back from its own day",
-          "expected": "'70000'"
+          "expected": "'120000' !== '70000'"
         }
       ]
     },
@@ -105,7 +125,7 @@
         {
           "file": "test/unit/price-kind.test.ts",
           "name": "with nothing billed any more, a price agreed since wins over the old pins; one taken back does not come back",
-          "expected": "'60000'"
+          "expected": "'50000' !== '60000'"
         }
       ]
     },
@@ -122,7 +142,7 @@
         {
           "file": "test/unit/price-kind.test.ts",
           "name": "the prices found at the hand-over stay; what is published later is for others",
-          "expected": "'60000'"
+          "expected": "'300' !== '60000'"
         }
       ]
     },
@@ -156,7 +176,7 @@
         {
           "file": "test/unit/price-kind.test.ts",
           "name": "a rule that prices by nothing keeps its reader; one that does needs the new one",
-          "expected": "206"
+          "expected": "161 !== 206"
         }
       ]
     },
