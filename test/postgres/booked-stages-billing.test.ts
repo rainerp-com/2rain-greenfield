@@ -1,4 +1,4 @@
-// postgres-suite: postgres-261 (estimate 270 s)
+// postgres-suite: postgres-260 (estimate 270 s)
 /**
  * BOOKED-STAGES-1 (review round 1, B1) on PostgreSQL: the hours really used
  * differ from the dates of a contracted record. Generate charges refuses and
@@ -616,6 +616,29 @@ test(
           assert.match(await charge, /SEMANTIC_OPERATION_INPUT_INVALID/u);
           assert.deepEqual(await billed(record), []);
           await notBilledHere(visit, record, FROM_QUOTE);
+          // BATCH-258 (BILL-AT-CAP-1): "Ready to bill" says why a quote is not
+          // charged, in the stage's own words, and Cancel still names the amount.
+          const list = new URL('/', f.app.baseUrl);
+          list.searchParams.set('surface', id(`surface.${visit}_list`));
+          list.searchParams.set(
+            id(`parameter.${visit}_list_legal_entity_scope`),
+            company,
+          );
+          list.searchParams.set('ready', '1');
+          const ready = await fetch(list, {
+            headers: { cookie: 'northstar-demo-actor=manager' },
+          });
+          const stopped =
+            /<section class="panel" aria-label="Not charged now">[\s\S]*?<\/section>/u.exec(
+              await ready.text(),
+            )?.[0] ?? '';
+          assert.ok(
+            stopped.includes(record) &&
+              /Charges are generated only while this record is “Contracted” or “Closed”; it is “Quote”\./u.test(
+                stopped,
+              ),
+            'the list does not say why a quote is not charged: ' + stopped,
+          );
           assert.match(
             await confirming(visit, record, 'cancel_quote'),
             /Not billed yet: CAD 45\.00 before tax\. Charges are generated only while this record is “Contracted” or “Closed”: after this it can never be billed\. You can still confirm\./u,

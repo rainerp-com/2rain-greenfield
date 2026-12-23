@@ -50,6 +50,7 @@ test('a count of one location starts from posted stock, is reviewed against the 
       {
         Line: '1',
         Product: 'Field notebook',
+        'Lot or serial': '—',
         Expected: '6',
         'Physical count': '—',
         Variance: '—',

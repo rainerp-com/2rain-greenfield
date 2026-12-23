@@ -465,8 +465,8 @@
       "name": "bs1-charged-as-a-quote",
       "claim": "Charges are generated only in the stage that books and after it, whichever way they are asked for (silent harm: a customer billed on dates and prices nobody approved or signed). The mutation removes the server's condition.",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "  if (stopped) refused(`Nothing was drafted. ${stopped.sentence}`);",
-      "replacement": "  if (stopped === undefined) refused('Nothing was drafted.');",
+      "original": "  return stopped ? stopped.sentence : null;",
+      "replacement": "  return stopped === undefined ? 'never' : null;",
       "test": {
         "files": ["test/postgres/booked-stages-billing.test.ts"]
       },

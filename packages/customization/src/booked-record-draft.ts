@@ -46,6 +46,7 @@ import {
 import {
   EACH_PERIOD_WORDS,
   PRICE_LENGTH_WORDS,
+  PRICE_REACHED_WORDS,
   PRICING_WINDOW_WORDS,
 } from './pricing-window-words.js';
 import { oncePerRelease } from './release-authored.js';
@@ -169,24 +170,33 @@ export const PRICE_UNIT_WORDS: Record<PriceUnit, string> = {
   hour: 'per hour',
   day: 'per day',
   week: 'per week',
-  fourWeek: 'per 4 weeks',
+  fourWeek: 'per 4 weeks (28 days)',
   month: 'per month',
   atStart: 'once, at the start',
   atEnd: 'once, at the end',
 };
 
-export const PRICE_SCHEDULES = ['end', 'days7', 'days28', 'month'] as const;
+export const PRICE_SCHEDULES = [
+  'end',
+  'days28Reached',
+  'days7',
+  'days28',
+  'month',
+] as const;
 export type PriceSchedule = (typeof PRICE_SCHEDULES)[number];
 export const isPriceSchedule = (value: unknown): value is PriceSchedule =>
   PRICE_SCHEDULES.some((schedule) => schedule === value);
 export const PRICE_SCHEDULE_WORDS: Record<PriceSchedule, string> = {
   end: 'Once, when it has ended',
+  days28Reached:
+    'At least every 28 days, and as soon as the 28-day price is reached',
   days7: 'Every 7 days from the start',
   days28: 'Every 28 days from the start',
   month: 'Every month from the start',
 };
 const SCHEDULES = {
   end: { kind: 'onServiceEnd' },
+  days28Reached: { kind: 'fixedDays', days: 28, orWhen: 'priceReached' },
   days7: { kind: 'fixedDays', days: 7 },
   days28: { kind: 'fixedDays', days: 28 },
   month: { kind: 'anniversary', months: 1 },
@@ -688,6 +698,18 @@ const windowOf = (
       ? 'fourWeek'
       : undefined;
 
+/** BILL-AT-CAP-1: when a rule is billed if the form leaves it open. A price
+ * for 4 weeks beside others is the usual long price: at least every 28 days,
+ * and as soon as that price is reached. Any other rule: once, at the end. */
+export const usualPriceSchedule = (
+  choice: Pick<PriceRuleChoice, 'unit' | 'also' | 'eachPeriod'>,
+): PriceSchedule =>
+  choice.also?.length &&
+  !choice.eachPeriod &&
+  [choice.unit, ...choice.also].includes('fourWeek')
+    ? 'days28Reached'
+    : 'end';
+
 /** The rate plan of a rule: one component, one money slot for each price.
  * Several time prices state no way to combine them, which is the engine's
  * cheapest combination, over the whole time as one stretch (`serviceTerm`).
@@ -860,6 +882,15 @@ export function draftPriceRule(
   if (binding.length > NAME_LIMIT || !/^[a-z][a-z0-9_]*$/u.test(binding))
     return sentence(
       `Name the price rule in at most ${String(NAME_LIMIT)} letters, digits and spaces, starting with a letter, such as Daily rate.`,
+    );
+  if (
+    choice.schedule === 'days28Reached' &&
+    (priceRuleUnits(choice).length < 2 ||
+      !priceRuleUnits(choice).includes('fourWeek') ||
+      choice.eachPeriod)
+  )
+    return sentence(
+      'Billing as soon as the 28-day price is reached needs a price per 4 weeks (28 days) beside another time price in this rule, priced as one stretch. Add it, or choose another time to bill.',
     );
   const plans = ((authored as Json).billingPlans as Json[] | undefined) ?? [];
   if (plans.some((p) => slug(String(p.id)) === binding))
@@ -1194,6 +1225,7 @@ export function priceRuleSentences(
         ]
       : []),
     `When it is billed: ${PRICE_SCHEDULE_WORDS[choice.schedule].toLowerCase()}. Days are counted in ${choice.zone.trim()}.`,
+    ...(choice.schedule === 'days28Reached' ? [PRICE_REACHED_WORDS] : []),
     'newLabel' in choice.invoice
       ? `Create ${invoice} with number prefix ${choice.invoice.prefix}. Issuing it debits receivables and credits revenue.`
       : `Its charges go onto a draft ${invoice}.`,

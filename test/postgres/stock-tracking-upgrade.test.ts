@@ -30,7 +30,10 @@ import {
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { closeFixtureApp } from '../helpers/close-fixture-app.js';
 import { governedStorageTarget } from '../helpers/governed-storage-target.js';
-import { withEphemeralPostgres } from '../helpers/postgres.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
 import {
   seatStaffAccount,
   switchStockTracking,
@@ -394,6 +397,7 @@ test(
           await closeFixtureApp(after, 'stock-tracking-upgrade-after');
         }
       },
+      LINEAGE_INSTALL_VOLUME,
     );
   },
 );
