@@ -1,56 +1,62 @@
 Verdict: REVISE
-67d934fb44daaacb17aef675a9fd6145b81b2ffa
+7854c738e3db812a1b004c85899b4ab24f43b1aa
 
-Round 1. (fec9e6df6, pushed meanwhile, changes only the record: it fills in the gates. No code differs.) Read: the packet's own commits eb37f3177..67d934fb4 and what the merge changed by hand. I ran only pure functions of this SHA in a folder of my own (node directly, no pnpm, no database).
-The cheapest-price search is right, every way of billing in pieces ends at the same total, and old rules are byte for byte the same. Two small things must change first. Both are about WHICH prices a long hire gets, which this packet newly fixes to one single moment.
+Round 2. Read: the packet's own commits after 67d934fb4 and the hand part of the merge of BATCH-254 27350d567 (only the shard list). Pure functions of this SHA were run in a folder of my own (node directly, no pnpm, no database).
+Round 1 is answered: B1, B2 and the speed are closed. The two questions the round asked hardest also hold: no time is billed twice or left out, and credits are always said. One route of B1 is still open: a rule made again under the same name after a rollback. The fix is a few lines.
 
 ## Blocking
-**B1. After billing, correcting the hand-over by minutes re-prices the whole hire at prices published later.** `packages/domain/src/billing/quote.ts`, `opening` (`coverage.active[0]?.start`) and `terms(at)` (`termPins.get(at)`).
-The prices already billed are kept under the exact instant the stretch opens. That instant is now the hand-over, so a correction finds no kept price and chooses again from everything published by now. "Applies from" accepts a past day (`rate-prices.ts`, `dayStart`).
-- Run here: agreed 4 May 09:00, out 10:00, back after 21 days, billed and issued 1,000.00. Later new prices of 50 / 200 / 800 / 2,000 are published with "Applies from 1 May". With no correction: nothing more. Hand-over corrected by ten minutes, to earlier or later: **1,000.00 more is drafted**. Month by month, the same correction gives 0.00, because those months stand on the agreed start.
-- With lower prices the same correction makes the bill negative, so Generate refuses with "needs a credit".
-- ADR-0083 says a later source correction is rated "under the original rates"; the publish confirmation says "Issued charges stay as they are." The record lists only "a price that began in between", not this.
-- The review page does show 2,000.00 as the rate, but not that the correction caused it.
-- Fix: while a time charge has live billed lines, a moved opening keeps the price version (and list assignment) those lines were billed with. Choose anew only when nothing is billed. If the hand-over really moves to a day with other prices, either keep the billed ones too (ADR) or say it in words on the review; name the choice in the record.
-- Test: the example above at 0.00 more, both ways, and with lower prices; a hand-over corrected before any bill still takes the prices of its new day. Control: the kept price looked up by the new instant only.
+**B3. A rule replaced under its own name re-prices time that is already billed.** `packages/canonical-model/src/billing-charge-set.ts` (`coverageEvidence`: a live time line without `fence.pricedAt` counts as "nothing kept"), `packages/postgres-provider/src/billing-quote.ts` (`prior?.pricedAt && hasBillingServiceTerm(plan)`: the kept prices are dropped when the rule is no longer one stretch), `packages/domain/src/billing/quote.ts` (`windowTerms`).
+- How a person gets there: a second time rule on the same record type is refused ("would bill the same days twice"), and "Changing a binding is not available yet". So the way from month by month to one stretch, or back, is: roll the change back, then make the rule again. A new name is refused at the billed hires (`billing.coverageUnknown`). The same name gives the same plan ID and the same charge ID, so neither `unknownCoveragePlans` nor `unaccountedLines` sees it. `billing-binding-rollback.test.ts` already ships a plan ID again with other terms after a rollback.
+- The new rule starts with an empty price list. For running hires to be billed, the owner must enter prices from a day before they went out, and will type today's prices. The old ones are not shown any more.
+- Run here: 25 / 100 / 400 / 1,000 month by month, agreed 4 May 09:00, out 10:00, 21 days, 1,000.00 billed and issued. The rule is made again as one stretch at 30 / 120 / 480 / 1,200: **200.00 more is drafted for the same three weeks.** At double prices: 1,000.00 more. The other direction (one stretch, then month by month) gives the same 200.00.
+- A hire that went out exactly on time is refused instead ("no published price applies on the date it needs one"), because its kept price stands at the agreed start. Until this packet every rule counted from that start, so this case was refused as long as the agreed start itself had not moved. Two starts, the agreed one and the hand-over, open the silent path.
+- The confirmation then says "Issued charges stay as they are" and "so does time already billed": not true here.
+- Lower prices are safe: "needs a credit".
+- Fix: refuse, in `reviewChargeBinding` beside `unaccountedLines`: (a) the rule is one stretch and a live time line has no `pricedAt`; (b) the rule is not one stretch and a live time line has one. The sentence of `versionUnknown` nearly fits ("an earlier version of rate plan ..., void the invoice, then generate charges again"). In normal use every live time line of a one-stretch rule has the key, so nothing else is refused.
+- Tests: both directions, out an hour late, dearer prices: refused, nothing drafted; after the void billed once at the new prices. A pure test is enough if the check is a pure function; one case in `billing-binding-rollback.test.ts` would prove the route. One control on the check.
 
-**B2. The page where prices are published tells the owner that a new price reaches a running hire next month. Under the new default it never does.** `apps/web/src/surface-runtime.ts`, the "Prices" panel ("Time that opened before that day keeps the earlier price until its next pricing period opens: each month, unless the rule says otherwise.").
-- Every new rule with several prices now has one stretch and no next period. An owner who raises the month price from 1,000 to 1,200 for a hire that stays out a year reads "each month" and bills 1,000 a month to the end. The hint "unless the rule says otherwise" does not say what this rule says; the true sentence is only on the design form, once, perhaps months earlier.
-- Fix: say it per rule on this panel, and in the publish, customer price and price list confirmations: for `serviceTerm`, "Time that has already begun keeps its prices until it ends; the new ones are for time that begins on or after this day." Month and 4-week rules keep their sentence.
-- Test: the panel and one confirmation for a rule of each kind.
+## B1, checked with a model of my own
+My own Generate over the pure functions. A separate model says which prices must hold, and my own search (it drops no way, it shares only the day boundaries) says the amount. 1,882 hires, each billed every 7 days, 28 days, monthly or at the end:
+- 7,663 bills, 4,000 issued, 1,290 voided (one, or all of them), 326 drafts removed or edited by hand, 3,843 new prices published during the hire (half to double, many with an earlier "Applies from"), 2,790 corrected hand-overs (1,377 of them a second or later one of the same hire), 943 corrected returns, 1,135 unit swaps.
+- **15,808 running totals compared: 0 differences.** Every finished hire ended at the exact cent of one single bill at the prices its live bills were made with. 2,603 of those reviews kept a price that a new choice would have changed.
+- Live lines of one hire never stood at two prices: the first live one decides, and every later one follows it.
+- 131 times the total fell below what was billed: each time refused as "needs a credit", and each time a credit was really owed. Never swallowed.
+- 1,608 of the quotes were stored as text and replayed to the same bytes. An older program refuses evidence with `pricedAt` (strict schema) and refuses the rule by its reader rung. The fence is free JSON that nothing compares, so no migration is needed.
+- When every bill is voided, or a correction made the only draft stale, the prices of the corrected day apply, as ruled.
 
-## The money, checked with a search of my own
-- **Cheapest price.** My search drops no way at all and shares no code with the engine's search (only its day boundaries). 278 random price sets (2 to 5 prices, day or week missing, 28 days dearer, cheaper or equal to the month, equal ways), four zones, both clock changes, to the minute, up to 130 days: 11,119 hires, **0 differences, never less for more time**.
-- **Pauses and short returns.** 10,158 lengths over hires with three gaps from a minute to 20 days: the total never fell.
-- **Pieces.** My own run of Generate over the pure charge-set functions: 1,666 hires (7 days, 28 days, monthly, at the end), 6,808 bills, 793 voids, 227 removed drafts, 1,183 corrected hand-overs, 813 corrected returns, with prices unchanged: **every finished hire ended at the exact cent of one single bill.** Four were refused as "needs a credit", after a correction made the time shorter; nothing is taken back silently.
-- **Evidence.** 1,497 of those quotes were stored as text and replayed: the same bytes.
-- **Old rules.** 75 plans (seven one-price units including both fees, three sets month by month, minimums, cap, ladder, pro rata, five windows), 3,375 quotes on each side of the packet: plans, digests, reader floors and results identical (3,450 lines compared).
+## B2
+Closed. Panel and all four confirmations say it per rule, and the shown text is part of what is confirmed. The sentences are plain and true, except in the case of B3.
 
-## In plain figures (25 / 100 / 400 / 1,000)
-- The month price is reached after **15 days and 4 hours** (800 + 100 + 4 x 25). Three weeks out: 1,000.
-- With a MONTH price the next charge begins after the calendar month: **31 days** from 4 May, 30 from 4 June, 28 from 1 February (29 in a leap year). With a 28-DAY price of 1,000 it always begins after 28 days.
-- One year: 12,000 by the month, 13,100 by 28 days. That is the owner's choice of price, and the form should make it easy to see (BILL-AT-CAP-1 offers 28 days first).
-- A month price billed every 28 days gives uneven bills: 1,000 five times, then 900, 900, 900, 700, 1,000, 1,000, 700, 900. Right in total; worth one sentence for the owner.
+## The search
+- Dropping ways is safe while all the started hours of a way fit in the shortest day; I followed the proof, month lengths and clock changes included.
+- My search against it: 25,140 hires to the minute, up to 95 days: hours at 1/17 to 1/25 of a day; days of 23 to 30 hours' price; no day price; three zones; windows over both clock changes, the ends of January, March and October, a leap February. **0 differences, never less for more time.**
+- The listed limit ("could cost one such hour too much"): I looked for it in 18,600 of those hires made for it (hour 5 to 25, a day at 23, 24 or 25 hours' price or none, a clock change before the end of a long month) and found no case. It needs three rare things at once. The note may stay as it is.
+- Speed: about 420 price sets on two years: at most 33,701 steps, 0.25 s. The limit is unchanged. A hire of ten years is refused, loudly, when the prices are nearly in proportion (10 / 240 / 1,680 / 7,200); ordinary ones pass. Add this to the limits.
 
 ## Non-blocking
-- Speed: ordinary prices on two years take 0.2 s. The step limit no longer limits the TIME: with an hour near 1/21 of a day, one search took 40 to 48 s on this laptop while other searches ran beside it, and one set (14.99 / 327.33 / 1,329.16 / 9,043.14, two years) needed 168,991 steps, so it would be refused. Up to an hour of 1/10 of a day the most was 22,281 steps, 0.5 s. The record's "widest set tried: 32,620 steps, 0.5 s" should name these figures.
-- One stretch also joins time with a long gap inside one booking: 14 days, two months back, then 7 days are three weeks, 1,000. That follows from the ruling; tell the owner.
-- A meter with one allowance for the whole stretch is billed only at the end, and its charge is named by the hand-over: a hand-over corrected after that bill should be refused by name. Only a drafted plan can have it. Read, not run.
-- A hand-over earlier than agreed is refused by the older guard, as the record says; the brief's "2 days early" is therefore tested only as pure arithmetic.
+- A voided bill made again with the hand-over unchanged keeps its first prices; with ten minutes corrected it takes the new ones. That follows the ruling; tell the owner in one line.
+- A billed hire whose hand-over is corrected to a day before the first published price is refused ("no published price applies"), although its kept price is known: the first review runs without the kept prices. Loud; list it. Read, not run.
+- The intro of the Prices panel promises a sentence "under its prices"; before the first price there is none.
+- The record's "To move one, publish a new rule" cannot be done beside a live time rule. Say how (roll back, make it again, void or finish the billed hires first).
 
 ## Tests and controls
-- The packet's unit file passes here (9/9), its one-minute promise file too (4/4, 99 s), and `rate-card.test.ts` 18/18.
-- All eight new controls: run red, each breaks exactly the tests it lists, with the texts it lists. All 201 control edits on files this packet touched match exactly once.
-- `rc1-weeks-cut-at-month-edge` keeps the same mutation (a set without a month price loses its 4-week window) and goes red on its four tests. The other RATE-CARD-1 unit controls were not run again.
-- `rate-card.test.ts` on PostgreSQL moved its harness to a helper: the same 10 cases and 43 assertions, now month by month on purpose.
-- No control covers B1.
+- `rate-start.test.ts` 10/10 here. Nine of the ten controls run red here: each breaks exactly the tests it lists, with the texts it lists.
+- `rs1-moved-start-picks-new-prices` is genuine. `rs1-billed-prices-not-kept` (PostgreSQL) was read: its text occurs once, it removes exactly the kept key, and its four tests follow from that.
+- The new PostgreSQL file asks the page as well as Generate, and it covers one-price and month-by-month rules.
 
 ## Join notes
-- **BATCH-255 (ebda71724).** Conflicts: `quote.ts`, `canonical-model/billing.ts`, `rate-card.test.ts`, RATE-CARD-1's record and the generated lists. In `quote.ts` keep BOTH sides: `if (explained && choosesRates(c))` around this packet's `lengths` and `from`; losing `explained` brings back up to two extra searches per bill. Reader 147 there is `LAYOUT_FILL_SURFACE_READER` and 145 became 149: take 151 or later here, with the pinned number in `rate-start.test.ts` and its control text "30 !== 147". Shard 221 becomes 243 or later.
-- **THREE-IN-ONE-1** joins without a conflict but its texts go stale: `three-in-one-long-rates.test.ts` and `three-in-one-rates.test.ts` expect reasons without ", counted from the hand-over on ...", and its record says "not always the cheapest". Change the words, not the amounts.
-- **BILL-AT-CAP-1** (6674802e7 when read) joins cleanly, but it bills early because "prices are fixed at the first moment": it needs B1's fix. Merge the fixed tip into it. Its reader 148 clashes with `DOCGEN_PRICED_SURFACE_READER`.
-- **BILL-TAKEN-1** (436e3a656): only generated lists clash in this packet's files. Its readers 145 and 146 must be renumbered.
-- **BOOKED-STAGES-1** (bfb630d52): `booked-record-draft.ts`, `render.ts` and `staff-design-screen.ts` clash; keep both. Its many migration clashes come from BATCH-254, not from this packet.
+- **BATCH-257 on BATCH-256 (696149f3f).** Conflicts: `quote.ts`, `billing-generate.ts`, `canonical-model/billing.ts`, `rate-card.test.ts`, RATE-CARD-1's record and the generated lists.
+  - `quote.ts`: this packet's `lengths` and `priceCover(segments, lengths, ...)`, and `if (explained && choosesRates(c))` around the push with `countedFrom`.
+  - `billing-generate.ts`: BOTH keys: `fence: { ...lineFence({ plan, due, current }, line.componentId), quantity }`. Taking 256's line alone brings B1 back silently; only `rs1-billed-prices-not-kept` and its test would show it. Re-point that control only if the function changes.
+  - `billing.ts`: keep `BILLING_LINE_WORDS_SURFACE_READER = 149`. 147 is `LAYOUT_FILL_SURFACE_READER` in ANOTHER file, so that clash shows no conflict: take 153 or the next free after BOOKED-STAGES-1, and "30 !== 147" in the evidence file.
+  - Shards 221 and 222 are taken: 252 or later, after BOOKED-STAGES-1's.
+  - `owedThrough` (`running-total.ts`) rates on the review's own evidence, so it carries `pricedAt`. Add one test in the join: first of two issued weeks voided, hand-over corrected, prices raised: the week comes back at the old price and `covers` names its days.
+  - 256's `chargedBefore` does not see B3 either: same plan ID, same kind of charge.
+- **THREE-IN-ONE-1** (in BATCH-255): the four sentences the record lists. `owner-clicks-rental-designs.ts:86` ("3 weeks: monthly rate 1,000.00, cheaper than 3 x 400.00.") stays: it is the design's example, and this packet's clicked test passes with it.
+- **BILL-AT-CAP-1** (cac39212a): merges this tip with conflicts only in `rate-hires.ts` (keep both sides) and generated lists. Then remove the `todo` in `bill-at-cap-corrected.test.ts`. Its `reachOf` gets its values from `windowTerms` after the merge: right. Its search hook stays true under the new search. Its reader 148 and migration 0237 are taken. Its "publish a new rule" note has the same gap as B3. Run again: `bc2`, `bc3`, both `rs1` controls of this round.
+- **GENERATE-POOL-1** (b5b94ec2e): the same three code conflicts as BATCH-256, no other. Reading the quote on the held connection changes nothing here. Run `rate-start-corrections` after the join.
+- **BOOKED-STAGES-1** (3a807bbce): also the import list of `booked-record-draft.ts` (keep both). Its rule on when charges may be generated does not touch prices.
+- **EARLY-OUT-1**: not pushed when I looked. The first charged moment may then lie before the agreed start; the kept prices must follow the first bill, not the agreed start. Test: billed, then the hand-over corrected across the agreed start, both ways, prices raised in between. Start it on the tip that closes B3.
 
 ## Not verified
-PostgreSQL files, the clicked journey, typecheck, production build, full CI: read, not run. B1 was run on the pure review, not through the page. `rc1-planned-called-billed` red. The gates in the record of fec9e6df6 are its own claims.
+PostgreSQL files, the clicked journeys, typecheck, production build, full CI: read, not run. The route of B3 was run on the pure functions with the guards' own code; the rollback and the second go-live were read in `billing-binding-rollback.test.ts`, not clicked. `rs1-billed-prices-not-kept` red.
