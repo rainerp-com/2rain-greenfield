@@ -586,9 +586,9 @@
     },
     {
       "name": "late-cost-undo-day",
-      "claim": "A cost taken out after its goods went and came back is dated when they were back, so no day stands below zero.",
+      "claim": "A cost taken out after its goods went and came back is dated when they were back, never on a day the stock account needs it.",
       "file": "db/migrations/0257_stock_cost_additions.sql",
-      "original": "SELECT greatest(a.accounting_date,max(north_star_internal.ledger_business_day(c,m.effective_at))) INTO undone",
+      "original": "SELECT greatest(a.accounting_date,max(b.day)) INTO undone",
       "replacement": "SELECT greatest(a.accounting_date,max(a.accounting_date)) INTO undone",
       "test": {
         "files": ["test/postgres/stock-cost-additions.test.ts"]
@@ -597,7 +597,12 @@
         {
           "file": "test/postgres/stock-cost-additions.test.ts",
           "name": "a cost taken out again never leaves the stock below zero on a day between",
-          "expected": "stock stood below zero"
+          "expected": "stockCost\\.undoLeavesLess"
+        },
+        {
+          "file": "test/postgres/stock-cost-additions.test.ts",
+          "name": "an undo waits for goods that are back but not in the books, and counts from the day they are",
+          "expected": "stockCost\\.undoLeavesLess"
         }
       ]
     },
@@ -666,8 +671,8 @@
       "name": "late-cost-undo-leaves-less",
       "claim": "An undo is refused when what is left would be worth less than nothing.",
       "file": "db/migrations/0257_stock_cost_additions.sql",
-      "original": "p WHERE p.minor<z.added OR (p.units=0 AND p.minor<>z.added)) THEN",
-      "replacement": "p WHERE false) THEN",
+      "original": "stock_cost_lowest(c,z.item_id,undone)<z.added) THEN",
+      "replacement": "stock_cost_lowest(c,z.item_id,undone)<z.added AND false) THEN",
       "test": {
         "files": ["test/postgres/stock-cost-back.test.ts"]
       },
@@ -675,6 +680,11 @@
         {
           "file": "test/postgres/stock-cost-back.test.ts",
           "name": "an undo never leaves the rest worth less than nothing",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/stock-cost-back.test.ts",
+          "name": "an undo leaves no day since worth less than nothing, whatever came later",
           "expected": "Missing expected rejection"
         }
       ]
@@ -766,6 +776,152 @@
           "file": "test/postgres/owner-clicks-carriage.test.ts",
           "name": "an owner alone adds a carrier’s bill to what the goods cost by clicking",
           "expected": "a cost was told to somebody who may not read what items cost"
+        }
+      ]
+    },
+    {
+      "name": "late-cost-undo-waits",
+      "claim": "A cost is not taken out while goods that brought it back wait for the books.",
+      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "original": "IF north_star_internal.stock_cost_waiting(c,ARRAY(SELECT s.item_id FROM",
+      "replacement": "IF false AND north_star_internal.stock_cost_waiting(c,ARRAY(SELECT s.item_id FROM",
+      "test": {
+        "files": ["test/postgres/stock-cost-additions.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-cost-additions.test.ts",
+          "name": "an undo waits for goods that are back but not in the books, and counts from the day they are",
+          "expected": "a cost left an account it is not in"
+        }
+      ]
+    },
+    {
+      "name": "late-cost-undo-release-day",
+      "claim": "Goods that waited for the books count from the day of their release, not from the day they came.",
+      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "original": "SELECT coalesce(x.accounting_date,north_star_internal.ledger_business_day(c,m.effective_at)),k.minor_delta",
+      "replacement": "SELECT north_star_internal.ledger_business_day(c,m.effective_at),k.minor_delta",
+      "test": {
+        "files": ["test/postgres/stock-cost-additions.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-cost-additions.test.ts",
+          "name": "an undo waits for goods that are back but not in the books, and counts from the day they are",
+          "expected": "dated before the goods were booked"
+        }
+      ]
+    },
+    {
+      "name": "late-cost-undo-each-day",
+      "claim": "An undo looks at every day since, not only at what stands now.",
+      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "original": "SELECT sum(sum(minor)) OVER (ORDER BY greatest(day,since)) AS held",
+      "replacement": "SELECT sum(sum(minor)) OVER () AS held",
+      "test": {
+        "files": ["test/postgres/stock-cost-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-cost-back.test.ts",
+          "name": "an undo leaves no day since worth less than nothing, whatever came later",
+          "expected": "later goods hid the days before them"
+        }
+      ]
+    },
+    {
+      "name": "late-cost-goods-go-back",
+      "claim": "Goods that carry a later cost may go back to the supplier; only a void of their arrival is held to the cost.",
+      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "original": "WHERE o.operation_id=NEW.operation_id AND (s.tenant_id",
+      "replacement": "WHERE (s.tenant_id",
+      "test": {
+        "files": ["test/postgres/stock-cost-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-cost-back.test.ts",
+          "name": "the added cents count for what may go back",
+          "expected": "so this arrival cannot be taken back as it is"
+        },
+        {
+          "file": "test/postgres/stock-cost-back.test.ts",
+          "name": "goods that carry a cost go back while others stay, and the cost stays with those",
+          "expected": "so this arrival cannot be taken back as it is"
+        },
+        {
+          "file": "test/postgres/stock-cost-back.test.ts",
+          "name": "goods with a cost that went back do not stop its undo when the rest is worth it",
+          "expected": "so this arrival cannot be taken back as it is"
+        }
+      ]
+    },
+    {
+      "name": "late-cost-stays-said",
+      "claim": "Before goods go back the person reads how much of a later cost stays, on how many.",
+      "file": "packages/postgres-provider/src/document-stock-cost.ts",
+      "original": "(stays ? `, and ${laterCostStays(stays, f.on_hand!)}` : '')",
+      "replacement": "(stays ? '' : '')",
+      "test": {
+        "files": ["test/postgres/stock-cost-ways-out.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-cost-ways-out.test.ts",
+          "name": "broken goods go back; the freight stays on the rest, said before the yes",
+          "expected": "on average CAD 9\\.92 each\\."
+        }
+      ]
+    },
+    {
+      "name": "late-cost-merged-said",
+      "claim": "A cost that went along with a merged part is said to be merged, not to have left.",
+      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "original": "THEN\n    RAISE EXCEPTION 'stockCost.mergedSince'; END IF;",
+      "replacement": "AND false THEN\n    RAISE EXCEPTION 'stockCost.mergedSince'; END IF;",
+      "test": {
+        "files": ["test/postgres/stock-cost-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-cost-back.test.ts",
+          "name": "a part that carries a cost is merged with it, to the cent",
+          "expected": "stockCost\\.stockLeftSince"
+        }
+      ]
+    },
+    {
+      "name": "late-cost-told-here",
+      "claim": "Who may read costs only in another company is told none of this one.",
+      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "original": "SELECT cardinality(may.ops)>0 AND NOT EXISTS",
+      "replacement": "SELECT north_star_internal.stock_cost_right(c,released) AND NOT EXISTS",
+      "test": {
+        "files": ["test/postgres/stock-cost-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-cost-back.test.ts",
+          "name": "who may not read what items cost is told no cost here",
+          "expected": "\\+ +told: true"
+        }
+      ]
+    },
+    {
+      "name": "late-cost-digest-withheld",
+      "claim": "The code that binds an undo is not made from a figure that is withheld.",
+      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "original": "sha256(convert_to((plan-'stocked')::text",
+      "replacement": "sha256(convert_to(plan::text",
+      "test": {
+        "files": ["test/postgres/stock-cost-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-cost-back.test.ts",
+          "name": "who may not read what items cost is told no cost here",
+          "expected": "the code was made from a withheld figure"
         }
       ]
     }
