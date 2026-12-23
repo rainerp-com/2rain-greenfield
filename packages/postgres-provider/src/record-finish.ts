@@ -100,6 +100,26 @@ function canFinish(
   return false;
 }
 
+/** Whether this step of an action lets go of what its link names. */
+function stepLetsGo(
+  catalog: Catalog,
+  source: Pick<Move, 'effect'>,
+  step: NonNullable<Move['effect']['linkedSteps']>[number] | undefined,
+): boolean {
+  if (step?.operationKind !== 'move') return false;
+  const target = catalog.find(
+    (one): one is Move =>
+      live(one) &&
+      one.operationId === step.operationId &&
+      one.effect.kind === 'transitionStateEffect',
+  );
+  return (
+    target !== undefined &&
+    stepOf(catalog, source as Move, step.relationId, target.effect).does ===
+      'lets'
+  );
+}
+
 /** The other action that gives back, from this stage, what a step took. */
 export function giveBackAction(
   catalog: Catalog,
@@ -124,12 +144,8 @@ export function giveBackAction(
       (one) =>
         one.operationKind === 'move' && one.relationId === hold.relationId,
     );
-    const target = moves.find((one) => one.operationId === step?.operationId);
     return (
-      hold.relationId !== undefined &&
-      target !== undefined &&
-      stepOf(catalog, { effect } as Move, hold.relationId, target.effect)
-        .does === 'lets' &&
+      stepLetsGo(catalog, { effect }, step) &&
       canFinish(catalog, move, effect.toStateId)
     );
   });
@@ -168,10 +184,25 @@ export function mustGiveBack(
     effect.kind === 'transitionStateEffect' ? (effect.linkedSteps ?? []) : [];
   const cancels =
     effect.kind === 'transitionStateEffect' && effect.cancels === true;
+  // A unit this very action gives back by its own step is not kept: End takes
+  // the loader to the check, and its booking is returned before or after.
+  const givenBack = new Set(
+    has.flatMap((one) =>
+      one.holder.recordId === move.recordId &&
+      own.some(
+        (step) =>
+          step.relationId === one.relationId &&
+          stepLetsGo(catalog, writer as Move, step),
+      )
+        ? [one.held.recordId]
+        : [],
+    ),
+  );
   return {
     bookings: has.filter(
       (one) =>
         one.source === 'booking' &&
+        !givenBack.has(one.held.recordId) &&
         !one.part &&
         catalog
           .map(bookingOf)

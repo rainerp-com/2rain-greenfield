@@ -128,6 +128,17 @@ test('a hire with its unit handed over does not close; returned, it does', async
   await hire.giveBack();
   await w.move(HIRE, hire.id, 'close');
   assert.equal(await w.state(HIRE, hire.id), 'closed');
+
+  // Ended by the action whose own step brings this unit back: not refused, and
+  // the unit is not free before its booking is returned too.
+  const next = await booked(w, HIRE, 'Hire ending', unit);
+  await next.handOver();
+  await next.act('start');
+  await next.act('end');
+  assert.equal(await w.state(HIRE, next.id), 'closed');
+  assert.deepEqual(holders(await w.now(TRAILER, unit)), [['booking', next.id]]);
+  await next.giveBack();
+  assert.deepEqual(holders(await w.now(TRAILER, unit)), []);
 });
 
 test('a hire with a running clock does not close or get called off; clocked out, it does', async () => {
