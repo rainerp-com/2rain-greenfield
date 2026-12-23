@@ -300,7 +300,18 @@
       "test": {
         "files": ["test/postgres/early-out-moves.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/early-out-moves.test.ts",
+          "name": "the agreed start edited a second time, then put back: nothing more",
+          "expected": "the page asks for billed time again, start 2026-05-04T07:00"
+        },
+        {
+          "file": "test/postgres/early-out-moves.test.ts",
+          "name": "a rule older than the choice, one price or month by month, the agreed start corrected by an hour: nothing more",
+          "expected": "the page asks for billed time again, start 08:00"
+        }
+      ]
     },
     {
       "name": "eo13-billed-period-loses-its-checkpoint",
@@ -345,7 +356,18 @@
       "test": {
         "files": ["test/postgres/early-out-moves.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/early-out-moves.test.ts",
+          "name": "Hold and Hand over an hour early, charged from the agreed start: said before the yes, and nothing when it is on time",
+          "expected": "the time before is not charged"
+        },
+        {
+          "file": "test/postgres/early-out-moves.test.ts",
+          "name": "Hold and Hand over an hour early, charged from the hand-over: said before the yes, and nothing when it is on time",
+          "expected": "This time is charged from 08:00"
+        }
+      ]
     }
   ]
 }
