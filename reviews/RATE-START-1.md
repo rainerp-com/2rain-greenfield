@@ -1,62 +1,60 @@
-Verdict: REVISE
-7854c738e3db812a1b004c85899b4ab24f43b1aa
+Verdict: ACCEPT
+48c013864368e4dd96437116d6d9526202a263bf
 
-Round 2. Read: the packet's own commits after 67d934fb4 and the hand part of the merge of BATCH-254 27350d567 (only the shard list). Pure functions of this SHA were run in a folder of my own (node directly, no pnpm, no database).
-Round 1 is answered: B1, B2 and the speed are closed. The two questions the round asked hardest also hold: no time is billed twice or left out, and credits are always said. One route of B1 is still open: a rule made again under the same name after a rollback. The fix is a few lines.
+Round 3, a short re-read. Read: the packet's own six commits after 7854c738e (no merge among them). The pure functions of this SHA were run in a folder of my own (node directly, no pnpm, no database). B3 is closed. No new silent defect was found in this diff.
 
-## Blocking
-**B3. A rule replaced under its own name re-prices time that is already billed.** `packages/canonical-model/src/billing-charge-set.ts` (`coverageEvidence`: a live time line without `fence.pricedAt` counts as "nothing kept"), `packages/postgres-provider/src/billing-quote.ts` (`prior?.pricedAt && hasBillingServiceTerm(plan)`: the kept prices are dropped when the rule is no longer one stretch), `packages/domain/src/billing/quote.ts` (`windowTerms`).
-- How a person gets there: a second time rule on the same record type is refused ("would bill the same days twice"), and "Changing a binding is not available yet". So the way from month by month to one stretch, or back, is: roll the change back, then make the rule again. A new name is refused at the billed hires (`billing.coverageUnknown`). The same name gives the same plan ID and the same charge ID, so neither `unknownCoveragePlans` nor `unaccountedLines` sees it. `billing-binding-rollback.test.ts` already ships a plan ID again with other terms after a rollback.
-- The new rule starts with an empty price list. For running hires to be billed, the owner must enter prices from a day before they went out, and will type today's prices. The old ones are not shown any more.
-- Run here: 25 / 100 / 400 / 1,000 month by month, agreed 4 May 09:00, out 10:00, 21 days, 1,000.00 billed and issued. The rule is made again as one stretch at 30 / 120 / 480 / 1,200: **200.00 more is drafted for the same three weeks.** At double prices: 1,000.00 more. The other direction (one stretch, then month by month) gives the same 200.00.
-- A hire that went out exactly on time is refused instead ("no published price applies on the date it needs one"), because its kept price stands at the agreed start. Until this packet every rule counted from that start, so this case was refused as long as the agreed start itself had not moved. Two starts, the agreed one and the hand-over, open the silent path.
-- The confirmation then says "Issued charges stay as they are" and "so does time already billed": not true here.
-- Lower prices are safe: "needs a credit".
-- Fix: refuse, in `reviewChargeBinding` beside `unaccountedLines`: (a) the rule is one stretch and a live time line has no `pricedAt`; (b) the rule is not one stretch and a live time line has one. The sentence of `versionUnknown` nearly fits ("an earlier version of rate plan ..., void the invoice, then generate charges again"). In normal use every live time line of a one-stretch rule has the key, so nothing else is refused.
-- Tests: both directions, out an hour late, dearer prices: refused, nothing drafted; after the void billed once at the new prices. A pure test is enough if the check is a pure function; one case in `billing-binding-rollback.test.ts` would prove the route. One control on the check.
+## B3, closed at the cause
+`otherFormLines` is asked in `reviewChargeBinding`, before any price is looked up, so Generate, its preview, the charge so far and every later period get one answer. The stored lines are read under the coverage lock.
+- My own small Generate over the pure functions, in the order of the real one: 288 cases. Three forms (one price, month by month, one stretch) each remade as each of the three; billed once and weekly; on time and an hour late; one and two units; nothing moved, hand-over ten minutes later, agreed start an hour later or earlier; dearer prices.
+  - Every change to or from "one stretch", one-price rules included: refused, nothing drafted.
+  - One stretch remade as one stretch with other choices: refused aloud, because the kept price list is not the new rule's.
+  - One price and month by month among themselves: refused aloud too, unless the AGREED start moved as well. That path is older than this packet; see "Outside this diff".
+  - After the void, all 288 end at the exact total of a fresh hire at the new prices.
+- Random histories (rules remade up to 12 times, put back to an earlier version, issued, voided, hand-over moved, agreed start not moved; five seeds): an issued bill of an earlier version was never priced anew. 1,167 finished totals compared: 0 wrong. 176 times the void was the way out: it always opened.
+- By reading: a rule under another name is refused by `unknownCoveragePlans`. A credited line stays live, so it is refused too. A draft never issued is withdrawn and drafted again.
 
-## B1, checked with a model of my own
-My own Generate over the pure functions. A separate model says which prices must hold, and my own search (it drops no way, it shares only the day boundaries) says the amount. 1,882 hires, each billed every 7 days, 28 days, monthly or at the end:
-- 7,663 bills, 4,000 issued, 1,290 voided (one, or all of them), 326 drafts removed or edited by hand, 3,843 new prices published during the hire (half to double, many with an earlier "Applies from"), 2,790 corrected hand-overs (1,377 of them a second or later one of the same hire), 943 corrected returns, 1,135 unit swaps.
-- **15,808 running totals compared: 0 differences.** Every finished hire ended at the exact cent of one single bill at the prices its live bills were made with. 2,603 of those reviews kept a price that a new choice would have changed.
-- Live lines of one hire never stood at two prices: the first live one decides, and every later one follows it.
-- 131 times the total fell below what was billed: each time refused as "needs a credit", and each time a credit was really owed. Never swallowed.
-- 1,608 of the quotes were stored as text and replayed to the same bytes. An older program refuses evidence with `pricedAt` (strict schema) and refuses the rule by its reader rung. The fence is free JSON that nothing compares, so no migration is needed.
-- When every bill is voided, or a correction made the only draft stale, the prices of the corrected day apply, as ruled.
+**No ordinary record is refused now.** Random records whose rule was never remade (new prices, voids, corrected hand-overs, one to three units), with and without the two new functions: 0 differences. `usablePins` compares the digest the quote itself stored, and price lists are never deleted, so an ordinary voided bill keeps its first prices. A rule remade from the form with the same choices has the same version and digest: its old prices are still there. A line made before the key existed (only the unmerged round 0) is refused aloud.
 
-## B2
-Closed. Panel and all four confirmations say it per rule, and the shown text is part of what is confirmed. The sentences are plain and true, except in the case of B3.
+**With everything voided:** the prices are those of the rule as it is now, on the day the charged stretch opens (for the other forms, the agreed start or the period). The page now says "under this form of the rule", which fits.
 
-## The search
-- Dropping ways is safe while all the started hours of a way fit in the shortest day; I followed the proof, month lengths and clock changes included.
-- My search against it: 25,140 hires to the minute, up to 95 days: hours at 1/17 to 1/25 of a day; days of 23 to 30 hours' price; no day price; three zones; windows over both clock changes, the ends of January, March and October, a leap February. **0 differences, never less for more time.**
-- The listed limit ("could cost one such hour too much"): I looked for it in 18,600 of those hires made for it (hour 5 to 25, a day at 23, 24 or 25 hours' price or none, a clock change before the end of a long month) and found no case. It needs three rare things at once. The note may stay as it is.
-- Speed: about 420 price sets on two years: at most 33,701 steps, 0.25 s. The limit is unchanged. A hire of ten years is refused, loudly, when the prices are nearly in proportion (10 / 240 / 1,680 / 7,200); ordinary ones pass. Add this to the limits.
-
-## Non-blocking
-- A voided bill made again with the hand-over unchanged keeps its first prices; with ten minutes corrected it takes the new ones. That follows the ruling; tell the owner in one line.
-- A billed hire whose hand-over is corrected to a day before the first published price is refused ("no published price applies"), although its kept price is known: the first review runs without the kept prices. Loud; list it. Read, not run.
-- The intro of the Prices panel promises a sentence "under its prices"; before the first price there is none.
-- The record's "To move one, publish a new rule" cannot be done beside a live time rule. Say how (roll back, make it again, void or finish the billed hires first).
+## Words
+The sentence on the prices page and in the confirmations is true. The Customize texts for going live and rolling back make no promise about prices (read). The Prices intro is right.
 
 ## Tests and controls
-- `rate-start.test.ts` 10/10 here. Nine of the ten controls run red here: each breaks exactly the tests it lists, with the texts it lists.
-- `rs1-moved-start-picks-new-prices` is genuine. `rs1-billed-prices-not-kept` (PostgreSQL) was read: its text occurs once, it removes exactly the kept key, and its four tests follow from that.
-- The new PostgreSQL file asks the page as well as Generate, and it covers one-price and month-by-month rules.
+- `rs1-other-form-billed-anew` is genuine: its text occurs once, it removes only the refusal, and its four expected texts follow (on time: another refusal; an hour late: 210.00 more).
+- `rs1-billed-prices-not-kept`: the change is honest. Without the key the new refusal now speaks first in the two "more time" cases; in the two "ten minutes" cases the page check fails as before. It still proves that the key is written.
+- With `otherFormLines` made to find nothing, the new pure test goes red. All 11 `original` texts occur once. `rate-start`, `-lengths`, `-search`, `-other-form`, `rate-card`, `billing-many-bindings` and the integration file `billing-drafts` pass here.
+- `billing-binding-rollback.test.ts`: only its set-up moved; its cases are unchanged.
 
-## Join notes
-- **BATCH-257 on BATCH-256 (696149f3f).** Conflicts: `quote.ts`, `billing-generate.ts`, `canonical-model/billing.ts`, `rate-card.test.ts`, RATE-CARD-1's record and the generated lists.
-  - `quote.ts`: this packet's `lengths` and `priceCover(segments, lengths, ...)`, and `if (explained && choosesRates(c))` around the push with `countedFrom`.
-  - `billing-generate.ts`: BOTH keys: `fence: { ...lineFence({ plan, due, current }, line.componentId), quantity }`. Taking 256's line alone brings B1 back silently; only `rs1-billed-prices-not-kept` and its test would show it. Re-point that control only if the function changes.
-  - `billing.ts`: keep `BILLING_LINE_WORDS_SURFACE_READER = 149`. 147 is `LAYOUT_FILL_SURFACE_READER` in ANOTHER file, so that clash shows no conflict: take 153 or the next free after BOOKED-STAGES-1, and "30 !== 147" in the evidence file.
-  - Shards 221 and 222 are taken: 252 or later, after BOOKED-STAGES-1's.
-  - `owedThrough` (`running-total.ts`) rates on the review's own evidence, so it carries `pricedAt`. Add one test in the join: first of two issued weeks voided, hand-over corrected, prices raised: the week comes back at the old price and `covers` names its days.
-  - 256's `chargedBefore` does not see B3 either: same plan ID, same kind of charge.
-- **THREE-IN-ONE-1** (in BATCH-255): the four sentences the record lists. `owner-clicks-rental-designs.ts:86` ("3 weeks: monthly rate 1,000.00, cheaper than 3 x 400.00.") stays: it is the design's example, and this packet's clicked test passes with it.
-- **BILL-AT-CAP-1** (cac39212a): merges this tip with conflicts only in `rate-hires.ts` (keep both sides) and generated lists. Then remove the `todo` in `bill-at-cap-corrected.test.ts`. Its `reachOf` gets its values from `windowTerms` after the merge: right. Its search hook stays true under the new search. Its reader 148 and migration 0237 are taken. Its "publish a new rule" note has the same gap as B3. Run again: `bc2`, `bc3`, both `rs1` controls of this round.
-- **GENERATE-POOL-1** (b5b94ec2e): the same three code conflicts as BATCH-256, no other. Reading the quote on the held connection changes nothing here. Run `rate-start-corrections` after the join.
-- **BOOKED-STAGES-1** (3a807bbce): also the import list of `booked-record-draft.ts` (keep both). Its rule on when charges may be generated does not touch prices.
-- **EARLY-OUT-1**: not pushed when I looked. The first charged moment may then lie before the agreed start; the kept prices must follow the first bill, not the agreed start. Test: billed, then the hand-over corrected across the agreed start, both ways, prices raised in between. Start it on the tip that closes B3.
+## Outside this diff, but it needs an owner in the queue
+**A corrected AGREED start prices billed time anew under a one-price or a month-by-month rule.** Their price lists are kept under the exact moment of the agreed start. Run here: 21 days, billed and issued, dearer prices (100 to 120 a day) published with an earlier "Applies from", agreed start corrected by one hour: one price 2,100.00 billed, 420.00 more drafted; month by month 1,000.00 billed, 200.00 more. One stretch: nothing. No rule needs to be remade for it; remaking such a rule with other choices opens the same path.
+- It is older than this packet, whose ruling says those two kinds stay unchanged. So it does not block. But it breaks the same rule (corrections keep the original rates).
+- EARLY-OUT-1 already has the remedy (`fence.startedAt` and `movedTermPins`), only for "charge from the hand-over". Suggest one small packet that uses it for every rule.
+
+## Non-blocking
+- The refusal says "Void that invoice". A void is refused while a payment or credit is on the invoice. In the join use BATCH-256's `voidingWords(...)` and its "or put the earlier billing rules back": that is a true way out here too.
+- It does not say that the new bill uses the new rule's prices. Three words would do.
+- A start fee invoiced alone before the unit went out: with only the time invoice voided, the answer is "no published price applies on the date it needs one" until the fee invoice is voided too. Loud, but it does not say so. List it.
+- One stretch remade as one stretch with other choices gives that same unhelpful sentence. Voiding works.
+
+## Join notes for BATCH-258 (on BATCH-257 e6a60db35)
+- **Order.** EARLY-OUT-1 (55c2cab88) already holds the hand join of BATCH-256 with 7854c738e and conflicts with BATCH-257 only in lists. Take it first, then this tip, then BILL-AT-CAP-1. This tip straight onto BATCH-257 repeats that work: 12 conflicts.
+- **Surface readers.** 147 is `LAYOUT_FILL_SURFACE_READER` on BATCH-257, in another file: no conflict shows it. Keep `BILLING_LINE_WORDS_SURFACE_READER = 149`. EARLY-OUT-1's 153 and 154 are now taken as well (`DOCUMENT_SENDING` 153, `STOCK_NUMBERS_SURFACE` 154, operations up to 156); BILL-AT-CAP-1's 148 and BOOKED-STAGES-1's 153 too. Start at 157, each once. `reader-rung-registry.test.ts` goes red for two of one family (147 and 154 here), so a missed one is loud. Correct "30 !== 147" ("30 !== 153" in EARLY-OUT-1), "54 !== 154" and BILL-AT-CAP-1's own.
+- **`billing-generate.ts`.**
+  - Before the quote is read: BATCH-256 removed the `unknownCoveragePlans` lines; keep that, and keep the three `otherForm` lines. Keep `redraft.has(...)` in `edited` and `usablePins` around the coverage. All of it goes before `unaccountedLines` and `countedFromOtherStart`.
+  - The written fence needs all: `{ ...lineFence({ plan, due, current, reviewed }, line.componentId), quantity }`. Without `lineFence` every second bill of a one-stretch rule is now refused, so a mistake here is loud.
+  - Imports: `usablePins` AND `type BillingChargeLine`.
+- **`billing-charge-set.ts`:** both sides whole; the conflict cuts through function ends, so check the closing braces.
+- **`quote.ts`:** as in round 2 (`lengths`, `explained &&`, `from`).
+- **GENERATE-POOL-1:** `reviewChargeBinding` runs inside `readsOnHeldConnection`; both new functions are pure, nothing to do. But BILL-AT-CAP-1's press for several periods still says `withinHeldStaffSession(...)` around `untilNothingIsDue`, and that import is gone. Do NOT bring the import back: it asks for a second connection while one is held. Use `readsOnHeldConnection(ctx.pool, r.context, client, ...)` there too.
+- **Test helper with the same name.** BATCH-256 has another `test/helpers/billing-rollback-world.ts`, used by nine files. Keep BATCH-256's file and its `billing-binding-rollback.test.ts`; put this packet's helper under a new name and point `rate-rule-remade.test.ts` to it.
+- Shards 221 to 223 are taken; BATCH-257 goes to 256 and BOOKED-STAGES-1 to 257. Take 258 or later. RATE-CARD-1's record and `rate-card.test.ts`: as EARLY-OUT-1 resolved them.
+- **BILL-AT-CAP-1 (796f490a4):** merges with this tip, conflicts only in the four lists. `otherFormLines` looks at the component and the kept price, never at a period, so the shortened periods do not matter; every period of one press goes through `coverageAfter`, which keeps the key. The list press shows the new refusal without its code. Its record's "To move one, publish a new rule" has to follow this one's point 3. Add one case: billed early, the rule remade month by month, pressed on "Ready to bill": refused in words, not counted as due.
+- **EARLY-OUT-1:** its `countedFromOtherStart` stays after `usablePins`. A draft counted from the other start is refused there, a draft of the other form is made again here: both safe. Add one case where both choices change at once.
+- **BOOKED-STAGES-1 (54d3aff4c):** the same 12 conflicts and the import list of `booked-record-draft.ts` (keep both). `refuseChargeStage` runs before the review, so a closed stage is said first.
+- **CREDIT-PART-1:** no conflict in code. A credit frees no charge, so after a credit the old form still refuses; see `voidingWords` above.
+- **THREE-IN-ONE-1:** the four `why` texts stand unchanged on BATCH-257: `three-in-one-long-rates.test.ts:18` and `:26`, `three-in-one-rates.test.ts:23` and `:50`. BOOKED-STAGES-1 has the same four. `owner-clicks-rental-designs.ts:86` stays.
+- After the join run: `rate-rule-remade`, `rate-start-corrections`, `billing-binding-rollback`, `billing-plan-id-reused`, `early-out*`, `bill-at-cap*`, and the last three `rs1` controls.
 
 ## Not verified
-PostgreSQL files, the clicked journeys, typecheck, production build, full CI: read, not run. The route of B3 was run on the pure functions with the guards' own code; the rollback and the second go-live were read in `billing-binding-rollback.test.ts`, not clicked. `rs1-billed-prices-not-kept` red.
+PostgreSQL files (`rate-rule-remade` 9, `rate-start-corrections` 10), the controls on PostgreSQL, the clicked journeys, typecheck, production build and full CI: read, not run. `rate-prices.test.ts` could not start here (a font package is missing in my folder). My model leaves out grants, storage and customers with their own price list.
