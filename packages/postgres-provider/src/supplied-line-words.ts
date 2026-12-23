@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
+import { docgenLineNumberFieldId } from '../../canonical-model/src/document-generation.js';
 import type {
   DocumentGenerationDeclaration,
   DocumentGenerationLineWords,
@@ -82,6 +83,12 @@ export function lineWordFields(
   return found;
 }
 
+/** A text is compared as it is written: "1.0" is another code than "1". */
+const textFields = (entity: Entity): string[] =>
+  entity.columns
+    .filter((c) => c.fieldContract.fieldKind === 'textFieldType')
+    .map((c) => auditFieldId(c.canonicalFieldId));
+
 /**
  * What people changed on each line since the revision it was supplied at. Only
  * lines whose revision moved are read; the others are not in the answer.
@@ -134,10 +141,7 @@ export async function editsSinceClaim(
       asked.environmentId,
       asked.line.entityId,
       moved.map((line) => line.lineId),
-      // A text is compared as it is written: "1.0" is another code than "1".
-      asked.line.columns
-        .filter((c) => c.fieldContract.fieldKind === 'textFieldType')
-        .map((c) => auditFieldId(c.canonicalFieldId)),
+      textFields(asked.line),
     ],
   );
   return new Map(
@@ -225,11 +229,32 @@ export async function saysAnother(
 }
 
 /**
+ * What a person could have described of a billed record: its texts, numbers,
+ * dates and links. Not a yes or no, a choice or a stage; not a line's place.
+ */
+export const describedFields = (
+  storage: StorageTargetPayloadV1,
+  entity: Entity,
+): readonly string[] => [
+  ...entity.columns
+    .filter(
+      (c) =>
+        !['booleanFieldType', 'enumFieldType'].includes(
+          c.fieldContract.fieldKind,
+        ) && c.canonicalFieldId !== docgenLineNumberFieldId(entity.entityId),
+    )
+    .map((c) => c.canonicalFieldId),
+  ...storage.relations
+    .filter((x) => x.sourceEntityId === entity.entityId)
+    .map((x) => x.relationId),
+];
+
+/**
  * Whether one of `fieldIds` (a quantity, a price) of the billed record moved
  * since the revision it was billed at. A revision its history does not tell
  * of counts as moved: typed words are then quoted, not kept on a guess.
  */
-export async function numbersMoved(
+export async function fieldsMoved(
   client: PoolClient,
   scope: {
     readonly entity: Entity;
@@ -252,7 +277,8 @@ export async function numbersMoved(
                WHERE c->>'fieldId' = ANY($7::text[])
                  AND (c#>>'{oldState,state}' NOT IN ('VALUE','CLEARED','ABSENT')
                       OR (c->'oldState' IS DISTINCT FROM c->'newState'
-                          AND CASE WHEN c#>>'{oldState,value}' ~ '^-?[0-9]+([.][0-9]+)?$'
+                          AND CASE WHEN c->>'fieldId' <> ALL ($8::text[])
+                                    AND c#>>'{oldState,value}' ~ '^-?[0-9]+([.][0-9]+)?$'
                                     AND c#>>'{newState,value}' ~ '^-?[0-9]+([.][0-9]+)?$'
                                    THEN (c#>>'{oldState,value}')::numeric <> (c#>>'{newState,value}')::numeric
                                    ELSE true END)))), false) AS moved
@@ -267,6 +293,7 @@ export async function numbersMoved(
       asked.claimed,
       asked.current,
       asked.fieldIds.map(auditFieldId),
+      textFields(scope.entity),
     ],
   );
   const { told, moved } = rows[0]!;
@@ -512,32 +539,55 @@ export function wordlessNote(
   return `${lines === 1 ? '1 line does' : `${String(lines)} lines do`} not say what is billed, because ${kept ? 'you may not read the name' : 'no name was found'}. Type the words on the draft before you issue it.`;
 }
 
+/** Typed words that no line of the draft says any more. */
+export interface DroppedWords {
+  /** On a line that was drafted again. */
+  readonly anew: readonly string[];
+  /** On a line that was taken off. */
+  readonly gone: readonly string[];
+}
+export const NOTHING_DROPPED: DroppedWords = { anew: [], gone: [] };
+
 /**
- * What a press says when typed words could not go onto the new line: which,
- * for a person who may read the lines of the document (`line`), so that a
- * correction can be typed again.
+ * What a press says of them: which, for a person who may read the lines of
+ * the document (`line`), so that a correction can be typed again.
  */
-export function droppedWordsNote(
-  dropped: readonly string[],
+export function droppedWordsNotes(
+  { anew, gone }: DroppedWords,
   line: string,
 ): PressSentence[] {
-  if (!dropped.length) return [];
-  const say = (which: string) =>
-    `Words typed on the draft were not kept, because their lines were drafted anew from what is billed now${which}. Read the new words, and type yours again if they still fit.`;
-  const shown = dropped
-    .slice(0, QUOTED)
-    .map(
-      (text) => `“${cutAtWord(text.replace(/\s+/gu, ' '), QUOTED_CHARACTERS)}”`,
-    );
-  const more = dropped.length - shown.length;
+  const note = (
+    texts: readonly string[],
+    say: (which: string) => string,
+  ): PressSentence[] => {
+    if (!texts.length) return [];
+    const shown = texts
+      .slice(0, QUOTED)
+      .map(
+        (text) =>
+          `“${cutAtWord(text.replace(/\s+/gu, ' '), QUOTED_CHARACTERS)}”`,
+      )
+      .join(', ');
+    const more = texts.length - QUOTED;
+    return [
+      {
+        text: say(`: ${shown}${more > 0 ? ` and ${String(more)} more` : ''}`),
+        plain: say(''),
+        about: [line],
+      },
+    ];
+  };
   return [
-    {
-      text: say(
-        `: ${shown.join(', ')}${more ? ` and ${String(more)} more` : ''}`,
-      ),
-      plain: say(''),
-      about: [line],
-    },
+    ...note(
+      anew,
+      (which) =>
+        `Words typed on the draft were not kept, because their lines were drafted anew from what is billed now${which}. Read the new words, and type yours again if they still fit.`,
+    ),
+    ...note(
+      gone,
+      (which) =>
+        `Words typed on the draft went with the lines that were taken off it${which}.`,
+    ),
   ];
 }
 

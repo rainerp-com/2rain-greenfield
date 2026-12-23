@@ -78,7 +78,7 @@ import {
   type SuppliedHold,
   type SuppliedLine,
 } from './open-item-capability-executor.js';
-import { droppedWordsNote, textLength } from './supplied-line-words.js';
+import { droppedWordsNotes, textLength } from './supplied-line-words.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 
@@ -956,7 +956,7 @@ export async function executeBillTime(
             claims,
           });
           notes.push(
-            ...droppedWordsNote(wordsDropped, binding.item.lines!.entityId),
+            ...droppedWordsNotes(wordsDropped, binding.item.lines!.entityId),
           );
         }
       }
@@ -967,7 +967,17 @@ export async function executeBillTime(
         const row = undecided.find(
           (x) => x.supply_key === supplyKey && withdraw.includes(x.line_id),
         );
-        return row && { lineId: row.line_id, bills: 'same' };
+        return (
+          row && {
+            lineId: row.line_id,
+            record: {
+              entityId: source.entityId,
+              recordId: sourceId,
+              revision: expectedRevision,
+            },
+            bills: 'same',
+          }
+        );
       };
       const written = await writeSuppliedDraft(client, {
         storage,
@@ -989,7 +999,7 @@ export async function executeBillTime(
         claims,
       });
       notes.push(
-        ...droppedWordsNote(written.wordsDropped, issue.item.lines!.entityId),
+        ...droppedWordsNotes(written.wordsDropped, issue.item.lines!.entityId),
       );
       const still = await withModuleRuntimeRole(client, () =>
         client.query(

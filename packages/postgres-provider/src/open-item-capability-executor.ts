@@ -89,10 +89,13 @@ import {
   editsSinceClaim,
   lineWordFields,
   namesOfLines,
-  numbersMoved,
+  describedFields,
+  fieldsMoved,
+  NOTHING_DROPPED,
   saysAnother,
   sayLineRefusal,
   suppliedLineRefusal,
+  type DroppedWords,
   type SuppliedLineProblem,
 } from './supplied-line-words.js';
 import {
@@ -3799,21 +3802,19 @@ const saidDigest = (text: string | null | undefined): string =>
 /** INVOICE-WORDS-1: a line that is drafted again. */
 export interface ReplacedLine {
   readonly lineId: string;
+  /** The record it bills, as it stands now. */
+  readonly record: {
+    readonly entityId: string;
+    readonly recordId: string;
+    readonly revision: number;
+  };
   /**
    * Whether the new line bills the same numbers as the old one (a quantity, a
-   * price): the supplier's own answer, or the record it reads, as it stands
-   * now, with the fields that count (`numbersMoved`). Two at 20.00 and four
-   * at 10.00 come to one amount and are not the same.
+   * price): the supplier's own answer, or the fields of the record that count
+   * (`fieldsMoved`). Two at 20.00 and four at 10.00 come to one amount and
+   * are not the same.
    */
-  readonly bills:
-    | 'same'
-    | 'another'
-    | {
-        readonly entityId: string;
-        readonly recordId: string;
-        readonly revision: number;
-        readonly fieldIds: readonly string[];
-      };
+  readonly bills: 'same' | 'another' | readonly string[];
 }
 
 /** A3, N4: one source header cell a supplied row is fenced on at issue: a
@@ -3887,7 +3888,9 @@ export function suppliedLineCells(
  * a person typed on the line it replaces, while the button would still say
  * the same: only words were changed on that line, both claim one amount,
  * classification and set of copied values, the record bills the same numbers,
- * and the words the button writes now are those it wrote then. Anything else
+ * and the words the button writes now are those it wrote then. A button that
+ * says nothing there cannot tell, so then the record itself must be as it was
+ * in everything a person could have described (`describedFields`). Anything else
  * gives nothing on, because the typed words may no longer be true; they are
  * returned, so that the press can quote them.
  */
@@ -3898,7 +3901,7 @@ async function keepTypedWords(
 ): Promise<{
   readonly lines: readonly SuppliedLine[];
   /** Typed words that go with a line taken off: said, never lost unsaid. */
-  readonly dropped: readonly string[];
+  readonly dropped: DroppedWords;
   readonly said: SaidByButton;
 }> {
   const { view, at } = supply.claims;
@@ -3910,7 +3913,7 @@ async function keepTypedWords(
     ]),
   ].filter((lineId) => at.has(lineId));
   if (!old.length || !binding.lines)
-    return { lines: supply.lines, dropped: [], said: new Map() };
+    return { lines: supply.lines, dropped: NOTHING_DROPPED, said: new Map() };
   const lineEntity = storage.entity(binding.lines.entityId);
   const scope = {
     tenantId: supply.tenantId,
@@ -4035,7 +4038,8 @@ async function keepTypedWords(
       {
         line: line.lineId,
         old: lineId,
-        bills: line.replaces.bills,
+        replaces: line.replaces,
+        says: cells.some(({ fieldId, value }) => words.has(fieldId) && value),
         typed: mine,
         /** Typed on this very line: its own history says what stood there. */
         typedHere: mine.filter((fieldId) => !before.has(fieldId)),
@@ -4055,24 +4059,32 @@ async function keepTypedWords(
       })),
     ),
   );
-  for (const { old: lineId, bills } of kept)
+  for (const { old: lineId, says, replaces } of kept) {
+    if (another.has(lineId)) continue;
+    const { record, bills } = replaces;
+    const entity = storage.entity(record.entityId);
+    const fieldIds = [
+      ...(typeof bills === 'string' ? [] : bills),
+      ...(says ? [] : describedFields(storage.target, entity)),
+    ];
     if (
       bills === 'another' ||
-      (bills !== 'same' &&
-        (await numbersMoved(
+      (fieldIds.length &&
+        (await fieldsMoved(
           client,
-          { entity: storage.entity(bills.entityId), ...scope },
+          { entity, ...scope },
           {
-            recordId: bills.recordId,
+            recordId: record.recordId,
             claimed: claims
               .get(lineId)
-              ?.find(({ recordId }) => recordId === bills.recordId)?.revision,
-            current: bills.revision,
-            fieldIds: bills.fieldIds,
+              ?.find(({ recordId }) => recordId === record.recordId)?.revision,
+            current: record.revision,
+            fieldIds,
           },
         )))
     )
       another.add(lineId);
+  }
   const typed = supply.lines.map((line) => {
     const found = kept.find((one) => one.line === line.lineId);
     return !found || another.has(found.old)
@@ -4109,13 +4121,26 @@ async function keepTypedWords(
       typed[k]!.length && line.replaces ? [line.replaces.lineId] : [],
     ),
   );
-  const dropped = old
-    .filter((lineId) => !carried.has(lineId))
-    .flatMap((lineId) =>
-      typedOn(lineId).flatMap(
-        (fieldId) => rows.get(lineId)?.cells[fieldId]?.trim() || [],
-      ),
-    );
+  // Words that the new line says all the same are not lost.
+  const lost = (lineId: string, now?: SuppliedLine) =>
+    typedOn(lineId).flatMap((fieldId) => {
+      const text = rows.get(lineId)?.cells[fieldId]?.trim();
+      const says = now?.cells?.find((cell) => cell.fieldId === fieldId)?.value;
+      return text && text !== says ? [text] : [];
+    });
+  const drafted = new Map(
+    supply.lines.flatMap((line) =>
+      line.replaces ? [[line.replaces.lineId, line] as const] : [],
+    ),
+  );
+  const dropped = {
+    anew: [...drafted].flatMap(([lineId, line]) =>
+      carried.has(lineId) ? [] : lost(lineId, line),
+    ),
+    gone: old
+      .filter((lineId) => !drafted.has(lineId))
+      .flatMap((lineId) => lost(lineId)),
+  };
   const said = new Map(
     kept
       .filter(({ old: lineId }) => !another.has(lineId))
@@ -4139,8 +4164,8 @@ export async function writeSuppliedDraft(
     readonly lineId: string;
     readonly revision: number;
   }[];
-  /** INVOICE-WORDS-1: typed words that could not be kept (`droppedWordsNote`). */
-  readonly wordsDropped: readonly string[];
+  /** INVOICE-WORDS-1: typed words that could not be kept (`droppedWordsNotes`). */
+  readonly wordsDropped: DroppedWords;
   /** For `recordSuppliedLines`. */
   readonly said: SaidByButton;
 }> {

@@ -184,12 +184,13 @@ export const wordsReads = (words: DocumentGenerationLineWords) => ({
 export type DraftName =
   | { readonly fieldId: string; readonly label: string }
   | { readonly why: 'unnamed' }
+  | { readonly why: 'unique'; readonly label: string }
   | { readonly why: 'filled'; readonly label: string; readonly by: string };
 
 /**
  * The one field a new draft of `documentEntityId` is named in: the field that
  * names the type on every page (the first key it is looked up by), when that
- * is a free text a person may type and no button fills it. Never another
+ * is a free text a person may type, two may share it and no button fills it. Never another
  * field: the next text may be the customer's own order number.
  */
 export function draftNameField(
@@ -229,6 +230,10 @@ export function draftNameField(
     )
   )
     return { why: 'unnamed' };
+  // Two invoices of one customer, amount and day would share it.
+  const { businessKey } = field as { businessKey?: string };
+  if (businessKey !== undefined && businessKey !== 'none')
+    return { why: 'unique', label: field.label };
   const fills = documentGenerationsOf(def).find(
     ({ target }) =>
       target.kind === 'create' &&
@@ -245,6 +250,8 @@ export function draftNameField(
 export function draftNameSentence(name: DraftName, document: string): string {
   if ('fieldId' in name)
     return `A new draft is named in “${name.label}” by its customer, its amount and the day; a person may type another name.`;
+  if (name.why === 'unique')
+    return `A new draft gets no name, because every “${name.label}” must be another one.`;
   return name.why === 'filled'
     ? `A new draft gets no name, because the button “${name.by}” already fills “${name.label}”.`
     : `A new draft gets no name, because “${document}” is not called by a text a person types.`;

@@ -57,6 +57,7 @@ const order = (local: string, label: string) => [
       { label: 'Amount', type: 'money', currency: stored },
       { label: 'Serial', type: 'text' },
       { label: 'Site note', type: 'text' },
+      { label: 'Urgent', type: 'yesNo' },
     ],
   },
   {
@@ -66,6 +67,42 @@ const order = (local: string, label: string) => [
     target: entity('product'),
   },
 ];
+
+/** A record type that is billed by the hour, each record one line. */
+const collected = (label: 'Visit' | 'Trip') => {
+  const local = label.toLowerCase();
+  return [
+    {
+      kind: 'addRecordType',
+      label,
+      companyOwnership: 'entityOwned',
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        { label: 'Currency', type: 'currency', required: true },
+        { label: 'Hours', type: 'decimal', scale: 2 },
+        { label: 'Rate', type: 'decimal', scale: 2 },
+        { label: 'Done on', type: 'date' },
+      ],
+    },
+    {
+      kind: 'addLink',
+      entity: entity(local),
+      label: 'Client',
+      target: entity('client'),
+      required: true,
+    },
+    {
+      kind: 'declareLifecycle',
+      entity: entity(local),
+      initial: 'Planned',
+      states: [{ label: 'Planned' }, { label: 'Done' }, { label: 'Checked' }],
+      transitions: [
+        { label: 'Finish', from: 'Planned', to: 'Done' },
+        { label: 'Check', from: 'Done', to: 'Checked' },
+      ],
+    },
+  ];
+};
 
 export const TEMPLATE = id('template', 'custom_invoice_pdf');
 
@@ -168,33 +205,9 @@ export const invoiceWordsTypes = () => [
     defaultRoleId: 'northstar.ledger:role.revenue',
     allowedRoleIds: ['northstar.ledger:role.revenue'],
   },
-  // A record collected onto an invoice, one line each.
-  {
-    kind: 'addRecordType',
-    label: 'Visit',
-    companyOwnership: 'entityOwned',
-    fields: [
-      { label: 'Name', type: 'text', required: true },
-      { label: 'Currency', type: 'currency', required: true },
-      { label: 'Hours', type: 'decimal', scale: 2 },
-      { label: 'Rate', type: 'decimal', scale: 2 },
-      { label: 'Done on', type: 'date' },
-    ],
-  },
-  {
-    kind: 'addLink',
-    entity: entity('visit'),
-    label: 'Client',
-    target: entity('client'),
-    required: true,
-  },
-  {
-    kind: 'declareLifecycle',
-    entity: entity('visit'),
-    initial: 'Planned',
-    states: [{ label: 'Planned' }, { label: 'Done' }],
-    transitions: [{ label: 'Finish', from: 'Planned', to: 'Done' }],
-  },
+  // Records collected onto an invoice, one line each: a visit says its name
+  // there, a trip nothing.
+  ...(['Visit', 'Trip'] as const).flatMap((label) => collected(label)),
   {
     kind: 'addRecordType',
     label: 'Reminder',
@@ -310,18 +323,16 @@ export function collectButton(words?: null) {
       from: field('invoice_period_from'),
       to: field('invoice_period_to'),
     },
-    sources: [
-      {
-        entity: entity('visit'),
-        counterparty: relation('visit_client'),
-        currency: { fieldId: field('visit_currency') },
-        states: [state('visit_done')],
-        earned: field('visit_done_on'),
-        quantity: { fieldId: field('visit_hours') },
-        price: { fieldId: field('visit_rate') },
-        ...(words === null && { words }),
-      },
-    ],
+    sources: ['visit', 'trip'].map((local) => ({
+      entity: entity(local),
+      counterparty: relation(`${local}_client`),
+      currency: { fieldId: field(`${local}_currency`) },
+      states: [state(`${local}_done`), state(`${local}_checked`)],
+      earned: field(`${local}_done_on`),
+      quantity: { fieldId: field(`${local}_hours`) },
+      price: { fieldId: field(`${local}_rate`) },
+      ...((words === null || local === 'trip') && { words: null }),
+    })),
   });
 }
 

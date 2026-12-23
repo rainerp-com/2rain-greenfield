@@ -303,6 +303,34 @@ test(
         );
 
         await t.test(
+          'INVOICE-WORDS-1: the list says which typed words its press could not keep',
+          async () => {
+            const on = await hire(HIRES, AGREED, 90);
+            const back = await on.out(null);
+            await on.elapsed(REACHED);
+            await press({ [on.recordId]: '1000.00' });
+            const [line] = await standing(on);
+            await books.invoke(HIRE_INVOICE + '_lines_update', {
+              recordId: line!.line,
+              expectedRevision: await books.revision(
+                HIRE_INVOICE + '_lines',
+                line!.line,
+              ),
+              patch: {
+                [`${NS}field.${HIRE_INVOICE}_lines_item`]: 'Four weeks',
+              },
+            });
+            await back(30 * DAY);
+            const row = await rowOf(on);
+            assert.equal(row?.title, 'Due now');
+            assert.match(
+              await press({ [on.recordId]: '1200.00' }),
+              /draft invoice of CAD 1,200\.00 made\. Words typed on the draft were not kept, because their lines were drafted anew from what is billed now: “Four weeks”\. Read the new words, and type yours again if they still fit\./u,
+            );
+          },
+        );
+
+        await t.test(
           'who may not generate sees no press, and none is taken',
           async () => {
             const on = await out();

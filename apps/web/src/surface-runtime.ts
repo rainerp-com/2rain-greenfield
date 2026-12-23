@@ -238,7 +238,7 @@ import {
   ledgerRefusalSentence,
 } from './ledger-refusals.js';
 import { plainRefusalSentence } from './plain-refusals.js';
-import { pressNotes } from './press-notes.js';
+import { pressNotes, pressNotesHtml } from './press-notes.js';
 import {
   moveDeclaresLinkedStep,
   parsePinnedOperationCatalog,
@@ -4730,7 +4730,7 @@ export function renderReadyPage(
       ? `<section class="panel" role="status" aria-label="What was billed"><h2>What was billed</h2><ul>${outcomes
           .map(
             (o) =>
-              `<li><strong>${escapeHtml(o.name)}</strong>: ${o.billed === null ? 'not billed. ' : `draft invoice of ${escapeHtml(o.billed)} made. `}${escapeHtml(o.reason)}</li>`,
+              `<li><strong>${escapeHtml(o.name)}</strong>: ${o.billed === null ? 'not billed. ' : `draft invoice of ${escapeHtml(o.billed)} made. `}${escapeHtml(o.reason)}${o.notes ? pressNotesHtml(o.notes) : ''}</li>`,
           )
           .join('')}</ul></section>`
       : '') +
@@ -5023,6 +5023,7 @@ async function submitReadyToBill(
           name,
           billed: `${charge.currency} ${moneyText(shown)}`,
           reason: '',
+          notes: pressNotes(pressed.done.capabilityResult),
         });
     } catch {
       refused(

@@ -276,6 +276,17 @@ test('a new draft is named only in the field that names an invoice, and the appr
     'A new draft gets no name, because “Invoice” is not called by a text a person types.',
   );
   assert.notEqual(stored(compiled(plain)), PO);
+  // Two invoices of one customer, amount and day may not share the name.
+  const alone = structuredClone(plain) as unknown as {
+    fields: { fieldId: string; businessKey?: string }[];
+  };
+  alone.fields.find((f) => f.fieldId === NAME)!.businessKey = 'company';
+  const unique = draftNameField(alone as never, entity('invoice'));
+  assert.deepEqual(unique, { why: 'unique', label: 'Name' });
+  assert.equal(
+    draftNameSentence(unique, 'Invoice'),
+    'A new draft gets no name, because every “Name” must be another one.',
+  );
 
   // Nobody chooses the field.
   const chosen = structuredClone(plain) as unknown as {

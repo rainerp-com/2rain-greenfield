@@ -352,6 +352,45 @@
           "expected": "Not billed from here"
         }
       ]
+    },
+    {
+      "name": "invoice-words-silent-button-cannot-tell",
+      "claim": "Where the button says nothing, typed words do not stay beside another text or link of the billed record.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "      ...(says ? [] : describedFields(storage.target, entity)),",
+      "replacement": "      ...(says ? [] : []),",
+      "test": {
+        "files": ["test/postgres/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "where the button says nothing, typed words stay only while the billed line is as it was",
+          "expected": "Oak door, left hinge"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "Collect that says nothing: typed words stay through a stage, not beside another name",
+          "expected": "To the hall"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-list-says-the-notes",
+      "claim": "Ready to bill shows what each press said.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "          notes: pressNotes(pressed.done.capabilityResult),",
+      "replacement": "          notes: pressNotes(null),",
+      "test": {
+        "files": ["test/postgres/ready-to-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-to-bill.test.ts",
+          "name": "INVOICE-WORDS-1: the list says which typed words its press could not keep",
+          "expected": "Words typed on the draft were not kept"
+        }
+      ]
     }
   ]
 }
