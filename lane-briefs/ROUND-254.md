@@ -166,3 +166,11 @@ Each case red on PostgreSQL first, on the reviewed code.
 4. **A merged-away item** (MERGE-RECORDS-1): freight added later to its arrival follows the goods to the item that stayed; if that is not simple, refuse in words and list it. Never to cost of sales while the goods are here.
 5. Who may see costs: the one rule of COST-HIDDEN-1 (9caf7c93f, accepted) for every figure here, undo included; one test with one person against both.
 6. **Join yourself, after 1 and 2:** merge packet/BATCH-258, then packet/MERGE-RECORDS-1 (its ROUND 4 lane is still working: merge it again when it says BUILT). Your migration comes after both (provisionally 0257): rebuild `stock_ship_relief` and the three other shared functions from the LIVE body there, add one arm to `ledger_claimed_origins` of 258, never re-create it from yours. Reader **170**. Then BUILT.
+
+## BLOCK-GAPS-1 ROUND 1 (REVISE at bbaaea0a3, the note and its data only; review: reviews/BLOCK-GAPS-1.md on origin/claude/review-BLOCK-GAPS-1)
+Correct the five wrong answers (raise+price, price+time, stage+paper, paper+auto, stock+auto) and cause 1's text (a linked move already runs rules, approval, hold, calculation and booking release; `record-state-move.ts` and its census test exist; the customer's live door is 0203 and 0205). Then check the pairs the review did not: at least every other T and t pair, by compiling small designs, side by side, each script about a minute. Order: HAPPENED-1 no longer waits for STEPS-1. The test: also compare the choices INSIDE the connecting kinds (`guardMove.requires`, `conditions`, step kinds, triggers, generation targets); each choice names the pairs it answers, so a widened kind asks for its answers again; prove it with a fake new choice. Then BUILT. Add at the end one page "how to brief a new block": the questions it must answer before it is built.
+
+## NUMBERS, further: readers UNIT-EXCHANGE-1 171, HAPPENED-1 172, ONE-DOOR-1 173, FACTS-1 174. Next free 175.
+
+## BOOKING-EDGES-1 ROUND 5, addition (so that the stored hold can later serve every block)
+The hold table has a checked `source` (`step`, `exchange`, `opened`), part of the index of open rows; whether a hold still counts is decided per source; nobody reads the table directly, only through its one function; it holds no quantity.
