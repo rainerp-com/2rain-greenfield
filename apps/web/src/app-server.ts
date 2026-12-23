@@ -91,6 +91,8 @@ import type { StaffTransport } from './staff-names-screen.js';
 import type { DocumentGateway } from '../../../packages/runtime/src/document-gateway.js';
 import { CSRF_REQUEST_HEADER, mountDocumentHttp } from './document-http.js';
 
+import { MAXIMUM_LIFECYCLE_STATES } from '../../../packages/canonical-model/src/line-rows.js';
+import { PLANNED_STAGE_LABELS } from '../../../packages/customization/src/bill-stage-words.js';
 import {
   renderCustomizeScreen,
   renderStaffActivationSettings,
@@ -1587,7 +1589,7 @@ async function handleRequest(
           const requests = await approvalGateway.worklist(view);
           return renderRecordApprovals(
             view,
-            requests,
+            await nameRecordApprovals(view, gateways, requests),
             outcome,
             await gateways.recordMerges?.landing(
               view as never,
@@ -2155,6 +2157,24 @@ const bookingControls = [
   'previewBookedLate',
   'previewBookedExchange',
 ];
+// BILL-LINES-STAGE-1: the ticked stages, each by its label.
+const INVOICE_STAGE_CONTROLS = PLANNED_STAGE_LABELS.map(
+  (_, i) => `previewInvoiceStage${String(i)}`,
+);
+const ADDITION_STAGE_CONTROLS = Array.from(
+  { length: MAXIMUM_LIFECYCLE_STATES },
+  (_, i) => `previewAddBillStage${String(i)}`,
+);
+/** The labels in the order of the boxes; null when one is not a label. */
+function tickedStages(
+  form: Readonly<Record<string, string>>,
+  controls: readonly string[],
+): readonly string[] | null {
+  const ticked = controls.flatMap((name) => form[name] ?? []);
+  return ticked.some((label) => !label.trim() || label.length > 80)
+    ? null
+    : ticked;
+}
 // BUILDER-EXISTING-1: "Add to <record type>".
 const additionControls = [
   'previewAdd',
@@ -2167,6 +2187,7 @@ const additionControls = [
   'previewAddBill',
   'previewAddBillPrefix',
   'previewAddBillFrom',
+  ...ADDITION_STAGE_CONTROLS,
   'previewAddReceipt',
   'previewAddReceiptPrefix',
   'previewAddApplication',
@@ -2204,6 +2225,7 @@ const lineControlNames = [
   'previewInvoiceAmount',
   'previewInvoicePrice',
   'previewInvoicePrefix',
+  ...INVOICE_STAGE_CONTROLS,
   'previewInvoiceReceipt',
   'previewInvoiceReceiptPrefix',
   'previewInvoiceApplication',
@@ -2420,10 +2442,13 @@ function previewAdditions(
     'previewAddReceiptPrefix',
     'previewAddApplication',
   ]);
+  const stages = tickedStages(form, ADDITION_STAGE_CONTROLS);
   const goods = group(['previewAddGoodsBack', 'previewAddGoodsAgain']);
   const prefixed = /^[A-Z][A-Z0-9]{0,7}$/u;
   if (
     goods === null ||
+    stages === null ||
+    (stages.length > 0 && !bill && !previewOnly) ||
     (goods && (bill || paid || goods.some((name) => name.length > 80))) ||
     !form.previewAdd?.includes(':entity.') ||
     !CanonicalIdSchema.safeParse(form.previewAdd).success ||
@@ -2472,6 +2497,7 @@ function previewAdditions(
           prefix: bill[1]!,
           amount,
           customer,
+          ...(stages.length && { stages }),
           ...(paid && {
             receipt: {
               label: paid[0]!,
@@ -2647,6 +2673,8 @@ function previewColumns(
     prefix: form.previewInvoiceReceiptPrefix,
     applicationLabel: form.previewInvoiceApplication?.trim(),
   };
+  const stages = tickedStages(form, INVOICE_STAGE_CONTROLS);
+  if (!stages) return null;
   const sent = Object.values(receipt).filter((v) => v !== undefined).length;
   if (sent !== 0 && sent !== 3) return null;
   const paid = Object.values(receipt).some((value) => value);
@@ -2661,7 +2689,7 @@ function previewColumns(
     !price &&
     !paid
   )
-    return { ...fields, invoiceFields: invoiceFields + sent };
+    return { ...fields, invoiceFields: invoiceFields + sent + stages.length };
   const matches = columns.filter((column) => column.label === amountLabel);
   if (
     !label ||
@@ -2690,12 +2718,13 @@ function previewColumns(
     return null;
   return {
     ...fields,
-    invoiceFields: invoiceFields + sent,
+    invoiceFields: invoiceFields + sent + stages.length,
     invoice: {
       label,
       amountLabel,
       ...(price && { priceLabel: price }),
       prefix,
+      ...(stages.length && { stages }),
       ...(paid && { receipt: receipt as StaffInvoiceReceipt }),
     },
   };
@@ -2944,7 +2973,7 @@ function writeHtml(
       : gzipSync(result.html, { level: 6 }),
   );
 }
-import { assistantCompany } from './surface-runtime.js';
+import { assistantCompany, nameRecordApprovals } from './surface-runtime.js';
 export { assistantCompany, type AssistantCompany } from './surface-runtime.js';
 export type { FormFillEndpoint } from './form-fill.js';
 

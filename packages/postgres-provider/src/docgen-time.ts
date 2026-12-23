@@ -36,6 +36,7 @@ import {
   storedPressNotes,
   type PressSentence,
 } from '../../runtime/src/press-notes.js';
+import { billStop } from '../../runtime/src/bill-stages.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
@@ -536,9 +537,9 @@ export async function executeBillTime(
 
       // 3. What may be billed now.
       const approved = time.approvedStateIds;
-      const ready =
-        (!gate?.length || gate.includes(state ?? '')) &&
-        (!approved || approved.includes(state ?? ''));
+      // BILL-LINES-STAGE-1: not billed in this stage, and why.
+      const stop = billStop(r.view, generation, state);
+      const ready = !stop;
       const approvedAt =
         approved && ready
           ? await enteredAt(
@@ -798,25 +799,13 @@ export async function executeBillTime(
             'Some time of this record comes to nothing and was not billed.',
           ),
         );
-      if (!ready && ended.length) {
-        const words = (stateId: string) => {
-          const local = stateId.slice(stateId.indexOf(':state.') + 7);
-          const own = source.entityId.slice(
-            source.entityId.indexOf(':entity.') + 8,
-          );
-          const said = (
-            local.startsWith(`${own}_`) ? local.slice(own.length + 1) : local
-          ).replace(/_/gu, ' ');
-          return said.charAt(0).toUpperCase() + said.slice(1);
-        };
-        const asked = approved ?? gate ?? [];
+      if (stop && (ended.length || stop.ended))
         refusals.push(
           both(
-            `${recordName} is ${state === null ? 'in no state' : words(state)}; bill its time once it is ${asked.map(words).join(' or ')}.`,
+            stop.sentence(recordName),
             'This record is not in a state its time is billed in.',
           ),
         );
-      }
       if (wanted.length > DOCGEN_COLLECT_CAP)
         refusals.push(
           both(

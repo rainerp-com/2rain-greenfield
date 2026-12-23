@@ -1,5 +1,6 @@
 import { itemCostFieldIds } from '../../../packages/runtime/src/item-costs.js';
 import { resolveTypedEntry } from '../../../packages/canonical-model/src/date-time-field.js';
+import { billStopSentences } from './bill-stage-words.js';
 import { isGenerateCharges } from '../../../packages/canonical-model/src/charge-stages.js';
 import { hoursNotBillable } from './booking-billing-hours.js';
 import { availablePopups } from '../../../packages/runtime/src/popup-actions.js';
@@ -232,6 +233,11 @@ import {
   type RecordApprovalGateway,
   type RecordApprovalRequest,
 } from '../../../packages/runtime/src/record-approvals.js';
+import {
+  nameApprovalSteps,
+  recordApprovalSteps,
+  recordApprovalStepRefusal,
+} from './approval-linked-step.js';
 
 /**
  * NARROW-SCREENS-1, BATCH-254: the rows a person reads before Confirm. A
@@ -321,6 +327,8 @@ export interface CompositionData {
   selectedDatasetId: string | null;
   url: string;
   scope: string | null;
+  /** BILL-LINES-STAGE-1: why it is not billed in the stage it is in. */
+  billStops?: readonly string[];
   /** UNIT-EXCHANGE-1: the units of its exchanged bookings, or the exchanged
    * bookings this unit was out on. */
   exchanges?: readonly ExchangeNote[];
@@ -1093,6 +1101,17 @@ export async function loadSurfaceComposition(
       }),
   );
   data.offeredActionIds = offeredActionIds;
+  data.billStops = billStopSentences(
+    view,
+    record,
+    ownerLabel(surface),
+    (operationId) =>
+      composition.actions.some(
+        (action) =>
+          offeredActionIds.has(action.actionId) &&
+          action.steps.some((step) => step.operation.targetId === operationId),
+      ),
+  );
   if (usesTimeClockValues(composition))
     data.timeClock = gateways.timeClock
       ? await gateways.timeClock
@@ -1468,6 +1487,7 @@ export async function loadSurfaceComposition(
     : null;
   const approvals = await gateways.recordApprovals
     ?.history(view, { ...record, companyId: scope })
+    .then((requests) => nameRecordApprovals(view, gateways, requests))
     .catch(() => 'failed' as const);
   if (approvals !== undefined) data.approvals = approvals;
   if (gateways.taskJournal && journalsCanExist(surface)) {
@@ -2942,7 +2962,7 @@ export function renderCompositionChildren(
                     ' data-record-approval-decide',
                   )
                 : '';
-              return `<li><strong>${h(recordApprovalLabel(operations, request))}</strong> <span class="composition-business-status" data-status-role="${decision.role}">${decision.label}</span><dl class="record-fields">${recordApprovalTarget(request)}${recordApprovalFacts(request, fieldLabels)}</dl>${request.decisionReason ? `<div>${h(request.decisionReason)}</div>` : ''}${recordApprovalDecider(request)}${decide}</li>`;
+              return `<li><strong>${h(recordApprovalLabel(operations, request))}</strong> <span class="composition-business-status" data-status-role="${decision.role}">${decision.label}</span><dl class="record-fields">${recordApprovalTarget(request)}${recordApprovalFacts(request, fieldLabels)}</dl>${view && request.status !== 'DECLINED' && request.status !== 'CONSUMED' ? recordApprovalSteps(operations, request, (id) => recordTypeLabel(view, id)) : ''}${request.decisionReason ? `<div>${h(request.decisionReason)}</div>` : ''}${recordApprovalDecider(request)}${decide}</li>`;
             })
             .join('')}</ul></section>`,
     );
@@ -3076,6 +3096,11 @@ export function renderCompositionActions(
       (notice) =>
         `<p role="status" class="composition-booking-notice" data-booking-notice="${h(notice.kind)}">${h(notice.sentence)}</p>`,
     )
+    .concat(
+      (data.billStops ?? []).map(
+        (sentence) => `<p role="status" data-bill-stop>${h(sentence)}</p>`,
+      ),
+    )
     .concat((data.exchanges ?? []).map(exchangeNoteHtml))
     .join('');
   if (presentation) {
@@ -3196,6 +3221,84 @@ function resourceLabel(view: RequestRuntimeView, entityId: string): string {
       surfaceSourceEntityId(view, candidate) === entityId,
   );
   return page ? ownerLabel(page) : 'unit';
+}
+/**
+ * A record's display name through the entity's own record read (its get
+ * query and declared display field), under the viewer's grants; null when
+ * the viewer cannot read it or the type declares no display field.
+ */
+export async function recordDisplayName(
+  view: RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  gateways: { readonly queryGateway: Pick<SemanticQueryGateway, 'invoke'> },
+  entityId: string,
+  recordId: string,
+  company: string,
+): Promise<string | null> {
+  for (const surface of surfaces) {
+    let binding: ReturnType<typeof readCompiledSurfaceDataBinding>;
+    try {
+      binding = readCompiledSurfaceDataBinding(view, surface);
+    } catch {
+      continue;
+    }
+    const display = binding.displayFieldId;
+    if (
+      binding.query.queryType !== 'get' ||
+      binding.query.sourceEntityId !== entityId ||
+      !display
+    )
+      continue;
+    const scope = binding.query.legalEntityScope;
+    try {
+      const result = await gateways.queryGateway.invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: binding.query.queryId,
+        arguments: {
+          includeArchived: false,
+          recordId,
+          ...(scope && {
+            [scope.operand.parameterId]:
+              scope.cardinality === 'exactlyOne' ? company : [company],
+          }),
+        },
+      });
+      const row = result.records[0];
+      const value = row
+        ? (row.displayValues?.[display] ?? row.values[display])
+        : null;
+      return typeof value === 'string' && value.trim() !== '' ? value : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/** ONE-DOOR-1: approval requests with each linked record's name, as read. */
+export function nameRecordApprovals(
+  view: RequestRuntimeView,
+  gateways: { readonly queryGateway: Pick<SemanticQueryGateway, 'invoke'> },
+  requests: readonly RecordApprovalRequest[],
+): Promise<readonly RecordApprovalRequest[]> {
+  return nameApprovalSteps(requests, (entityId, recordId, company) =>
+    recordDisplayName(
+      view,
+      readCompiledSurfaceManifest(view).surfaces,
+      gateways,
+      entityId,
+      recordId,
+      company,
+    ),
+  );
+}
+/** The same, for a sentence about any linked record type. */
+export function recordTypeLabel(
+  view: RequestRuntimeView,
+  entityId: string,
+): string {
+  const label = resourceLabel(view, entityId);
+  return label === 'unit' ? 'linked record' : label;
 }
 const bookingZone = (data: CompositionData) =>
   data.bookings?.status === 'ready' ? data.bookings.zone : null;
@@ -5677,6 +5780,18 @@ async function submitTaskStage(
       // BOOKED-STAGES-1: hours the record's own dates would leave unbilled are
       // said here, before they are recorded.
       const hoursWarning = warnOfHours(collected, statedAt);
+      // BILL-LINES-STAGE-1: the press will say this too.
+      const billStops = billStopSentences(
+        view,
+        current.data.record,
+        ownerLabel(surface),
+        (operationId) =>
+          current.action.steps.some(
+            (step) => step.operation.targetId === operationId,
+          ),
+      )
+        .map((sentence) => `<p role="status" data-bill-stop>${h(sentence)}</p>`)
+        .join('');
       const stepHtml = stepPreview
         ? `${reviewAgain ? '<div role="alert" data-task-review-changed><p>What this would do has changed since you reviewed it. Nothing was done. Review it again and confirm.</p></div>' : ''}<section data-task-step-preview><p>${h(stepPreview.summary)}</p>${
             stepPreview.rows.length
@@ -5739,7 +5854,7 @@ async function submitTaskStage(
       else
         return taskDocument(
           () =>
-            `<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${reviewed?.kind === 'reviewed' && reviewed.notice ? `<div role="alert" data-task-review-notice><p>${h(reviewed.notice)}</p></div>` : ''}${hoursWarning ? `<div role="status" data-task-hours-warning><p>${h(hoursWarning)}</p></div>` : ''}${earlyNotice ? `<div role="status" data-task-early-charge><p>${h(earlyNotice)}</p></div>` : ''}${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}${cautions.length ? `<ul role="alert" data-task-cautions>${cautions.map((caution) => `<li>${h(caution)}</li>`).join('')}</ul>` : ''}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
+            `<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${reviewed?.kind === 'reviewed' && reviewed.notice ? `<div role="alert" data-task-review-notice><p>${h(reviewed.notice)}</p></div>` : ''}${hoursWarning ? `<div role="status" data-task-hours-warning><p>${h(hoursWarning)}</p></div>` : ''}${earlyNotice ? `<div role="status" data-task-early-charge><p>${h(earlyNotice)}</p></div>` : ''}${billStops}${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}${cautions.length ? `<ul role="alert" data-task-cautions>${cautions.map((caution) => `<li>${h(caution)}</li>`).join('')}</ul>` : ''}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
           inputs,
           prepared,
         );
@@ -7740,9 +7855,10 @@ export function recordApprovalForm(
       ?.approval?.requesterMayDecide ??
     false;
   const replacement = request.status === 'APPROVED';
+  const stepRefusal = recordApprovalStepRefusal(request);
   const buttons = `${
-    request.valuesHidden
-      ? `<p data-approval-read-required>${h(approvalReadSentence(request, requesterMayDecide))}</p>`
+    request.valuesHidden || stepRefusal
+      ? `<p data-approval-read-required>${h(stepRefusal ?? approvalReadSentence(request, requesterMayDecide))}</p>`
       : `<button name="decision" value="APPROVED">${replacement ? 'Replace approval' : 'Approve'}</button>`
   }${replacement ? '' : '<button name="decision" value="DECLINED">Decline</button>'}`;
   return `<form method="post" action="/?recordApprovals"${attribute}><input type="hidden" name="approvalId" value="${h(request.approvalId)}"><label>Reason <textarea name="reason" required maxlength="1000"></textarea></label>${buttons}</form>`;

@@ -33,6 +33,7 @@ import {
   type PressSentence,
 } from '../../runtime/src/press-notes.js';
 import { supplyRefusalSentence } from '../../runtime/src/refusal-sentences.js';
+import { billStop } from '../../runtime/src/bill-stages.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
@@ -682,25 +683,6 @@ export async function executeBill(
             [recordName, ...read.lines.map(shownName)],
           ),
         );
-      // A state in words: a Customize state ID ends in its entity's local
-      // name and the state's label (`…state.custom_work_order_in_progress`).
-      const entityLocal = source.entityId.slice(
-        source.entityId.indexOf(':entity.') + ':entity.'.length,
-      );
-      const stateWords = (stateId: string | null) => {
-        if (stateId === null) return 'in no state';
-        const local = stateId.slice(stateId.indexOf(':state.') + 7);
-        const words = (
-          local.startsWith(`${entityLocal}_`)
-            ? local.slice(entityLocal.length + 1)
-            : local
-        ).replace(/_/gu, ' ');
-        return words.charAt(0).toUpperCase() + words.slice(1);
-      };
-      const or = (names: readonly string[]) =>
-        names.length < 2
-          ? (names[0] ?? '')
-          : `${names.slice(0, -1).join(', ')} or ${names.at(-1)!}`;
       const nameOf = (line: (typeof read.lines)[number]) =>
         `${shownName(line)} on ${recordName}`;
       const cannotBill = (line: (typeof read.lines)[number], why: string) =>
@@ -951,6 +933,13 @@ export async function executeBill(
         throw unbound();
       const state = blank(head.cells.state);
       const held = !holdStates?.length || holdStates.includes(state ?? '');
+      // BILL-LINES-STAGE-1: not billed in this stage, and why.
+      const stop = billStop(r.view, generation, state);
+      const stopped = (): PressSentence =>
+        ofRecord(
+          stop!.sentence(recordName),
+          'This record is not in a state in which it is billed.',
+        );
       const fenceNow: SuppliedHeaderCell[] = fenceKeys.map((key) => ({
         entityId: source.entityId,
         recordId: sourceId,
@@ -1185,13 +1174,31 @@ export async function executeBill(
             fenceNow.some((f) => f.key === cell.key && f.value !== cell.value),
           ) ||
           now?.revision !== Number(row.line_revision);
-        if (
+        // BILL-LINES-STAGE-1: a cancelled record's line can never be drafted
+        // again. One still true waits on its draft for a person to issue it;
+        // one that issue refuses goes, so it does not hold the others.
+        const changed =
           moved ||
+          (!!taken &&
+            (row.quantity === null || !sameDecimal(row.quantity, out)));
+        if (stop?.ended) {
+          covered.add(unitId);
+          if (changed || !shown) {
+            withdraw.push(row.line_id);
+            notes.push(
+              (unit ? ofTaken : ofLine)(
+                `Removed ${unit ? `${lineWords(line)} taken on ${unit.slipName}` : nameOf(line)} from its open invoice: it changed after it was drafted.`,
+                'Removed a line of this record from its open invoice.',
+              ),
+            );
+          }
+          continue;
+        }
+        if (
+          changed ||
           !shown ||
           !sameFence(row.header_fence) ||
-          row.declaration_digest !== digest ||
-          (!!taken &&
-            (row.quantity === null || !sameDecimal(row.quantity, out)))
+          row.declaration_digest !== digest
         ) {
           stale.set(unitId, {
             rowId: row.line_id,
@@ -1206,9 +1213,6 @@ export async function executeBill(
         } else covered.add(unitId);
       }
       // 3. What to draft: every live line with no live row (new or stale).
-      const ready =
-        !generation.gateStateIds?.length ||
-        generation.gateStateIds.includes(state ?? '');
       const party = blank(head.cells.party);
       const currency =
         'code' in bill.currency
@@ -1271,15 +1275,7 @@ export async function executeBill(
             refusals.push(reason);
         }
       }
-      if (pending.length && !ready)
-        refusals.push(
-          ofRecord(
-            `${recordName} is ${stateWords(state)}; bill it once it is ${or(
-              (generation.gateStateIds ?? []).map(stateWords),
-            )}.`,
-            'This record is not in a state in which it is billed.',
-          ),
-        );
+      if (stop && (pending.length || stop.ended)) refusals.push(stopped());
       else if (pending.length && (party === null || currency === null))
         refusals.push(
           ofRecord(
