@@ -170,6 +170,7 @@ export const reachabilityProducers = [
     'test/unit/steps-that-stay.test.ts',
     'test/unit/step-field.test.ts',
     'test/unit/step-posting.test.ts',
+    'test/unit/given-text.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',
@@ -427,6 +428,7 @@ export const reachabilityProducers = [
     'test/unit/record-finish-lists.test.ts',
     'test/unit/stock-lists-without-orders.test.ts',
     'test/unit/line-hours-words.test.ts',
+    'test/unit/calendar-month-bills.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
