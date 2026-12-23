@@ -7,6 +7,7 @@ import {
   madeTypes,
   settableFields,
   stepTargetOf,
+  actionWritesEntry,
   stepEntryPlanned,
   stepWritesEntry,
   stepFieldProblem,
@@ -32,6 +33,7 @@ import {
   stepLabel,
   stepListSentence,
   stepPlace,
+  ownRuleEntryWarning,
   twoEntriesWarning,
   undatedIssueWarning,
 } from './step-list-words.js';
@@ -111,6 +113,8 @@ export interface LinkedStepMove {
   readonly opens?: true;
   /** The stage it leads to, for the rules of a list. */
   readonly leadsTo?: string;
+  /** LEDGER-ENTRIES-1: its own posting rule posts the record. */
+  readonly writesEntry?: true;
 }
 
 export interface LinkedStepChoice {
@@ -448,6 +452,9 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
               from: stateLabel(t.fromState),
               to: stateLabel(t.toState),
               ...(targetOf(t.toState) ? { leadsTo: targetOf(t.toState)! } : {}),
+              ...(actionWritesEntry(source, String(t.transitionId))
+                ? { writesEntry: true as const }
+                : {}),
               ...(t.approval === undefined
                 ? {}
                 : { needsApproval: true as const }),
@@ -1190,6 +1197,6 @@ export function linkedStepSentence(
           ),
       step.acts,
       step.madeBy !== undefined,
-    )}${step.link ? ' If the link is empty, the move stops.' : ''}${list}${!dated && undated(move, step) ? ` ${undatedIssueWarning(move.action, step.targetLabel, step.makerLabel!, step.dates!.label)}` : ''}${dated && step.dates ? ` This change also sets ${step.dates.label} of the ${step.targetLabel} to the day the person confirms, before it is issued.` : ''}${step.writesEntry && does.some(({ writesEntry }) => writesEntry) && [step, ...does].some((one) => one.entryAlone) ? ` ${twoEntriesWarning(move.action)}` : ''}${move.needsApproval ? ` ${approvedStepSentence(target.label, move.action, step.targetLabel)}` : ''}`;
+    )}${step.link ? ' If the link is empty, the move stops.' : ''}${list}${!dated && undated(move, step) ? ` ${undatedIssueWarning(move.action, step.targetLabel, step.makerLabel!, step.dates!.label)}` : ''}${dated && step.dates ? ` This change also sets ${step.dates.label} of the ${step.targetLabel} to the day the person confirms, before it is issued.` : ''}${step.writesEntry && does.some(({ writesEntry }) => writesEntry) && [step, ...does].some((one) => one.entryAlone) ? ` ${twoEntriesWarning(move.action)}` : ''}${step.writesEntry && move.writesEntry ? ` ${ownRuleEntryWarning(move.action)}` : ''}${move.needsApproval ? ` ${approvedStepSentence(target.label, move.action, step.targetLabel)}` : ''}`;
   return `When a person moves a ${target.label} by ${move.action} (${move.from} to ${move.to}), the same confirmation also does ${step.operationLabel} on the ${step.targetLabel} its ${step.linkLabel} link names, recorded when they confirm. If the link is empty, the move stops.${list}${whenRefused ? ` ${goesOnSentence(target.label, step.targetLabel, step.operationLabel)}` : ''}${step.needsApproval && !whenRefused ? ` ${step.operationLabel} needs its own approval: without one that covers the ${step.targetLabel} as it is, neither record moves.` : ''}${move.needsApproval ? ` ${approvedStepSentence(target.label, move.action, step.targetLabel)}` : ''}${step.asksKeeps ? ` ${keepsSentence(target.label, step.targetLabel, keeps)}` : ''}`;
 }

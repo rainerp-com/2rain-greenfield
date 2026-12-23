@@ -225,6 +225,12 @@ export function withFollowUp(before: Row): {
       label: 'Client',
       target: DOCGEN_BILL.client,
     },
+    ...[ORDER, FOLLOW].map((entity) => ({
+      kind: 'addLink',
+      entity,
+      label: 'Spare',
+      target: 'northstar.app:entity.item',
+    })),
     {
       kind: 'addLineTable',
       entity: FOLLOW,
@@ -254,6 +260,10 @@ export function withFollowUp(before: Row): {
           {
             from: id('relation', 'work_order_client'),
             to: id('relation', 'follow_up_client'),
+          },
+          {
+            from: id('relation', 'work_order_spare'),
+            to: id('relation', 'follow_up_spare'),
           },
         ],
         lines: {

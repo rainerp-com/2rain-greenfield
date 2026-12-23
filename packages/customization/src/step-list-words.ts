@@ -8,6 +8,7 @@ import {
   linkableAction,
   settableFields,
   stepTargetOf,
+  actionWritesEntry,
   stepEntryPlanned,
   stepWritesEntry,
   type SettableField,
@@ -122,6 +123,10 @@ export const undatedIssueWarning = (
  */
 export const twoEntriesWarning = (action: string): string =>
   `“${action}” posts two or more documents, and one of them is a credit or a supplier’s document. The books take such a document only by itself, so in a company that books both, “${action}” is refused each time. For such a company put the two on different actions.`;
+
+/** The same where the action's own posting rule posts its record. */
+export const ownRuleEntryWarning = (action: string): string =>
+  `“${action}” also posts the record itself into the books, by its posting rule. The books take that entry only by itself, so in a company that books the parts or the invoice too, “${action}” is refused each time. For such a company put them on different actions.`;
 
 /** The same for a stored list; empty when each invoice it issues is dated. */
 function undatedIssues(
@@ -271,15 +276,26 @@ export function storedActionSentence(
 }
 
 /** Two journal entries, and one of them never stands beside another. */
-function entriesClash(design: Design, steps: readonly Json[]): boolean {
+function entryWarnings(
+  design: Design,
+  transition: Json,
+  steps: readonly Json[],
+): readonly string[] {
+  const action = String(transition.label);
   const entries = steps
     .filter((step) => step.madeBy !== undefined && !step.setField)
     .map((step) => String(step.operationId))
     .filter((operationId) => stepWritesEntry(design, operationId));
-  return (
-    entries.length > 1 &&
+  return [
+    ...(entries.length > 1 &&
     entries.some((operationId) => !stepEntryPlanned(design, operationId))
-  );
+      ? [twoEntriesWarning(action)]
+      : []),
+    ...(entries.length &&
+    actionWritesEntry(design, String(transition.transitionId))
+      ? [ownRuleEntryWarning(action)]
+      : []),
+  ];
 }
 
 /** Each action whose list of two or more steps is new or changed. */
@@ -319,9 +335,7 @@ export function stepListSentences(from: Design, to: Design): string[] {
                     }),
                   ),
                   ...undatedIssues(design, String(transition.label), steps),
-                  ...(entriesClash(design, steps)
-                    ? [twoEntriesWarning(String(transition.label))]
-                    : []),
+                  ...entryWarnings(design, transition, steps),
                 ].join(' '),
               ] as const,
             ];

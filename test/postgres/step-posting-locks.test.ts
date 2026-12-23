@@ -76,22 +76,29 @@ test('a list with a costed slip and an invoice, beside Issue by hand', async (t)
   const parts = { kind: `${NS}:option.custom_work_order_lines_kind_parts` };
   const order = async (label: string, amount = '20') =>
     (await newOrder(label, [['1', amount]], parts)).id;
-  /** A job that also names the other item, without a quantity to take. */
+  /** A job that names the other item as its spare: on none of its lines. */
   const naming = async (label: string) => {
     const id = await order(label);
-    await s.create(
+    await admin.query(
+      `UPDATE ${s.table(`${NS}:entity.custom_work_order`)} SET ${s.relation(`${NS}:relation.custom_work_order_spare`)}=$2 WHERE record_id=$1`,
+      [id, named],
+    );
+    return id;
+  };
+  /** One more line of a job, not billed yet. */
+  const more = (label: string, id: string) =>
+    s.create(
       'work_order_lines',
       {
         line_number: '2',
         part: `${label} 2`,
-        amount: '1',
+        qty: '1',
+        amount: '5',
         done_on: '2026-01-05',
         ...parts,
       },
-      { parent: id, item: named },
+      { parent: id, item: s.item },
     );
-    return id;
-  };
   const finish = (id: string) => review('work_order', 'finish', id);
   /** The list that also makes a record: it names the client and each item. */
   const writeOff = (id: string) => review('work_order', 'write_off', id);
@@ -410,6 +417,9 @@ test('a list with a costed slip and an invoice, beside Issue by hand', async (t)
     'E3.p: once the list has its plan it waits for nobody: whatever row of the application another person can still take, the list does not want it',
     async () => {
       const id = await naming('E3p');
+      // It bills onto a draft that is open already, with a line on it.
+      await s.billByHand('E3p', id);
+      await more('E3p', id);
       const prepared = await writeOff(id);
       assert.ok(prepared.grant, why(prepared));
       // The books row is the last lock of the plan: held here, the list has
@@ -567,6 +577,14 @@ test('a list with a costed slip and an invoice, beside Issue by hand', async (t)
         assert.equal(await free(items, [s.item]), 0, 'the item is free');
         assert.equal(await free(period, [company]), 0, 'the period is free');
         assert.equal(await free(items, [named]), 1);
+        const shared = async (sql: string, args: readonly unknown[]) =>
+          (await admin.query(`${sql} FOR SHARE SKIP LOCKED`, [...args]))
+            .rowCount;
+        assert.deepEqual(
+          [await shared(items, [s.item]), await shared(period, [company])],
+          [0, 0],
+          'two plans could share a row, and then wait for each other',
+        );
         await planner.query('ROLLBACK TO SAVEPOINT plan');
         await plan(1, [s.item], 0);
         assert.equal(await free(period, [company]), 1, 'one entry has a plan');
@@ -898,26 +916,14 @@ test('a list with a costed slip and an invoice, beside Issue by hand', async (t)
     );
     return html;
   };
-  for (const victim of ['the list', 'the person at the invoice'] as const)
+  for (const first of ['the list', 'the person at the invoice'] as const)
     await t.test(
-      `B5: Issue by hand of the draft that the list bills onto: only one can go on. Here ${victim} reads “try again”, and nothing of his is written`,
+      `B5: Issue by hand of the very draft that the list bills onto, and ${first} comes first: he is done, the other one reads that it changed and does nothing, and the database ends nobody`,
       async () => {
-        const label = victim === 'the list' ? 'B5a' : 'B5b';
+        const label = first === 'the list' ? 'B5a' : 'B5b';
         const id = await order(label);
         const invoice = await s.billByHand(label, id);
-        // A line that is not on the draft yet: the list puts it there.
-        await s.create(
-          'work_order_lines',
-          {
-            line_number: '2',
-            part: `${label} 2`,
-            qty: '1',
-            amount: '5',
-            done_on: '2026-01-05',
-            ...parts,
-          },
-          { parent: id, item: s.item },
-        );
+        await more(label, id);
         const prepared = await finish(id);
         assert.ok(prepared.grant);
         const grant = await issuePage(invoice);
@@ -929,33 +935,41 @@ test('a list with a costed slip and an invoice, beside Issue by hand', async (t)
         };
         const [stopped, held] = [await ended(), await entries()];
         const letGo = await atTheBooks();
-        const list = confirm('work_order', 'finish', prepared);
+        const press = {
+          'the list': () => confirm('work_order', 'finish', prepared),
+          'the person at the invoice': () => issuePage(invoice, yes),
+        };
+        const early = press[first]();
         await waiting(1);
-        const byHand = issuePage(invoice, yes);
+        const late =
+          first === 'the list'
+            ? press['the person at the invoice']()
+            : press['the list']();
         await waiting(2);
-        // The database asks after a second of waiting who waits for whom.
-        if (victim === 'the list')
-          await new Promise((next) => setTimeout(next, 1_500));
         await letGo();
-        const [done, page] = await Promise.all([list, byHand]);
-        const said = textOf(page);
-        assert.equal(await ended(), stopped + 1);
-        if (victim === 'the list') {
-          assert.equal(
-            done.outcome,
-            'MODULE_LINKED_STEP_REFUSED:tryAgain',
-            done.why,
-          );
-          assert.equal(await entries(), held + 1);
-          assert.equal(await s.stateOf('work_order', id), 'open');
-        } else {
-          assert.equal(done.outcome, 'done', done.why);
+        const answers = await Promise.all([early, late]);
+        const list = answers.find((one) => typeof one !== 'string')!;
+        const page = answers.find((one) => typeof one === 'string')!;
+        assert.equal(await ended(), stopped, 'they stopped each other');
+        const after = await left(label, id);
+        if (first === 'the list') {
+          assert.equal(list.outcome, 'done', list.why);
           assert.match(
-            said,
+            textOf(page),
             /Issue: not done This changed while you confirmed it, so nothing was done here\..*try again\./u,
           );
           assert.equal(await entries(), held + 2);
-          assert.equal(await s.stateOf('work_order', id), 'done');
+          assert.deepEqual([after.stage, after.invoices.length], ['done', 1]);
+        } else {
+          assert.equal(
+            list.outcome,
+            'MODULE_LINKED_STEP_REFUSED:stale',
+            list.why,
+          );
+          assert.equal(await entries(), held + 1);
+          assert.deepEqual([after.stage, after.slips], ['open', []]);
+          const again = await confirm('work_order', 'finish', await finish(id));
+          assert.equal(again.outcome, 'done', again.why);
         }
       },
     );
