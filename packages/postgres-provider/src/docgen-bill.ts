@@ -800,13 +800,9 @@ export async function executeBill(
             otherTypes,
             tenantScope,
             r.view,
-            {
-              company,
-              entityId: generation.sourceEntityId,
-              relationId: bill.lines.relationId,
-              documentEntityId: bill.documentEntityId,
-              recordId: sourceId,
-            },
+            company,
+            read.lines.map((line) => line.record_id),
+            supplied.map((row) => row.line_id),
           );
       const heldElsewhere = new Map(
         onOtherTypes.flatMap((one) =>

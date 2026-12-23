@@ -1,4 +1,4 @@
-// postgres-suite: postgres-302 (estimate 90 s)
+// postgres-suite: postgres-191 (estimate 60 s)
 /**
  * MANY-MAKERS-1 (a) on PostgreSQL: a work order bills its Hours by one button
  * and its Costs by another, onto one type of invoice, and raises a supply
@@ -283,6 +283,69 @@ test('two people press one raise at once: one record', async () => {
     2,
   );
   assert.equal((await w.requests(order.id)).length, 2);
+});
+
+test('a button that copied no lines, declared again with lines, raises nothing more', async () => {
+  const order = await w.order('U', HOURS, COSTS);
+  await w.pressed('requestHours', order.id);
+  // As the button without lines wrote it, under the same ID.
+  await w.rewriting('docgen_raised_records', (client) =>
+    client.query(
+      "UPDATE platform.docgen_raised_records SET source_table='' WHERE source_record_id=$1",
+      [order.id],
+    ),
+  );
+  for (const button of ['requestHours', 'requestCosts'] as const)
+    assert.match(
+      await w.refusal(w.pressed(button, order.id)),
+      /this record already raised one/u,
+      'a record was raised once more from the same one',
+    );
+  assert.equal((await w.requests(order.id)).length, 1);
+});
+
+test('of two drafts of one line from before, the first is issued and the second is not', async () => {
+  const before = BigInt(await w.revenue());
+  const one = await w.onTwoDrafts('V');
+  assert.equal((await w.billedTwice([one.order.hours[0]!])).length, 2);
+  await w.issue(one.first, '270.00');
+  assert.match(
+    await w.refusal(w.issue(one.second, '270.00', 'final_invoice')),
+    /“V work 1” is already billed on FN-\d+\. Void that bill first, or remove this draft and use .* again: it bills the rest\./u,
+  );
+  // Both at the same moment: the second reads the first.
+  const two = await w.onTwoDrafts('W');
+  const issued = await w.heldAt(
+    `northstar.openitem.origin:${w.scope[0]!}:${w.scope[1]!}:${two.order.hours[0]!}`,
+    2,
+    () => [
+      w.issue(two.first, '270.00'),
+      w.issue(two.second, '270.00', 'final_invoice'),
+    ],
+  );
+  assert.deepEqual(
+    issued.map(({ status }) => status).sort(),
+    ['fulfilled', 'rejected'],
+    'one line was issued on two bills',
+  );
+  assert.equal(BigInt(await w.revenue()) - before, 54000n);
+});
+
+test('a press costs what it reads, not what was ever billed', async (t) => {
+  const timed = async (name: string) => {
+    const order = await w.order(name, HOURS, COSTS);
+    const began = performance.now();
+    await w.pressed('hours', order.id);
+    await w.pressed('costs', order.id);
+    return { order, took: performance.now() - began };
+  };
+  const few = await timed('X');
+  await w.billedLongAgo(few.order.hours[0]!, 50_000);
+  const many = await timed('Y');
+  t.diagnostic(
+    `two presses: ${few.took.toFixed(0)} ms, with 50,000 billed lines ${many.took.toFixed(0)} ms`,
+  );
+  assert.ok(many.took < few.took * 3 + 1000, 'the press reads every old bill');
 });
 
 test('a record raised before the table was kept counts for its own button', async () => {

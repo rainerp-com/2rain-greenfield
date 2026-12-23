@@ -1,133 +1,25 @@
-// postgres-suite: postgres-302 (estimate 200 s)
+// postgres-suite: postgres-1 (estimate 140 s)
 /**
- * MANY-MAKERS-1 clicked in a real browser: an owner adds a second billing
- * button, a second button that makes a request, and one that makes a job for
- * each phase, all on the Customize page; presses each on the record's page;
- * then takes the changes back and makes them again. Every line is billed once
- * and every request and job is made once, on whichever release.
+ * MANY-MAKERS-1 (a) clicked in a real browser: an owner adds a second billing
+ * button and a second button that makes a request on the Customize page and
+ * presses each on the record's page; then takes each back and adds it again.
+ * Every line is billed once and every request made once, on whichever release.
  */
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
 import test from 'node:test';
 
-import { chromium } from '@playwright/test';
-
-import {
-  openCustomizeService,
-  startComposedApplication,
-} from '../../apps/api/src/composition-root.js';
-import { customPermissionBindings } from '../../packages/customization/src/index.js';
-import { rentalApplication } from '../helpers/line-totals-fixture.js';
-import { COMPANY } from '../agent/agent-world.js';
-import {
-  bill,
-  linkedTypes,
-  manyMakersDesign,
-  PRESS,
-  raiseRequest,
-} from '../helpers/many-makers-fixture.js';
-import { arranged, designed } from '../helpers/many-makers-world.js';
-import {
-  LINEAGE_INSTALL_VOLUME,
-  withEphemeralPostgres,
-} from '../helpers/postgres.js';
+import { withManyMakersClicks } from '../helpers/many-makers-clicks.js';
+import { PRESS } from '../helpers/many-makers-fixture.js';
 
 const NS = 'northstar.app:';
 
-test('MANY-MAKERS-1 clicks', { timeout: 900_000 }, async (t) => {
-  await withEphemeralPostgres(
-    'many-makers-clicks',
-    async ({ connection: c, pool }) => {
-      const authored = designed([
-        ...manyMakersDesign().slice(0, 3),
-        bill('Bill hours', 'hours', 'work'),
-        raiseRequest('Request help', 'hours', 'work'),
-        { kind: 'changeSet', patches: linkedTypes() },
-      ]);
-      const options = {
-        databaseUrl: `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`,
-        tenantSlug: 'many-makers-clicks',
-      };
-      const app = await startComposedApplication({
-        ...options,
-        compiledApplication: rentalApplication(
-          authored as never,
-          customPermissionBindings(authored),
-        ),
-        port: 0,
-      });
-      const opened = await openCustomizeService(options);
-      const browser = await chromium.launch({
-        ...(existsSync('/usr/bin/google-chrome') ? { channel: 'chrome' } : {}),
-      });
-      try {
-        const w = await arranged(app.runtime, pool, String(c.database));
-        const context = await browser.newContext();
-        await context.addCookies([
-          { name: 'northstar-demo-actor', value: 'manager', url: app.baseUrl },
-        ]);
-        const page = await context.newPage();
-        page.setDefaultTimeout(20_000);
-        const said = async () =>
-          (await page.locator('main').innerText()).replace(/\s+/gu, ' ');
-
-        /** Fills one form of the Customize page and puts it live. */
-        const change = async (
-          title: string,
-          button: string,
-          fill: (form: ReturnType<typeof page.locator>) => Promise<void>,
-        ) => {
-          await page.goto(`${app.baseUrl}/?customize`);
-          const form = page
-            .locator('form', {
-              has: page.getByText(title, { exact: true }),
-            })
-            .last();
-          await form.evaluate((node) => {
-            for (let at = node.parentElement; at; at = at.parentElement)
-              if (at instanceof HTMLDetailsElement) at.open = true;
-          });
-          await fill(form);
-          await form.getByRole('button', { name: button }).click();
-          await page.waitForLoadState('load');
-          const review = await said();
-          for (const step of ['Approve', 'Activate now'] as const) {
-            const next = page
-              .getByRole('button', { name: step, exact: true })
-              .first();
-            await next.waitFor().catch(async () => {
-              assert.fail(`no ${step}: ${(await said()).slice(0, 1500)}`);
-            });
-            await next.click({ timeout: 120_000 });
-            await page.waitForLoadState('load', { timeout: 180_000 });
-          }
-          return review;
-        };
-        /** Presses a button on a record's own page; what its review said. */
-        const press = async (local: string, id: string, action: string) => {
-          await page.goto(
-            `${app.baseUrl}/?surface=${encodeURIComponent(`${NS}surface.custom_${local}_detail`)}&record=${id}&${encodeURIComponent(`${NS}parameter.custom_${local}_get_legal_entity_scope`)}=${COMPANY}`,
-          );
-          const start = page
-            .locator(`button[data-action-id$="action.${action}"]`)
-            .first();
-          await start.waitFor({ state: 'attached' });
-          if (!(await start.isVisible()))
-            await page
-              .locator('details.composition-record-actions > summary')
-              .click();
-          await start.click();
-          await page.waitForLoadState('load');
-          const stage = (value: string) =>
-            page.locator(`button[name="taskStage"][value="${value}"]`).last();
-          await stage('prepare').click();
-          await stage('confirm').waitFor();
-          const review = await said();
-          await stage('confirm').click();
-          await stage('confirm').waitFor({ state: 'detached' });
-          return { review, result: await said() };
-        };
-
+test(
+  'MANY-MAKERS-1 clicks: a second button',
+  { timeout: 900_000 },
+  async (t) => {
+    await withManyMakersClicks(
+      'many-makers-clicks',
+      async ({ w, change, press, rollback }) => {
         const billCosts = () =>
           change('Bill lines on an invoice', 'Preview change', async (form) => {
             const choice = form.locator('select[name="billMapping"]');
@@ -179,7 +71,7 @@ test('MANY-MAKERS-1 clicks', { timeout: 900_000 }, async (t) => {
 
         const kept = await w.order('B', [['3', '90']], ['40', '15.5']);
         const back = async () =>
-          assert.equal((await opened.service.rollback()).status, 'rolledBack');
+          assert.equal((await rollback()).status, 'rolledBack');
         const both = async (
           buttons: readonly (keyof typeof PRESS)[],
           said: RegExp,
@@ -234,45 +126,7 @@ test('MANY-MAKERS-1 clicks', { timeout: 900_000 }, async (t) => {
             assert.deepEqual(await lines(), made);
           },
         );
-
-        await t.test('a job for each phase, by name first', async () => {
-          const review = await change(
-            'A button on Project creates a Job for each Phase',
-            'Review button',
-            async (form) => {
-              await form.locator('input[name="label"]').fill('Make jobs');
-              await form
-                .locator(`select[name="copy ${NS}field.custom_job_name"]`)
-                .selectOption({ label: 'from Name of the Phase' });
-              await form.getByLabel('Approved', { exact: true }).check();
-            },
-          );
-          assert.match(
-            review,
-            /for each “?Phase”? that names it through “?Project”?, is “?Approved”? and has none yet/u,
-          );
-          const { id, phases } = await w.project('Hall', ['Roof', 'Floor']);
-          const shown = await press(
-            'project',
-            id,
-            'custom_project_job_generate',
-          );
-          assert.match(
-            shown.review,
-            /Confirm makes 2 records, one for each linked record below.*Made for Floor Roof/u,
-          );
-          assert.match(shown.result, /Made 2, one for each linked record\./u);
-          assert.deepEqual(
-            (await w.jobs(phases)).map(({ name }) => name),
-            ['Floor', 'Roof'],
-          );
-        });
-      } finally {
-        await browser.close();
-        await opened.close();
-        await app.close();
-      }
-    },
-    LINEAGE_INSTALL_VOLUME,
-  );
-});
+      },
+    );
+  },
+);

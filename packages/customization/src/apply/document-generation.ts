@@ -419,9 +419,22 @@ function besideProblem(
       (target.kind === 'create' ? target.entityId : madeBy(target)) === made,
   );
   const own = generationLineTable(asked);
-  const twin = there.find(
-    (g) => g.target.kind !== asked.kind || tableOf(g) === own,
-  );
+  // Both raise one record from the whole of this one: then each says by its
+  // lines what it raised, and a button without any says all of it (0272).
+  const whole = (target: {
+    readonly perLine?: unknown;
+    readonly perLinked?: unknown;
+  }) => !target.perLine && !target.perLinked;
+  const twin = there.find((g) => {
+    const theirs = tableOf(g);
+    return (
+      g.target.kind !== asked.kind ||
+      theirs === own ||
+      ((theirs === undefined || own === undefined) &&
+        whole(g.target as object) &&
+        whole(asked as object))
+    );
+  });
   if (twin)
     return refusal(
       'CUSTOMIZE_DUPLICATE_LABEL',

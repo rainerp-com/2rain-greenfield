@@ -186,15 +186,14 @@ export async function holdLinkedRows(
   company: string,
   planned: readonly Pick<LinkedRow, 'id' | 'revision'>[],
 ): Promise<boolean> {
-  const held = await client.query(
-    `SELECT 1 FROM ${fulfillmentTable(making.entity)} l
-       JOIN unnest($3::uuid[], $4::bigint[]) p(id, revision)
-         ON (p.id, p.revision) = (l.record_id, l.revision)
-      WHERE l.tenant_id=$1 AND l.environment_id=$2 AND l.archived_at IS NULL
-      ORDER BY l.record_id FOR SHARE OF l`,
-    [...at, planned.map(({ id }) => id), planned.map((x) => x.revision)],
+  await client.query(
+    `SELECT 1 FROM ${fulfillmentTable(making.entity)}
+      WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])
+      ORDER BY record_id FOR SHARE`,
+    [...at, planned.map(({ id }) => id)],
   );
-  if (held.rowCount !== planned.length) return false;
+  // Read again under the locks: one that left its stage, was changed or was
+  // given its record by hand meanwhile is not there as it was.
   const now = new Map(
     (await linkedRows(client, making, at, sourceId, company, [])).map(
       (row) => [row.id, row] as const,
@@ -225,8 +224,6 @@ export async function planLinked<Row extends LinkedRow>(
     return {
       refusal: `${button}: there is nothing to make. No linked record is in a chosen stage without one.`,
     };
-  if (rows.length > DOCGEN_PER_LINKED_READ_CAP)
-    return tooMany(button, `More than ${String(DOCGEN_PER_LINKED_READ_CAP)}`);
   const own = rows.filter((row) => row.own);
   // A name the person may not read is the same answer as no record at all.
   const labels = await readRecordLabels(
@@ -249,6 +246,15 @@ export async function planLinked<Row extends LinkedRow>(
     ? tooMany(button, String(planned.length))
     : { planned, unseen };
 }
+
+/** Asked of what was READ: a longer list would leave some out unsaid. */
+export const readTooMany = (
+  button: string,
+  rows: readonly unknown[],
+): string | undefined =>
+  rows.length > DOCGEN_PER_LINKED_READ_CAP
+    ? tooMany(button, `More than ${String(DOCGEN_PER_LINKED_READ_CAP)}`).refusal
+    : undefined;
 
 const tooMany = (button: string, count: string) => ({
   refusal: `${button}: ${count} linked records have none yet, and one press makes at most ${String(DOCGEN_PER_LINKED_CAP)}. Nothing was made. Make some of them one by one first, or move some to another stage.`,
