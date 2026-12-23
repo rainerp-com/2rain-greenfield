@@ -1,10 +1,10 @@
 // postgres-suite: postgres-183 (estimate 180 s)
 /**
  * STEPS-2, S2: a company that keeps its stock in the books. A slip at its cost
- * and an invoice each write a journal entry, and the journal takes one in a
- * transaction (ADR-0093), so a list that does both is refused here, in words
- * that lead to the job being Done. And opening its review never stops Issue by
- * hand: both take the number series before the books, whatever is posted first.
+ * and an invoice each write a journal entry, and a list writes both
+ * (LEDGER-ENTRIES-1, `step-posting-entries.test.ts`). And opening its review
+ * never stops Issue by hand: both take the number series before the books,
+ * whatever is posted first.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -50,30 +50,35 @@ test('a list with a costed slip and an invoice, beside Issue by hand', async (t)
   };
 
   await t.test(
-    'L1: the cost of the parts and the invoice are two journal entries: the page says so, nothing of either stays, and by their own buttons the job is Done',
+    'L1: the cost of the parts and the invoice are two journal entries: one confirmation of Finish writes both, and by their own buttons they are the same',
     async () => {
       const { id } = await newOrder('L1', [['1', '20']], parts);
       const [held, had] = [await entries(), await s.onHand()];
       const shown = await s.page(id);
-      assert.match(
-        shown.text,
-        /Nothing was done\. “Finish” takes parts at their cost and issues the invoice, and this company books both\. The books take one entry at a time, so “Finish” can never do both here\./u,
-      );
-      assert.doesNotMatch(shown.text, /Confirm Finish/u);
+      assert.doesNotMatch(shown.text, /Nothing was done|one entry at a time/u);
       assert.deepEqual(
         [await entries(), await s.onHand(), await left('L1', id)],
         [held, had, { stage: 'open', slips: [], invoices: [], onHand: had }],
         'the stock engine kept what the list gave back',
       );
-      assert.equal(await (await s.draftByHand('L1', id))(), 'done');
-      await s.press('work_order', 'action_write_off', id);
-      await s.takeByHand(id);
+      await shown.confirm();
       assert.equal(await entries(), held + 2);
       assert.deepEqual(await left('L1', id), {
         stage: 'done',
         slips: ['taken'],
         invoices: [['FN-000001', '21', 'open']],
         onHand: had - 1,
+      });
+      const { id: byHand } = await newOrder('L1h', [['1', '20']], parts);
+      assert.equal(await (await s.draftByHand('L1h', byHand))(), 'done');
+      await s.press('work_order', 'action_write_off', byHand);
+      await s.takeByHand(byHand);
+      assert.equal(await entries(), held + 4);
+      assert.deepEqual(await left('L1h', byHand), {
+        stage: 'done',
+        slips: ['taken'],
+        invoices: [['FN-000002', '21', 'open']],
+        onHand: had - 2,
       });
     },
   );
@@ -99,13 +104,10 @@ test('a list with a costed slip and an invoice, beside Issue by hand', async (t)
         const answer = prepared.review.actionLines!.at(-1)!;
         assert.deepEqual(
           [issued, answer.outcome],
-          ['done', 'rule'],
+          ['done', 'run'],
           'the review and Issue by hand stopped each other',
         );
-        assert.match(
-          (answer.refusal as Error).message,
-          /oneEntryPerTransaction/u,
-        );
+        assert.ok(prepared.grant);
       } finally {
         gate.release();
       }

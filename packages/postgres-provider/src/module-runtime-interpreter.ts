@@ -18,6 +18,7 @@ import {
   LINE_STOCK_HOLD_REFUSED,
   applyLineStockHold,
   holdsArrivalsFor,
+  itemsTaken,
   lineStockHoldIdentities,
   settleArrivedHolds,
 } from './line-stock-hold.js';
@@ -526,6 +527,7 @@ import { documentSendOf } from '../../runtime/src/document-send-operations.js';
 import { carryFault } from '../../runtime/src/operation-fault.js';
 import { actionKind, stepRequestId } from '../../runtime/src/step-actions.js';
 import { readStepDraft, stepRevision } from './step-draft.js';
+import { listEntries, namedRecords, planJournalEntries } from './entry-plan.js';
 import { lockIssueNumbers } from './issue-locks.js';
 import { readStepPostings } from './step-postings.js';
 import {
@@ -535,6 +537,7 @@ import {
   issuedSequences,
   lockStepKeys,
   lockStepRecords,
+  slipsTaken,
   stepLockRecords,
 } from './step-locks.js';
 import { undoneStepNotes, undoneStepValue } from './step-notes.js';
@@ -3920,16 +3923,7 @@ export class PostgresModuleRuntimeInterpreter
         ],
         request.context,
         // STEPS-2 (b): and those of the lines whose slip the list takes.
-        steps.flatMap(({ compiled, reviewed }) =>
-          steps.some((one) => one.compiled.madeBy === compiled.stepId)
-            ? [
-                {
-                  takeOperationId: compiled.operationId,
-                  hostId: reviewed.targetRecordId,
-                },
-              ]
-            : [],
-        ),
+        slipsTaken(steps),
       ),
     );
   }
@@ -3994,17 +3988,37 @@ export class PostgresModuleRuntimeInterpreter
       { entityId: own.targetEntityId, recordId },
       steps,
     );
+    const entries = listEntries(
+      request.view,
+      request.definition.effect as Parameters<typeof listEntries>[1],
+      all,
+    );
+    const names = entries
+      ? await under(() =>
+          namedRecords(client, storage, request.view, request.context, steps),
+        )
+      : [];
+    const isItem = ({ entityId }: { readonly entityId: string }) =>
+      entityId.endsWith(':entity.item');
+    // Items are locked by the plan, as the stock engine takes them.
+    const namedItems = names.filter(isItem).map(({ recordId: id }) => id);
     const revision = await under(async () => {
-      await lockStepRecords(client, storage, request.context, [
-        ...records,
-        ...(await billedLineRecords(
-          client,
-          storage,
-          request.view,
-          request.context,
-          steps,
-        )),
-      ]);
+      await lockStepRecords(
+        client,
+        storage,
+        request.context,
+        [
+          ...records,
+          ...(await billedLineRecords(
+            client,
+            storage,
+            request.view,
+            request.context,
+            steps,
+          )),
+        ],
+        names.filter((one) => !isItem(one)),
+      );
       if (compare)
         await checkReviewedRevisions(client, storage, steps, {
           view: request.view,
@@ -4025,6 +4039,25 @@ export class PostgresModuleRuntimeInterpreter
         company,
         issuedSequences(request.view, all),
       );
+    // LEDGER-ENTRIES-1: two or more journal entries: all they lock is locked
+    // now, before the first of them.
+    if (company && entries) {
+      const items = await under(() =>
+        itemsTaken(
+          client,
+          storage,
+          request.view.projections.operation.payload,
+          slipsTaken(all),
+          request.context,
+        ),
+      );
+      if (!items) throw new LinkedStepRefusalError('tryAgain', first);
+      await planJournalEntries(client, request.view.release.releaseId, {
+        ...entries,
+        companyId: company,
+        items: [...items, ...namedItems],
+      });
+    }
     return revision;
   }
 
