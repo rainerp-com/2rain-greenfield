@@ -22,3 +22,7 @@ Migration numbers: take the next free number after the ones on your base, withou
 - Changes 1 to 4 are the packet: a second and third bill of the same line must be possible, what is not yet billed must stay visible as not billed (own example: 4,000.00 of 10,000.00 billed leaves 6,000.00 to bill, never "nothing left"), never more than 100 % over all buttons and invoice types, a lowered amount or a credit note never gives a negative or lost step.
 - The percent of each bill is a figure of the BILL's own line, frozen there; do not edit the source line that an issued invoice stands on.
 - The deposit: only money really applied may read "Deposit used". Taking it off stays a person's second yes, said on the page.
+
+## From the code review of BILLED-CHARGE-1 (21:25Z), yours to build
+- `requireNotInvoiced` stops your second bill: judge by field with the new `changedOf`, leaving the percent out; `changedOf` must not answer "nothing changed" for a line table without its own company column; name EVERY issued invoice of a line, not one.
+- "Bill lines" WITHOUT a lock: after Issue a line can be archived, typed again and billed twice. Close it for every design, old and new: a line that stands on an issued invoice can not be archived or changed in what was billed, whether the owner asked for a lock or not; in words that name the invoice. A voided invoice frees it, as today.
