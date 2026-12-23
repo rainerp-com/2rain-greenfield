@@ -65,8 +65,8 @@ import {
   reviewArrearsCharges,
 } from '../../domain/src/billing/arrears.js';
 import {
+  withTrustedRequestCheck,
   withTrustedRequestRead,
-  withTrustedRequestTransaction,
 } from './request-context.js';
 import { pageBatchedRead, readingPage, rowRead } from './charge-page.js';
 
@@ -885,7 +885,7 @@ async function readServiceUseArrearsCycle(
   // The fence holds the use still for the write that follows. A page writes
   // nothing and reads one snapshot, where the use cannot move.
   if (review.status !== 'due' || readingPage()) return review;
-  await withTrustedRequestTransaction(
+  await withTrustedRequestCheck(
     pool,
     trustedContextForRequestRuntimeView(view),
     (client) =>

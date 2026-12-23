@@ -26,6 +26,7 @@ import {
   authorizeCurrentPolicy,
   type ImmutableJsonValue,
 } from '../../packages/runtime/src/request-runtime-view.js';
+import { mayReadAddressee } from '../../packages/runtime/src/document-send-operations.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
 
 const ns = 'northstar.app';
@@ -149,6 +150,16 @@ test('a one-company role that sees shared names sees names, codes and units, and
           [tenantId, environmentId, SHARED_NAMES_PERMISSION_ID],
         );
       const SHARED = ['item', 'party', 'location'] as const;
+      /** BATCH-257: whether "Sent to" is told of a document for a contact. */
+      const addressee = () =>
+        app.runtime.entry.run({ headers }, (view) =>
+          mayReadAddressee(
+            view,
+            app.runtime.queryGateway,
+            { counterpartyEntityId: `${ns}:entity.party` } as never,
+            [scope],
+          ),
+        );
 
       await t.test(
         'without the mark every shared read is refused',
@@ -167,6 +178,11 @@ test('a one-company role that sees shared names sees names, codes and units, and
           const shown = await orders();
           assert.match(shown.html, /data-name-withheld/u);
           assert.ok(!shown.html.includes(name));
+          assert.equal(
+            await addressee(),
+            false,
+            'to whom a document was sent is told to somebody without the customer’s name',
+          );
         },
       );
 
@@ -404,6 +420,7 @@ test('a one-company role that sees shared names sees names, codes and units, and
         const shown = await orders();
         assert.equal(shown.status, 200);
         assert.ok(shown.html.includes(name), 'the order list hides the name');
+        assert.equal(await addressee(), true);
         const file = await orders({ export: 'csv' });
         assert.ok(file.html.includes(name));
         const contacts = await page({ surface: `${ns}:surface.party_list` });

@@ -136,6 +136,8 @@ const declareLifecycle = z.strictObject({
       costObject: canonicalId,
       unitCost: canonicalId.optional(),
       currency: canonicalId.optional(),
+      /** LOT-SERIAL-2: the line's text field for a lot or serial number. */
+      trackingNumber: canonicalId.optional(),
       /** INVENTORY-FOR-CUSTOM-APPS-1: the clerk enters quantity, unit and
        * price per that unit here; quantity, unit and unitCost above become
        * the stock figures only the conversion writes. */
@@ -920,8 +922,15 @@ const changeSet = z
   })
   .superRefine((set, context) => {
     // Two or more members; a sharing choice (resolved before drafting) or
-    // a resolved sharing change carrying its report may have one.
-    if (set.patches.length < 2 && !set.reuseReport && !set.reuse)
+    // a resolved sharing change carrying its report may have one. So may the
+    // one addition "Add to a record type" sends by itself (RETURN-PART-2).
+    const [only] = set.patches;
+    if (
+      set.patches.length < 2 &&
+      !set.reuseReport &&
+      !set.reuse &&
+      !(only?.kind === 'declareLineStock' && only.partReturns)
+    )
       context.addIssue({
         code: 'too_small',
         origin: 'array',

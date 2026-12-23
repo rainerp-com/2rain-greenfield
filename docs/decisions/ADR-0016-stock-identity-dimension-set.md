@@ -141,3 +141,82 @@ era boundary that nobody declared.
   dimension cannot change an existing answer."
 - G3 gate: balances are reconstructible per dimension-set version, and a recorded negative
   control proves the reconstruction fails when the version stamp is absent.
+
+## Amendment v2 — one tracking-number member (LOT-SERIAL-1)
+
+Status: **Accepted, 2026-12-22.** The owner's words: "Yes, add serial and lot tracking,
+also returns". Built on `packet/LOT-SERIAL-1` and `packet/LOT-SERIAL-2`. The yes covers one
+permanent tracking-number member of stock identity, off until the company's owner turns it
+on, one-way. It is no yes to anything else: the switch is the owner seat's alone.
+
+**The question the owner answered:** add one permanent "tracking number" member to stock
+identity, used for both lots and serials, with all earlier stock shown as "Not tracked",
+accepting that the member can never be removed from a database once it has posted its
+first tracked (v2) movement?
+
+What v2 declares (the frozen contract `stockDimensionSet.v2`, validated by the compiler):
+
+- `northstar.stock-dimension-set` v2 = (legalEntityId, itemId, locationId, trackingNumber).
+- An item is not tracked, tracked by batch (a lot of any quantity) or tracked by unit (a
+  serial: each movement moves exactly one and the number is on hand at most once in the
+  company). The owner names the number (lot, serial, batch, heat) in their own words.
+- A movement carrying a tracking number is stamped `v2`; every other movement stays `v1`.
+  A v1 movement's tracking member resolves from its stamp to the declared unspecified
+  member `northstar.stock-tracking-number:unspecified` ("Not tracked"). That value is never
+  stored and never accepted as a real number. No posted movement is edited; a release from
+  before v2 still compiles (the compiler admits the v1 shape or the v2 shape, never a mix).
+- The posting kernel, inside the posting transaction and under the item row lock every
+  posting already takes, refuses: a number on an untracked item, a missing number on a
+  tracked one, a unit line moving other than one, and a unit number on hand twice anywhere
+  in the company. The per-identity negative check now projects per tracking number and
+  refuses a negative tracked balance whatever the company's negative-stock dial says: that
+  is how a wrong lot and a serial shipped twice refuse.
+- Serialization: the advisory lock stays per (company, item, place); cross-place serial
+  uniqueness rides the existing `FOR NO KEY UPDATE` item row lock.
+- `posted_stock_balance` (ADR-0057) stays the per-(company, item, place) rollup, summed over
+  tracking numbers; per-number balances are read from the movement ledger. Reservations
+  hold by item and place as today.
+- Cost stays moving average per item. Per-lot or per-unit actual cost is a later per-item
+  choice, not part of v2.
+
+- **The tracking number's one canonical form** (fixed before any v2 movement can exist):
+  Unicode NFKC; zero-width, format and control characters removed; surrounding whitespace
+  trimmed; inner whitespace runs collapsed to one space; compared without case (the stored
+  key is upper case). Variation selectors are invisible too. A character the running Unicode
+  version does not know refuses the number, so the key never depends on which version wrote it. That form is the stock identity and the key of every uniqueness rule:
+  `S-001`, `s-001` and a spelling with a zero-width space are one stock. The form as typed
+  stays on the document line for display only. An empty canonical form is refused.
+  (`canonicalStockTrackingNumber`, `packages/canonical-model/src/stock-tracking.ts`.)
+- **The door is a company setting, off by default** (migration 0244): "Track lots and
+  serial numbers". Only the owner seat turns it on (a signed-in staff owner; there is no
+  permission for it, so no role, not even one with "all", can hold it, and an AI employee is
+  refused), for an active company of its own environment, by confirming in plain words that once the first
+  tracked movement posts, the tracking part of stock identity can never be removed from
+  this database. It is one-way. Until a company turns it on, no movement carrying a number
+  posts there (kernel), and no item can be given a tracking mode while no company of the
+  environment has it on (item write path; items are shared by every company).
+- **An item's Tracking mode is fixed once the item has stock history**: any movement (in
+  any company), a live hold, or a live line of a stock document or stock count that names
+  it, supplied or built by the owner. An order or quote line, a bookable unit and
+  a unit conversion are not checked: they move nothing. Empty and "Not tracked" are one mode. The item write path refuses the change under the item row lock, and the
+  kernel fails closed if an item's history and its mode ever disagree. A later guarded
+  conversion ("assign tracking numbers") may lift the untracked-to-tracked case only.
+- Serial uniqueness is per company; the same number may exist under two items or in two
+  companies.
+
+What becomes permanent, in one sentence: once a company posts its first movement that
+carries a tracking number, that movement and its canonical number stay in the stock ledger
+forever and the tracking-number member of stock identity can never be removed from that
+database; before that nothing in the stock ledger is permanent (existing rows are not
+edited; the release adds empty columns and one enum option, and the company switch row).
+
+The owner's yes ("Yes, add serial and lot tracking, also returns", 2026-12-22) covers the
+kernel member, its canonical form, the switch, and a number on every way stock moves:
+adjustment and transfer, goods receipt and return to the supplier, shipment and its
+correction, stock count, a sales order's hold, the stock documents an owner builds, and a
+booked record's hand-over and return (LOT-SERIAL-2). Where a path cannot name a number yet
+it refuses a followed item in words: the hold a record's own step places by quantity, and a
+take-from-stock setup made before its lines had a number.
+
+Not built (follow-ups): the re-baseline operation that assigns numbers to existing "Not
+tracked" stock, and expiry on the tracking number. Cost stays the item's moving average.

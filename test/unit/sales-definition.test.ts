@@ -118,7 +118,8 @@ test('sales fulfillment metadata is a complete order, reservation and shipment d
   // adds the price list that priced a line and the order's counter flag.
   // G15 records the pricing date, price basis, source row and override actor.
   // CUSTOM-RESERVATION-SOURCE-1 adds the held-for record and line of a hold.
-  assert.equal(authored.fields.length, 107);
+  // LOT-SERIAL-2 adds the lot or serial number of a hold and a shipment line.
+  assert.equal(authored.fields.length, 109);
   // SALES-PARITY adds sales_order_reopen (ruling F), then the four
   // receivables documents' CRUD and their post and void commands.
   assert.equal(authored.operations.length, 48);

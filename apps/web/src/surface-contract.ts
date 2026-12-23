@@ -5,6 +5,7 @@ import {
   type OpenItemOperationBinding,
   type OpenItemTypeBinding,
 } from '../../../packages/canonical-model/src/open-item.js';
+import { DOCUMENT_SEND_CAPABILITY } from '../../../packages/canonical-model/src/document-send.js';
 import { LINE_STOCK_DRAFT_CAPABILITY } from '../../../packages/canonical-model/src/line-stock.js';
 import { OpenItemAccountSchema } from '../../../packages/canonical-model/src/schemas.js';
 import type { OpenItemPopulation } from '../../../packages/canonical-model/src/open-item-detail.js';
@@ -860,6 +861,9 @@ function bindSurfaceData(
     // and read back the document they prepare. On that document's own page a
     // bare command could only be refused, whatever its state.
     if (operation.capabilityId === LINE_STOCK_DRAFT_CAPABILITY) continue;
+    // MARK-SENT-1: both sending actions belong to the "Sent" panel, which
+    // supplies the day, way and addressee, or the send that is taken back.
+    if (operation.capabilityId === DOCUMENT_SEND_CAPABILITY) continue;
     // X17-DISPATCH-S3: an exact-set Hold, Confirm or Cancel belongs to the
     // job's Hold resources Task, which supplies the members, calendar and
     // reviewed instants and previews the operation's own grant. A bare command

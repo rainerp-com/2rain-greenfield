@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { draftHeadStart } from './draft-head-start.js';
 import { scopeIdentitiesFor } from '@north-star/postgres-provider/composed-application-runtime';
 import { survivePoolClientErrors } from '@north-star/postgres-provider/pool-client-errors';
 import {
@@ -30,6 +31,11 @@ export interface StaffDrafting {
   readonly staffReviewRequestLines: PostgresCustomizationService['staffReviewRequestLines'];
   readonly withdrawStaffReview: PostgresCustomizationService['withdrawStaffReview'];
   readonly staffRoleHolderLosses: PostgresCustomizationService['staffRoleHolderLosses'];
+  /** CUSTOMIZE-OPEN-1: an author opened Customize; see `draftHeadStart`. */
+  readonly readyToDraft: (
+    actor: Parameters<PostgresCustomizationService['readyToDraft']>[0],
+    releaseId: string,
+  ) => void;
 }
 
 /** Ruling 4: one draft compile at a time in the web process, a short queue. */
@@ -116,7 +122,20 @@ export async function openStaffDraftingService(
         ...(options.storageReviews === false && { storageReviewsOff: true }),
       },
     );
-    const compile = oneAtATime(STAFF_DRAFT_QUEUE_LIMIT);
+    const queue = oneAtATime(STAFF_DRAFT_QUEUE_LIMIT);
+    let working = 0;
+    const compile: typeof queue = async (task, busy) => {
+      working++;
+      try {
+        return await queue(task, busy);
+      } finally {
+        working--;
+      }
+    };
+    const headStart = draftHeadStart({
+      run: (task) => compile(task, () => undefined),
+      idle: () => working === 0,
+    });
     const drafting: StaffDrafting = {
       draftStaffPreview: (...args) =>
         compile(
@@ -137,10 +156,17 @@ export async function openStaffDraftingService(
       withdrawStaffReview: (...args) => service.withdrawStaffReview(...args),
       staffRoleHolderLosses: (...args) =>
         service.staffRoleHolderLosses(...args),
+      readyToDraft: (actor, releaseId) =>
+        headStart.start(releaseId, () =>
+          service.readyToDraft(actor, releaseId),
+        ),
     };
     return {
       drafting: Object.freeze(drafting),
-      close: () => runtimePool.end(),
+      close: () => {
+        headStart.stop();
+        return runtimePool.end();
+      },
     };
   } catch (error) {
     await runtimePool.end().catch(() => undefined);

@@ -149,9 +149,11 @@ const suiteDefinitions = [
       'test/unit/document-from-source.test.ts',
       'test/unit/document-match-customize.test.ts',
       'test/unit/document-part-return.test.ts',
+      'test/unit/document-send.test.ts',
       'test/unit/document-tax-customize.test.ts',
       'test/unit/document-template-draft.test.ts',
       'test/unit/document-tolerance.test.ts',
+      'test/unit/draft-head-start.test.ts',
       'test/unit/entered-units.test.ts',
       'test/unit/fab-gaps-2.test.ts',
       'test/unit/fab-gaps-3-s1.test.ts',
@@ -198,6 +200,7 @@ const suiteDefinitions = [
       'test/unit/line-rows.test.ts',
       'test/unit/line-stock-customize.test.ts',
       'test/unit/line-stock-hold.test.ts',
+      'test/unit/line-stock-part-returns.test.ts',
       'test/unit/line-totals.test.ts',
       'test/unit/linear-text.test.ts',
       'test/unit/link-set-dependents.test.ts',
@@ -305,7 +308,10 @@ const suiteDefinitions = [
       'test/unit/staff-services.test.ts',
       'test/unit/starter-install.test.ts',
       'test/unit/stock-action-meaning.test.ts',
+      'test/unit/stock-dimensions.test.ts',
       'test/unit/stock-issue-cost-object.test.ts',
+      'test/unit/stock-tracking-binding.test.ts',
+      'test/unit/stock-tracking-screen.test.ts',
       'test/unit/structure.test.ts',
       'test/unit/surface-assets.test.ts',
       'test/unit/surface-presentation.test.ts',
@@ -1196,6 +1202,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:postgres:commercial',
     'corepack pnpm test:postgres:commercial-2',
     'corepack pnpm test:postgres:sales',
+    'corepack pnpm test:postgres:sales-tasks',
     'corepack pnpm test:postgres:inventory:balances',
     'corepack pnpm test:postgres:inventory:counts',
     'corepack pnpm test:postgres:inventory:posting',
@@ -1230,6 +1237,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
   assert.match(workflow, /^ {2}postgres-commercial:$/mu);
   assert.match(workflow, /^ {2}postgres-commercial-2:$/mu);
   assert.match(workflow, /^ {2}postgres-sales:$/mu);
+  assert.match(workflow, /^ {2}postgres-sales-tasks:$/mu);
   assert.match(workflow, /^ {2}postgres-inventory:$/mu);
   assert.match(workflow, /^ {2}postgres-inventory-counts:$/mu);
   assert.match(workflow, /^ {2}browser:$/mu);

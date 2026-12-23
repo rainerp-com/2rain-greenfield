@@ -24,8 +24,8 @@
       "name": "count-repeats-an-item",
       "claim": "C1. An initial count or a correction names each item once, so no variance is posted twice against one ledger balance.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "        throw inputError('a stock count names each item once');\n",
-      "replacement": "        void 'a stock count names each item once';\n",
+      "original": "        throw inputError(\n          'a stock count names each item, or each of its numbers, once',\n        );\n",
+      "replacement": "        void 'a stock count names each item, or each of its numbers, once';\n",
       "test": {
         "files": ["test/postgres/inventory-stock-count.test.ts"],
         "namePattern": "stock-count expected: a stale expected"

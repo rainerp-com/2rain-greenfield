@@ -742,13 +742,14 @@ export class StaffIdentity {
     if (title) row.label = title;
   }
   async decisionKinds() {
+    // SCHED-3A: scheduled work is switched off, so no page offers its decision.
     return (
       await this.pool.query<{
         kind: string;
         outcomes: string[];
         label: string;
       }>(
-        'SELECT kind,outcomes,label FROM platform.staff_decision_kinds ORDER BY display_order,kind',
+        "SELECT kind,outcomes,label FROM platform.staff_decision_kinds WHERE kind<>'standingAuthority' ORDER BY display_order,kind",
       )
     ).rows;
   }

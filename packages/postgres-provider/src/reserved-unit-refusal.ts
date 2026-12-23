@@ -3,7 +3,11 @@
  * way of names the orders it is reserved for, so the person knows what to
  * release. Every name is read through that person's own queries: a reservation
  * or an order they may not read is said to exist and is not named.
+ * BATCH-257: where the kernel names the lot or serial in the way
+ * (LOT-SERIAL-2), only what holds THAT number is named, never every order that
+ * reserves some of the item.
  */
+import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 import {
   requireSharedListResult,
   SHARED_LIST_QUERY_VERSION,
@@ -54,7 +58,7 @@ export async function reservedUnitRefusal(
   at: { readonly company: string; readonly phase: 'out' | 'back' },
   shortage: InventoryPostingError,
 ): Promise<InventoryPostingError> {
-  const { itemId, locationId } = shortage.details;
+  const { itemId, locationId, trackingNumber } = shortage.details;
   const { queries: released } = view.projections.query.payload as unknown as {
     queries: readonly { queryId: string }[];
   };
@@ -68,6 +72,9 @@ export async function reservedUnitRefusal(
     at.company,
     String(itemId),
     String(locationId),
+    typeof trackingNumber === 'string' && trackingNumber
+      ? canonicalStockTrackingNumber(trackingNumber)
+      : null,
   ).catch(() => ({ names: [], more: 0, unnamed: true }));
   return new InventoryPostingError(
     'INVENTORY_UNIT_RESERVED',
@@ -83,6 +90,7 @@ async function namesOf(
   company: string,
   itemId: string,
   locationId: string,
+  number: string | null,
 ): Promise<ReservedFor> {
   if (!ns) return { names: [], more: 0, unnamed: true };
   const field = (name: string) => `${ns}:field.${name}`;
@@ -172,11 +180,18 @@ async function namesOf(
         label: 'sales_order_line_line_number',
       },
     )
-  ).filter(({ row }) =>
-    /:option\.reservation_state_(?:active|partially_consumed)$/u.test(
-      String(row.values[field('reservation_state')]),
-    ),
-  );
+  ).filter(({ row }) => {
+    const held = row.values[field('reservation_tracking_number')];
+    return (
+      /:option\.reservation_state_(?:active|partially_consumed)$/u.test(
+        String(row.values[field('reservation_state')]),
+      ) &&
+      (number === null ||
+        (typeof held === 'string' &&
+          held !== '' &&
+          canonicalStockTrackingNumber(held) === number))
+    );
+  });
   // An order this person may not read leaves its reservation's own number.
   const orders = new Map(
     live.some(({ id }) => id)

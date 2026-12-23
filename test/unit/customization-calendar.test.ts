@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { withoutNumberInputs } from '../helpers/without-line-numbers.js';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
@@ -224,7 +225,8 @@ test('the actual compiled Calendar admits its manifest and refuses an understate
     factFieldIds: [],
   });
   const compiled = await compileInSandbox({
-    base,
+    // LOT-SERIAL-2: without the later rung the shipped number inputs need.
+    base: withoutNumberInputs(base),
     acknowledgement: acknowledgementForBase(base),
     chain: [patch],
     tip: serializeRelease(

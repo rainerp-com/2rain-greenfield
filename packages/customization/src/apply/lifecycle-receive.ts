@@ -133,6 +133,21 @@ export function receiveLifecycleStock(
       'Require a receipt time and a quantity and unit on every line.',
     );
 
+  // LOT-SERIAL-2: optional to fill, because an item without numbers has none.
+  if (
+    choice.trackingNumber !== undefined &&
+    !fields.some(
+      (f) =>
+        f.fieldId === choice.trackingNumber &&
+        target(f.entity) === line &&
+        f.lifecycle !== 'retired' &&
+        (f.fieldType as Json).kind === 'textFieldType',
+    )
+  )
+    return invalid(
+      'Choose a text field of the line for its lot or serial number.',
+    );
+
   const { unitCost } = choice;
   const priced = unitCost !== undefined;
   if (

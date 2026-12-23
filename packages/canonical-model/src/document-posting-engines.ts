@@ -29,7 +29,9 @@ import {
   LINE_COST_OBJECT_OPERATION_READER,
   CREDIT_LINES_OPERATION_READER,
   declaresCreditLines,
+  declaresDocumentSending,
   declaresTargetIssue,
+  DOCUMENT_SENDING_OPERATION_READER,
   ISSUE_APPLY_OPERATION_READER,
   TARGET_ISSUE_OPERATION_READER,
   openItemPostingReaderFloors,
@@ -38,11 +40,13 @@ import {
   hasLineStock,
   hasLineStockHold,
   hasLineStockHoldHistory,
+  hasLineStockReturnChoices,
   hasLineStockTakeIn,
   hasLineStockLimit,
   LINE_STOCK_HOLD_OPERATION_READER,
   LINE_STOCK_TAKE_IN_OPERATION_READER,
   LINE_STOCK_HOLD_HISTORY_OPERATION_READER,
+  LINE_STOCK_RETURN_CHOICE_OPERATION_READER,
   LINE_STOCK_LIMIT_OPERATION_READER,
   LINE_STOCK_OPERATION_READER,
 } from './line-stock.js';
@@ -132,6 +136,7 @@ import {
   INVENTORY_STOCK_TRANSFER_ENGINE,
   STOCK_TRANSFER_OPERATION_READER,
   STOCK_PART_RETURN_OPERATION_READER,
+  STOCK_NUMBER_OPERATION_READER,
 } from './inventory-document-posting.js';
 import {
   declaresStockCostObject,
@@ -202,6 +207,18 @@ export const DOCUMENT_POSTING_ENGINES: readonly DocumentPostingEngine[] =
     },
   ]);
 
+/** LOT-SERIAL-2: whether any stock document names a lot or serial number. */
+export function declaresStockNumber(revision: unknown): boolean {
+  return documentPostingCatalogTerms(revision).some(
+    ([, block]) =>
+      typeof block === 'object' &&
+      block !== null &&
+      'effect' in block &&
+      'roles' in block &&
+      Object.hasOwn(block.roles as object, 'trackingNumber'),
+  );
+}
+
 /** Preserve historical open-item floors unless another declaration raises the catalog. */
 export function postingOperationReaderFloors(
   revision: unknown,
@@ -231,6 +248,9 @@ export function postingOperationReaderFloors(
                         : []
       : [],
   );
+  // LOT-SERIAL-2: a stock line that names its lot or serial number.
+  if (declaresStockNumber(revision))
+    declared.push(STOCK_NUMBER_OPERATION_READER);
   if (hasStockAccounting(revision))
     declared.push(STOCK_ACCOUNTING_OPERATION_READER);
   // PARTS-FROM-STOCK: a runtime below rung 92 would skip "nothing waiting".
@@ -252,6 +272,8 @@ export function postingOperationReaderFloors(
   // HOLD-EDIT-1: a lower runtime would refuse a hold that remembers in-flight steps.
   if (hasLineStockHoldHistory(revision))
     declared.push(LINE_STOCK_HOLD_HISTORY_OPERATION_READER);
+  if (hasLineStockReturnChoices(revision))
+    declared.push(LINE_STOCK_RETURN_CHOICE_OPERATION_READER);
   // TIME-CLOCK: a runtime below rung 104 would run a clock without its rules.
   if (hasTimeClock(revision)) declared.push(TIME_CLOCK_OPERATION_READER);
   // LABOUR-COST-2: an Add a pay rate needs a reader of the setRate binding.
@@ -344,6 +366,9 @@ export function postingOperationReaderFloors(
   // target without applying its source.
   if (declaresTargetIssue(revision))
     declared.push(TARGET_ISSUE_OPERATION_READER);
+  // MARK-SENT-1: a runtime below this rung cannot read the declared choice.
+  if (declaresDocumentSending(revision))
+    declared.push(DOCUMENT_SENDING_OPERATION_READER);
   // DEFERRED-REVENUE-1: a runtime below rung 133 would credit a line to be
   // recognized over time straight to its income role.
   if (declaresRecognition(revision))

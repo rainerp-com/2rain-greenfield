@@ -394,9 +394,12 @@ export const POSTING_REFERENCE_CLASS: Readonly<
   item: 'frozen',
   location: 'frozen',
   outLocation: 'frozen',
+  trackingNumber: 'frozen',
   // RETURN-PART-1: what a part return's line puts back, and how much.
   originalLine: 'frozen',
   quantity: 'frozen',
+  // RETURN-PART-2: where that line put the goods.
+  place: 'frozen',
   // Moved only by the cores (issue, settle, void, post), never a figure.
   stateFieldId: 'free',
   field: 'free',
