@@ -382,6 +382,11 @@
           "file": "test/postgres/booked-stages-billing.test.ts",
           "name": "extended, and charged until the agreed end: refused, changed, then billed once",
           "expected": "the contract is changed while the unit is out"
+        },
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "Generate and Change the contract at the same moment: nothing is drafted from the Quote, then billed once",
+          "expected": "the contract is changed while the unit is out"
         }
       ]
     },
@@ -442,6 +447,11 @@
         {
           "file": "test/postgres/booked-stages-billing.test.ts",
           "name": "picked up an hour early: refused, changed, then billed once",
+          "expected": "Not billed yet: CAD 45"
+        },
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "Generate and Change the contract at the same moment: nothing is drafted from the Quote, then billed once",
           "expected": "Not billed yet: CAD 45"
         }
       ]
