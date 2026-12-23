@@ -229,8 +229,9 @@ function pageWork(now: () => number) {
          * served first, and past the page's time it is not begun. */
         async admit() {
           await nextTurn();
+          const late = now() > until;
           first ??= self;
-          if (first !== self && now() > until)
+          if (late && first !== self)
             throw new LaterError(
               'The records on this page take too long to work out together. Open this record to see its charge.',
             );
