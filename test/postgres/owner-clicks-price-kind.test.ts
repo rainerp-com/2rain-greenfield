@@ -153,12 +153,12 @@ test('PRICE-KIND-1: an owner sets the prices of a size, leaves the day price out
         await o.sidebar('Sizes');
         await o.press('New');
         await o.fill('Name', 'Large');
-        await o.press('Save');
+        await o.press('Save draft');
         await o.sidebar('Machines');
         await o.press('New');
         await o.fill('Name', 'Loader 7');
         await o.fill('Size', 'Large');
-        await o.press('Save');
+        await o.press('Save draft');
 
         const [from, until] = [day(1) + 'T09:00', day(-2) + 'T09:00'];
         await o.sidebar('Rental orders');
