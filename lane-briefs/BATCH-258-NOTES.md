@@ -15,3 +15,4 @@ Numbers: name every migration and reader anew; readers merge SILENTLY on equal n
 - BOOKED-NUMBER-1's migration 0248 also clashes with yours.
 - **BOOKED-STAGES-1 is final at 3dcb67898 (`review round 3 done`): JOIN NOW, first.** Since the accepted 54d3aff4c only the agreed sentence for a cancelled quote ("After this nothing more can be billed for this record."), its test, times and the record changed; I read that difference.
 - BOOKING-EDGES-1 (when its line comes): `three-in-one-rates.test.ts` of batch 255 expects a billed start without "(agreed ...)": the new words are meant, the expectation changes (GREEN-TAG-1 does it on its branch).
+- **BATCH-257 is final at 1c2619665** (main 652cfb2aa merged, record BUILT; its lane had stopped, the orchestrator finished it). Merge it once now; later commits there only put the run's link in records, or cure a red of the full run (then a line here says so).
