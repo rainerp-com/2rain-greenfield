@@ -37,6 +37,8 @@ const planned = resource.extend({
   kind: z.literal('plannedWork'),
   version: z.literal(1),
   relationId: id,
+  /** The released booking diary of the resource type (0110). */
+  windowQueryId: id,
   neededFieldId: id,
   /** A single link to the type itself: the work it waits for. */
   afterRelationId: id.optional(),

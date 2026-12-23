@@ -1,7 +1,9 @@
+import type { ResourceWindowPage } from '../../canonical-model/src/resource-window.js';
 import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
 import {
   TIME_ENTRIES_READ_CAPABILITY,
   WORK_PLAN_MAXIMUM,
+  bookingRolesOf,
   derivedStateFieldId,
   resourcePlanOf,
   workDayAfter,
@@ -10,9 +12,10 @@ import {
   type WorkPlanPage,
 } from '@north-star/canonical-model';
 import {
-  assembleWorkPlan,
+  planAroundDiary,
   planToday,
-  tooMuchWork,
+  withoutPlan,
+  type BookedSpan,
   type TimeOffRow,
   type WorkRow,
 } from './work-plan-read.js';
@@ -13075,20 +13078,21 @@ async function listRecords(
   return rows.rows.map((row) => rawRecord(entity, row));
 }
 
-/** The resources without work a plan's page lists, at most. */
-const IDLE_RESOURCES = 200;
+/** Resources without work are listed up to this many rows in all. */
+const LISTED_RESOURCES = 40;
 /** Days off read for one plan, at most; more is refused, never cut. */
 const TIME_OFF_ROWS = 20_000;
 
 /**
  * SHOP-PLAN-1: the open work of every type planned on this resource type,
- * placed day by day. Two steps in one snapshot: the module role reads the
- * work, the resources and their days off; the runtime login asks the clock
- * for the hours done, under the reader's own Time permission.
+ * placed day by day, all under one snapshot. One statement for each record
+ * type reads the work, one the resources, one their days off; one call asks
+ * the clock for the hours done, under the reader's own Time permission; and
+ * the released booking diary says what is booked and what is down.
  *
  * Every open record on a resource takes its hours, also one of another
  * company, outside the List's filter or of another type: `visible` marks the
- * reader's own, and only those leave this read by name (assembleWorkPlan).
+ * reader's own, and only those leave this read by name (workPlanPage).
  */
 async function readWorkPlan(
   client: PoolClient,
@@ -13156,7 +13160,10 @@ async function readWorkPlan(
         ...plan.stages.agreed.map((s) => [s, 'agreed'] as const),
         ...plan.stages.started.map((s) => [s, 'started'] as const),
       ]);
-      const state = columnOf(entity, derivedStateFieldId(plan.stages.machineId));
+      const state = columnOf(
+        entity,
+        derivedStateFieldId(plan.stages.machineId),
+      );
       const pk = quoted(entity.recordIdentity.column);
       const values: unknown[] = [];
       const visible: string[] = mine ? ['true'] : ['false'];
@@ -13244,41 +13251,37 @@ async function readWorkPlan(
         ).rows)
           finished.add(key(r.id));
     }
+    // Only resources the reader may read: work on any other is not planned.
     const params: unknown[] = [];
-    const seen = ['true'];
+    const seen = archivePredicate(resource, false);
     appendLegalEntityReadScopePredicate(resource, scope, params, seen);
     const rpk = quoted(resource.recordIdentity.column);
     const used = [
       ...new Set(work.flatMap((w) => (w.resourceId ? [w.resourceId] : []))),
     ];
-    const columns = `${rpk}::text AS id,
-      ${text(resource, source.resourceTitle.fieldId)} AS label,
-      ${text(resource, capacity.capacityFieldId)} AS at_once,
-      ${text(resource, source.resourceHoursFieldId)} AS hours,
-      (${seen.join(' AND ')}) AS visible`;
-    const from = `FROM north_star_module.${quoted(resource.physicalTableName)}
-      WHERE ${archivePredicate(resource, false).join(' AND ')}`;
-    const list = parameter(params, used);
+    const isUsed = `${rpk} = ANY(${parameter(params, used)}::uuid[])`;
+    const listed = Math.max(LISTED_RESOURCES, used.length) + 1;
     const resources = (
       await client.query<{
         id: string;
         label: string | null;
         at_once: string | null;
         hours: string | null;
-        visible: boolean | null;
-        idle: boolean;
+        used: boolean;
       }>(
-        `(SELECT ${columns}, false AS idle ${from} AND ${rpk} = ANY(${list}::uuid[]))
-         UNION ALL
-         (SELECT ${columns}, true AS idle ${from} AND ${rpk} <> ALL(${list}::uuid[])
-             AND ${seen.join(' AND ')}
-           ORDER BY ${rpk} LIMIT ${String(IDLE_RESOURCES + 1)})`,
+        `SELECT ${rpk}::text AS id,
+                ${text(resource, source.resourceTitle.fieldId)} AS label,
+                ${text(resource, capacity.capacityFieldId)} AS at_once,
+                ${text(resource, source.resourceHoursFieldId)} AS hours,
+                ${isUsed} AS used
+           FROM north_star_module.${quoted(resource.physicalTableName)}
+          WHERE ${seen.join(' AND ')}
+          ORDER BY used DESC, label, id LIMIT ${parameter(params, listed)}`,
         params,
       )
     ).rows;
-    const idle = resources.filter((r) => r.idle);
-    const cut = idle.length > IDLE_RESOURCES ? idle.at(-1) : undefined;
-    const kept = resources.filter((r) => r !== cut);
+    const moreRows = resources.length === listed;
+    const kept = moreRows ? resources.slice(0, -1) : resources;
     let timeOff: TimeOffRow[] = [];
     if (capacity.timeOff && kept.length) {
       const spec = capacity.timeOff;
@@ -13307,11 +13310,10 @@ async function readWorkPlan(
       work,
       finished,
       timeOff,
-      moreRows: cut !== undefined,
+      moreRows,
       resources: kept.map((r) => ({
         recordId: r.id,
         label: r.label ?? r.id,
-        visible: r.visible === true,
         atOnce: r.at_once,
         hours: r.hours,
       })),
@@ -13347,7 +13349,9 @@ async function readWorkPlan(
       },
     };
   };
-  if (!read) return answer(tooMuchWork(cal.zone, now, quotedLeftOut));
+  const without = (reason: NonNullable<WorkPlanPage['noPlan']>) =>
+    answer(withoutPlan(cal.zone, now, quotedLeftOut, reason));
+  if (!read) return without('tooMuchWork');
 
   // The hours done, one call per type, each record in its own company. A
   // record whose time the reader may not see is not answered for.
@@ -13392,8 +13396,28 @@ async function readWorkPlan(
         Math.floor(Number(row.seconds)),
       );
   }
-  return answer(
-    assembleWorkPlan({
+  // Each plan's own diary names the bookings its own records made; the first
+  // is this page's, and its joined stretches say when anything else is booked.
+  const roles = bookingRolesOf(catalog.operations, source.resourceEntityId);
+  const ownerOf = (queryId: string) => {
+    const named = (id: unknown) =>
+      queries.queries?.find((q) => q.queryId === id);
+    const model = named(queryId)?.readModel as
+      { queries?: { owner?: { targetId?: string } } } | undefined;
+    return named(model?.queries?.owner?.targetId)?.sourceEntityId;
+  };
+  const diaries = [
+    source.windowQueryId,
+    ...plans.map((p) => p.source.windowQueryId),
+  ]
+    .filter((id, at, all) => all.indexOf(id) === at)
+    .map((windowQueryId) => ({
+      windowQueryId,
+      ownerEntity: ownerOf(windowQueryId),
+    }));
+  const works = new Set(read.work.map((w) => w.recordId));
+  const result = await planAroundDiary(
+    {
       zone: cal.zone,
       now,
       from: ask.date,
@@ -13408,10 +13432,64 @@ async function readWorkPlan(
       finished: read.finished,
       resources: read.resources,
       timeOff: read.timeOff,
+      clocked: timed.has(timeline.body.entityId),
       quotedLeftOut,
       moreRows: read.moreRows,
-    }),
+    },
+    async (resourceIds, date, days) => {
+      const spans: (BookedSpan & { resourceId: string })[] = [];
+      const down = new Set<string>();
+      for (const [at, { windowQueryId, ownerEntity }] of diaries.entries()) {
+        const slotIds = roles
+          .filter((r) => r.ownerEntity === ownerEntity)
+          .map((r) => r.slotId)
+          .slice(0, 20);
+        if (!slotIds.length || !req.readDiary) return 'bookingsHidden';
+        let cursor: string | null = null;
+        do {
+          const page: ResourceWindowPage | null = await req.readDiary({
+            windowQueryId,
+            company: ask.company,
+            resourceIds,
+            slotIds,
+            date,
+            days,
+            cursor,
+          });
+          if (!page || page.resources.length !== resourceIds.length)
+            return 'bookingsHidden';
+          if (page.partial || page.restart) return 'tooManyBookings';
+          for (const r of page.resources)
+            if (r.capacity === 'blocked') down.add(r.recordId);
+          for (const s of page.segments) {
+            const own =
+              s.kind !== 'booking'
+                ? null
+                : ownerEntity === timeline.body.entityId
+                  ? s.ownerId
+                  : String(ownerEntity) + ' ' + s.ownerId;
+            const work = own !== null && works.has(own) ? own : null;
+            if (s.kind === 'interval' || (at > 0 && work === null)) continue;
+            const [from, until] =
+              s.kind === 'booking'
+                ? [s.occupiedStart, s.occupiedEnd]
+                : [s.start, s.end];
+            if (from === null) continue;
+            spans.push({
+              resourceId: s.recordId,
+              from: Date.parse(from),
+              until: until === null ? null : Date.parse(until),
+              whole: s.kind === 'busy',
+              work,
+            });
+          }
+          cursor = page.cursor;
+        } while (cursor);
+      }
+      return { spans, down: [...down] };
+    },
   );
+  return typeof result === 'string' ? without(result) : answer(result);
 }
 
 async function readRelatedTimeline(

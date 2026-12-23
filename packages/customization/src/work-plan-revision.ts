@@ -16,7 +16,7 @@ import {
   type TimelineBody,
 } from '@north-star/canonical-model';
 import { collectionOffer, type BoardCheck } from './board-revision.js';
-import { writeRowsSurface } from './resource-rows-revision.js';
+import { bookingDiary, writeRowsSurface } from './resource-rows-revision.js';
 import {
   linksOf,
   type Catalog,
@@ -89,6 +89,8 @@ export const WORK_PLAN_REFUSALS = {
   link: 'Choose the link from {Owner} to the machine or person that does the work.',
   hours:
     '{Resource} has no working hours yet. Set its working days and hours first, under bookings, as the plan of {Resource}.',
+  diary:
+    'The bookings of {Resource} cannot be read here, so booked time would look free. Publish its booking role again with booking buttons first.',
   field: 'Choose a listed field for {what}.',
   stages:
     'Give each stage one meaning at most, with at least one stage that means done and one that means agreed or started.',
@@ -127,10 +129,7 @@ interface Choice {
   readonly label: string;
 }
 export interface WorkPlanOffer {
-  readonly frame: Omit<
-    TimelineBody,
-    'version' | 'sources' | 'axis' | 'facts'
-  >;
+  readonly frame: Omit<TimelineBody, 'version' | 'sources' | 'axis' | 'facts'>;
   readonly entityId: string;
   readonly label: string;
   readonly listLabel: string;
@@ -147,6 +146,10 @@ export interface WorkPlanOffer {
     readonly label: string;
     readonly resourceLabel: string;
     readonly row: TimelineViewLink['row'];
+    /** The diary booked time is taken from; null when there is none yet. */
+    readonly windowQueryId: string | null;
+    /** The working hours found, such as `08:00 to 16:00`. */
+    readonly found: string | null;
     /** False: the resource type has no working hours to plan with yet. */
     readonly hasHours: boolean;
     readonly hours: readonly Choice[];
@@ -221,17 +224,23 @@ export function workPlanOffers(
     const plan = planOf(source, entityId);
     if (!machine) return [];
     const machineId = String(machine.machineId);
-    const links = linksOf(source, entityId, frame.listSurfaceId).map((l) => ({
-      id: l.relationId,
-      label: l.label,
-      resourceLabel: l.rowLabel,
-      row: l.row,
-      hasHours: !!resourcePlanOf(
+    const links = linksOf(source, entityId, frame.listSurfaceId).map((l) => {
+      const calendar = resourcePlanOf(
         (source as BoardSource).operations,
         l.rowEntity,
-      )?.calendar,
-      hours: fieldsOf(source, l.rowEntity, HOURS),
-    }));
+      )?.calendar;
+      const diary = bookingDiary(source, l.rowEntity, entityId);
+      return {
+        id: l.relationId,
+        label: l.label,
+        resourceLabel: l.rowLabel,
+        row: diary?.row ?? l.row,
+        windowQueryId: diary?.queryId ?? null,
+        found: calendar ? `${calendar.from} to ${calendar.to}` : null,
+        hasHours: !!calendar,
+        hours: fieldsOf(source, l.rowEntity, HOURS),
+      };
+    });
     const hours = fieldsOf(source, entityId, HOURS, reads);
     if (
       (!links.length ||
@@ -248,12 +257,10 @@ export function workPlanOffers(
         label: labelOf(source, entityId),
         listLabel: offer.listLabel,
         machineId,
-        stages: ((machine.states ?? []) as Row[])
-          .filter(active)
-          .map((x) => ({
-            id: String(x.stateId),
-            label: String(x.label ?? x.stateId),
-          })),
+        stages: ((machine.states ?? []) as Row[]).filter(active).map((x) => ({
+          id: String(x.stateId),
+          label: String(x.label ?? x.stateId),
+        })),
         hours,
         dates: fieldsOf(source, entityId, ['dateFieldType'], reads),
         numbers: fieldsOf(source, entityId, ['integerFieldType'], reads),
@@ -320,6 +327,12 @@ function bodyFor(
       subject: link.row.resourceEntityId,
       words: { Resource: link.resourceLabel },
     };
+  if (!link.windowQueryId)
+    return {
+      cause: 'diary',
+      subject: link.row.resourceEntityId,
+      words: { Resource: link.resourceLabel },
+    };
   const listed: Record<string, readonly [readonly Choice[], string]> = {
     neededFieldId: [offer.hours, 'the hours it needs'],
     afterRelationId: [offer.waits, 'what it waits for'],
@@ -362,6 +375,7 @@ function bodyFor(
         kind: 'plannedWork',
         version: 1,
         relationId: link.id,
+        windowQueryId: link.windowQueryId,
         ...chosen,
         stages: {
           machineId: offer.machineId,
@@ -500,6 +514,15 @@ export function applyWorkPlanRevision(
     if (timelineDigest(built) !== resultDigest)
       return { cause: 'revision', subject: revisionId };
   }
+  if (full) {
+    const diary = bookingDiary(source, planned.resourceEntityId, body.entityId);
+    if (!diary || diary.ensure() !== null)
+      return {
+        cause: 'diary',
+        subject: planned.windowQueryId,
+        words: { Resource: labelOf(source, planned.resourceEntityId) },
+      };
+  }
   if (!writeRowsSurface(source, patch, current))
     return { cause: 'noType', subject: body.listSurfaceId };
   if (full) {
@@ -595,10 +618,10 @@ export function workPlanSentences(
         .map((phase) => `${phase}: ${s.stages[phase].map(stage).join(', ')}`)
         .join('; ') +
       '.' +
-      (left.length
-        ? ` Not in the plan: ${left.map(stage).join(', ')}.`
-        : ''),
-    `Work a person may not read still takes its hours and shows only as “Other work”. Bookings of a ${Resource} are not taken off.`,
+      (left.length ? ` Not in the plan: ${left.map(stage).join(', ')}.` : ''),
+    `Booked time of a ${Resource} is taken off; a ${Owner}'s own booking of it is its fixed time and counts once. A ${Resource} that cannot be booked now, such as one that is down, gets no work.`,
+    `Work a person may not read still takes its hours and shows only as “Other work”, one sum a day. A person who may not see when a ${Resource} is free gets no plan.`,
+    'Every kind of work planned on the same machine or person is placed in one order, so priority 1 of one is equal to priority 1 of another.',
     'It is worked out each time the page opens. It stores and changes nothing and adds no permissions.',
   ];
 }

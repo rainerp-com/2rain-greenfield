@@ -793,13 +793,15 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
             JSON.stringify({
               entity: o.entityId,
               label: o.label,
-              links: o.links.map(({ id, label, resourceLabel, hasHours, hours }) => ({
-                id,
-                label,
-                resourceLabel,
-                hasHours,
-                hours,
-              })),
+              links: o.links.map(
+                ({ id, label, resourceLabel, hasHours, hours }) => ({
+                  id,
+                  label,
+                  resourceLabel,
+                  hasHours,
+                  hours,
+                }),
+              ),
               neededFields: o.hours,
               dates: o.dates,
               wholeNumbers: o.numbers,

@@ -8,6 +8,7 @@ import type {
   SurfaceTimeline,
   TimelineBody,
 } from './resource-timeline-schema.js';
+import { BOOKING_WINDOW_BINDING } from './booking.js';
 import type { BookingResourcePlanValue } from './booking-binding-schema.js';
 
 /** SHOP-PLAN-1: what a declared work plan needs of the model it names. */
@@ -139,6 +140,19 @@ export function workPlanProblem(
     if (seen.has(stateId) || !states.includes(stateId)) return stateId;
     seen.add(stateId);
   }
+  // The diary its booked time is read from, of this very resource type.
+  const diary = model.queries.find((q) => q.queryId === source.windowQueryId);
+  const diaryReads = diary?.readModel as
+    { binding?: string; queries?: Row } | undefined;
+  if (
+    !active(diary) ||
+    diaryReads?.binding !== BOOKING_WINDOW_BINDING ||
+    ref(diary.sourceEntity) !== source.resourceEntityId ||
+    ref(diaryReads.queries?.resource) !== source.resourceListQueryId ||
+    ref(diaryReads.queries?.resourceGet) !== source.resourceGetQueryId ||
+    !selectedFieldIds(diary).includes(source.resourceTitle.fieldId)
+  )
+    return source.windowQueryId;
   // Without working hours nothing says what a day holds.
   if (!resourcePlanOf(model.operations, source.resourceEntityId)?.calendar)
     return source.resourceEntityId;
@@ -149,4 +163,26 @@ export function workPlanProblem(
   )
     return body.entityId;
   return null;
+}
+
+/** The unit roles by which `ownerEntity` books the resource type. */
+export function bookingRolesOf(
+  operations: readonly unknown[] | undefined,
+  resourceEntity: string,
+): { readonly slotId: string; readonly ownerEntity: string }[] {
+  const roles = new Map<string, string>();
+  for (const op of (operations ?? []) as Row[]) {
+    const b = op.booking as Row | undefined;
+    if (
+      active(op) &&
+      b?.bindingVersion === 'booking.commitment/v1' &&
+      b.operation === 'hold' &&
+      b.kind === 'unit' &&
+      b.resourceEntity === resourceEntity
+    )
+      roles.set(String(b.slotId), String(b.ownerEntity));
+  }
+  return [...roles]
+    .map(([slotId, ownerEntity]) => ({ slotId, ownerEntity }))
+    .sort((x, y) => (x.slotId < y.slotId ? -1 : 1));
 }

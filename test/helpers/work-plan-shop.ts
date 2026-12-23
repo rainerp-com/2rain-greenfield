@@ -86,6 +86,12 @@ export function shopChain(
         { label: 'Name', type: 'text', required: true },
         { label: 'Hours a day', type: 'decimal', scale: 2 },
         { label: 'Places', type: 'number' },
+        {
+          label: 'Status',
+          type: 'choice',
+          required: true,
+          options: ['Ready', 'Down'],
+        },
       ],
     },
     {
@@ -179,24 +185,28 @@ export function shopChain(
         applied(base, chain) as never,
         { entityId: id('entity', work) },
         chain,
-      ) as CustomizationPatch[]),
+      ) as unknown as CustomizationPatch[]),
     );
   }
   if (options.plan === false) return chain;
-  const offers = customizationTargets(applied(base, chain) as never)
-    .bookingRules!;
+  const offers = customizationTargets(
+    applied(base, chain) as never,
+  ).bookingRules!;
   const block = offers.blocks.find(
     (b) => b.resourceEntity === id('entity', resource),
   )!;
   const off = block.timeOffSources.find(
     (t) => t.entityId === id('entity', resource + '_day_off'),
   )!;
+  const status = block.fields.find((f) => f.label === 'Status')!;
   chain.push(
     draftResourceBlock(offers, {
       kind: 'declareResourceBlock',
       resourceBlock: {
         action: 'declare',
         resourceEntity: id('entity', resource),
+        fieldId: status.fieldId,
+        values: [status.values.find((v) => v.label === 'Down')!.valueId],
         plan: {
           calendar: { days: [1, 2, 3, 4, 5], from: '08:00', to: '16:00' },
           timeOff: {
@@ -253,5 +263,56 @@ export function shopWithPlan(
     planInput(shop),
   );
   const all = [...chain, revision as unknown as CustomizationPatch];
+  return { chain: all, revision, authored: applied(base, all) };
+}
+
+/** A second kind of work on the same resource, with its own role and plan. */
+export function withSecondWork(
+  base: Row,
+  chain: readonly CustomizationPatch[],
+  shop: Shop,
+  second: Shop,
+): { chain: CustomizationPatch[]; revision: WorkPlanRevision; authored: Row } {
+  const work = local(second.work);
+  const resource = local(shop.resource);
+  // The same members a shop of its own would make, on the shop's resource.
+  const members = shopChain(
+    base,
+    { ...second, resource: shop.resource },
+    {
+      plan: false,
+    },
+  ).filter((member) => {
+    const m = member as unknown as Row;
+    return (
+      m.kind !== 'declareBookableResource' &&
+      m.kind !== 'declareBookingSlot' &&
+      (m.label === second.work || m.entity === id('entity', work))
+    );
+  });
+  const typed = [...chain, ...members];
+  const now = applied(base, typed) as never;
+  typed.push(
+    draftBookingSlot(
+      bookableResourceTargets(now),
+      bookingOwnerTargets(now),
+      {
+        kind: 'declareBookingSlot',
+        bookingSlot: {
+          action: 'declare',
+          ownerEntityId: id('entity', work),
+          resourceEntityId: id('entity', resource),
+          role: resource,
+          roleLabel: shop.resource,
+        },
+      },
+      [],
+    ),
+  );
+  const revision = draftWorkPlan(
+    workPlanOffers(applied(base, typed)),
+    planInput({ ...second, resource: shop.resource }),
+  );
+  const all = [...typed, revision as unknown as CustomizationPatch];
   return { chain: all, revision, authored: applied(base, all) };
 }

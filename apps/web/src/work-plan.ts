@@ -27,16 +27,27 @@ const PHASES: Record<WorkPhase, string> = {
 };
 const REASONS: Record<WorkNotPlanned, string> = {
   noHours: 'It has no hours. Fill in how many it needs.',
-  noResource: 'No one and nothing is chosen to do it.',
+  noResource: 'Nobody and nothing you can see is chosen to do it.',
+  resourceDown: 'What is chosen to do it cannot be used now.',
   circle: 'It waits for work that, in the end, waits for it.',
-  waitsOutside: 'What it waits for is not in this plan and not done.',
+  waitsOutside:
+    'What it waits for is not done and not in this plan, so nobody can say when it can start.',
   waitsUnplanned: 'What it waits for could not be planned.',
-  noRoom: 'There is no room for it in the next 366 days.',
+  noRoom: 'There is no free time for it in the next 366 days.',
+};
+const NO_PLAN: Record<NonNullable<WorkPlanPage['noPlan']>, string> = {
+  tooMuchWork:
+    'There is more open work than one plan can take (2,000). Finish or archive old work, or leave out quoted work.',
+  tooManyBookings:
+    'There are more bookings in this time than can be read at once.',
+  bookingsHidden:
+    'You may not see when this is booked, so booked time would look free.',
 };
 const MARKS: Record<WorkMark, string> = {
   hoursUsed: 'All its hours are used and it is not done',
   fixedPassed: 'Its fixed date has passed',
-  fixedMissed: 'It cannot start on its fixed date',
+  fixedMissed: 'It does not start on its fixed date',
+  bookedTooEarly: 'It is booked before the work it waits for ends',
 };
 
 /** Hours and minutes: `7 h 30 min`; a part of a minute counts as one. */
@@ -48,11 +59,12 @@ export function planHours(seconds: number): string {
     : `${whole ? String(whole) + ' h ' : ''}${String(part)} min`;
 }
 const weekday = (day: string) =>
-  new Intl.DateTimeFormat('en-GB', { weekday: 'short', timeZone: 'UTC' }).format(
-    Date.parse(day + 'T00:00:00Z'),
-  );
+  new Intl.DateTimeFormat('en-GB', {
+    weekday: 'short',
+    timeZone: 'UTC',
+  }).format(Date.parse(day + 'T00:00:00Z'));
 const count = (days: number, word: string) =>
-  `${String(days)} day${days === 1 ? '' : 's'} ${word}`;
+  `${String(days)} calendar day${days === 1 ? '' : 's'} ${word}`;
 export const planSpare = (spare: number) =>
   spare < 0
     ? count(-spare, 'late')
@@ -65,21 +77,22 @@ export function workPlanBody(
   words: { readonly resource: string },
   href: (recordId: string) => string,
 ): string {
-  if (plan.tooMuch)
-    return '<p role="status">There is more open work than one plan can take (2,000). Nothing is planned here, so that no part is taken for the whole. Finish or archive old work, or leave out quoted work.</p>';
+  if (plan.noPlan)
+    return `<p role="status">No plan can be shown. ${NO_PLAN[plan.noPlan]} Nothing is planned here, so that a part is never taken for the whole.</p>`;
   const link = (line: WorkPlanLine) =>
     `<a href="${h(href(line.recordId))}">${h(line.label)}</a>`;
   const lines = new Map(plan.lines.map((l) => [l.recordId, l]));
   const resource = (id: string | null) => {
     const row = plan.rows.find((r) => r.recordId === id);
-    return row ? (row.label ?? 'Not shown to you') : '–';
+    return row ? row.label : '–';
   };
   const after = (line: WorkPlanLine) =>
     !line.after
       ? '–'
       : line.after.recordId !== null
-        ? `<a href="${h(href(line.after.recordId))}">${h(line.after.label ?? '')}</a>`
-        : 'Work not listed here';
+        ? `<a href="${h(href(line.after.recordId))}">${h(line.after.label ?? '')}</a>` +
+          (line.after.end ? ` (ends ${h(line.after.end)})` : '')
+        : 'Other work';
   const cell = (label: string, value: string) =>
     `<td data-label="${h(label)}">${value}</td>`;
   const planned = plan.lines.filter((l) => l.notPlanned === null);
@@ -120,7 +133,10 @@ export function workPlanBody(
           l.spare === null
             ? '–'
             : l.spare < 0
-              ? `<strong>${planSpare(l.spare)}</strong>`
+              ? `<strong>${planSpare(l.spare)}</strong>` +
+                (l.after?.label
+                  ? `<p>It waits for ${h(l.after.label)}</p>`
+                  : '')
               : planSpare(l.spare),
         ) +
         '</tr>',
@@ -140,7 +156,11 @@ export function workPlanBody(
           return (
             `<tr data-day="${plan.days[n]!}">` +
             cell('Day', `${weekday(plan.days[n]!)} ${plan.days[n]!}`) +
-            cell('Work', what || (day.total ? 'Free' : 'No working hours')) +
+            cell(
+              'Work',
+              what ||
+                (day.total ? 'Free' : row.down ? 'Down' : 'No working hours'),
+            ) +
             cell(
               'Planned',
               day.total ? `${planHours(used)} of ${planHours(day.total)}` : '–',
@@ -149,7 +169,7 @@ export function workPlanBody(
           );
         })
         .join('');
-      return `<section data-plan-resource="${h(row.recordId)}"><h3>${h(row.label ?? 'Not shown to you')}</h3><table>${heads(['Day', 'Work', 'Planned'])}<tbody>${body}</tbody></table></section>`;
+      return `<section data-plan-resource="${h(row.recordId)}"><h3>${h(row.label)}</h3><table>${heads(['Day', 'Work', 'Planned'])}<tbody>${body}</tbody></table></section>`;
     })
     .join('');
   return [
@@ -157,6 +177,9 @@ export function workPlanBody(
     plan.quotedLeftOut ? '<p>Quoted work is left out.</p>' : '',
     plan.fullHours
       ? '<p>For some work you may not see the hours already clocked. It is planned with its full hours, so dates may be later than needed.</p>'
+      : '',
+    plan.clocked
+      ? '<p>A clock that is still running is not taken off.</p>'
       : '',
     refused.length
       ? `<section aria-label="Not planned"><h2>Not planned</h2><ul>${refused
@@ -172,7 +195,7 @@ export function workPlanBody(
         : '<p>No open work is planned.</p>'
     }</section>`,
     `<section aria-label="Day by day"><h2>Day by day</h2>${days || `<p>No ${h(words.resource)} to show.</p>`}${plan.moreRows ? `<p>Not every ${h(words.resource)} without work is listed.</p>` : ''}</section>`,
-    `<p>Worked out now from the hours needed and the working hours. Bookings of a ${h(words.resource)} are not taken off. Nothing here is saved.</p>`,
+    `<p>Worked out now from the hours needed, the working hours and the bookings. Nothing here is saved.</p>`,
   ].join('');
 }
 
@@ -262,8 +285,7 @@ export async function workPlanSlots(
         [...params]
           .filter(([k]) => !['date', 'days'].includes(k))
           .map(
-            ([k, v]) =>
-              `<input type="hidden" name="${h(k)}" value="${h(v)}">`,
+            ([k, v]) => `<input type="hidden" name="${h(k)}" value="${h(v)}">`,
           )
           .join('') +
         `<label>Starting day <input type="date" required name="date" value="${h(page.date)}"></label><label>Days <input type="number" min="1" max="31" name="days" value="${String(days)}"></label><button>Go</button></form></nav>`,

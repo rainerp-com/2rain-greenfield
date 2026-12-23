@@ -14,11 +14,17 @@ import {
 const MONDAY = '2026-11-02';
 const H = 3600;
 /** Mon to Fri `hours` a day, from Monday 2 November 2026. */
+const room = (seconds: number, atOnce: number) => ({
+  left: seconds * atOnce,
+  open: seconds,
+  most: seconds,
+});
 const resource = (id: string, hours: number, atOnce = 1): WorkResource => ({
   id,
   atOnce,
-  daySeconds: Array.from({ length: 366 }, (_, n) =>
-    n % 7 < 5 ? hours * H : 0,
+  down: false,
+  days: Array.from({ length: 366 }, (_, n) =>
+    room(n % 7 < 5 ? hours * H : 0, atOnce),
   ),
 });
 const work = (
@@ -156,10 +162,10 @@ test('a fixed day that is past, full or a day off is planned late and marked', (
     plan([work('a', 'saw', 3, { fixed: '2026-11-07' })], saw),
     'a',
   );
-  assert.deepEqual([weekend.start, weekend.marks], [
-    '2026-11-09',
-    ['fixedMissed'],
-  ]);
+  assert.deepEqual(
+    [weekend.start, weekend.marks],
+    ['2026-11-09', ['fixedMissed']],
+  );
   const full = plan(
     [
       work('a', 'saw', 6, { fixed: '2026-11-03', priority: 1 }),
@@ -216,6 +222,82 @@ test('nothing is left out in silence: each reason by its own case', () => {
   );
 });
 
+test('booked time is not free; its own booking is its fixed time, counted once', () => {
+  // The reviewer's case: the saw is booked all Tuesday for somebody else.
+  const saw = resource('saw', 6);
+  const booked = {
+    ...saw,
+    days: saw.days.map((d, n) => (n === 1 ? { ...d, left: 0, open: 0 } : d)),
+  };
+  assert.deepEqual(table(plan(EXAMPLE, [booked, resource('welder', 8)])), {
+    b: ['11-02 5'],
+    a: ['11-02 1', '11-04 6', '11-05 5'],
+    c: ['11-06 8', '11-09 8', '11-10 4'],
+  });
+  // The same Tuesday booked for A itself: A keeps it, and it counts once.
+  const own = plan(
+    EXAMPLE.map((w) =>
+      w.id === 'a' ? { ...w, booked: [{ at: 1, seconds: 6 * H }] } : w,
+    ),
+    [booked, resource('welder', 8)],
+  );
+  assert.deepEqual(table(own), {
+    b: ['11-02 5'],
+    a: ['11-03 6', '11-04 6'],
+    c: ['11-05 8', '11-06 8', '11-09 4'],
+  });
+  // Booked before what it waits for ends: kept, and said.
+  const early = plan(
+    [
+      work('a', 'welder', 16),
+      work('b', 'saw', 6, {
+        ...after('a'),
+        booked: [{ at: 1, seconds: 6 * H }],
+      }),
+    ],
+    [booked, resource('welder', 8)],
+  );
+  assert.deepEqual(one(early, 'b').marks, ['bookedTooEarly']);
+});
+
+test('a machine that is down gets no work, and its work says so', () => {
+  const result = plan(EXAMPLE, [
+    { ...resource('saw', 6), down: true },
+    resource('welder', 8),
+  ]);
+  assert.deepEqual(result.planned, []);
+  assert.deepEqual(
+    result.notPlanned.map((n) => [n.id, n.reason]),
+    [
+      ['b', 'resourceDown'],
+      ['a', 'resourceDown'],
+      ['c', 'waitsUnplanned'],
+    ],
+  );
+});
+
+test('the reviewer’s rows: two at once, a fixed Tuesday, read at 13:00', () => {
+  const a = work('a', 'saw', 12);
+  const b = work('b', 'saw', 5, { due: '2026-11-06' });
+  assert.deepEqual(table(plan([a, b], [resource('saw', 6, 2)])), {
+    b: ['11-02 5'],
+    a: ['11-02 6', '11-03 6'],
+  });
+  assert.deepEqual(
+    table(plan([{ ...a, fixed: '2026-11-03' }, b], [resource('saw', 6)])),
+    { a: ['11-03 6', '11-04 6'], b: ['11-02 5'] },
+  );
+  const saw = resource('saw', 6);
+  const oneLeft = {
+    ...saw,
+    days: saw.days.map((d, n) => (n === 0 ? room(H, 1) : d)),
+  };
+  assert.deepEqual(table(plan([a, b], [oneLeft])), {
+    b: ['11-02 1', '11-03 4'],
+    a: ['11-03 2', '11-04 6', '11-05 4'],
+  });
+});
+
 test('two at once: twice the hours of a day, but one job never works twice at once', () => {
   const bay = [resource('bay', 8, 2)];
   const result = plan(
@@ -229,7 +311,10 @@ test('two at once: twice the hours of a day, but one job never works twice at on
   });
   // Waiting work on such a bay starts the next day: the other place is not
   // free of what it waits for.
-  const waits = plan([work('a', 'bay', 4), work('b', 'bay', 4, after('a'))], bay);
+  const waits = plan(
+    [work('a', 'bay', 4), work('b', 'bay', 4, after('a'))],
+    bay,
+  );
   assert.equal(one(waits, 'b').start, '2026-11-03');
 });
 
@@ -244,11 +329,17 @@ function random(seed: number) {
 test('1,000 made-up shops: hours are exact, no day is given twice, waiting holds', () => {
   for (let seed = 1; seed <= 1000; seed += 1) {
     const pick = random(seed);
-    const resources = Array.from({ length: 1 + pick(3) }, (_, n) => ({
-      id: 'r' + n,
-      atOnce: 1 + pick(2),
-      daySeconds: Array.from({ length: 366 }, () => pick(3) * pick(5) * 1800),
-    }));
+    const resources = Array.from({ length: 1 + pick(3) }, (_, n) => {
+      const atOnce = 1 + pick(2);
+      return {
+        id: 'r' + n,
+        atOnce,
+        down: pick(12) === 0,
+        days: Array.from({ length: 366 }, () =>
+          room(pick(3) * pick(5) * 1800, atOnce),
+        ),
+      };
+    });
     const count = 1 + pick(14);
     const items = Array.from({ length: count }, (_, n) =>
       work('w' + n, 'r' + pick(resources.length), pick(30), {
@@ -301,7 +392,7 @@ test('1,000 made-up shops: hours are exact, no day is given twice, waiting holds
       const r = resources.find((x) => x.id === id)!;
       const at = (Date.parse(day!) - Date.parse(MONDAY)) / 86_400_000;
       assert.ok(
-        seconds <= r.daySeconds[at]! * r.atOnce,
+        seconds <= r.days[at]!.left,
         say + ': ' + key + ' has more hours than it works',
       );
     }
@@ -311,7 +402,9 @@ test('1,000 made-up shops: hours are exact, no day is given twice, waiting holds
 test('2,000 open pieces of work are planned within a second', () => {
   const items = Array.from({ length: 2000 }, (_, n) =>
     work('w' + String(n).padStart(4, '0'), 'r' + (n % 40), 1 + (n % 9), {
-      ...(n % 3 === 0 && n > 0 ? after('w' + String(n - 1).padStart(4, '0')) : {}),
+      ...(n % 3 === 0 && n > 0
+        ? after('w' + String(n - 1).padStart(4, '0'))
+        : {}),
     }),
   );
   const resources = Array.from({ length: 40 }, (_, n) => resource('r' + n, 8));

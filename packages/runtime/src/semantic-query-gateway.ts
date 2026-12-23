@@ -438,7 +438,19 @@ export interface SemanticQueryExecutionContext {
   readonly onlyTotals?: ReadonlySet<string>;
 }
 
+export interface DiaryAsk {
+  readonly windowQueryId: string;
+  readonly company: string;
+  readonly resourceIds: readonly string[];
+  readonly slotIds: readonly string[];
+  readonly date: string;
+  readonly days: number;
+  readonly cursor: string | null;
+}
 export interface SemanticQueryExecutionRequest {
+  /** SHOP-PLAN-1: reads one page of a released booking diary as this very
+   * request, with every check that read has. Only for a `plannedWork` view. */
+  readonly readDiary?: (ask: DiaryAsk) => Promise<ResourceWindowPage | null>;
   readonly windowAuthority?: { owner: boolean; detail: boolean };
   readonly arguments: ImmutableJsonValue;
   readonly companyListScope?: Readonly<{
@@ -760,6 +772,73 @@ export class SemanticQueryGateway {
       : await read();
     assertRecordResultEnvelope(result);
     return result;
+  }
+
+  /**
+   * SHOP-PLAN-1: one page of a released booking diary, as an ordinary read of
+   * that query by the same person: nothing is allowed here that the booking
+   * calendar would refuse. Null: this person may not read it.
+   */
+  async #readDiary(
+    view: IssuedRequestRuntimeView,
+    ask: DiaryAsk,
+  ): Promise<ResourceWindowPage | null> {
+    const q = registeredQueryFromPinnedView(view, ask.windowQueryId);
+    const owner = q?.readModel?.queries.owner;
+    const job = owner && registeredQueryFromPinnedView(view, owner.targetId);
+    const field = job?.selections[0]?.fieldId;
+    const label = q?.selections[0]?.fieldId;
+    if (!q || !field || !label) return null;
+    const scope = q.legalEntityScope;
+    try {
+      const result = await this.#invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId: q.queryId,
+          arguments: {
+            ...(scope
+              ? {
+                  [scope.operand.parameterId]:
+                    scope.cardinality === 'exactlyOne'
+                      ? ask.company
+                      : [ask.company],
+                }
+              : {}),
+            resourceWindow: {
+              company: ask.company,
+              date: ask.date,
+              days: ask.days,
+              slots: [...ask.slotIds],
+              resourceLabel: label,
+              ownerFields: [field],
+              filters: {},
+              ids: [...ask.resourceIds],
+              rows: 20,
+              segments: 100,
+              ...(ask.cursor ? { cursor: ask.cursor } : {}),
+            },
+          },
+        },
+        'records',
+        Object.freeze({}),
+      );
+      assertRecordResultEnvelope(result);
+      return result.outcome === 'exact'
+        ? (result.resourceWindow ?? null)
+        : null;
+    } catch (error) {
+      if (
+        error instanceof SemanticQueryPolicyDeniedError ||
+        (error instanceof Error &&
+          (error.message.includes('booking.endpointUnavailable') ||
+            String((error.cause as Error | undefined)?.message).includes(
+              'booking.endpointUnavailable',
+            )))
+      )
+        return null;
+      throw error;
+    }
   }
 
   async #authorizeMapGroup(
@@ -2148,6 +2227,9 @@ export class SemanticQueryGateway {
           parameterValues,
           ...(mapGroupRead ? { mapGroupRead } : {}),
           ...(windowAuthority ? { windowAuthority } : {}),
+          ...(timeline?.body.sources[0]?.kind === 'plannedWork'
+            ? { readDiary: (ask: DiaryAsk) => this.#readDiary(view, ask) }
+            : {}),
           ...(rollups ? { rollups } : {}),
           view,
         }),

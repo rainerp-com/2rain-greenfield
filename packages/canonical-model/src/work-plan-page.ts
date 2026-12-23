@@ -19,11 +19,14 @@ export interface WorkPlanLine {
   readonly after: {
     readonly recordId: string | null;
     readonly label: string | null;
+    /** When it ends, only for work the reader may read. */
+    readonly end: string | null;
   } | null;
 }
 export interface WorkPlanDay {
   /** Seconds the resource gives this day, all places together. */
   readonly total: number;
+  /** One sum: bookings and every piece of work the reader has no line for. */
   readonly other: number;
   readonly work: readonly {
     readonly recordId: string;
@@ -32,8 +35,8 @@ export interface WorkPlanDay {
 }
 export interface WorkPlanRow {
   readonly recordId: string;
-  /** Null: the reader may not read this resource. */
-  readonly label: string | null;
+  readonly label: string;
+  readonly down: boolean;
   /** One per shown day. */
   readonly days: readonly WorkPlanDay[];
 }
@@ -45,8 +48,10 @@ export interface WorkPlanPage {
   readonly quotedLeftOut: boolean;
   /** Some clocked hours may not be read, so the full hours are planned. */
   readonly fullHours: boolean;
-  /** More open work than one plan takes: nothing is planned or listed. */
-  readonly tooMuch: boolean;
+  /** The type records time: clocks that still run are not taken off. */
+  readonly clocked: boolean;
+  /** Why there is no plan at all. A part is never shown as the whole. */
+  readonly noPlan: 'tooMuchWork' | 'tooManyBookings' | 'bookingsHidden' | null;
   /** More resources without work than are listed. */
   readonly moreRows: boolean;
 }

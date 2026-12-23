@@ -3733,6 +3733,14 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       reason:
         'No request asks for a timeline yet; a scored case with a timeline outcome lands with the % done slice.',
     },
+    // SHOP-PLAN-1: scored offline by a scripted model over a listed offer
+    // (test/unit/customization-work-plan.test.ts).
+    addWorkPlan: {
+      since: '2026-12-23',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over a listed record type); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
     // BOM-1: scored offline by a scripted model over a listed offer
     // (test/unit/line-fill-member.test.ts).
     declareLineFill: {

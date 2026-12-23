@@ -83,6 +83,15 @@ export function workPlanForm(offer: WorkPlanOffer): string {
       'Choose…',
     ) +
     `<p>${offer.clocked ? 'Hours done come from its clock.' : `${h(offer.label)} records no time, so no hours are taken off while it is being done.`}</p>` +
+    offer.links
+      .flatMap((l) =>
+        l.found
+          ? [
+              `<p>${h(l.resourceLabel)} works from ${h(l.found)}, and all of it is planned, breaks included. If it does less, choose a field under “Its own hours a day”.</p>`,
+            ]
+          : [],
+      )
+      .join('') +
     optional('afterRelationId', 'What it waits for', offer.waits) +
     optional('earliestFieldId', 'Not before', offer.dates) +
     optional('fixedFieldId', 'Fixed date', offer.dates) +
@@ -95,7 +104,10 @@ export function workPlanForm(offer: WorkPlanOffer): string {
         select(
           'stage:' + s.id,
           s.label,
-          WORK_PHASES.map((phase) => ({ id: phase, label: PHASE_WORDS[phase] })),
+          WORK_PHASES.map((phase) => ({
+            id: phase,
+            label: PHASE_WORDS[phase],
+          })),
           meaning(s.id),
           'Not in the plan',
         ),

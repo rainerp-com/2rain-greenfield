@@ -2,8 +2,8 @@
  * SHOP-PLAN-1: one plan for the work of a machine or person, day by day.
  *
  * One pure function. It reads no clock, no zone and no record: the caller
- * states today, every piece of work and what each resource gives on each
- * day. The same input always gives the same plan, whatever order the work
+ * states today, every piece of work and what each resource has left on each
+ * day once bookings and days off are taken out. The same input always gives the same plan, whatever order the work
  * arrives in. Hours are whole seconds, so no hour is lost to rounding.
  */
 export const WORK_PLAN_HORIZON_DAYS = 366;
@@ -28,19 +28,38 @@ export interface WorkItem {
   /** The date the business counts its age from; the oldest goes first. */
   readonly since: string | null;
   readonly name: string;
+  /** Its own bookings of its resource, by day (0 is today): its fixed time.
+   * The resource's `left` already leaves this time out, so it counts once. */
+  readonly booked?: readonly {
+    readonly at: number;
+    readonly seconds: number;
+  }[];
+}
+/** What a resource gives on one day. */
+export interface WorkDayRoom {
+  /** Seconds left to give, all places together. */
+  readonly left: number;
+  /** Seconds of the day in which at least one place is free. */
+  readonly open: number;
+  /** Seconds one piece of work can take of the whole day. */
+  readonly most: number;
 }
 export interface WorkResource {
   readonly id: string;
   /** How many pieces of work it does at once. */
   readonly atOnce: number;
-  /** Seconds one of them works on day `n` (0 is today); 0 when it is off. */
-  readonly daySeconds: readonly number[];
+  /** It cannot be used now (its own status says so). */
+  readonly down: boolean;
+  /** Day `n`, 0 is today. */
+  readonly days: readonly WorkDayRoom[];
 }
 export type WorkNotPlanned =
   /** Nobody said how many hours it needs. */
   | 'noHours'
   /** No machine or person is chosen, or it is gone. */
   | 'noResource'
+  /** The machine or person cannot be used now. */
+  | 'resourceDown'
   /** It waits for itself, directly or through other work. */
   | 'circle'
   /** The work it waits for is not in this plan. */
@@ -55,7 +74,9 @@ export type WorkMark =
   /** Its fixed day has passed and it has not started. */
   | 'fixedPassed'
   /** It cannot start on its fixed day. */
-  | 'fixedMissed';
+  | 'fixedMissed'
+  /** It is booked before the work it waits for ends. */
+  | 'bookedTooEarly';
 export interface PlannedWork {
   readonly id: string;
   readonly resourceId: string;
@@ -63,7 +84,12 @@ export interface PlannedWork {
   readonly end: string;
   readonly remaining: number;
   readonly days: readonly { readonly day: string; readonly seconds: number }[];
-  /** Days to spare before the due date; negative when late; null without one. */
+  /** The part of `days` that lies in its own bookings. */
+  readonly booked: readonly {
+    readonly day: string;
+    readonly seconds: number;
+  }[];
+  /** Calendar days to spare before the due date; negative when late; null without one. */
   readonly spare: number | null;
   readonly marks: readonly WorkMark[];
 }
@@ -127,7 +153,7 @@ export function planWork(input: {
     throw new Error('A work plan names each piece of work once.');
   /** What each resource has left, whole and as days are given out. */
   const left = new Map(
-    input.resources.map((r) => [r.id, r.daySeconds.map((s) => s * r.atOnce)]),
+    input.resources.map((r) => [r.id, r.days.map((d) => d.left)]),
   );
   const planned = new Map<string, PlannedWork & { readonly last: number }>();
   const refused = new Map<string, WorkNotPlanned>();
@@ -148,6 +174,8 @@ export function planWork(input: {
     else if (w.needed === null) refused.set(w.id, 'noHours');
     else if (w.resourceId === null || !resources.has(w.resourceId))
       refused.set(w.id, 'noResource');
+    else if (resources.get(w.resourceId)!.down)
+      refused.set(w.id, 'resourceDown');
   }
 
   /** The first day on which `resource` may go on after `id` (0 is today). */
@@ -185,24 +213,56 @@ export function planWork(input: {
       via === null ? 0 : freeAfter(via, resource.id),
     );
     const remaining = Math.max(0, w.needed! - w.done);
-    const days: { at: number; seconds: number }[] = [];
     let open = remaining;
-    for (let at = first; open > 0 && at < room.length; at += 1) {
-      const seconds = Math.min(open, room[at]!, resource.daySeconds[at]!);
+    // Its own booked time first: it is promised, and already left out of room.
+    const own = new Map<number, number>();
+    const given = new Map<number, number>();
+    for (const { at, seconds } of w.booked ?? []) {
+      own.set(at, (own.get(at) ?? 0) + seconds);
+      const taken = Math.min(open, seconds);
+      if (taken <= 0) continue;
+      given.set(at, (given.get(at) ?? 0) + taken);
+      open -= taken;
+    }
+    const kept = [...given].map(([at, seconds]) => ({
+      day: workDayAfter(today, at),
+      seconds,
+    }));
+    const promised = given.size ? Math.min(...given.keys()) : first;
+    const free: { at: number; seconds: number }[] = [];
+    for (
+      let at = Math.max(first, promised);
+      open > 0 && at < room.length;
+      at += 1
+    ) {
+      const day = resource.days[at]!;
+      const seconds = Math.min(
+        open,
+        room[at]!,
+        day.open,
+        day.most - (own.get(at) ?? 0),
+      );
       if (seconds <= 0) continue;
-      days.push({ at, seconds });
+      free.push({ at, seconds });
       open -= seconds;
     }
     if (open > 0 || first >= room.length) {
       refused.set(w.id, 'noRoom');
       return;
     }
-    for (const { at, seconds } of days) room[at]! -= seconds;
+    for (const { at, seconds } of free) {
+      room[at]! -= seconds;
+      given.set(at, (given.get(at) ?? 0) + seconds);
+    }
+    const days = [...given]
+      .map(([at, seconds]) => ({ at, seconds }))
+      .sort((a, b) => a.at - b.at);
     const start = days[0]?.at ?? first;
     const last = days.at(-1)?.at ?? first;
     const end = workDayAfter(today, last);
     const marks: WorkMark[] = [];
     if (remaining === 0) marks.push('hoursUsed');
+    if (promised < first) marks.push('bookedTooEarly');
     if (w.phase !== 'started' && w.fixed !== null) {
       if (w.fixed < today) marks.push('fixedPassed');
       else if (workDayAfter(today, start) !== w.fixed)
@@ -219,15 +279,14 @@ export function planWork(input: {
         day: workDayAfter(today, d.at),
         seconds: d.seconds,
       })),
+      booked: kept,
       spare: w.due === null ? null : workDaysBetween(end, w.due),
       marks,
     });
   };
 
   // The first in the fixed order whose awaited work is settled goes next.
-  let waiting = input.work
-    .filter((w) => !refused.has(w.id))
-    .sort(compareWork);
+  let waiting = input.work.filter((w) => !refused.has(w.id)).sort(compareWork);
   while (waiting.length) {
     const at = waiting.findIndex((w) => {
       const via = awaited(w);
