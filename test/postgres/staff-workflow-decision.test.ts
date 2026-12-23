@@ -16,12 +16,19 @@ import {
 import { runDecisionVerifier } from '../../apps/api/src/staff-decisions.js';
 import { identityHandler } from '../../apps/api/src/staff-identity-http.js';
 import type { StaffIdentity } from '../../apps/api/src/staff-identity.js';
-import { assertPilotDatabase } from '../../apps/api/src/staff-protocol.js';
+import {
+  assertPilotDatabase,
+  digest,
+} from '../../apps/api/src/staff-protocol.js';
 import {
   provisionLocalDemoAuthorization,
   rolePool,
   trustedContext,
 } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import {
+  parsePinnedOperationCatalog,
+  SEMANTIC_OPERATION_REQUEST_VERSION,
+} from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import { workflowAutomationPrincipal } from '../../packages/postgres-provider/src/workflow-admission.js';
@@ -55,6 +62,8 @@ const followName = local('field.custom_follow_up_name');
 const ASK = 'ask-first';
 const SWAP = 'ask-then-swap';
 const TWICE = 'ask-once-do-twice';
+const AGAIN = 'book-again';
+const appointmentCreate = local('operation.custom_appointment_create');
 
 /** The real Decisions page and its handler, for a person already signed in. */
 async function decisionsPage(identity: StaffIdentity, handle: string) {
@@ -193,21 +202,28 @@ test(
               )
             ).rows[0]!.id,
           });
-          const bindings = ['create', 'read'].map((action) => ({
-            action,
-            permissionId: local(`permission.custom_follow_up_${action}`),
-            resourceId: followUp,
-          }));
+          const rights = (type: string) =>
+            ['create', 'read'].map((action) => ({
+              action,
+              permissionId: local(`permission.${type}_${action}`),
+              resourceId: local(`entity.${type}`),
+            }));
+          const bindings = rights('custom_follow_up');
+          const everything = [...bindings, ...rights('custom_appointment')];
+          const principal = randomUUID();
+          const second = randomUUID();
           for (const principalId of [
             publisher.principalId,
-            ...[ASK, SWAP, TWICE].map((id) =>
+            // The person makes an entry of their own below; taken back after it.
+            principal,
+            ...[ASK, SWAP, TWICE, AGAIN].map((id) =>
               workflowAutomationPrincipal(tenantId, environmentId, id),
             ),
           ])
             await provisionLocalDemoAuthorization(
               pool,
               { tenantId, environmentId, principalId },
-              bindings,
+              everything,
               `staff-workflow-${principalId}`,
             );
           const gateway = new PostgresWorkflowGateway(
@@ -229,9 +245,17 @@ test(
           });
           const literal = (name: string) =>
             `${JSON.stringify(followCreate)}, { recordId: event.recordId, legalEntityId: event.legalEntityId, values: { ${JSON.stringify(followName)}: ${JSON.stringify(name)} } }`;
-          // Each body asks for "Call back"; `does` is what it then creates.
-          const declare = async (workflowId: string, does: string[]) => {
-            const grants = { queries: [], operations: [followCreate] };
+          const readBack = {
+            outcome: 'succeeded',
+            readBack: { recordId: event.recordId, revision: 1, values: {} },
+          };
+          const store = async (
+            workflowId: string,
+            operation: string,
+            body: string,
+            effects: { call: unknown; result: unknown }[],
+          ) => {
+            const grants = { queries: [], operations: [operation] };
             const sdk = generateWorkflowSdk(
               view,
               grants,
@@ -239,7 +263,6 @@ test(
               undefined,
               trigger,
             );
-            const body = `if (sdk.requestApproval('Create a follow-up', ${literal('Call back')})) { ${does.map((name) => `sdk.operation(${literal(name)});`).join(' ')} }`;
             const bodyDigest = await withTrustedRequestTransaction(
               runtimePool,
               publisher,
@@ -248,37 +271,7 @@ test(
                   body,
                   executable: compileWorkflowBody(body, sdk).executable,
                   authoredBy: publisher.principalId,
-                  fixtures: [
-                    {
-                      event,
-                      effects: [
-                        {
-                          call: {
-                            kind: 'requestApproval',
-                            summary: 'Create a follow-up',
-                            operationId: followCreate,
-                            input: input('Call back'),
-                          },
-                          result: true,
-                        },
-                        ...does.map((name) => ({
-                          call: {
-                            kind: 'operation',
-                            id: followCreate,
-                            input: input(name),
-                          },
-                          result: {
-                            outcome: 'succeeded',
-                            readBack: {
-                              recordId: event.recordId,
-                              revision: 1,
-                              values: {},
-                            },
-                          },
-                        })),
-                      ],
-                    } as never,
-                  ],
+                  fixtures: [{ event, effects } as never],
                 }),
             );
             await activate(
@@ -295,9 +288,55 @@ test(
               '',
             );
           };
+          // Each body asks for "Call back"; `does` is what it then creates.
+          const declare = (workflowId: string, does: string[]) =>
+            store(
+              workflowId,
+              followCreate,
+              `if (sdk.requestApproval('Create a follow-up', ${literal('Call back')})) { ${does.map((name) => `sdk.operation(${literal(name)});`).join(' ')} }`,
+              [
+                {
+                  call: {
+                    kind: 'requestApproval',
+                    summary: 'Create a follow-up',
+                    operationId: followCreate,
+                    input: input('Call back'),
+                  },
+                  result: true,
+                },
+                ...does.map((name) => ({
+                  call: {
+                    kind: 'operation',
+                    id: followCreate,
+                    input: input(name),
+                  },
+                  result: readBack,
+                })),
+              ],
+            );
           await declare(ASK, ['Call back']);
           await declare(SWAP, ['Pay the whole invoice']);
           await declare(TWICE, ['Call back', 'Call back']);
+          // Makes an appointment of its own, which starts the others again.
+          await store(
+            AGAIN,
+            appointmentCreate,
+            `sdk.operation(${JSON.stringify(appointmentCreate)}, { recordId: event.eventId, legalEntityId: event.legalEntityId, values: { ${JSON.stringify(appointmentName)}: 'Again' } });`,
+            [
+              {
+                call: {
+                  kind: 'operation',
+                  id: appointmentCreate,
+                  input: {
+                    recordId: event.eventId,
+                    legalEntityId: event.legalEntityId,
+                    values: { [appointmentName]: 'Again' },
+                  },
+                },
+                result: readBack,
+              },
+            ],
+          );
 
           const south = randomUUID();
           await world.invoke('legal_entity_create', {
@@ -361,16 +400,61 @@ test(
                 [tenantId, followUp, recordId],
               )
             ).rows.map((row) => row.company_id);
-          const waiting = async (
-            workflowId: string,
-            company: string = COMPANY,
-          ) => {
-            const recordId = await create(company);
+          const waitOn = async (workflowId: string, recordId: string) => {
             while ((await consumer.claim(scope)) > 0);
             const run = await runOf(workflowId, recordId);
             assert.equal(await settle(run), 'WAITING');
             return { recordId, run };
           };
+          const waiting = async (
+            workflowId: string,
+            company: string = COMPANY,
+          ) => waitOn(workflowId, await create(company));
+          // The person's own entry, made with their own rights.
+          const ownEntry = async () => {
+            const own = await gateway.loadView(
+              await trustedContext({
+                tenantId,
+                environmentId,
+                principalId: principal,
+              }),
+            );
+            assert.ok(
+              parsePinnedOperationCatalog(
+                own.projections.operation.payload,
+              ).some(({ operationId }) => operationId === appointmentCreate),
+            );
+            const recordId = randomUUID();
+            const result = await runtime.operationGateway.invoke(
+              own,
+              {
+                schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                operationId: appointmentCreate,
+                input: {
+                  recordId,
+                  legalEntityId: COMPANY,
+                  values: { [appointmentName]: 'My own' },
+                },
+                idempotencyKey: randomUUID(),
+                confirmationGrant: null,
+              },
+              runtime.operationMediation.issueInvocation(own, 'UI'),
+            );
+            assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+            return recordId;
+          };
+          const mine = await waitOn(ASK, await ownEntry());
+          // "Book again" answers my entry; its appointment asks in turn.
+          const again = await runOf(AGAIN, mine.recordId);
+          assert.equal(await settle(again), 'COMPLETED');
+          const booked = (
+            await pool.query<{ id: string }>(
+              `SELECT i.event_id AS id FROM platform.workflow_runs r
+                 JOIN platform.workflow_instances i USING (tenant_id, environment_id, instance_id)
+                WHERE r.run_id = $1`,
+              [again],
+            )
+          ).rows[0]!.id;
           const steps = {
             yes: await waiting(ASK),
             no: await waiting(ASK),
@@ -384,7 +468,15 @@ test(
             account: await waiting(ASK),
             eligible: await waiting(ASK),
             closed: await waiting(ASK),
+            lapsed: await waiting(ASK),
+            mine,
+            mineToo: await waitOn(ASK, await ownEntry()),
+            chained: await waitOn(ASK, booked),
           };
+          await pool.query(
+            'UPDATE platform.current_policy_memberships SET revoked_at=now() WHERE principal_id=$1',
+            [principal],
+          );
 
           // From here on this is a signed-in store.
           await pool.query(`DO $$ BEGIN
@@ -395,25 +487,30 @@ test(
             "INSERT INTO platform.staff_relying_parties VALUES($1,$2,'localhost','https://localhost:6100','https://erp.localhost:6101')",
             [tenantId, environmentId],
           );
-          const principal = randomUUID();
-          await pool.query(
-            'SELECT platform.set_release_approver_eligibility($1,$2,true,$3,$4)',
-            [tenantId, principal, publisher.principalId, randomUUID()],
-          );
+          const eligible = (person: string) =>
+            pool.query(
+              'SELECT platform.set_release_approver_eligibility($1,$2,true,$3,$4)',
+              [tenantId, person, publisher.principalId, randomUUID()],
+            );
+          await eligible(principal);
           const f = { tenantId, environmentId, principal, company: COMPANY };
           await withDecisionAccount(pool, connection, f, async (a) => {
-            const grant = (permission: string, resource: string) =>
-              pool.query(
-                `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
-                 SELECT tenant_id,environment_id,role_id,$2,$3 FROM platform.current_policy_memberships WHERE membership_id=$1`,
-                [a.membership, permission, resource],
-              );
-            await grant(
-              'northstar.runtime:permission.semantic-operation-boundary',
-              'northstar.runtime:gateway.semantic-operation',
-            );
-            for (const { permissionId, resourceId } of bindings)
-              await grant(permissionId, resourceId);
+            const grantDecider = async (membership: string) => {
+              for (const { permissionId, resourceId } of [
+                {
+                  permissionId:
+                    'northstar.runtime:permission.semantic-operation-boundary',
+                  resourceId: 'northstar.runtime:gateway.semantic-operation',
+                },
+                ...bindings,
+              ])
+                await pool.query(
+                  `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+                   SELECT tenant_id,environment_id,role_id,$2,$3 FROM platform.current_policy_memberships WHERE membership_id=$1`,
+                  [membership, permissionId, resourceId],
+                );
+            };
+            await grantDecider(a.membership);
             const held = (permission: string, live: boolean) =>
               pool.query(
                 `UPDATE platform.current_policy_permission_grants SET revoked_at=CASE WHEN $3 THEN NULL ELSE now() END
@@ -490,6 +587,16 @@ test(
                   'a closed store reviewed a workflow step',
                 );
                 assert.equal(await settle(steps.yes.run), 'WAITING');
+                assert.deepEqual(
+                  (
+                    await pool.query(
+                      'SELECT id FROM north_star_internal.staff_workflow_choices($1,$2)',
+                      [tenantId, environmentId],
+                    )
+                  ).rows,
+                  [],
+                  'a closed store still counted its waiting steps',
+                );
               },
             );
             await t.test(
@@ -613,6 +720,203 @@ test(
                 }
               },
             );
+            await t.test(
+              'many waiting steps never push another decision off the list',
+              async () => {
+                const client = await pool.connect();
+                const other = randomUUID();
+                try {
+                  await client.query('BEGIN');
+                  await client.query(
+                    `SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)`,
+                    [tenantId, environmentId],
+                  );
+                  await client.query(`
+                    CREATE OR REPLACE FUNCTION north_star_internal.staff_workflow_choices(t uuid,e uuid)
+                    RETURNS TABLE (id uuid,company uuid,created_at timestamptz) LANGUAGE sql AS $$
+                      SELECT gen_random_uuid(),'${COMPANY}'::uuid,now() FROM generate_series(1,100) $$;
+                    CREATE FUNCTION north_star_internal.fixture_choices(t uuid,e uuid)
+                    RETURNS TABLE (id uuid,company uuid,created_at timestamptz) LANGUAGE sql AS $$
+                      SELECT '${other}'::uuid,'${COMPANY}'::uuid,now()-interval '1 day' $$;
+                    CREATE FUNCTION north_star_internal.fixture_terms(t uuid,e uuid,p uuid,company uuid,kind text,outcome text,target uuid)
+                    RETURNS jsonb LANGUAGE sql AS $$ SELECT '{"label":"An older release"}'::jsonb $$;
+                    INSERT INTO platform.staff_decision_kinds(kind,outcomes,company_mode,label,terms_reader,consume_function,choices_reader)
+                    VALUES('fixture','{approve}','required','Fixture','fixture_terms','fixture_terms','fixture_choices')`);
+                  const { rows } = await client.query<{ target: string }>(
+                    'SELECT target FROM platform.staff_review_choices($1,$2,$3)',
+                    [tenantId, environmentId, digest(a.handle)],
+                  );
+                  assert.ok(
+                    rows.some(({ target }) => target === other),
+                    'waiting steps pushed another decision off the list',
+                  );
+                } finally {
+                  await client.query('ROLLBACK');
+                  client.release();
+                }
+              },
+            );
+            await t.test('a robot never decides', async () => {
+              const client = await pool.connect();
+              const holds = async () =>
+                (
+                  await client.query<{ holds: boolean }>(
+                    `SELECT north_star_internal.staff_workflow_decider_holds($1,$2,$3,r.release_id,$4,$5) AS holds
+                       FROM platform.workflow_runs r WHERE r.run_id=$6`,
+                    [
+                      tenantId,
+                      environmentId,
+                      principal,
+                      followCreate,
+                      JSON.stringify({
+                        recordId: steps.yes.recordId,
+                        legalEntityId: COMPANY,
+                        values: { [followName]: 'Call back' },
+                      }),
+                      steps.yes.run,
+                    ],
+                  )
+                ).rows[0]!.holds;
+              try {
+                await client.query('BEGIN');
+                assert.equal(await holds(), true);
+                // The same principal, once a workflow acts as it.
+                await client.query(
+                  "SET LOCAL session_replication_role='replica'",
+                );
+                await client.query(
+                  `INSERT INTO platform.workflow_definitions
+                   SELECT (jsonb_populate_record(d,jsonb_build_object('workflow_id','robot','automation_principal_id',$2::uuid))).*
+                     FROM platform.workflow_definitions d JOIN platform.workflow_runs r USING (tenant_id,environment_id,release_id,workflow_id)
+                    WHERE r.run_id=$1`,
+                  [steps.yes.run, principal],
+                );
+                assert.equal(
+                  await holds(),
+                  false,
+                  'a robot could decide a step',
+                );
+              } finally {
+                await client.query('ROLLBACK');
+                client.release();
+              }
+            });
+            await t.test(
+              'one’s own entry: alone, one may say yes',
+              async () => {
+                const { terms } = await review(choice(steps.mine.run));
+                assert.equal(
+                  (terms as { targets: { startedByYou: boolean }[] })
+                    .targets[0]!.startedByYou,
+                  true,
+                );
+                await decide(steps.mine.run);
+                assert.equal(await settle(steps.mine.run), 'COMPLETED');
+                assert.deepEqual(await made(steps.mine.recordId), [COMPANY]);
+              },
+            );
+            await t.test(
+              'one’s own entry: as soon as another person can say yes, they must',
+              async () => {
+                await eligible(second);
+                await withDecisionAccount(
+                  pool,
+                  connection,
+                  { ...f, principal: second },
+                  async (b) => {
+                    // An account without the right changes nothing.
+                    await review(choice(steps.mineToo.run));
+                    const early = await sign(steps.mineToo.run);
+                    await grantDecider(b.membership);
+                    // The database asks at the moment of the yes, not before.
+                    assert.deepEqual(await verify(), [
+                      { proof: early, status: 'refused' },
+                    ]);
+                    const refused = (await a.identity.receipt(
+                      early,
+                      a.handle,
+                    )) as { reason?: string };
+                    assert.equal(
+                      refused.reason,
+                      'decision requires a separate approver',
+                    );
+                    for (const step of [steps.mineToo, steps.chained])
+                      await assert.rejects(
+                        review(choice(step.run)),
+                        /decision requires a separate approver/,
+                        'a person approved their own entry beside a second person',
+                      );
+                    // Somebody else's entry stays theirs to decide.
+                    await review(choice(steps.no.run));
+                    // The second person says yes.
+                    const selected = choice(steps.mineToo.run);
+                    const { digest: seen } = await b.identity.review(
+                      selected,
+                      b.handle,
+                    );
+                    const confirmed = await (
+                      await passkeyCeremony(
+                        pool,
+                        b,
+                        { ...f, principal: second },
+                        selected,
+                        seen,
+                      )
+                    )();
+                    assert.ok('proof' in confirmed && confirmed.proof);
+                    assert.deepEqual(await verify(), [
+                      {
+                        proof: confirmed.proof,
+                        attempts: [],
+                        status: 'recorded',
+                      },
+                    ]);
+                    assert.equal(await settle(steps.mineToo.run), 'COMPLETED');
+                    // A deactivated second person no longer counts.
+                    await pool.query(
+                      "UPDATE platform.staff_accounts SET status='inactive' WHERE principal_id=$1",
+                      [second],
+                    );
+                    await review(choice(steps.chained.run));
+                    await decide(steps.chained.run);
+                    assert.equal(await settle(steps.chained.run), 'COMPLETED');
+                    assert.deepEqual(await made(steps.chained.recordId), [
+                      COMPANY,
+                    ]);
+                  },
+                );
+              },
+            );
+            await t.test(
+              'a yes that no longer applies is recorded as not applied, once',
+              async () => {
+                const proof = await sign(steps.lapsed.run);
+                await held(bindings[0]!.permissionId, false);
+                try {
+                  assert.deepEqual(await verify(), [
+                    { proof, status: 'refused' },
+                  ]);
+                  assert.deepEqual(
+                    await verify(),
+                    [],
+                    'a lapsed yes was tried again',
+                  );
+                  const receipt = (await a.identity.receipt(
+                    proof,
+                    a.handle,
+                  )) as Record<string, unknown>;
+                  assert.deepEqual(
+                    [receipt.decision, receipt.refusal, receipt.reason],
+                    ['workflow', 'not-applied', 'decision target unavailable'],
+                  );
+                } finally {
+                  await held(bindings[0]!.permissionId, true);
+                }
+                assert.equal(await status(steps.lapsed.run), 'WAITING');
+                await decide(steps.lapsed.run);
+                assert.equal(await settle(steps.lapsed.run), 'COMPLETED');
+              },
+            );
             await t.test('no proof, no decision', async () => {
               const plan = (
                 await pool.query<{ fence: string; plan_digest: string }>(
@@ -680,6 +984,23 @@ test(
                     [steps.yes.run],
                   ),
                   /a decided workflow step never changes/,
+                  'a decided step was changed',
+                );
+                // A Retry moves the run to a newer fence; the older yes stays behind.
+                const stands = async (later: number) =>
+                  (
+                    await pool.query<{ stands: boolean }>(
+                      `SELECT north_star_internal.staff_workflow_step_stands($1,$2,r.run_id,r.release_id,r.execution_fence+$4,x.idempotency_key::uuid) AS stands
+                         FROM platform.workflow_runs r JOIN platform.workflow_effect_outbox x USING (tenant_id,environment_id,run_id)
+                        WHERE r.run_id=$3`,
+                      [tenantId, environmentId, steps.yes.run, later],
+                    )
+                  ).rows[0]!.stands;
+                assert.equal(await stands(0), true);
+                assert.equal(
+                  await stands(1),
+                  false,
+                  'a yes from before a retry still counted',
                 );
               },
             );
@@ -826,6 +1147,15 @@ test(
                   'north_star_runtime',
                   a.realm,
                 );
+                // Every request sets its own scope, so a forger would too. The same
+                // code (42501) also means "a row rule refused this row", so only the
+                // missing right to the table itself is accepted here.
+                const scoped = [
+                  tenantId,
+                  environmentId,
+                  publisher.principalId,
+                  randomUUID(),
+                ];
                 for (const [role, login] of [
                   ['north_star_runtime', runtimePool],
                   ['north_star_workflow_worker', workerPool],
@@ -833,20 +1163,44 @@ test(
                   for (const table of evidence) {
                     const real = (
                       await pool.query<{ row: Record<string, unknown> }>(
-                        `SELECT to_jsonb(x) AS row FROM platform.${table} x LIMIT 1`,
+                        `SELECT to_jsonb(x) AS row FROM platform.${table} x WHERE tenant_id=$1 LIMIT 1`,
+                        [tenantId],
                       )
                     ).rows[0];
                     assert.ok(real, `${table} has no genuine row to copy`);
-                    assert.equal(
-                      await refusedCode(
-                        login.query(
+                    const client = await login.connect();
+                    try {
+                      await client.query('BEGIN');
+                      await client.query(
+                        `SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),
+                           set_config('north_star.principal_id',$3,true),set_config('north_star.request_id',$4,true)`,
+                        scoped,
+                      );
+                      assert.deepEqual(
+                        (
+                          await client.query(
+                            `SELECT has_table_privilege('platform.${table}','INSERT') AS whole,
+                               has_any_column_privilege('platform.${table}','INSERT') AS part`,
+                          )
+                        ).rows,
+                        [{ whole: false, part: false }],
+                        `${role} may write ${table}`,
+                      );
+                      await assert.rejects(
+                        client.query(
                           `INSERT INTO platform.${table} SELECT (jsonb_populate_record(NULL::platform.${table},$1)).*`,
                           [JSON.stringify(real.row)],
                         ),
-                      ),
-                      '42501',
-                      `${role} wrote ${table}`,
-                    );
+                        {
+                          code: '42501',
+                          message: `permission denied for table ${table}`,
+                        },
+                        `${role} wrote ${table}`,
+                      );
+                    } finally {
+                      await client.query('ROLLBACK');
+                      client.release();
+                    }
                   }
                   for (const forged of [
                     'UPDATE platform.active_release_pointers SET fence=fence+1',
@@ -861,13 +1215,21 @@ test(
                     );
                 }
                 // No function they may call writes that evidence for them.
+                // Helpers are followed: a function that calls a writer is a writer.
                 const { rows } = await pool.query<{ door: string }>(
-                  `SELECT DISTINCT p.oid::regprocedure::text AS door FROM pg_proc p
+                  `WITH RECURSIVE code AS (
+                     SELECT p.oid,p.proname,p.prosecdef,p.pronamespace,p.prosrc FROM pg_proc p
+                      WHERE p.pronamespace IN ('platform'::regnamespace,'north_star_internal'::regnamespace)
+                   ), writer(oid,proname) AS (
+                     SELECT oid,proname FROM code WHERE prosrc ~ ('(INSERT INTO|UPDATE) platform[.](' || $1
+                       || '|active_release_pointers|workflow_pending_approvals)\\M')
+                     UNION
+                     SELECT code.oid,code.proname FROM code JOIN writer ON code.prosrc ~ ('\\m' || writer.proname || '\\(')
+                   )
+                   SELECT DISTINCT code.oid::regprocedure::text AS door FROM code JOIN writer USING (oid)
                      CROSS JOIN unnest(ARRAY['north_star_runtime','north_star_workflow_worker']) role
-                    WHERE p.prosecdef AND p.pronamespace IN ('platform'::regnamespace,'north_star_internal'::regnamespace)
-                      AND has_function_privilege(role,p.oid,'EXECUTE') AND has_schema_privilege(role,p.pronamespace,'USAGE')
-                      AND p.prosrc ~ ('INSERT INTO platform[.](' || $1 || ')\\M|UPDATE platform[.](active_release_pointers|workflow_pending_approvals|' || $1
-                        || ')\\M|workflow_decide_approval|staff_issue_decision|staff_apply_decision|staff_consume_')`,
+                    WHERE code.prosecdef AND has_function_privilege(role,code.oid,'EXECUTE')
+                      AND has_schema_privilege(role,code.pronamespace,'USAGE') ORDER BY 1`,
                   [evidence.join('|')],
                 );
                 assert.deepEqual(rows, []);

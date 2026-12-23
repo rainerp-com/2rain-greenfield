@@ -41,7 +41,7 @@
     {
       "name": "sole-owner-verifier-recheck",
       "claim": "Rule 2: the verifier asks again in the transaction that records the approval; a press a second approver overtook is refused for good, never recorded (release approved that should be refused).",
-      "file": "db/migrations/0209_staff_sole_owner_approval.sql",
+      "file": "db/migrations/0272_staff_workflow_decisions.sql",
       "original": "    facts := north_star_internal.staff_decision_terms(t,e,proof.principal_id,proof.company_id,proof.decision_kind,proof.target_ids,proof.outcome);",
       "replacement": "    facts := proof.terms;",
       "test": {

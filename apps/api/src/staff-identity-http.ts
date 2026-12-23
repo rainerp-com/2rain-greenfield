@@ -71,12 +71,16 @@ const reasons={'decision target unavailable':'the person can no longer be named 
   'decision waits for another approver':'someone else can now approve changes, so this change waits for them to approve it',
   'release approver eligibility event must change current eligibility':'it would not change what this person may approve'};
 // An unmapped reason is never shown raw (review F8).
-const notApplied=(reason)=>'Not applied, because '+(Object.hasOwn(reasons,reason||'')?reasons[reason]:'the decision was refused')+'. Review the decision again.';
+// SIGNIN-YES-1: the same refusals, said about a step of a workflow.
+const stepReasons={...reasons,'decision target unavailable':'this step no longer waits for you: it was decided, cancelled or changed, or you may no longer decide it',
+  'decision requires a separate approver':'your own entry started this, and someone else can now approve it'};
+const notApplied=(reason,kind)=>{const known=kind==='workflow'?stepReasons:reasons;
+  return 'Not applied, because '+(Object.hasOwn(known,reason||'')?known[reason]:'the decision was refused')+'. Review the decision again.';};
 const recheck=async(proof)=>{
   if(!status.textContent.startsWith('Confirmed. Decision reference '+proof))return;
   const receipt=await post('/receipt',{reference:proof}).catch(()=>null);
   if(receipt&&receipt.refusal==='not-applied'&&status.textContent.startsWith('Confirmed. Decision reference '+proof))
-    status.textContent=notApplied(receipt.reason)+' Decision reference '+proof;
+    status.textContent=notApplied(receipt.reason,receipt.decision)+' Decision reference '+proof;
 };
 // OWNER-SEAT-3: pending decisions, then the people the owner may name (by
 // name search, a page at a time; the last row says when more match).
@@ -246,7 +250,7 @@ form.addEventListener('submit',async event=>{
     }
     if(action==='receipt'){
       const receipt=await post('/receipt',{reference:fields.reference.trim()});
-      status.textContent=receipt.refusal==='not-applied'?notApplied(receipt.reason):receipt.refusal==='role-ceiling-changed'?'You no longer have permission to assign this role. Ask someone with permission to review the assignment.':
+      status.textContent=receipt.refusal==='not-applied'?notApplied(receipt.reason,receipt.decision):receipt.refusal==='role-ceiling-changed'?'You no longer have permission to assign this role. Ask someone with permission to review the assignment.':
         receipt.refusal==='review-required'?'The staff assignment changed. Review the current assignment and confirm again.':
         receipt.decidedAt?'Decision recorded '+receipt.decidedAt+
         (receipt.attempts.length?' · Activation attempts '+receipt.attempts.join(', '):''):receipt.expired?'Not applied, because the confirmation expired before it was processed. Review the decision again.':'Awaiting decision processing.';
