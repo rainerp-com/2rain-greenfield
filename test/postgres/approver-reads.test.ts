@@ -191,6 +191,7 @@ test('R1: a person with the bookings right but no right to read the visit does n
 
 test('R2: their direct request to approve it is refused, and the request waits', async () => {
   const w = await opened();
+  await w.giveTo(w.buyerId, [VISIT_BOOKINGS, visitId]);
   const { approvalId, lineId } = await w.proposed('R2');
   const outcome = await w.decide(approvalId, 'APPROVED');
   assert.equal(

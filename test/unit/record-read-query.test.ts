@@ -12,6 +12,7 @@ import {
   normalizeApplicationPackage,
   type VersionedNormalizedApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
+import { ledgerCostObjectCatalog } from '../../packages/canonical-model/src/ledger-cost-object.js';
 import {
   recordReadAmong,
   recordReadQuery,
@@ -287,5 +288,26 @@ test('a live design: Customize names the role that may approve but not read, and
   assert.match(
     sentence!,
     /^The staff role “Dispatcher” holds “Approve line changes” on “Visit” but may not read a “Visit”, so people in it cannot approve: what they are asked waits\. Add “[^”]+” \(northstar\.app:permission\.custom_visit_read\) to the role, then give it again/u,
+  );
+});
+
+test('the compiler picks the same read for the ledger: a visit as a cost object is read by its own right', () => {
+  const costed = normalized(
+    change(booked, [
+      {
+        kind: 'declareJournalCostObject',
+        entityId: visitId,
+        scope: 'line',
+        relationId: 'northstar.app:relation.custom_journal_visit',
+        operationId: 'northstar.app:operation.bookkeeping_draft_post',
+      } as CustomizationPatch,
+    ]),
+  );
+  const catalog = JSON.stringify(ledgerCostObjectCatalog(costed));
+  assert.ok(catalog.includes(VISIT_GET), catalog.slice(0, 400));
+  assert.ok(
+    !catalog.includes(VISIT_BOOKING_DETAIL) &&
+      !catalog.includes(VISIT_BOOKINGS),
+    'the ledger asks the bookings right for the visit',
   );
 });

@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "READ-RIGHT-1",
+  "entries": [
+    {
+      "name": "read-right-approver-sees",
+      "claim": "Nobody sees the proposed change of a record they may not read. The mutant takes the first single-record query of the type, as before; a person with the bookings right alone then sees the proposed values.",
+      "file": "packages/canonical-model/src/record-read-query.ts",
+      "original": "      (named.size === 0 || named.has(query.queryId))\n    );\n  });\n  return named.size <= 1 && plain.length === 1 ? plain[0] : undefined;\n",
+      "replacement": "      true\n    );\n  });\n  return plain[0];\n",
+      "test": {
+        "files": ["test/postgres/approver-reads.test.ts"],
+        "namePattern": "^(?:R1: a person with the bookings right but no right to read the visit does not see the proposed change)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approver-reads.test.ts",
+          "name": "R1: a person with the bookings right but no right to read the visit does not see the proposed change",
+          "expected": "the proposed values were given to a person who may not read the visit"
+        }
+      ]
+    },
+    {
+      "name": "read-right-direct-approval",
+      "claim": "Nobody approves a change of a record they may not read, also by a direct request. The same mutant lets a person with the bookings right alone approve it.",
+      "file": "packages/canonical-model/src/record-read-query.ts",
+      "original": "      (named.size === 0 || named.has(query.queryId))\n    );\n  });\n  return named.size <= 1 && plain.length === 1 ? plain[0] : undefined;\n",
+      "replacement": "      true\n    );\n  });\n  return plain[0];\n",
+      "test": {
+        "files": ["test/postgres/approver-reads.test.ts"],
+        "namePattern": "^(?:R2: their direct request to approve it is refused, and the request waits)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approver-reads.test.ts",
+          "name": "R2: their direct request to approve it is refused, and the request waits",
+          "expected": "approved by a person who may not read the visit"
+        }
+      ]
+    },
+    {
+      "name": "read-right-named-approver",
+      "claim": "A role that may not read the record is never accepted as its named approver. The same mutant accepts a role with the bookings right alone.",
+      "file": "packages/canonical-model/src/record-read-query.ts",
+      "original": "      (named.size === 0 || named.has(query.queryId))\n    );\n  });\n  return named.size <= 1 && plain.length === 1 ? plain[0] : undefined;\n",
+      "replacement": "      true\n    );\n  });\n  return plain[0];\n",
+      "test": {
+        "files": ["test/unit/record-read-query.test.ts"],
+        "namePattern": "^(?:a named approver who holds the bookings right but not the read is refused when the design is saved)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-read-query.test.ts",
+          "name": "a named approver who holds the bookings right but not the read is refused when the design is saved",
+          "expected": "a role that may not read the visit was accepted as its approver"
+        }
+      ]
+    },
+    {
+      "name": "read-right-never-guessed",
+      "claim": "A type that nothing reads gives no answer. The mutant takes the first query there is.",
+      "file": "packages/canonical-model/src/record-read-query.ts",
+      "original": "  return named.size <= 1 && plain.length === 1 ? plain[0] : undefined;\n",
+      "replacement": "  return plain[0];\n",
+      "test": {
+        "files": ["test/unit/record-read-query.test.ts"],
+        "namePattern": "^(?:a type nothing reads: nothing is asked, nobody approves, and the words do not say try again)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-read-query.test.ts",
+          "name": "a type nothing reads: nothing is asked, nobody approves, and the words do not say try again",
+          "expected": "another query was asked in its place"
+        }
+      ]
+    },
+    {
+      "name": "read-right-ledger-read",
+      "claim": "The ledger asks the right to read a cost object, not its bookings right. The mutant takes the first query that fits.",
+      "file": "packages/canonical-model/src/ledger-cost-object.ts",
+      "original": "import { recordReadAmong } from './record-read-query.js';\n",
+      "replacement": "const recordReadAmong = <Q>(_design: unknown, _id: string, fit: readonly Q[]) =>\n  fit[0];\n",
+      "test": {
+        "files": ["test/unit/record-read-query.test.ts"],
+        "namePattern": "^(?:the compiler picks the same read for the ledger: a visit as a cost object is read by its own right)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-read-query.test.ts",
+          "name": "the compiler picks the same read for the ledger: a visit as a cost object is read by its own right",
+          "expected": "the ledger asks the bookings right for the visit"
+        }
+      ]
+    }
+  ]
+}
