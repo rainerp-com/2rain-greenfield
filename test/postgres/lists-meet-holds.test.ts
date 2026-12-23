@@ -13,6 +13,10 @@ import pg from 'pg';
 
 import { NS } from '../agent/agent-world.js';
 import { stepActionLine } from '../../apps/web/src/step-actions.js';
+import {
+  draftOpenedRecord,
+  openedRecordTargets,
+} from '../../packages/customization/src/index.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { bookingRuleTargets } from '../../packages/customization/src/booking-rules.js';
 import {
@@ -26,7 +30,10 @@ import {
   op,
   type Reviewed,
 } from '../helpers/booking-edges-world.js';
-import { composeThreeInOne } from '../helpers/three-in-one-setup.js';
+import {
+  composeThreeInOne,
+  normalized,
+} from '../helpers/three-in-one-setup.js';
 
 type Patch = customization.CustomizationPatch;
 const entity = (type: string) => `${NS}:entity.${type}`;
@@ -57,7 +64,12 @@ function changes(): Patch[] {
     local: string,
     fields: readonly object[],
     stages: readonly string[],
-    moves: readonly (readonly [label: string, from: string, to: string])[],
+    moves: readonly (readonly [
+      label: string,
+      from: string,
+      to: string,
+      cancels?: true,
+    ])[],
   ) =>
     add(
       {
@@ -71,10 +83,11 @@ function changes(): Patch[] {
         entity: entity(local),
         initial: stages[0],
         states: stages.map((stage) => ({ label: stage, role: 'inProgress' })),
-        transitions: moves.map(([action, from, to]) => ({
+        transitions: moves.map(([action, from, to, cancels]) => ({
           label: action,
           from,
           to,
+          ...(cancels ? { cancels } : {}),
         })),
       },
     );
@@ -105,11 +118,13 @@ function changes(): Patch[] {
     'Rents',
     RENT,
     [],
-    ['Agreed', 'On hire', 'Closed', 'Settled'],
+    ['Agreed', 'On hire', 'Closed', 'Settled', 'Written off', 'Called off'],
     [
       ['Start', 'Agreed', 'On hire'],
       ['Close', 'On hire', 'Closed'],
       ['Settle', 'On hire', 'Settled'],
+      ['Write off', 'On hire', 'Written off'],
+      ['Call off', 'On hire', 'Called off', true],
     ],
   );
   const link = (from: string, label: string, to: string) => ({
@@ -149,6 +164,8 @@ function changes(): Patch[] {
   add(
     link(LOADER, 'Paper', PAPER),
     link(RENT, 'Loader', LOADER),
+    link(RENT, 'Paper', PAPER),
+    link(SERVICE, 'Rent', RENT),
     link(SERVICE, 'Loader', LOADER),
     needs('counted', 'take_back', RULE),
     needs('ready', 'hand_out', 'Get the loader ready first.'),
@@ -250,6 +267,42 @@ function changes(): Patch[] {
     step('Close', op(`${LOADER}_action_take_back`), true),
     step('Settle', op(`${LOADER}_action_take_back`)),
     step('Settle', make),
+    // A list of two steps on an action that also opens a record.
+    {
+      kind: 'addLinkedStep',
+      entity: entity(RENT),
+      action: 'Call off',
+      link: `${NS}:relation.${RENT}_paper`,
+      operation: op(`${PAPER}_action_pass`),
+    },
+    step('Write off', op(`${LOADER}_action_take_back`)),
+    {
+      kind: 'addLinkedStep',
+      entity: entity(RENT),
+      action: 'Write off',
+      link: `${NS}:relation.${RENT}_paper`,
+      operation: op(`${PAPER}_action_pass`),
+    },
+  );
+  const offers = openedRecordTargets(normalized(now()));
+  const opens = offers.find(
+    (one) =>
+      one.operation === op(`${RENT}_action_write_off`) &&
+      one.opens.id === entity(SERVICE),
+  );
+  assert.ok(opens, 'a list of moves keeps an action from opening a record');
+  add(
+    draftOpenedRecord(offers, opens.operation, {
+      record: opens.opens.id,
+      link: opens.links[0]!.id,
+      copies: [
+        { to: field(`${SERVICE}_name`), from: field(`${RENT}_name`) },
+        {
+          to: `${NS}:relation.${SERVICE}_loader`,
+          from: `${NS}:relation.${RENT}_loader`,
+        },
+      ],
+    }),
   );
   return more;
 }
@@ -281,25 +334,11 @@ const edit = async (w: Edges, id: string, values: Record<string, string>) =>
   });
 const has = async (w: Edges, unit: string) =>
   (await holds(w, unit)).filter(({ until }) => !until).map((r) => r.holder);
-/** Which loader each service was made for. */
-async function services(w: Edges, unit: string): Promise<number> {
-  const admin = new pg.Pool({ connectionString: w.world.databaseUrl });
-  try {
-    const { rows } = await admin.query<{ table: string; column: string }>(
-      `SELECT c.table_name AS "table", c.column_name AS "column" FROM information_schema.columns c
-        WHERE c.table_schema='north_star_module' AND c.table_name LIKE '%service%' AND c.column_name LIKE '%loader%'`,
-    );
-    assert.equal(rows.length, 1, JSON.stringify(rows));
-    const [{ table, column }] = rows as [(typeof rows)[number]];
-    const found = await admin.query<{ n: number }>(
-      `SELECT count(*)::int AS n FROM north_star_module."${table}" WHERE "${column}"::text=$1`,
-      [unit],
-    );
-    return found.rows[0]!.n;
-  } finally {
-    await admin.end();
-  }
-}
+/** How many services carry this name: each is made with its source's. */
+const services = async (w: Edges, name: string): Promise<number> =>
+  (await w.world.list(`${NS}:query.${SERVICE}_list`)).filter(
+    (row) => row.values[field(`${SERVICE}_name`)] === name,
+  ).length;
 const outcomes = ({ review }: Reviewed) => [
   ...(review.moveLines ?? []).map((l) => [l.targetRecordId, l.outcome]),
   ...(review.actionLines ?? []).map((l) => [l.targetRecordId, l.outcome]),
@@ -407,25 +446,24 @@ test('after an exchange every step of the list is about the loader the rent has 
     (error: { details?: { reason?: string } }) =>
       error.details?.reason === 'stale',
   );
-  await rent.exchange(second);
   await w.confirm(RENT, 'settle', await w.review(RENT, rent.id, 'settle'));
-  assert.equal(await w.state(LOADER, second), 'available');
+  assert.equal(await w.state(LOADER, third), 'available');
   assert.deepEqual(
     [
-      await services(w, first),
-      await services(w, second),
-      await services(w, third),
+      await services(w, 'Loader C1'),
+      await services(w, 'Loader C2'),
+      await services(w, 'Loader C3'),
     ],
-    [0, 1, 0],
+    [0, 0, 1],
     'the service is made for a loader the rent gave back',
   );
-  assert.deepEqual(await has(w, second), []);
+  assert.deepEqual(await has(w, third), []);
 });
 
 test('a list that would make the next service while the last is open says so in the review, and nothing happens', async () => {
   const w = await shared();
   const unit = await loader(w, 'Loader D');
-  await w.world.create(SERVICE, { name: 'Service D' }, { loader: unit });
+  await w.world.create(SERVICE, { name: 'Loader D' }, { loader: unit });
   const rent = await booked(w, RENT, 'Rent D', unit);
   assert.deepEqual(await rent.act('start'), [unit, 'move']);
   const { review, grant } = await w.review(RENT, rent.id, 'settle');
@@ -442,5 +480,40 @@ test('a list that would make the next service while the last is open says so in 
   );
   assert.equal(await w.state(RENT, rent.id), 'on_hire');
   assert.deepEqual(await has(w, unit), [rent.id]);
-  assert.equal(await services(w, unit), 1);
+  assert.equal(await services(w, 'Loader D'), 1);
+});
+
+test('a list of steps and the record the same action opens are one confirmation: all of it, or nothing', async () => {
+  const w = await shared();
+  const paper = (await w.world.create(PAPER, { name: 'Paper F' }, {})).recordId;
+  const unit = await loader(w, 'Loader F', { ready: 'yes' });
+  const rent = await booked(w, RENT, 'Rent F', unit, false, { paper });
+  assert.deepEqual(await rent.act('start'), [unit, 'move']);
+  const press = async () =>
+    w.confirm(RENT, 'write_off', await w.review(RENT, rent.id, 'write_off'));
+  const stands = async () => [
+    await w.state(RENT, rent.id),
+    await w.state(LOADER, unit),
+    await w.state(PAPER, paper),
+    await services(w, 'Rent F'),
+  ];
+  await assert.rejects(press(), (error: Error) => error.message.includes(RULE));
+  assert.deepEqual(await stands(), ['on_hire', 'out', 'open', 0]);
+  await edit(w, unit, { counted: 'yes' });
+  const done = await press();
+  assert.ok(done.opened, 'the record was left out without a word');
+  assert.deepEqual(await stands(), ['written_off', 'available', 'passed', 1]);
+});
+
+test('a cancelled rent lets its loader go, also when the only step of its list is about something else', async () => {
+  const w = await shared();
+  const paper = (await w.world.create(PAPER, { name: 'Paper G' }, {})).recordId;
+  const unit = await loader(w, 'Loader G');
+  const rent = await booked(w, RENT, 'Rent G', unit, false, { paper });
+  assert.deepEqual(await rent.act('start'), [unit, 'move']);
+  await rent.cancel();
+  assert.deepEqual(await has(w, unit), [rent.id]);
+  await w.confirm(RENT, 'call_off', await w.review(RENT, rent.id, 'call_off'));
+  assert.equal(await w.state(PAPER, paper), 'passed');
+  assert.deepEqual(await has(w, unit), [], 'a cancelled rent keeps its loader');
 });

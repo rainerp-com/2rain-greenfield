@@ -269,6 +269,18 @@ export function isReviewedLinkedAction(
   return entryOfOutcome(step.expect)?.family === 'action';
 }
 
+/**
+ * The family of the step a review promised this of. Asked of the reviewed
+ * step, not of the catalogue: BOOKING-EDGES-1's outcomes that leave the linked
+ * record where it is are a move's too.
+ */
+export const reviewedFamily = (step: ReviewedStep): StepFamily =>
+  isReviewedLinkedMove(step)
+    ? 'move'
+    : isReviewedLinkedAction(step)
+      ? 'action'
+      : 'booking';
+
 type Ref = { readonly targetId: string };
 interface StepSource {
   readonly stateMachines: readonly {

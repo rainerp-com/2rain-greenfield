@@ -1,7 +1,8 @@
 # STEPS-1 — one action starts a short list of steps, taken from one catalogue
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-Lane 2026-12-23, `packet/STEPS-1` from `packet/ONE-DOOR-1` d391197d1 with `packet/BATCH-259` 55517d46b merged. Tier: Critical (records, rights, stock holds). No permission, grant, change kind, AI exception or dependency. Migration 0260 (round 1), operation reader 186, PostgreSQL shards 268 and 269: provisional. Round 1 joined `packet/BATCH-259` a5ee243ea.
+CI tier: pending full
+Lane 2026-12-23, `packet/STEPS-1` from `packet/ONE-DOOR-1` d391197d1 with `packet/BATCH-259` 55517d46b merged. Tier: Critical (records, rights, stock holds). No permission, grant, change kind, AI exception or dependency. Migration 0268 and operation reader 191 since batch 262 (0260 and 186 in the lane). Round 1 joined `packet/BATCH-259` a5ee243ea.
 
 ## Start (what exists, what is missing, the slice)
 - Exists: an action did at most one step (`CM/linked-step.ts`), and it knew three verbs: move, Hand over, Return. Each engine's action started from its own button only.
@@ -47,10 +48,9 @@ To prepare a draft that a person confirms, an automation needs: a stored request
 Now together, each with its limit written down: step and approval, step and stock, step and making a record, step and clocked time. Pairs a step still cannot join keep their answer.
 
 ## For the integrator
-- Join notes: `reviews/STEPS-1.md` on `origin/claude/review-STEPS-1`, whole. This packet joins last: reader 191 (186 in the lane), migration 0268 (0260) and shards 268 and 269 are provisional.
-- When BOOKING-EDGES-1 is there, the review must store the unit after an exchange (`moveTargetNow`) as `targetRecordId`: the locks and `checkReviewedRevisions` read that. It cannot be seen from this base.
-- `platform.booking_apply` is now 0268's. `linked-move-own-transaction`, `linked-move-refusal-kept-half` and `linked-changed-record` point at the new code; the first would have waited for ever since this packet locks the visit first.
-- `g16-linked-reads-s2.test.ts` finds files by their place in a list: a new reader of change documents moves the numbers below it, and git shows nothing.
+- Join notes: `reviews/STEPS-1.md` on `origin/claude/review-STEPS-1`, whole. It joined last.
+- Done in batch 262 (`BATCH-262.md`): the review stores the unit after an exchange; an action that opens a record holds no draft and no clock; “Cancel, then bill” is refused; a step that may stay undone keeps no promise to the action’s own wait.
+- `platform.booking_apply` is now 0268's. `linked-move-own-transaction`, `linked-move-refusal-kept-half` and `linked-changed-record` point at the new code; the first would have waited for ever since this packet locks the visit first. `g16-linked-reads-s2.test.ts` finds files by their place in a list: a new reader of change documents moves the numbers below it, and git shows nothing.
 
 ## Reviews (each defect red first on PostgreSQL)
 - Round 1 (REVISE at 23efda936). 1. The savepoint is released on both ways out. Every comparison of `xmin` was read: what is written inside it is the linked record, its totals and its event; 0082, 0093, 0159 and 0239 ask for the bill's receipt, 0114 and 0149 for the pressed record and its receipt, 0083 to 0251 for posted headers (never in a list), 0242 and 0259 by `age`, which takes inner rows. None meets such a row.

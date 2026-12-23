@@ -11405,7 +11405,9 @@ async function openingAhead(
             ? MOVE_CONDITION_SENTENCES.openTakes
             : MOVE_CONDITION_SENTENCES.passesOn
           : already
-            ? MOVE_CONDITION_SENTENCES.openLeaves
+            ? one.keeps
+              ? MOVE_CONDITION_SENTENCES.openKeeps
+              : MOVE_CONDITION_SENTENCES.openLeaves
             : MOVE_CONDITION_SENTENCES.sharedWith;
         return say(
           names.type(opens.entityId),

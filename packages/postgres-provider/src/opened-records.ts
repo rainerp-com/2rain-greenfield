@@ -38,6 +38,7 @@ import {
   takesOver,
   unitNow,
   writeOpened,
+  writePassed,
   type PassedLink,
   type RecordHolder,
 } from './record-holds.js';
@@ -297,6 +298,16 @@ export async function beforeOpening(
   request: Parameters<OpenedRecordHost['before']>[0],
 ): Promise<OpeningBefore> {
   const catalog = catalogOf(request);
+  // Asked once more when the step is made: here only for its key, which a
+  // button that makes the same record takes before any row as well.
+  if (request.definition.opens)
+    await openBefore(
+      client,
+      storage,
+      request,
+      request.definition.opens,
+      catalog,
+    );
   const had: string[] = [];
   if (bookingOf(request.definition)?.operation !== 'swap') {
     const stands = await standsFor(client, storage, request, catalog);
@@ -348,15 +359,33 @@ export async function takeOver(
       heldId,
     );
     const had = request.before.had.includes(link.from.relationId);
-    // One that was open already takes over only what this record let go of now
-    // and nobody else has, and only what it is about itself.
-    if (
-      request.already &&
-      (!had ||
-        holders.length > 0 ||
-        !(await isAbout(client, storage, request, link, heldId)))
-    )
-      continue;
+    if (request.already) {
+      const has = (id: string) => holders.some((one) => one.recordId === id);
+      // One that was open already is treated as a new one, but only for what
+      // it is about itself and no third record has. Where this record goes on
+      // and its move has no step over the link, it keeps what it had.
+      if (
+        holders.some(
+          ({ recordId: id }) =>
+            id !== request.recordId && id !== request.openedId,
+        ) ||
+        (!link.step && has(request.recordId)) ||
+        !(await isAbout(client, storage, request, link, heldId))
+      )
+        continue;
+      // It has it by a step of its own: only this record lets go of it.
+      if (has(request.openedId)) {
+        if (takesOver(link, had, state) && has(request.recordId))
+          await writePassed(
+            client,
+            request.view.release.releaseId,
+            request.recordId,
+            link,
+            request.definition.operationId,
+          );
+        continue;
+      }
+    }
     if (takesOver(link, had, state))
       await writeOpened(
         client,
@@ -455,6 +484,8 @@ export interface OpeningAhead {
   readonly passes: boolean;
   /** Other records that have it: it is free only when all let go. */
   readonly others: readonly RecordHolder[];
+  /** Where it is not passed on, the record of the step has it from then on. */
+  readonly keeps?: true;
 }
 export async function aheadOfOpening(
   client: PoolClient,
@@ -537,18 +568,20 @@ export async function aheadOfOpening(
         link,
         heldId,
       );
-      if (had && lets && about)
+      // As `takeOver` decides it: what this record lets go of, or what its own
+      // step puts where it cannot be booked.
+      const passes = takesOver(
+        link,
+        had,
+        link.step && state === link.step.from ? link.step.to : state,
+      );
+      if (about && ((had && lets) || (link.step && passes)))
         ahead.push({
           heldEntityId: link.from.heldEntityId,
           heldId,
-          passes:
-            !rest.length &&
-            takesOver(
-              link,
-              had,
-              link.step && state === link.step.from ? link.step.to : state,
-            ),
+          passes: !rest.length && passes,
           others: rest,
+          ...(lets ? {} : { keeps: true as const }),
         });
       continue;
     }

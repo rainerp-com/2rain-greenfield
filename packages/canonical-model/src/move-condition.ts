@@ -415,6 +415,9 @@ export const MOVE_CONDITION_SENTENCES = Object.freeze({
     `That ${opened} record then has ${held}, and this record no longer has it.`,
   openLeaves: (opened: string, held: string, others: string | null) =>
     `This record no longer has ${held}, and the ${opened} record that is open already does not take it.${others ? ` ${comesBackLater(others)}` : ''}`,
+  /** Its own step takes it, and somebody else has it too. */
+  openKeeps: (opened: string, held: string, others: string | null) =>
+    `This record then has ${held}, and the ${opened} record that is open already does not take it.${others ? ` ${comesBackLater(others)}` : ''}`,
   sharedWith: (opened: string, held: string, others: string | null) =>
     `The ${opened} record it opens takes ${held}, which is not free.${others ? ` ${comesBackLater(others)}` : ''}`,
   /** A cancelled or archived record lets go of what it has. */

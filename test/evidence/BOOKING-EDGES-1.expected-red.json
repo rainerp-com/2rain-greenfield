@@ -616,8 +616,8 @@
       "name": "be-letting-go-writes-nothing",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
       "claim": "A step that lets go ends the stored hold: were it not written, a finished repair would keep its unit.",
-      "original": "  if (now.does !== 'other') await hold(",
-      "replacement": "  if (now.does === 'keeps') await hold(",
+      "original": "  if (lets) await hold('letGo');\n  else",
+      "replacement": "  if (lets) await Promise.resolve();\n  else",
       "test": {
         "files": ["test/postgres/booking-edges-own.test.ts"],
         "namePattern": "a repair that takes its unit from a stopped stage has it until it gives it up, whatever leads back to the first stage"

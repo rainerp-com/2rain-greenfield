@@ -292,6 +292,7 @@ export const reachabilityProducers = [
     'test/unit/booking-edges.test.ts',
     'test/unit/returned-unit.test.ts',
     'test/unit/record-wait-ring.test.ts',
+    'test/unit/steps-that-stay.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',
