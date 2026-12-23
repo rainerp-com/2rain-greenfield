@@ -377,7 +377,7 @@ export async function slipLinesOf(
   /** One record, or several in one read. */
   hostId: string | readonly string[],
   company: string,
-): Promise<LineStockSlipLine[]> {
+): Promise<(LineStockSlipLine & { readonly slipLineId: string })[]> {
   const issue = (
     (catalog as { operations?: readonly Row[] }).operations ?? []
   ).find((o) => o.operationId === binding.slip.issueOperation)
@@ -392,6 +392,7 @@ export async function slipLinesOf(
   const slipLine = storage.entity(slipLineEntityId);
   const result = await client.query<{
     slip: string;
+    slip_line: string;
     name: string;
     state: string;
     returned: boolean;
@@ -402,6 +403,7 @@ export async function slipLinesOf(
     quantity: string;
   }>(
     `SELECT s.${storage.id(slip)}::text AS slip,
+            sl.${storage.id(slipLine)}::text AS slip_line,
             s.${storage.column(slip, machines.slip.nameFieldId)}::text AS name,
             s.${storage.column(slip, machines.slip.stateFieldId)}::text AS state,
             ${slipLineBackSql(storage, machines, slip, slipLine, '$2')},
@@ -425,6 +427,7 @@ export async function slipLinesOf(
   );
   return result.rows.map((r) => ({
     slipId: r.slip,
+    slipLineId: r.slip_line,
     slipName: r.name,
     slipState: r.state === machines.slip.taken ? 'taken' : 'waiting',
     returned: r.returned,

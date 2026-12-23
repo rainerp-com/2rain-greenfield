@@ -1,0 +1,304 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  accountsToOrder,
+  lineAccounts,
+  type AccountClaim,
+  type AccountFacts,
+  type AccountSlipLine,
+  type LineAccount,
+} from '../../packages/canonical-model/src/line-account.js';
+import { decimalUnits } from '../../packages/canonical-model/src/line-stock.js';
+
+/** QUANTITY-1: the account by hand figures, then over generated histories. */
+const line = (more: object = {}) => ({
+  lineId: 'L',
+  lineNumber: 1,
+  itemId: 'kit',
+  stocked: true,
+  quantity: '10',
+  unit: null,
+  baseUnit: 'EA',
+  ...more,
+});
+const slip = (
+  slipLineId: string,
+  quantity: string,
+  back = '0',
+  more: Partial<AccountSlipLine> = {},
+): AccountSlipLine => ({
+  slipId: slipLineId,
+  slipLineId,
+  slipName: slipLineId,
+  slipState: 'taken',
+  returned: false,
+  returnedQuantity: back,
+  hostLineId: 'L',
+  itemId: 'kit',
+  quantity,
+  ...more,
+});
+const bill = (
+  slipLineId: string | null,
+  quantity: string | null,
+  credits: readonly (readonly [string | null, string])[] = [],
+): AccountClaim => ({
+  billLineId: `bill of ${slipLineId ?? 'all'}`,
+  lineId: 'L',
+  slipLineId,
+  quantity,
+  amountMinor: quantity === null ? null : String(Number(quantity) * 500),
+  issued: true,
+  credits: credits.map(([q, amountMinor], k) => ({
+    credit: `CN-${String(k + 1)}`,
+    quantity: q,
+    amountMinor,
+    at: `2026-01-0${String(k + 1)}`,
+  })),
+});
+const account = (facts: Partial<AccountFacts>): LineAccount =>
+  lineAccounts({
+    lines: [line()],
+    slipLines: [],
+    claims: [],
+    holds: new Map(),
+    ...facts,
+  })[0]!;
+const figures = (a: LineAccount) =>
+  Object.fromEntries(
+    (
+      [
+        'asked',
+        'taken',
+        'putBack',
+        'out',
+        'toTake',
+        'billed',
+        'credited',
+        'overBilled',
+        'kept',
+        'toBill',
+      ] as const
+    ).map((key) => {
+      const figure = a[key];
+      return [key, figure.quantity === null ? figure.why : figure.quantity];
+    }),
+  );
+
+test('asked 10, taken 6, put back 1, billed 4: 1 is still to bill', () => {
+  assert.deepEqual(
+    figures(
+      account({
+        slipLines: [slip('A', '4'), slip('B', '2', '1')],
+        claims: [bill('A', '4')],
+      }),
+    ),
+    {
+      asked: '10',
+      taken: '6',
+      putBack: '1',
+      out: '5',
+      toTake: '5',
+      billed: '4',
+      credited: '0',
+      overBilled: '0',
+      kept: '0',
+      toBill: '1',
+    },
+  );
+});
+
+test('goods that came back after their bill are to credit, and hide nothing that is to bill', () => {
+  const facts = {
+    slipLines: [slip('A', '7', '2'), slip('B', '3')],
+    claims: [bill('A', '7')],
+  };
+  const before = figures(account(facts));
+  assert.equal(before.overBilled, '2');
+  assert.equal(before.toBill, '3', 'a plain subtraction would say 1');
+  const after = figures(
+    account({ ...facts, claims: [bill('A', '7', [['2', '1000']])] }),
+  );
+  assert.deepEqual(
+    [after.credited, after.overBilled, after.toBill],
+    ['2', '0', '3'],
+  );
+});
+
+test('a credit without a quantity is money, and settles no goods', () => {
+  const a = account({
+    slipLines: [slip('A', '7', '2')],
+    claims: [bill('A', '7', [[null, '1000']])],
+  });
+  assert.equal(figures(a).credited, '0');
+  assert.equal(figures(a).overBilled, '2');
+  assert.equal(a.moneyBack, 1000n);
+  // The same rule as everywhere (`loweredCredits`): given once, not twice.
+  const later = account({
+    slipLines: [slip('A', '7', '2')],
+    claims: [
+      bill('A', '7', [
+        [null, '400'],
+        ['2', '600'],
+      ]),
+    ],
+  });
+  assert.equal(later.moneyBack, 0n);
+  assert.deepEqual(
+    later.lowered.map((l) => [l.lowered.stored.credit, l.cents]),
+    [['CN-2', 400n]],
+  );
+});
+
+test('goods credited and kept by the customer are not billed again', () => {
+  const a = figures(
+    account({
+      slipLines: [slip('A', '7')],
+      claims: [bill('A', '7', [['2', '1000']])],
+    }),
+  );
+  assert.deepEqual([a.kept, a.toBill, a.overBilled], ['2', '0', '0']);
+});
+
+test('what is not known is said, never 0', () => {
+  const whole = figures(
+    account({ slipLines: [slip('A', '7')], claims: [bill(null, null)] }),
+  );
+  for (const key of ['billed', 'credited', 'overBilled', 'kept', 'toBill'])
+    assert.equal(whole[key], 'billedWhole', key);
+  const hidden = account({
+    slipLines: [slip('A', '7')],
+    claims: null,
+    holds: null,
+  });
+  for (const key of ['billed', 'credited', 'overBilled', 'kept', 'toBill'])
+    assert.equal(figures(hidden)[key], 'notShown', key);
+  assert.equal(hidden.booked.quantity, null);
+  assert.equal(hidden.moneyBack, null);
+  assert.equal(hidden.apart.billed, null);
+  assert.equal(figures(hidden).taken, '7');
+});
+
+test('two units are never added: 10 BOX less 6 EA is not 4', () => {
+  const a = account({
+    lines: [line({ unit: 'BOX' })],
+    slipLines: [slip('A', '6')],
+  });
+  assert.deepEqual(a.asked, { quantity: '10', unit: 'BOX', from: 'line' });
+  assert.deepEqual(a.taken, { quantity: '6', unit: 'EA', from: 'slips' });
+  assert.deepEqual(a.toTake, {
+    quantity: null,
+    why: 'otherUnit',
+    from: 'slips',
+  });
+  const [order] = accountsToOrder(
+    [a],
+    new Map([['L', { fromStock: true, orders: [], shelf: null }]]),
+    new Map(),
+  );
+  assert.equal(order!.quantity, null);
+});
+
+test('slips of the item the line named before stand apart, bill and all', () => {
+  const a = account({
+    lines: [line({ itemId: 'pump' })],
+    slipLines: [slip('A', '7')],
+    claims: [bill('A', '7')],
+  });
+  assert.deepEqual(a.apart, { out: '7', billed: '7' });
+  assert.deepEqual(
+    [figures(a).taken, figures(a).billed, figures(a).overBilled],
+    ['0', '0', '0'],
+  );
+});
+
+test('out comes from the movements where they were read, and says so', () => {
+  const read = account({ slipLines: [slip('A', '7', '2', { moved: '5' })] });
+  assert.deepEqual(read.out, { quantity: '5', unit: 'EA', from: 'movements' });
+  const told = account({ slipLines: [slip('A', '7', '2')] });
+  assert.deepEqual(told.out, { quantity: '5', unit: 'EA', from: 'slips' });
+});
+
+test('still to order: lines share what is free, and an unknown one has no answer', () => {
+  const lines = ['a', 'b', 'c'].map((lineId, k) =>
+    line({
+      lineId,
+      lineNumber: k + 1,
+      quantity: '4',
+      unit: k === 2 ? 'BOX' : null,
+    }),
+  );
+  const accounts = lineAccounts({
+    lines,
+    slipLines: [],
+    claims: [],
+    holds: new Map([['a', '1']]),
+  });
+  assert.deepEqual(
+    accountsToOrder(
+      accounts,
+      new Map(
+        lines.map((l) => [
+          l.lineId,
+          { fromStock: true, orders: [], shelf: 'S' },
+        ]),
+      ),
+      new Map([['S', '5']]),
+    ).map((f) => f.quantity),
+    ['0', '2', null],
+  );
+});
+
+test('whatever happened: out = billed - credited - overBilled + kept + toBill', () => {
+  let state = 7;
+  const below = (n: number) => {
+    state = (Math.imul(state ^ (state >>> 15), 2_246_822_519) + 11) >>> 0;
+    return ((state ^ (state >>> 13)) >>> 0) % n;
+  };
+  const units = (
+    a: LineAccount,
+    key: 'out' | 'billed' | 'credited' | 'overBilled' | 'kept' | 'toBill',
+  ) => decimalUnits(a[key].quantity!);
+  const met = new Set<string>();
+  for (let k = 0; k < 3000; k += 1) {
+    const slips = Array.from({ length: 1 + below(4) }, (_, n) => {
+      const quantity = 1 + below(9);
+      return slip(
+        `S${String(n)}`,
+        `${String(quantity)}.5`,
+        String(below(quantity + 1)),
+      );
+    });
+    const claims = slips.flatMap((s) => {
+      if (below(3) === 0) return [];
+      const credited = below(4);
+      return [
+        bill(s.slipLineId, s.quantity, [
+          ...(credited
+            ? [
+                [
+                  String(Math.min(credited, Math.floor(Number(s.quantity)))),
+                  '100',
+                ] as const,
+              ]
+            : []),
+          ...(below(3) === 0 ? [[null, '50'] as const] : []),
+        ]),
+      ];
+    });
+    const a = account({ slipLines: slips, claims });
+    for (const key of ['overBilled', 'kept', 'toBill'] as const)
+      if (units(a, key) > 0n) met.add(key);
+    assert.equal(
+      units(a, 'out'),
+      units(a, 'billed') -
+        units(a, 'credited') -
+        units(a, 'overBilled') +
+        units(a, 'kept') +
+        units(a, 'toBill'),
+      JSON.stringify({ slips, claims }),
+    );
+  }
+  assert.equal(met.size, 3, 'each kind of difference was met');
+});
