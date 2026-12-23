@@ -229,7 +229,11 @@ test('K3: two lists that make two numbered records in opposite order: no deadloc
     ['done', 'done'],
     'a list took a number before its company, against a record made by hand',
   );
-  assert.equal((await w.deadlocks()) - before, 0);
+  assert.equal(
+    (await w.deadlocks()) - before,
+    0,
+    'a list and a record made by hand waited for each other',
+  );
 });
 
 test('K5: Return pressed on the booking while a list returns the same unit: no deadlock, returned once', async () => {

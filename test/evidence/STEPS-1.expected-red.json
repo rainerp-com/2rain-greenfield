@@ -488,7 +488,7 @@
         {
           "file": "test/postgres/step-edges-locks.test.ts",
           "name": "K3: two lists that make two numbered records in opposite order: no deadlock, both done",
-          "expected": "a list took a number before its company, against a record made by hand"
+          "expected": "a list and a record made by hand waited for each other"
         }
       ]
     },
