@@ -282,13 +282,14 @@ test(
                 await o.home();
                 await o.sidebar('Job');
                 await o.open('Clicked job');
-                // The refusal stands on the review, before anything is confirmed.
                 await o.press('Close');
+                await o.press('Confirm Close');
                 const shown = await o.text();
                 assert.match(
                   shown,
                   /Task Clicked task is Planned\. Every Task record that links to Clicked job must be Done\./u,
                 );
+                assert.equal(await stage(JOB, one), 'open');
               } finally {
                 await close();
               }
