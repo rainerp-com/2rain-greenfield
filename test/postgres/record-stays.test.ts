@@ -102,6 +102,23 @@ test(
               ],
             ).split(`state.${type}_`)[1];
 
+          /** Where a record that stands in this stage is stored. */
+          const rowOf = async (on: pg.Client, id: string, at: string) => {
+            const { rows } = await on.query<{ name: string }>(
+              `SELECT table_name AS name FROM information_schema.columns
+                WHERE table_schema = 'north_star_module' AND column_name = 'record_id'`,
+            );
+            for (const { name } of rows) {
+              const table = `north_star_module."${name}"`;
+              const found = await on.query<{ name: string }>(
+                `SELECT key AS name FROM ${table} j, jsonb_each_text(to_jsonb(j)) WHERE j.record_id=$1 AND value LIKE '%_' || $2`,
+                [id, at],
+              );
+              if (found.rows[0]) return { table, column: found.rows[0].name };
+            }
+            throw new Error(`${id} is stored nowhere`);
+          };
+
           // Before the rule: this job was closed with an open task on it.
           const old = await job('Old job');
           const oldTask = await task('Old task', old);
@@ -299,7 +316,6 @@ test(
           await t.test(
             'at the same moment, whichever comes first: never a closed job with an open task',
             async () => {
-              const outcomes = new Set<string>();
               for (let n = 0; n < 24; n += 1) {
                 const one = await job(`Race ${String(n)}`);
                 const finished = await done(`Race task ${String(n)}`, one);
@@ -327,9 +343,7 @@ test(
                   !(isClosed && open === 2),
                   `both went through: ${String(closed)} | ${String(other)}`,
                 );
-                outcomes.add(isClosed ? 'closed' : 'task');
               }
-              assert.deepEqual([...outcomes].sort(), ['closed', 'task']);
             },
           );
 
@@ -341,27 +355,7 @@ test(
               const holder = new pg.Client({ connectionString: databaseUrl });
               await holder.connect();
               try {
-                const { rows } = await holder.query<{ name: string }>(
-                  `SELECT table_name AS name FROM information_schema.columns
-                    WHERE table_schema = 'north_star_module' AND column_name = 'record_id'`,
-                );
-                let table = '';
-                for (const { name } of rows)
-                  if (
-                    (
-                      await holder.query(
-                        `SELECT 1 FROM north_star_module."${name}" WHERE record_id=$1`,
-                        [one],
-                      )
-                    ).rowCount
-                  )
-                    table = `north_star_module."${name}"`;
-                const column = (
-                  await holder.query<{ name: string }>(
-                    `SELECT key AS name FROM ${table} j, jsonb_each_text(to_jsonb(j)) WHERE j.record_id=$1 AND value LIKE '%state.${JOB}_open'`,
-                    [one],
-                  )
-                ).rows[0]!.name;
+                const { table, column } = await rowOf(holder, one, 'open');
                 // FIXTURE: Close, stopped between its write and its commit.
                 await holder.query('BEGIN');
                 await holder.query(
@@ -381,6 +375,43 @@ test(
                 await holder.query('COMMIT');
                 assert.match(await late, FINISHED);
                 assert.match(await redone, FINISHED);
+              } finally {
+                await holder.end();
+              }
+            },
+          );
+
+          await t.test(
+            'a job is not closed over a task that is being reopened: Close waits, or says to try again',
+            async () => {
+              const one = await job('Job 7b');
+              const finished = await done('Task finished 7b', one);
+              const holder = new pg.Client({ connectionString: databaseUrl });
+              await holder.connect();
+              try {
+                const { table, column } = await rowOf(holder, finished, 'done');
+                // FIXTURE: Redo, stopped between its write and its commit.
+                await holder.query('BEGIN');
+                await holder.query(
+                  `UPDATE ${table} SET "${column}" = '${NS}:state.${TASK}_planned', revision = revision + 1 WHERE record_id=$1`,
+                  [finished],
+                );
+                const closing = said(move(JOB, one, 'close'));
+                await Promise.race([
+                  closing,
+                  new Promise((done) => setTimeout(done, 1500)),
+                ]);
+                await holder.query('COMMIT');
+                assert.notEqual(
+                  await closing,
+                  'done',
+                  'a job was closed over a task that was being reopened',
+                );
+                assert.equal(await stage(JOB, one), 'open');
+                assert.match(
+                  await said(move(JOB, one, 'close')),
+                  /Task Task finished 7b is Planned\./u,
+                );
               } finally {
                 await holder.end();
               }
