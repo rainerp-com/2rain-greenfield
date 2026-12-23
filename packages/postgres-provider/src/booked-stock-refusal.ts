@@ -38,7 +38,8 @@ export function bookedNumberSentence(
   held = 'is booked, or is out with somebody on a booking',
 ): string {
   const number = details.trackingNumber ?? '';
-  return Number(details.reserved ?? 0) > 0
+  // Beside orders only when bookings alone would still be covered.
+  return Number(details.onHandAfter ?? 0) > Number(details.booked ?? 0)
     ? `Number ${number} ${held}, and an order reserves some of it, so this much is not free to take. Nothing was moved. Take less or another number, or release the reservation or cancel the booking first, then try again.`
     : `Number ${number} ${held}, so it is not free to take. Nothing was moved. Take another number, or less of a lot, or return it or cancel its booking first, then try again.`;
 }

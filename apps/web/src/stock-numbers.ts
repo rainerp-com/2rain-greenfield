@@ -22,6 +22,8 @@ export interface StockNumberOnHand {
 export interface StockNumbersAtPlace {
   readonly rows: readonly StockNumberOnHand[];
   readonly total: number;
+  /** Numbers here that are not free because a booking keeps them, if any. */
+  readonly booked?: number;
 }
 export const NO_NUMBERS_HERE: StockNumbersAtPlace = { rows: [], total: 0 };
 
@@ -227,9 +229,21 @@ export function notFree(
 /** How many there are, and how to reach the ones not listed; or null. */
 export function moreNumbers(onHand: StockNumbersAtPlace): string | null {
   const listed = onHand.rows.filter((row) => row.free !== '0').length;
-  return onHand.total > listed
-    ? `${String(listed)} of the ${String(onHand.total)} numbers here are listed. Type any other one.`
-    : null;
+  const booked = onHand.booked ?? 0;
+  const said = [
+    ...(onHand.total > listed
+      ? [
+          `${String(listed)} of the ${String(onHand.total)} numbers here are listed. Type any other one.`,
+        ]
+      : []),
+    // BOOKED-NUMBER-1: what a person sees in the yard and not in the list.
+    ...(booked
+      ? [
+          `${String(booked)} more ${booked === 1 ? 'is' : 'are'} booked and not listed. Type one to see for what.`,
+        ]
+      : []),
+  ];
+  return said.length ? said.join(' ') : null;
 }
 
 function scaled18(value: string): bigint {

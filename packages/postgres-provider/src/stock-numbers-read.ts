@@ -56,6 +56,8 @@ export interface StockNumberOnHand {
 export interface StockNumbersAtPlace {
   readonly rows: readonly StockNumberOnHand[];
   readonly total: number;
+  /** Numbers here that are not free because a booking keeps them, if any. */
+  readonly booked?: number;
 }
 const NOTHING_HERE: StockNumbersAtPlace = { rows: [], total: 0 };
 
@@ -331,10 +333,16 @@ export function stockNumbersRead(
           if (free.has(number))
             free.set(number, free.get(number)! - fulfillmentQuantity('1'));
         const open = [...free].filter(([, quantity]) => quantity > 0n);
+        const bookedAway = new Set(
+          booked.flatMap(({ number }) =>
+            (free.get(number) ?? 1n) > 0n ? [] : [number],
+          ),
+        ).size;
         const listed = open.slice(0, LISTED_STOCK_NUMBERS);
         const shown = new Set(listed.map(([number]) => number));
         return {
           total: open.length,
+          ...(bookedAway && { booked: bookedAway }),
           rows: [
             ...listed,
             ...[...free].filter(

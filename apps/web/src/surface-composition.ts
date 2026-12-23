@@ -7154,7 +7154,7 @@ export function renderNumbers(options: {
     return `<span data-stock-numbers="withheld">${h(NUMBERS_WITHHELD)}</span>`;
   const rows = onHand.rows.filter((row) => row.free !== '0');
   if (!rows.length)
-    return '<span data-stock-numbers="empty">No number is free here</span>';
+    return `<span data-stock-numbers="empty">No number is free here${onHand.booked ? `; ${String(onHand.booked)} booked` : ''}</span>`;
   const named = value.split('\n').filter(Boolean);
   const chosen = new Map(
     named.map((line) => {
