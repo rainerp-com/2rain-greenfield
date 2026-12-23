@@ -368,8 +368,9 @@ test('E10: a change by another person between the review and the yes is refused,
   const before = await dockets();
   const prepared = await w.review('errand', 'complete', id);
   assert.ok(prepared.grant, JSON.stringify(prepared.review));
+  // A field that the docket does not carry: only the revision tells it.
   await w.press('tour', 'update', tour, {
-    patch: { [edge.field('tour_name')]: 'E10 by somebody else' },
+    patch: { [edge.field('tour_note')]: 'E10 by somebody else' },
   });
   const { outcome } = await w.confirm('errand', 'complete', prepared);
   assert.deepEqual(

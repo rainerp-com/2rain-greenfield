@@ -220,7 +220,11 @@ export function edgesBefore(base: Row): Row {
           }
         : patch,
     ),
-    type('Tour', { label: 'Hours done', type: 'decimal', scale: 2 }),
+    type(
+      'Tour',
+      { label: 'Note', type: 'text' },
+      { label: 'Hours done', type: 'decimal', scale: 2 },
+    ),
     {
       kind: 'addLineTable',
       entity: entity('tour'),
