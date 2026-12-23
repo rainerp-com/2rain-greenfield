@@ -66,6 +66,16 @@ export interface BillingSourceFence {
    * hand-over, the start its periods and prices were counted from. Kept with
    * the line, never compared. */
   readonly startedAt?: string | undefined;
+  /** EARLY-OUT-1: on a line of any other plan, the agreed start it was counted
+   * from, kept only when the lines' own dates do not say it (`agreedStartOf`):
+   * where no start moved a line stores what it always did. Never compared. */
+  readonly agreedAt?: string | undefined;
+}
+
+/** A start live lines were counted from, and how far time was billed on it. */
+export interface BilledStart {
+  readonly at: string;
+  readonly through: string;
 }
 
 export interface BillingCoverageLine {
@@ -125,6 +135,32 @@ export function sameFence(a: BillingSourceFence, b: BillingSourceFence) {
 const key = (componentId: string, occurrence: string) =>
   JSON.stringify([componentId, occurrence]);
 
+/** The start of the lines that do not name one: the first of them was drafted
+ * from the service's start, so it is the earliest date they carry. */
+const agreedStartOf = (
+  lines: readonly {
+    readonly periodStart: string;
+    readonly fence?: BillingSourceFence;
+  }[],
+): string | undefined => {
+  const dates = lines
+    .filter((l) => !l.fence?.startedAt && !l.fence?.agreedAt)
+    .map((l) => Date.parse(l.periodStart));
+  return dates.length ? new Date(Math.min(...dates)).toISOString() : undefined;
+};
+
+/** What the new lines of a service that starts at `anchor` must keep of it:
+ * nothing while the lines say it themselves. */
+export const agreedStartToKeep = (
+  stored: readonly BillingCoverageLine[],
+  drafted: readonly { readonly periodStart: string }[],
+  anchor: string,
+): { readonly agreedAt?: string } =>
+  Date.parse(agreedStartOf([...stored, ...drafted]) ?? anchor) ===
+  Date.parse(anchor)
+    ? {}
+    : { agreedAt: anchor };
+
 /** The live lines of a coverage under the current read, and the stale ones. */
 export function liveCoverage(
   coverage: BillingCoverage,
@@ -183,16 +219,39 @@ export function coverageEvidence(
     )
       periodStart = set.cycleEnd;
   }
-  // Time already billed keeps its prices when the first charged moment is
-  // corrected (ADR-0083: under the original rates). An issued line decides; a
-  // draft that is still current was charged at the same prices.
-  const kept = (key: 'pricedAt' | 'startedAt') =>
-    (
-      live.find((l) => l.issued && l.fence[key]) ??
-      live.find((l) => l.fence[key])
-    )?.fence[key];
-  const pricedAt = kept('pricedAt');
-  const startedAt = kept('startedAt');
+  // Time already billed keeps its prices when a start is corrected (ADR-0083:
+  // under the original rates), however often. Issued lines decide, the oldest
+  // first; a draft that is still current was charged at the same prices.
+  const setOrder = new Map(
+    coverage.chargeSets.map((set, k) => [set.chargeSetId, k]),
+  );
+  const order = (line: BillingCoverageLine) =>
+    (line.issued ? 0 : coverage.chargeSets.length + 1) +
+    (setOrder.get(line.chargeSetId) ?? 0);
+  const oldest = [...live].sort((a, b) => order(a) - order(b));
+  const pricedAt = oldest.find((l) => l.fence.pricedAt)?.fence.pricedAt;
+  const unnamed = agreedStartOf(coverage.lines);
+  const starts = new Map<string, number>();
+  for (const line of oldest) {
+    const at = line.fence.startedAt ?? line.fence.agreedAt ?? unnamed!;
+    const through =
+      periodKind(line.occurrence) === 'time'
+        ? Math.max(
+            Date.parse(line.periodEnd),
+            ...coverSpans(line).map(([, end]) => end),
+          )
+        : Date.parse(at);
+    starts.set(at, Math.max(starts.get(at) ?? through, through));
+  }
+  // Nothing moved: nothing is carried, and the review is what it always was.
+  const billedFrom: readonly BilledStart[] | undefined = [
+    ...starts.keys(),
+  ].some((at) => Date.parse(at) !== Date.parse(anchor))
+    ? [...starts].map(([at, through]) => ({
+        at,
+        through: new Date(through).toISOString(),
+      }))
+    : undefined;
   const cents = new Map<string, bigint>();
   for (const line of live) {
     const k = key(line.componentId, line.occurrence);
@@ -217,14 +276,14 @@ export function coverageEvidence(
     termPins,
     customerId,
     ...(pricedAt && { pricedAt }),
-    ...(startedAt && { startedAt }),
+    ...(billedFrom && { billedFrom }),
   });
   return {
     periodStart,
     allocations,
     termPins,
     pricedAt,
-    startedAt,
+    billedFrom,
     stale: stale.map((line) => line.lineId).sort(),
     revision: coverage.revision,
     digest: stateDigest,

@@ -7,6 +7,7 @@
 import { randomUUID } from 'node:crypto';
 
 import {
+  agreedStartToKeep,
   coverageEvidence,
   chargeSetOf,
   EMPTY_BILLING_COVERAGE,
@@ -90,12 +91,15 @@ export class Hire {
   coverage: BillingCoverage = EMPTY_BILLING_COVERAGE;
   readonly published: Published[];
   private cursor = 1;
+  private revision = 1;
   constructor(
     readonly rule: EarlyRule,
-    readonly agreed: { readonly start: number; readonly end: number },
+    public agreed: { readonly start: number; readonly end: number },
     public out: number,
     public back: number | null,
     readonly quantity = '1',
+    /** False to see what a review without the carried prices would say. */
+    readonly carries = true,
   ) {
     this.published = [{ prices: rule.prices, from: 0, at: 0 }];
   }
@@ -104,8 +108,17 @@ export class Hire {
     if (moved.out !== undefined) this.out = moved.out;
     if (moved.back !== undefined) this.back = moved.back;
   }
+  /** An ordinary edit of the record: its agreed start. */
+  startAt(start: number) {
+    this.revision++;
+    this.agreed = { ...this.agreed, start };
+  }
   private get fence(): BillingSourceFence {
-    return { recordId: 'hire', revision: 1, cursor: String(this.cursor) };
+    return {
+      recordId: 'hire',
+      revision: this.revision,
+      cursor: String(this.cursor),
+    };
   }
   private reviewed(
     asOf: number,
@@ -175,7 +188,7 @@ export class Hire {
     };
     const side: Parameters<typeof reviewArrearsCharges>[3] = {
       checkpoint: prior !== undefined,
-      startedAt: prior?.startedAt,
+      billedFrom: this.carries ? prior?.billedFrom : undefined,
     };
     const owner = { entityId: 'hires', recordId: 'hire', companyId: 'c' };
     const result = reviewArrearsCharges(
@@ -253,8 +266,7 @@ export class Hire {
     const chargeSetId = randomUUID();
     const withdrawn = new Set(set.withdraw);
     const pins = new Map(this.coverage.termPins.map((p) => [p.opening, p]));
-    for (const pin of result.quote.terms)
-      if (!pins.has(pin.opening)) pins.set(pin.opening, pin);
+    for (const pin of result.quote.terms) pins.set(pin.opening, pin);
     this.coverage = {
       revision: this.coverage.revision + 1,
       termPins: [...pins.values()].sort((a, b) =>
@@ -284,9 +296,13 @@ export class Hire {
           fence: {
             ...this.fence,
             ...(result.quote.pricedAt && { pricedAt: result.quote.pricedAt }),
-            ...(this.rule.early === 'handOver' && {
-              startedAt: evidence.anchor,
-            }),
+            ...(this.rule.early === 'handOver'
+              ? { startedAt: evidence.anchor }
+              : agreedStartToKeep(
+                  this.coverage.lines,
+                  set.lines,
+                  evidence.anchor,
+                )),
           },
         })),
       ],
@@ -311,10 +327,15 @@ export class Hire {
         return lines;
     }
   }
-  void() {
+  /** Voids every invoice, or one of them. */
+  void(documentId?: string) {
     this.coverage = {
       ...this.coverage,
-      lines: this.coverage.lines.map((l) => ({ ...l, released: true })),
+      lines: this.coverage.lines.map((l) =>
+        !documentId || l.documentId === documentId
+          ? { ...l, released: true }
+          : l,
+      ),
     };
   }
   get live() {

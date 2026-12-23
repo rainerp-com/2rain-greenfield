@@ -15,6 +15,7 @@ export class BillingReviewRefusal extends Error {
       | 'billing.coverageUnknown'
       | 'billing.possessionBeforeStart'
       | 'billing.returnedBeforeStart'
+      | 'billing.movedAcrossPrices'
       | 'billing.agreedEndDiffersFromBooking'
       | 'billing.oneBookingPerRecord'
       | 'billing.issuedChargesUnmatched'

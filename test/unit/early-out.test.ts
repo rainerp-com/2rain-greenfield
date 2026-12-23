@@ -307,7 +307,10 @@ test('a recurring fee whose periods a corrected hand-over moved is refused with 
       },
       {
         checkpoint: prior !== undefined,
-        startedAt: new Date(START - HOUR).toISOString(),
+        billedFrom: [START - HOUR].map((at) => ({
+          at: new Date(at).toISOString(),
+          through: new Date(at + 28 * DAY).toISOString(),
+        })),
       },
     );
   };
