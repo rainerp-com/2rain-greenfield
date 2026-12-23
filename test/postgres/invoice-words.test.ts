@@ -1018,6 +1018,8 @@ test(
           await t.test(
             'Collect: a record moved to a stage that is not billed is refused for its stage, never for a change',
             async () => {
+              // A customer of its own: another test's records never join it.
+              const client = await w.shared('client', { name: 'Birch' });
               const visit = await w.world.create(
                 'custom_visit',
                 {
@@ -1027,7 +1029,7 @@ test(
                   rate: '45',
                   done_on: w.day,
                 },
-                { client: w.client },
+                { client },
               );
               const move = async (step: string) => {
                 const moved = await w.world.invoke(
@@ -1052,7 +1054,7 @@ test(
                     period_from: w.day,
                     period_to: w.day,
                   },
-                  { client: w.client },
+                  { client },
                 )
               ).recordId;
               const collect = async () =>
@@ -1091,6 +1093,8 @@ test(
           await t.test(
             'Collect that says nothing: typed words stay through a stage, not beside another name',
             async () => {
+              // A customer of its own: another test's records never join it.
+              const client = await w.shared('client', { name: 'Cedar' });
               const trip = await w.world.create(
                 'custom_trip',
                 {
@@ -1100,7 +1104,7 @@ test(
                   rate: '45',
                   done_on: w.day,
                 },
-                { client: w.client },
+                { client },
               );
               const move = async (step: string) => {
                 const moved = await w.world.invoke(
@@ -1122,7 +1126,7 @@ test(
                     period_from: w.day,
                     period_to: w.day,
                   },
-                  { client: w.client },
+                  { client },
                 )
               ).recordId;
               const collect = async () => {
