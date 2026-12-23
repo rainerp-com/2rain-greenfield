@@ -3,13 +3,19 @@
 // verifier, runtime and worker logins of a signed-in store.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { createServer, request } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import test from 'node:test';
+import { chromium } from '@playwright/test';
 import {
   openComposedApplicationRuntime,
   openCustomizeService,
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
 import { runDecisionVerifier } from '../../apps/api/src/staff-decisions.js';
+import { identityHandler } from '../../apps/api/src/staff-identity-http.js';
+import type { StaffIdentity } from '../../apps/api/src/staff-identity.js';
 import { assertPilotDatabase } from '../../apps/api/src/staff-protocol.js';
 import {
   provisionLocalDemoAuthorization,
@@ -49,6 +55,67 @@ const followName = local('field.custom_follow_up_name');
 const ASK = 'ask-first';
 const SWAP = 'ask-then-swap';
 const TWICE = 'ask-once-do-twice';
+
+/** The real Decisions page and its handler, for a person already signed in. */
+async function decisionsPage(identity: StaffIdentity, handle: string) {
+  const handler = identityHandler(identity);
+  const server = createServer((req, res) => void handler(req, res));
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const { port } = server.address() as AddressInfo;
+  const { host, origin } = new URL(identity.realm.identityOrigin);
+  const browser = await chromium.launch(
+    existsSync('/usr/bin/google-chrome') ? { channel: 'chrome' } : {},
+  );
+  const jar = new Map([['__Host-identity-session', handle]]);
+  const page = await browser.newPage();
+  await page.route('**/*', async (route) => {
+    const asked = route.request();
+    const url = new URL(asked.url());
+    const headers = {
+      ...(await asked.allHeaders()),
+      host,
+      cookie: [...jar].map(([name, value]) => `${name}=${value}`).join('; '),
+    };
+    const answer = await new Promise<{
+      status: number;
+      type: string;
+      body: Buffer;
+    }>((done, fail) => {
+      const sent = request(
+        { port, path: url.pathname, method: asked.method(), headers },
+        (res) => {
+          for (const line of res.headers['set-cookie'] ?? []) {
+            const [name, value] = line.split(';')[0]!.split('=');
+            jar.set(name!, value!);
+          }
+          const parts: Buffer[] = [];
+          res.on('data', (part: Buffer) => parts.push(part));
+          res.on('end', () =>
+            done({
+              status: res.statusCode!,
+              type: res.headers['content-type'] ?? 'text/plain',
+              body: Buffer.concat(parts),
+            }),
+          );
+        },
+      );
+      sent.on('error', fail);
+      sent.end(asked.postDataBuffer() ?? undefined);
+    });
+    await route.fulfill({
+      status: answer.status,
+      contentType: answer.type,
+      body: answer.body,
+    });
+  });
+  await page.goto(`${origin}/decisions`);
+  return Object.assign(page, {
+    closeAll: async () => {
+      await browser.close();
+      server.close();
+    },
+  });
+}
 
 /** What a login that must not write is told. */
 const refusedCode = async (work: Promise<unknown>) =>
@@ -294,7 +361,10 @@ test(
                 [tenantId, followUp, recordId],
               )
             ).rows.map((row) => row.company_id);
-          const waiting = async (workflowId: string, company = COMPANY) => {
+          const waiting = async (
+            workflowId: string,
+            company: string = COMPANY,
+          ) => {
             const recordId = await create(company);
             while ((await consumer.claim(scope)) > 0);
             const run = await runOf(workflowId, recordId);
@@ -353,13 +423,18 @@ test(
             const choice = (
               run: string,
               outcome = 'approve',
-              company = COMPANY,
+              company: string = COMPANY,
             ) => ({
               kind: 'workflow' as const,
               outcome,
               company,
               targets: [run],
             });
+            const place = (company: string | null) =>
+              pool.query(
+                'UPDATE platform.current_policy_memberships SET legal_entity_id=$2 WHERE membership_id=$1',
+                [a.membership, company],
+              );
             const review = (selected: ReturnType<typeof choice>) =>
               a.identity.review(selected, a.handle);
             const verify = () => runDecisionVerifier(a.verifier, a.realm);
@@ -459,9 +534,8 @@ test(
                   ),
                 );
                 const { terms } = await review(choice(steps.yes.run));
-                const [step] = (
-                  terms as { targets: Record<string, unknown>[] }
-                ).targets;
+                const [step] = (terms as { targets: Record<string, unknown>[] })
+                  .targets;
                 assert.equal(step!.label, 'Create a follow-up');
                 assert.equal(step!.action, 'Create Follow-up');
                 assert.deepEqual(step!.figures, [
@@ -477,11 +551,18 @@ test(
                   review(choice(steps.south.run, 'approve', south)),
                   /decision authority refused/,
                 );
-                await assert.rejects(
-                  review(choice(steps.south.run)),
-                  /decision target unavailable/,
-                  'a step of another company was reviewed under this one',
-                );
+                // Not even by someone who may decide in both companies.
+                await place(null);
+                try {
+                  await review(choice(steps.south.run, 'approve', south));
+                  await assert.rejects(
+                    review(choice(steps.south.run)),
+                    /decision target unavailable/,
+                    'a step of another company was reviewed under this one',
+                  );
+                } finally {
+                  await place(COMPANY);
+                }
               },
             );
             await t.test(
@@ -498,6 +579,37 @@ test(
                   } finally {
                     await held(permissionId, true);
                   }
+                }
+              },
+            );
+            await t.test(
+              'the Decisions page shows the figures and offers yes and no',
+              async () => {
+                const page = await decisionsPage(a.identity, a.handle);
+                try {
+                  await page.click('text=Find pending decisions');
+                  await page.click('text=workflow · Create a follow-up');
+                  assert.deepEqual(
+                    await page
+                      .locator('select[name=kind] option[value=workflow]')
+                      .allTextContents(),
+                    [
+                      'Decide a workflow step · approve',
+                      'Decide a workflow step · decline',
+                    ],
+                  );
+                  await page.click('text=Review terms');
+                  const terms = page.locator('#terms');
+                  await terms.locator('dt:text-is("figures")').waitFor();
+                  const shown = await terms.innerText();
+                  assert.match(shown, /Create Follow-up/u);
+                  assert.match(shown, /"label": "Name"/u);
+                  assert.match(shown, /"value": "Call back"/u);
+                  assert.ok(
+                    await page.locator('button[value=decision]').isEnabled(),
+                  );
+                } finally {
+                  await page.closeAll();
                 }
               },
             );
@@ -571,11 +683,14 @@ test(
                 );
               },
             );
-            await t.test('a no is signed too, and nothing is made', async () => {
-              await decide(steps.no.run, 'decline');
-              assert.equal(await settle(steps.no.run), 'COMPLETED');
-              assert.deepEqual(await made(steps.no.recordId), []);
-            });
+            await t.test(
+              'a no is signed too, and nothing is made',
+              async () => {
+                await decide(steps.no.run, 'decline');
+                assert.equal(await settle(steps.no.run), 'COMPLETED');
+                assert.deepEqual(await made(steps.no.recordId), []);
+              },
+            );
             await t.test(
               'a step with other figures than the signed ones does not run',
               async () => {
@@ -611,11 +726,6 @@ test(
                 assert.deepEqual(await made(steps.forged.recordId), []);
               },
             );
-            const movement = (company: string) =>
-              pool.query(
-                'UPDATE platform.current_policy_memberships SET legal_entity_id=$2 WHERE membership_id=$1',
-                [a.membership, company],
-              );
             const account = (state: string) =>
               pool.query(
                 'UPDATE platform.staff_accounts SET status=$2 WHERE principal_id=$1',
@@ -624,7 +734,13 @@ test(
             const eligibility = (live: boolean) =>
               pool.query(
                 'SELECT platform.set_release_approver_eligibility($1,$2,$3,$4,$5)',
-                [tenantId, principal, live, publisher.principalId, randomUUID()],
+                [
+                  tenantId,
+                  principal,
+                  live,
+                  publisher.principalId,
+                  randomUUID(),
+                ],
               );
             const losses: [
               keyof typeof steps,
@@ -647,8 +763,8 @@ test(
               [
                 'company',
                 'their place in the company',
-                () => movement(south),
-                () => movement(COMPANY),
+                () => place(south),
+                () => place(COMPANY),
               ],
               [
                 'account',
@@ -704,11 +820,16 @@ test(
                   'staff_decision_proofs',
                   'staff_decision_receipts',
                 ];
+                // What the server itself checks at start, for both logins.
+                await assertPilotDatabase(
+                  runtimePool,
+                  'north_star_runtime',
+                  a.realm,
+                );
                 for (const [role, login] of [
                   ['north_star_runtime', runtimePool],
                   ['north_star_workflow_worker', workerPool],
                 ] as const) {
-                  await assertPilotDatabase(login, role, a.realm);
                   for (const table of evidence) {
                     const real = (
                       await pool.query<{ row: Record<string, unknown> }>(

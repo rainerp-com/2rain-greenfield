@@ -26,7 +26,8 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
      =(t,e,release,'northstar.compiler:projection-family.'||family)
 $$;
 
--- May this person decide this exact step now? Asked at review, issue and
+-- May this person decide this exact step now? The switch is asked here, first, so
+-- it answers for every use. Asked at review, issue and
 -- consumption beside the worklist, and again inside the step's own transaction.
 -- Whoever may not read the record may not approve a change to it (BATCH-250A).
 CREATE FUNCTION north_star_internal.staff_workflow_decider_holds(t uuid,e uuid,p uuid,release uuid,operation_id text,inputs jsonb)
@@ -78,8 +79,6 @@ DECLARE operation jsonb; target jsonb; package jsonb; read_permission text; scop
 CREATE FUNCTION north_star_internal.staff_workflow_target(t uuid,e uuid,p uuid,company uuid,kind text,outcome text,target uuid)
 RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
 DECLARE caller text := coalesce(current_setting('north_star.principal_id',true),''); waiting record; plan jsonb; facts jsonb; BEGIN
-  IF NOT EXISTS (SELECT FROM north_star_internal.staff_workflow_decision_openings o WHERE (o.tenant_id,o.environment_id)=(t,e))
-    THEN RETURN NULL; END IF;
   PERFORM 1 FROM platform.workflow_runs WHERE tenant_id=t AND environment_id=e AND run_id=target FOR UPDATE;
   PERFORM set_config('north_star.principal_id',p::text,true);
   SELECT * INTO waiting FROM platform.workflow_approval_worklist(target) w ORDER BY w.cursor LIMIT 1;
@@ -125,12 +124,11 @@ DECLARE step jsonb := facts#>'{targets,0}'; BEGIN
 
 CREATE FUNCTION north_star_internal.staff_workflow_choices(t uuid,e uuid)
 RETURNS TABLE (id uuid,company uuid,created_at timestamptz) LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
-  SELECT r.run_id,i.legal_entity_id,r.created_at FROM north_star_internal.staff_workflow_decision_openings o
-    JOIN platform.workflow_runs r USING (tenant_id,environment_id)
+  SELECT r.run_id,i.legal_entity_id,r.created_at FROM platform.workflow_runs r
     JOIN platform.workflow_instances i USING (tenant_id,environment_id,instance_id,workflow_id)
     JOIN platform.workflow_pending_approvals a ON (a.tenant_id,a.environment_id,a.run_id,a.fence)
       =(r.tenant_id,r.environment_id,r.run_id,r.execution_fence) AND a.status='PENDING'
-   WHERE (o.tenant_id,o.environment_id)=(t,e) AND r.status='WAITING'
+   WHERE (r.tenant_id,r.environment_id)=(t,e) AND r.status='WAITING'
    ORDER BY r.created_at DESC,r.run_id LIMIT 64
 $$;
 
