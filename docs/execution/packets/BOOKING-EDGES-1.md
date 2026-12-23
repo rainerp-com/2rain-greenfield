@@ -1,6 +1,6 @@
 # BOOKING-EDGES-1 — A booking follows its order in plain sight, says what is not free, and a unit two records hold waits for both
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+Status: PARTIAL (round 2 is built and its gates ran at 5ba039185; review round 3 is REVISE and is being built by a new lane)
 CI tier: pending full
 Branch `packet/BOOKING-EDGES-1` from `packet/BATCH-253`, with `claude/older-controls-254`, `packet/THREE-IN-ONE-1` (daac0dec8) and `packet/BATCH-254` (round 1: 165de04eb; round 2: a7000a33c). Critical by path: migration 0237 (provisional). No permission, grant, table, Customize change kind, AI exception or dependency added.
 
@@ -9,7 +9,7 @@ Branch `packet/BOOKING-EDGES-1` from `packet/BATCH-253`, with `claude/older-cont
 - **Missing:** nobody asked who else holds a unit; a rule could not warn, pass an empty link or look at bookings; Hold asked for the hours again; the list offered every unit; a billed line showed the agreed start.
 - **Built:** two existing change kinds widened, in the form and for the assistant; the rest needs no setting.
 
-## Claims
+## Claims (as of round 2; round 3 found 1 untrue where a step back exists, and a handing-out step that no longer refuses an absent unit)
 1. **Both let go, and a unit is never stuck.** A record holds the record it links to from the step that takes it into a stage that stops bookings until its own next step out of that stage, also when the new stage stops bookings too (out, then to a check); a cancelled one does not. Whoever holds it can always finish: its own hold ends, wherever the unit was moved since. While others hold it the unit stays and the page says who, to those who may read them. The last one brings it back by the move the unit's own design has from where it stands; if there is none, or only one that a person must press (an approval, values, no right), the review says so and the press by hand is open. The generic state writer refuses a press by hand while somebody holds it, under the row lock.
 2. **The order of two changes decides nothing.** A rule is kept on every move into the stage; a move whose own linked step does what it asks does not wait, decided from the design as it stands. A step taken off brings the rule back, and the preview says so. A design in which two records wait for each other for good is refused when drafted and at compile, naming both changes.
 3. **N8.** Per action: refuse or warn, on the linked record's stage or on this record's own bookings. Refusing is the state writer's. A warning is read before the yes on the record page, in a linked step's review, on a board, in a Task (also on a line's action), where an approval is asked for, by the approver, and in the assistant's plan; the assistant's receipt keeps it, no AI-employee setting passes it, and one that arose after the yes stops the assistant's move. `signed` with `warn` is refused.
@@ -45,14 +45,14 @@ Round 2, 12/12 red for the declared reason and restored. New: `be-return-to-a-ch
 Red and restored in round 1, not run again: `be-half-empty-dates-silent`, `be-empty-dates-silent`, `be-reversed-dates-silent`, `be-unreadable-dates-silent`, `be-assistant-does-not-warn`, `be-assistant-setting-skips-the-warning`, `be-assistant-receipt-forgets`, `be-assistant-unread-warning`, `be-booking-differs-without-a-word`, `be-other-hours-without-a-word`, and `tio-return-wrong-cost` (THREE-IN-ONE-1).
 Red at 2adf695ab, not run again: `be-hold-only-on-the-step`, `be-guard-only-on-the-page`, `be-booking-named-to-a-stranger`, `be-taken-named-to-a-stranger`, `be-blocked-offered-as-free`, `be-wording-changes-the-amount`.
 
-## Gates, round 2 (Node 22.22.2, sandbox PostgreSQL 16, Chromium)
+## Gates, round 2, all at 5ba039185, none on the round 3 code (Node 22.22.2, sandbox PostgreSQL 16, Chromium)
 - Red first on the code before this round: all 7 tests of `booking-edges-check`, with the outcomes the review names (`move` for the job, `wrongState` for the rental, no warning on the line).
-- PostgreSQL, 0 failed: `booking-edges-check` 7 (new), `-stages` 5, `-holds` 4, `-moves` 6, `-hold`; `three-in-one-service`, `-fleet`, `-rental`, `-repair`, `-distribution`, `-together`; `linked-step`, `-return`, `-move`, `-move-controls`, `linked-move-approval`, `guard-move`, `x3-guarded-moves`, `signed-move`, `-approval`, `cancel-effects`, `-lines`, `booking-slot-ui`, `-tasks`, `-states`, `booking-times`, `unit-down`, `ai-employee`.
+- PostgreSQL, 0 failed: `booking-edges-check` 7 (new), `-stages` 5, `-holds` 4, `-moves` 6, `-hold`; `three-in-one-service`, `-fleet`, `-rental`, `-repair`, `-distribution`, `-together`; `linked-step`, `-return`, `-move`, `-move-controls`, `linked-move-approval`, `guard-move`, `x3-guarded-moves`, `signed-move`, `-approval`, `cancel-effects`, `-lines`, `booking-slot-ui`, `-tasks`, `-states`, `booking-times`, `unit-down`, `ai-employee`, `billing-binding-possession` 16, `booking-slot-ui-states-set`, `purchase-approvals`, `named-approver` 6.
 - `board-held-money` is red between 00:00 UTC and the company's midnight, with and without this round: it dates money by the UTC day (`openItemPost.forwardDate`). With the company's day in a scratch copy it passes. Not repaired here.
-- Unit: @@UNIT@@
-- Architecture: @@ARCH@@
+- Unit: the core suites 1050 + 974 + 1151, `compile-perf` 5, walkthroughs 482, `operations-agent` and `business-map` 74: 0 failed. `record-import-task` was red once because this record was not yet committed, and passed 5 of 5 after.
+- Architecture: 398 of 404; the six reds (74, 75, 76, 280, 348, 360: the matrix's docker and lease guards) are the ones round 1 listed as needing a real docker or a non-root user.
 - Production build, `tsc`, eslint, prettier, `regen-shared --check`, expected-red `validate` (5211 entries): clean. No migration changed.
-- **Not verified:** full CI and hosted runners; the forms sent, approved and published by clicks; a blocked class member's hold; warnings on a board card; the approver's page by clicks. Not run again in round 2: `billing-binding-possession`, `booking-slot-ui-states-set`, `purchase-approvals`, `named-approver`, `staff-assistant-record`. Batch 254's commits after a7000a33c are not merged.
+- **Not verified:** full CI and hosted runners; the forms sent, approved and published by clicks; a blocked class member's hold; warnings on a board card; the approver's page by clicks. Not run again in round 2: `staff-assistant-record`. Batch 254's commits after a7000a33c are not merged.
 
 ## Test it yourself
 1. Customize, on the type that is booked, "Rule on an action: ... while it is booked": choose the action and Refuse or Warn. On the type that books, "Hours of ...": choose its two dates. Send, approve, wait for Live.

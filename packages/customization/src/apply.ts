@@ -90,7 +90,7 @@ import {
 } from './apply/shared.js';
 import { addValidation } from './apply/validation.js';
 import { applyGuardMove } from './guard-move.js';
-import { mutualWaitProblem } from '../../canonical-model/src/record-hold.js';
+import { recordHoldProblem } from '../../canonical-model/src/record-hold.js';
 import { saveLogicBlock, saveWorkflow } from './apply/workflow.js';
 import {
   applyDescribed,
@@ -295,9 +295,9 @@ export function applyCustomizationPatches(
         message: headerReads.message,
         patchIndex: patches.length - 1,
       });
-    // BOOKING-EDGES-1: two records that would wait for each other for good,
-    // whichever of the two changes came last; the compiler asks it again.
-    const waiting = mutualWaitProblem(authored);
+    // BOOKING-EDGES-1: a hold nobody could be sure of, and two records that
+    // would wait for each other for good, whichever of the two changes came last; the compiler asks it again.
+    const waiting = recordHoldProblem(authored);
     if (waiting)
       return Object.freeze({
         status: 'refused' as const,

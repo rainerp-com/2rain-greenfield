@@ -156,13 +156,11 @@ export function linkedMoveLine(
         line.stays === 'byHand'
           ? `Somebody who may brings it to ${to} by pressing ${step} on it.`
           : `${names.target} has no action from ${now} to ${to}; whoever manages Customize can add one.`
-      } ${
-        line.keeps
-          ? "Confirming finishes this record's step; this record holds it on until its next one."
-          : "Confirming finishes this record's part, and this record no longer holds it."
-      }`;
+      } Confirming finishes this record's part, and this record no longer holds it.`;
     }
     case 'wrongState':
+      if (line.heldBy?.length)
+        return `${cap(b)} is ${names.state(line.currentStateId)}: ${stillHeldBy(names.heldBy ?? [null])}, so this record can't take it again (${step}). Finish that first.`;
       return `${cap(b)} is ${names.state(line.currentStateId)}, so it can't be moved to ${to} (${step}). Move it back to ${from} first, or ask whoever manages Customize to change this step.`;
     case 'linkEmpty':
       return `This record isn't linked to a ${names.target.toLowerCase()}.`;

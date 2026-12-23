@@ -16,43 +16,6 @@ export interface HoldMove {
   readonly cancels?: boolean;
 }
 
-/**
- * The states in which a record holds: a taking move leads there and a
- * giving-back move can still be reached. A move that cancels lets go, and a
- * type with no move that gives back never holds anything for good.
- */
-export function holdStates(
-  takes: readonly HoldMove[],
-  gives: readonly HoldMove[],
-  moves: readonly HoldMove[],
-): readonly string[] {
-  if (!takes.length || !gives.length) return [];
-  // A step that ends one hold and begins the next lies inside the hold.
-  const outside = new Set([
-    ...takes.filter((m) => !gives.includes(m)).map((m) => m.from),
-    ...gives.filter((m) => !takes.includes(m)).map((m) => m.to),
-    ...moves.filter((m) => m.cancels).map((m) => m.to),
-  ]);
-  const grow = (from: readonly string[], back: boolean) => {
-    const seen = new Set(from.filter((state) => !outside.has(state)));
-    for (const state of seen)
-      for (const m of moves) {
-        const [here, next] = back ? [m.to, m.from] : [m.from, m.to];
-        if (here === state && !outside.has(next)) seen.add(next);
-      }
-    return seen;
-  };
-  const taken = grow(
-    takes.map((m) => m.to),
-    false,
-  );
-  const canGive = grow(
-    gives.map((m) => m.from),
-    true,
-  );
-  return [...taken].filter((state) => canGive.has(state));
-}
-
 /** One of a type's own moves whose linked step moves the bookable record. */
 export interface HoldStep<M extends HoldMove> {
   readonly own: M;
@@ -61,53 +24,206 @@ export interface HoldStep<M extends HoldMove> {
   readonly to: string;
 }
 
+/** A stage of which nobody could say whether a record in it holds. */
+export interface UnclearHold<M extends HoldMove> {
+  readonly stage: string;
+  /** A move that leaves the record holding there. */
+  readonly holding: M;
+  /** One that leaves it not holding; null when a record starts there. */
+  readonly free: M | null;
+  /** `back`: whether `free` goes on or back cannot be told either;
+   * `never`: from the stage no move ever lets go. */
+  readonly why: 'both' | 'back' | 'never';
+}
+
 /**
- * Which of a type's steps on one link take the linked record, which give it
- * back, and the states in between. A hold begins with the step that takes the
- * linked record into a stage that stops bookings, and ends with this record's
- * next step that takes it out of THAT stage, whether or not the new stage
- * stops bookings too (out, then to a check). A step between two such stages
- * that no step of this type put the record in is a taking step; one that a
- * later step takes it out of again ends one hold and begins the next.
+ * The rule (review round 3): a record holds the bookable record from the move
+ * that takes it out until the move that gives it back or passes it on. The
+ * move that brought the record to its stage decides, not what may follow:
+ * - into a stopped stage from a free one takes; out of the stopped stages
+ *   gives back; a move without a step changes nothing; cancelling lets go;
+ * - between two stopped stages a record that does not hold takes. One that
+ *   holds passes it on, unless the step is on the way to its own give-back
+ *   (made ready, then out): then it goes on holding. A later step back to
+ *   where the record has been (an undo) is no such way;
+ * - a stage after which the record never moves the other one holds nothing;
+ * - a stage reached both holding and not holding is `unclear`: such a design
+ *   is refused. One that is live already holds there, unless a step of its
+ *   own let go on the way into the stage.
  */
 export function holdSteps<M extends HoldMove>(
   steps: readonly HoldStep<M>[],
   moves: readonly M[],
   blocked: ReadonlySet<string>,
 ): {
+  /** Also the steps that go on holding, which are among `gives` too. */
   readonly takes: readonly M[];
   readonly gives: readonly M[];
+  /** The takes of a record that had let go before. */
+  readonly again: readonly M[];
   readonly states: readonly string[];
+  readonly unclear: UnclearHold<M> | null;
 } {
+  const own = (of: readonly HoldStep<M>[]) => of.map((s) => s.own);
   const into = steps.filter((s) => blocked.has(s.to));
   const between = into.filter((s) => blocked.has(s.from));
-  const cancels = moves.filter((m) => m.cancels);
-  const free = new Set([
-    ...into.filter((s) => !blocked.has(s.from)).map((s) => s.own.from),
-    ...steps.filter((s) => !blocked.has(s.to)).map((s) => s.own.to),
-    ...cancels.map((m) => m.to),
-  ]);
-  const stepping = new Set(steps.map((s) => s.own));
-  /** The type's states reached after `step` before it steps again. */
-  const after = (step: HoldStep<M>) => {
-    const seen = new Set(free.has(step.own.to) ? [] : [step.own.to]);
+  const first = own(into.filter((s) => !blocked.has(s.from)));
+  const back = own(
+    steps.filter((s) => blocked.has(s.from) && !into.includes(s)),
+  );
+  const stepping = new Set([...own(into), ...back]);
+  const plain = moves.filter((m) => !stepping.has(m) && !m.cancels);
+  const reach = (
+    from: Iterable<string>,
+    over: readonly M[],
+    without?: string,
+  ) => {
+    const seen = new Set([...from].filter((state) => state !== without));
     for (const state of seen)
-      for (const m of moves)
-        if (m.from === state && !stepping.has(m) && !free.has(m.to))
-          seen.add(m.to);
+      for (const m of over)
+        if (m.from === state && m.to !== without) seen.add(m.to);
     return seen;
   };
-  const takesOut = (next: HoldStep<M>, step: HoldStep<M>) =>
-    next.from === step.to && after(step).has(next.own.from);
-  const ends = between.filter((s) => into.some((one) => takesOut(s, one)));
-  const takes = into
-    .filter((s) => !ends.includes(s) || steps.some((one) => takesOut(one, s)))
-    .map((s) => s.own);
-  const gives = [
-    ...steps.filter((s) => blocked.has(s.from) && !blocked.has(s.to)),
-    ...ends,
-  ].map((s) => s.own);
-  return { takes, gives, states: holdStates(takes, gives, moves) };
+
+  // Where a record surely does not hold: where it begins, and where it let go.
+  const taken = new Set(own(into).map((m) => m.to));
+  const starts = new Set(
+    [...first, ...moves]
+      .map((m) => m.from)
+      .filter(
+        (state) =>
+          !taken.has(state) &&
+          (first.some((m) => m.from === state) ||
+            !moves.some((m) => m.to === state)),
+      ),
+  );
+  const begun = reach(starts, moves);
+  for (const { own: m } of between)
+    if (!begun.has(m.from) && !taken.has(m.from)) starts.add(m.from);
+  const letGo = new Set([
+    ...back.map((m) => m.to),
+    ...moves.filter((m) => m.cancels).map((m) => m.to),
+  ]);
+
+  let held = new Set<string>();
+  let free = new Set<string>();
+  let retakes: M[] = [];
+  let onward: M[] = [];
+  let passes: M[] = [];
+  let unsure: UnclearHold<M> | null = null;
+  // Each round knows at least the stages let go in of the one before.
+  for (let round = 0; round <= moves.length * 2 + 2; round += 1) {
+    free = reach(
+      [...starts, ...letGo],
+      plain.filter((m) => !first.some((take) => take.to === m.to)),
+    );
+    const isFree = (state: string) =>
+      starts.has(state) ||
+      letGo.has(state) ||
+      (free.has(state) && !held.has(state));
+    retakes = own(between).filter((m) => isFree(m.from));
+    const roots = [...first, ...retakes].map((m) => m.to);
+    onward = [];
+    passes = [];
+    unsure = null;
+    const seen = new Set(roots);
+    for (const state of seen)
+      for (const m of moves) {
+        if (m.from !== state) continue;
+        if (plain.includes(m)) {
+          if (!starts.has(m.to) && !letGo.has(m.to)) seen.add(m.to);
+          continue;
+        }
+        const step = between.find((s) => s.own === m);
+        if (!step || retakes.includes(m)) continue;
+        // Where another way there leaves it free, this one lets go too.
+        const later = free.has(m.to)
+          ? []
+          : steps.filter(
+              (s) => s.from === step.to && reach([m.to], plain).has(s.own.from),
+            );
+        const goesBack = (to: string) =>
+          starts.has(to) || !reach(roots, moves, to).has(m.to);
+        const goesOn = (to: string) =>
+          !starts.has(to) &&
+          !(reach(roots, moves, m.to).has(to) && reach([to], moves).has(m.to));
+        const doubtful = later.find(
+          ({ own: { to }, ...s }) => !goesBack(to) || !blocked.has(s.to),
+        );
+        if (later.some((s) => goesOn(s.own.to)) || doubtful) {
+          if (!later.some((s) => goesOn(s.own.to)))
+            unsure ??= {
+              stage: m.to,
+              holding: m,
+              free: doubtful!.own,
+              why: 'back',
+            };
+          onward.push(m);
+          seen.add(m.to);
+        } else passes.push(m);
+      }
+    const known = letGo.size;
+    for (const m of passes) letGo.add(m.to);
+    const same = held.size === seen.size && [...seen].every((s) => held.has(s));
+    held = seen;
+    if (same && known === letGo.size) break;
+  }
+
+  // A record that never moves the other one again holds nothing.
+  const states = [...held].filter((state) =>
+    [...reach([state], plain)].some((s) =>
+      [...stepping].some((m) => m.from === s),
+    ),
+  );
+  const holds = new Set(states);
+  const takes = [...first, ...retakes, ...onward];
+  const gives = [...back, ...passes, ...onward];
+  const after = reach(
+    [...back, ...passes].map((m) => m.to),
+    plain,
+  );
+  const unclear = (): UnclearHold<M> | null => {
+    if (!gives.length) return null;
+    if (unsure) return unsure;
+    for (const stage of new Set([...states, ...letGo, ...starts])) {
+      if (
+        ![...reach([stage], plain)].some((s) =>
+          [...stepping].some((m) => m.from === s),
+        )
+      )
+        continue;
+      const ins = moves.filter((m) => m.to === stage);
+      const holding = ins.find(
+        (m) => takes.includes(m) || (plain.includes(m) && holds.has(m.from)),
+      );
+      const loose = ins.find(
+        (m) =>
+          m.cancels ||
+          (gives.includes(m) && !takes.includes(m)) ||
+          (plain.includes(m) && free.has(m.from) && !holds.has(m.from)),
+      );
+      if (holding && (loose || starts.has(stage)))
+        return { stage, holding, free: loose ?? null, why: 'both' };
+    }
+    for (const stage of states)
+      if ([...reach([stage], moves)].every((state) => holds.has(state)))
+        return {
+          stage,
+          holding: moves.find((m) => m.to === stage)!,
+          free: null,
+          why: 'never',
+        };
+    return null;
+  };
+  return {
+    takes,
+    gives,
+    again: [...first, ...retakes].filter(
+      (m) => after.has(m.from) && !starts.has(m.from),
+    ),
+    states,
+    unclear: unclear(),
+  };
 }
 
 /** The states of a type, by its state field, in which it cannot be booked. */
@@ -158,6 +274,8 @@ interface Move extends HoldMove {
   readonly waits: ReadonlyMap<string, readonly Wait[]>;
   readonly step?: { readonly relationId: string; readonly move: string };
   readonly id: string;
+  /** Its action was taken off: nobody can press it. */
+  readonly retired: boolean;
 }
 interface Type {
   readonly entityId: string;
@@ -173,11 +291,9 @@ function typeOf(revision: unknown, machine: Json): Type {
   const operations = rows(revision, 'operations').filter(live);
   const moves = rows(machine, 'transitions').map((transition): Move => {
     const id = String(transition.transitionId);
-    const own = operations
-      .filter(
-        (op) => target((op.effect as Json | undefined)?.transition) === id,
-      )
-      .map((op) => String(op.operationId));
+    const isOwn = (op: Json) =>
+      target((op.effect as Json | undefined)?.transition) === id;
+    const own = operations.filter(isOwn).map((op) => String(op.operationId));
     const waits = new Map<string, Wait[]>();
     const add = (relationId: string, wait: Wait) =>
       waits.set(relationId, [...(waits.get(relationId) ?? []), wait]);
@@ -212,6 +328,7 @@ function typeOf(revision: unknown, machine: Json): Type {
       from: target(transition.fromState),
       to: target(transition.toState),
       cancels: transition.meaning === 'cancels',
+      retired: !own.length && rows(revision, 'operations').some(isOwn),
       waits,
       ...(step && moved
         ? {
@@ -245,6 +362,100 @@ const either = (labels: readonly string[]) =>
   labels.length <= 1
     ? (labels[0] ?? '')
     : `${labels.slice(0, -1).join(', ')} or ${labels.at(-1)!}`;
+
+/** What the steps of one type do to the record one of its links names. */
+function holdsOver(
+  a: Type,
+  b: Type,
+  link: string,
+  blocked: ReadonlySet<string>,
+) {
+  const moves = a.moves.filter((move) => !move.retired);
+  return holdSteps(
+    moves.flatMap((own) => {
+      const step =
+        own.step?.relationId === link
+          ? b.moves.find((m) => m.id === own.step!.move)
+          : undefined;
+      return step ? [{ own, from: step.from, to: step.to }] : [];
+    }),
+    moves,
+    blocked,
+  );
+}
+
+function unclearProblem(
+  a: Type,
+  b: Type,
+  { stage, holding, free, why }: UnclearHold<Move>,
+): { readonly subject: string; readonly rule: string } {
+  const on = `on ${a.label}`;
+  const at = a.name(stage);
+  if (why === 'never')
+    return {
+      subject: holding.id,
+      rule: `“${holding.label}” ${on} leaves the linked ${b.label} held in ${at}, and no action after it ever lets it go. Put a linked step that gives the ${b.label} back on an action after ${at}.`,
+    };
+  if (why === 'back')
+    return {
+      subject: free!.id,
+      rule: `After “${holding.label}” ${on} nobody could tell whether the record still holds its ${b.label}: “${free!.label}” may go on from ${at} or back. Take the linked step off “${free!.label}”, or let “${holding.label}” lead to a stage of its own.`,
+    };
+  // The action without a step is the one to change, else the one that lets go.
+  const change = holding.step || !free ? (free ?? holding) : holding;
+  return {
+    subject: change.id,
+    rule: `A record of ${a.label} in ${at} could hold its ${b.label} or not: ${
+      free
+        ? `after “${holding.label}” it does, after “${free.label}” it does not`
+        : `it starts there without it, and after “${holding.label}” it still holds it`
+    }. Nobody could tell which. Change “${change.label}” ${on}: ${
+      change.step
+        ? ''
+        : `give it a linked step that moves the ${b.label} too, or `
+    }let it lead to a stage of its own.`,
+  };
+}
+
+/**
+ * A design in which nobody could tell when a record holds the one it links
+ * to, or in which two wait for each other for good; one sentence, or null.
+ */
+export function recordHoldProblem(
+  revision: unknown,
+): { readonly subject: string; readonly rule: string } | null {
+  const machines = rows(revision, 'stateMachines').filter(live);
+  const typeFor = (entityId: string) => {
+    const machine = machines.find((m) => target(m.entity) === entityId);
+    return machine ? typeOf(revision, machine) : null;
+  };
+  const stepping = new Set(
+    machines.flatMap((machine) =>
+      rows(machine, 'transitions').flatMap((t) =>
+        rows(t, 'linkedSteps')
+          .filter((step) => step.operationKind === 'move')
+          .map((step) => String(step.relationId)),
+      ),
+    ),
+  );
+  for (const relation of rows(revision, 'relations').filter(live)) {
+    if (!stepping.has(String(relation.relationId))) continue;
+    const [a, b] = [
+      typeFor(target(relation.sourceEntity)),
+      typeFor(target(relation.targetEntity)),
+    ];
+    if (!a || !b) continue;
+    const blocked = blockedStatesOf(
+      rows(revision, 'operations'),
+      b.entityId,
+      b.stateField,
+    );
+    if (!blocked.size) continue;
+    const { unclear } = holdsOver(a, b, String(relation.relationId), blocked);
+    if (unclear) return unclearProblem(a, b, unclear);
+  }
+  return mutualWaitProblem(revision);
+}
 
 /**
  * Two records of a design that would wait for each other for good, in one
@@ -314,14 +525,10 @@ function pairProblem(
     move.step?.relationId === link
       ? b.moves.find((m) => m.id === move.step!.move)
       : undefined;
-  const { gives, states } = holdSteps(
-    a.moves.flatMap((own) => {
-      const step = movedBy(own);
-      return step ? [{ own, from: step.from, to: step.to }] : [];
-    }),
-    a.moves,
-    blocked,
-  );
+  const held = holdsOver(a, b, link, blocked);
+  const { states } = held;
+  // A step that goes on holding is refused like any other that takes.
+  const gives = held.gives.filter((move) => !held.takes.includes(move));
   const holds = new Set(states);
   const unmet = (move: Move, by: string | null, state: string) =>
     (by === null ? [] : (move.waits.get(by) ?? [])).find(
