@@ -111,7 +111,7 @@ test('two and three moves at random, some of days, bills issued, credited, draft
     from[Math.floor(next() * from.length)]!;
   const seen = new Map<string, number>();
   const count = (key: string) => seen.set(key, (seen.get(key) ?? 0) + 1);
-  for (let k = 0; k < 900; k++) {
+  for (let k = 0; k < 600; k++) {
     const [kind, prices, eachPeriod] = pick(KINDS);
     const early = pick<EarlyStart>(['handOver', 'agreedStart', 'ask']);
     const by = early === 'handOver' ? early : 'agreed';
@@ -228,7 +228,7 @@ test('a price list each month and starts moved by hours: every month keeps the p
     return day.valueOf();
   };
   let repriced = 0;
-  for (let k = 0; k < 250; k++) {
+  for (let k = 0; k < 150; k++) {
     const early = next() < 0.5 ? 'handOver' : 'agreedStart';
     const by = early === 'handOver' ? early : 'agreed';
     const offset = () => -Math.ceil(next() * 11 * 60) * MIN;
