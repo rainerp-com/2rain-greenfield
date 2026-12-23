@@ -158,6 +158,8 @@ export interface SurfaceRuntimeServerOptions {
     readonly where: string;
     readonly fence: number | null;
   }) => Promise<boolean>;
+  /** How long opening a page keeps trying while a go-live is the cause. */
+  readonly goLivePatienceMs?: number;
   readonly selectedDemoActor?: (
     cookie: string | undefined,
   ) => 'buyer' | 'manager';
@@ -396,6 +398,7 @@ export function createSurfaceRuntimeServer(
           options.roleGuide,
           tourMemory,
           options.pageFailed,
+          options.goLivePatienceMs,
         );
       // FILL-FROM-FILE-2: forms draw the button only when this request is
       // served beside the composed fill route.
@@ -428,6 +431,7 @@ async function handleRequest(
   roleGuide?: RoleGuideSource,
   tourMemory: GuideTourMemory = { tasks: new Map() },
   pageFailed?: SurfaceRuntimeServerOptions['pageFailed'],
+  goLivePatienceMs = 8_000,
 ): Promise<void> {
   response.setHeader('cache-control', 'no-store');
   response.setHeader(
@@ -460,22 +464,51 @@ async function handleRequest(
     firstFence ??= view.pointer.fence;
     return view;
   };
-  const failedPage = async (
-    error: unknown,
-    where: string,
-    otherwise: () => SurfaceRuntimeResponse,
-  ): Promise<SurfaceRuntimeResponse> => {
+  // One failure is asked about, and logged, once.
+  const asked = new Map<unknown, boolean>();
+  const goLiveCaused = async (error: unknown, where: string) => {
     // Signed out, or an identity the request may not choose: a real refusal.
     if (
       error instanceof AuthenticationRequiredError ||
       error instanceof UntrustedIdentityInputError
     )
-      return otherwise();
+      return false;
+    const known = asked.get(error);
+    if (known !== undefined) return known;
     const updating =
       (await pageFailed?.({ error, where, fence: firstFence }).catch(
         () => false,
       )) === true;
-    if (!updating) return otherwise();
+    asked.set(error, updating);
+    return updating;
+  };
+  // BATCH-254: when the policy or the release changes more than once around a
+  // go-live, a page can meet it on both of the snapshot's two attempts. Opening
+  // a page changes nothing: it is read again, each time whole and under the
+  // policy then current, while a go-live is the cause and time is left.
+  const readThroughGoLive = async <T>(read: () => Promise<T>): Promise<T> => {
+    let until: number | undefined;
+    for (;;)
+      try {
+        return await read();
+      } catch (error) {
+        until ??= Date.now() + goLivePatienceMs;
+        if (
+          request.method !== 'GET' ||
+          Date.now() >= until ||
+          response.destroyed ||
+          !(await goLiveCaused(error, 'page'))
+        )
+          throw error;
+        await new Promise((next) => setTimeout(next, 250));
+      }
+  };
+  const failedPage = async (
+    error: unknown,
+    where: string,
+    otherwise: () => SurfaceRuntimeResponse,
+  ): Promise<SurfaceRuntimeResponse> => {
+    if (!(await goLiveCaused(error, where))) return otherwise();
     response.setHeader('retry-after', '5');
     return renderAppBeingUpdated(
       request.method === 'GET'
@@ -1762,16 +1795,18 @@ async function handleRequest(
               ),
             )
         : readSnapshot
-          ? await readSnapshot((finishReads) =>
-              entry.run({ headers: request.headers }, (view) =>
-                renderSurfaceRuntimeWithData(
-                  (pageView = seen(view)),
-                  url.href,
-                  pageGateways,
-                  null,
-                  {
-                    finishReads,
-                  },
+          ? await readThroughGoLive(() =>
+              readSnapshot((finishReads) =>
+                entry.run({ headers: request.headers }, (view) =>
+                  renderSurfaceRuntimeWithData(
+                    (pageView = seen(view)),
+                    url.href,
+                    pageGateways,
+                    null,
+                    {
+                      finishReads,
+                    },
+                  ),
                 ),
               ),
             )

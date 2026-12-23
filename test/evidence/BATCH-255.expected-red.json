@@ -60,8 +60,8 @@
       "name": "b255-reason-lost-to-names",
       "claim": "A line that is not billed says why, however long its name and its record’s name are.",
       "file": "packages/postgres-provider/src/docgen-bill.ts",
-      "original": "  if (!said.length) {\n    const briefly",
-      "replacement": "  if (said.length > refusals.length) {\n    const briefly",
+      "original": "  if (!said.length) {\n    const end",
+      "replacement": "  if (said.length > refusals.length) {\n    const end",
       "test": {
         "files": ["test/unit/priced-supply.test.ts"],
         "namePattern": "^one line with very long names still says why it was not billed$"

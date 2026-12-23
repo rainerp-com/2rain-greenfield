@@ -70,11 +70,7 @@ test('a shipment comes back at what it left at and its money goes back', async (
       amount: '35',
     });
     await issue(o);
-    await applyTo(
-      o,
-      `Order 1, whole · ${invoice.number} · CAD 35.00`,
-      '35.00',
-    );
+    await applyTo(o, `Order 1, whole · ${invoice.number} · CAD 35.00`, '35.00');
     mark('bought, shipped, billed and paid');
 
     await takeBack(o, slip, 'CAD 17.50');

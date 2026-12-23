@@ -288,13 +288,15 @@ export async function executeBillTime(
   /** What it takes to read a sentence about this record's time. */
   const told = [source.entityId, timeQuery.queryId];
   const OF_TIME = 'Ask someone who may see the time on this record.';
+  const OF_TIME_AND_BILL =
+    'Ask someone who may see the time on this record and that invoice.';
   const ofTime = (
     text: string,
     plain: string,
     also: readonly string[] = [],
   ): PressSentence => ({
     text,
-    plain: `${plain} ${OF_TIME}`,
+    plain: `${plain} ${also.length ? OF_TIME_AND_BILL : OF_TIME}`,
     about: [...told, ...also],
   });
   const describe = entityOf(issue.item.lines.entityId).columns.find(

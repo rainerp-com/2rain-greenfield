@@ -41,10 +41,13 @@ test('a repair job is billed for its lines and its clocked time, and paid', asyn
       await o.fill('Person', 'Terry Tech');
       await o.press('Save');
       mark('company, item, people and selling rate');
-      const { job, technician } = await jobWithTechnician(shop, {
-        company,
-        contact,
-      });
+      const { job, technician, technicianPage } = await jobWithTechnician(
+        shop,
+        {
+          company,
+          contact,
+        },
+      );
       // CAD 36.00 an hour is one cent a second, so the cost can be checked.
       await o.visit(job.address);
       await task(o, 'Add a pay rate', {
@@ -124,15 +127,22 @@ test('a repair job is billed for its lines and its clocked time, and paid', asyn
       });
       mark('books agree');
 
-      // The technician's role opens no invoice: a refusal page answers.
+      // The technician's role opens no invoice. The menu names the list; the
+      // list and the invoice's own address both answer with a refusal page.
+      await ownList(o, 'Customer invoices');
+      const list = o.address();
       await shop.unwatched(async () => {
         technician.stop();
-        await ownList(technician, 'Customer invoices').catch(() => undefined);
-        assert.doesNotMatch(
-          await technician.text(),
-          /INV-0|165\.00/u,
-          'the technician was shown the invoices',
-        );
+        for (const address of [list, invoice.address]) {
+          await technicianPage.goto(address);
+          const shown = await technicianPage.locator('body').innerText();
+          assert.doesNotMatch(
+            shown,
+            /INV-0|165\.00/u,
+            'the technician was shown the invoices',
+          );
+          assert.match(shown, /Company access required/u);
+        }
       }, false);
     },
     { worker: true },

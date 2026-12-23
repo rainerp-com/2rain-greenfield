@@ -720,3 +720,11 @@ test('a discount is recognised from the rules, also through a computed value', (
   assert.deepEqual(pricingBehind(chain, 'a:due'), [rule]);
   assert.deepEqual(pricingBehind(chain, 'a:list'), []);
 });
+
+test('one reason alone is said once, however long its names are', () => {
+  const name = 'Long name '.repeat(70);
+  const text = oneSentenceEach([`Line ${name} was refused.`], [name]);
+  assert.ok(text.length <= 600, String(text.length));
+  assert.equal(text.match(/Line /gu)?.length, 1);
+  assert.match(text, /was refused\.$/u);
+});
