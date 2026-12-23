@@ -1,7 +1,10 @@
 import pg from 'pg';
 import { CUSTOMIZATION_PATCH_KINDS } from '../../../packages/customization/src/patch.js';
 import { changeMemberTitle } from '../../../packages/customization/src/change-member.js';
-import { STAFF_KINDS_NEVER_OPENED } from '../../../packages/postgres-provider/src/staff-review-kinds.js';
+import {
+  STAFF_KINDS_AFTER_OWN_REVIEW,
+  STAFF_KINDS_OPENABLE,
+} from '../../../packages/postgres-provider/src/staff-review-kinds.js';
 import type { StaffRealm } from './staff-protocol.js';
 import { StaffServicesRefusal } from './staff-services.js';
 
@@ -15,6 +18,15 @@ export interface StaffKindsRequest {
   readonly kinds: readonly string[];
   readonly ruling: string;
 }
+
+/** Kinds a set never holds, so the shared titles do not name them. */
+const ALONE_TITLES: Readonly<Record<string, string>> = {
+  addLayoutRevision: 'Changes the layout of a page',
+  addPopupActionRevision: 'Puts an action on a list or page',
+  addPresentationRevision: 'Changes how a page is shown',
+};
+export const kindTitle = (kind: string): string =>
+  ALONE_TITLES[kind] ?? changeMemberTitle({ kind });
 
 const refuse = (sentence: string): never => {
   throw new StaffServicesRefusal(sentence);
@@ -42,9 +54,9 @@ export function staffKindsRequest(
       return refuse(
         `"${kind}" is not a change kind of this version. Nothing was changed.`,
       );
-    if (STAFF_KINDS_NEVER_OPENED.includes(kind))
+    if (!STAFF_KINDS_OPENABLE.includes(kind))
       return refuse(
-        `"${kind}" is never opened or closed this way. Nothing was changed.`,
+        `"${kind}" stays closed: this command cannot open it. Nothing was changed.`,
       );
   }
   return { kinds, ruling };
@@ -119,7 +131,14 @@ export async function runStaffKindsCommand(
         changed.length
           ? `${word} for staff review at ${realm.erpOrigin}, by the ruling "${request.ruling}":`
           : `Nothing changed: every kind named was already ${word.toLowerCase()}.`,
-        ...changed.map((kind) => `  ${kind}: ${changeMemberTitle({ kind })}`),
+        ...changed.map(
+          (kind) =>
+            `  ${kind}: ${kindTitle(kind)}` +
+            (mode === 'open-kinds' &&
+            STAFF_KINDS_AFTER_OWN_REVIEW.includes(kind)
+              ? ' (money, stock or booking: only after its own full review)'
+              : ''),
+        ),
         open.length
           ? `Open now, beside what the ready forms send: ${open.join(', ')}`
           : 'Open now: nothing beside what the ready forms send.',

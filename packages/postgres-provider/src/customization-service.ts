@@ -5889,6 +5889,23 @@ export class PostgresCustomizationService {
           'this change has no current approval; approve it first',
         );
       }
+      // SIGNIN-KINDS-1: a kind closed after it was approved does not go live.
+      if (!upgrade) {
+        const { rows } = await admin.query<{ closed: boolean }>(
+          `SELECT NOT north_star_internal.staff_change_admitted(k.tenant_id,k.environment_id,k.channel,
+                    convert_from(k.payload,'UTF8')::jsonb) AS closed
+             FROM platform.release_activation_preparations p
+             JOIN platform.customization_patches k ON (k.tenant_id,k.environment_id,k.patch_id)
+               =(p.tenant_id,p.environment_id,p.staff_review_patch_id)
+            WHERE (p.tenant_id,p.environment_id,p.preparation_id)=($1,$2,$3)`,
+          [context.tenantId, context.environmentId, approved.preparation_id],
+        );
+        if (rows[0]?.closed)
+          throw new CustomizationServiceRefusal(
+            'CUSTOMIZE_NOT_APPROVED',
+            'this kind of change was closed for staff review after it was approved',
+          );
+      }
       await this.#assertUpgradeBase(context, upgrade);
       // The persisted candidate may have been approved by a previous host.
       const candidate = await this.#loadRelease(

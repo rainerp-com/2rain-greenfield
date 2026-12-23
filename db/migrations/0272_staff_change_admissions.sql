@@ -4,15 +4,28 @@
 -- a signed-in company could do before it. Only the installer writes it, with
 -- `staff open-kinds`, naming the owner's ruling. No grant is widened: the two
 -- readers at the end return kind names only.
+
+-- Never through this table, not even by the installer's command: a set is
+-- judged by its members, a staff role is reviewed alone, and what the owner
+-- keeps closed (2026-12-23, Q4): posting rules, tax, customer links and their
+-- signatures, the rest of access, calculations, automations.
+-- COMPANY-RULES-1 slice 4: `saveLogicBlock` leaves this list there, for its
+-- one shape, asked in staff_member_opened below.
+CREATE FUNCTION north_star_internal.staff_kind_never_opened(kind text) RETURNS boolean
+LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT (kind=ANY(ARRAY['changeSet','saveStaffRole','saveWorkflow','saveLogicBlock',
+    'addPostingRule','endPostingRule','declareOpenItemPosting','declareDocumentTax',
+    'declareCustomerLink','amendSignatureConsent','retireSignatureSlot',
+    'narrowPermission','unNarrowPermission','declarePermissionByName'])) IS NOT FALSE
+$$;
+
 CREATE TABLE north_star_internal.staff_change_admissions (
   tenant_id uuid NOT NULL,
   environment_id uuid NOT NULL,
   -- Every opening and closing is one row; the last one for a kind counts.
   admission_no bigint GENERATED ALWAYS AS IDENTITY,
-  -- Never through this table: a set is judged by its members, a staff role is
-  -- reviewed alone, and a workflow is not a staff review.
   change_kind text NOT NULL CONSTRAINT staff_change_admission_kind CHECK (change_kind ~ '^[a-z][A-Za-z]{2,63}$'
-    AND change_kind NOT IN ('changeSet','saveStaffRole','saveWorkflow')),
+    AND NOT north_star_internal.staff_kind_never_opened(change_kind)),
   opened boolean NOT NULL,
   opened_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   ruling text NOT NULL CONSTRAINT staff_change_admission_ruling CHECK (length(btrim(ruling)) BETWEEN 8 AND 500),
@@ -38,17 +51,14 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
    WHERE latest.opened
 $$;
 
--- Whether one single change is of a kind opened in the table. COMPANY-RULES-1
--- slice 4: `saveLogicBlock` stays closed whatever the table says; that slice
--- puts the one shape it admits in place of its `false`.
+-- Whether one single change is of a kind opened in the table, and not one that
+-- is never opened, whatever the table says. A button that starts a workflow is
+-- an automation, whichever kind carries it.
 CREATE FUNCTION north_star_internal.staff_member_opened(opened text[],member jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
-  SELECT coalesce(CASE member->>'kind'
-    WHEN 'changeSet' THEN false
-    WHEN 'saveStaffRole' THEN false
-    WHEN 'saveWorkflow' THEN false
-    WHEN 'saveLogicBlock' THEN false
-    ELSE member->>'kind'=ANY(opened) END, false)
+  SELECT coalesce(member->>'kind'=ANY(opened)
+    AND NOT north_star_internal.staff_kind_never_opened(member->>'kind')
+    AND member->'target'->>'kind' IS DISTINCT FROM 'workflowStart', false)
 $$;
 
 -- Whether every kind in a change was opened: never a set with one closed member.
@@ -115,7 +125,8 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
               WHERE entity->>'entityId'=member->>'entity')))) IS NOT TRUE)
 $$;
 
-REVOKE ALL ON FUNCTION north_star_internal.staff_open_change_kinds(uuid,uuid),
+REVOKE ALL ON FUNCTION north_star_internal.staff_kind_never_opened(text),
+  north_star_internal.staff_open_change_kinds(uuid,uuid),
   north_star_internal.staff_member_opened(text[],jsonb),
   north_star_internal.staff_change_opened(uuid,uuid,jsonb),
   north_star_internal.staff_form_set_member(jsonb),

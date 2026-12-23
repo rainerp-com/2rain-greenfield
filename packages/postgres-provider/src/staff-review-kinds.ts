@@ -5,7 +5,7 @@ import type { CustomizationPatch } from '../../customization/src/patch.js';
  * kinds below are what a staff review admits with nothing opened; every other
  * kind waits for a row in `staff_change_admissions`, written only by the
  * installer's `staff open-kinds`. The table is empty until the owner says yes.
- * The database asks the same rows itself (migration 0282): one list, two walls.
+ * The database asks the same rows itself (migration 0272): one list, two walls.
  */
 const STAFF_REVIEWABLE: Readonly<Record<string, readonly string[]>> =
   Object.freeze({
@@ -32,15 +32,107 @@ const WITHOUT_STORAGE_REVIEWABLE: readonly string[] = Object.freeze([
 ]);
 
 /**
- * Never opened through the table: a set is judged by its members, a staff role
- * is reviewed alone, and a workflow is not a staff review. `saveLogicBlock` is
- * the place COMPANY-RULES-1 slice 4 fills with its one shape.
+ * Never opened through the table, not even by the installer's command: a set
+ * is judged by its members, a staff role is reviewed alone, and what the owner
+ * keeps closed (2026-12-23, Q4). `staff_kind_never_opened` holds the same
+ * list. `saveLogicBlock` is the place COMPANY-RULES-1 slice 4 fills with its
+ * one shape.
  */
 export const STAFF_KINDS_NEVER_OPENED: readonly string[] = Object.freeze([
   'changeSet',
-  'saveLogicBlock',
   'saveStaffRole',
+  // Automations and calculations.
   'saveWorkflow',
+  'saveLogicBlock',
+  // Posting rules and tax.
+  'addPostingRule',
+  'endPostingRule',
+  'declareOpenItemPosting',
+  'declareDocumentTax',
+  // Customer links and their signatures.
+  'declareCustomerLink',
+  'amendSignatureConsent',
+  'retireSignatureSlot',
+  // The rest of access.
+  'narrowPermission',
+  'unNarrowPermission',
+  'declarePermissionByName',
+]);
+
+/** Owner's Q1 and Q2 (2026-12-23): looks, reports and everyday parts. */
+const EVERYDAY_KINDS = [
+  'addAddressField',
+  'addBoardViewRevision',
+  'addCalculatedDisplayField',
+  'addCalendarResourceRowsRevision',
+  'addCalendarViewRevision',
+  'addChoice',
+  'addDateTimeField',
+  'addDerivedValue',
+  'addDocumentField',
+  'addDocumentTemplateRevision',
+  'addField',
+  'addLayoutRevision',
+  'addLineTable',
+  'addLink',
+  'addLinkedStep',
+  'addMapPlacement',
+  'addMapViewRevision',
+  'addMeasureRevision',
+  'addMeterReading',
+  'addMetricCard',
+  'addPopupActionRevision',
+  'addPresentationRevision',
+  'addRecordTemplateBindingRevision',
+  'addRecordType',
+  'addReportRevision',
+  'addTimeEntries',
+  'addTimelineViewRevision',
+  'addUploadCategory',
+  'addValidation',
+  'addWorkLog',
+  'arrangeLayout',
+  'declareDue',
+  'declareLifecycle',
+  'extendLifecycle',
+  'guardMove',
+  'requireApproval',
+  'retireDocumentTemplate',
+  'saveListView',
+  'setTimeClockRules',
+] as const;
+
+/** Owner's Q3: each opened only after a full review of its own. */
+export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
+  'addBookingSlotTasks',
+  'addRatePlanVersion',
+  'bindRatePlan',
+  'declareBookableResource',
+  'declareBookingClass',
+  'declareBookingSet',
+  'declareBookingSlot',
+  'declareDocumentGeneration',
+  'declareDocumentMatch',
+  'declareItemFlow',
+  'declareJournalCostObject',
+  'declareLabourCost',
+  'declareLineFill',
+  'declareLineStock',
+  'declareOpenItem',
+  'declareOpenItemApplication',
+  'declareOpenItemCarryIn',
+  'declareResourceBlock',
+  'declareResourceEligibility',
+  'declareStockCosts',
+  'declareStructure',
+  'limitBookingStates',
+]);
+
+/** What the installer's command may name. A new kind is on neither list, so
+ * it stays closed until somebody decides (a unit test asks for it). */
+export const STAFF_KINDS_OPENABLE: readonly string[] = Object.freeze([
+  ...EVERYDAY_KINDS,
+  ...STAFF_KINDS_AFTER_OWN_REVIEW,
 ]);
 
 /** The kinds opened for this customer, as the database's reader returned them. */
@@ -66,7 +158,18 @@ export function everyKindOpened(
   opened: OpenedKinds,
 ): boolean {
   const members = change.kind === 'changeSet' ? change.patches : [change];
-  return members.length > 0 && members.every(({ kind }) => opened.has(kind));
+  return (
+    members.length > 0 &&
+    members.every(
+      (member) =>
+        opened.has(member.kind) &&
+        // A button that starts a workflow is an automation (Q4).
+        !(
+          member.kind === 'addPopupActionRevision' &&
+          member.target.kind === 'workflowStart'
+        ),
+    )
+  );
 }
 
 /** A named list, never "any change that happens to need no storage". */
