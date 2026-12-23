@@ -1,78 +1,206 @@
 /**
- * declareStockCosts (scaffolded by scripts/new-change-kind.mjs): the member parses,
- * applies to a record type the owner built, is refused on a first-party
- * record type, and the builder form and the scripted AI drafter propose the
- * same member. The descriptor parity rows (change-kind-descriptors.test.ts)
- * cover its registries.
+ * FREIGHT-COST-1: "Costs on these bills can be added to stock" in Customize.
+ * The member writes, on a supplier bill the owner built, two permissions given
+ * by name only, two person-confirmed ledger operations and their Tasks; it is
+ * refused anywhere else; the compiler refuses the operations off such a bill
+ * or under a permission every "all" role would hold; the Builder's box, its
+ * saved form and the scripted AI drafter give the same member.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import test from 'node:test';
-import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import {
+  normalizeApplicationPackage,
+  STOCK_COST_ARGUMENTS,
+  STOCK_COST_CAPABILITIES,
+  stockCostDeclarationProblem,
+  stockCostSentence,
+} from '../../packages/canonical-model/src/index.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { stockCostsKind } from '../../packages/customization/src/change-kinds/index.js';
+import {
+  additionSummary,
+  additionTable,
+  typedShares,
+  unitCost,
+} from '../../packages/postgres-provider/src/stock-cost-review.js';
 
 type Json = Record<string, unknown>;
 type Request = Parameters<customization.DraftingModel['next']>[0];
 const base = JSON.parse(
-  readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
+  readFileSync('apps/web/release/app.authored.json', 'utf8'),
 ) as Json;
-const EXAMPLE = 'northstar.app:entity.custom_example';
-const recordType = {
-  kind: 'addRecordType',
-  label: 'Example',
-  companyOwnership: 'entityOwned',
-  fields: [{ label: 'Name', type: 'text', required: true }],
+const PARTY = 'northstar.app:entity.party';
+const BILL = 'northstar.app:entity.custom_other_bill';
+const terms = {
+  target: PARTY,
+  prefix: 'OB',
+  paymentLabel: 'Money out',
+  paymentPrefix: 'MO',
+  applicationLabel: 'Pay a bill',
 };
-const member = { kind: 'declareStockCosts', entity: EXAMPLE, label: 'Example' };
+const settlement = (choice: object = {}) =>
+  customization.draftSupplierSettlement(base, 'Other bill', {
+    ...terms,
+    ...choice,
+  });
 const parse = (input: unknown) => {
   const parsed = customization.parseCustomizationPatch(input);
-  assert.equal(parsed.status, 'parsed', JSON.stringify(parsed));
+  assert.equal(parsed.status, 'parsed', JSON.stringify(parsed).slice(0, 400));
   return (parsed as { patch: customization.CustomizationPatch }).patch;
 };
 const apply = (chain: unknown[]) =>
   customization.applyCustomizationPatches(base, chain.map(parse));
-function withExample() {
-  const applied = apply([recordType]);
-  assert.equal(applied.status, 'applied');
+const authoredBy = (chain: unknown[]) => {
+  const applied = apply(chain);
+  assert.equal(
+    applied.status,
+    'applied',
+    JSON.stringify(applied).slice(0, 300),
+  );
   return (applied as { authored: Json }).authored;
-}
+};
+const member = { kind: 'declareStockCosts', entity: BILL };
+const rows = (a: Json, key: string) => (a[key] ?? []) as Json[];
 
-test('declareStockCosts applies to a record type the owner built', () => {
-  assert.equal(apply([recordType, member]).status, 'applied');
+test('declareStockCosts writes two by-name rights, two confirmed operations and their Tasks', () => {
+  const authored = authoredBy([settlement(), member]);
+  for (const act of ['add', 'undo'] as const) {
+    const own = `custom_other_bill_stock_cost_${act}`;
+    const right = rows(authored, 'permissions').find(
+      (p) => p.permissionId === `northstar.app:permission.${own}`,
+    );
+    assert.equal(right?.byNameOnly, true, `${act} is given by name only`);
+    const op = rows(authored, 'operations').find(
+      (o) => o.operationId === `northstar.app:operation.${own}`,
+    );
+    assert.equal(op?.confirmation, 'humanRequired');
+    assert.deepEqual(op?.stockCost, {
+      bindingVersion: 'stockCost/v1',
+      act,
+      entityId: BILL,
+    });
+    const page = rows(authored, 'surfaces').find(
+      (s) => s.surfaceId === 'northstar.app:surface.custom_other_bill_detail',
+    );
+    const task = ((page?.composition as Json).actions as Json[]).find(
+      (a) => a.actionId === `northstar.app:action.${own}`,
+    );
+    const bound = ((task?.steps as Json[])[0]!.bindings as Json[])
+      .map((b) => b.path as string[])
+      .filter((path) => path[0] === 'arguments')
+      .map((path) => path[1]);
+    assert.deepEqual(bound, STOCK_COST_ARGUMENTS[act]);
+  }
+  const compiled = normalizeApplicationPackage(authored as never);
+  assert.equal(stockCostDeclarationProblem(compiled as never), null);
 });
 
-test('declareStockCosts refuses a record type the owner did not build', () => {
-  const firstParty = String(
-    (base.entities as Json[]).find(
-      (e) => !customization.isTenantId(String(e.entityId)),
-    )!.entityId,
+test('declareStockCosts is refused off a supplier bill the owner built, and twice', () => {
+  const refusedWith = (chain: unknown[]) => {
+    const result = apply(chain);
+    assert.equal(result.status, 'refused');
+    return result as { code: string; message: string };
+  };
+  for (const entity of [
+    'northstar.app:entity.vendor_bill',
+    'northstar.app:entity.custom_money_out',
+    'northstar.app:entity.custom_other_bill_lines',
+  ])
+    assert.equal(
+      refusedWith([settlement(), { ...member, entity }]).code,
+      'CUSTOMIZE_STOCK_COSTS_INVALID',
+      entity,
+    );
+  assert.match(
+    refusedWith([settlement(), member, member]).message,
+    /Other bill already adds its costs to stock/u,
   );
-  const refused = apply([{ ...member, entity: firstParty }]);
-  assert.equal(refused.status, 'refused');
+});
+
+test('the compiler refuses the act on another record type, and a right every "all" role would hold', () => {
+  const problem = (change: (pkg: Json) => void) => {
+    const pkg = structuredClone(
+      normalizeApplicationPackage(authoredBy([settlement(), member]) as never),
+    ) as unknown as Json;
+    change(pkg);
+    return stockCostDeclarationProblem(pkg as never)?.subject;
+  };
+  const op = (pkg: Json, act: string) =>
+    rows(pkg, 'operations').find(
+      (o) => (o.stockCost as Json | undefined)?.act === act,
+    )!;
+  const add = 'northstar.app:operation.custom_other_bill_stock_cost_add';
   assert.equal(
-    (refused as { code: string }).code,
-    'CUSTOMIZE_STOCK_COSTS_INVALID',
+    problem((pkg) => {
+      (op(pkg, 'add').stockCost as Json).entityId =
+        'northstar.app:entity.custom_money_out';
+    }),
+    add,
   );
+  assert.equal(
+    problem((pkg) => {
+      delete rows(pkg, 'permissions').find(
+        (p) =>
+          p.permissionId ===
+          'northstar.app:permission.custom_other_bill_stock_cost_add',
+      )!.byNameOnly;
+    }),
+    add,
+    'a role with all permissions would hold the right',
+  );
+  assert.equal(
+    problem((pkg) => {
+      op(pkg, 'undo').confirmation = 'none';
+    }),
+    'northstar.app:operation.custom_other_bill_stock_cost_undo',
+  );
+  assert.equal(
+    problem((pkg) => {
+      pkg.operations = rows(pkg, 'operations').filter(
+        (o) => o !== op(pkg, 'undo'),
+      );
+    }),
+    BILL,
+    'an act without its undo',
+  );
+  assert.equal(new Set(Object.values(STOCK_COST_CAPABILITIES)).size, 2);
+});
+
+test('the Builder’s box, its saved form and the approval’s rebuild agree', () => {
+  const plain = settlement();
+  assert.deepEqual(
+    settlement({ stockCosts: true })!.patches.slice(0, -1),
+    plain!.patches,
+    'without the box nothing changes',
+  );
+  const recorded = customization.preparePatchForRecording(
+    parse(settlement({ stockCosts: true })),
+  );
+  const model = normalizeApplicationPackage(
+    authoredBy([settlement({ stockCosts: true })]) as never,
+  );
+  const saved = customization.pinCompiledPostings(recorded, model as never);
+  assert.deepEqual(customization.savedSupplierSettlement(base, saved), {
+    label: 'Other bill',
+    ...terms,
+    stockCosts: true,
+  });
+  assert.equal(settlement({ stockCosts: 'yes' }), null);
 });
 
 test('declareStockCosts: the builder form and the AI drafter propose the same member', async () => {
-  const definition = normalizeApplicationPackage(withExample());
   const targets = customization.customizationTargets(
-    definition as unknown as Parameters<
-      typeof customization.customizationTargets
-    >[0],
+    normalizeApplicationPackage(
+      authoredBy([settlement()]) as never,
+    ) as unknown as Parameters<typeof customization.customizationTargets>[0],
   );
   const offers = customization.changeKindOffers(stockCostsKind, targets);
-  const index = offers.findIndex(
-    (o) => (o as { entityId: string }).entityId === EXAMPLE,
-  );
-  assert.ok(index >= 0, 'the builder offers the record type');
+  assert.deepEqual(offers, [{ entityId: BILL, label: 'Other bill' }]);
   const input = customization.changeKindFormInput(
     stockCostsKind,
-    offers[index],
-    { label: 'Example' },
+    offers[0],
+    {},
   );
   assert.deepEqual(input, member);
   const [built] = customization.changeKindMembers(
@@ -80,7 +208,6 @@ test('declareStockCosts: the builder form and the AI drafter propose the same me
     input,
     targets,
   );
-
   const seen: Request[] = [];
   const answers = [
     {
@@ -89,20 +216,21 @@ test('declareStockCosts: the builder form and the AI drafter propose the same me
     },
     { name: customization.DRAFT_CUSTOMIZATION_TOOL, input },
   ];
-  const model: customization.DraftingModel = {
-    modelId: 'declare-stock-costs',
-    next(request) {
-      seen.push(request);
-      const answer = answers[seen.length - 1];
-      return Promise.resolve({
-        text: answer ? '' : 'no tool',
-        toolCalls: answer ? [{ id: `c${String(seen.length)}`, ...answer }] : [],
-      });
-    },
-  };
   const result = await customization.draftPatchFromRequest(
-    model,
-    'Add an example bill costs into stock',
+    {
+      modelId: 'declare-stock-costs',
+      next(request) {
+        seen.push(request);
+        const answer = answers[seen.length - 1];
+        return Promise.resolve({
+          text: answer ? '' : 'no tool',
+          toolCalls: answer
+            ? [{ id: `c${String(seen.length)}`, ...answer }]
+            : [],
+        });
+      },
+    },
+    'Let the freight on our other bills count in what the goods cost',
     targets,
     { maximumRepairs: 0 },
   );
@@ -111,4 +239,89 @@ test('declareStockCosts: the builder form and the AI drafter propose the same me
     JSON.stringify(result).slice(0, 400),
   );
   assert.deepEqual(result.patch, built);
+});
+
+test('the review shows every line to the cent and the cost of one unit before and after', () => {
+  const plan = {
+    digest: '',
+    currency: 'CAD',
+    scale: 2,
+    amount: '1000',
+    date: '2026-12-22',
+    stocked: '833',
+    account: '5200',
+    accountLabel: 'Freight',
+    split: 'value',
+    lines: [
+      {
+        movement: 'a',
+        quantity: '3',
+        unit: 'EA',
+        cost: '1000',
+        share: '667',
+        stocked: '500',
+      },
+      {
+        movement: 'b',
+        quantity: '2.5',
+        unit: 'KG',
+        cost: '500',
+        share: '333',
+        stocked: '333',
+      },
+    ],
+    gone: [{ record: 'job', amount: '167' }],
+  };
+  const answer = {
+    act: 'add' as const,
+    words: { a: { item: 'Bolt', document: 'Arrivals GR-1' } },
+  };
+  assert.deepEqual(additionTable(answer as never, plan).rows, [
+    [
+      'Bolt, Arrivals GR-1',
+      '3 EA',
+      '10.00',
+      '6.67',
+      '16.67',
+      '3.333333',
+      '5.556667',
+      '5.00',
+      '1.67',
+    ],
+    [
+      'Product not shown to you, Arrival not shown to you',
+      '2.5 KG',
+      '5.00',
+      '3.33',
+      '8.33',
+      '2.00',
+      '3.332',
+      '3.33',
+      '0.00',
+    ],
+  ]);
+  assert.match(
+    additionSummary(plan),
+    /CAD 10\.00 moves out of 5200 Freight on 2026-12-22: CAD 8\.33 into stock and CAD 1\.67 into cost of sales/u,
+  );
+  assert.equal(unitCost(1n, '3', 0), '0.333333');
+  assert.equal(unitCost(1200n, '4', 0), '300');
+  assert.deepEqual(typedShares(['a', 'b'], '1.5; 2'), ['a=1.5', 'b=2']);
+  for (const typed of ['1.5', '1;2;3', '1,5; 2', '-1; 2', ''])
+    assert.equal(typedShares(['a', 'b'], typed), null, typed);
+});
+
+test('every refusal of the ledger is a sentence', () => {
+  const sql = readFileSync(
+    'db/migrations/0248_stock_cost_additions.sql',
+    'utf8',
+  );
+  const codes = new Set(
+    [...sql.matchAll(/'(stockCost\.[A-Za-z]+)(: %( %)?)?'/gu)].map((m) => m[1]!),
+  );
+  codes.delete('stockCost.reviewChanged');
+  assert.ok(codes.size > 20);
+  for (const code of codes)
+    assert.match(stockCostSentence(`${code}: 1 2`) ?? '', /\.$/u, code);
+  assert.equal(stockCostSentence('ledger.unavailable'), null);
 });

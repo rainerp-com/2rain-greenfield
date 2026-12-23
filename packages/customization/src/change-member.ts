@@ -121,6 +121,8 @@ const KIND_EFFECTS: Readonly<
   declarePermissionByName: PERMISSION,
   // LABOUR-COST-2: two permissions given by name only.
   declareLabourCost: PERMISSION,
+  // FREIGHT-COST-1: two permissions given by name only, and a new posting.
+  declareStockCosts: POSTING,
   saveStaffRole: PERMISSION,
   saveWorkflow: LIFECYCLE,
   saveLogicBlock: NONE,
@@ -195,6 +197,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declarePermissionByName:
     'Gives a record type only to roles that name it, or to all again',
   declareLabourCost: 'Adds pay rates and labour cost',
+  declareStockCosts: 'Lets a bill’s costs be added to stock',
 };
 
 const LABEL_PATHS: readonly (readonly string[])[] = [

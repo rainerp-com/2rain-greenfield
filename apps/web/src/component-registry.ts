@@ -422,6 +422,8 @@ export interface StaffReceiptChoice {
 export interface StaffPayableChoice extends Omit<StaffReceiptChoice, 'goesTo'> {
   readonly paymentLabel: string;
   readonly paymentPrefix: string;
+  /** FREIGHT-COST-1: costs on these bills can be added to stock. */
+  readonly stockCosts?: true;
 }
 export interface StaffReceiptTarget {
   readonly direction?: 'payable' | 'receivable';
@@ -3319,7 +3321,10 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     payable && supplier && !invalid
       ? `<p>Use <strong>${escapeHtml(supplier.label)}</strong> for the supplier on both records. Enter each expense bill manually in <strong>${name}</strong> with number prefix <strong>${billPrefix}</strong>. Issuing a bill debits expense and credits payables.</p>` +
         `<p>Record a payment in <strong>${paymentName}</strong> with number prefix <strong>${paymentPrefix}</strong>. Issuing a payment debits payables and credits cash. Apply it to a bill separately using <strong>${applicationName}</strong>. The company, supplier and currency must match.</p>` +
-        '<p>These records do not move stock, match orders or transfer money through a bank.</p>'
+        (payable.stockCosts
+          ? '<p>These records do not receive goods, match orders or transfer money through a bank.</p>' +
+            `<p>On an issued bill of <strong>${name}</strong> a person can add a cost, such as freight or duty, to the goods it was for. It moves the amount from expense to stock, and to cost of sales for goods already gone, after a review that shows every cent. Two new rights go with it, one to add and one to undo. They are given by name only: you hold them, and nobody else until you name them on a role. It needs a company that keeps stock in the books, and a bill with sales tax is refused.</p>`
+          : '<p>These records do not move stock, match orders or transfer money through a bank.</p>')
       : '';
   const receiptPrefix = escapeHtml(receipt?.prefix ?? '');
   const payingSupplier = invoiceTarget?.direction === 'payable';
@@ -4030,6 +4035,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             `<label>Payment number prefix<input name="previewPaymentPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" required value="${escapeHtml(values?.paymentPrefix ?? '')}"></label>` +
             '<p>Choose different prefixes of up to eight uppercase letters or digits. Start each with a letter.</p>' +
             `<label>Payment application record name<input name="previewAllocation" maxlength="80" required value="${escapeHtml(values ? values.applicationLabel : (receipt?.applicationLabel ?? ''))}"></label>` +
+            `<label><input type="checkbox" name="previewStockCosts" value="yes"${values?.stockCosts ? ' checked' : ''}> Costs on these bills, such as freight or duty, can be added to the goods in stock</label>` +
             '<button type="submit">Preview bills and payments</button></form>'
           : '';
       const payableForm = payableFormFor(
@@ -4268,7 +4274,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             ? `<input type="hidden" name="previewChainTarget" value="${escapeHtml(chain.target)}"><input type="hidden" name="previewChainNext" value="${nextName}">`
             : '') +
           (payable
-            ? `<input type="hidden" name="previewPayableTarget" value="${escapeHtml(payable.target)}"><input type="hidden" name="previewBillPrefix" value="${billPrefix}"><input type="hidden" name="previewPayment" value="${paymentName}"><input type="hidden" name="previewPaymentPrefix" value="${paymentPrefix}"><input type="hidden" name="previewAllocation" value="${applicationName}">`
+            ? `<input type="hidden" name="previewPayableTarget" value="${escapeHtml(payable.target)}"><input type="hidden" name="previewBillPrefix" value="${billPrefix}"><input type="hidden" name="previewPayment" value="${paymentName}"><input type="hidden" name="previewPaymentPrefix" value="${paymentPrefix}"><input type="hidden" name="previewAllocation" value="${applicationName}">${payable.stockCosts ? '<input type="hidden" name="previewStockCosts" value="yes">' : ''}`
             : '') +
           (receipt
             ? `<input type="hidden" name="previewReceiptTarget" value="${escapeHtml(receipt.target)}"><input type="hidden" name="previewReceiptPrefix" value="${receiptPrefix}">${receipt.goesTo ? '<input type="hidden" name="previewReceiptGoesTo" value="bank">' : ''}<input type="hidden" name="previewApplication" value="${applicationName}">` +

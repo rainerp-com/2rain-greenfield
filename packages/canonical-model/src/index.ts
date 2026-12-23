@@ -309,6 +309,7 @@ export * from './posted-charge.js';
 export * from './posted-charge-values.js';
 export * from './time-clock.js';
 export * from './work-log.js';
+export * from './stock-cost.js';
 export * from './linked-step.js';
 export * from './link-set.js';
 export * from './link-set-dependents.js';

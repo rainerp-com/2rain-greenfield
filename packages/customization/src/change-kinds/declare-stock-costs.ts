@@ -1,31 +1,29 @@
 import { z } from 'zod';
-import { applyStockCosts } from '../apply/declare-stock-costs.js';
-import { isTenantId } from '../apply/shared.js';
-import { defineChangeKind, unfinishedApply } from './descriptor.js';
-import { draftId, draftName } from './draft-ids.js';
+import {
+  applyStockCosts,
+  hasStockCosts,
+  stockCostsHosts,
+} from '../apply/declare-stock-costs.js';
+import { defineChangeKind } from './descriptor.js';
+import { draftId } from './draft-ids.js';
 
-/** A record type the owner built, which declareStockCosts can be declared on. */
+/** A supplier bill the owner built that posts to an expense account. */
 export interface StockCostsOffer {
   readonly entityId: string;
   readonly label: string;
 }
 
-/** The persisted member (and the drafter input: the model emits it as is). */
+/** The persisted member, and the drafter input (the model emits it as is). */
 export const StockCostsPatch = z.strictObject({
   kind: z.literal('declareStockCosts'),
   entity: draftId,
-  label: draftName,
 });
 
 export function stockCostsOffers(
   definition: Readonly<Record<string, unknown>>,
 ): StockCostsOffer[] {
-  const entities = (definition.entities ?? []) as readonly Record<
-    string,
-    unknown
-  >[];
-  return entities
-    .filter((entity) => isTenantId(String(entity.entityId)))
+  return stockCostsHosts(definition)
+    .filter((entity) => !hasStockCosts(definition, String(entity.entityId)))
     .map((entity) => ({
       entityId: String(entity.entityId),
       label: String(entity.label),
@@ -33,13 +31,7 @@ export function stockCostsOffers(
     .sort((left, right) => left.label.localeCompare(right.label));
 }
 
-/**
- * Scaffolded by scripts/new-change-kind.mjs. Unfinished on purpose: the
- * descriptor gate (change-kind-descriptors.test.ts) is red until each TODO is
- * replaced and apply is the real apply, no longer wrapped in unfinishedApply.
- * Decide `repairable` yourself (may the AI drafter retry after this
- * refusal?) and add the same answer to EXPECTED_REPAIRABLE by hand.
- */
+/** CHANGE-KIND-SCAFFOLD-1 descriptor: one schema for the form and the drafter. */
 export const stockCostsKind = defineChangeKind({
   kind: 'declareStockCosts',
   upgrade: true,
@@ -47,35 +39,26 @@ export const stockCostsKind = defineChangeKind({
     code: 'CUSTOMIZE_STOCK_COSTS_INVALID',
     repairable: false,
     rules: [
-      'A bill costs into stock names a record type you built. TODO: state every refusal apply produces.',
+      'Choose a supplier bill you built that posts to an expense account. It is refused when the record type is not listed, already adds its costs to stock, or its page already shows the most actions.',
     ],
   },
   replayEntity: (patch) => patch.entity,
   targets: { key: 'stockCostsOffers', offers: stockCostsOffers },
-  apply: unfinishedApply(applyStockCosts),
+  apply: (authored, patch) => applyStockCosts(authored, patch),
   drafter: {
     input: StockCostsPatch,
     guidance:
-      'TODO: when to use declareStockCosts, in plain words, and what it does not do. Choose a record type you built by entity ID. Publishing adds no permissions.',
+      'Use declareStockCosts when an owner wants freight, duty or another cost of getting goods in, billed by the supplier of the goods or by anybody else, to become part of what the received items cost. It adds "Add cost to stock" and "Undo cost added to stock" to the page of a listed supplier bill, and one permission for each, given by name only: no role with all permissions receives them; the owner holds them and a role holds them only when it names them. A person then chooses the amount and the received lines on an issued bill, spreads it by value, by quantity or by typed amounts, sees every cent and confirms. It changes nothing by itself, needs a company that keeps stock in the books, and refuses a bill with sales tax.',
     examples: [
       {
         kind: 'declareStockCosts',
         entity: 'northstar.app:entity.custom_example',
-        label: 'Example',
       },
     ],
   },
   builder: {
-    reviewLabel: (label) => `Bill costs into stock “${label}”`,
-    fields: [
-      {
-        name: 'label',
-        label: 'Name',
-        control: 'text',
-        required: true,
-        maxLength: 80,
-      },
-    ],
+    reviewLabel: (label) => `Costs of “${label}” can be added to stock`,
+    fields: [],
     offerInput: (offer) => ({ entity: (offer as StockCostsOffer).entityId }),
     offerLabel: (offer) => (offer as StockCostsOffer).label,
   },

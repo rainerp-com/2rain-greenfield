@@ -145,6 +145,8 @@ const EXPECTED_REPAIRABLE: Readonly<
   // and a mark, and a refusal means the choice itself is wrong.
   CUSTOMIZE_PERMISSION_BY_NAME_INVALID: false,
   CUSTOMIZE_LABOUR_COST_INVALID: false,
+  // FREIGHT-COST-1: only a listed supplier bill can be named.
+  CUSTOMIZE_STOCK_COSTS_INVALID: false,
 };
 
 test('(b) a drafted outcome is accepted', () => {

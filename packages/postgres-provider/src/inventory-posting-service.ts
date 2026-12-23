@@ -67,6 +67,7 @@ import {
 import type { Pool, PoolClient } from 'pg';
 
 import { INVENTORY_CONTRACT_V1 } from '../../domain/src/inventory/contracts.js';
+import { stockCostSentence } from '../../canonical-model/src/stock-cost.js';
 import {
   canonicalStockTrackingNumber,
   STOCK_TRACKING_NUMBER_MAX_LENGTH,
@@ -12422,6 +12423,8 @@ function baseUnitImmutableDetails(
 
 /** INV-BOOKS-RECEIVE refusals: nothing commits, and the person reads why. */
 const STOCK_BOOKS_REFUSALS: Readonly<Record<string, string>> = {
+  // FREIGHT-COST-1: an arrival whose goods carry a later cost.
+  'stockCost.receiptHasCost': stockCostSentence('stockCost.receiptHasCost')!,
   'billClaim.liveSettlement':
     'Void the bills linked to this receipt before reversing it.',
   'stockAccounting.beforeBooks':

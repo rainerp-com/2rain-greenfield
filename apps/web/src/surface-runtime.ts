@@ -589,9 +589,10 @@ export function savedPayablePrefill(result: {
     ).length !== 1
   )
     return undefined;
-  return Object.fromEntries(
-    terms.map((key) => [key, saved[key] as string]),
-  ) as unknown as StaffPayableChoice & { readonly label: string };
+  return {
+    ...Object.fromEntries(terms.map((key) => [key, saved[key] as string])),
+    ...(saved.stockCosts === true && { stockCosts: true }),
+  } as unknown as StaffPayableChoice & { readonly label: string };
 }
 
 /** The page a step was pressed on, as a link inside this site. */
@@ -2879,6 +2880,7 @@ async function renderSurfaceRuntimeWithDataInContext(
               result.payable?.paymentLabel !== payable?.paymentLabel ||
               result.payable?.paymentPrefix !== payable?.paymentPrefix ||
               result.payable?.applicationLabel !== payable?.applicationLabel ||
+              result.payable?.stockCosts !== payable?.stockCosts ||
               (payable !== undefined &&
                 (result.payableAvailable !== true ||
                   fieldType !== 'text' ||

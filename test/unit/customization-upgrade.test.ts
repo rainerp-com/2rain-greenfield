@@ -608,6 +608,23 @@ const [timeBlock, timeRules] = customization.draftTimeEntries(
   customization.TimeClockRulesPatch,
 ];
 // LABOUR-COST-2: pay rates on a clocked repair order that is a cost object.
+// FREIGHT-COST-1: a supplier bill that posts to expense, and the same retired.
+const supplierBills = applied(base, [
+  customization.draftSupplierSettlement(base, 'Other bill', {
+    target: id('entity.party'),
+    prefix: 'OB',
+    paymentLabel: 'Money out',
+    paymentPrefix: 'MO',
+    applicationLabel: 'Pay a bill',
+  }),
+]) as Base;
+const retiredSupplierBills = structuredClone(supplierBills);
+declaration(
+  retiredSupplierBills,
+  'entities',
+  'entityId',
+  id('entity.custom_other_bill'),
+).lifecycle = 'retired';
 const clockedRepairOrders = applied(repairOrders, [
   changeSet(timeBlock, timeRules),
   {
@@ -1553,17 +1570,16 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),
   },
-  // FREIGHT-COST-1: scaffolded; a retired record type identifies it.
+  // FREIGHT-COST-1: a retired supplier bill identifies it.
   declareStockCosts: {
-    source: repairOrders,
-    conflict: retiredRepairOrders,
+    source: supplierBills,
+    conflict: retiredSupplierBills,
     change: {
       kind: 'declareStockCosts',
-      entity: id('entity.custom_repair_order'),
-      label: 'Example',
+      entity: id('entity.custom_other_bill'),
     },
     code: 'RETIRED_TARGET',
-    subject: id('entity.custom_repair_order'),
+    subject: id('entity.custom_other_bill'),
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 
