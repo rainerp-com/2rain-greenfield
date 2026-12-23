@@ -101,6 +101,7 @@ import {
 import { uncertainFailure } from './task-refusal-certainty.js';
 import {
   actionBookingSlot,
+  actionBookingState,
   bookingCode,
   bookingRefusal,
   bookingReview,
@@ -108,6 +109,8 @@ import {
   bookingVerbWords,
   bookingNotices,
   bookingValue,
+  exchangedFor,
+  exchangeReview,
   firstStepBooking,
   intervalEntry,
   intervalField,
@@ -813,9 +816,12 @@ export function firstStepGuardHolds(
     return true;
   // CANCEL-EFFECTS-1 (ruling 6): Hold, Confirm and Change hours are not
   // offered on a record in a state only cancelling moves reach (the booking
-  // executor refuses them there, BOOKING_OWNER_CANCELLED).
+  // executor refuses them there, BOOKING_OWNER_CANCELLED); nor an exchange.
   const booking = (operation as { booking?: { operation?: string } }).booking;
-  if (booking && BOOKING_LIMITED_COMMANDS.includes(String(booking.operation))) {
+  if (
+    booking &&
+    [...BOOKING_LIMITED_COMMANDS, 'swap'].includes(String(booking.operation))
+  ) {
     const payload = view.projections.operation.payload;
     const field = compiledStateField(payload, entityId);
     const state = field ? record.values[field] : undefined;
@@ -3344,6 +3350,8 @@ interface TaskSession {
     readonly shown: Readonly<Record<string, string>> | null;
     /** UNIT-STOCK-2: the stock a hand-over moves, as shown and confirmed. */
     readonly stock?: StockReview;
+    /** UNIT-EXCHANGE-1: what an exchange does, as it was shown. */
+    readonly exchange?: readonly string[];
     /** BOOKING-TIMES-1: the one instant the booking and its stock take, and
      * the words it was confirmed in. */
     readonly when?: { readonly instant: string | null; readonly words: string };
@@ -4895,7 +4903,7 @@ async function submitTaskStage(
           current.action.presentation.task,
           current.prepared.presentation,
         )
-      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}${current.prepared?.when ? `<p class="composition-task-booking" data-task-when>${h(current.prepared.when.words)}</p>` : ''}${(current.prepared?.stock?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-stock>${h(line)}</p>`).join('')}<dl class="composition-reviewed-inputs">${sourcesReview()}${headerInputs.map((input) => `<div><dt>${h(input.label)}</dt><dd${current.prepared?.shown?.[input.inputId] !== undefined ? ' data-task-reviewed' : ''}>${h(current.prepared?.shown?.[input.inputId] ?? (input.type === 'interval' ? shownInterval(current.inputs[input.inputId] ?? '', bookingZone(current.data)) : shownInput(input, displayInputs[input.inputId] ?? '')))}</dd></div>`).join('')}</dl>${previewRows(figures)}`;
+      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}${current.prepared?.when ? `<p class="composition-task-booking" data-task-when>${h(current.prepared.when.words)}</p>` : ''}${(current.prepared?.exchange ?? []).map((line) => `<p class="composition-task-booking" data-task-exchange>${h(line)}</p>`).join('')}${(current.prepared?.stock?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-stock>${h(line)}</p>`).join('')}<dl class="composition-reviewed-inputs">${sourcesReview()}${headerInputs.map((input) => `<div><dt>${h(input.label)}</dt><dd${current.prepared?.shown?.[input.inputId] !== undefined ? ' data-task-reviewed' : ''}>${h(current.prepared?.shown?.[input.inputId] ?? (input.type === 'interval' ? shownInterval(current.inputs[input.inputId] ?? '', bookingZone(current.data)) : shownInput(input, displayInputs[input.inputId] ?? '')))}</dd></div>`).join('')}</dl>${previewRows(figures)}`;
   const confirmLabel = () => {
     const declared =
       current.action.presentation?.task?.confirmation.confirmLabel;
@@ -4945,10 +4953,19 @@ async function submitTaskStage(
   const move = statableMove(
     current.action,
     firstStepBooking(view, current.action),
+    actionBookingState(current.data.bookings, current.action),
   );
   let whenProblem = '';
   /** The unit a booking sentence names: the booking's, or the one chosen. */
   const bookingUnitWords = (slot: string) => {
+    // An exchange is refused because of the other unit, so it is named.
+    const other = exchangedFor(current.action, current.inputs);
+    if (other !== null)
+      return (
+        Object.entries(current.labels ?? {}).find(
+          ([inputId]) => current.inputs[inputId] === other,
+        )?.[1] || 'The other one'
+      );
     try {
       return String(bookingValue(current.data.bookings, slot, 'resource'));
     } catch {
@@ -5407,6 +5424,31 @@ async function submitTaskStage(
           () =>
             `<div role="alert" data-task-review-refusal><p>${h(reviewed.message)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>${back}`,
         );
+      // UNIT-EXCHANGE-1: what goes out, what comes back and for how long; not
+      // free for the rest of the time is said here, with the reason.
+      const exchange = await exchangeReview(
+        view,
+        current.action,
+        current.data.bookings,
+        current.data.record.recordId,
+        current.data.scope,
+        inputs,
+        (v, request) => gateways.queryGateway.invoke(v, request),
+        (fieldId) => presentedField(view, fieldId)?.kind === 'textFieldType',
+        Date.now(),
+      ).catch(() => ({
+        refusal:
+          'Whether the other one is free could not be read just now. Nothing was changed. Try again.',
+      }));
+      if (generation !== current.preparation || current.confirmed)
+        return taskDocument(() =>
+          compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
+        );
+      if (exchange && 'refusal' in exchange)
+        return taskDocument(
+          () =>
+            `<div role="alert" data-task-review-refusal><p>${h(exchange.refusal)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>${back}`,
+        );
       const stock = await stockReview(
         view,
         current.action,
@@ -5415,6 +5457,7 @@ async function submitTaskStage(
         current.data.scope,
         gateways,
         (fieldId) => presentedField(view, fieldId)?.kind === 'textFieldType',
+        inputs,
       ).catch((failure: unknown) => ({
         refusal:
           bookingRefusal(
@@ -5426,7 +5469,9 @@ async function submitTaskStage(
               role: 'booking',
               zone: bookingZone(current.data),
               pinnedDeadline: null,
-              verb: bookingVerbWords('change'),
+              verb: bookingVerbWords(
+                firstStepBooking(view, current.action)?.operation ?? 'change',
+              ),
               handedOverAt: null,
               states: null,
             },
@@ -5475,6 +5520,7 @@ async function submitTaskStage(
             ? Object.freeze({ ...reviewed.shown })
             : null,
         ...(stock ? { stock } : {}),
+        ...(exchange ? { exchange: exchange.lines } : {}),
         ...(move
           ? {
               when: {
@@ -6458,14 +6504,17 @@ async function submitTaskStage(
 
 /** BOOKING-TIMES-1: one optional time, the zone named under it. */
 function renderWhenInput(
-  operation: 'start' | 'return',
+  operation: 'start' | 'return' | 'swap',
   typed: { readonly at: string; readonly offset: string },
   zone: string | null,
   problem: string,
   focus: boolean,
 ): string {
-  const label =
-    operation === 'start' ? 'When it was handed over' : 'When it came back';
+  const label = {
+    start: 'When it was handed over',
+    return: 'When it came back',
+    swap: 'When they were exchanged',
+  }[operation];
   const errorId = `${WHEN_AT}-error`;
   const offsets = repeatedOffsets(typed.at, zone);
   const invalid = problem

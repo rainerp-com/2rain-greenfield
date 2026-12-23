@@ -17,11 +17,16 @@ import {
   offsetLabel,
   resolveTypedEntry,
 } from '../../../packages/canonical-model/src/date-time-field.js';
-import type { SurfaceComposition } from '../../../packages/canonical-model/src/index.js';
+import {
+  BOOKING_AVAILABILITY_BINDING,
+  type SurfaceComposition,
+} from '../../../packages/canonical-model/src/index.js';
 import {
   BookingOwnerLiveSchema,
   BookingIntervalValue,
+  ResourceAvailabilityAnswer,
   type LiveBooking,
+  type ResourceAvailability,
 } from '../../../packages/canonical-model/src/booking-binding-schema.js';
 import {
   registeredSemanticQueryFromPinnedView,
@@ -83,6 +88,17 @@ export function usesBookingValues(composition: SurfaceComposition): boolean {
 /** The slot an action reads its booking from (its first booking value). */
 export function actionBookingSlot(action: Action): string | null {
   return actionBookingValues(action)[0]?.slotId ?? null;
+}
+
+/** The live state of the booking a Task acts on, or null. */
+export function actionBookingState(
+  bookings: LiveBookings | undefined,
+  action: Action,
+): string | null {
+  const slotId = actionBookingSlot(action);
+  return slotId && bookings?.status === 'ready'
+    ? (bookings.slots.get(slotId)?.state ?? null)
+    : null;
 }
 
 interface SlotBinding {
@@ -362,6 +378,7 @@ function bookingReviewVerb(operation: string): string {
         return: 'returned',
         cancel: 'cancelled',
         changeInterval: 'changed',
+        swap: 'exchanged',
       } as Record<string, string>
     )[operation] ?? 'confirmed'
   );
@@ -438,6 +455,8 @@ export async function stockReview(
     readonly queryGateway: Pick<SemanticQueryGateway, 'invoke'>;
   },
   isText: (fieldId: string) => boolean,
+  /** What the person entered: the other unit of an exchange. */
+  inputs: Readonly<Record<string, string>> = {},
 ): Promise<StockReview | { readonly refusal: string } | null> {
   const catalog = parsePinnedOperationCatalog(
     view.projections.operation.payload,
@@ -447,7 +466,13 @@ export async function stockReview(
   for (const step of action.steps) {
     const booking = (
       catalog.find((op) => op.operationId === step.operation.targetId) as
-        | { booking?: { slotId?: string; stock?: { operationId: string } } }
+        | {
+            booking?: {
+              slotId?: string;
+              operation?: string;
+              stock?: { operationId: string };
+            };
+          }
         | undefined
     )?.booking;
     if (!booking?.stock || !booking.slotId || !scope) continue;
@@ -457,10 +482,13 @@ export async function stockReview(
       recordId,
       String(bookingValue(bookings, booking.slotId, 'bookingId')),
       scope,
+      exchangedFor(action, inputs) ?? undefined,
     );
     if (!moved) {
       lines.push(
-        'This moves no stock: the unit went out before its role moved stock.',
+        booking.operation === 'swap'
+          ? 'This moves no stock: nothing was handed over yet. The hand-over will move the other one.'
+          : 'This moves no stock: the unit went out before its role moved stock.',
       );
       continue;
     }
@@ -477,22 +505,200 @@ export async function stockReview(
           ).catch(() => null)
         : null;
     };
-    const [item, from, to] = [
-      await name(moved.item),
-      await name(moved.from),
-      await name(moved.to),
-    ];
-    if (!item || !from || !to)
-      return {
-        refusal:
-          'You cannot see the item or the places this moves stock between, so it cannot be confirmed here. Ask whoever manages roles.',
-      };
-    lines.push(
-      `Stock: ${moved.quantity} ${moved.unit} of ${item} moves from ${from} to ${to}.`,
-    );
+    // An exchange says both: the one that comes back, then the one that goes.
+    for (const move of [moved, ...(moved.goesOut ? [moved.goesOut] : [])]) {
+      const [item, from, to] = [
+        await name(move.item),
+        await name(move.from),
+        await name(move.to),
+      ];
+      if (!item || !from || !to)
+        return {
+          refusal:
+            'You cannot see the item or the places this moves stock between, so it cannot be confirmed here. Ask whoever manages roles.',
+        };
+      lines.push(
+        `${booking.operation !== 'swap' ? 'Stock' : move === moved && moved.goesOut ? 'Comes back to stock' : 'Leaves stock'}: ${move.quantity} ${move.unit} of ${item} moves from ${from} to ${to}.`,
+      );
+    }
     args[step.stepId] = moved.arguments;
   }
   return lines.length ? { lines, arguments: args } : null;
+}
+
+/** The other unit an exchange Task names: what its input holds, or null. */
+export function exchangedFor(
+  action: Action,
+  inputs: Readonly<Record<string, string>>,
+): string | null {
+  const value = action.steps[0]?.bindings.find(
+    (b) => b.path.join('.') === 'arguments.replacementResourceId',
+  )?.value;
+  return value?.source === 'input' ? inputs[value.inputId] || null : null;
+}
+
+/**
+ * UNIT-EXCHANGE-1: an exchange in words before anybody confirms it: what goes
+ * out, what comes back, for how long, and that nothing else changes. Another
+ * unit that is not free for the rest of the booking is refused here with its
+ * reason. The booking engine decides again when it is confirmed; a person who
+ * may not read availability is told that it is checked then.
+ */
+export async function exchangeReview(
+  view: RequestRuntimeView,
+  action: Action,
+  bookings: LiveBookings | undefined,
+  recordId: string,
+  scope: string | null,
+  inputs: Readonly<Record<string, string>>,
+  invoke: Invoke,
+  isText: (fieldId: string) => boolean,
+  now: number,
+): Promise<
+  { readonly lines: readonly string[] } | { readonly refusal: string } | null
+> {
+  const other = exchangedFor(action, inputs);
+  const slotId = actionBookingSlot(action);
+  if (!other || !slotId || bookings?.status !== 'ready') return null;
+  const booking = bookings.slots.get(slotId);
+  const binding = slotBinding(view, slotId);
+  if (!booking || !binding) return null;
+  const title = await resourceTitle(
+    view,
+    binding,
+    other,
+    scope,
+    invoke,
+    isText,
+  ).catch(() => null);
+  if (!title)
+    return {
+      refusal:
+        'The other one can no longer be found, or you cannot see it. Choose another one.',
+    };
+  if (booking.resourceId === other)
+    return {
+      refusal: `${title} is the one this booking has already. Choose another one.`,
+    };
+  const first = bookings.titles.get(booking.bookingId) ?? 'The first one';
+  const until = zoned(booking.agreed.end, bookings.zone);
+  const out = booking.state === 'inUse';
+  // The rest of the booking; a booking past its end asks about this moment.
+  const from = new Date(
+    Math.max(now, out ? now : Date.parse(booking.agreed.start)),
+  );
+  const end = new Date(
+    Math.max(from.getTime() + 60_000, Date.parse(booking.agreed.end)),
+  );
+  const free = await freeFor(view, binding, slotId, other, recordId, scope, {
+    from,
+    end,
+    invoke,
+  });
+  if (free !== null && free !== true) {
+    const taken = free.segments?.find((s) => Number(s.remaining) <= 0);
+    return {
+      refusal: free.ineligible
+        ? `${title} is not allowed for this record. Choose another one.`
+        : free.blocked
+          ? `${title} is marked unavailable and cannot be booked. Choose another one.`
+          : `${title} is not free for the rest of this booking, until ${until}: it is taken${taken ? ` from ${zoned(taken.start, bookings.zone)}` : ''} by another booking. Choose another one.`,
+    };
+  }
+  return {
+    lines: [
+      out
+        ? `${first} comes back and ${title} goes out. The booking goes on until ${until}.`
+        : `This booking takes ${title} instead of ${first}, for the same hours. Nothing is handed over yet.`,
+      'The hours, the price and this record do not change. Time is billed as one stretch.',
+      ...(out
+        ? [
+            `If ${first} needs a check or a repair, set that on its own page afterwards.`,
+          ]
+        : []),
+      ...(free === null
+        ? [
+            `You cannot see when ${title} is booked. Whether it is free is checked when you confirm.`,
+          ]
+        : []),
+    ],
+  };
+}
+
+/** Whether one unit is free for a stretch of time, under the person's own
+ * reads: true, why not, or null when they may not read it. */
+async function freeFor(
+  view: RequestRuntimeView,
+  binding: SlotBinding,
+  slotId: string,
+  unit: string,
+  recordId: string,
+  scope: string | null,
+  ask: { readonly from: Date; readonly end: Date; readonly invoke: Invoke },
+): Promise<
+  | true
+  | (ResourceAvailability & {
+      readonly ineligible?: true;
+    })
+  | null
+> {
+  const raw = rawQueries(view).find(
+    (q) =>
+      q.lifecycle === 'active' &&
+      q.sourceEntityId === binding.resourceEntity &&
+      (q.readModel as RawQuery | undefined)?.binding ===
+        BOOKING_AVAILABILITY_BINDING,
+  );
+  const query = raw
+    ? registeredSemanticQueryFromPinnedView(view, String(raw.queryId))
+    : undefined;
+  if (!query || !('readModel' in query) || !query.readModel) return null;
+  const hold = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((op) => {
+    const b = (op as { booking?: { slotId?: string; operation?: string } })
+      .booking;
+    return (
+      op.lifecycle === 'active' &&
+      b?.slotId === slotId &&
+      b.operation === 'hold'
+    );
+  });
+  const operand = query.legalEntityScope;
+  try {
+    const result = await ask.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: query.queryId,
+      arguments: {
+        recordId: unit,
+        ...(operand && {
+          [operand.operand.parameterId]:
+            operand.cardinality === 'exactlyOne' ? scope : [scope],
+        }),
+        availability: {
+          from: ask.from.toISOString(),
+          until: ask.end.toISOString(),
+          // The role's own rules on which record may use which unit.
+          ...(hold && {
+            work: {
+              operationId: hold.operationId,
+              recordId,
+              ...(scope && { companyId: scope }),
+            },
+          }),
+        },
+      },
+    });
+    const answer = ResourceAvailabilityAnswer.parse(
+      result.records[0]?.values[query.readModel.resultFields.availability!],
+    ).resources.find((r) => r.recordId === unit);
+    // Left out: the role's own rules do not allow it for this record.
+    if (!answer) return { recordId: unit, ineligible: true };
+    return answer.fits === false ? answer : true;
+  } catch (error) {
+    if (error instanceof SemanticQueryPolicyDeniedError) return null;
+    throw error;
+  }
 }
 
 /** The page's booking notices: an unreadable read's sentence, and each role
@@ -676,18 +882,20 @@ export function firstStepBooking(
  * carries the note a late record needs. */
 export interface StatableMove {
   readonly stepId: string;
-  readonly operation: 'start' | 'return';
+  readonly operation: 'start' | 'return' | 'swap';
   readonly noteInputId: string;
 }
 /**
  * A Task that does one hand-over or return and nothing else, and does not set
  * the time itself. A class is handed over as of now only (0221), and a Task of
  * several steps does each as of now, so neither is asked; nor is a Task whose
- * own confirmation layout would not show the time.
+ * own confirmation layout would not show the time. An exchange is asked only
+ * while the unit is out: before that nothing happened yet (UNIT-EXCHANGE-1).
  */
 export function statableMove(
   action: Action,
   booking: StepBooking | undefined,
+  state?: string | null,
 ): StatableMove | null {
   const [step, ...others] = action.steps;
   if (!step || others.length || step.each || action.rows) return null;
@@ -697,7 +905,9 @@ export function statableMove(
   const note = bound('reason');
   return booking?.bindingVersion === 'booking.fulfilment/v1' &&
     booking.kind !== 'class' &&
-    (booking.operation === 'start' || booking.operation === 'return') &&
+    (booking.operation === 'start' ||
+      booking.operation === 'return' ||
+      (booking.operation === 'swap' && state === 'inUse')) &&
     note?.source === 'input' &&
     !bound('effectiveAt')
     ? {
@@ -767,7 +977,11 @@ export function whenWords(
   instant: string | null,
   zone: string | null,
 ): string {
-  const verb = operation === 'start' ? 'Handed over' : 'Came back';
+  const verb = {
+    start: 'Handed over',
+    return: 'Came back',
+    swap: 'Exchanged',
+  }[operation];
   if (!instant || !zone) return `${verb} at the moment this is confirmed.`;
   const at = zoned(instant, zone);
   const day = new Intl.DateTimeFormat('en-GB', {

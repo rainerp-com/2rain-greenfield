@@ -169,6 +169,26 @@ export const ExactResourceOffers = z.object({
     z.object({ recordId: z.string(), fits: z.boolean().optional() }),
   ),
 });
+/** UNIT-EXCHANGE-1: what an availability read says of each resource, as far as
+ * a page needs it to say why one is not free. */
+const resourceAvailability = z.object({
+  recordId: z.string(),
+  fits: z.boolean().optional(),
+  blocked: z.boolean().optional(),
+  segments: z
+    .array(
+      z.object({
+        start: z.string(),
+        end: z.string(),
+        remaining: z.string().optional(),
+      }),
+    )
+    .optional(),
+});
+export type ResourceAvailability = z.infer<typeof resourceAvailability>;
+export const ResourceAvailabilityAnswer = z.object({
+  resources: z.array(resourceAvailability),
+});
 export const SavedExactBooking = z.object({
   bookingId: z.uuid(),
   revision: z.int().positive(),
