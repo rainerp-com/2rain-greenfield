@@ -72,7 +72,7 @@
         {
           "file": "test/unit/bill-at-cap.test.ts",
           "name": "a corrected hand-over: nothing before the period ends, then only the difference",
-          "expected": "200000n"
+          "expected": "100000n !== 0n"
         },
         {
           "file": "test/unit/bill-at-cap.test.ts",
@@ -204,8 +204,8 @@
       "name": "bc10-late-price-waits",
       "claim": "A hire handed over late is billed when its own 28 days reach their price (silent harm: 400.00 owed for certain and not offered for three weeks).",
       "file": "packages/domain/src/billing/reached-periods.ts",
-      "original": "    const full = block <= latest;",
-      "replacement": "    const full = block < 0;",
+      "original": "    if (next.fraction.compare(integer(1)) < 0) return Infinity;",
+      "replacement": "    if (size.n) return Infinity;",
       "test": {
         "files": ["test/unit/bill-at-cap-late.test.ts"]
       },
