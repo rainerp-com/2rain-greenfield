@@ -154,6 +154,20 @@ export const JOB_STEPS: readonly Step[] = [
       editableIn: ['Open'],
     }),
   },
+  ...(
+    [
+      ['Complete', 'clocksStopped'],
+      ['Close completed', 'partsTaken'],
+    ] as const
+  ).map(([action, kind]): Step => ({
+    name: `${action} waits: ${kind}`,
+    draft: () => ({
+      kind: 'guardMove',
+      entity: entity(JOB),
+      action,
+      requires: { kind },
+    }),
+  })),
   {
     name: 'An invoice says from when to when it collects',
     draft: () =>

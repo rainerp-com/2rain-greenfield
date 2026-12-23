@@ -1,4 +1,4 @@
-// postgres-suite: postgres-1 (estimate 170 s)
+// postgres-suite: postgres-306 (estimate 370 s)
 /**
  * PROOF-1, SCENARIOS-MAKE.md 3 to 9, 14, 15 and 18: hours, sizes, prices of
  * parts, a section priced or typed, extras, and how long a section takes, on

@@ -165,6 +165,15 @@ export function repairDay(
     await task(worker, `Clock out as ${as}`);
     await clock(null);
   };
+  /** On and off the clock by the real time, seconds apart. */
+  const clockIn = async (job: string) => {
+    await worker.visit(job);
+    await task(worker, `Clock in as ${as}`);
+  };
+  const clockOut = async (job: string) => {
+    await worker.visit(job);
+    await task(worker, `Clock out as ${as}`);
+  };
   const fillLine = async (n: number, line: Line) => {
     const at = `Line ${String(n)} `;
     await o.fill(at + 'description', line.words);
@@ -505,6 +514,8 @@ export function repairDay(
     collect,
     collectOnto,
     clock,
+    clockIn,
+    clockOut,
     clocked,
     costs,
     credit,

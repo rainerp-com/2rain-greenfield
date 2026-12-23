@@ -12,7 +12,15 @@ import {
   type Line,
   type repairDay,
 } from './proof-repair.js';
-import { applyTo, daysAgo, money, move, type Shop } from './three-in-one.js';
+import {
+  applyTo,
+  daysAgo,
+  issue,
+  issueFrom,
+  money,
+  move,
+  type Shop,
+} from './three-in-one.js';
 
 type Day = ReturnType<typeof repairDay>;
 export type Scenario = (shop: Shop, day: Day) => Promise<void>;
@@ -297,8 +305,7 @@ export const hoseBack: Scenario = async (shop, day) => {
   // on its invoice must be released first, and nothing says so.
   await o.visit(credit.address);
   await o.press('Void');
-  await o.press('Confirm Void');
-  assert.equal(await o.text(), NO_REASON);
+  assert.equal(await o.pressRefused('Confirm Void'), NO_REASON);
   await o.visit(credit.address);
   await o.press('Show applied amounts');
   await o.press('Release');
@@ -361,8 +368,7 @@ export const paidInvoice: Scenario = async (shop, day) => {
   assert.equal(await owed(), '0.00');
   await o.visit(invoice.address);
   await o.press('Void');
-  await o.press('Confirm Void');
-  assert.equal(await o.text(), NO_REASON);
+  assert.equal(await o.pressRefused('Confirm Void'), NO_REASON);
   await o.home();
   assert.equal(await owed(), '0.00');
   await day.putBack(
@@ -481,8 +487,9 @@ export const depositShares: Scenario = async (shop, day) => {
   await day.job('Gate', [VISIT('10000.00')]);
   const owed = await owedSince(day);
   const income = await day.held('revenue');
-  const before = await day.held('other_liability');
-  const left = async () => by(await day.held('other_liability'), before);
+  const before = await day.held('other_current_liability');
+  const left = async () =>
+    by(await day.held('other_current_liability'), before);
   await money(o, 'Job payments', {
     name: 'Deposit',
     customer: 'Customer A',
@@ -514,7 +521,7 @@ export const depositShares: Scenario = async (shop, day) => {
       await o.press('Show held amounts');
       await o.fill(
         'Apply it to',
-        `${words} · ${invoice.number} · CAD ${grouped(billed)}`,
+        `${words} · ${invoice.number} · CAD ${billed}`,
       );
       await o.fill('Amount to apply (CAD)', used);
       await o.press('Review held money');
@@ -574,4 +581,54 @@ export const threeCharges: Scenario = async (shop, day) => {
   const again = await day.collect('Sections again');
   assert.equal(again.lines.length, 3);
   assert.deepEqual((await day.collect('Once more')).lines, []);
+};
+
+/** S34 with the owner's two rules: nobody clocked in, every part taken. */
+export const finishing: Scenario = async (shop, day) => {
+  const { o, page } = shop;
+  const job = await day.job('Finish', [FILTER('2')]);
+  await day.take(job);
+  await day.edit(job, () => o.fill('Line 1 needed', '3'));
+  /** A move the page must refuse; what it says. */
+  const refusedMove = async (label: string) => {
+    await o.visit(job);
+    await o.press(label);
+    return o.pressRefused('Confirm ' + label);
+  };
+  await day.clockIn(job);
+  assert.match(await refusedMove('Complete'), CLOCKED_IN);
+  await day.clockOut(job);
+  // One filter is still owed: that does not stop Complete, but Close.
+  await completed(shop, job);
+  assert.match(await refusedMove('Close completed'), PART_OWED);
+  await reopened(shop, job);
+  await day.take(job);
+  await completed(shop, job);
+  await o.visit(job);
+  await move(o, 'Close completed');
+  await o.visit(job);
+  for (const label of ['Edit', 'Reopen'])
+    assert.equal(
+      await page.getByRole('link', { name: label, exact: true }).count(),
+      0,
+      label,
+    );
+};
+const CLOCKED_IN = /still clocked in/u;
+const PART_OWED = /has 1 not taken from stock/u;
+
+/** S36, S37: a cancelled job with parts taken, as the program does it today. */
+export const cancelling: Scenario = async (shop, day) => {
+  const { o } = shop;
+  const job = await day.job('Cancelled', [FILTER('3')]);
+  await day.take(job);
+  await o.visit(job);
+  await o.press('Cancel');
+  assert.match(await o.text(), /Not billed yet: CAD 54\.00 before tax\./u);
+  // TODAY WRONG: expected refused until the 3 filters are put back.
+  await o.press('Confirm Cancel');
+  assert.match(await o.text(), /Cancel complete\./u);
+  const said = await day.refusedBill(job, 'Bill what was taken');
+  assert.match(said, /Cancelled/u);
+  assert.equal((await day.invoiced(job)).drafts, 0);
 };

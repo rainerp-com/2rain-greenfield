@@ -1,4 +1,4 @@
-// postgres-suite: postgres-1 (estimate 150 s)
+// postgres-suite: postgres-305 (estimate 405 s)
 /**
  * PROOF-1, SCENARIOS-HIRE.md S14, S28, S29 and S43 with the rules an owner
  * adds in Customize: a hire ends after it starts, a damaged pump has a note,
