@@ -122,8 +122,16 @@ test('a line credit reverses the invoice’s own account and is bound to its lin
   const earlier = recorded(
     draftSettlement(base, 'Bill credit', { ...intent, creditQuantity: false }),
   );
-  assert.ok(matchesLinkedDocument(base, earlier));
-  assert.ok(matchesLinkedDocument(base, change()));
+  const rebuilt = (patch: ReturnType<typeof recorded>) =>
+    matchesLinkedDocument(
+      base,
+      pinCompiledPostings(
+        patch,
+        normalizeApplicationPackage(apply(base, patch) as never),
+      ),
+    );
+  assert.ok(rebuilt(earlier), 'an earlier credit note is not rebuilt');
+  assert.ok(rebuilt(change()));
   assert.equal(floors(apply(base, earlier))[0], CREDIT_LINES_OPERATION_READER);
   assert.notEqual(floors(base)[0], CREDIT_LINES_OPERATION_READER);
 });
