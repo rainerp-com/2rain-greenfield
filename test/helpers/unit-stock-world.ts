@@ -144,7 +144,7 @@ export async function unitStockWorld(
     );
 
   /** A visit whose booking of `unit` is confirmed and covers this moment. */
-  async function confirmedVisit(unit: string) {
+  async function confirmedVisit(unit: string, hours = 6) {
     const visit = (await world.create('custom_visit', { name: 'Visit' }))
       .recordId;
     const press = async (
@@ -176,7 +176,7 @@ export async function unitStockWorld(
     const held = await press('hold', {
       resourceId: unit,
       quantity: '1',
-      interval: { kind: 'now', end: local(6) },
+      interval: { kind: 'now', end: local(hours) },
     });
     const confirmed = await press('confirm', {
       bookingId: held.bookingId,

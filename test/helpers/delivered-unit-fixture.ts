@@ -123,6 +123,12 @@ const roundPatches = (): CustomizationPatch[] =>
     })),
   ] as CustomizationPatch[];
 
+/** Both job types without their steps. */
+export const jobTypes = (): CustomizationPatch[] => [
+  ...deliveryPatches().slice(0, -1),
+  ...pickupPatches(),
+];
+
 /** Both jobs and their steps, on any application with that booking. */
 export function withJobs(app: Authored, dispatch = false): Authored {
   const result = applyCustomizationPatches(app, [
@@ -146,5 +152,7 @@ export function withJobs(app: Authored, dispatch = false): Authored {
 
 /** The first test release: the Visit also takes parts on its own lines, and
  * books a spare that is no stock. */
+export const deliveredUnitAuthored = () =>
+  withJobs(unitStockDefinition(true, true, true), true);
 export const deliveredUnitRelease = () =>
-  unitStockRelease(withJobs(unitStockDefinition(true, true, true), true));
+  unitStockRelease(deliveredUnitAuthored());

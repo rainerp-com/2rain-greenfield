@@ -25,7 +25,7 @@ import {
   SWEEP,
 } from '../helpers/collected-unit-fixture.js';
 import { linkOf } from '../helpers/returned-unit-exchange.js';
-import { oneOnHand, stockedRental } from '../helpers/returned-unit-stocked.js';
+import { stockedRental } from '../helpers/returned-unit-stocked.js';
 import { returnedUnitWorld } from '../helpers/returned-unit-world.js';
 
 let opened: ReturnType<typeof returnedUnitWorld> | undefined;
@@ -93,7 +93,7 @@ test('the action alone: the unit is back in stock, and one check is open about i
     const [check] = await hire.w.named(hire.w.CHECK, hire.name);
     assert.equal(done.opened?.recordId, check!.recordId);
     assert.equal(
-      (await hire.w.linesOf(hire.w.CHECK, check!.recordId)).length,
+      (await hire.w.linesOf(hire.w.LINES, check!.recordId)).length,
       2,
     );
     // The same press again names the same check and opens no other.
@@ -155,11 +155,10 @@ test('two returns in one press open two checks, each about its own unit', async 
 });
 
 test('after an exchange the check is about the unit that came back, not the one signed for', async () => {
-  const hire = await out('C9');
+  const hire = await stockedRental(await shared(), 'C9', 10, 2);
   const { w, make, later } = hire;
   const { world } = w;
   const other = (await make.unit('Loader C9 spare', {})).recordId;
-  await oneOnHand(w, make);
   const collection = await job(COLLECTION, { rental: hire.rental });
   await later(async () => {
     const moved = await world.runtime.entry.run(manager, (view) =>
@@ -194,8 +193,41 @@ test('after an exchange the check is about the unit that came back, not the one 
   });
   const checks = await w.named(w.CHECK, hire.name);
   assert.equal(checks.length, 1);
-  assert.equal(await linkOf(w, w.CHECK, checks[0]!.recordId, 'fleet_unit'), other);
+  assert.equal(
+    await linkOf(w, w.CHECK, checks[0]!.recordId, 'fleet_unit'),
+    other,
+  );
   assert.deepEqual(await hire.stock(), { [make.place]: 2 });
+});
+
+test('a check for the unit is open already: the action opens what the button opens, no more', async () => {
+  const [button, action] = [await out('C10'), await out('C11')];
+  const { w } = button;
+  const about = async ({ unit }: Out) => {
+    const rows = await w.world.list(`${NS}:query.${w.CHECK}_list`);
+    const links = await Promise.all(
+      rows.map(({ recordId }) => linkOf(w, w.CHECK, recordId, 'fleet_unit')),
+    );
+    return links.filter((link) => link === unit).length;
+  };
+  for (const { unit, name } of [button, action])
+    await w.world.create(
+      w.CHECK,
+      { name: `By hand ${name}` },
+      { fleet_unit: unit },
+    );
+  const collection = await job(COLLECTION, { rental: action.rental });
+  await button.later(async () => {
+    await w.press(button.rental, 'return', button.booking);
+    const prepared = await collection.review();
+    const key = randomUUID();
+    await collection.confirm(prepared, key);
+    await collection.confirm(prepared, key);
+  });
+  assert.equal(await about(button), 2);
+  assert.equal(await about(action), 2);
+  await one(button);
+  await one(action);
 });
 
 test('who may not add the check reads it before the yes; taken away after it, the unit stays out', async () => {

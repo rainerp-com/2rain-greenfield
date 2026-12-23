@@ -62,7 +62,13 @@ export async function oneOnHand(
 }
 
 /** A stocked unit of a kind with two questions, out with a customer. */
-export async function stockedRental(w: World, code: string, from = 10) {
+export async function stockedRental(
+  w: World,
+  code: string,
+  from = 10,
+  /** How many the place holds before the hand-over. */
+  onHand = 1,
+) {
   const { world } = w;
   const make = await w.setting(code);
   const kind = await w.kind(`Kind ${code}`, [
@@ -70,7 +76,7 @@ export async function stockedRental(w: World, code: string, from = 10) {
     ['No oil leaks', true],
   ]);
   const unit = (await make.unit(`Loader ${code}`, { kind })).recordId;
-  await oneOnHand(w, make);
+  for (let one = 0; one < onHand; one += 1) await oneOnHand(w, make);
   const name = `Rental ${code}`;
   /** Where the item stands, by place; places with none are left out. */
   const stock = async () => {
@@ -92,13 +98,14 @@ export async function stockedRental(w: World, code: string, from = 10) {
         ]),
     );
   };
-  assert.deepEqual(await stock(), { [make.place]: 1 });
+  assert.deepEqual(await stock(), { [make.place]: onHand });
   // The hire begins in ten minutes, after the opening stock was recorded.
   const rented = await w.rentOut(make, unit, name, from);
   /** The Return, and the assistant's, twenty minutes into the hire. */
   const later = <T>(run: () => Promise<T>) => w.atClock(30, run);
   const away = await stock();
-  assert.equal(Object.values(away).length, 1);
-  assert.ok(!(make.place in away), 'the hand-over moved nothing in stock');
+  const { [make.place]: left, ...elsewhere } = away;
+  assert.deepEqual(Object.values(elsewhere), [1]);
+  assert.equal(left ?? 0, onHand - 1, 'the hand-over moved nothing in stock');
   return { w, make, unit, name, stock, away, later, ...rented };
 }

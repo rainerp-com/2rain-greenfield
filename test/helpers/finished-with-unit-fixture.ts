@@ -58,7 +58,8 @@ export function finishedWithUnitRelease() {
   const orders = postingBefore([tax!, posting!], { costed: true });
   const chain = bookingRuleChain(orders);
   const booked = applied(orders, chain);
-  const tracked = applied(booked, [
+  const types = [
+    ...chain,
     draftBookingSlot(
       bookableResourceTargets(booked as never),
       bookingOwnerTargets(booked as never),
@@ -74,6 +75,7 @@ export function finishedWithUnitRelease() {
           maxBackdateDays: 1,
         },
       },
+      [chain.at(-2)],
     ),
     ...(
       [
@@ -88,9 +90,10 @@ export function finishedWithUnitRelease() {
       target: `${NS}:entity.${target}`,
     })),
     { kind: 'addLink', entity: ORDER, label: 'Visit', target: visitId },
-  ] as CustomizationPatch[]);
-  const authored = applied(tracked, [
-    ...draftSlotStock(slotStockTargets(tracked), {
+  ] as CustomizationPatch[];
+  const authored = applied(orders, [
+    ...types,
+    ...draftSlotStock(slotStockTargets(applied(orders, types)), {
       action: 'linkStock',
       slotId: `${NS}:slot.custom_visit_rental`,
       item: link('custom_equipment_stock_item'),

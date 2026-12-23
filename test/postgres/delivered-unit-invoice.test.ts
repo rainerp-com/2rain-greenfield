@@ -43,7 +43,7 @@ test('a unit, its parts at cost and the invoice in one press', async (t) => {
   );
   /** An order of one part billed at 20.00, on a visit with a booked unit. */
   const order = async (label: string) => {
-    const v = await u.confirmedVisit(await u.unitOf(from, out));
+    const v = await u.confirmedVisit(await u.unitOf(from, out), 48);
     const id = await s.create(
       'work_order',
       { name: label, currency: 'CAD', po_number: 'PO-1' },
