@@ -681,7 +681,7 @@ export function shownInsteadOf(
   compiled: CompiledSurfaceDefinition,
   shown: CompiledSurfaceDefinition,
 ): CompiledSurfaceDefinition {
-  compiledFrom.set(shown, compiled);
+  if (shown !== compiled) compiledFrom.set(shown, compiled);
   return shown;
 }
 

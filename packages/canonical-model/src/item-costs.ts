@@ -11,9 +11,11 @@
  * take the reads from the release, so they are not listed twice.
  */
 
-/** The read model that states what an item costs (the domain's valuation). */
-export const ITEM_COST_READ_MODEL_BINDING =
-  'northstar.inventory:read_model.item_cost' as const;
+/**
+ * What an item's cost query states, by which the release's own is found:
+ * the average cost of an item.
+ */
+export const ITEM_COST_RESULT = 'average_cost' as const;
 
 /** Asked of the policy for one of the reads above, naming no company. */
 export const ITEM_COST_POLICY_INPUT_KIND =

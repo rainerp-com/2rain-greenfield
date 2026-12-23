@@ -342,6 +342,7 @@ import {
   pickerEnumerationQuery,
   formFieldIds,
   readCompiledSurfaceManifest,
+  shownInsteadOf,
   readCompiledSurfaceDataBinding,
   surfaceSourceEntityId,
   SurfaceProjectionError,
@@ -374,7 +375,7 @@ import type {
   StarterScreen,
 } from './starter-screen.js';
 import { sharedNamesPage } from './shared-names-page.js';
-import { withoutWithheldFields } from './withheld-fields.js';
+import { surfaceWithoutFields } from './withheld-fields.js';
 import type { StaffRoleChoice, StaffRoleResult } from './staff-role-screen.js';
 import {
   sameApproval,
@@ -6838,6 +6839,28 @@ function renderSelectedSurface(
     ),
     statusCode,
   });
+}
+
+/**
+ * COST-HIDDEN-1: the selected page as this person sees it. A form keeps every
+ * field for a new record, whose figures the person types; for a stored one a
+ * hidden field is not offered, so saving never clears a figure nobody showed.
+ */
+async function withoutWithheldFields(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateway: Partial<Pick<SemanticQueryGateway, 'previewWithheldFields'>>,
+  selection: SelectedSurface,
+  stored: boolean,
+): Promise<SelectedSurface> {
+  const { selected } = selection;
+  if (selected.surfaceRole === 'form' && !stored) return selection;
+  // Advisory: the read decides again, and withholds.
+  const hidden = await gateway
+    .previewWithheldFields?.(view, selected.dataSourceQueryId)
+    .catch(() => null);
+  if (!hidden?.size) return selection;
+  const shown = surfaceWithoutFields(selected, hidden);
+  return { ...selection, selected: shownInsteadOf(selected, shown) };
 }
 
 /** COST-HIDDEN-1: said once for the page, naming what is left out. */

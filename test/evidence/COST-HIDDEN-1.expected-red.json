@@ -160,7 +160,7 @@
     {
       "name": "cost-hidden-form-keeps-it",
       "claim": "The edit form does not offer a figure it cannot show: an empty box would clear the stored cost when the form is saved.",
-      "file": "apps/web/src/withheld-fields.ts",
+      "file": "apps/web/src/surface-runtime.ts",
       "original": "if (selected.surfaceRole === 'form' && !stored) return selection;",
       "replacement": "if (selected.surfaceRole === 'form') return selection;",
       "test": {

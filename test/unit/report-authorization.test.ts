@@ -38,7 +38,7 @@ import {
   REPORT_EXPORT_PERMISSION,
   reportColumnPermission,
 } from '../../packages/canonical-model/src/declared-report.js';
-import { ITEM_COST_READ_MODEL_BINDING } from '../../packages/canonical-model/src/item-costs.js';
+import { ITEM_COST_RESULT } from '../../packages/canonical-model/src/item-costs.js';
 import { ReportBodyV4Schema } from '../../packages/canonical-model/src/schemas.js';
 import {
   ReportGrantMissingError,
@@ -728,7 +728,7 @@ test('a report that sums an item’s standard cost needs every read of what item
         schemaVersion: 'v6',
         targetId: 'northstar.inventory:capability.valuation',
       },
-      binding: ITEM_COST_READ_MODEL_BINDING,
+      binding: 'northstar.inventory:read_model.item_cost',
       queries: {
         vendor_bill: {
           kind: 'queryReference',
@@ -736,7 +736,7 @@ test('a report that sums an item’s standard cost needs every read of what item
           targetId: ns + 'query.t_supplier_bill_list',
         },
       },
-      resultFields: { on_hand: ns + 'metric.on_hand' },
+      resultFields: { [ITEM_COST_RESULT]: ns + 'metric.average_cost' },
     },
   };
   const bills = listQuery(

@@ -1,6 +1,6 @@
 import {
   ITEM_COST_POLICY_INPUT_KIND,
-  ITEM_COST_READ_MODEL_BINDING,
+  ITEM_COST_RESULT,
   isItemEntity,
   namesField,
   standardCostFieldIds,
@@ -143,14 +143,16 @@ function itemCostReads(
       readonly queryId?: unknown;
       readonly queryType?: unknown;
       readonly lifecycle?: unknown;
-      readonly readModel?: { readonly binding?: unknown };
+      readonly sourceEntityId?: unknown;
+      readonly readModel?: { readonly resultFields?: object };
     }[];
   } | null;
   const queryId = payload?.queries?.find(
     (query) =>
       query.queryType === 'get' &&
       query.lifecycle === 'active' &&
-      query.readModel?.binding === ITEM_COST_READ_MODEL_BINDING,
+      isItemEntity(String(query.sourceEntityId)) &&
+      Object.hasOwn(query.readModel?.resultFields ?? {}, ITEM_COST_RESULT),
   )?.queryId;
   if (typeof queryId !== 'string') return null;
   const definition = registeredQueryFromPinnedView(view, queryId);

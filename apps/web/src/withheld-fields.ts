@@ -1,10 +1,4 @@
 import { namesField } from '../../../packages/canonical-model/src/item-costs.js';
-import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
-import type { SemanticQueryGateway } from '../../../packages/runtime/src/semantic-query-gateway.js';
-import {
-  shownInsteadOf,
-  type CompiledSurfaceDefinition,
-} from './surface-contract.js';
 
 /**
  * COST-HIDDEN-1: a page over records of which the person may not see some
@@ -68,10 +62,24 @@ function columnsOf(
   return found;
 }
 
-export function surfaceWithoutFields(
-  surface: CompiledSurfaceDefinition,
+/** What of a compiled page is looked at by name; the rest is walked. */
+interface Page {
+  readonly list?: {
+    readonly views: readonly {
+      readonly filters: unknown;
+      readonly before?: unknown;
+      readonly layout?: { readonly columns: readonly string[] } | undefined;
+    }[];
+  };
+  readonly composition?: { readonly actions: readonly unknown[] };
+  readonly popupActions?: readonly unknown[];
+}
+
+/** The page without the fields, and which of them it had; or the same page. */
+export function surfaceWithoutFields<T extends Page>(
+  surface: T,
   hidden: ReadonlySet<string>,
-): CompiledSurfaceDefinition {
+): T & { readonly withheldFieldIds?: readonly string[] } {
   if (!namesField(surface, hidden)) return surface;
   const { list, composition, popupActions } = surface;
   const dropped = new Set([...hidden, ...columnsOf(surface, hidden)]);
@@ -83,7 +91,7 @@ export function surfaceWithoutFields(
       whole([filters, before ?? null]) &&
       (!layout || layout.columns.some((column) => !dropped.has(column))),
   );
-  const shown = Object.freeze({
+  return Object.freeze({
     ...(without(
       {
         ...surface,
@@ -99,34 +107,9 @@ export function surfaceWithoutFields(
         ...(popupActions ? { popupActions: popupActions.filter(whole) } : {}),
       },
       dropped,
-    ) as CompiledSurfaceDefinition),
+    ) as T),
     withheldFieldIds: Object.freeze(
       [...hidden].filter((fieldId) => namesField(surface, new Set([fieldId]))),
     ),
   });
-  return shownInsteadOf(surface, shown);
-}
-
-/**
- * The selected page as this person sees it. A form keeps every field for a
- * new record, whose figures the person types; for a stored one a hidden
- * field is not offered, so saving never clears a figure nobody showed.
- */
-export async function withoutWithheldFields<
-  T extends { readonly selected: CompiledSurfaceDefinition },
->(
-  view: RequestRuntimeView,
-  gateway: Partial<Pick<SemanticQueryGateway, 'previewWithheldFields'>>,
-  selection: T,
-  stored: boolean,
-): Promise<T> {
-  const { selected } = selection;
-  if (selected.surfaceRole === 'form' && !stored) return selection;
-  // Advisory: the read decides again, and withholds.
-  const hidden = await gateway
-    .previewWithheldFields?.(view, selected.dataSourceQueryId)
-    .catch(() => null);
-  return hidden?.size
-    ? { ...selection, selected: surfaceWithoutFields(selected, hidden) }
-    : selection;
 }

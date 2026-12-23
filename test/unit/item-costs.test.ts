@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-  ITEM_COST_READ_MODEL_BINDING,
+  ITEM_COST_RESULT,
   normalizeApplicationPackage,
   standardCostFieldIds,
 } from '../../packages/canonical-model/src/index.js';
@@ -35,7 +35,24 @@ test('the released standard costs are the withheld ones, and the right is the on
   );
   assert.equal(costs.size, 3);
   assert.deepEqual(standardCostFieldIds(`${ns}:entity.custom_item`), []);
-  assert.equal(ITEM_COST_READ_MODEL_BINDING, VALUATION_ITEM_BINDING);
+  // The right is found by what the query states: exactly the valuation's.
+  assert.deepEqual(
+    definition.queries.flatMap((query) => {
+      const { readModel, queryType } = query as {
+        readonly queryType?: unknown;
+        readonly readModel?: {
+          readonly binding: string;
+          readonly resultFields: object;
+        };
+      };
+      return queryType === 'get' &&
+        readModel &&
+        ITEM_COST_RESULT in readModel.resultFields
+        ? [[String(query.queryId), readModel.binding]]
+        : [];
+    }),
+    [[`${ns}:query.inventory_value_get`, VALUATION_ITEM_BINDING]],
+  );
 });
 
 const query = (more: Record<string, unknown>) =>
