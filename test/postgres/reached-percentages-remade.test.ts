@@ -1,4 +1,4 @@
-// postgres-suite: postgres-302 (estimate 190 s)
+// postgres-suite: postgres-302 (estimate 400 s)
 /**
  * FEE-28-1 on PostgreSQL: a rule rolled back and made again under its own
  * name, with or without its percentages, through the Customize service. Time
