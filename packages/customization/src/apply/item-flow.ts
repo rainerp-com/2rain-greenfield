@@ -447,6 +447,10 @@ export function requireBaseQuantity(
  * demand and every demand flow, On order its incoming purchase supply and
  * every supply flow, and Projected becomes usable stock plus On order less
  * Committed, so Suggested and the bands judge what the flows count.
+ *
+ * HOLDS-HOME-1: a List of a release without sales or purchase orders has no
+ * such figure to begin with. Committed or On order then comes with the first
+ * flow of its own direction, and is left out until there is one.
  */
 function addFlow(
   surface: Json,
@@ -465,7 +469,29 @@ function addFlow(
   }
   sums.push(sum);
   const totals = (figures.totals ??= []) as Json[];
-  if (!totals.some((total) => total.figureId === ids.committed)) {
+  const counts = (figureId: string) =>
+    sums.some((entry) => entry.figureId === figureId);
+  const totalled = (figureId: string) =>
+    totals.some((total) => total.figureId === figureId);
+  // What orders already count, and what this flow is the first to count.
+  const adding = [
+    {
+      name: 'committed',
+      figureId: ids.committed,
+      orders: counts(ids.openDemand) ? ids.openDemand : null,
+      counted: direction === 'demand',
+    },
+    {
+      name: 'on_order',
+      figureId: ids.onOrder,
+      orders: counts(ids.incoming) ? ids.incoming : null,
+      counted: direction === 'supply',
+    },
+  ].filter(
+    ({ figureId, orders, counted }) =>
+      !totalled(figureId) && (orders !== null || counted),
+  );
+  if (adding.length) {
     // A person may have hidden Incoming or Open demand (arrangeLayout):
     // Committed and On order would have nowhere to stand, so say which.
     const columns = target.columns as Json[];
@@ -475,11 +501,12 @@ function addFlow(
           c.columnId ===
           `${ids.committed.split(':')[0]}:list_column.${local}_${name}`,
       );
-    for (const [name, shipped] of [
-      ['incoming', 'Incoming'],
-      ['open_demand', 'Open demand'],
+    const adds = (name: string) => adding.find((total) => total.name === name);
+    for (const [total, name, shipped] of [
+      ['on_order', 'incoming', 'Incoming'],
+      ['committed', 'open_demand', 'Open demand'],
     ] as const)
-      if (!column(name))
+      if (adds(total)?.orders && !column(name))
         return invalid(
           ITEM_FLOW_SENTENCES.hiddenColumn(String(surface.label), shipped),
         );
@@ -489,24 +516,33 @@ function addFlow(
     totals.splice(
       projectedAt,
       0,
-      {
-        figureId: ids.committed,
-        plus: [{ figure: ids.openDemand }],
+      ...adding.map(({ figureId, orders }) => ({
+        figureId,
+        plus: orders ? [{ figure: orders }] : [],
         minus: [],
-      },
-      { figureId: ids.onOrder, plus: [{ figure: ids.incoming }], minus: [] },
+      })),
     );
     const projected = totals.find((total) => total.figureId === ids.projected)!;
-    projected.plus = [{ figure: ids.usable }, { figure: ids.onOrder }];
-    projected.minus = [{ figure: ids.committed }];
+    projected.plus = [
+      { figure: ids.usable },
+      ...(totalled(ids.onOrder) ? [{ figure: ids.onOrder }] : []),
+    ];
+    projected.minus = totalled(ids.committed)
+      ? [{ figure: ids.committed }]
+      : [];
     // The columns: purchase and sales orders keep their figures under the
     // names they now are, beside what they add into -- unless a person
     // already named them in their own words, which stay.
-    const incoming = column('incoming')!;
-    const openDemand = column('open_demand')!;
-    if (incoming.label === 'Incoming') incoming.label = 'Purchase orders';
-    if (openDemand.label === 'Open demand') openDemand.label = 'Sales orders';
+    const incoming = column('incoming');
+    const openDemand = column('open_demand');
+    if (adds('on_order') && incoming?.label === 'Incoming')
+      incoming.label = 'Purchase orders';
+    if (adds('committed') && openDemand?.label === 'Open demand')
+      openDemand.label = 'Sales orders';
     const priority = Math.max(...columns.map((c) => Number(c.priority))) + 1;
+    // Where no order has a column, just before Projected, or at the end.
+    const last = Math.max(...columns.map((c) => Number(c.orderKey)));
+    const before = Number(column('projected')?.orderKey ?? last + 10);
     const shown = (
       name: string,
       label: string,
@@ -521,15 +557,26 @@ function addFlow(
       priority: rank,
       sortable: false,
     });
-    columns.push(
-      shown('on_order', 'On order', Number(incoming.orderKey) + 5, priority),
-      shown(
-        'committed',
-        'Committed',
-        Number(openDemand.orderKey) + 5,
-        priority + 1,
-      ),
-    );
+    const order = adds('on_order');
+    if (order)
+      columns.push(
+        shown(
+          'on_order',
+          'On order',
+          order.orders ? Number(incoming!.orderKey) + 5 : before - 4,
+          priority,
+        ),
+      );
+    const commitment = adds('committed');
+    if (commitment)
+      columns.push(
+        shown(
+          'committed',
+          'Committed',
+          commitment.orders ? Number(openDemand!.orderKey) + 5 : before - 3,
+          order ? priority + 1 : priority,
+        ),
+      );
     columns.sort((a, b) => Number(a.orderKey) - Number(b.orderKey));
   }
   const into = totals.find(

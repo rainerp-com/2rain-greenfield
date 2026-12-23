@@ -22,7 +22,6 @@ import {
 import { storageOf } from './charge-so-far.js';
 import {
   canonicalNumber,
-  fulfillmentBinding,
   fulfillmentColumn,
   fulfillmentDecimal,
   fulfillmentQuantity,
@@ -30,6 +29,7 @@ import {
   fulfillmentTable,
   optionalColumn,
   quoteFulfillmentIdentifier as q,
+  stockHoldBinding,
 } from './fulfillment.js';
 import { itemTrackingStorage } from './inventory-write-invariants.js';
 import {
@@ -328,7 +328,7 @@ function onePageNumbers(
       const storage = await storageOf(pool, view);
       if (!(await mayReadMovements(queries, view, storage, where.company)))
         return 'withheld';
-      const binding = fulfillmentBinding(storage);
+      const binding = stockHoldBinding(storage);
       const movement = storage.entities.find((entity) =>
         entity.entityId.endsWith(':entity.inventory_movement'),
       )!;
@@ -391,7 +391,9 @@ function onePageNumbers(
           const holds = held
             ? await client.query<{ number: string; left: string }>(
                 `SELECT h.${q(held)} AS number,
-                        trim_scale(h.${r('quantity')} - coalesce((
+                        trim_scale(h.${r('quantity')}${
+                          line
+                            ? ` - coalesce((
                           SELECT sum(-m.${f('quantity_delta')})
                             FROM ${fulfillmentTable(line)} sl
                             JOIN ${fulfillmentTable(binding.movement)} m
@@ -401,7 +403,9 @@ function onePageNumbers(
                              AND m.${f('source_type')} = 'shipment' AND m.archived_at IS NULL
                            WHERE sl.tenant_id = h.tenant_id AND sl.environment_id = h.environment_id
                              AND sl.${q(fulfillmentRelation(binding, line, 'shipment_line_reservation'))} = h.record_id
-                        ), 0))::text AS left
+                        ), 0)`
+                            : ''
+                        })::text AS left
                    FROM ${fulfillmentTable(binding.reservation)} h
                   WHERE h.tenant_id = $1 AND h.environment_id = $2
                     AND h.${q(binding.reservation.legalEntity!.column)} = $3

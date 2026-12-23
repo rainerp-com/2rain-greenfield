@@ -44,15 +44,15 @@ import {
   type LineStockSlipLine,
 } from '../../canonical-model/src/line-stock.js';
 import {
-  fulfillmentBinding,
   fulfillmentColumn,
   fulfillmentDecimal,
   fulfillmentOption,
   fulfillmentQuantity,
-  fulfillmentRelation,
   fulfillmentTable,
   quoteFulfillmentIdentifier as qf,
-  type FulfillmentBinding,
+  holdOrderLineColumn,
+  stockHoldBinding,
+  type StockHoldBinding,
 } from './fulfillment.js';
 import {
   freeAtIdentities,
@@ -91,7 +91,7 @@ const quote = (identifier: string) => `"${identifier}"`;
 
 /** The hold columns of the supplied reservation row. */
 interface HoldColumns {
-  readonly binding: FulfillmentBinding;
+  readonly binding: StockHoldBinding;
   readonly table: string;
   readonly company: string;
   readonly number: string;
@@ -105,17 +105,23 @@ interface HoldColumns {
   readonly reason: string;
   readonly record: string;
   readonly line: string;
-  readonly orderLine: string;
+  /**
+   * Keeps to the holds of owner-built records: a sales order's reservation
+   * names its order line. HOLDS-HOME-1: a release without that link has no
+   * other holds, so nothing is asked.
+   */
+  readonly own: string;
   readonly active: string;
   readonly live: readonly string[];
   readonly released: string;
 }
 
 function holdColumns(target: StorageTargetPayloadV1): HoldColumns | null {
-  const binding = fulfillmentBinding(target);
+  const binding = stockHoldBinding(target);
   if (!binding) return null;
   const r = binding.reservation;
   const col = (suffix: string) => qf(fulfillmentColumn(r, suffix));
+  const orderLine = holdOrderLineColumn(binding);
   return {
     binding,
     table: fulfillmentTable(r),
@@ -130,7 +136,7 @@ function holdColumns(target: StorageTargetPayloadV1): HoldColumns | null {
     reason: col('reservation_reason'),
     record: col('reservation_held_for_record'),
     line: col('reservation_held_for_line'),
-    orderLine: qf(fulfillmentRelation(binding, r, 'reservation_order_line')),
+    own: orderLine === null ? '' : `AND ${qf(orderLine)} IS NULL`,
     active: fulfillmentOption(r, 'reservation_state', 'active'),
     live: ['active', 'partially_consumed'].map((s) =>
       fulfillmentOption(r, 'reservation_state', s),
@@ -481,7 +487,7 @@ async function liveHolds(
             trim_scale(${cols.quantity})::text AS quantity
        FROM ${cols.table}
       WHERE tenant_id = $1 AND environment_id = $2 AND ${cols.company} = $3
-        AND ${cols.record} = $4 AND ${cols.orderLine} IS NULL
+        AND ${cols.record} = $4 ${cols.own}
         AND ${cols.state} = ANY($5::text[]) AND archived_at IS NULL
       ORDER BY record_id FOR NO KEY UPDATE`,
     [scope.tenantId, scope.environmentId, company, hostId, cols.live],
@@ -534,7 +540,7 @@ async function declinePending(
   const found = await client.query(
     `SELECT 1 FROM ${cols.table}
       WHERE tenant_id = $1 AND environment_id = $2 AND ${cols.company} = $3
-        AND ${cols.record} = $4 AND ${cols.orderLine} IS NULL
+        AND ${cols.record} = $4 ${cols.own}
         AND ${cols.state} = $5 AND ${cols.reason} = $6
         AND archived_at IS NULL
       LIMIT 1`,
@@ -566,7 +572,7 @@ async function settleDeclines(
     `UPDATE ${cols.table}
         SET ${cols.reason} = $7, revision = revision + 1
       WHERE tenant_id = $1 AND environment_id = $2 AND ${cols.company} = $3
-        AND ${cols.record} = $4 AND ${cols.orderLine} IS NULL
+        AND ${cols.record} = $4 ${cols.own}
         AND ${cols.state} = $5 AND ${cols.reason} = $6
         AND archived_at IS NULL`,
     [
@@ -819,7 +825,7 @@ export async function releaseLineStockHoldsOf(
     `UPDATE ${cols.table}
         SET ${cols.state} = $5, ${cols.reason} = $6, revision = revision + 1
       WHERE tenant_id = $1 AND environment_id = $2 AND ${cols.company} = $3
-        AND ${cols.record} = $4 AND ${cols.orderLine} IS NULL
+        AND ${cols.record} = $4 ${cols.own}
         AND ${cols.state} = $7 AND archived_at IS NULL
       RETURNING record_id::text AS id, ${cols.unit} AS unit,
                 ${cols.company}::text AS company`,
@@ -963,7 +969,7 @@ async function heldIdentities(
             ${cols.location} AS location
        FROM ${cols.table}
       WHERE tenant_id = $1 AND environment_id = $2 AND ${cols[by]} = $3
-        AND ${cols.orderLine} IS NULL AND ${cols.state} = $4
+        ${cols.own} AND ${cols.state} = $4
         AND archived_at IS NULL`,
     [scope.tenantId, scope.environmentId, id, cols.active],
   );
@@ -1887,7 +1893,7 @@ export async function heldForLines(
             trim_scale(${cols.quantity})::text AS quantity
        FROM ${cols.table}
       WHERE tenant_id = $1 AND environment_id = $2 AND ${cols.company} = $3
-        AND ${cols.line} = ANY($4::text[]) AND ${cols.orderLine} IS NULL
+        AND ${cols.line} = ANY($4::text[]) ${cols.own}
         AND ${cols.state} = ANY($5::text[]) AND archived_at IS NULL
       ORDER BY record_id`,
     [scope.tenantId, scope.environmentId, company, lineIds, cols.live],

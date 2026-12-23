@@ -107,7 +107,8 @@ export const TECHNICIAN_ROLE = {
 export const APPROVER_ROLE = {
   name: 'Rental approver',
   permissions: [
-    'Rental orders read (Rental orders)',
+    // By its ID: its words change with whether the built-in orders are there.
+    `${NS}:permission.custom_rental_orders_read`,
     'legal_entity read',
     'Approve Agree',
   ],
@@ -794,6 +795,33 @@ export function composeSteps(steps: readonly Step[]): ThreeInOne {
   }
   authored.package = base.package;
   return { base, authored, changes };
+}
+
+/**
+ * HOLDS-HOME-1: the same steps on another application, each one tried. A step
+ * the application cannot take is named with what the platform said, and the
+ * next is tried without it.
+ */
+export function tryStepsOn(base: Row, steps: readonly Step[] = STEPS) {
+  const applier = createChainApplier();
+  const changes: { name: string; patch: CustomizationPatch }[] = [];
+  const failed: { name: string; why: string }[] = [];
+  let authored = base;
+  for (const step of steps)
+    try {
+      const next = applyStep(
+        base,
+        authored,
+        changes.map((c) => c.patch),
+        step,
+        applier,
+      );
+      authored = next.authored;
+      changes.push({ name: step.name, patch: next.patch });
+    } catch (error) {
+      failed.push({ name: step.name, why: (error as Error).message });
+    }
+  return { base, authored, changes, failed };
 }
 
 const composed = new Map<readonly Step[], ThreeInOne>();

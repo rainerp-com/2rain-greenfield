@@ -29,6 +29,7 @@ import {
 } from '../sales/definition.js';
 import { orderEntrySurfaces } from './order-entry.js';
 import {
+  composedListSpecs,
   declareLists,
   worklistQueries,
   worklistSurfaces,
@@ -725,6 +726,10 @@ function withDeclaredLists<
             }
           : surface;
       }),
+      composedListSpecs(
+        APPLICATION_NAMESPACE,
+        new Set(application.queries.map((query) => String(query.queryId))),
+      ),
     ),
   };
 }

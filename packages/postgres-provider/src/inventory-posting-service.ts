@@ -164,7 +164,9 @@ import {
   fulfillmentTable,
   quoteFulfillmentIdentifier,
   type DerivedShipmentCommand,
+  stockHoldBinding,
   type FulfillmentBinding,
+  type StockHoldBinding,
   type ShipmentCommand,
 } from './fulfillment.js';
 import {
@@ -903,6 +905,8 @@ interface TrackingBinding {
 interface PostingStorageBinding {
   receipt: ReceiptBinding | null;
   fulfillment: FulfillmentBinding | null;
+  /** HOLDS-HOME-1: the holds, whether or not the release has shipments. */
+  holds: StockHoldBinding | null;
   item: EntityBinding;
   itemBaseUnitColumn: string;
   legalEntity: EntityBinding;
@@ -2463,7 +2467,7 @@ export class PostgresInventoryPostingService {
       enforceForwardDate(posting.postingRole, businessPeriod, recordedPeriod);
       // The record whose stock a slip or put-back moves, before the item rows:
       // the order a unit's hand-over takes them in (UNIT-STOCK-1).
-      if (isDocumentPosting(posting) && this.#binding.fulfillment)
+      if (isDocumentPosting(posting) && this.#binding.holds)
         await lockLineStockHost(
           client,
           this.registration.storageTarget,
@@ -2480,7 +2484,7 @@ export class PostgresInventoryPostingService {
         ['receive', 'sendBack', 'takeBack'].includes(
           posting.binding.block.effect,
         ) &&
-        this.#binding.fulfillment
+        this.#binding.holds
           ? posting
           : null;
       const awaiting = incoming
@@ -2543,7 +2547,7 @@ export class PostgresInventoryPostingService {
       const holdRelief =
         isDocumentPosting(posting) &&
         posting.binding.block.effect === 'issue' &&
-        this.#binding.fulfillment
+        this.#binding.holds
           ? await planLineStockHoldRelief(
               client,
               this.registration.storageTarget,
@@ -2562,7 +2566,7 @@ export class PostgresInventoryPostingService {
           : isDocumentPosting(posting) &&
               posting.binding.block.effect === 'return' &&
               posting.request.image.original &&
-              this.#binding.fulfillment
+              this.#binding.holds
             ? await planLineStockPutBackHold(
                 client,
                 this.registration.storageTarget,
@@ -3943,6 +3947,7 @@ function resolvePostingStorage(
     families,
     receipt: receiptBinding(target),
     fulfillment: fulfillmentBinding(target),
+    holds: stockHoldBinding(target),
     movementPostingRoleByOption,
     postingRoles,
     item,
@@ -6392,7 +6397,7 @@ async function enforceNegativeStock(
     }
     const reserved = await currentReservedAtIdentity(
       client,
-      shipment?.binding ?? binding.fulfillment,
+      shipment?.binding ?? binding.holds,
       context,
       legalEntityId,
       identity.itemId,
@@ -6485,7 +6490,7 @@ async function enforceNegativeStock(
 
 async function currentReservedAtIdentity(
   client: PoolClient,
-  fulfillment: FulfillmentBinding | null,
+  fulfillment: StockHoldBinding | null,
   context: TrustedRequestContext,
   legalEntityId: string,
   itemId: string,
@@ -6518,26 +6523,30 @@ async function currentReservedAtIdentity(
   );
   let total = 0n;
   const byNumber = new Map<string, bigint>();
+  // Only a shipment uses a hold up in part.
+  const { shipmentLine } = fulfillment;
   for (const reservation of rows.rows) {
-    const consumed = await client.query<{ quantity: string }>(
-      `SELECT coalesce(sum(-m.${quoteFulfillmentIdentifier(fulfillmentColumn(fulfillment.movement, 'inventory_movement_quantity_delta'))}),0)::text AS quantity
+    const consumed =
+      shipmentLine &&
+      (await client.query<{ quantity: string }>(
+        `SELECT coalesce(sum(-m.${quoteFulfillmentIdentifier(fulfillmentColumn(fulfillment.movement, 'inventory_movement_quantity_delta'))}),0)::text AS quantity
          FROM ${fulfillmentTable(fulfillment.movement)} m
-         JOIN ${fulfillmentTable(fulfillment.shipmentLine)} sl
+         JOIN ${fulfillmentTable(shipmentLine)} sl
            ON sl.tenant_id=m.tenant_id AND sl.environment_id=m.environment_id
-          AND sl.${quoteFulfillmentIdentifier(fulfillment.shipmentLine.legalEntity!.column)}=m.${quoteFulfillmentIdentifier(fulfillment.movement.legalEntity!.column)}
+          AND sl.${quoteFulfillmentIdentifier(shipmentLine.legalEntity!.column)}=m.${quoteFulfillmentIdentifier(fulfillment.movement.legalEntity!.column)}
           AND sl.record_id::text=m.${quoteFulfillmentIdentifier(fulfillmentColumn(fulfillment.movement, 'inventory_movement_source_line'))}
         WHERE m.tenant_id=$1 AND m.environment_id=$2
           AND m.${quoteFulfillmentIdentifier(fulfillment.movement.legalEntity!.column)}=$3
-          AND sl.${quoteFulfillmentIdentifier(fulfillmentRelation(fulfillment, fulfillment.shipmentLine, 'shipment_line_reservation'))}=$4
+          AND sl.${quoteFulfillmentIdentifier(fulfillmentRelation(fulfillment, shipmentLine, 'shipment_line_reservation'))}=$4
           AND m.${quoteFulfillmentIdentifier(fulfillmentColumn(fulfillment.movement, 'inventory_movement_source_type'))}='shipment'
           AND m.archived_at IS NULL`,
-      [
-        context.tenantId,
-        context.environmentId,
-        legalEntityId,
-        reservation.record_id,
-      ],
-    );
+        [
+          context.tenantId,
+          context.environmentId,
+          legalEntityId,
+          reservation.record_id,
+        ],
+      ));
     const remaining =
       fulfillmentQuantity(
         String(
@@ -6545,7 +6554,7 @@ async function currentReservedAtIdentity(
             fulfillmentColumn(fulfillment.reservation, 'reservation_quantity')
           ],
         ),
-      ) - fulfillmentQuantity(consumed.rows[0]!.quantity);
+      ) - (consumed ? fulfillmentQuantity(consumed.rows[0]!.quantity) : 0n);
     if (remaining < 0n)
       throw postingError(
         'FULFILLMENT_RESERVATION_STATE_CONFLICT',
@@ -7991,7 +8000,7 @@ async function priorHoldRows(
   readonly reservations: ReadonlyMap<string, Record<string, unknown>>;
   readonly balances: ReadonlyMap<string, number>;
 }> {
-  const fulfillment = binding.fulfillment!;
+  const fulfillment = binding.holds!;
   const ids = relief.rows.map((row) => row.holdId).filter(Boolean);
   const reservations = await client.query<Record<string, unknown>>(
     `SELECT * FROM ${fulfillmentTable(fulfillment.reservation)}
@@ -8049,7 +8058,7 @@ async function verifyLineStockHoldRelief(
   written: readonly LineStockHoldReliefWrite[],
   coverage: ExecutedVerifierCoverage,
 ): Promise<void> {
-  const fulfillment = binding.fulfillment!;
+  const fulfillment = binding.holds!;
   const c = lineStockHoldReadBackColumns(relief);
   const same = (actual: unknown, wanted: unknown) =>
     actual === null || actual === undefined
