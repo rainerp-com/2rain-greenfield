@@ -1324,7 +1324,7 @@ export class PostgresInventoryPostingService {
         });
       // Each half has asked what work with nobody present must answer, and
       // nothing is written after the second. The deferred checks
-      // (booking_stock_paired, 0255) speak here.
+      // (booking_stock_paired, 0254) speak here.
       committing = true;
       await client.query('COMMIT');
       transactionOpen = false;

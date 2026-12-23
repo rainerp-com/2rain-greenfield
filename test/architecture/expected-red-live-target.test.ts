@@ -827,7 +827,7 @@ const PINNED_UNCLASSIFIED = [
   'calendar-backfill-verbatim', // INSERT seed (0073 backfill)
   'confirmation-grant-issuer-log-parameters', // ALTER ROLE (0213 issuer log parameters; nothing later resets them)
   'confirmation-grant-runtime-login-issues', // GRANT (0213 confirmation_grant_issue to the approval issuer only)
-  'daily-step-worker-only', // GRANT (0254 item functions to the worker login only)
+  'daily-step-worker-only', // GRANT (0255 item functions to the worker login only)
   'fa-cost-line-company', // unnamed FOREIGN KEY (0191 fixed_assets source entry)
   'fa-wiring-explicit-only', // INSERT seed (0206 capability_engine_grants; no later migration rewrites the row)
   'g12-company', // unnamed FOREIGN KEY (0083 open_item_post_dispositions)

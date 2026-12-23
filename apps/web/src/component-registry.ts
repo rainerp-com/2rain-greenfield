@@ -2496,6 +2496,7 @@ function bookedRecordForm(
       values.designBooked,
     )}</select></label>` +
     `<label>Name of what is booked<input name="designBookedLabel" maxlength="80" value="${escapeHtml(values.designBookedLabel ?? '')}"></label>` +
+    `<label><input type="checkbox" name="designExchange" value="1"${values.designExchange ? ' checked' : ''}> ${EXCHANGE_BOX}</label>` +
     `<label>Stages<select name="designStages">${designOptions(
       [
         ['', 'No stages'],
@@ -2554,7 +2555,6 @@ function bookedRecordForm(
       ['Name', 'Currency', 'Starts at', 'Ends at'],
       values,
     ) +
-    `<label><input type="checkbox" name="designExchange" value="1"${values.designExchange ? ' checked' : ''}> ${EXCHANGE_BOX}</label>` +
     '<button type="submit">Preview booking record</button></form>'
   );
 }

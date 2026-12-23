@@ -31,7 +31,7 @@ const HIRES = {
   rule: 'Time rates',
   units: ['hour', 'day', 'week', 'fourWeek'],
   prices: PRICES,
-  exchanges: true,
+  exchange: true,
 } as const;
 const AGREED = '2026-05-04T10:00';
 const REACHED = 15 * DAY + 4 * HOUR;

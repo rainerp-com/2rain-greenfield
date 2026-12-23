@@ -1,7 +1,7 @@
 # LOT-SERIAL-1 — One tracking number in stock identity (lots and serials), enforced by the posting kernel
 
 Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51266147224
 Status (Part 2, generic capture): NOT BUILT. Goods receipts, shipments, stock counts, owner-built stock documents (Customize line stock: form and AI drafter) and holds still refuse tracked stock (fail-closed); only the built-in stock adjustment and transfer carry a number.
 Merge hold lifted: the owner's yes of 2026-12-22 accepts ADR-0016 v2. Continued by LOT-SERIAL-2, whose record is the current one.
 Branch `packet/LOT-SERIAL-1` (from `fc2b52794`, with INVENTORY-FOR-CUSTOM-APPS-1 and STOCK-DIMENSIONS-1 merged). Critical: kernel. ADR-0016 amendment v2 stays **Proposed (awaiting owner)**.

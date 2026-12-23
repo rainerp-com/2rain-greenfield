@@ -5,7 +5,7 @@
     {
       "name": "daily-step-one-open-item",
       "claim": "Repeated work: at most one unfinished item exists per company, record and step across all days.",
-      "file": "db/migrations/0254_daily_items.sql",
+      "file": "db/migrations/0255_daily_items.sql",
       "original": "CREATE UNIQUE INDEX daily_items_one_open",
       "replacement": "CREATE INDEX daily_items_one_open",
       "test": {
@@ -23,7 +23,7 @@
     {
       "name": "daily-step-expired-lease",
       "claim": "A write under an item lease that ran out is refused.",
-      "file": "db/migrations/0254_daily_items.sql",
+      "file": "db/migrations/0255_daily_items.sql",
       "original": "      AND i.lease_until > greatest(s.due_floor, clock_timestamp())\n",
       "replacement": "",
       "test": {
@@ -41,7 +41,7 @@
     {
       "name": "daily-step-stale-token",
       "claim": "Only the current token of an item carries its work.",
-      "file": "db/migrations/0254_daily_items.sql",
+      "file": "db/migrations/0255_daily_items.sql",
       "original": "i.state = 'claimed' AND i.lease_token = token\n      AND i.stop_on_expiry",
       "replacement": "i.state = 'claimed'\n      AND i.stop_on_expiry",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "daily-step-same-authority",
       "claim": "An item listed under one yes is never carried by another.",
-      "file": "db/migrations/0254_daily_items.sql",
+      "file": "db/migrations/0255_daily_items.sql",
       "original": "      AND i.authority_id = a.authority_id\n",
       "replacement": "",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "daily-step-schedule-active",
       "claim": "A paused schedule carries no item.",
-      "file": "db/migrations/0254_daily_items.sql",
+      "file": "db/migrations/0255_daily_items.sql",
       "original": "      AND i.lease_until > greatest(s.due_floor, clock_timestamp())\n      AND (s.state = 'active' OR (s.state = 'ended' AND NOT s.owner_ended)));",
       "replacement": "      AND i.lease_until > greatest(s.due_floor, clock_timestamp()));",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "daily-step-pause-outlives-resume",
       "claim": "A quick resume does not revive an item that was under way at the pause.",
-      "file": "db/migrations/0254_daily_items.sql",
+      "file": "db/migrations/0255_daily_items.sql",
       "original": "      AND i.stop_on_expiry IS NULL\n      AND i.lease_until",
       "replacement": "      AND i.lease_until",
       "test": {
@@ -113,7 +113,7 @@
     {
       "name": "daily-step-own-step",
       "claim": "An item carries out its own step, not another one the authority lists.",
-      "file": "db/migrations/0254_daily_items.sql",
+      "file": "db/migrations/0255_daily_items.sql",
       "original": "    THEN RAISE EXCEPTION 'standing.otherStep'; END IF;",
       "replacement": "    THEN NULL; END IF;",
       "test": {
@@ -131,7 +131,7 @@
     {
       "name": "daily-step-loss-pauses-the-run",
       "claim": "A right lost in the middle suspends that schedule, for its owner to see.",
-      "file": "db/migrations/0254_daily_items.sql",
+      "file": "db/migrations/0255_daily_items.sql",
       "original": "    UPDATE platform.schedules x SET state = 'suspended', suspended_reason = 'authority', suspended_code = 'standing.' || code\n      WHERE (x.tenant_id, x.environment_id, x.company_id, x.schedule_id) = (t, e, c, schedule); END IF;",
       "replacement": "    NULL; END IF;",
       "test": {
@@ -149,7 +149,7 @@
     {
       "name": "daily-step-finish-by-token",
       "claim": "A worker that lost its lease cannot say how an item ended.",
-      "file": "db/migrations/0254_daily_items.sql",
+      "file": "db/migrations/0255_daily_items.sql",
       "original": "    WHERE (i.tenant_id, i.environment_id, i.item_id, i.state, i.lease_token)\n      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), item, 'claimed', token)\n    RETURNING i.state INTO ended;",
       "replacement": "    WHERE (i.tenant_id, i.environment_id, i.item_id, i.state)\n      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), item, 'claimed')\n    RETURNING i.state INTO ended;",
       "test": {
@@ -167,7 +167,7 @@
     {
       "name": "daily-step-three-attempts",
       "claim": "An item that never finishes is not tried for ever.",
-      "file": "db/migrations/0254_daily_items.sql",
+      "file": "db/migrations/0255_daily_items.sql",
       "original": " OR r.attempts >= 3 THEN",
       "replacement": " THEN",
       "test": {
@@ -185,7 +185,7 @@
     {
       "name": "daily-step-final",
       "claim": "A finished item never moves again.",
-      "file": "db/migrations/0254_daily_items.sql",
+      "file": "db/migrations/0255_daily_items.sql",
       "original": "RAISE EXCEPTION 'daily.itemFinal'",
       "replacement": "NULL",
       "test": {
@@ -203,7 +203,7 @@
     {
       "name": "daily-step-step-listed",
       "claim": "A run lists nothing for a step its authority does not name.",
-      "file": "db/migrations/0254_daily_items.sql",
+      "file": "db/migrations/0255_daily_items.sql",
       "original": "    THEN RAISE EXCEPTION 'daily.stepNotListed'; END IF;",
       "replacement": "    THEN NULL; END IF;",
       "test": {
@@ -221,7 +221,7 @@
     {
       "name": "daily-step-no-table-right",
       "claim": "Wider grant: no login may read or write the items.",
-      "file": "db/migrations/0254_daily_items.sql",
+      "file": "db/migrations/0255_daily_items.sql",
       "original": "REVOKE ALL ON platform.daily_items FROM PUBLIC, north_star_runtime, north_star_workflow_worker;",
       "replacement": "GRANT SELECT ON platform.daily_items TO north_star_workflow_worker;",
       "test": {
@@ -239,7 +239,7 @@
     {
       "name": "daily-step-worker-only",
       "claim": "Wider grant: only the worker login may call the item functions.",
-      "file": "db/migrations/0254_daily_items.sql",
+      "file": "db/migrations/0255_daily_items.sql",
       "original": "platform.daily_items_signed_in_store() TO north_star_workflow_worker;",
       "replacement": "platform.daily_items_signed_in_store() TO north_star_workflow_worker, north_star_runtime;",
       "test": {
@@ -524,7 +524,7 @@
     {
       "name": "daily-step-receipt-before-failed",
       "claim": "No item is called failed or stopped while the receipt of its request exists.",
-      "file": "db/migrations/0254_daily_items.sql",
+      "file": "db/migrations/0255_daily_items.sql",
       "original": "    IF receipt IS NOT NULL THEN NEW.state := 'done'; NEW.reason := NULL; NEW.result := receipt; END IF; END IF;",
       "replacement": "    NULL; END IF;",
       "test": {
@@ -542,7 +542,7 @@
     {
       "name": "daily-step-unsure-is-said",
       "claim": "Work stopped while its answer is unknown says that it may have been done.",
-      "file": "db/migrations/0254_daily_items.sql",
+      "file": "db/migrations/0255_daily_items.sql",
       "original": "        x.request_key IS NOT NULL AND (unsure OR x.attempts > 1)),",
       "replacement": "        false),",
       "test": {
@@ -560,7 +560,7 @@
     {
       "name": "daily-step-one-lease-one-request",
       "claim": "One lease carries one accepted request, the one kept on the item.",
-      "file": "db/migrations/0254_daily_items.sql",
+      "file": "db/migrations/0255_daily_items.sql",
       "original": "    THEN RAISE EXCEPTION 'standing.otherRequest'; END IF;",
       "replacement": "    THEN NULL; END IF;",
       "test": {
@@ -578,7 +578,7 @@
     {
       "name": "daily-step-own-record",
       "claim": "The database refuses an item's input that names another record.",
-      "file": "db/migrations/0254_daily_items.sql",
+      "file": "db/migrations/0255_daily_items.sql",
       "original": "THEN RAISE EXCEPTION 'daily.otherRecord'; END IF;",
       "replacement": "THEN NULL; END IF;",
       "test": {
@@ -596,7 +596,7 @@
     {
       "name": "daily-step-input-first-tried",
       "claim": "A retry sends the input first tried, whatever it is given now.",
-      "file": "db/migrations/0254_daily_items.sql",
+      "file": "db/migrations/0255_daily_items.sql",
       "original": "SET request = coalesce(i.request, input), request_key",
       "replacement": "SET request = input, request_key",
       "test": {
@@ -614,7 +614,7 @@
     {
       "name": "daily-step-write-holds-the-item",
       "claim": "While an item's write is under way nobody else claims or ends it.",
-      "file": "db/migrations/0254_daily_items.sql",
+      "file": "db/migrations/0255_daily_items.sql",
       "original": "    PERFORM 1 FROM platform.daily_items i WHERE (i.tenant_id, i.environment_id, i.item_id)\n      = (a.tenant_id, a.environment_id, north_star_internal.daily_item_named(work)) FOR SHARE; END IF;",
       "replacement": "    NULL; END IF;",
       "test": {
@@ -632,7 +632,7 @@
     {
       "name": "daily-step-pause-stops-what-waits",
       "claim": "A pause stops the items that wait, however short it was.",
-      "file": "db/migrations/0254_daily_items.sql",
+      "file": "db/migrations/0255_daily_items.sql",
       "original": "= (t, e, schedule, 'waiting')\n",
       "replacement": "= (t, e, schedule, 'none')\n",
       "test": {
@@ -650,7 +650,7 @@
     {
       "name": "daily-step-executor-off",
       "claim": "Work given to an AI employee stops when that employee is switched off, and its schedule with it.",
-      "file": "db/migrations/0254_daily_items.sql",
+      "file": "db/migrations/0255_daily_items.sql",
       "original": "    THEN code := 'executor'; END IF;",
       "replacement": "    THEN NULL; END IF;",
       "test": {
@@ -668,7 +668,7 @@
     {
       "name": "daily-step-list-under-own-lease",
       "claim": "Records are listed only under the run's own live lease.",
-      "file": "db/migrations/0254_daily_items.sql",
+      "file": "db/migrations/0255_daily_items.sql",
       "original": "  a := north_star_internal.standing_open(a.authority_id, coalesce(a.robot_principal_id, a.ai_principal_id),\n    'occurrence:' || schedule::text || ':' || key::text, token, true);\n",
       "replacement": "",
       "test": {
@@ -686,7 +686,7 @@
     {
       "name": "daily-step-run-lapse-own-lease",
       "claim": "Only the run's own live lease may say that its authority is gone.",
-      "file": "db/migrations/0254_daily_items.sql",
+      "file": "db/migrations/0255_daily_items.sql",
       "original": "      AND o.lease_until > clock_timestamp()) THEN RETURN 'lease'; END IF;",
       "replacement": "      AND o.lease_until > clock_timestamp()) THEN NULL; END IF;",
       "test": {
@@ -704,7 +704,7 @@
     {
       "name": "daily-step-refusal-vouches-for-nothing",
       "claim": "The audit row of a refusal does not let a run's write through.",
-      "file": "db/migrations/0254_daily_items.sql",
+      "file": "db/migrations/0255_daily_items.sql",
       "original": "  WHEN (NEW.outcome = 'SUCCEEDED' AND current_setting('north_star.standing_authority_id', true) <> '')\n  EXECUTE FUNCTION north_star_internal.standing_write_recorded();",
       "replacement": "  WHEN (current_setting('north_star.standing_authority_id', true) <> '')\n  EXECUTE FUNCTION north_star_internal.standing_write_recorded();",
       "test": {
@@ -776,7 +776,7 @@
     {
       "name": "daily-step-list-keeps-its-place",
       "claim": "A long list is never begun again: its place is kept, due records or not.",
-      "file": "db/migrations/0254_daily_items.sql",
+      "file": "db/migrations/0255_daily_items.sql",
       "original": "list_progress = jsonb_build_object('after', looked,",
       "replacement": "list_progress = jsonb_build_object('after', NULL,",
       "test": {
@@ -794,7 +794,7 @@
     {
       "name": "daily-step-list-progress-is-no-failure",
       "claim": "A run that got further has not failed, however often it is cut off.",
-      "file": "db/migrations/0254_daily_items.sql",
+      "file": "db/migrations/0255_daily_items.sql",
       "original": "  UPDATE platform.schedule_occurrences o SET attempts = 1,\n      list_progress",
       "replacement": "  UPDATE platform.schedule_occurrences o SET\n      list_progress",
       "test": {

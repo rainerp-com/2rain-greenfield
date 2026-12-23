@@ -544,6 +544,7 @@ export function draftBookedRecord(
     ...base,
     ...booking,
     ...(moved ?? []),
+    // After the stock link: an exchange moves what the hand-over moves.
     ...(choice.exchange ? [slotExchangeMember(slot.slotId, true)] : []),
     ...(choice.stages
       ? stageMembers(before, entity, label, slot, choice.approval)
@@ -1015,6 +1016,7 @@ export function matchesBookedRecord(
   // Its parts by what they are, never by place; the rebuild below then
   // compares the whole change, so nothing found here is trusted.
   const members = parsed.patch.patches;
+  const exchange = members.some((member) => allowsExchange(member));
   const slot = members.find((m) => m.kind === 'declareBookingSlot');
   if (slot?.kind !== 'declareBookingSlot') return false;
   const ownerId = slot.choices.owner.entityId;
@@ -1070,7 +1072,7 @@ export function matchesBookedRecord(
         ...(Object.keys(approval).length && { approval }),
         ...(amounts.length && { amounts }),
         ...(contract && { contract }),
-        ...(members.some(allowsExchange) && { exchange: true as const }),
+        ...(exchange && { exchange: true as const }),
       },
       contractConsentRevision(members) ?? undefined,
     ),

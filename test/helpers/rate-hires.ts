@@ -59,11 +59,11 @@ export interface HireRule {
   readonly early?: PriceRuleChoice['early'];
   /** A second rule of the same record: one amount, due when it is back. */
   readonly fee?: string;
+  /** UNIT-EXCHANGE-1: the booked one can be exchanged for another. */
+  readonly exchange?: true;
   /** Its price rule goes live in a release of its own, which `remake`
    * rolls back. Never for the first type, whose rule brings the invoice. */
   readonly later?: true;
-  /** UNIT-EXCHANGE-1: a tool that is out can be exchanged for another. */
-  readonly exchanges?: true;
 }
 /** Billed for its agreed time, times the units it states. */
 export const UNITS = { local: 'custom_unit_orders', tools: '' } as const;
@@ -172,7 +172,7 @@ async function openHires(
             label: type.label,
             customer: { target: NS + 'entity.party', label: 'Customer' },
             booked: { newLabel: type.tools },
-            ...(type.exchanges && { exchange: true as const }),
+            ...(type.exchange && { exchange: true as const }),
           }),
         );
         const rule: PriceRuleChoice = {
@@ -448,13 +448,13 @@ async function openHires(
         booked = agreedDays,
         late = 0,
       ) => {
-        const tool = (name: string) =>
+        const tool = () =>
           create(`custom_${slotOf(type)}_create`, {
             legalEntityId: COMPANY,
             relations: {},
-            values: { [`${NS}field.custom_${slotOf(type)}_name`]: name },
+            values: { [`${NS}field.custom_${slotOf(type)}_name`]: 'One' },
           });
-        const unit = await tool('One');
+        const unit = await tool();
         await clock(instant(starts) - HOUR);
         const held = await step('hold', {
           resourceId: unit,
@@ -471,21 +471,21 @@ async function openHires(
         });
         const confirmed = await step('confirm', ref(held));
         await clock(instant(starts) + late);
-        let latest = await step('start', {
+        let current = await step('start', {
           ...ref(confirmed),
           reason: null,
         });
         const back = async (length: number) => {
           await clock(instant(starts) + late + length);
-          await step('return', { ...ref(latest), reason: null });
+          await step('return', { ...ref(current), reason: null });
         };
-        /** Another tool from then on, in the same booking. */
+        /** Another one for the one that is out, `length` after the hand-over. */
         const exchange = async (length: number) => {
-          const replacementResourceId = await tool('Another');
+          const other = await tool();
           await clock(instant(starts) + late + length);
-          latest = await step('exchange', {
-            ...ref(latest),
-            replacementResourceId,
+          current = await step('exchange', {
+            ...ref(current),
+            replacementResourceId: other,
             reason: null,
           });
         };
