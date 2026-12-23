@@ -2995,10 +2995,13 @@ function renderPresentedChild(
                     )
                   : [];
               const actionCell = hasActions
-                ? `<td data-cell-role="actions" data-column-label="Actions">${openLine ? lineLink(openLine(row.record)) : ''}${selectedActions.map((action) => actionLink(action, rowData, view)).join('')}${definition.presentation?.selection !== 'none' ? `<a href="${h(url.pathname + url.search + url.hash)}" ${active ? 'aria-current="true"' : ''}>${active ? 'Selected' : 'Select'}</a>` : ''}${rowActions
+                ? `<td data-cell-role="actions" data-column-label="Actions">${selectedActions.map((action) => actionLink(action, rowData, view)).join('')}${definition.presentation?.selection !== 'none' ? `<a href="${h(url.pathname + url.search + url.hash)}" ${active ? 'aria-current="true"' : ''}>${active ? 'Selected' : 'Select'}</a>` : ''}${rowActions
                     .filter((action) => applicable(action, rowData))
                     .map((action) => actionLink(action, rowData, view))
-                    .join('')}</td>`
+                    // After the row's own controls: "Select" stays the first.
+                    .join(
+                      '',
+                    )}${openLine ? lineLink(openLine(row.record)) : ''}</td>`
                 : '';
               return `<tr data-compact-card="true" data-presented-row="true" data-record-id="${h(row.record.recordId)}" ${selected ? 'data-selected="true"' : ''}>${displayed.map((column) => `<td data-column-label="${h(column.label)}" data-column-priority="${column.presentation?.priority ?? column.orderKey}" data-cell-role="${column.presentation?.role ?? (column === titleColumn && !definition.presentation?.compact ? 'title' : 'value')}"${column === titleColumn ? '' : cardFact(column.columnId)}>${column === primary ? `<strong>${h(row.cells[column.columnId] ?? '—')}</strong><div class="composition-cell-secondary">${cells(row, secondary, true)}</div>${detail.length ? `<details class="composition-cell-details" data-cell-role="detail"><summary>Supporting details</summary><div class="composition-cell-secondary">${cells(row, detail)}</div></details>` : ''}` : h(row.cells[column.columnId] ?? '—')}</td>${column === actionsAfter ? actionCell : ''}${column === primary ? progressCell(row) : ''}`).join('')}</tr>`;
             })

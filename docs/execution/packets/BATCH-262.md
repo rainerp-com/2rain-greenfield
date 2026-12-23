@@ -2,22 +2,28 @@
 
 Status: PARTIAL (join review done, gates running)
 CI tier: pending full
-Branch `packet/BATCH-262` from `packet/BATCH-261`. Integrator lane: no new feature. Critical: six migrations, rights to read, locks, stored holds. No permission, grant, role, table beyond BOOKING-EDGES-1's `record_holds`, dependency or AI exception added at the join. Join review: REVISE at `4b62de237` (`reviews/BATCH-262.md` on `origin/claude/review-BATCH-262`), answered below.
+Branch `packet/BATCH-262` from `packet/BATCH-261`. Integrator lane: no new feature. Critical: six migrations, rights to read, locks, stored holds. No permission, grant, role, table beyond BOOKING-EDGES-1's `record_holds`, dependency or AI exception added at the join. Join review (`origin/claude/review-BATCH-262`): REVISE at `4b62de237`, answered below; ACCEPT at `813d56cfa`, its two small points cured in `43c614412`.
 
 ## Merges
-1. BOOKING-EDGES-1 `adc670d0f`, `c817b71f5`, `e471bc070`. 2. GREEN-TAG-1 `1bfcaa456`, `7724d9f0e`, `d502ccb58`. 3. FACTS-1 `a300525d5`. 4. STEPS-1 `f3ceabec9`, last. BATCH-261 @@261@@.
+1. BOOKING-EDGES-1 `adc670d0f`, `c817b71f5`, `e471bc070`. 2. GREEN-TAG-1 `1bfcaa456`, `7724d9f0e`, `d502ccb58`, `f5dab30ea`, `c7bbc8f44`, its end `3d7da4140`. 3. FACTS-1 `a300525d5`. 4. STEPS-1 `f3ceabec9`, last. BATCH-261 at `37cbea706`, `193a7c301`, `b3b27e443` and its final `e19532514`, which holds batch 260 and `origin/main` `7ed670de1`.
 
 ## Numbers
 - **Migrations.** 0263 booking_booked_record, 0264 record_holds; 0265 record_open_clocks (one function for GREEN-TAG-1 and FACTS-1), 0266 opened_record_holds; 0267 progress_remaining_record; 0268 reviewed_booking_steps. No older copy is left. 0266 differs from its piece by the "already open" rule and `record_hold_puts`. Next free: 0269.
 - **Readers.** BOOKING_PERIOD_SURFACE 185, MOVE_CONDITION_OPERATION 186, LINKED_STEP_KEEPS_OPERATION 187, OPENED_RECORD_OPERATION 188, OWN_WORK_CONDITION_OPERATION 189, RECORD_FACT_OPERATION 190, LINKED_STEP_LIST_OPERATION 191. Each above the highest of any family before it (184). Next: 192.
 - **Snapshots** made again on 268 migrations; the two `attest_booking_approval` stand in the test image's order. Tables 330.
-- **Shards.** @@SHARDS@@
+- **Shards.** 671 files in 301 shards, two GitHub jobs of 151 and 150 (limit 250). `pack-postgres-shards --check` moves none. No file was added after the first full run.
 
 ## The join review, answered (each red first)
 1. **A step that leaves the unit where it is could never be confirmed** (`stillHeld`, `letGo`, `goesOn`). The family is read from the reviewed step (`reviewedFamily`); a test asks every value a review can promise, of every family.
 2. **Two records that wait for each other for good** are found wherever the step on the unit stands in the list. The compiler asks it at every compile; nothing live before 262 can hold a list, so no recorded design is judged more strictly.
 3. **"Already open" where the opener's own step puts the unit into repair**: the open job gets it as a new job would; has it the unit already, only the opener lets go; has a third record it, the opener keeps it and the page says so.
 4. A cancelled record lets go of all it has, whatever its step is about. One order for the key of a due job: before any row, in a step that opens and in a list, as its button takes it.
+
+## The first full run (51418089796 at `0d17e0e20`): 299 of 311 database shards green, 4 red, 8 cancelled when it was stopped
+- **A fault in the program, cured.** A press on a malformed catalogue was refused before the operation boundary permission was asked, and the attempt was not recorded. The gateway reads the pinned operation once, for the opened record and for the list; what it cannot read goes to the ordinary door. `semantic-gateways` is unchanged and green (52). One of its 19 red tests had another cause: six comments used words that this file may not hold; they are reworded.
+- **The rule about settled records stays.** `g16-linked-reads-s2` built a header with lines whose edits are approved after its first stage, by taking the edit's guard away. The compiler refuses that, and the unit test now asserts its sentence. **No owner gets there another way:** lines added after the approval close the later stages; the shipped headers with lines that have stages (sales order, purchase order, bookkeeping draft) are edited in Draft alone, and Customize adds no stage to a shipped type. "Every live line in the same commit" is proven by an edit in the first stage and by an approved move that carries a value. `approved-header-change-refused` stands for `approved-change-rederives-lines`, whose shape no longer compiles.
+- The limit of 60 periods lives in the canonical model, with the text of batch 263; no baseline was raised. Two unit files ran in two parts each and now run once.
+- Shards 215, 219 and 252 were batch 261's, cured there. **The robot guard, asked of 0263 to 0268:** the one new table, `record_holds`, names actions in `taken_by` and `let_go_by`, never a person, so no trigger is owed (`standing-authority` 15 of 15).
 
 ## Binding notes
 - **Approval and exchange.** The approver reads the unit the record has now and what becomes of it; the approval binds both. A step that cannot be done as approved is refused in words (`notAsApproved`). A named approver of a list must be able to read every linked type.
@@ -39,17 +45,25 @@ Asked only of the change being saved: BOOKING-EDGES-1 (`openedStagesProblem`, `u
 - STEPS-1 E10b: another person's change saved WHILE the press waits for the lock is refused as well.
 
 ## Gates
-@@GATES@@
+Sandbox PostgreSQL 16 en_US.UTF-8, Node 22.22.2, the machine's Chromium; on the cured code unless said.
+@@PG@@
+- **On GitHub, first full run:** the unit parts, walkthroughs, every browser runner, compile budget, scans and 299 shards green. Agent tests and web contracts did not start there.
+- **Here:** agent, contracts, compiler and integration 347 tests, 346 passed, 1 skipped, 0 failed. @@UNIT@@ Architecture: all 42 files, 416 passed, 6 failed: the six that need a real `docker ps`, or a lease that root cannot be refused, as on batches 260 and 261.
+- Clean: typecheck, the production build, eslint and prettier on touched files, `regen-shared --check`, `pack-postgres-shards --check`, `expected-red validate` (6,191 entries), app release, demo release, release lineage, boundaries, `git diff --check origin/main...HEAD`.
 
 ## Controls for GitHub
-New: BATCH-262 (21), BOOKING-EDGES-1 (69), FACTS-1 (30), GREEN-TAG-1 (29), STEPS-1 (27). Re-pointed: BILL-TAKEN-1 1, BOOKING-1 1, BUILTIN-LINKS-2 1, CANCEL-EFFECTS-1 2, G19-CLASS-RESERVATION 1, HOLD-EDIT-1 1, LINKED-MOVE-REDO-1 2, LINKED-STEP-MOVE-2 2, MERGE-RECORDS-1 5, ONE-DOOR-1 1, OWNER-DEPOSIT-1 1, P2P-2 1, PART-FOR-JOB-1 1, X14-CUSTOMER-LINKS-S3 7; and `hold-identity-locks` (CUSTOM-RESERVATION-SOURCE-1), whose line moved.
-@@RED@@
+New: BATCH-262 (24), G16-LINKED-READS-S2 1, BOOKING-EDGES-1 (69), FACTS-1 (30), GREEN-TAG-1 (29), STEPS-1 (27). Re-pointed: G16-LINKED-READS-S2 2, BILL-TAKEN-1 1, BOOKING-1 1, BUILTIN-LINKS-2 1, CANCEL-EFFECTS-1 2, G19-CLASS-RESERVATION 1, HOLD-EDIT-1 1, LINKED-MOVE-REDO-1 2, LINKED-STEP-MOVE-2 2, MERGE-RECORDS-1 5, ONE-DOOR-1 1, OWNER-DEPOSIT-1 1, P2P-2 1, PART-FOR-JOB-1 1, X14-CUSTOMER-LINKS-S3 7; and `hold-identity-locks` (CUSTOM-RESERVATION-SOURCE-1), whose line moved.
+- **Run 51417965134 at `0d17e0e20`, read while it still ran:** 116 green, 4 red, 86 not finished, among them most of BOOKING-EDGES-1, FACTS-1, GREEN-TAG-1 and STEPS-1. The four were stopped by the right test with other words than declared, and declare the true ones now: `batch-262-due-key-after-rows`, `batch-262-stays-of-no-family`, `batch-262-approver-reads-signed-unit`; `batch-262-approved-step-leaves-it` stops at an assertion that has words of its own now.
+- **Red and restored here, on the cured code:** @@CTL@@
 
 ## Listed
+- TAKE-OVER-2: a finished opener keeps its hold when a third record has the unit, until it is archived; said before the press.
 - LIST-AND-RECORD-1 (above). Two approved jobs on one unit whose approved ends would both leave it: take the approval off one. A linked move with its own approval after a step that raised that record's revision offers a yes and then says that it needs approval (STEPS-1). A request repeated after the taken-over job was closed could make a new one: the first left no receipt.
 
 ## Not verified
-@@NOT@@
+- The 86 controls above, and the 16 kills on titles built from a parameter among them. The second full run.
+- @@REST@@
+- What each piece's own record lists.
 
 ## For the owner, two sentences each
 - **Who has a unit.** A unit that two jobs work on is free only when both have let it go, and the page says who still has it. An action can wait for a booking or warn of one.

@@ -154,7 +154,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     ...action('makeRecord', ['record', 'draft']),
     takesRevision: true,
   },
-  // Its button: Bill lines. The invoice stays a draft; Issue is never a step.
+  // Its button: Bill lines. The invoice stays a draft unless the list
+  // also issues it (`issueBill`).
   billLines: {
     ...action('billLines', ['record', 'draft']),
     takesRevision: true,

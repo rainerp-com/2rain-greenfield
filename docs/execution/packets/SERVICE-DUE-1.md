@@ -1,7 +1,7 @@
 # SERVICE-DUE-1 — Something is due again after so many days or so much use, for any record type
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by batch 261; that run and what followed it: BATCH-261.md)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51420974503
 Branch `packet/SERVICE-DUE-1`, brought onto `packet/BATCH-260` b98c2059f (with PART-FOR-JOB-1 and TOTALS-SHOWN-1). Critical by path: none. No migration, permission, grant, role, AI exception or dependency. **For the integrator:** operation reader **179**, above 260's highest of any family (175); every operation rung joined after it stands above it. All numbers from 140 on, listed once after the join: 140 to 163, 165, 172 to 175, 179, none twice. Shards 267, 268, 271 and 275, packed.
 
 ## Start
