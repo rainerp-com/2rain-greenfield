@@ -114,3 +114,7 @@ BOOKING-EDGES-1 round 8 removed `holdSteps` and `mutualWaitProblem`: the hold da
 3. Its note 3: an approved Close with a linked step and arrived goods lets go of the hold once, and not at all when the step is refused: one test.
 4. Notes 2 and 4 are listed as follow-ups. The record as the review's "What the record must say".
 5. The last gates on the final code, with every PostgreSQL file of PART-FOR-JOB-1 and TOTALS-SHOWN-1, and the measured list of 25 cost objects with a total. Then `docs(BATCH-260): record BUILT`, and end. Join nothing more.
+
+## SERVICE-DUE-1 4254e4f36: ACCEPT (round 5). JOIN NOW, first of 261
+Join notes: end of reviews/SERVICE-DUE-1.md on origin/claude/review-SERVICE-DUE-1. Its operation reader 179 stays (nothing between 176 and 178 is on your tip then). What joins after it: RETURN-CREDIT-1's three rungs become 180 to 182, INVOICE-WORDS-1 183, FREIGHT-COST-1 the next free one; look at each by hand. Its small point, do it at the join if it is only a condition: a merge of two machines is refused although the kept machine's later service already covers what the duplicate has; judge each plan line by itself (test: Oil done at 510 on the kept, an old return at 500 on the duplicate, Belt untouched). If it is more than that, list it.
+**For 262, silent:** GREEN-TAG-1's record that a move opens by itself must ask "already open" as an automation does, with a test; STEPS-1 keeps the button's wait in `docgen-capability-executor.ts`; BOOKING-EDGES-1 keeps the `due` reason in the merge files.
