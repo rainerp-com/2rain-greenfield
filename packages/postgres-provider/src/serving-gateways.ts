@@ -967,7 +967,7 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
   // LINKED-STEP S1: a move review is routed by the release its view names.
   override async prepareMoveReview(
     ...args: Parameters<SemanticOperationGateway['prepareMoveReview']>
-  ) {
+  ): ReturnType<SemanticOperationGateway['prepareMoveReview']> {
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.prepareMoveReview(...args));
   }
