@@ -1,8 +1,14 @@
 # GREEN-TAG-1 — A returned unit is checked, repaired and released, and is never quietly bookable in between
 
-Status: PARTIAL (round 3 code done; its gates and controls are still running)
+Status: PARTIAL (round 4 code done; its gates and controls are still running)
 CI tier: pending full
 Branch `packet/GREEN-TAG-1`, now with `packet/BOOKING-EDGES-1` (its round 9) and so `packet/BATCH-259`. Critical by path: migrations 0262 and 0263, the inventory posting service's connection, the booking executor's transaction. No permission, grant, table, Customize change kind, dependency or AI exception added.
+
+## Review round 4 (REVISE at 1bfcaa456, one defect), what changed
+- **B1, the wrong unit, reproduced.** Loader 1 was exchanged for Loader 2, the booking was over, "End" brought Loader 2 in: the check named and took Loader 1, and nobody had Loader 2, though the page had promised Loader 2. The same after a no-show, and when the first unit is booked again before "End" (`returned-unit-exchange-over`, four cases, once with stock).
+- **Cured at the cause.** `beforeOpening` keeps, by link, the unit the record stands for before the step (`stands`); the new record's link and the take-over use that one. 0263 accepts first the unit this very move let go in this transaction, else asks `record_unit_now` as before. Only an exchange is asked after it: it copies the unit the record has now.
+- **The owner's sentences.** "Until it is cancelled, archived or in a stage from which no action leads on", and that a last stage with "Reopen" keeps the unit until the record is archived. Where nothing is a first move: nobody has the unit that came back until an action of the opened record takes it.
+- `packet/BOOKING-EDGES-1` c817b71f5 joined.
 
 ## Review round 3 (ACCEPT eaca792fa, then the ruling "the opened record takes the unit over"), what changed
 - **The opened record has the unit.** A move that opens a record about the unit its record has, or that takes the unit into a stage that stops bookings, passes the hold on in the same transaction, at one instant. It needs no linked step on the new record and no second stopped stage. A move whose own step brings the unit back passes nothing on, also when another record keeps the unit in.
@@ -41,19 +47,20 @@ Branch `packet/GREEN-TAG-1`, now with `packet/BOOKING-EDGES-1` (its round 9) and
 - A unit in check or repair is not booked, so its stock can still be sold (HELD-STOCK-1). A Return passes on no hold of its own record: if that record has the unit by a step, both have it until its own step.
 - Words: "One unit checks record", "No fleet units is handed over"; a person refused at the first move is told of that right also when the new record links to nothing.
 - Time can still be clocked on a finished record. While a repair is open for editing its "Fleet unit" link can be changed: the first unit then stays stopped, held by nobody, and is freed by hand. A finding can be archived through a route other than its page.
+- An exchange pressed in the same instant as an action without a step on the unit: the action is refused (`recordHold.notOpened`), nothing is changed, and it works when pressed again. No Customize action marks a no-show yet: the test sets that state itself.
 - One record of one type per step, at most 100 lines. Damage charged to the customer is a typed invoice line. The Task result does not link to the record it opened. A check without lines is never "Ready"; the way out is "Not usable". The refusal for parts names product and quantity without asking for the right to read those lines.
 
 ## Join notes for batch 262
-- **THE SEAM for SERVICE-DUE-1:** `alreadyOpen` in `opened-records.ts` answers null here. Call `openFollowUpOfNew` of `due-follow-up.ts` there (its arguments are named in the comment). The step then stands, opens none, and its answer names the one already open. Decide then who has the unit: nothing is taken over by a record that existed. Test it.
+- **THE SEAM for SERVICE-DUE-1:** `alreadyOpen` in `opened-records.ts` answers null here. Call `openFollowUpOfNew` of `due-follow-up.ts` there (its arguments are named in the comment). **Ruled:** the record already open TAKES THE UNIT OVER when the step, or the finished check, lets it go, as the review says; unless somebody else has it: then the page says who. To build in 262, not built here because nothing on this base answers "already open": (a) `#invokeOpening` calls `host.takeOver` with `openedId: plan.already` before it returns, for each link the open one names the same unit by; (b) `record_hold_write` ('opened') accepts a holder not made in this transaction only when the opener's own hold on that very unit was let go by this move in it (`at_instant` is set) and no other record's hold counts; (c) `aheadOfOpening` asks the same and names the open record, or who has the unit. Test, by "Not usable" and by "End": the open job has the unit, one job in all, "Back in service" is refused; and once with another holder.
 - Numbers: 0262 carries 0260's `booking_move_open` with `clocks`; 0263 replaces `record_hold_write`, `record_hold_link` and `record_hold_answered` of 0261. Both follow BOOKING-EDGES-1's two wherever those go; seven older controls name them now. Readers 184 and 185. Regenerate the snapshot. The old 0237 copy is gone.
 - FACTS-1's walk: an opening is no wait, but an opened record HAS the unit. STEPS-1: `passedLinks` and `finishedLinks` (`record-holds.ts`) and `record_hold_finish` read a move's step over a link: read all. An action with a list and an opened record: inside a `whole` attempt `writeTogether` still throws "Nested record writer transaction", and `writerConnection` takes a savepoint; run the opening on the held writer, or refuse the design.
 - READ-RIGHT-1: `holdLinks` takes the first get of an opened type for the right to name it. `ordinaryMove` leaves out moves that open a record. COST-MANY-1: Fleet units collect cost through `custom_jobs_fleet_unit`.
 - BLOCK-GAPS: three pairs are answered anew (parts, clock, a step that makes a record): 169 together, 62 gaps. `booking-edges-hires.ts` holds the company of the exchange tests, moved out of its file.
 
-## Controls (`test/evidence/GREEN-TAG-1.expected-red.json`, 28)
+## Controls (`test/evidence/GREEN-TAG-1.expected-red.json`, 29)
 Still running; results follow.
 
-## Gates, round 3 (Node 22.22.2, sandbox PostgreSQL 16, en_US.utf8, Chromium)
+## Gates, round 4 (Node 22.22.2, sandbox PostgreSQL 16, en_US.utf8, Chromium)
 Still running; results follow.
 
 ## Test it yourself
