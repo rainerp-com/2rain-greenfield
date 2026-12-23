@@ -151,19 +151,19 @@
       ]
     },
     {
-      "name": "batch-263-button-nobody-may-press",
-      "claim": "A refusal names only a button that this person may press. The mutant names every other way to the stage.",
+      "name": "batch-263-names-a-button-not-allowed",
+      "claim": "A refusal of a list names another button only to a person who may press it. The mutant asks for no right, and a person is sent to a button that refuses them.",
       "file": "apps/web/src/surface-runtime.ts",
-      "original": "        .catch(() => null)) === 'eligible';\n    if (!may) continue;",
-      "replacement": "        .catch(() => null)) !== undefined;\n    if (!may) continue;",
+      "original": "        .previewTaskEligibility(view, [op.operationId], company)\n        .catch(() => null)) === 'eligible';",
+      "replacement": "        .previewTaskEligibility(view, [op.operationId], company)\n        .catch(() => null)) !== null;",
       "test": {
         "files": ["test/postgres/step-posting-words.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/step-posting-words.test.ts",
-          "name": "W9: a button the person may not press is not named by the refusal",
-          "expected": "it sends the person to a button they may not press"
+          "name": "BATCH-263: a button the person may not press is left out of the refusal, which says whom to ask instead",
+          "expected": "a button this person may not press is named"
         }
       ]
     },
