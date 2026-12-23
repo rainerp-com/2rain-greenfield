@@ -134,3 +134,12 @@ On GitHub it survived once on main and was red in the next run of the same commi
 ## FACTS-1 1e5429a17, or its branch's tip when only its record, gates or controls moved: ACCEPT (round 4). For **262**, after BOOKING-EDGES-1 and GREEN-TAG-1
 Join notes: end of reviews/FACTS-1.md on origin/claude/review-FACTS-1, rounds 3 and 4. The hold data for the walk is written anew from BOOKING-EDGES-1's `stepDoes`, `stepOutcome`, `takesAnew`, with `keeps`; moves marked `retired` are left out; an empty stand-in compiles and accepts dead designs: a test feeds it a real hold. `mutualWaits` joins with `older: false` in both lists.
 **From the day this is live the walk may only be loosened** (it judges recorded changes too, at every compile). So whatever new kind of wait BOOKING-EDGES-1, GREEN-TAG-1 or STEPS-1 brings must be in the walk in 262 itself; later ones are asked only of the change being saved.
+
+## STEPS-1: ACCEPT at 86de5b79c (round 2); its small points come as `review round 2 done`. For **262**, joins LAST, its reader above every family
+Join notes: end of reviews/STEPS-1.md on origin/claude/review-STEPS-1. SILENT ones, each needs a test in 262:
+- `doneByOwnStep` in `move-condition.ts` (all three siblings) counts only steps without `whenRefused: 'goOn'`; else a visit completes with a job that never started.
+- BOOKING-EDGES-1's `stepOf` finds `keeps` by the link only: with a hand-over and a move on one link the unit is let go. Find it by the step's id.
+- `record-hold.ts`: FACTS-1's version (reads all moves), with `keeps` carried over.
+- `stepListProblem`: a step that may leave the unit in another stage gives no `leadsTo`.
+- "Cancel, then bill" (BILL-LINES-STAGE-1) can never work and is accepted: the refusal goes in WITH 262, later it would be a stricter check.
+**Ruled:** an action that opens a record by itself (GREEN-TAG-1) and holds a list of steps runs as ONE host transaction; the opened record's first move takes no savepoint of its own that would keep a deferred check from speaking. If that is not small at the join, the design is refused in words by the form and the compiler, in 262 itself, and listed as a follow-up.
