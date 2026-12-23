@@ -6,9 +6,12 @@
       "name": "due-lower-reading-refused",
       "claim": "A reading lower than the one before it is never stored without a reason or a new meter, whoever writes it.",
       "file": "packages/postgres-provider/src/meter-readings.ts",
-      "original": "      if (before && !explained && (await lower(next.value, before.value)))",
-      "replacement": "      if (before && !explained && (await lower(next.value, '0')))",
-      "test": { "files": ["test/postgres/due-again.test.ts"] },
+      "original": "            AND (record_id = $3::uuid OR record_id NOT IN (SELECT record_id FROM before WHERE lower))",
+      "replacement": "            AND record_id <> $3::uuid AND record_id NOT IN (SELECT record_id FROM before WHERE lower)",
+      "test": {
+        "files": ["test/postgres/due-again.test.ts"],
+        "namePattern": "^a lower reading is refused without a reason$|^two people read one meter at once: one is asked why$"
+      },
       "kills": [
         {
           "file": "test/postgres/due-again.test.ts",
@@ -28,7 +31,10 @@
       "file": "packages/postgres-provider/src/meter-readings.ts",
       "original": "'northstar.meter:' || north_star_internal.trusted_tenant_id()::text",
       "replacement": "'northstar.meter:' || pg_backend_pid()::text || north_star_internal.trusted_tenant_id()::text",
-      "test": { "files": ["test/postgres/due-again.test.ts"] },
+      "test": {
+        "files": ["test/postgres/due-again.test.ts"],
+        "namePattern": "^two people read one meter at once: one is asked why$"
+      },
       "kills": [
         {
           "file": "test/postgres/due-again.test.ts",
@@ -41,9 +47,12 @@
       "name": "due-removed-reading-checked",
       "claim": "Archiving a reading never leaves a drop nobody explained.",
       "file": "packages/postgres-provider/src/meter-readings.ts",
-      "original": "        before &&\n        later &&\n        !between &&",
-      "replacement": "        before &&\n        later &&\n        !archiving &&\n        !between &&",
-      "test": { "files": ["test/postgres/due-again.test.ts"] },
+      "original": "      const wrong = found[0];",
+      "replacement": "      const wrong = archiving ? undefined : found[0];",
+      "test": {
+        "files": ["test/postgres/due-again.test.ts"],
+        "namePattern": "^taking a reading away never hides a drop$"
+      },
       "kills": [
         {
           "file": "test/postgres/due-again.test.ts",
@@ -56,9 +65,12 @@
       "name": "due-figure-of-another-type",
       "claim": "A refused reading names a figure only of the record type being written, never of one the person may not be able to read.",
       "file": "packages/postgres-provider/src/meter-readings.ts",
-      "original": "      r.entityId === write.entityId ?",
-      "replacement": "      r.entityId !== '' ?",
-      "test": { "files": ["test/postgres/due-again.test.ts"] },
+      "original": "        entityId === write.entityId && value !== null",
+      "replacement": "        entityId !== null && value !== null",
+      "test": {
+        "files": ["test/postgres/due-again.test.ts"],
+        "namePattern": "^a lower reading is refused without a reason$"
+      },
       "kills": [
         {
           "file": "test/postgres/due-again.test.ts",
@@ -73,7 +85,9 @@
       "file": "packages/postgres-provider/src/meter-readings.ts",
       "original": "       AND ${alias}.legal_entity_id = $1::uuid AND",
       "replacement": "       AND $1::uuid IS NOT NULL AND",
-      "test": { "files": ["test/postgres/due-again.test.ts"] },
+      "test": {
+        "files": ["test/postgres/due-again.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/due-again.test.ts",
@@ -88,7 +102,9 @@
       "file": "packages/postgres-provider/src/due-again-read.ts",
       "original": "    ...(rule.use\n      ? sourcesOf(",
       "replacement": "    ...(rule.use && rule.id === ''\n      ? sourcesOf(",
-      "test": { "files": ["test/postgres/due-again.test.ts"] },
+      "test": {
+        "files": ["test/postgres/due-again.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/due-again.test.ts",
@@ -101,9 +117,12 @@
       "name": "due-one-open-follow-up",
       "claim": "The button makes one follow-up and waits until it is finished, also when two people press at once.",
       "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
-      "original": "            rule.followUp.operationIds.includes(r.definition.operationId),",
-      "replacement": "            rule.followUp.operationIds.includes(''),",
-      "test": { "files": ["test/postgres/due-again.test.ts"] },
+      "original": "          r.definition.operationId,\n        ))\n          if (",
+      "replacement": "          '',\n        ))\n          if (",
+      "test": {
+        "files": ["test/postgres/due-again.test.ts"],
+        "namePattern": "^one press, one follow-up, until it is finished$"
+      },
       "kills": [
         {
           "file": "test/postgres/due-again.test.ts",
@@ -118,22 +137,28 @@
       "file": "packages/postgres-provider/src/due-again-read.ts",
       "original": "                    OR (every_use IS NOT NULL AND used IS NULL) THEN 'unknown'",
       "replacement": "                    THEN 'unknown'",
-      "test": { "files": ["test/postgres/due-again.test.ts"] },
+      "test": {
+        "files": ["test/postgres/due-again.test.ts"],
+        "namePattern": "^time and use, by hand in a table$"
+      },
       "kills": [
         {
           "file": "test/postgres/due-again.test.ts",
           "name": "time and use, by hand in a table",
-          "expected": "no reading is never shown as fine"
+          "expected": "no reading is never shown as fine|a first figure typed too high"
         }
       ]
     },
     {
       "name": "due-new-meter-adds-nothing",
-      "claim": "A new meter starts anew: its first reading takes nothing from the use so far.",
+      "claim": "A new meter starts anew: what the old one had run is kept and its first reading adds nothing.",
       "file": "packages/postgres-provider/src/due-again-read.ts",
-      "original": "CASE WHEN fresh THEN 0",
-      "replacement": "CASE WHEN fresh AND value < 0 THEN 0",
-      "test": { "files": ["test/postgres/due-again.test.ts"] },
+      "original": "z.reading - z.base + z.over AS used",
+      "replacement": "z.reading - z.base AS used",
+      "test": {
+        "files": ["test/postgres/due-again.test.ts"],
+        "namePattern": "^time and use, by hand in a table$"
+      },
       "kills": [
         {
           "file": "test/postgres/due-again.test.ts",
@@ -148,12 +173,14 @@
       "file": "packages/canonical-model/src/document-posting-engines.ts",
       "original": "  if (declaresDueAgain(revision)) declared.push(DUE_AGAIN_OPERATION_READER);",
       "replacement": "  if (declaresDueAgain(null)) declared.push(DUE_AGAIN_OPERATION_READER);",
-      "test": { "files": ["test/unit/due-again-customize.test.ts"] },
+      "test": {
+        "files": ["test/unit/due-again-customize.test.ts"]
+      },
       "kills": [
         {
           "file": "test/unit/due-again-customize.test.ts",
           "name": "a design with them asks for a runtime that keeps them",
-          "expected": "162"
+          "expected": "163"
         }
       ]
     },
@@ -163,12 +190,352 @@
       "file": "packages/canonical-model/src/due-again.ts",
       "original": "      if (target.repeat === 'once' || target.perLine)",
       "replacement": "      if (target.perLine)",
-      "test": { "files": ["test/unit/due-again-customize.test.ts"] },
+      "test": {
+        "files": ["test/unit/due-again-customize.test.ts"]
+      },
       "kills": [
         {
           "file": "test/unit/due-again-customize.test.ts",
           "name": "a button that creates it only once is refused, in both orders",
           "expected": "accepted"
+        }
+      ]
+    },
+    {
+      "name": "due-day-cannot-tell",
+      "claim": "A reading on a day that cannot say which meter it is from, or which of two came first, is never stored.",
+      "file": "packages/postgres-provider/src/meter-readings.ts",
+      "original": "          WHERE $9::boolean AND d.day = $5::date",
+      "replacement": "          WHERE false AND $9::boolean AND d.day = $5::date",
+      "test": {
+        "files": ["test/postgres/due-again.test.ts"],
+        "namePattern": "^a day the order cannot tell is refused$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "a day the order cannot tell is refused",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "due-day-cannot-tell-counted",
+      "claim": "Readings of a day nobody can put in order, stored before the meter was one, are never counted as if they could.",
+      "file": "packages/postgres-provider/src/due-again-read.ts",
+      "original": "WHEN y.doubt_day IS NOT NULL THEN 'doubtfulDay'",
+      "replacement": "WHEN y.doubt_day IS NOT NULL AND y.base IS NULL THEN 'doubtfulDay'",
+      "test": {
+        "files": ["test/postgres/due-again.test.ts"],
+        "namePattern": "^a day the order cannot tell is refused$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "a day the order cannot tell is refused",
+          "expected": "a day nobody can order was counted"
+        }
+      ]
+    },
+    {
+      "name": "due-later-reading-checked",
+      "claim": "A reading put in before a later, lower one is refused: the later one would go down without a word.",
+      "file": "packages/postgres-provider/src/meter-readings.ts",
+      "original": "            AND (record_id = $3::uuid OR record_id NOT IN (SELECT record_id FROM before WHERE lower))",
+      "replacement": "            AND record_id = $3::uuid",
+      "test": {
+        "files": ["test/postgres/due-again.test.ts"],
+        "namePattern": "^a lower reading is refused without a reason$|^a day the order cannot tell is refused$|^taking a reading away never hides a drop$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "a lower reading is refused without a reason",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "a day the order cannot tell is refused",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "taking a reading away never hides a drop",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "due-restored-reading-checked",
+      "claim": "Putting an archived reading back is asked like writing it.",
+      "file": "packages/postgres-provider/src/meter-readings.ts",
+      "original": "    if (!restoring && was && next && sameShape(was, next)) continue;",
+      "replacement": "    if (was && next && sameShape(was, next)) continue;",
+      "test": {
+        "files": ["test/postgres/due-again.test.ts"],
+        "namePattern": "^taking a reading away never hides a drop$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "taking a reading away never hides a drop",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "due-day-asked",
+      "claim": "A reading without its day is refused, not stored where nobody counts it.",
+      "file": "packages/postgres-provider/src/meter-readings.ts",
+      "original": "      if (next.day === null)",
+      "replacement": "      if (next.day === '')",
+      "test": {
+        "files": ["test/postgres/due-again.test.ts"],
+        "namePattern": "^a lower reading is refused without a reason$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "a lower reading is refused without a reason",
+          "expected": "Fill in Read on"
+        }
+      ]
+    },
+    {
+      "name": "due-future-day-refused",
+      "claim": "A reading of a day to come is refused.",
+      "file": "packages/postgres-provider/src/meter-readings.ts",
+      "original": "      if (late.rows[0]?.late !== false)",
+      "replacement": "      if (late.rows[0]?.late === undefined)",
+      "test": {
+        "files": ["test/postgres/due-again.test.ts"],
+        "namePattern": "^a lower reading is refused without a reason$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "a lower reading is refused without a reason",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "due-below-zero-unknown",
+      "claim": "Use below zero is never shown as not due yet.",
+      "file": "packages/postgres-provider/src/due-again-read.ts",
+      "original": "WHEN y.contradicted OR y.used < 0 THEN 'readingHigher'",
+      "replacement": "WHEN y.contradicted AND y.used IS NULL THEN 'readingHigher'",
+      "test": {
+        "files": ["test/postgres/due-again.test.ts"],
+        "namePattern": "^a reading too high on the finished job$|^time and use, by hand in a table$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "a reading too high on the finished job",
+          "expected": "120 - 900 is below zero"
+        },
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "time and use, by hand in a table",
+          "expected": "a first figure typed too high"
+        }
+      ]
+    },
+    {
+      "name": "due-contradicted-unknown",
+      "claim": "A reading too high when it was last done stays not known after the meter has passed it.",
+      "file": "packages/postgres-provider/src/due-again-read.ts",
+      "original": "WHEN y.contradicted OR y.used < 0 THEN 'readingHigher'",
+      "replacement": "WHEN y.used < 0 THEN 'readingHigher'",
+      "test": {
+        "files": ["test/postgres/due-again.test.ts"],
+        "namePattern": "^a reading too high on the finished job$|^time and use, by hand in a table$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "a reading too high on the finished job",
+          "expected": "1000 - 900 is 100, really 910"
+        },
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "time and use, by hand in a table",
+          "expected": "a first figure typed too high"
+        }
+      ]
+    },
+    {
+      "name": "due-bad-interval-said",
+      "claim": "An interval of 0 or out of range never leaves the record shown as not due yet.",
+      "file": "packages/postgres-provider/src/due-again-read.ts",
+      "original": "                    OR bad_count IS NOT NULL OR bad_use IS NOT NULL\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/due-again.test.ts"],
+        "namePattern": "^time and use, by hand in a table$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "time and use, by hand in a table",
+          "expected": "an interval nothing can be due after"
+        }
+      ]
+    },
+    {
+      "name": "due-uncounted-said",
+      "claim": "A finished follow-up without a day, or with a day to come, is said and not dropped.",
+      "file": "packages/postgres-provider/src/due-again-read.ts",
+      "original": "        WHERE due_id IS NOT NULL AND (day IS NULL OR day > $2::date)",
+      "replacement": "        WHERE due_id IS NULL AND (day IS NULL OR day > $2::date)",
+      "test": {
+        "files": ["test/postgres/due-again.test.ts"],
+        "namePattern": "^a finished job that is not counted is said$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "a finished job that is not counted is said",
+          "expected": "a finished job was left out without a word"
+        }
+      ]
+    },
+    {
+      "name": "due-untouched-reading",
+      "claim": "Saving the edit page of an old record asks nothing about a reading nobody changed.",
+      "file": "packages/postgres-provider/src/meter-readings.ts",
+      "original": "    if (!restoring && was && next && sameShape(was, next)) continue;",
+      "replacement": "    if (!restoring && was && next && write.recordId === '') continue;",
+      "test": {
+        "files": ["test/postgres/due-again-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/due-again-clicks.test.ts",
+          "name": "correcting a name asks nothing",
+          "expected": "it was not saved"
+        }
+      ]
+    },
+    {
+      "name": "due-booking-unknown-use",
+      "claim": "Beside a booking a due day inside it is said also when the use is not known.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "      show: ['overdue', 'soon', 'later', 'unknown'],",
+      "replacement": "      show: ['overdue', 'soon', 'later'],",
+      "test": {
+        "files": ["test/postgres/due-again-pages.test.ts"],
+        "namePattern": "^beside a booking: due before it ends$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/due-again-pages.test.ts",
+          "name": "beside a booking: due before it ends",
+          "expected": "a day inside the booking was left out"
+        }
+      ]
+    },
+    {
+      "name": "due-booking-withheld-said",
+      "claim": "Beside a booking an answer that is withheld or failed is said.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "    if (answer.kind !== 'due' || answer.rows.length || answer.withheld)",
+      "replacement": "    if (answer.kind === 'due' && answer.rows.length)",
+      "test": {
+        "files": ["test/postgres/due-again-pages.test.ts"],
+        "namePattern": "^beside a booking: due before it ends$|^a booking says when an answer is withheld$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/due-again-pages.test.ts",
+          "name": "a booking says when an answer is withheld",
+          "expected": "nothing was said"
+        }
+      ]
+    },
+    {
+      "name": "due-two-rules-one-record",
+      "claim": "Two rules that one finished record would clear are refused, in both orders.",
+      "file": "packages/canonical-model/src/due-again.ts",
+      "original": "            one.done.stateIds.some((s) => rule.done.stateIds.includes(s)))),",
+      "replacement": "            one.done.stateIds.length < 0)),",
+      "test": {
+        "files": ["test/unit/due-again-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/due-again-customize.test.ts",
+          "name": "two rules that one finished record would clear are refused",
+          "expected": "accepted"
+        }
+      ]
+    },
+    {
+      "name": "due-every-rule-asked",
+      "claim": "A button waits for the open follow-up of every rule behind it.",
+      "file": "packages/canonical-model/src/due-again.ts",
+      "original": "  rules.filter((rule) => rule.followUp.operationIds.includes(operationId));",
+      "replacement": "  rules\n    .filter((rule) => rule.followUp.operationIds.includes(operationId))\n    .slice(0, 1);",
+      "test": {
+        "files": ["test/unit/due-again-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/due-again-customize.test.ts",
+          "name": "a button waits for every rule behind it",
+          "expected": "a rule behind the button is not asked"
+        }
+      ]
+    },
+    {
+      "name": "due-cancelled-lets-go",
+      "claim": "A cancelled follow-up that can be opened again does not hold the button.",
+      "file": "packages/canonical-model/src/due-again.ts",
+      "original": " && !cancelled(s),",
+      "replacement": ",",
+      "test": {
+        "files": ["test/unit/due-again-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/due-again-customize.test.ts",
+          "name": "a cancelled stage that can be opened again holds nothing up",
+          "expected": "a cancelled job still holds the button"
+        }
+      ]
+    },
+    {
+      "name": "due-whole-name",
+      "claim": "Two names in another script are two rules; the second never replaces the first.",
+      "file": "packages/canonical-model/src/due-again.ts",
+      "original": "  return key === plain.replace(/_/gu, ' ')",
+      "replacement": "  return key !== ''",
+      "test": {
+        "files": ["test/unit/due-again-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/due-again-customize.test.ts",
+          "name": "a name is known whole, in any script",
+          "expected": "the second name replaced the first|field"
+        }
+      ]
+    },
+    {
+      "name": "due-any-record-said",
+      "claim": "The approver reads that every such record counts for a rule on the thing itself.",
+      "file": "packages/customization/src/due-again-offers.ts",
+      "original": "        rule.about\n          ? ''",
+      "replacement": "        rule.id\n          ? ''",
+      "test": {
+        "files": ["test/unit/due-again-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/due-again-customize.test.ts",
+          "name": "the approver reads that any such record counts for the thing itself",
+          "expected": "Every such Job counts"
         }
       ]
     }

@@ -13,6 +13,7 @@ import {
   canonicalize,
   nameLocal,
   dueAgainProblem,
+  dueRulesBehind,
   postingOperationReaderFloors,
 } from '../../packages/canonical-model/src/index.js';
 import * as customization from '../../packages/customization/src/index.js';
@@ -332,6 +333,23 @@ test('a cancelled stage that can be opened again holds nothing up', () => {
     [DUE.state('job_open'), DUE.state('job_working')],
     'a cancelled job still holds the button',
   );
+});
+
+test('a button waits for every rule behind it', () => {
+  const applied = applyDueChain(
+    [serviceDue({ label: 'Begun', doneStates: [DUE.state('job_working')] })],
+    dueAuthored(),
+  );
+  assert.equal(applied.status, 'applied', JSON.stringify(applied));
+  const binding = bindDueAgain((applied as { authored: Json }).authored);
+  assert.deepEqual(
+    dueRulesBehind(binding, DUE.button)
+      .map((rule) => rule.label)
+      .sort(),
+    ['Begun', DUE.service],
+    'a rule behind the button is not asked',
+  );
+  assert.deepEqual(dueRulesBehind(binding, 'northstar.app:operation.x'), []);
 });
 
 test('the approver reads that any such record counts for the thing itself', () => {

@@ -13,7 +13,7 @@ export * from './due-again-answer.js';
  * release that declares either block asks for it. Provisional; renumbered at
  * integration.
  */
-export const DUE_AGAIN_OPERATION_READER = 162;
+export const DUE_AGAIN_OPERATION_READER = 163;
 
 type Row = Readonly<Record<string, unknown>>;
 const rows = (def: unknown, key: string): readonly Row[] => {
@@ -47,9 +47,11 @@ export interface BoundMeterReading extends MeterReading {
 export interface BoundDueRule extends Omit<DueRule, 'time' | 'use' | 'start'> {
   /** The parts that are read from a field, with the field's own name. */
   readonly time?:
-    (NonNullable<DueRule['time']> & { readonly countLabel?: string }) | undefined;
+    | (NonNullable<DueRule['time']> & { readonly countLabel?: string })
+    | undefined;
   readonly use?:
-    (NonNullable<DueRule['use']> & { readonly amountLabel?: string }) | undefined;
+    | (NonNullable<DueRule['use']> & { readonly amountLabel?: string })
+    | undefined;
   readonly start?:
     | (NonNullable<DueRule['start']> & { readonly readingLabel?: string })
     | undefined;
@@ -432,6 +434,13 @@ function stateFieldIdOf(machine: Row): string {
   const [namespace, local] = String(machine.machineId).split(':');
   return `${namespace!}:derived_state_field.${local!}`;
 }
+
+/** Every rule whose follow-up this button creates: each of them is asked. */
+export const dueRulesBehind = (
+  { rules }: DueAgainBinding,
+  operationId: string,
+): readonly BoundDueRule[] =>
+  rules.filter((rule) => rule.followUp.operationIds.includes(operationId));
 
 /** The first refusal of a definition, or null. */
 export function dueAgainProblem(def: unknown): DueAgainRefusal | null {

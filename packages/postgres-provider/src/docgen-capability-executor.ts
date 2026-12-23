@@ -1,4 +1,7 @@
-import { dueAgainOf } from '../../canonical-model/src/due-again.js';
+import {
+  dueAgainOf,
+  dueRulesBehind,
+} from '../../canonical-model/src/due-again.js';
 import { createHash } from 'node:crypto';
 
 import type { PoolClient } from 'pg';
@@ -838,12 +841,14 @@ function docgenExecutor(
         // SERVICE-DUE-1: a button that does what is due again waits until the
         // last one it (or a person) made is finished. Under the same key.
         // More than one rule may stand behind it: each is asked.
-        for (const due of dueAgainOf(r.view.projections.surface.payload).rules)
+        for (const due of dueRulesBehind(
+          dueAgainOf(r.view.projections.surface.payload),
+          r.definition.operationId,
+        ))
           if (
-            due.followUp.operationIds.includes(r.definition.operationId) &&
-            (await withModuleRuntimeRole(client, () =>
+            await withModuleRuntimeRole(client, () =>
               hasOpenFollowUp(client, storage, due, company, sourceId),
-            ))
+            )
           )
             refused(
               `${generation.label}: the last ${due.followUp.label} of this record is not finished yet. Open it from this page.`,

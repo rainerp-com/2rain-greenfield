@@ -431,6 +431,19 @@ test(
           read(m, day, '1', { new_meter: true }),
           refusedWith(/another reading/u),
         );
+        // The same day as it could have been stored before the meter was one:
+        // it cannot be told, and that is said with the day.
+        const { table, column } = await w.tables();
+        await w.admin.query(
+          `UPDATE ${table(DUE.reading)} SET "${column(DUE.reading, DUE.field('reading_read_on'))}" = $1::date WHERE record_id = $2`,
+          [day, closing.recordId],
+        );
+        const doubt = await rowOf(p);
+        assert.deepEqual(
+          [doubt.status, doubt.gap, doubt.gapAt?.day, doubt.use?.used],
+          ['unknown', 'doubtfulDay', day, null],
+          'a day nobody can order was counted',
+        );
         // A lower one and its reason beside a higher one of the same day.
         const n = await machine('One day, twice');
         await read(n, plusDays(day, -5), '100');
