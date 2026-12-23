@@ -385,7 +385,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'stage',
       'together',
       'An action waits for the stage of the linked record. Limit: one named link, one hop.',
-      APPLY + '../guard-move.ts',
+      CU + 'guard-move.ts',
       'to a record type with stages.',
     ],
     [
