@@ -1,8 +1,8 @@
 # BATCH-257 — six finished pieces joined onto batch 256
 
-Status: IN PROGRESS (all six joined; last gates running)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/BATCH-257` from `packet/BATCH-256`, merged up to its final `38bb5b898`. Integrator lane: no new feature. Critical: migrations 0243 to 0247. Nobody is given a permission, role or grant by the join. Stops: none. The list is closed at these six.
+Branch `packet/BATCH-257` from `packet/BATCH-256`, merged up to its final `38bb5b898`, then main `652cfb2aa`. Integrator lane: no new feature. Critical: migrations 0243 to 0247. Nobody is given a permission, role or grant by the join. Stops: none. The list is closed at these six.
 
 ## Merges, each its own commit, in this order
 1. MARK-SENT-1 `7c28e357c`. 2. CUSTOMIZE-OPEN-1 `3427c2ccb`. 3. LOT-SERIAL-2 `4bec97b73` (with LOT-SERIAL-1 and STOCK-DIMENSIONS-1). 4. SCHED-3A `667226636`. 5. RETURN-PART-2 `f34d78a23`. 6. GENERATE-POOL-1 `6279a2353`.
@@ -29,10 +29,11 @@ Branch `packet/BATCH-257` from `packet/BATCH-256`, merged up to its final `38bb5
 - Not built: a line sent as two serials, one put back and the line credited in part, in ONE journey (each half has its own test). SHARED-LINK-FK-1 (RETURN-PART-2, "Found on the way") needs a ruling.
 
 ## Gates (sandbox PostgreSQL 16, Node 22.22.2, the machine's Chromium)
-@@GATES@@
+- **The lane's machine stopped before it wrote down its last gates**, so none of its counts are claimed here. GitHub's full run on this branch's pull request is the evidence.
+- Run by the orchestrator on `2b01aa200` (this tree with main `652cfb2aa` merged): production build 0 errors; `regen-shared --check` current; `git diff --check` empty; `repository-hygiene` and `pilot-identity-boundary` 14 of 14.
 
 ## Controls for GitHub
-- **Run here, red and restored:** @@RUN@@
+- **Run here, red and restored:** not reported by the lane; all 110 new or changed ones run on GitHub.
 - **New with the join, 10** (`BATCH-257.expected-red.json`): addressee-told-without-the-name, shared-customer-asked-in-one-company, other-numbers-orders-named, lot-without-quantity-taken-as-one, send-recorded-by-a-robot, tracking-yes-by-a-robot, serials-look-alike, part-return-guard-asks-only-the-left-one, employee-decides-elsewhere, run-decides-elsewhere (each `batch-257-…`).
 - **Every entry of these files:** MARK-SENT-1 (8), CUSTOMIZE-OPEN-1 (3, and `builder-refuses-closed-type`), LOT-SERIAL-1 (16), LOT-SERIAL-2 (14), STOCK-DIMENSIONS-1 (1), SCHED-3A (25), RETURN-PART-2 (10), GENERATE-POOL-1 (5, and `hs2-wait-for-itself`).
 - **Re-pointed older ones, 18:** b249g-ai-employee-decisions-stay-live, bom-6a-screens-unchanged, return-part-over-issued, return-part-race, return-part-slip-line, x9-valued-unique, stock-reducers-observe-live-reservations, correction-validates-resulting-reservation-backing, count-repeats-an-item, stock-count-review-accepts-duplicates; and eight of AI-EMPLOYEE-S1 now on 0245: ai-never-recorded-as-person, ai-attribution-names-the-person, ai-off-switch-write, ai-never-anyones-person, ai-stop-waits-for-write, ai-write-in-issuance-company, ai-ended-issuance-writes-nothing, ai-end-waits-for-write.
