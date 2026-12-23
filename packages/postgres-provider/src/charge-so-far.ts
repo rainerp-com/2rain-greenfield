@@ -192,10 +192,10 @@ const refusedCell = (
  * be credited. With a second price rule the refusal covers that rule's charge
  * too, which may be owed, so nothing is known then.
  */
-function leftOpen(
+export function leftOpen(
   error: unknown,
   rules: number,
-  charges: readonly StoredCharge[],
+  charges: readonly Pick<StoredCharge, 'issued' | 'released'>[],
 ): 'nothing' | 'credit' | undefined {
   if (isChargeStopped(error)) return 'nothing';
   if (

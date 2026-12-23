@@ -5,6 +5,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { returnedBeforeStart } from '../../packages/canonical-model/src/billing-refusals.js';
+import { leftOpen } from '../../packages/postgres-provider/src/charge-so-far.js';
 import {
   readableOf,
   type LabelFields,
@@ -107,6 +109,29 @@ test('a hire that ended and was billed too much is not finished until the custom
     { kind: 'runs', day: null },
   ]);
   assert.deepEqual(chargeReasons(undefined), [{ kind: 'unknown' }]);
+});
+
+test('back before the agreed start: nothing is owed, unless an invoice stands or another rule may charge', () => {
+  const back = returnedBeforeStart(
+    'America/Edmonton',
+    { out: '2026-05-04T10:00:00Z', back: '2026-05-04T13:00:00Z' },
+    '2026-05-04T15:00:00Z',
+    false,
+  );
+  const line = (issued: boolean, released = false) => ({ issued, released });
+  assert.equal(leftOpen(back, 1, []), 'nothing');
+  assert.equal(leftOpen(back, 1, [line(true, true)]), 'nothing');
+  assert.equal(
+    leftOpen(back, 1, [line(true)]),
+    'credit',
+    'an invoice for time that is not charged was taken for settled',
+  );
+  assert.equal(
+    leftOpen(back, 2, []),
+    undefined,
+    'what a second price rule may still charge was taken for billed',
+  );
+  assert.equal(leftOpen(new Error('lost'), 1, []), undefined);
 });
 
 test('a refusal that leaves nothing owed is an answer; one that is not known says why', () => {

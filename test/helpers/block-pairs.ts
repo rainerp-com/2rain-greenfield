@@ -1099,7 +1099,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'stock',
       'together',
-      'Hand over and Return move the unit in stock, and an exchange moves both units or neither. Limit: one role per unit, and not in a set: another record can plan the unit and never hand it over.',
+      'Hand over and Return move the unit in stock, and an exchange moves both units or neither. A booked unit keeps its own lot or serial number out of sales. Limit: one role per unit, and not in a set: another record can plan the unit and never hand it over.',
       T + 'unit-exchange-books.test.ts',
       'an exchange between units of two items moves no value and writes no journal line',
     ],
