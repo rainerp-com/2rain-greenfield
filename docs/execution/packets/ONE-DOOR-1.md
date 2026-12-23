@@ -1,6 +1,6 @@
 # ONE-DOOR-1 — one function after every record move, and an approved action may also do a linked step
 
-Status: BUILT (last gates still running in lane, named below; full CI rides the orchestrator batch)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 Lane 2026-12-23, `packet/ONE-DOOR-1` from `origin/packet/BATCH-258` `41284b110`, its tip `18f22d472` merged in. Tier: Critical by subject (the kernel's edge, approval authority). No migration (0258 not used), permission, grant, change kind or dependency. Operation reader 173 taken (provisional), PostgreSQL shard 236 shared (provisional).
 
 ## Start (what exists, what is missing, the slice)
@@ -45,12 +45,14 @@ Re-pointed controls: all nine run red and restored too, 9/9.
 ## Gates
 Node 22.22.2, sandbox PostgreSQL 16 through `fake-docker.sh`.
 - typecheck, eslint and prettier on touched files, `regen-shared --check`, `expected-red validate` (5561 entries): clean.
-- PostgreSQL on the finished code: `approved-linked-step` 8/8 (new), `linked-move-approval` 7/7, `linked-step` 14/14, `linked-step-move` 14/14, `linked-step-return` 7/7, `linked-step-move-controls` 4/4, `x30-approval-block` 30/30, `named-approver` 6/6, `approval-composes` 11/11, `by-name-narrows-holders` 1/1, `owner-clicks-approval-people` and `owner-clicks-repair` still running.
+- PostgreSQL on the finished code: `approved-linked-step` 8/8 (new), `linked-move-approval` 7/7, `linked-step` 14/14, `linked-step-move` 14/14, `linked-step-return` 7/7, `linked-step-move-controls` 4/4, `x30-approval-block` 30/30, `named-approver` 6/6, `approval-composes` 11/11, `by-name-narrows-holders` 1/1, `owner-clicks-approval-people` 1/1, `owner-clicks-repair` 1/1.
 - PostgreSQL on slice (a) alone: `posting-rule-step` 4/4, `progress-quantity` 21/21, `posted-freeze` 1/1, `g16-linked-reads-s2` 13/13, `universal-calculations-2` 13/13, `hold-writers-linked-calculation` 1/1, and the linked step files above.
-- Unit core 1: 1157/1157. Unit core 2: 1087/1087. Unit core 3: 1262 passed; `language-conformance-ledger` was killed there for lack of memory, and run alone passed 24/24. Architecture still running. Web contracts and `surface-data-binding`: 92 and 172 passed, 0 failed.
+- After those runs three architecture tests asked for a change of the page code (only the SurfaceRuntime files may read the surface contract; the fence census lists the new read). Run again on the final code: `approved-linked-step`, `linked-move-approval`, `linked-step`, `owner-clicks-approval-people`, architecture, contracts, and the 37 unit files that load the pages or this packet (435/435).
+- Unit core 1: 1157/1157. Unit core 2: 1087/1087. Unit core 3: 1262 passed; `language-conformance-ledger` was killed there for lack of memory, and run alone passed 24/24. Architecture: 403 passed, 6 failed, file by file; the same six fail on the untouched base here (four need a real `docker ps`, two test that a lease cannot be recorded). Web contracts and `surface-data-binding`: 92 and 172 passed, 0 failed.
 
 ## Not verified
 - No click-through in a browser of the new pages: their forms are posted from the rendered page (O6), not clicked in Chromium.
+- `BATCH-258` moved on after `18f22d472`. Joining its tip conflicts in `render.ts`, `package.json` and `ci.yml`; left to the integrator.
 - No live model call. The assistant shares the form's catalog and draft function.
 - A publication that adds the step while an approval stands was not played through two releases: O2 stores the approval as the earlier release would have. That release's number stops it as well.
 - Two people confirming at the same moment was not tested with an approval (record and approval row are both locked).
