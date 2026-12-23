@@ -724,8 +724,8 @@
       "name": "be-freed-meanwhile-still-held",
       "file": "db/migrations/0238_record_holds.sql",
       "claim": "A unit that stood free since is nobody’s: an old hold does not come back to life.",
-      "original": "        AND o.to_state <> ALL (stopped)); END $$;",
-      "replacement": "        AND o.to_state <> ALL (stopped) AND false); END $$;",
+      "original": "        AND o.to_state <> ALL (stopped));",
+      "replacement": "        AND o.to_state <> ALL (stopped) AND false);",
       "test": {
         "files": ["test/postgres/booking-edges-own.test.ts"],
         "namePattern": "a prepared hire whose unit is changed to one that is out on another hire does not start"

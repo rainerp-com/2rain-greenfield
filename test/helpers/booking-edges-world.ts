@@ -447,11 +447,14 @@ export function edgesOver(world: World) {
     );
     if (done.outcome !== 'succeeded') throw new Error(JSON.stringify(done));
   };
+  /** `archive` is an operation of its own, any other name an action. */
   const warnings = (type: string, recordId: string, action: string) =>
     world.runtime.entry.run(manager, (view) =>
       world.runtime.operationGateway.previewMoveWarnings(
         view,
-        op(`${type}_action_${action}`),
+        op(
+          action === 'archive' ? `${type}_archive` : `${type}_action_${action}`,
+        ),
         recordId,
         COMPANY,
       ),

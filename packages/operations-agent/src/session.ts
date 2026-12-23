@@ -36,7 +36,7 @@ import {
   parsePinnedOperationCatalog,
   requiresIssueReview,
   type OperationReview,
-  endsRecord,
+  letsGoOfOthers,
   evaluateRegisteredOperationPrecondition,
   SEMANTIC_OPERATION_REQUEST_VERSION,
   type RegisteredOperationDefinition,
@@ -1933,7 +1933,7 @@ export class OperationsAgentSession {
       // record an earlier step makes is not there to look at yet: that move is
       // looked at when it runs, and stops there if it must be warned of.
       for (const [index, step] of steps.entries())
-        if (warnsBeforeMove(step.operation))
+        if (warnsBeforeMove(catalog.operations, step.operation))
           steps[index] = {
             ...step,
             warnings:
@@ -2680,7 +2680,7 @@ export class OperationsAgentSession {
             }
           }
           // BOOKING-EDGES-1: a warning nobody has read stops the move.
-          if (warnsBeforeMove(step.operation)) {
+          if (warnsBeforeMove(pinnedCatalog(view).operations, step.operation)) {
             const unread = (
               await this.#moveWarnings(view, step.operation, recordId)
             ).filter((one) => !step.warnings?.includes(one));
@@ -3200,8 +3200,11 @@ function relationIds(catalog: PinnedCatalog): readonly string[] {
  * replay, `fresh` reads made now (a step missing from it shows no values).
  */
 /** Does the owner want a person warned of something before this move? */
-const warnsBeforeMove = (operation: RegisteredOperationDefinition): boolean =>
-  endsRecord(operation) ||
+const warnsBeforeMove = (
+  catalog: readonly RegisteredOperationDefinition[],
+  operation: RegisteredOperationDefinition,
+): boolean =>
+  letsGoOfOthers(catalog, operation) ||
   (operation.effect.kind === 'transitionStateEffect' &&
     operation.effect.conditions?.some((c) => c.otherwise === 'warn') === true);
 const warningsOf = (step: PlanStep | undefined) =>

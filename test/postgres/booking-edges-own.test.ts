@@ -352,7 +352,7 @@ test('a cancelled and an archived record let go, and it is said where the unit i
   const w = await shared();
   const HIRE = 'custom_hires';
   for (const [code, end] of [
-    ['O8', 'action_call_off'],
+    ['O8', 'call_off'],
     ['O9', 'archive'],
   ] as const) {
     const unit = await unitOf(w, code);
@@ -362,10 +362,13 @@ test('a cancelled and an archived record let go, and it is said where the unit i
     assert.deepEqual(said, [
       `Fleet units Loader ${code} stays Out and this record no longer has it. Unless another record has it too, somebody who may brings it back by hand.`,
     ]);
-    await w.world.invoke(`${HIRE}_${end}`, {
-      recordId: hire,
-      expectedRevision: (await w.world.read(HIRE, hire)).revision,
-    });
+    await w.world.invoke(
+      `${HIRE}_${end === 'archive' ? end : `action_${end}`}`,
+      {
+        recordId: hire,
+        expectedRevision: (await w.world.read(HIRE, hire)).revision,
+      },
+    );
     assert.equal(await w.state(UNIT, unit), 'out');
     assert.deepEqual(
       await rows(w, unit),

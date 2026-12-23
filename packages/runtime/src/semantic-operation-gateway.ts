@@ -1638,13 +1638,12 @@ export class SemanticOperationGateway {
     company: string | null,
   ): Promise<readonly string[]> {
     assertRequestRuntimeView(view);
-    const definition = readPinnedOperationCatalog(view).find(
-      (op) => op.operationId === operationId,
-    );
+    const catalog = readPinnedOperationCatalog(view);
+    const definition = catalog.find((op) => op.operationId === operationId);
+    const ends = !!definition && letsGoOfOthers(catalog, definition);
     if (
       definition?.lifecycle !== 'active' ||
-      (definition.effect.kind !== 'transitionStateEffect' &&
-        !endsRecord(definition)) ||
+      (definition.effect.kind !== 'transitionStateEffect' && !ends) ||
       !this.executor?.previewMoveWarnings
     )
       return [];
@@ -1655,7 +1654,7 @@ export class SemanticOperationGateway {
         : [],
     );
     if (
-      (!endsRecord(definition) &&
+      (!ends &&
         ![definition, ...linkedMoveTargets.map((t) => t.definition)].some(
           (d) => (d.effect as { conditions?: unknown }).conditions,
         )) ||
@@ -3328,14 +3327,23 @@ const parentGuardsByCatalog = new WeakMap<
   readonly SemanticOperationParentGuard[]
 >();
 
-/** BOOKING-EDGES-1: a cancelling move or an archive: whatever the record has
- * of another, it lets go. */
-export function endsRecord({ effect }: RegisteredOperationDefinition): boolean {
+/** BOOKING-EDGES-1: a cancelling move or an archive of a record whose linked
+ * steps may have taken another one: whatever it has, it lets go. */
+export function letsGoOfOthers(
+  catalog: readonly RegisteredOperationDefinition[],
+  { effect }: RegisteredOperationDefinition,
+): boolean {
+  type Move = RegisteredTransitionOperationDefinition['effect'];
   return (
-    effect.kind === 'archiveRecordEffect' ||
-    (effect.kind === 'transitionStateEffect' &&
-      (effect as RegisteredTransitionOperationDefinition['effect']).cancels ===
-        true)
+    (effect.kind === 'archiveRecordEffect' ||
+      (effect.kind === 'transitionStateEffect' &&
+        (effect as Move).cancels === true)) &&
+    catalog.some(
+      ({ effect: own }) =>
+        own.kind === 'transitionStateEffect' &&
+        own.entity.targetId === effect.entity.targetId &&
+        (own as Move).linkedSteps?.some((one) => one.operationKind === 'move'),
+    )
   );
 }
 
