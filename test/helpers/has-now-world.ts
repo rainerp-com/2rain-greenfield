@@ -187,6 +187,8 @@ export async function hasNowWorld(name: string) {
   await time.link(time.ana);
   await time.link(time.ben);
   const admin = new pg.Pool({ connectionString: w.world.databaseUrl });
+  // The database's own hook runs first and ends these connections.
+  for (const pool of [admin, time.admin]) pool.on('error', () => undefined);
   let next = 0;
   return {
     ...w,
