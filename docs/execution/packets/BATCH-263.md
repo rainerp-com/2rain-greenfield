@@ -39,11 +39,15 @@ Branch `packet/BATCH-263` from `origin/packet/BATCH-262` `4b62de237`, merged aga
 - **The general rule (nothing stricter for a recorded change), each piece looked at:** no compile check became stricter. QUANTITY-1 reads only; HAS-NOW-1 refuses at the press; HOLDS-HOME-1 accepts more; LINE-HOST-1 allows clocks and a total refused before, and its refusals existed with other words; STEPS-2's checks ask only steps no design could hold before 193.
 
 ## Gates
-@@GATES@@
+One lane of the two on this branch, Node 22.22.2, sandbox PostgreSQL 16 through `fake-docker.sh`; final code `6a8c7b592`.
+- Typecheck, eslint and prettier on touched files, `regen-shared --check`, `expected-red validate` (6,273): clean.
+- PostgreSQL, 0 failed, on `6a8c7b592`: `page-budget`, `step-posting`, `step-posting-words`, `returned-unit-exchange-over`. On `03a2bc500` or its parents (the later change moves one question out of the gateway's methods): `returned-unit-exchange`, `returned-unit-check`, `booking-edges-exchange`, `price-difference-account`, `owner-clicks-merge-customer`, `standing-authority`.
+- Integration: `surface-data-binding`, `semantic-gateways`. Unit: every file ran; one red was real, `customization` (every public method of a gateway is routed): the page-budget cure had added one. Cured. `compile-perf` alone: green. The production build stands.
+- Architecture on `03a2bc500`: 420 passed, 6 failed, the same six as STEPS-2's sandbox (four need a real Docker, two a lease that cannot be written).
 
 ## Controls for GitHub (82 new, 33 whose text or place moved)
 New: BATCH-263 10, QUANTITY-1 12, HAS-NOW-1 19, HOLDS-HOME-1 7, LINE-HOST-1 12, STEPS-2 22. Moved: BOM-5 3, CANCEL-EFFECTS-1 2, CUSTOM-RESERVATION-SOURCE-1 2, FACTS-1 1, HAPPENED-1 1, PART-FOR-JOB-1 1, RESOURCE-ALLOCATION-1 1, STEPS-1 2, TIME-CLOCK-1 18, TIME-TOTALS-1 1, UNIT-STOCK-1 1. `expected-red validate`: 6,273 entries name live text, none of 262 is gone.
-- **Red and restored here:** @@CTL@@
+- **Red and restored here:** `batch-263-end-sent-twice`, `batch-263-names-a-button-not-allowed` and `step-stock-commits-alone` (both first red for another reason than declared; declaration corrected), `batch-263-undo-asked-of-every-record`, `step-post-without-approval`.
 
 ## Listed
 - **STEPS-TWO-ENTRIES-1, for the owner:** a company that keeps its stock in the books cannot take parts at their cost AND issue the invoice in one press. It is refused whole and in words, nothing wrong is posted; it works where parts are only counted. LEDGER-ENTRIES-1 is to lift it.
@@ -51,6 +55,7 @@ New: BATCH-263 10, QUANTITY-1 12, HAS-NOW-1 19, HOLDS-HOME-1 7, LINE-HOST-1 12, 
 - An action whose own slip, bill or booking step may refuse promises no way back: that finish is silent. A company's bills keep the unit of a supplier's line as plain text that a step may set: it changes no amount.
 - Issue by hand of a draft that holds lines of the same job can end in "try again" on one side (STEPS-2). `record_has_now` still answers `clocks` for the older reader of 0265; nothing else reads it.
 - `hours of lines`: LINE-HOST-1's small points R2 to R4 as its review lists them.
+- Join review's small point 2: some 30 unit files hand Customize the design as written, not as compiled; not quick, open.
 
 ## Not verified
 - The controls not named above. The second full run. A real signed-in customer company; every browser walk but those named.
