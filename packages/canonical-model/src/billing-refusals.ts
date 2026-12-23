@@ -210,11 +210,45 @@ export function billingAnswer(error: unknown): unknown {
   );
 }
 
+/** The days price lists apply from, each once and in order; none when they
+ * are not told apart by it. */
+function appliesFrom(zone: string, from: readonly (string | undefined)[]) {
+  const day = new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: zone,
+  });
+  const days = from.map((at) => at && day.format(new Date(at)));
+  const lists = new Set(days);
+  return lists.size > 1 && !lists.has(undefined)
+    ? ` (the prices that apply from ${[...lists].join(' and from ')})`
+    : '';
+}
+
 /** EARLY-OUT-1: a start moved so far that one pricing period now holds days
- * billed at different prices: no price list is right for all of them. */
-export const movedAcrossPrices = () =>
+ * billed at different prices: no price list is right for all of them. `from`:
+ * since when each of the lists applies. */
+export const movedAcrossPrices = (
+  zone: string,
+  from: readonly (string | undefined)[],
+) =>
   new BillingReviewRefusal(
     'billing.movedAcrossPrices',
     'A moved start puts time billed at different prices into one pricing period',
-    'Its start was moved by a day or more, and days that were billed at different prices now fall into one pricing period; time that is billed is not priced again. Put the start back, or void those invoices (take any payment or credit off them first), then generate charges again.',
+    `Its start was moved, and days that were billed at different prices${appliesFrom(zone, from)} now fall into one pricing period; time that is billed is not priced again. Put the start back, or void those invoices (take any payment or credit off them first), then generate charges again.`,
+    { zone },
   );
+
+/** EARLY-OUT-1: a billed start moved to a moment before any price applies, by
+ * so much that the first pricing period holds no billed day whose prices it
+ * could keep. Voiding is no way out: the period would still have no price. */
+export function movedBeforePrices(zone: string, anchor: string, from: string) {
+  const [start, applies] = days(zone, anchor, from);
+  return new BillingReviewRefusal(
+    'billing.movedBeforePrices',
+    'A moved start opens a pricing period before any price applies',
+    `Its start was moved to ${start!}, and its first price applies from ${applies!}, so there is no price for the time before. Put the start back, or publish a price that applies from ${start!}, then generate charges again.`,
+    { zone },
+  );
+}

@@ -197,6 +197,26 @@ function termPin(at: number, selection: ReturnType<typeof selectTable>) {
   };
 }
 
+/** EARLY-OUT-1: a price list that billed a period stays its list when the start
+ * moves, also to a moment before the list applies or after it ended. It is read
+ * at the nearest moment it does apply: what is pinned was chosen already, so
+ * nothing else can be chosen here, and at its own opening nothing changes. */
+function withinValidity(
+  at: number,
+  rows: readonly {
+    readonly effectiveFrom: string;
+    readonly effectiveEnd?: string | undefined;
+  }[],
+) {
+  const from = Math.max(at, ...rows.map((r) => instant(r.effectiveFrom)));
+  return Math.min(
+    from,
+    ...rows.map((r) =>
+      r.effectiveEnd ? instant(r.effectiveEnd) - 1 : Infinity,
+    ),
+  );
+}
+
 export function quoteBillingService(
   planInput: unknown,
   evidenceInput: unknown,
@@ -584,7 +604,7 @@ function calculate(
           [table],
           e.customerId,
           assignments,
-          at,
+          withinValidity(at, [table, ...assignments]),
           publishedThrough,
         );
         if (digest(termPin(at, selection)) !== digest(pin))

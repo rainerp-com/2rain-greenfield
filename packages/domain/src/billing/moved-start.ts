@@ -4,7 +4,7 @@ import type { BilledStart } from '../../../canonical-model/src/billing-charge-se
 import { movedAcrossPrices } from '../../../canonical-model/src/billing-refusals.js';
 import { BillingCalendar, instant, iso } from './calendar.js';
 import { occurrences, pricingWindows } from './occurrences.js';
-import { digest } from './terms.js';
+import { digest, selectTable } from './terms.js';
 
 type TermPin = NonNullable<BillingQuoteEvidence['termPins']>[number];
 
@@ -45,10 +45,31 @@ export function movedPeriodStart(
   return next && next.start - billed < DAY ? iso(next.start) : periodStart;
 }
 
+const tableOf = (evidence: BillingQuoteEvidence, pin: TermPin) =>
+  evidence.tables.find((t) => t.version === pin.version);
 /** Whether two pinned price lists charge the same. */
 const pricesOf = (evidence: BillingQuoteEvidence, pin: TermPin) => {
-  const table = evidence.tables.find((t) => t.version === pin.version);
+  const table = tableOf(evidence, pin);
   return table ? digest(table.values) : pin.tableDigest;
+};
+/** Whether what applies at an instant today charges what a pin did. */
+const appliesAt = (
+  evidence: BillingQuoteEvidence,
+  at: number,
+  pin: TermPin,
+) => {
+  try {
+    const { table } = selectTable(
+      evidence.tables,
+      evidence.customerId,
+      evidence.assignments,
+      at,
+      instant(evidence.asOf),
+    );
+    return digest(table.values) === pricesOf(evidence, pin);
+  } catch {
+    return false;
+  }
 };
 
 /**
@@ -66,7 +87,9 @@ const pricesOf = (evidence: BillingQuoteEvidence, pin: TermPin) => {
  *   shifts the bounds: what a window gains by that alone does not count while
  *   the service goes on into it, for as much leaves it at the other end.
  * - Any other period takes the pin of the nearest opening on the first billed
- *   start that was pinned there.
+ *   start that was pinned there, when that is less than a day away: the same
+ *   period, moved by hours. Further away it is another period, and what that
+ *   one cost says nothing about this one.
  * - One never priced before chooses its own.
  */
 export function movedTermPins(
@@ -122,7 +145,8 @@ export function movedTermPins(
         openings(start).map((period) => period.start),
         opening,
       );
-      const pin = nearest === undefined ? undefined : pins.get(nearest);
+      if (nearest === undefined || Math.abs(nearest - opening) >= DAY) continue;
+      const pin = pins.get(nearest);
       if (pin) return pin;
     }
     return undefined;
@@ -153,7 +177,10 @@ export function movedTermPins(
         ? own
         : heldPins(opened, (_, from) => from.through >= ended);
     if (new Set(held.map((pin) => pricesOf(evidence, pin))).size > 1)
-      throw movedAcrossPrices();
+      throw movedAcrossPrices(
+        evidence.zone,
+        held.map((pin) => tableOf(evidence, pin)?.effectiveFrom),
+      );
     const pin = held[0] ?? nearestPin(start, (from) => from.windows);
     if (pin) moved.set(start, pin);
   }
@@ -164,7 +191,20 @@ export function movedTermPins(
     !(evidence.pricedAt && instant(evidence.pricedAt) === to)
   ) {
     const pin = before.map(({ at }) => pins.get(at)).find(Boolean);
-    if (pin) moved.set(to, pin);
+    // A first pricing window that holds no billed time chooses its own prices,
+    // at this same moment. A fee charged once there was billed at the pin's:
+    // where the two differ no one price list is right for both.
+    const timed =
+      now.windows.length > 0 && plan.components.some((c) => c.kind === 'time');
+    const charged = plan.components.some(
+      (c) =>
+        c.kind === 'fixed' &&
+        c.occurrence.kind === 'oneOff' &&
+        c.occurrence.at === 'serviceStart',
+    );
+    if (pin && timed && charged && !appliesAt(evidence, to, pin))
+      throw movedAcrossPrices(evidence.zone, []);
+    if (pin && (charged || !timed)) moved.set(to, pin);
   }
   for (const [k, openings] of now.cadences.entries())
     for (const { start } of openings) {

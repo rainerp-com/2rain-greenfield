@@ -11,6 +11,7 @@ import {
   coverageEvidence,
   chargeSetOf,
   EMPTY_BILLING_COVERAGE,
+  pricesOfBilled,
   type BillingChargeLine,
   type BillingCoverage,
   type BillingSourceFence,
@@ -92,6 +93,7 @@ export class Hire {
   readonly published: Published[];
   private cursor = 1;
   private revision = 1;
+  /** `from`: the first prices apply from this moment only. */
   constructor(
     readonly rule: EarlyRule,
     public agreed: { readonly start: number; readonly end: number },
@@ -100,8 +102,9 @@ export class Hire {
     readonly quantity = '1',
     /** False to see what a review without the carried prices would say. */
     readonly carries = true,
+    from = 0,
   ) {
-    this.published = [{ prices: rule.prices, from: 0, at: 0 }];
+    this.published = [{ prices: rule.prices, from, at: 0 }];
   }
   correct(moved: { out?: number; back?: number | null }) {
     this.cursor++;
@@ -124,10 +127,12 @@ export class Hire {
     asOf: number,
     prior?: ReturnType<typeof coverageEvidence>,
     issuedFrom?: string,
+    billed?: ReturnType<typeof pricesOfBilled>,
   ) {
     const { plan, digest } = planOf(this.rule);
     const back = this.back !== null && this.back <= asOf ? this.back : null;
     const one = Object.keys(this.rule.prices).length === 1;
+    const prices = prior ?? billed;
     const evidence: BillingQuoteEvidence = {
       schemaVersion: 'northstar.billing-quote-evidence/v1',
       tenantId: 't',
@@ -182,13 +187,13 @@ export class Hire {
         })),
       assignments: [],
       allocations: prior?.allocations ?? [],
-      ...(prior?.termPins.length && { termPins: prior.termPins }),
-      ...(prior?.pricedAt &&
-        plan.pricingWindow === 'serviceTerm' && { pricedAt: prior.pricedAt }),
+      ...(prices?.termPins.length && { termPins: prices.termPins }),
+      ...(prices?.pricedAt &&
+        plan.pricingWindow === 'serviceTerm' && { pricedAt: prices.pricedAt }),
     };
     const side: Parameters<typeof reviewArrearsCharges>[3] = {
       checkpoint: prior !== undefined,
-      billedFrom: this.carries ? prior?.billedFrom : undefined,
+      billedFrom: this.carries ? prices?.billedFrom : undefined,
     };
     const owner = { entityId: 'hires', recordId: 'hire', companyId: 'c' };
     const result = reviewArrearsCharges(
@@ -236,13 +241,28 @@ export class Hire {
   review(asOf: number) {
     return this.reviewed(asOf);
   }
+  /** The review that knows of no bill; a start before its prices apply is
+   * reviewed with the prices of what is billed, as the provider does. */
+  private first(asOf: number, issuedFrom?: string) {
+    try {
+      return this.reviewed(asOf, undefined, issuedFrom);
+    } catch (error) {
+      const billed = pricesOfBilled(this.coverage, 'customer');
+      if (
+        (error as Error).message !== 'Missing effective rate table' ||
+        !billed
+      )
+        throw error;
+      return this.reviewed(asOf, undefined, issuedFrom, billed);
+    }
+  }
   /** One press: null when nothing is due, else its lines, and what is kept. */
   press(asOf: number, issue = true) {
     const issued = this.coverage.lines.filter((l) => l.issued && !l.released);
     const issuedFrom = issued.length
       ? iso(Math.min(...issued.map((l) => Date.parse(l.periodStart))))
       : undefined;
-    const first = this.reviewed(asOf, undefined, issuedFrom);
+    const first = this.first(asOf, issuedFrom);
     const prior = coverageEvidence(
       this.coverage,
       this.fence,

@@ -35,6 +35,7 @@ import {
 export type { ServiceUseInput } from './service-use.js';
 import {
   issuedChargesUnmatched,
+  movedBeforePrices,
   withIssuedStart,
 } from '../../../canonical-model/src/billing-refusals.js';
 import { movedPeriodStart, movedTermPins } from './moved-start.js';
@@ -259,6 +260,17 @@ export function reviewArrearsCharges(
       cycle?.end ?? evidence.periodStart,
     );
   } catch (error) {
+    const first = Math.min(
+      ...evidence.tables.map((t) => instant(t.effectiveFrom)),
+    );
+    if (
+      options?.billedFrom &&
+      error instanceof Error &&
+      error.message === 'Missing effective rate table' &&
+      Number.isFinite(first) &&
+      first > instant(evidence.anchor)
+    )
+      throw movedBeforePrices(evidence.zone, evidence.anchor, iso(first));
     throw use?.earlyHandOver === 'handOver' &&
       error instanceof BillingReviewRefusal &&
       error.code === 'billing.issuedChargesUnmatched'
