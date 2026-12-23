@@ -5,6 +5,9 @@
 --    deleted. Tenant, environment and company are in the key. Written only by
 --    platform.record_hold_write, inside the governed write of the move it is about.
 -- 2. north_star_internal.record_holds_of: who has a record now, read the same way.
+-- 3. platform.contact_decide (0203), replaced whole with one line added: the customer's
+--    answer moves a record too, so it tells what the record has, as every mover does
+--    (test/architecture/record-state-writers.test.ts fails for one that does not).
 --
 -- Neither function is an authority: they need no permission, give none and name
 -- nobody to a person (the gateway decides whether a holder may be named). EXECUTE is
@@ -84,6 +87,31 @@ DECLARE holder jsonb; link jsonb; named boolean; BEGIN
         AND o.to_state <> ALL (stopped)); END $$;
 REVOKE ALL ON FUNCTION north_star_internal.record_hold_counts(platform.record_holds, jsonb, text[]) FROM PUBLIC;
 
+-- What a move of the holder itself does to what it has. `ends` (a cancel, an archive):
+-- it lets go of all of it, each under the held record's row lock, also when that is
+-- archived by now. Any other move: what it has it still has; one that missed an earlier
+-- move is not brought back to life by this one. Granted to nobody: the writer below
+-- and the customer's door call it.
+CREATE FUNCTION north_star_internal.record_hold_own_move(t uuid, e uuid, storage jsonb, holder_type text, holder uuid, move text, ends boolean)
+RETURNS void LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE h platform.record_holds; spec jsonb; BEGIN
+  IF NOT ends THEN
+    UPDATE platform.record_holds u SET seen_xid = pg_current_xact_id()
+      WHERE (u.tenant_id, u.environment_id, u.holder_id) = (t, e, holder) AND u.holder_entity = holder_type AND u.let_go_at IS NULL
+        AND NOT EXISTS (SELECT FROM platform.record_creation_occurrences o
+          WHERE (o.tenant_id, o.environment_id, o.record_id) = (t, e, holder) AND o.kind = 'transitioned'
+            AND o.record_type = holder_type AND o.writer_xid > u.seen_xid AND o.writer_xid <> pg_current_xact_id());
+    RETURN; END IF;
+  FOR h IN SELECT * FROM platform.record_holds o WHERE (o.tenant_id, o.environment_id, o.holder_id) = (t, e, holder)
+    AND o.holder_entity = holder_type AND o.let_go_at IS NULL ORDER BY o.held_id LOOP
+    SELECT value INTO spec FROM jsonb_array_elements(storage->'entities') WHERE value->>'entityId' = h.held_entity;
+    IF spec IS NOT NULL THEN
+      EXECUTE format('SELECT 1 FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 FOR UPDATE',
+        spec->>'physicalTableName') USING t, e, h.held_id; END IF;
+    UPDATE platform.record_holds u SET let_go_by = move, let_go_at = statement_timestamp()
+      WHERE (u.tenant_id, u.environment_id, u.company_id, u.hold_id) = (t, e, h.company_id, h.hold_id); END LOOP; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.record_hold_own_move(uuid, uuid, jsonb, text, uuid, text, boolean) FROM PUBLIC;
+
 -- The one writer. `took`: the record `link` names, read here from the holder's own row
 -- and locked, is the holder's from this move on. `letGo`: no longer (`link` null: none
 -- of its links; a cancelled or archived record). `moved`: the holder made a move that
@@ -111,18 +139,14 @@ DECLARE
     OR (what <> 'exchanged' AND num_nonnulls(by_booking, other_unit, at_instant) > 0)
     OR num_nonnulls(opener, opener_link) <> (CASE what WHEN 'opened' THEN 2 ELSE 0 END)
     THEN RAISE EXCEPTION 'recordHold.unavailable'; END IF;
-  IF what = 'moved' THEN
-    -- One that missed an earlier move is not brought back to life by this one.
-    UPDATE platform.record_holds u SET seen_xid = pg_current_xact_id()
-      WHERE (u.tenant_id, u.environment_id, u.holder_id) = (t, e, holder) AND u.holder_entity = holder_type AND u.let_go_at IS NULL
-        AND NOT EXISTS (SELECT FROM platform.record_creation_occurrences o
-          WHERE (o.tenant_id, o.environment_id, o.record_id) = (t, e, holder) AND o.kind = 'transitioned'
-            AND o.record_type = holder_type AND o.writer_xid > u.seen_xid AND o.writer_xid <> pg_current_xact_id());
-    RETURN; END IF;
   IF what IN ('letGo', 'exchanged') AND NOT EXISTS (SELECT FROM platform.record_holds o
       WHERE (o.tenant_id, o.environment_id, o.holder_id) = (t, e, holder) AND o.let_go_at IS NULL
         AND (what = 'letGo' OR o.relation_id = link)) THEN RETURN; END IF;
-  storage := north_star_internal.booking_projection(t, e, r, 'storageTargetPayload');
+  IF what <> 'moved' THEN storage := north_star_internal.booking_projection(t, e, r, 'storageTargetPayload'); END IF;
+  -- The holder's own move, which names no link: the same rule for every mover.
+  IF what = 'moved' OR (what = 'letGo' AND link IS NULL) THEN
+    PERFORM north_star_internal.record_hold_own_move(t, e, storage, holder_type, holder, move, what = 'letGo');
+    RETURN; END IF;
   IF what IN ('took', 'exchanged', 'opened') THEN
     SELECT value INTO STRICT relation FROM jsonb_array_elements(storage->'relations')
       WHERE value->>'relationId' = link AND value->>'sourceEntityId' = holder_type;
@@ -168,7 +192,7 @@ DECLARE
       THEN RAISE EXCEPTION 'recordHold.unavailable'; END IF; END IF;
   FOR h IN SELECT * FROM platform.record_holds o
     WHERE (o.tenant_id, o.environment_id) = (t, e) AND o.let_go_at IS NULL
-      AND ((o.holder_id = holder AND o.holder_entity = holder_type AND (link IS NULL OR o.relation_id = link))
+      AND ((o.holder_id = holder AND o.holder_entity = holder_type AND o.relation_id = link)
         OR (what = 'opened' AND (o.holder_id, o.relation_id, o.held_id) = (opener, opener_link, held))) ORDER BY o.held_id
   LOOP
     -- Under the held record's row lock, also when it is archived by now.
@@ -212,3 +236,166 @@ DECLARE
     WHERE (h.tenant_id, h.environment_id, h.holder_id) = (t, e, asking) AND h.relation_id = asking_link)); END $$;
 REVOKE ALL ON FUNCTION north_star_internal.record_holds_of(uuid, text, uuid, text[], text[], uuid, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION north_star_internal.record_holds_of(uuid, text, uuid, text[], text[], uuid, text) TO north_star_runtime;
+
+-- The customer's answer on a link moves a record that may have another one. Told by the
+-- release the answer was given under, as the state writer tells it (`writeOwnMove`): a
+-- type no step of which takes anything says nothing. Nothing of it reaches the customer:
+-- no row, no name, no right, no other answer.
+CREATE FUNCTION north_star_internal.record_hold_answered(t uuid, e uuid, app jsonb, storage jsonb, holder_type text, holder uuid, operation text)
+RETURNS void LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE machine jsonb; ends boolean; BEGIN
+  IF NOT EXISTS (SELECT FROM platform.record_holds h
+      WHERE (h.tenant_id, h.environment_id, h.holder_id) = (t, e, holder) AND h.let_go_at IS NULL) THEN RETURN; END IF;
+  SELECT value INTO machine FROM jsonb_array_elements(app->'stateMachines')
+    WHERE value #>> '{entity,targetId}' = holder_type AND value->>'lifecycle' = 'active';
+  -- One of its steps goes into or out of a stage in which the other record cannot be booked.
+  IF NOT EXISTS (SELECT FROM jsonb_array_elements(machine->'transitions') x,
+      jsonb_array_elements(coalesce(x->'linkedSteps', '[]')) s, jsonb_array_elements(app->'operations') o,
+      jsonb_array_elements(app->'stateMachines') m, jsonb_array_elements(m->'transitions') y,
+      jsonb_array_elements(app->'operations') b, (VALUES ('resourceEntity', 'resourceBlocks'), ('memberEntity', 'memberBlocks')) k(booked, blocks)
+    WHERE s->>'operationKind' = 'move' AND o->>'operationId' = s->>'operationId' AND m->>'lifecycle' = 'active'
+      AND y->>'transitionId' = o #>> '{effect,transition,targetId}' AND b->>'lifecycle' = 'active'
+      AND b #>> ARRAY['booking', k.booked] = m #>> '{entity,targetId}'
+      AND b #>> ARRAY['booking', k.blocks, 'fieldId'] = m #>> '{stateField,fieldId}'
+      AND (b #> ARRAY['booking', k.blocks, 'values']) ?| ARRAY[y #>> '{fromState,targetId}', y #>> '{toState,targetId}']) THEN RETURN; END IF;
+  SELECT coalesce(bool_or(x->>'meaning' = 'cancels'), false) INTO ends FROM jsonb_array_elements(machine->'transitions') x,
+      jsonb_array_elements(app->'operations') o
+    WHERE o->>'operationId' = operation AND x->>'transitionId' = o #>> '{effect,transition,targetId}';
+  PERFORM north_star_internal.record_hold_own_move(t, e, storage, holder_type, holder, operation, ends); END $$;
+REVOKE ALL ON FUNCTION north_star_internal.record_hold_answered(uuid, uuid, jsonb, jsonb, text, uuid, text) FROM PUBLIC;
+
+-- platform.contact_decide (0127, 0203), replaced whole: the body is 0203's except the one
+-- line marked BOOKING-EDGES-1. The signature is unchanged, so its owner, SECURITY DEFINER,
+-- grants and revocations stand.
+CREATE OR REPLACE FUNCTION platform.contact_decide(t uuid,e uuid,handle bytea,epoch uuid,expected_grant uuid,
+  retry_key uuid,choice text,reviewed text,proof bytea)
+RETURNS TABLE(decision uuid,outcome text,version uuid,digest text,to_state text,decided_at timestamptz)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE s platform.contact_sessions; g platform.contact_grants; d platform.contact_decisions;
+  v platform.document_versions; link jsonb; storage jsonb; target jsonb; master jsonb; edge record;
+  operation text; request bytea; observed timestamptz; moved record; event uuid; used bytea; state_column text;
+  policy text; root text; field text; invocation uuid:=gen_random_uuid(); change uuid:=gen_random_uuid();
+  domain_event uuid:=gen_random_uuid(); outbox uuid:=gen_random_uuid(); decided uuid:=gen_random_uuid();
+  metadata jsonb; event_name text; BEGIN
+  IF choice IS NULL OR choice NOT IN ('approve','decline') OR retry_key IS NULL OR reviewed IS NULL
+    OR proof IS NULL OR octet_length(proof)<>32 THEN RETURN; END IF;
+  -- The request key comes first, as in the shared idempotent writer.
+  PERFORM pg_advisory_xact_lock(hashtextextended('contact-decision:'||t::text||':'||e::text||':'||retry_key::text,0));
+  SELECT * INTO s FROM platform.contact_sessions x WHERE (x.tenant_id,x.environment_id,x.handle_digest)=(t,e,handle);
+  IF NOT FOUND OR s.grant_id IS DISTINCT FROM expected_grant THEN RETURN; END IF;
+  request:=sha256(convert_to(jsonb_build_array(s.grant_id,s.authentication_id,choice,reviewed,encode(proof,'hex'))::text,'UTF8'));
+  SELECT * INTO d FROM platform.contact_decisions x WHERE (x.tenant_id,x.environment_id,x.request_key)=(t,e,retry_key);
+  IF FOUND THEN
+    -- A stored receipt is returned only after live contact scope and the release fence.
+    g:=platform.contact_live_grant(s.grant_id,epoch);
+    observed:=platform.staff_observed_time();
+    IF g.grant_id IS NULL OR observed IS NULL OR observed<s.authenticated_at OR observed>=s.expires_at
+      OR d.grant_id<>s.grant_id OR d.request_digest<>request THEN RETURN; END IF;
+    RETURN QUERY SELECT d.decision_id,d.outcome,d.version_id,d.digest,d.to_state,d.decided_at; RETURN; END IF;
+  -- 0116 lock order: issuer, contact account, grant; then pointer, policy and
+  -- the record. The lines and company master precede the header, which is
+  -- held FOR UPDATE before contact_live_grant re-reads every term.
+  SELECT * INTO g FROM platform.contact_grants x WHERE x.grant_id=s.grant_id;
+  PERFORM FROM platform.staff_accounts x WHERE (x.tenant_id,x.environment_id,x.principal_id)=(g.tenant_id,g.environment_id,g.issuer_id) FOR SHARE;
+  PERFORM FROM platform.contact_accounts x WHERE (x.tenant_id,x.environment_id,x.company_id,x.account_id)=
+    (g.tenant_id,g.environment_id,g.company_id,g.account_id) FOR UPDATE;
+  PERFORM FROM platform.contact_grants x WHERE x.grant_id=g.grant_id FOR NO KEY UPDATE;
+  PERFORM FROM platform.active_release_pointers x WHERE (x.tenant_id,x.environment_id)=(t,e) FOR SHARE;
+  SELECT x.policy_version::text INTO policy FROM platform.current_policy_epochs x WHERE (x.tenant_id,x.environment_id)=(t,e) FOR SHARE;
+  SELECT * INTO v FROM platform.document_versions x WHERE (x.tenant_id,x.environment_id,x.owner_scope,x.entity_id,x.record_id,x.version_id,x.digest)=
+    (t,e,g.company_id::text,g.entity_id,g.record_id,g.version_id,g.digest);
+  storage:=platform.document_storage(t,e);
+  SELECT value INTO target FROM jsonb_array_elements(storage->'entities') WHERE value->>'entityId'=g.entity_id
+    AND value->>'lifecycle'='active' AND value ? 'legalEntity' AND value->>'storageClass'='dedicatedTable';
+  SELECT value INTO master FROM jsonb_array_elements(storage->'entities') WHERE value ? 'legalEntityMaster';
+  IF v.version_id IS NULL OR v.generated_source IS NULL OR target IS NULL OR master IS NULL THEN RETURN; END IF;
+  PERFORM platform.contact_lock_source_lines(t,e,storage,v.generated_source,g.company_id,g.record_id);
+  EXECUTE format('SELECT 1 FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND %I=$3 FOR SHARE',
+    master->>'physicalTableName',master #>> '{recordIdentity,column}') USING t,e,g.company_id;
+  EXECUTE format('SELECT 1 FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND %I=$3 AND %I=$4 FOR UPDATE',
+    target->>'physicalTableName',target #>> '{legalEntity,column}',target #>> '{recordIdentity,column}') USING t,e,g.company_id,g.record_id;
+  g:=platform.contact_live_grant(s.grant_id,epoch); -- every term again, under the held locks
+  observed:=platform.staff_observed_time();
+  IF g.grant_id IS NULL OR observed IS NULL OR observed<s.authenticated_at OR observed>=s.expires_at THEN
+    SELECT * INTO g FROM platform.contact_grants x WHERE x.grant_id=s.grant_id;
+    PERFORM platform.contact_grant_event(g,'refuse',g.account_id,s.authentication_id);
+    RETURN; END IF;
+  SELECT value INTO link FROM jsonb_array_elements(platform.document_app(t,e,g.release_id)->'customerLinks')
+    WHERE value->>'definitionId'=g.definition_id AND value #>> '{purpose,kind}'='decide';
+  operation:=CASE choice WHEN 'approve' THEN link #>> '{purpose,approveOperationId}'
+    WHEN 'decline' THEN link #>> '{purpose,declineOperationId}' END;
+  SELECT * INTO edge FROM platform.contact_decision_edge(platform.document_app(t,e,g.release_id),g.entity_id,operation);
+  state_column:=(SELECT c->>'physicalName' FROM jsonb_array_elements(target->'columns') c WHERE c->>'canonicalFieldId'=edge.state_field);
+  -- A6: the issued currency, exact amounts and complete source row set, under
+  -- the header lock, with revision verification on.
+  IF link IS NULL OR reviewed IS DISTINCT FROM g.digest OR edge.to_state IS NULL OR state_column IS NULL
+    OR platform.document_generated_allowed(v.generated_source,v.release_id,g.company_id::text,g.entity_id,g.record_id,true) IS DISTINCT FROM true
+    OR EXISTS(SELECT FROM platform.contact_decisions x WHERE (x.tenant_id,x.environment_id,x.company_id,x.definition_id,x.entity_id,x.record_id,x.version_id)=
+      (t,e,g.company_id,g.definition_id,g.entity_id,g.record_id,g.version_id))
+    -- HOLD-WRITERS-1 fix (review B1): a slip waiting on this record holds a move out of the take steps, as a staff press is held.
+    OR platform.contact_decision_slip_waits(t,e,platform.document_app(t,e,g.release_id),storage,g.entity_id,operation,g.company_id,g.record_id) THEN
+    PERFORM platform.contact_grant_event(g,'refuse',g.account_id,s.authentication_id);
+    RETURN; END IF;
+  -- The proof: this session's unused, unexpired challenge for this grant,
+  -- version, digest and answer, consumed here and only here.
+  UPDATE platform.contact_decision_challenges c SET consumed_at=observed
+    WHERE c.proof_digest=proof AND c.consumed_at IS NULL AND observed>=c.issued_at AND observed<c.expires_at
+      AND (c.tenant_id,c.environment_id,c.company_id,c.handle_digest,c.grant_id,c.version_id,c.digest)=(t,e,g.company_id,handle,g.grant_id,g.version_id,g.digest)
+      AND c.answer=choice
+    RETURNING c.proof_digest INTO used;
+  IF used IS NULL THEN
+    PERFORM platform.contact_grant_event(g,'refuse',g.account_id,s.authentication_id);
+    RETURN; END IF;
+  -- The generic transition writer's statement: prior state and live row pinned in the WHERE.
+  EXECUTE format('UPDATE north_star_module.%I SET %I=$5,%I=%I+1 WHERE tenant_id=$1 AND environment_id=$2 AND %I=$3 AND %I=$4
+    AND %I=$6 AND %I IS NULL RETURNING %I AS record,%I AS revision',target->>'physicalTableName',state_column,
+    target #>> '{optimisticRevision,column}',target #>> '{optimisticRevision,column}',target #>> '{legalEntity,column}',
+    target #>> '{recordIdentity,column}',state_column,target #>> '{archive,archivedAtColumn}',
+    target #>> '{recordIdentity,column}',target #>> '{optimisticRevision,column}')
+    INTO moved USING t,e,g.company_id,g.record_id,edge.to_state,edge.from_state;
+  IF moved.record IS NULL THEN
+    PERFORM platform.contact_grant_event(g,'refuse',g.account_id,s.authentication_id);
+    RETURN; END IF;
+  -- What the shared move writer records: the transition occurrence under the
+  -- governed-write marker, then one trust receipt (invocation, change
+  -- document, domain event, outbox) for this move, by the named contact.
+  PERFORM set_config('north_star.creation_action',operation,true),set_config('north_star.request_id',retry_key::text,true);
+  PERFORM north_star_internal.record_transitions(target->>'physicalTableName',target #>> '{recordIdentity,column}',state_column,g.entity_id,g.company_id,g.record_id,edge.from_state,edge.to_state);
+  -- BOOKING-EDGES-1: what the record has it still has, unless this answer cancels it.
+  PERFORM north_star_internal.record_hold_answered(t,e,platform.document_app(t,e,g.release_id),storage,g.entity_id,g.record_id,operation);
+  SELECT r.content_hash INTO STRICT root FROM platform.tenant_releases r WHERE (r.tenant_id,r.environment_id,r.release_id)=(t,e,g.release_id);
+  field:=regexp_replace(edge.state_field,'[^A-Za-z0-9_.-]','.','g');
+  IF length(field)>120 THEN field:='field.'||encode(sha256(convert_to(edge.state_field,'UTF8')),'hex'); END IF;
+  metadata:=jsonb_build_object('operationId',jsonb_build_object('classification','INTERNAL','representation','VALUE','value',operation),
+    'requestKind',jsonb_build_object('classification','INTERNAL','representation','VALUE','value','contact-decide'));
+  event_name:=CASE WHEN operation LIKE '%:operation.%' THEN replace(operation,':operation.',':event.') ELSE operation||'.event' END;
+  INSERT INTO platform.trust_action_invocations(tenant_id,environment_id,invocation_id,invocation_version,request_id,action_id,channel,outcome,
+    correlation_id,release_id,release_content_hash,execution_principal_kind,execution_principal_id,
+    policy_evidence_version,policy_decision,policy_version,policy_evaluator_version,policy_inputs,metadata,change_document_id,domain_event_id,outbox_id,recorded_at)
+    VALUES(t,e,invocation,'northstar.action-invocation/v1',retry_key,operation,'UI','SUCCEEDED',decided,g.release_id,root,
+      'HUMAN',g.account_id,'northstar.policy-decision-evidence/v1','ALLOW',coalesce(policy,'0'),'northstar.contact-decision/v1',
+      metadata,metadata,change,domain_event,outbox,observed);
+  INSERT INTO platform.trust_business_change_documents(tenant_id,environment_id,change_document_id,document_version,invocation_id,request_id,action_id,
+    correlation_id,release_id,release_content_hash,record_type,record_id,revision,changes,execution_principal_kind,execution_principal_id,
+    domain_event_id,outbox_id,recorded_at)
+    VALUES(t,e,change,'northstar.business-change-document/v1',invocation,retry_key,operation,decided,g.release_id,root,
+      g.entity_id,g.record_id::text,moved.revision,jsonb_build_array(jsonb_build_object('fieldId',field,'classification','INTERNAL',
+        'oldState',jsonb_build_object('state','VALUE','representation','VALUE','value',edge.from_state),
+        'newState',jsonb_build_object('state','VALUE','representation','VALUE','value',edge.to_state))),
+      'HUMAN',g.account_id,domain_event,outbox,observed);
+  INSERT INTO platform.trust_domain_events(tenant_id,environment_id,domain_event_id,domain_event_version,invocation_id,change_document_id,request_id,
+    action_id,correlation_id,release_id,release_content_hash,event_type,event_schema_version,payload,outbox_id,occurred_at)
+    VALUES(t,e,domain_event,'northstar.trust-domain-event/v1',invocation,change,retry_key,operation,decided,g.release_id,root,
+      event_name,'northstar.generic-module-event/v1',metadata,outbox,observed);
+  INSERT INTO platform.trust_outbox(tenant_id,environment_id,outbox_id,outbox_version,invocation_id,change_document_id,domain_event_id,request_id,
+    action_id,correlation_id,release_id,release_content_hash,event_type,event_schema_version,deduplication_key,recorded_at)
+    VALUES(t,e,outbox,'northstar.trust-outbox/v1',invocation,change,domain_event,retry_key,operation,decided,g.release_id,root,
+      event_name,'northstar.generic-module-event/v1',concat_ws(':',g.account_id,root,g.release_id,operation,retry_key),observed);
+  event:=platform.contact_grant_event(g,'decide',g.account_id,s.authentication_id);
+  INSERT INTO platform.contact_decisions(tenant_id,environment_id,company_id,decision_id,grant_id,account_id,definition_id,entity_id,record_id,
+    version_id,digest,input_digest,outcome,operation_id,from_state,to_state,request_key,request_digest,release_id,fence,
+    authentication_id,event_id,decided_at,invocation_id)
+    VALUES(t,e,g.company_id,decided,g.grant_id,g.account_id,g.definition_id,g.entity_id,g.record_id,g.version_id,g.digest,
+      v.generated_source->>'inputDigest',choice,operation,edge.from_state,edge.to_state,retry_key,request,g.release_id,g.fence,
+      s.authentication_id,event,observed,invocation) RETURNING * INTO d;
+  RETURN QUERY SELECT d.decision_id,d.outcome,d.version_id,d.digest,d.to_state,d.decided_at; END $$;
