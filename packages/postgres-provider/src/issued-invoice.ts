@@ -34,6 +34,7 @@ export async function readIssuedInvoice(
     queryId: readBackDefinition.queryId,
     arguments: {
       recordId,
+      relationTargets: [tells.customerRelationId],
       ...(scope
         ? {
             [scope.operand.parameterId]:
@@ -51,8 +52,8 @@ export async function readIssuedInvoice(
     const value = row.values[fieldId];
     return typeof value === 'string' && value ? value : null;
   };
-  const customer = row.values[tells.customerRelationId];
-  const customerId = typeof customer === 'string' ? customer : '';
+  const customerId =
+    row.relationLabels?.[tells.customerRelationId]?.recordId ?? '';
   const documentDate = date(tells.documentDateFieldId);
   const dueDate = date(tells.dueDateFieldId);
   return {

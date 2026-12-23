@@ -75,6 +75,7 @@ import {
 } from './ordered-for-cost.js';
 import { readRecordLabels } from './record-labels.js';
 import { serviceUseFence } from './service-use-fence.js';
+import { lockIssueNumbers } from './issue-locks.js';
 import { readIssuedInvoice } from './issued-invoice.js';
 import type { IssuedInvoice } from '../../runtime/src/step-actions.js';
 import {
@@ -2776,6 +2777,10 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       grant,
       prepared.recordId,
       supplied,
+    ]);
+    // STEPS-2: the turn of its series first, which a list takes before it posts.
+    await lockIssueNumbers(client, request.context, prepared.company, [
+      binding.item.number.sequenceId,
     ]);
     // Counter last: the number, drawn for this confirmed issue only.
     const numbered = await client.query<{ number: string }>(

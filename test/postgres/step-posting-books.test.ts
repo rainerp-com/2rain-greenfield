@@ -158,6 +158,11 @@ test('a list issues into the books, or does nothing', async (t) => {
       assert.deepEqual(await books(), held);
       const told = await finish(id);
       assert.equal(told.grant, undefined, 'a yes nobody can carry out');
+      assert.match(
+        (await s.page(id)).text,
+        /Nothing was done\. The books are closed through 2099-12-31, and the invoice is dated in the closed period\..*ask your bookkeeper to open the period; then press “Finish” again\./u,
+      );
+      // Done as the sentence says: the period is open, and Finish is pressed.
       await close(null);
       const done = await confirm('work_order', 'finish', await finish(id));
       assert.equal(done.outcome, 'done', done.why);
@@ -166,6 +171,55 @@ test('a list issues into the books, or does nothing', async (t) => {
         [['FN-000003', '10.5', 'open']],
         'a refused list left a gap in the numbers',
       );
+    },
+  );
+
+  await t.test(
+    'B7: no active account, and no account for the tax: each refusal says which, and once it is set up the job is Done',
+    async () => {
+      const { id } = await newOrder('B7', [['1', '10']], parts);
+      const set = (sql: string) => s.admin.query(sql);
+      const active = (value: boolean) =>
+        set(
+          `UPDATE platform.ledger_accounts SET active=${String(value)} WHERE account_code='2100'`,
+        );
+      await active(false);
+      assert.match(
+        (await s.page(id)).text,
+        /Nothing was done\. This posting needs an active account\. Ask your bookkeeper/u,
+      );
+      await active(true);
+      const { rows } = await s.admin.query(
+        `DELETE FROM platform.ledger_account_bindings WHERE qualifier='ca.gst' RETURNING *`,
+      );
+      const bound = rows[0] as Record<string, unknown>;
+      assert.match(
+        (await s.page(id)).text,
+        /Nothing was done\. No account is set up for the tax ca\.gst\. Ask your bookkeeper to choose the account of that tax for this company; then press “Finish” again\./u,
+      );
+      const names = Object.keys(bound);
+      await s.admin.query(
+        `INSERT INTO platform.ledger_account_bindings(${names.join(',')}) VALUES (${names.map((_, at) => `$${String(at + 1)}`).join(',')})`,
+        Object.values(bound),
+      );
+      const held = await s.count(
+        'SELECT count(*) AS n FROM platform.ledger_entries',
+      );
+      // The very request twice at once, and once more: it is posted once.
+      const prepared = await finish(id);
+      const key = randomUUID();
+      const press = () => confirm('work_order', 'finish', prepared, key);
+      await Promise.all([press(), press()]);
+      const last = await press();
+      assert.equal(last.outcome, 'done', last.why);
+      assert.equal(
+        await s.count('SELECT count(*) AS n FROM platform.ledger_entries'),
+        held + 1,
+        'the same request posted twice',
+      );
+      assert.deepEqual((await left('B7', id)).invoices, [
+        ['FN-000004', '10.5', 'open'],
+      ]);
     },
   );
 
@@ -218,7 +272,7 @@ test('a list issues into the books, or does nothing', async (t) => {
           if (state === 'open') numbers.push(number);
       assert.deepEqual(
         numbers.sort(),
-        numbers.map((_, at) => `FN-${String(at + 4).padStart(6, '0')}`),
+        numbers.map((_, at) => `FN-${String(at + 5).padStart(6, '0')}`),
       );
       assert.equal(
         numbers.length,
@@ -270,7 +324,7 @@ test('a list issues into the books, or does nothing', async (t) => {
       keep('record', html);
       assert.match(
         text(html),
-        /No button undoes all of it at once\..*1?.*Void the Invoice it issued.*Put the parts back/u,
+        /No button undoes all of it at once\..*Void the Invoice FN-\d{6}, on its own page, or credit it\..*Put the parts back that are still out/u,
       );
     },
   );

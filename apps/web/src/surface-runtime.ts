@@ -6984,10 +6984,14 @@ async function submitSurfaceRuntimeIntentInContext(
       const text = `${note ? `${note} ` : ''}${summary.text}`;
       // ONE-DOOR-1: the action itself needs an approval and none covers the
       // record and its step as they are: asked for here, never confirmed.
+      // STEPS-2: whoever asks for an approval of figures, or uses one, reads
+      // until when it holds.
+      const day = approvalMove
+        ? actionLines.find(({ figures }) => figures?.day)?.figures?.day
+        : null;
+      const until = [text, ...(day ? [approvalDayWords(day)] : [])].join(' ');
       if (prepared.review.needsApproval && approvalMove) {
         const { step, declined } = await approvalStep();
-        const day = actionLines.find(({ figures }) => figures?.day)?.figures
-          ?.day;
         return renderMoveApproval(
           selection.selected,
           operation,
@@ -6995,8 +6999,7 @@ async function submitSurfaceRuntimeIntentInContext(
           requestUrl,
           step ?? 'unusable',
           declined,
-          // STEPS-2: the asker reads until when an approval of figures holds.
-          [text, ...(day ? [approvalDayWords(day)] : [])].join(' '),
+          until,
           drafts.html() + stepFiguresHtml(actionLines, stepNameOf, reviewPairs),
         );
       }
@@ -7017,7 +7020,7 @@ async function submitSurfaceRuntimeIntentInContext(
         },
         prepared.grant,
         requestUrl,
-        { input: prepared.input ?? {}, summary: text, columns: [], rows: [] },
+        { input: prepared.input ?? {}, summary: until, columns: [], rows: [] },
         false,
         await heldWarning(),
         drafts.html() + stepFiguresHtml(actionLines, stepNameOf, reviewPairs),
@@ -14032,6 +14035,45 @@ export function renderLinkedStepRuns(lines: readonly string[]): string {
   return `<section class="linked-step-runs" data-linked-step-runs aria-label="Linked steps"><h2>Linked steps</h2><ul>${lines.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul></section>`;
 }
 
+/** The number of an issued record, through the reader's own right, or null. */
+async function issuedNumber(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: Pick<SurfaceRuntimeGateways, 'queryGateway'>,
+  entityId: string,
+  recordId: string,
+  company: string,
+): Promise<string | null> {
+  for (const operation of parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  )) {
+    const binding = 'openItem' in operation ? operation.openItem : undefined;
+    if (!isOpenItemIssue(binding) || binding.item.entityId !== entityId)
+      continue;
+    const read = registeredSemanticQueryFromPinnedView(
+      view,
+      operation.readBackQueryId,
+    );
+    const scope = read?.legalEntityScope;
+    if (!read) return null;
+    const number = await gateways.queryGateway
+      .invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: read.queryId,
+        arguments: {
+          recordId,
+          ...(scope && {
+            [scope.operand.parameterId]:
+              scope.cardinality === 'exactlyOne' ? company : [company],
+          }),
+        },
+      })
+      .then((result) => result.records[0]?.values[binding.item.numberFieldId])
+      .catch(() => null);
+    return typeof number === 'string' && number ? number : null;
+  }
+  return null;
+}
+
 /** STEPS-2: how to undo what this record's own presses posted. A read that
  * fails shows nothing: it is advice, not a figure. */
 async function stepUndoSection(
@@ -14055,14 +14097,19 @@ async function stepUndoSection(
       records.push({
         kind,
         type: recordTypeLabel(view, entityId),
-        name: await recordDisplayName(
-          view,
-          surfaces,
-          gateways,
-          entityId,
-          recordId,
-          company,
-        ),
+        // An invoice is known by its number; a drafted one often has no name.
+        name:
+          (kind === 'issued'
+            ? await issuedNumber(view, gateways, entityId, recordId, company)
+            : null) ??
+          (await recordDisplayName(
+            view,
+            surfaces,
+            gateways,
+            entityId,
+            recordId,
+            company,
+          )),
       });
     named.push({
       action:

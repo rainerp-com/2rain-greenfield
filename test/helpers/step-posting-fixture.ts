@@ -38,11 +38,28 @@ export const SLIP_LINES = id('entity', 'work_order_lines_stock_slip_lines');
 export const ISSUE = id('operation', 'invoice_action_issue');
 export const EDIT_ORDER = id('operation', 'work_order_update');
 
-/** Everything but the steps; `more` comes after the invoice is declared. */
-export function postingBefore(more: readonly Row[] = []): Row {
+export const DUE_DATE = id('field', 'invoice_due_on');
+
+/**
+ * Everything but the steps; `more` comes after the invoice is declared.
+ * `due`: the invoice has a due date. `costed`: each slip is posted at its cost.
+ * `ways`: Write off, another way to Done, which does nothing else; and Settle,
+ * which needs an approval, bills and issues (`settleSteps`).
+ */
+export function postingBefore(
+  more: readonly Row[] = [],
+  { due = false, costed = false, ways = false } = {},
+): Row {
   const base = linkedStepBase();
   const types = docgenBillTypes().patches.map((patch) => {
     const row = patch as Row;
+    if (due && row.kind === 'addRecordType' && row.label === 'Invoice')
+      return {
+        ...row,
+        fields: [...(row.fields as Row[]), { label: 'Due on', type: 'date' }],
+      };
+    if (due && row.kind === 'declareOpenItem')
+      return { ...row, dueDateField: DUE_DATE };
     if (row.kind === 'addLineTable' && row.entity === ORDER)
       return {
         ...row,
@@ -62,15 +79,40 @@ export function postingBefore(more: readonly Row[] = []): Row {
     if (row.kind === 'declareLifecycle' && row.entity === ORDER)
       return {
         ...row,
-        states: [...(row.states as Row[]), { label: 'Taken' }],
+        states: [
+          ...(row.states as Row[]),
+          { label: 'Taken' },
+          ...(ways ? [{ label: 'Settled' }] : []),
+        ],
         transitions: [
           ...(row.transitions as Row[]),
           { label: 'Take', from: 'Open', to: 'Taken' },
+          ...(ways
+            ? [
+                { label: 'Write off', from: 'Open', to: 'Done' },
+                { label: 'Settle', from: 'Open', to: 'Settled' },
+              ]
+            : []),
         ],
       };
     return row;
   });
-  const bill = billWorkOrder();
+  const plain = billWorkOrder();
+  // Lines are billed, and stay billed, where Settle leads to.
+  const settled = ways ? [id('state', 'work_order_settled')] : [];
+  const bill: Row = {
+    ...plain,
+    gate: {
+      states: [...((plain.gate as Row).states as string[]), ...settled],
+    },
+    target: {
+      ...(plain.target as Row),
+      holdStates: [
+        ...((plain.target as Row).holdStates as string[]),
+        ...settled,
+      ],
+    },
+  };
   const target = bill.target as Row;
   const { role, taxCode, ...billed } = target.lines as Row;
   void role;
@@ -90,6 +132,9 @@ export function postingBefore(more: readonly Row[] = []): Row {
       target: 'northstar.app:entity.item',
     },
     { kind: 'requireApproval', entity: ORDER, action: 'Take' },
+    ...(ways
+      ? [{ kind: 'requireApproval', entity: ORDER, action: 'Settle' }]
+      : []),
     parse({
       kind: 'declareLineStock',
       schemaVersion: 'v6',
@@ -106,7 +151,7 @@ export function postingBefore(more: readonly Row[] = []): Row {
           id('state', 'work_order_done'),
         ],
       },
-      costing: 'quantityOnly',
+      costing: costed ? 'withCost' : 'quantityOnly',
       // Taken needs an approval; Done does not, and the owner says so.
       beforeApproval: { take: [id('state', 'work_order_done')], hold: [] },
     }),
@@ -141,6 +186,12 @@ export const orderStep = (action: string, more: Row): CustomizationPatch =>
     ...more,
   }) as unknown as CustomizationPatch;
 
+/** Settle: bills the lines and issues the invoice, after an approval. */
+export const settleSteps = (before: Row): CustomizationPatch[] => [
+  orderStep('Settle', { operation: billOp(before) }),
+  orderStep('Settle', { operation: ISSUE, madeBy: billOp(before) }),
+];
+
 export const postingSteps = (before: Row): CustomizationPatch[] => [
   orderStep('Finish', { operation: MAKE_SLIP }),
   orderStep('Finish', { operation: TAKE_SLIP, madeBy: MAKE_SLIP }),
@@ -157,16 +208,20 @@ export const postingSteps = (before: Row): CustomizationPatch[] => [
 export function postingRelease(
   before: Row = postingBefore(),
   more: readonly CustomizationPatch[] = [],
+  /** What a test changes of the finished design, as a supplier of it would. */
+  supplied: (authored: Row) => Row = (authored) => authored,
+  /** The release it follows, when one is live already. */
+  previous: unknown = undefined,
 ) {
   const result = applyCustomizationPatches(before, [
     ...postingSteps(before),
     ...more,
   ]);
   assert.equal(result.status, 'applied', JSON.stringify(result).slice(0, 900));
-  const authored = (result as { authored: Row }).authored;
+  const authored = supplied((result as { authored: Row }).authored);
   authored.package = before.package;
   return nextPlatformRelease(
-    readCompiledRelease('apps/web/release/app.compiled'),
+    previous ?? readCompiledRelease('apps/web/release/app.compiled'),
     authored,
     customPermissionBindings(authored),
   );

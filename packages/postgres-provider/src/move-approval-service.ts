@@ -1121,10 +1121,7 @@ export class PostgresMoveApprovalService {
       approvalId: string;
       decision: 'APPROVED' | 'DECLINED';
       /** STEPS-2: the stored figures of the request, as the worklist has them. */
-      stepFigures?: readonly {
-        readonly stepId: string;
-        readonly shown: string;
-      }[];
+      stepFigures?: readonly AskedStepFigures[];
       companyId?: string | null;
       arguments?: Readonly<Record<string, ImmutableJsonValue>>;
       expectedRevision?: number;
@@ -1143,10 +1140,18 @@ export class PostgresMoveApprovalService {
     // the decision below is stale.
     const steps =
       input.decision === 'APPROVED' && approvedSteps(target.definition).length
-        ? await this.#linkedSteps(view, context, target.definition, {
-            recordId: input.recordId,
-            companyId: input.companyId ?? null,
-          })
+        ? await this.#linkedSteps(
+            view,
+            context,
+            target.definition,
+            {
+              recordId: input.recordId,
+              companyId: input.companyId ?? null,
+            },
+            // STEPS-2 (c): the lines and the customer told with the figures
+            // are read by the approver too, or it is no approval of them.
+            input.stepFigures,
+          )
         : [];
     const run: ApprovalWork<MoveApprovalDecisionOutcome> = async (
       client,

@@ -152,6 +152,8 @@ function madeRefusal(
     }
     case 'ledger.beforeBooksStart':
       return `${nothing} The document date of the ${type} is before the day the books start. Correct the date on the draft ${type}; ${again}.`;
+    case 'ledger.oneEntryPerTransaction':
+      return `${nothing} “${action}” takes parts at their cost and issues the ${type}, and this company books both. The books take one entry at a time, so “${action}” can never do both here. Ask whoever may change the application to put the two on different actions in Customize. Until then take the parts, bill and issue with their own buttons, and move this ${record} with an action that does neither.`;
     case 'openItem.lineTaxCodeMissing':
       return `${nothing} A line of the ${type} has no tax code. Give the line it comes from its tax code; ${again}.`;
     default:

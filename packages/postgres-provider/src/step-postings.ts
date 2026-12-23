@@ -139,9 +139,13 @@ async function invoiceStands(
   const entity = storage.entities.find(
     ({ entityId }) => entityId === step.targetEntityId,
   );
-  const column = entity?.derivedStateFields.find(
-    ({ fieldId }) => fieldId === item?.stateFieldId,
-  )?.physicalName;
+  const column =
+    entity?.columns.find(
+      ({ canonicalFieldId }) => canonicalFieldId === item?.stateFieldId,
+    )?.physicalName ??
+    entity?.derivedStateFields.find(
+      ({ fieldId }) => fieldId === item?.stateFieldId,
+    )?.physicalName;
   if (!item || !entity || !column) return false;
   const { rows } = await client.query<{ state: string }>(
     `SELECT ${quoteFulfillmentIdentifier(column)}::text AS state FROM ${fulfillmentTable(entity)}

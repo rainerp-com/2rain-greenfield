@@ -400,6 +400,7 @@ export const reachabilityProducers = [
     'test/unit/step-edges.test.ts',
     'test/unit/bill-stages.test.ts',
     'test/unit/approved-linked-step.test.ts',
+    'test/unit/step-posting-words.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

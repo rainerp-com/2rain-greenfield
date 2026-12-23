@@ -1040,7 +1040,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'owed',
       'together',
-      'An action issues the invoice it bills, with its number, tax and accounts, after the person read its total. Limit: only that invoice; a step never pays, credits, settles or applies money.',
+      'An action issues the invoice it bills, with its number, tax and accounts, after the person read its customer, dates and total. Limit: only that invoice, and where the stock is in the books not in the action that also takes parts at cost; a step never pays, credits, settles or applies money.',
       T + 'step-posting.test.ts',
       'another amount than the person read was issued',
     ],

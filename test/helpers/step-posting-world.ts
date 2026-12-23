@@ -17,10 +17,23 @@ import {
   ISSUE,
   postingRelease,
   SLIP,
+  TAKE_SLIP,
 } from './step-posting-fixture.js';
+import { enrolBuilderBooks } from './builder-stock-books.js';
+import { seedInventoryValuation } from './inventory-valuation-fixture.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 
 type Values = Record<string, ImmutableJsonValue>;
+
+/** What a person reads of a page. */
+export const textOf = (html: string) =>
+  html
+    .replace(/<(script|style)[^>]*>.*?<\/\1>/gsu, '')
+    .replace(/<[^>]+>/gu, ' ')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&#39;', "'")
+    .replaceAll('&amp;', '&')
+    .replace(/\s+/gu, ' ');
 
 export async function stepPostingWorld(
   name: string,
@@ -296,19 +309,73 @@ export async function stepPostingWorld(
        SELECT tenant_id,environment_id,company_id,gen_random_uuid(),$1,$2,true,$1 FROM platform.ledger_companies WHERE company_id=$3`,
       [code, `northstar.ledger:role.${role}`, COMPANY],
     );
+  /** The company keeps its stock in the books, each slip at its cost, with
+   * parts received at a price; `books` has run. */
+  const costedStock = async () => {
+    await addAccount('1200', 'inventory_asset');
+    await addAccount('2150', 'accrued_liability');
+    await addAccount('5000', 'cost_of_sales');
+    const { rows } = await admin.query<{ code: string; id: string }>(
+      `SELECT account_code AS code, account_id::text AS id FROM platform.ledger_accounts WHERE company_id=$1`,
+      [COMPANY],
+    );
+    const account = (code: string) => rows.find((row) => row.code === code)!.id;
+    const environment = await admin.query<{ id: string }>(
+      'SELECT environment_id::text AS id FROM platform.active_release_pointers WHERE tenant_id=$1',
+      [s.tenant],
+    );
+    const enrolled = await enrolBuilderBooks(
+      admin,
+      [s.tenant, environment.rows[0]!.id, COMPANY],
+      false,
+      'receipt',
+      {
+        asset: account('1200'),
+        clearing: account('2150'),
+        expense: account('5000'),
+      },
+    );
+    await enrolled.enable(TAKE_SLIP);
+    const supplier = await admin.query<{ id: string }>(
+      `SELECT record_id::text AS id FROM ${table(`${NS}:entity.party`)} LIMIT 1`,
+    );
+    await seedInventoryValuation({
+      item,
+      location: van,
+      customer: supplier.rows[0]!.id,
+      scope: COMPANY,
+      invoke: world.invoke,
+      create: (local, values, relations) =>
+        world.create(local, values, relations),
+    });
+  };
+  /** The invoice with a line of this order, draft or issued, not void. */
+  const invoiceOf = async (label: string) => {
+    const { rows } = await admin.query<{ id: string }>(
+      `SELECT DISTINCT i.record_id::text AS id FROM ${table(INVOICE)} i
+         JOIN ${table(INVOICE_LINES)} l ON l.${relation(`${NS}:relation.custom_invoice_lines_parent`)}=i.record_id
+        WHERE l.${column(INVOICE_LINES, `${NS}:field.custom_invoice_lines_item`)} LIKE $1 AND l.archived_at IS NULL
+          AND i.${column(INVOICE, `${NS}:derived_state_field.machine.custom_invoice`)} NOT LIKE '%_void'`,
+      [`${label} %`],
+    );
+    return rows[0]!.id;
+  };
+  /** Bill by hand, on its own button; then these cells of the draft. */
+  const billByHand = async (
+    label: string,
+    orderId: string,
+    patch: Values = { [DOCUMENT_DATE]: '2026-01-05' },
+  ) => {
+    await s.press('work_order', 'invoice_generate', orderId);
+    const id = await invoiceOf(label);
+    if (Object.keys(patch).length)
+      await s.press('invoice', 'update', id, { patch });
+    return id;
+  };
   /** The same work by its own buttons: billed and dated; the press that issues
    * it, reviewed, is given back. */
   const draftByHand = async (label: string, orderId: string) => {
-    await s.press('work_order', 'invoice_generate', orderId);
-    const { rows } = await admin.query<{ id: string }>(
-      `SELECT DISTINCT ${relation(`${NS}:relation.custom_invoice_lines_parent`)}::text AS id FROM ${table(INVOICE_LINES)}
-        WHERE ${column(INVOICE_LINES, `${NS}:field.custom_invoice_lines_item`)} LIKE $1 AND archived_at IS NULL`,
-      [`${label} %`],
-    );
-    const id = rows[0]!.id;
-    await s.press('invoice', 'update', id, {
-      patch: { [DOCUMENT_DATE]: '2026-01-05' },
-    });
+    const id = await billByHand(label, orderId);
     const { entry, operationGateway, operationMediation } = world.runtime;
     const ana = { headers: { cookie: 'northstar-demo-actor=manager' } };
     const { review, grant } = await entry.run(ana, (view) =>
@@ -335,18 +402,30 @@ export async function stepPostingWorld(
         );
   };
   /** The page of an order: the review its Finish opens, its yes, the record. */
-  const page = async (recordId: string) => {
+  const page = async (
+    recordId: string,
+    action = 'finish',
+    more: Record<string, string> = {},
+    /** The application as it runs now, when a later release is live. */
+    runtime = world.runtime,
+  ) => {
     const url = `/?surface=${encodeURIComponent(`${NS}:surface.custom_work_order_detail`)}&record=${recordId}&${encodeURIComponent(`${NS}:parameter.custom_work_order_get_legal_entity_scope`)}=${COMPANY}`;
     const { entry, queryGateway, operationGateway, operationMediation } =
-      world.runtime;
-    const gateways = { queryGateway, operationGateway, operationMediation };
+      runtime;
+    const gateways = {
+      queryGateway,
+      operationGateway,
+      operationMediation,
+      recordApprovals: runtime.recordApprovals,
+    };
     const ana = { headers: { cookie: 'northstar-demo-actor=manager' } };
     const press = (fields: Record<string, string>) =>
       entry.run(ana, (view) =>
         submitSurfaceRuntimeIntent(view, url, fields, gateways),
       );
     const shown = await press({
-      operationId: `${NS}:operation.custom_work_order_action_finish`,
+      operationId: `${NS}:operation.custom_work_order_action_${action}`,
+      ...more,
       recordId,
       expectedRevision: String(
         (await world.read('custom_work_order', recordId)).revision,
@@ -355,6 +434,7 @@ export async function stepPostingWorld(
     });
     return {
       html: shown.html,
+      text: textOf(shown.html),
       confirm: () =>
         press(
           Object.fromEntries(
@@ -371,6 +451,83 @@ export async function stepPostingWorld(
           renderSurfaceRuntimeWithData(view, url, gateways),
         ),
     };
+  };
+  /** The record's own page, nothing pressed. */
+  const pageOf = (recordId: string) => {
+    const { entry, queryGateway, operationGateway, operationMediation } =
+      world.runtime;
+    return entry.run(
+      { headers: { cookie: 'northstar-demo-actor=manager' } },
+      (view) =>
+        renderSurfaceRuntimeWithData(
+          view,
+          `/?surface=${encodeURIComponent(`${NS}:surface.custom_work_order_detail`)}&record=${recordId}&${encodeURIComponent(`${NS}:parameter.custom_work_order_get_legal_entity_scope`)}=${COMPANY}`,
+          { queryGateway, operationGateway, operationMediation },
+        ),
+    );
+  };
+  const BACK = `${NS}:entity.custom_work_order_lines_stock_return`;
+  const PUT_BACK_SLIP = `${NS}:operation.custom_work_order_lines_stock_return_put_back`;
+  /** The one of its type that waits for Confirm. */
+  const waits = (entityId: string) => {
+    const local = entityId.split('.').at(-1)!;
+    return `${column(entityId, `${NS}:derived_state_field.machine.${local}`)} LIKE '%_ready'`;
+  };
+  /** Confirm on a slip or a return: reviewed, then posted. */
+  const confirmStock = async (operationId: string, recordId: string) => {
+    const { entry, operationGateway, operationMediation } = world.runtime;
+    const ana = { headers: { cookie: 'northstar-demo-actor=manager' } };
+    const { review, grant } = await entry.run(ana, (view) =>
+      operationGateway.prepareIssueConfirmation(
+        view,
+        operationId,
+        recordId,
+        COMPANY,
+      ),
+    );
+    await entry.run(ana, (view) =>
+      operationGateway.invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+          operationId,
+          input: review.input,
+          confirmationGrant: grant,
+          idempotencyKey: randomUUID(),
+        },
+        operationMediation.issueInvocation(view, 'UI'),
+      ),
+    );
+  };
+  /** Every slip of an order comes back whole, by the buttons of its page. */
+  const putBack = async (orderId: string) => {
+    const { rows } = await admin.query<{ id: string }>(
+      `SELECT record_id::text AS id FROM ${table(SLIP)}
+        WHERE ${relation(`${NS}:relation.custom_work_order_lines_stock_slip_work_order`)}=$1 AND archived_at IS NULL`,
+      [orderId],
+    );
+    for (const { id } of rows) {
+      await world.invoke('custom_work_order_lines_stock_draft_put_back', {
+        recordId: id,
+      });
+      const { rows: made } = await admin.query<{ id: string }>(
+        `SELECT record_id::text AS id FROM ${table(BACK)} WHERE ${waits(BACK)}`,
+      );
+      await confirmStock(PUT_BACK_SLIP, made[0]!.id);
+    }
+  };
+  /** Take, and Confirm on the slip, by their own buttons. */
+  const takeByHand = async (orderId: string) => {
+    await world.invoke('custom_work_order_lines_stock_draft_take', {
+      recordId: orderId,
+    });
+    const { rows } = await admin.query<{ id: string }>(
+      `SELECT record_id::text AS id FROM ${table(SLIP)}
+        WHERE ${relation(`${NS}:relation.custom_work_order_lines_stock_slip_work_order`)}=$1 AND archived_at IS NULL
+          AND ${waits(SLIP)}`,
+      [orderId],
+    );
+    await confirmStock(TAKE_SLIP, rows[0]!.id);
   };
   const revoke = (operation: string) =>
     admin.query(
@@ -393,8 +550,14 @@ export async function stepPostingWorld(
     revoke,
     books,
     addAccount,
+    costedStock,
+    billByHand,
     draftByHand,
+    invoiceOf,
     page,
+    pageOf,
+    putBack,
+    takeByHand,
     stockReads,
     table,
     column,

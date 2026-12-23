@@ -8,6 +8,7 @@ import {
   linkableAction,
   settableFields,
   stepTargetOf,
+  stepWritesEntry,
   type SettableField,
   type StepFieldValue,
 } from '../../canonical-model/src/linked-step.js';
@@ -111,6 +112,14 @@ export const undatedIssueWarning = (
   dateLabel: string,
 ): string =>
   `No step of “${action}” dates the ${type} it issues, and the books need its ${dateLabel}: a new ${type.toLowerCase()} has none, so “${action}” would be refused. Also add the step “Set ${dateLabel} to the day the person confirms” on the ${type} that “${maker}” makes. Without it, “${action}” can issue only onto a draft that somebody dated by hand before.`;
+
+/**
+ * STEPS-2: a list that takes a slip at its cost and issues an invoice of a type
+ * that posts. Where the company books its stock, the journal takes only one of
+ * the two in a confirmation. A warning: without stock in the books it works.
+ */
+export const twoEntriesWarning = (action: string): string =>
+  `“${action}” takes parts at their cost and issues an invoice. A company that keeps its stock in the books cannot do both in one confirmation: the books take one entry at a time, so there “${action}” is refused each time. For such a company put the two on different actions: one that takes the parts, another that bills and issues.`;
 
 /** The same for a stored list; empty when each invoice it issues is dated. */
 function undatedIssues(
@@ -296,6 +305,14 @@ export function stepListSentences(from: Design, to: Design): string[] {
                     }),
                   ),
                   ...undatedIssues(design, String(transition.label), steps),
+                  ...(steps.filter(
+                    (step) =>
+                      step.madeBy !== undefined &&
+                      !step.setField &&
+                      stepWritesEntry(design, String(step.operationId)),
+                  ).length > 1
+                    ? [twoEntriesWarning(String(transition.label))]
+                    : []),
                 ].join(' '),
               ] as const,
             ];

@@ -929,6 +929,39 @@ export function issuedFacts(
   };
 }
 
+/**
+ * STEPS-2: whether a posting step writes a journal entry where the company
+ * keeps books: a slip at its cost, an invoice of a type that posts. The journal
+ * takes one entry in a transaction (ADR-0093), and a list is one transaction.
+ */
+export function stepWritesEntry(
+  revision: unknown,
+  operationId: string,
+): boolean {
+  const source = revision as {
+    readonly operations?: readonly {
+      readonly operationId: string;
+      readonly documentPosting?: { readonly costing?: unknown };
+    }[];
+    readonly openItems?: readonly {
+      readonly entityId: string;
+      readonly issue?: { readonly operationId?: string };
+    }[];
+    readonly openItemPostings?: readonly {
+      readonly openItemEntityId: string;
+    }[];
+  } | null;
+  const issued = source?.openItems?.find(
+    ({ issue }) => issue?.operationId === operationId,
+  );
+  return issued
+    ? !!source?.openItemPostings?.some(
+        ({ openItemEntityId }) => openItemEntityId === issued.entityId,
+      )
+    : source?.operations?.find((one) => one.operationId === operationId)
+        ?.documentPosting?.costing === 'movingAverage';
+}
+
 /** S2: does any active move step into a Return (rung 108)? */
 export function declaresLinkedReturn(revision: unknown): boolean {
   const source = revision as Partial<StepSource> | null;

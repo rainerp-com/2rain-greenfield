@@ -484,10 +484,13 @@ import {
 } from '../../canonical-model/src/linked-step.js';
 import { actionKind, stepRequestId } from '../../runtime/src/step-actions.js';
 import { readStepDraft, stepRevision } from './step-draft.js';
+import { lockIssueNumbers } from './issue-locks.js';
 import { readStepPostings } from './step-postings.js';
 import {
   billedLineRecords,
   lockConflict,
+  creditedCustomers,
+  issuedSequences,
   lockStepKeys,
   lockStepRecords,
   stepLockRecords,
@@ -3651,6 +3654,7 @@ export class PostgresModuleRuntimeInterpreter
     const under = <T>(run: () => Promise<T>) =>
       withModuleRuntimeRole(client, run);
     const first = steps[0]!.compiled.stepId;
+    const all = steps;
     // STEPS-2 (b), (c): what a step of the list makes is nobody else's yet.
     steps = steps.filter(({ compiled }) => !compiled.madeBy);
     const own = {
@@ -3670,6 +3674,15 @@ export class PostgresModuleRuntimeInterpreter
         company,
         steps,
         () => under(() => lockActiveCompany(client, storage, company)),
+        await under(() =>
+          creditedCustomers(
+            client,
+            storage,
+            request.view,
+            request.context,
+            all,
+          ),
+        ),
       );
     const records = await stepLockRecords(
       client,
@@ -3678,7 +3691,7 @@ export class PostgresModuleRuntimeInterpreter
       { entityId: own.targetEntityId, recordId },
       steps,
     );
-    return under(async () => {
+    const revision = await under(async () => {
       await lockStepRecords(client, storage, request.context, [
         ...records,
         ...(await billedLineRecords(
@@ -3695,6 +3708,15 @@ export class PostgresModuleRuntimeInterpreter
         null
       );
     });
+    // STEPS-2: after the rows and before anything is posted, as Issue does.
+    if (company)
+      await lockIssueNumbers(
+        client,
+        request.context,
+        company,
+        issuedSequences(request.view, all),
+      );
+    return revision;
   }
 
   /**
