@@ -383,6 +383,27 @@ export interface DocumentGenerationCreateTarget {
       }
     | undefined;
   /**
+   * MAKE-STOCK-1: one line of the target made from the source record itself:
+   * its own fields and links, copied as typed, and the unit its linked item is
+   * counted in. An empty cell a required one is copied from refuses the press
+   * by its name. Never with `lines` or `perLine`, nor into a built-in type.
+   */
+  readonly ownLine?:
+    | {
+        /** The target's line table relation (line -> target). */
+        readonly toRelationId: string;
+        readonly map: readonly DocumentGenerationMapping[];
+        readonly unit?:
+          | {
+              readonly toFieldId: string;
+              /** The source's link to the item. */
+              readonly itemRelationId: string;
+              readonly baseUnitFieldId: string;
+            }
+          | undefined;
+      }
+    | undefined;
+  /**
    * X5-DOCGEN-3a: one target record per live line of this source line table
    * (line -> source); the header map may read the line's fields and links.
    */
@@ -460,6 +481,19 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
               .strictObject({
                 fromFieldId: canonicalId,
                 itemFieldId: canonicalId,
+                baseUnitFieldId: canonicalId,
+              })
+              .optional(),
+          })
+          .optional(),
+        ownLine: z
+          .strictObject({
+            toRelationId: canonicalId,
+            map: map.min(1),
+            unit: z
+              .strictObject({
+                toFieldId: canonicalId,
+                itemRelationId: canonicalId,
                 baseUnitFieldId: canonicalId,
               })
               .optional(),

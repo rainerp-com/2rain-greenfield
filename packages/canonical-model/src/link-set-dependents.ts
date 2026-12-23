@@ -192,6 +192,23 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'never',
     reason: 'the line structure a generation writes (X5 generation)',
   },
+  // MAKE-STOCK-1: the one line a Raise makes from the record itself.
+  'documentGenerations[].target.ownLine.toRelationId': {
+    class: 'never',
+    reason: 'the line structure a generation writes (MAKE-STOCK-1)',
+  },
+  'documentGenerations[].target.ownLine.map[].from': {
+    class: 'emit',
+    reason: 'copied once when the button is pressed; not recomputed',
+  },
+  'documentGenerations[].target.ownLine.map[].to': {
+    class: 'emit',
+    reason: 'copied once when the button is pressed; not recomputed',
+  },
+  'documentGenerations[].target.ownLine.unit.itemRelationId': {
+    class: 'emit',
+    reason: 'read once when the button is pressed; not recomputed',
+  },
   // X5-DOCGEN-3: the per-line table a Raise reads, and the line table a
   // first-party module admits a Raise to write.
   'documentGenerations[].target.perLine.relationId': {

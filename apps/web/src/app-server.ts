@@ -2217,6 +2217,9 @@ const additionControls = [
   'previewAddOrderedOn',
   'previewAddGoodsBack',
   'previewAddGoodsAgain',
+  'previewAddFinished',
+  'previewAddFinishUndone',
+  'previewAddMakes',
   'previewAddBill',
   'previewAddBillPrefix',
   'previewAddBillFrom',
@@ -2479,6 +2482,30 @@ function previewAdditions(
   ]);
   const stages = tickedStages(form, ADDITION_STAGE_CONTROLS);
   const goods = group(['previewAddGoodsBack', 'previewAddGoodsAgain']);
+  // MAKE-STOCK-1: the two names, and what it makes: `new`, or its own item
+  // link and number. The offer decides which pairs there are.
+  const finished = group([
+    'previewAddFinished',
+    'previewAddFinishUndone',
+    'previewAddMakes',
+  ]);
+  const [item, quantity, more] =
+    finished && finished[2] !== 'new' ? finished[2]!.split('|') : [];
+  if (
+    finished === null ||
+    (finished &&
+      (goods ||
+        bill ||
+        paid ||
+        finished.slice(0, 2).some((name) => name.length > 80) ||
+        (finished[2] !== 'new' &&
+          (more !== undefined ||
+            !item?.includes(':relation.') ||
+            !quantity?.includes(':field.') ||
+            !CanonicalIdSchema.safeParse(item).success ||
+            !CanonicalIdSchema.safeParse(quantity).success))))
+  )
+    return null;
   const prefixed = /^[A-Z][A-Z0-9]{0,7}$/u;
   if (
     goods === null ||
@@ -2534,6 +2561,13 @@ function previewAdditions(
     }),
     ...(goods && {
       goodsBack: { label: goods[0]!, againLabel: goods[1]! },
+    }),
+    ...(finished && {
+      finishedGoods: {
+        label: finished[0]!,
+        undoLabel: finished[1]!,
+        ...(item && quantity && { makes: { item, quantity } }),
+      },
     }),
     ...(bill &&
       amount &&

@@ -112,6 +112,13 @@ export const DOCGEN_LINE_UNIT_SURFACE_READER = 116;
  */
 export const DOCGEN_LINE_LINK_SURFACE_READER = 157;
 
+/**
+ * MAKE-STOCK-1: surface manifest reader rung of a release declaring a Raise
+ * that makes one line from the record itself; a runtime that would raise the
+ * record without its line refuses it. Provisional, renumbered at merge.
+ */
+export const DOCGEN_OWN_LINE_SURFACE_READER = 201;
+
 export function declaresGenerationLineLink(
   generations: readonly DocumentGenerationDeclaration[],
 ): boolean {
@@ -979,6 +986,47 @@ export function documentGenerationProblem(
     builtIn,
   );
   if (headerProblem) return headerProblem;
+  const own = create.ownLine;
+  if (own) {
+    if (create.lines || create.perLine || builtIn)
+      return `${decl.label} makes one line from the record itself; it cannot copy lines as well.`;
+    const toLines = lineTable(v6, target.entityId, own.toRelationId);
+    if (!toLines) return `Choose a line table of ${target.label} to copy into.`;
+    const item =
+      own.unit &&
+      v6.relations.find((r) => r.relationId === own.unit!.itemRelationId);
+    const textOf = (id: string, entityId: string | undefined) =>
+      v6.fields.some(
+        (f) =>
+          f.fieldId === id &&
+          f.entity.targetId === entityId &&
+          f.fieldType.kind === 'textFieldType' &&
+          isActive(f),
+      );
+    if (
+      own.unit &&
+      (!item ||
+        !isActive(item) ||
+        item.sourceEntity.targetId !== source.entityId ||
+        item.cardinality !== 'manyToOne' ||
+        !textOf(own.unit.baseUnitFieldId, item.targetEntity.targetId) ||
+        !textOf(own.unit.toFieldId, toLines.entityId))
+    )
+      return `Choose the item of ${source.label} whose own unit the new line is counted in.`;
+    const problem = mappingProblem(
+      v6,
+      own.map,
+      source,
+      toLines,
+      new Set([
+        toLines.relation.relationId,
+        docgenLineNumberFieldId(toLines.entityId),
+        ...(own.unit ? [own.unit.toFieldId] : []),
+      ]),
+      new Map(own.map.map((p) => [p.to, p.from] as const)),
+    );
+    if (problem) return problem;
+  }
   const lines = create.lines;
   if (lines) {
     const fromLines = lineTable(v6, source.entityId, lines.fromRelationId);

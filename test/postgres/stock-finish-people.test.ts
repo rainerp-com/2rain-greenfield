@@ -12,6 +12,7 @@ import {
 } from '../helpers/postgres.js';
 import { randomUUID } from 'node:crypto';
 import { finishWorld, IDS } from '../helpers/finish-world.js';
+import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
 import { rolesOf } from '../helpers/item-cost-people.js';
 import { ns } from '../helpers/part-for-record-designs.js';
 import {
@@ -52,47 +53,35 @@ test(
               await w.finished(await ready('Job 2', frame), frame, '1'),
             );
             const out = await w.place('OUT');
-            const move = async (from: string, to: string) => {
-              const at = new Date().toISOString();
-              const id = randomUUID();
-              await w.world.create(
-                'inventory_transaction',
-                {
-                  actor_id: 'fixture',
-                  effective_at: at,
-                  recorded_at: at,
-                  reason_code: 'MOVE',
-                  reason_narrative: 'Moved',
-                  source_id: id,
-                  source_type: 'inventoryTransaction',
-                  state: `${ns}option.inventory_transaction_state_draft`,
-                  type: `${ns}option.inventory_transaction_type_transfer`,
-                },
-                {},
-                id,
-              );
-              await w.world.create(
-                'inventory_transaction_line',
-                {
-                  item_id: frame,
-                  from_location_id: from,
-                  to_location_id: to,
-                  line_number: '1',
-                  quantity: '1',
-                  unit_id: 'EA',
-                },
-                { transaction: id },
-              );
-              await w.posted(`${ns}operation.inventory_transaction_post`, id);
-            };
-            await move(w.main, out);
-            const books = await w.ledger();
-            await assert.rejects(
-              w.undone(finish, '1').then(w.takeOut),
-              /were moved to another place after these were finished/u,
-            );
-            assert.deepEqual(await w.ledger(), books);
-            await move(out, w.main);
+            // What a hand-over on hire writes: one unit, from place to place.
+            // Asked in a transaction that is undone: such a pair is proved
+            // against its booking, which this company has not.
+            const asked = (back: boolean) =>
+              w.scoped(async (db) => {
+                for (const [from, to] of [
+                  [w.main, out],
+                  ...(back ? [[out, w.main]] : []),
+                ])
+                  await db.query(
+                    `INSERT INTO platform.inventory_movement_facts(tenant_id,environment_id,company_id,movement_id,transaction_id,operation_id,
+                       source_entity_id,source_record_id,source_line_entity_id,source_line_id,source_revision,effect,disposition,item_id,location_id,
+                       base_unit_id,quantity_delta,effective_at,recorded_at,business_day)
+                     SELECT m.tenant_id,m.environment_id,m.company_id,gen_random_uuid(),x.tx,m.operation_id,m.source_entity_id,x.tx,m.source_line_entity_id,
+                       m.source_line_id,1,v.effect,'quantityOnly',m.item_id,v.place,m.base_unit_id,v.quantity,x.at,x.at,m.business_day
+                     FROM (SELECT gen_random_uuid() AS tx,date_trunc('milliseconds',clock_timestamp()) AS at) x
+                     CROSS JOIN (SELECT * FROM platform.inventory_movement_facts WHERE source_record_id=$1) m
+                     CROSS JOIN (VALUES ('transferOut',$2::uuid,-1),('transferIn',$3::uuid,1)) v(effect,place,quantity)`,
+                    [finish, from, to],
+                  );
+                const { rows } = await db.query<{ amount: string }>(
+                  `SELECT north_star_internal.stock_finish_undo_plan($1,transaction_id,1,business_day,NULL)->>'amount' AS amount
+                     FROM platform.inventory_movement_facts WHERE source_record_id=$2`,
+                  [w.scope[2], finish],
+                );
+                throw new Error('allowed ' + rows[0]!.amount);
+              });
+            await assert.rejects(asked(false), /stockFinish\.movedSince/u);
+            await assert.rejects(asked(true), /allowed 1000/u);
             await w.takeOut(await w.undone(finish, '1'));
             assert.deepEqual(await w.held(frame), ['1', '10.00']);
             assert.deepEqual(await w.reconciled(), EVEN);
@@ -107,7 +96,7 @@ test(
                 { tenantId, environmentId },
                 'staff-owner',
               ),
-              w.scope as [string, string, string],
+              w.scope[2]!,
             );
             const pump = await w.item('PUMP', {
               tracking: `${ns}option.item_tracking_unit`,
@@ -157,11 +146,11 @@ test(
             assert.equal(
               Math.round(
                 (gateValue +
-                  Number(books[5000]) +
-                  Number(books[6000]) -
-                  Number(before[5000]) -
-                  Number(before[6000]) +
-                  (Number(books[2000]) - Number(before[2000]))) *
+                  Number(books[5000] ?? 0) +
+                  Number(books[6000] ?? 0) -
+                  Number(before[5000] ?? 0) -
+                  Number(before[6000] ?? 0) +
+                  (Number(books[2000] ?? 0) - Number(before[2000] ?? 0))) *
                   100,
               ),
               0,
@@ -177,8 +166,14 @@ test(
                   "UPDATE platform.ledger_accounts SET active=$1 WHERE account_code='5000'",
                   [on],
                 );
+              // Its own part: a part that waits is not taken a second time.
+              const bolt = await w.item('BOLT');
+              await w.shelf([[bolt, '1', '10']]);
+              const { recordId: job } = await w.making('Job 5', gate, '1', [
+                [bolt, '1'],
+              ]);
               await active(false);
-              const job = await ready('Job 5', gate);
+              await w.take(job);
               await active(true);
               await assert.rejects(
                 w.finished(job, gate, '1').then(w.putIn),
@@ -186,7 +181,8 @@ test(
               );
               const open = await ready('Job 6', gate);
               const id = await w.finished(open, gate, '1');
-              await pool.query(
+              await setClosedThroughAsOwner(
+                pool,
                 'UPDATE platform.ledger_companies SET closed_through=current_date+1 WHERE company_id=$1',
                 [w.scope[2]],
               );
@@ -194,7 +190,8 @@ test(
                 w.putIn(id),
                 /the books are closed through/u,
               );
-              await pool.query(
+              await setClosedThroughAsOwner(
+                pool,
                 'UPDATE platform.ledger_companies SET closed_through=NULL WHERE company_id=$1',
                 [w.scope[2]],
               );

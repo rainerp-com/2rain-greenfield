@@ -1368,6 +1368,30 @@ export const CHANGE_SET_SELECTIONS = {
             }),
           })
           .optional(),
+        finishedGoods: z
+          .strictObject({
+            label: settlementName.meta({
+              description: 'The new record type that puts goods into stock',
+            }),
+            undoLabel: settlementName.meta({
+              description: 'The new record type that takes them out again',
+            }),
+            makes: z
+              .strictObject({
+                item: z.string().meta({
+                  description: 'The listed item link of that type',
+                }),
+                quantity: z.string().meta({
+                  description: 'The listed number that goes with it',
+                }),
+              })
+              .optional()
+              .meta({
+                description:
+                  'What the record makes and how many; left out, the change adds both to it',
+              }),
+          })
+          .optional(),
         invoice: z
           .strictObject({
             label: settlementName.meta({
@@ -1400,7 +1424,7 @@ export const CHANGE_SET_SELECTIONS = {
           .optional(),
       }),
     guidance:
-      'To let people clock in and out on a record type that exists already, record the cost of taken stock on it, let part of a slip come back (partReturns), offer a filled-in credit note draft for billed goods that came back (returnCredit; it issues nothing), let what its lines are short of be ordered for them (orderedOn: a listed order type as recordType, with expected true for a date the order is expected on), or bill its lines on a customer invoice, draft {kind: "changeSet", selection: {kind: "recordAdditions", target, timeEntries, recordCost, partReturns, returnCredit, orderedOn, invoice}} with no patches: target is a listed record type ID; send true only for a listed box the request asks for; invoice names a new invoice type, its number prefix, a listed amount and customer pair, only when the request says in which stages to bill, stages (listed stage labels; left out, every stage except a cancelled one) and, when payments are asked for, receipt with the payment type, its own prefix and the type that applies it. A box listed as together cannot be drafted alone. Records that exist already keep everything stored on them. To let goods of an arrival go back to the supplier, send only goodsBack with two new names, on a type that lists it; nothing else goes with it.',
+      'To let people clock in and out on a record type that exists already, record the cost of taken stock on it, let part of a slip come back (partReturns), offer a filled-in credit note draft for billed goods that came back (returnCredit; it issues nothing), let what its lines are short of be ordered for them (orderedOn: a listed order type as recordType, with expected true for a date the order is expected on), or bill its lines on a customer invoice, draft {kind: "changeSet", selection: {kind: "recordAdditions", target, timeEntries, recordCost, partReturns, returnCredit, orderedOn, invoice}} with no patches: target is a listed record type ID; send true only for a listed box the request asks for; invoice names a new invoice type, its number prefix, a listed amount and customer pair, only when the request says in which stages to bill, stages (listed stage labels; left out, every stage except a cancelled one) and, when payments are asked for, receipt with the payment type, its own prefix and the type that applies it. A box listed as together cannot be drafted alone. Records that exist already keep everything stored on them. To let goods of an arrival go back to the supplier, send only goodsBack with two new names, on a type that lists it; nothing else goes with it. To let what a record makes go into stock at what it cost (the parts taken for it and the supplier bills that name it), send only finishedGoods with two new names, on a type that lists it, and makes when a listed pair says what it makes and how many; it posts nothing by itself.',
   },
   /**
    * AI-NEW-RECORD-1: the signed-in Builder's "New record with lines". Only

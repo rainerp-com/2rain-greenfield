@@ -1,10 +1,11 @@
+import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient, PoolConfig } from 'pg';
-import { deriveLineStockIds } from '../../packages/customization/src/index.js';
 import {
-  finishedGoodsIds,
-  finishedGoodsMembers,
-} from '../../packages/customization/src/finished-goods-draft.js';
+  deriveLineStockIds,
+  draftRecordAdditions,
+} from '../../packages/customization/src/index.js';
+import { finishedGoodsIds } from '../../packages/customization/src/finished-goods-draft.js';
 import { stockCostsIds } from '../../packages/customization/src/apply/declare-stock-costs.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
@@ -64,10 +65,15 @@ export const finishDesign = (application?: unknown): Json => {
     kind: 'declareStockCosts',
     entity: entity(OUTSIDE),
   });
-  return changed(costed, {
-    kind: 'changeSet',
-    patches: finishedGoodsMembers('northstar.app', entity(JOB), CHOICE),
+  const change = draftRecordAdditions(costed, entity(JOB), {
+    finishedGoods: {
+      label: CHOICE.label,
+      undoLabel: CHOICE.undoLabel,
+      makes: { item: CHOICE.item, quantity: CHOICE.quantity },
+    },
   });
+  assert.ok(change, 'finished goods are not offered');
+  return changed(costed, change);
 };
 
 export type Part = readonly [item: string, needed: string];
@@ -179,6 +185,20 @@ export async function finishWorld(
       { parent: recordId, item, stock_location: more.place ?? w.main },
     );
     await w.move(FINISHED, recordId, 'mark_ready');
+    return recordId;
+  };
+  /** A button that makes a document of a record; the document, made ready. */
+  const pressed = async (type: string, record: string, made: string) => {
+    const { recordId } = w.succeeded(
+      await w.press(
+        `${ns}operation.${type}_${made.slice('custom_'.length)}_generate`,
+        {
+          recordId: record,
+          expectedRevision: (await w.world.read(type, record)).revision,
+        },
+      ),
+    );
+    await w.move(made, recordId, 'mark_ready');
     return recordId;
   };
   /** The sentence and the lines a person reads before the yes. */
@@ -358,6 +378,8 @@ export async function finishWorld(
     making,
     take,
     finished,
+    pressFinish: (job: string) => pressed(JOB, job, FINISHED),
+    pressUndo: (finish: string) => pressed(FINISHED, finish, UNDONE),
     review,
     undone,
     outside,

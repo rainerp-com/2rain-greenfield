@@ -54,7 +54,8 @@ test(
           await t.test(
             'the person reads the cost, then it is there',
             async () => {
-              finish = await w.finished(job.recordId, frame, '1');
+              // The button fills in what the job makes, how many and where.
+              finish = await w.pressFinish(job.recordId);
               const read = await w.review(IDS.finish, finish);
               assert.match(
                 read.summary,
@@ -77,7 +78,7 @@ test(
           );
 
           await t.test('undone, the job holds its cost again', async () => {
-            const undo = await w.undone(finish, '1');
+            const undo = await w.pressUndo(finish);
             const read = await w.review(IDS.undoFinish, undo);
             assert.match(
               read.summary,

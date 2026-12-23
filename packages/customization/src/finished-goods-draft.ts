@@ -3,6 +3,16 @@ import { FINISH_WORDS } from './apply/lifecycle-receive.js';
 import { FINISH_UNDO_WORDS } from './apply/lifecycle-send-back.js';
 import { recordTypeEntityId, slug } from './apply/shared.js';
 
+type Row = Record<string, unknown>;
+const rows = (source: unknown, key: string): Row[] => {
+  const value = (source as Row | null | undefined)?.[key];
+  return Array.isArray(value) ? (value as Row[]) : [];
+};
+const active = (row: Row | undefined): row is Row =>
+  !!row && row.lifecycle !== 'retired';
+const targetOf = (value: unknown) =>
+  String((value as { targetId?: string } | undefined)?.targetId ?? '');
+
 /**
  * MAKE-STOCK-1: "What it makes goes into stock", added to a record type that
  * gathers cost. The change makes two documents and the button that fills each
@@ -21,6 +31,13 @@ export interface FinishedGoodsChoice {
   readonly quantity: string;
   /** "Add cost to stock" of a supplier bill: a finish asks for its right too. */
   readonly addCost: string;
+  /** The record's own required place, where what it makes goes at first. With
+   * it, the button fills the line in; without, a person adds the line. */
+  readonly place?: string;
+  /** The record's own name, copied onto the document. */
+  readonly name?: string;
+  /** The button on the record; "Finish" unless a move has that name. */
+  readonly button?: string;
 }
 
 const of = (entity: string, kind: string, suffix: string) =>
@@ -84,6 +101,7 @@ const lifecycle = (entity: string, state: string, stock: unknown) => ({
 
 /** The label of the link from finished goods to the record that made them. */
 export const MADE_ON = 'Made on';
+export const FINISH_BUTTON = 'Finish';
 /** Empty means: for all that are still to finish. */
 export const USED_FOR = 'Cost so far was for how many';
 export const FINISH_LINES = {
@@ -154,6 +172,39 @@ export function finishedGoodsMembers(
         },
       },
     }),
+    {
+      kind: 'declareDocumentGeneration',
+      schemaVersion: 'v6',
+      label: choice.button ?? FINISH_BUTTON,
+      source: record,
+      target: {
+        kind: 'create',
+        entity,
+        backLink: of(entity, 'relation', slug(MADE_ON)),
+        stamp: finished.fieldId,
+        header: choice.name
+          ? [{ from: choice.name, to: of(entity, 'field', 'name') }]
+          : [],
+        ...(choice.place && {
+          ownLine: {
+            to: of(line, 'relation', 'parent'),
+            map: [
+              {
+                from: choice.item,
+                to: of(line, 'relation', slug(FINISH_LINES.item)),
+              },
+              {
+                from: choice.place,
+                to: of(line, 'relation', slug(FINISH_LINES.place)),
+              },
+              { from: choice.quantity, to: of(line, 'field', 'quantity') },
+            ],
+            unit: { into: of(line, 'field', 'unit'), item: choice.item },
+          },
+        }),
+        repeat: 'eachPress',
+      },
+    },
     ...document(undo, choice.undoLabel.trim(), [], []),
     link(undo, 'Finish', entity),
     link(undoLine, 'Finished line', line),
@@ -193,4 +244,192 @@ export function finishedGoodsMembers(
       },
     },
   ];
+}
+
+/** What the author picks: the two names, and what the record makes. */
+export interface FinishedGoodsBox {
+  readonly label: string;
+  readonly undoLabel: string;
+  /** The record's own item link and number; absent: the change adds both. */
+  readonly makes?: { readonly item: string; readonly quantity: string };
+}
+/** The link and the number the change adds when the record has none. */
+export const MAKES = { item: 'Makes', quantity: 'How many' } as const;
+
+/** Not a record type whose parts are taken at cost: the box is not shown. */
+export const NOTHING_MADE =
+  'Finished goods take their cost from parts taken from stock at cost.';
+
+/** What a finish on this record type is built from, or why it cannot be. */
+export function finishedGoodsSource(authored: unknown, entityId: string) {
+  const operations = rows(authored, 'operations').filter(active);
+  const relations = rows(authored, 'relations').filter(active);
+  const own = relations.filter(
+    (r) =>
+      targetOf(r.sourceEntity) === entityId &&
+      r.ownership === 'reference' &&
+      r.cardinality === 'manyToOne',
+  );
+  const namespace = entityId.split(':')[0]!;
+  if (
+    operations.some((op) => {
+      const block = op.documentPosting as Row | undefined;
+      const link = (block?.roles as Row | undefined)?.costObject;
+      return (
+        block?.gathers !== undefined &&
+        targetOf(relations.find((r) => r.relationId === link)?.targetEntity) ===
+          entityId
+      );
+    })
+  )
+    return 'present' as const;
+  const takes = operations.flatMap((op) => {
+    const host = (op.lineStock as Row | undefined)?.host as Row | undefined;
+    if (host?.entity !== entityId) return [];
+    const slip = (op.lineStock as Row).slip as Row;
+    const issue = operations.find((o) => o.operationId === slip.issueOperation);
+    return [{ host, block: issue?.documentPosting as Row | undefined }];
+  });
+  if (!takes.some(({ block }) => block?.costing === 'movingAverage'))
+    return NOTHING_MADE;
+  if (takes.some(({ block }) => block?.costObjectLink === undefined))
+    return 'Record the cost of taken parts on it first: finished goods take their cost from there.' as const;
+  const addCost = operations
+    .filter((op) => (op.stockCost as Row | undefined)?.act === 'add')
+    .map((op) => String(op.operationId))
+    .sort()[0];
+  if (!addCost)
+    return 'Let the costs of a supplier bill be added to stock first: a person who finishes goods needs that right too.' as const;
+  const location = `${namespace}:entity.location`;
+  const placed = takes
+    .map(({ host }) => host.location as Row)
+    .find((at) => at.on === 'header')?.relation;
+  const place = own.find(
+    (r) =>
+      r.required === true &&
+      targetOf(r.targetEntity) === location &&
+      (placed === undefined || r.relationId === placed),
+  )?.relationId;
+  const labels = new Set(
+    rows(authored, 'stateMachines')
+      .filter((m) => active(m) && targetOf(m.entity) === entityId)
+      .flatMap((m) => rows(m, 'transitions'))
+      .map((t) => String(t.label)),
+  );
+  const fields = rows(authored, 'fields').filter(
+    (f) => active(f) && targetOf(f.entity) === entityId,
+  );
+  const derived = new Set(
+    rows(authored, 'derivedValues').map((d) => String(d.fieldId)),
+  );
+  const name = fields.find(
+    (f) => f.fieldId === of(entityId, 'field', 'name'),
+  )?.fieldId;
+  const items = own.filter(
+    (r) => targetOf(r.targetEntity) === `${namespace}:entity.item`,
+  );
+  const numbers = fields.filter(
+    (f) =>
+      (f.fieldType as Row).kind === 'exactDecimalFieldType' &&
+      !derived.has(String(f.fieldId)),
+  );
+  return {
+    namespace,
+    addCost,
+    ...(place !== undefined && { place: String(place) }),
+    ...(name !== undefined && { name: String(name) }),
+    button: labels.has(FINISH_BUTTON) ? 'Finish goods' : FINISH_BUTTON,
+    choices: items.flatMap((item) =>
+      numbers.map((quantity) => ({
+        item: String(item.relationId),
+        quantity: String(quantity.fieldId),
+        quantityLabel: String(quantity.label),
+      })),
+    ),
+  };
+}
+
+/** The whole change from the box, or null when it is not a listed choice. */
+export function draftFinishedGoods(
+  authored: unknown,
+  entityId: string,
+  box: FinishedGoodsBox,
+): { kind: 'changeSet'; patches: unknown[] } | null {
+  const source = finishedGoodsSource(authored, entityId);
+  const { makes } = box;
+  const named = (name: unknown) =>
+    typeof name === 'string' && !!name.trim() && name.length <= 80;
+  if (
+    typeof source === 'string' ||
+    Object.keys(box).some(
+      (key) => !['label', 'undoLabel', 'makes'].includes(key),
+    ) ||
+    !named(box.label) ||
+    !named(box.undoLabel) ||
+    slug(box.label) === slug(box.undoLabel) ||
+    (makes !== undefined &&
+      !source.choices.some(
+        (c) => c.item === makes.item && c.quantity === makes.quantity,
+      ))
+  )
+    return null;
+  const { namespace, choices: _choices, ...rest } = source;
+  void _choices;
+  const made = makes ?? {
+    item: of(entityId, 'relation', slug(MAKES.item)),
+    quantity: of(entityId, 'field', slug(MAKES.quantity)),
+  };
+  return {
+    kind: 'changeSet',
+    patches: [
+      ...(makes
+        ? []
+        : [
+            {
+              kind: 'addLink',
+              entity: entityId,
+              label: MAKES.item,
+              target: `${namespace}:entity.item`,
+            },
+            {
+              kind: 'addField',
+              entity: entityId,
+              field: { label: MAKES.quantity, type: 'decimal', scale: 4 },
+            },
+          ]),
+      ...finishedGoodsMembers(namespace, entityId, {
+        label: box.label,
+        undoLabel: box.undoLabel,
+        ...made,
+        ...rest,
+      }),
+    ],
+  };
+}
+
+/** The box a stored change was drafted from; the caller rebuilds the whole. */
+export function savedFinishedGoods(
+  members: readonly unknown[],
+): { target: string; box: FinishedGoodsBox } | undefined {
+  const all = members as Row[];
+  const types = all.filter((m) => m.kind === 'addRecordType');
+  const finish = all.find(
+    (m) =>
+      m.kind === 'declareLifecycle' &&
+      (m.receiveStock as Row | undefined)?.gathers !== undefined,
+  );
+  const button = all.find((m) => m.kind === 'declareDocumentGeneration');
+  if (!finish || types.length !== 2 || typeof button?.source !== 'string')
+    return undefined;
+  const { item, quantity } = (finish.receiveStock as Row).gathers as Row;
+  return {
+    target: button.source,
+    box: {
+      label: String(types[0]!.label),
+      undoLabel: String(types[1]!.label),
+      ...(all[0]!.kind === 'addRecordType' && {
+        makes: { item: String(item), quantity: String(quantity) },
+      }),
+    },
+  };
 }
