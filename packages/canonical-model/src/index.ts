@@ -3,6 +3,7 @@ export * from './logic-block.js';
 export * from './logic-block-use.js';
 export * from './capability-inserts.js';
 export * from './capability-moves.js';
+export * from './bill-stages.js';
 export * from './cancel-effects.js';
 export * from './time-totals.js';
 export * from './calendar-view.js';

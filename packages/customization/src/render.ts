@@ -1,4 +1,5 @@
 import { PART_RETURNS_SENTENCE } from '../../canonical-model/src/line-stock.js';
+import { billStageChanges } from './bill-stage-words.js';
 import { chargeStagesSentence } from './charge-stages.js';
 import {
   BY_NAME_COPIES_SENTENCE,
@@ -29,6 +30,7 @@ import {
   slotExchangeSentence,
   slotExchangeTargets,
 } from './booking-slot-exchange.js';
+import { approvedStepSentences } from './approved-step-words.js';
 import { relationLabels } from './relation-labels.js';
 import { RETURN_CREDIT_SENTENCE } from './return-credit-draft.js';
 import { formulaText } from './formula-text.js';
@@ -1058,6 +1060,8 @@ export function renderReleaseDiff(input: {
   lines.push(...laterAmountSentences(from, to));
   // BUILDER-EXISTING-1: the same for records of a type already in use.
   lines.push(...existingRecordSentences(from, to));
+  // BILL-LINES-STAGE-1: in which stages it is billed, when no one chose them.
+  lines.push(...billStageChanges(from, to));
   const activeTemplates = (definition: DiffDefinition) =>
     new Map(
       (definition.documentTemplatePointers ?? []).flatMap(
@@ -3092,6 +3096,8 @@ export function approvalSentences(
       lines.push(
         `${name}: it waits for a signature and for an approval. Get the signature first, then ask for the approval: a document made after the approval ends it, and it must be asked for again.`,
       );
+  // ONE-DOOR-1: an approval that now covers a linked step says so.
+  lines.push(...approvedStepSentences(from, to));
   return lines;
 }
 

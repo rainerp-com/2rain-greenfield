@@ -1,5 +1,9 @@
 import type { V6NormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
 import {
+  billStagesOf,
+  chosenBillStages,
+} from '../../canonical-model/src/bill-stages.js';
+import {
   documentGenerationsOf,
   type DocumentGenerationTakenLines,
 } from '../../canonical-model/src/document-generation.js';
@@ -145,15 +149,45 @@ function uncollected(
   ];
 }
 
-/** "At a stage this button accepts AND ", or nothing when it accepts all. */
+/** BILL-LINES-STAGE-1: a button that names no stages bills nothing on a
+ * cancelled record, now or later, so nothing there waits for it. The rule is
+ * the press's own. */
+function neverCancelled(
+  release: MergeRelease,
+  entity: MergeEntity,
+  generation: ReturnType<typeof documentGenerationsOf>[number],
+  alias: string,
+  bind: Bind,
+): string[] {
+  const machine = machineOf(release, entity);
+  if (!machine || chosenBillStages(generation)) return [];
+  const ended = billStagesOf(definitionOf(release), entity.entityId)
+    .filter(({ cancelled }) => cancelled)
+    .map(({ id }) => id);
+  return ended.length
+    ? [
+        '(' +
+          alias +
+          '.' +
+          quoted(machine.column) +
+          '::text=ANY(' +
+          bind(ended) +
+          '::text[])) IS NOT TRUE',
+      ]
+    : [];
+}
+
+/** "At a stage this button bills in AND ", or nothing when it bills in all;
+ * the same for whole lines and for what was taken. */
 function gateOf(
   release: MergeRelease,
   entity: MergeEntity,
   alias: string,
   bind: Bind,
-  states: readonly string[] | undefined,
+  generation: ReturnType<typeof documentGenerationsOf>[number],
 ): string {
   const machine = machineOf(release, entity);
+  const states = generation.gateStateIds;
   return states?.length && machine
     ? alias +
         '.' +
@@ -161,7 +195,9 @@ function gateOf(
         '::text=ANY(' +
         bind([...states]) +
         '::text[]) AND '
-    : '';
+    : neverCancelled(release, entity, generation, alias, bind)
+        .map((term) => term + ' AND ')
+        .join('');
 }
 
 const directionOf = (release: MergeRelease, documentEntityId: string) =>
@@ -244,7 +280,7 @@ function unbilledLines(
     if (lines.kind === 'time') return [];
     if (lines.kind === 'taken')
       return [
-        gateOf(release, entity, alias, bind, generation.gateStateIds) +
+        gateOf(release, entity, alias, bind, generation) +
           unbilledTaken(release, entity, alias, bind, target, lines),
       ];
     const relation = storage.relations.find(
@@ -256,7 +292,7 @@ function unbilledLines(
     const amount = line && columnOf(storage, line, lines.amountFieldId);
     // A block that cannot be read cannot say that nothing is open.
     if (!relation || !line || !amount) return ['true'];
-    const gate = gateOf(release, entity, alias, bind, generation.gateStateIds);
+    const gate = gateOf(release, entity, alias, bind, generation);
     const direction = directionOf(release, target.documentEntityId);
     return [
       '(' +
@@ -326,6 +362,7 @@ export function billableTime(
           ]
         : [],
     );
+    at.push(...neverCancelled(release, entity, generation, 'o', bind));
     // Time at a rate of zero is never drafted. A rate that is missing is not
     // zero: somebody still has to set it.
     const zero = (alias: string, of: MergeEntity, fieldId: string) => {

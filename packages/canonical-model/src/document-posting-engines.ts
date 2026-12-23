@@ -118,8 +118,10 @@ import {
   LINE_PRICING_OPERATION_READER,
 } from './line-pricing.js';
 import {
+  declaresApprovedLinkedStep,
   declaresLinkedMove,
   declaresLinkedSteps,
+  LINKED_STEP_APPROVAL_OPERATION_READER,
   LINKED_STEP_MOVE_OPERATION_READER,
   LINKED_STEP_OPERATION_READER,
   LINKED_STEP_RETURN_OPERATION_READER,
@@ -306,6 +308,9 @@ export function postingOperationReaderFloors(
   // hand-over.
   if (declaresLinkedMove(revision))
     declared.push(LINKED_STEP_MOVE_OPERATION_READER);
+  // ONE-DOOR-1: a runtime below rung 173 knows no approval that covers a step.
+  if (declaresApprovedLinkedStep(revision))
+    declared.push(LINKED_STEP_APPROVAL_OPERATION_READER);
   // LINK-SET-LATER S1: a runtime below rung 106 cannot read a set operation.
   if (declaresSetRelation(revision))
     declared.push(SET_RELATION_OPERATION_READER);

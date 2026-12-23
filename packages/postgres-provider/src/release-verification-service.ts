@@ -3343,6 +3343,29 @@ class SemanticVerificationExecutor {
         'a move approval scenario names a move of its record type',
       );
     const record = await this.#create(scenario.entityId, token);
+    // ONE-DOOR-1: a move that also does a step takes no ordinary grant (the
+    // linked step witness proves that), so the refusal is witnessed where a
+    // person meets it: the review asks the very function the confirm asks,
+    // says that no approval covers the fresh record, and makes no token.
+    if ((effect as { linkedSteps?: readonly unknown[] }).linkedSteps?.length) {
+      const reviewed = await this.operationGateway.prepareMoveReview(
+        this.view,
+        this.mediation.issueInvocation(this.view, 'UI'),
+        operation.operationId,
+        record.recordId,
+        record.legalEntityId ?? '',
+      );
+      if (
+        reviewed.review.needsApproval !== true ||
+        reviewed.grant !== undefined ||
+        reviewed.review.linkedSteps !== undefined
+      )
+        throw failure(
+          'VERIFICATION_MOVE_APPROVAL_INVALID',
+          'a move with a linked step that needs an approval must review to no token on a record nobody approved',
+        );
+      return { positiveProbe: MOVE_APPROVAL_REQUIRED };
+    }
     const argumentFields = operation.inputContract.fields;
     const entity = this.#requiredStorageEntity(scenario.entityId);
     const args = Object.fromEntries(

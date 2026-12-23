@@ -1,3 +1,8 @@
+import {
+  billStagesOf,
+  type BillStage,
+} from '../../canonical-model/src/bill-stages.js';
+import { stageLabelsOf } from './bill-stage-words.js';
 import { isDeepStrictEqual } from 'node:util';
 import type { V6AuthoredApplicationPackage } from '@north-star/canonical-model';
 import type { StaffInvoiceReceipt } from '../../canonical-model/src/record-members.js';
@@ -58,6 +63,8 @@ export interface RecordAdditions {
     /** The money field of the lines to bill, and the customer link. */
     readonly amount: string;
     readonly customer: string;
+    /** BILL-LINES-STAGE-1: the labels of the stages it is billed in. */
+    readonly stages?: readonly string[];
     readonly receipt?: StaffInvoiceReceipt;
   };
 }
@@ -92,6 +99,8 @@ export interface RecordAdditionOffers {
   readonly billingCautions: readonly string[];
   readonly stockCaution?: string;
   readonly invoice: RecordAdditionOffer & {
+    /** BILL-LINES-STAGE-1: the stages it can be billed in, when it has any. */
+    readonly stages?: readonly BillStage[];
     readonly choices: readonly {
       readonly amount: string;
       readonly customer: string;
@@ -363,6 +372,7 @@ function additionOffersOf(
   ).find((t) => t.entityId === entityId);
   const cost = costMembers(base, entityId);
   const { amounts, customers, choices } = invoiceChoices(base, entityId);
+  const stages = billStagesOf(base, entityId);
   const billable = !billed(base, entityId) && choices.length > 0;
   // What it could travel with decides whether a storage-free box is offered.
   const carried = (offer: RecordAdditionOffer, partner: boolean) =>
@@ -448,7 +458,7 @@ function additionOffersOf(
               ),
               choices: [],
             }
-          : { ...OFFERED, choices },
+          : { ...OFFERED, choices, ...(stages.length && { stages }) },
   };
 }
 
@@ -538,7 +548,14 @@ export function draftRecordAdditions(
     if (
       !picked ||
       offers.invoice.state !== 'offered' ||
-      !keysOf(invoice, ['label', 'prefix', 'amount', 'customer', 'receipt']) ||
+      !keysOf(invoice, [
+        'label',
+        'prefix',
+        'amount',
+        'customer',
+        'stages',
+        'receipt',
+      ]) ||
       !named(invoice.label) ||
       !prefixed(invoice.prefix)
     )
@@ -618,6 +635,12 @@ export function savedRecordAdditions(
       prefix: item.numbering.prefix,
       amount: bill.target.lines.amount,
       customer: bill.target.counterparty,
+      ...(bill.gate && {
+        stages: stageLabelsOf(
+          billStagesOf(authored, bill.source),
+          bill.gate.states,
+        ),
+      }),
       ...(receipt && { receipt }),
     };
   }
