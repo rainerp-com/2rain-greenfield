@@ -450,3 +450,11 @@ Do not merge 260, 261 or 262. Push the fix ALONE first as `fix(GREEN-TAG-1): rev
 3. The record: round 1 closed, 11 controls and this one, merged tips. Fresh gates on the final code; the red runs of all this packet's controls.
 4. Do not merge 262 (batch 263 does). Merge packet/BATCH-261's tip.
 If the round-1 lane still pushes, merge it. Push the fix ALONE first as `fix(QUANTITY-1): review round 2 code done`. Last commit `fix(QUANTITY-1): review round 2 done`.
+
+## HAS-NOW-1 ROUND 2 (REVISE at 89c64591b, one defect; review: reviews/HAS-NOW-1.md on origin/claude/review-HAS-NOW-1). Small and quick
+1. **A silent finish.** `record-finish.ts:224` with 241-256: a hire with Start (hands out), Return (takes back), Close (also sets the linked job Done) and Write off (ends directly): Write off goes through in silence though Return can be pressed now, because the way "Return, then Close" is thrown away for touching a job. A step on ANOTHER record may only spoil what is given back AFTER it on the way, never what was given back before it. Red first on PostgreSQL with exactly this design, one control, and the reverse rule in the random test: where one pressable action gives everything back and leads to an end, finishing without it is refused. No record may be locked in (keep the follow-the-sentence test).
+2. Two silent finishes of 24,000 stay after the reviewer's trial: find them, cure them or list the design in the record in plain words.
+3. Small, same round: a step unrelated to bookings on the very unit still out is never named; an ending action marked "still has it" does not count as giving back; claim 4 says that End may close a hire whose booking is still open; the Reopen sentence mentions moves an engine makes. A lost unit whose hand-over moves stock: list it (LOST-UNIT-1), do not build it.
+4. For the join with STEPS-1 write down: decide by where the OTHER record stands now, since Return itself may then move the job.
+5. Real counts for `@@CTL@@` and `@@GATES@@`; all 18 controls and the new one red.
+If the round-1 lane still pushes, merge it. Push the fix ALONE first as `fix(HAS-NOW-1): review round 2 code done`. Last commit `fix(HAS-NOW-1): review round 2 done`.
