@@ -163,6 +163,7 @@ const suiteDefinitions = [
       'test/unit/document-template-draft.test.ts',
       'test/unit/document-tolerance.test.ts',
       'test/unit/draft-head-start.test.ts',
+      'test/unit/due-again-customize.test.ts',
       'test/unit/early-out-cap.test.ts',
       'test/unit/early-out-earlier.test.ts',
       'test/unit/early-out-moved.test.ts',

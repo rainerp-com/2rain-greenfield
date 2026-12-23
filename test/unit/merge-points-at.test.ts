@@ -305,6 +305,10 @@ const DESIGN: Readonly<Record<string, string>> = {
   documentTemplateRevisions: 'words of a document, no record',
   documentTemplatePointers: 'words of a document, no record',
   mapPlacements: 'an address stays with the record it is of',
+  meterReadings:
+    'asked: readings newer than those of the one that stays, `dueLeftBehind`',
+  dueRules:
+    'asked: finished follow-ups and first figures newer than those of the one that stays, `dueLeftBehind`',
   workflows: 'gap: a workflow that waits for the record is not asked',
   ...Object.fromEntries(
     [

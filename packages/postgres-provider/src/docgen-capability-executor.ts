@@ -1,3 +1,7 @@
+import {
+  dueAgainOf,
+  dueRulesBehind,
+} from '../../canonical-model/src/due-again.js';
 import { dateTimeWriteAt } from '../../canonical-model/src/date-time-field.js';
 import { createHash } from 'node:crypto';
 
@@ -41,6 +45,7 @@ import { executeBill, sourceStateFieldId } from './docgen-bill.js';
 import { executeBillTime } from './docgen-time.js';
 import { executeCollect } from './docgen-collect.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import { openFollowUp } from './due-again-read.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 
 /**
@@ -862,6 +867,21 @@ function docgenExecutor(
                 `${generation.label}: you need permission to create this record in this company.`,
               );
           }
+        // SERVICE-DUE-1: a button that does what is due again waits until the
+        // last one it (or a person) made is finished. Under the same key.
+        // More than one rule may stand behind it: each is asked.
+        for (const due of dueRulesBehind(
+          dueAgainOf(r.view.projections.surface.payload),
+          r.definition.operationId,
+        ))
+          if (
+            await withModuleRuntimeRole(client, () =>
+              openFollowUp(client, storage, due, company, sourceId),
+            )
+          )
+            refused(
+              `${generation.label}: the last ${due.followUp.label} of this record is not finished yet. Open it from this page.`,
+            );
         if (!once) return;
         // I1: the once-store. A raised record archived since its raise
         // releases its row (the definer re-checks that it is archived).

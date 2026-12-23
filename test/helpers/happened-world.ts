@@ -52,10 +52,25 @@ export interface Automation {
   readonly trigger: unknown;
   readonly name: string;
   /** The event's own key that becomes the follow-up's record ID. */
-  readonly key: 'recordId' | 'subjectId';
+  readonly key: 'recordId' | 'subjectId' | 'eventId';
   /** Link the follow-up to the job the event names. */
   readonly job?: true;
 }
+
+/** The record type an automation of this desk makes, and what it links to. */
+export interface MadeType {
+  readonly entity: string;
+  readonly name: string;
+  readonly link: string;
+  /** The type the link leads to; the trigger is a record of it. */
+  readonly source: string;
+}
+const FOLLOW_UPS: MadeType = {
+  entity: FOLLOW_UP,
+  name: FOLLOW_UP_NAME,
+  link: FOLLOW_UP_JOB,
+  source: JOB,
+};
 
 const typesPatches = [
   {
@@ -126,7 +141,10 @@ export async function automationDesk(
   service: Service,
   /** The Customize check rehearses in companies of its own: left out. */
   companies: readonly string[] = [COMPANY],
+  type: MadeType = FOLLOW_UPS,
 ) {
+  const local = (entity: string) => entity.split(':entity.')[1]!;
+  const create = op(`${local(type.entity).replace(/^custom_/u, '')}_create`);
   const worker = rolePool(databaseUrl, 'north_star_workflow_worker', 2);
   const runtimePool = rolePool(databaseUrl, 'north_star_runtime', 4);
   const scope = { tenant_id: tenantId, environment_id: environmentId };
@@ -144,13 +162,13 @@ export async function automationDesk(
   const bindings = [
     ...['create', 'read'].map((action) => ({
       action,
-      permissionId: `northstar.app:permission.custom_follow_up_${action}`,
-      resourceId: FOLLOW_UP,
+      permissionId: `northstar.app:permission.${local(type.entity)}_${action}`,
+      resourceId: type.entity,
     })),
     {
       action: 'read',
-      permissionId: 'northstar.app:permission.custom_repair_order_read',
-      resourceId: JOB,
+      permissionId: `northstar.app:permission.${local(type.source)}_read`,
+      resourceId: type.source,
     },
   ];
   // The approver's rights are captured when an automation goes live.
@@ -168,7 +186,7 @@ export async function automationDesk(
   /** Saved, verified, approved and made live as any automation is. Returns
    * what the approver read. */
   const automate = async (made: Automation) => {
-    const grants = { queries: [], operations: [op('follow_up_create')] };
+    const grants = { queries: [], operations: [create] };
     const { trigger } = WorkflowDefinitionSchema.parse({
       schemaVersion: 'v6',
       workflowId: made.workflowId,
@@ -198,7 +216,7 @@ export async function automationDesk(
       undefined,
       trigger,
     );
-    const body = `sdk.operation(${JSON.stringify(op('follow_up_create'))}, { recordId: event.${made.key}, legalEntityId: event.legalEntityId, values: { ${JSON.stringify(FOLLOW_UP_NAME)}: ${JSON.stringify(made.name)} }, relations: {${made.job ? ` ${JSON.stringify(FOLLOW_UP_JOB)}: event.recordId ` : ''}} });`;
+    const body = `sdk.operation(${JSON.stringify(create)}, { recordId: event.${made.key}, legalEntityId: event.legalEntityId, values: { ${JSON.stringify(type.name)}: ${JSON.stringify(made.name)} }, relations: {${made.job ? ` ${JSON.stringify(type.link)}: event.recordId ` : ''}} });`;
     const event = {
       eventId: randomUUID(),
       recordId: randomUUID(),
@@ -219,7 +237,12 @@ export async function automationDesk(
               fromStateId: trigger.fromStateId!,
               toStateId: trigger.toStateId,
             }
-          : assert.fail('not an event of this packet')),
+          : trigger.kind === 'recordCreated'
+            ? {
+                type: 'recordCreated' as const,
+                recordTypeId: trigger.recordTypeId,
+              }
+            : assert.fail('not an event of this packet')),
     };
     const recordId = (event as Record<string, unknown>)[made.key] as string;
     const bodyDigest = await withTrustedRequestTransaction(
@@ -237,13 +260,13 @@ export async function automationDesk(
                 {
                   call: {
                     kind: 'operation',
-                    id: op('follow_up_create'),
+                    id: create,
                     input: {
                       recordId,
                       legalEntityId: COMPANY,
-                      values: { [FOLLOW_UP_NAME]: made.name },
+                      values: { [type.name]: made.name },
                       relations: made.job
-                        ? { [FOLLOW_UP_JOB]: event.recordId }
+                        ? { [type.link]: event.recordId }
                         : {},
                     },
                   },
@@ -337,6 +360,19 @@ export async function automationDesk(
       r.company_id,
       r.own_receipt,
     ]);
+  /** What the runs of one trigger record wrote down beside their steps. */
+  const said = async (recordId: string) =>
+    (
+      await pool.query<{ reason: string }>(
+        `SELECT convert_from(j.canonical_bytes, 'UTF8')::jsonb->>'reason' AS reason
+           FROM platform.workflow_instances i
+           JOIN platform.workflow_runs r USING (tenant_id,environment_id,instance_id,workflow_id)
+           JOIN platform.workflow_journal j USING (tenant_id,environment_id,run_id)
+          WHERE i.tenant_id=$1 AND i.trigger_record_id=$2 AND j.kind='CONTROL'
+          ORDER BY 1`,
+        [tenantId, recordId],
+      )
+    ).rows.map((r) => r.reason);
   /** The follow-ups made since the desk opened: record, company. */
   const followUps = async () =>
     (
@@ -344,7 +380,7 @@ export async function automationDesk(
         `SELECT o.record_id, o.company_id FROM platform.record_creation_occurrences o
           WHERE o.tenant_id=$1 AND o.kind='created' AND o.record_type=$2
             AND o.company_id=ANY($3::uuid[]) ORDER BY 1`,
-        [tenantId, FOLLOW_UP, companies],
+        [tenantId, type.entity, companies],
       )
     ).rows.map((r) => [r.record_id, r.company_id]);
 
@@ -353,6 +389,7 @@ export async function automationDesk(
     work,
     runs,
     facts,
+    said,
     followUps,
     async close() {
       await worker.end();

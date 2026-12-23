@@ -56,6 +56,7 @@ import {
   withTimeClockIndicator,
 } from './surface-runtime.js';
 import { OPEN_ACCOUNTS_PARAMETER } from './open-accounts.js';
+import { DUE_PARAMETER } from './due-again.js';
 import { RECORD_MERGE_PARAMETER } from './record-merge.js';
 import type {
   AuthenticatedRequestRuntimeEntryAdapter,
@@ -114,6 +115,7 @@ import {
   renderApplicationDiagnostic,
   loadStaffNames,
   renderSurfaceRuntime,
+  renderDue,
   renderOpenAccounts,
   renderMyTime,
   renderStockNumberPage,
@@ -1531,6 +1533,26 @@ async function handleRequest(
       }
       const page = await entry.run({ headers: request.headers }, (view) =>
         renderRecordMerge(view, url, gateways, submission),
+      );
+      writeHtml(
+        response,
+        withLocalDemoIdentity(
+          page,
+          demoActors,
+          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
+            'buyer',
+          url.pathname + url.search,
+        ),
+      );
+      return;
+    }
+    if (
+      gateways?.dueAgain &&
+      request.method === 'GET' &&
+      url.searchParams.has(DUE_PARAMETER)
+    ) {
+      const page = await entry.run({ headers: request.headers }, (view) =>
+        renderDue(view, url, gateways),
       );
       writeHtml(
         response,

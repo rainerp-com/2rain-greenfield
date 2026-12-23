@@ -31,6 +31,11 @@ import { ledgerRefusalSentence } from './ledger-refusals.js';
  *   period's end and the fixed way to correct it, never a deposit, an asset
  *   or another record.
  *
+ * - SERVICE-DUE-1: a meter reading lower than the one before it
+ *   (`MODULE_METER_READING_REFUSED`). meter-readings.ts writes it from fixed
+ *   sentences: the meter's name, the labels of the fields the person is
+ *   filling, and a figure only of the record type they are writing.
+ *
  * - HELD-SESSION-2: a save stopped because one of its own checks would have
  *   waited for it (`STAFF_SESSION_HELD`). One fixed sentence, naming nothing.
  *
@@ -134,6 +139,12 @@ export function plainRefusalSentence(error: unknown): string | null {
   if (
     error.name === 'ModuleRuntimeInterpreterError' &&
     code === 'MODULE_POSTING_RULE_REFUSED'
+  )
+    return message;
+  // SERVICE-DUE-1: a lower meter reading; see the list above.
+  if (
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    code === 'MODULE_METER_READING_REFUSED'
   )
     return message;
   if (

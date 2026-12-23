@@ -203,8 +203,9 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // OWNER-PURCHASE-2 adds one: Preview credit note.
     // APPROVAL-FORM-1, -2: + preview, draft and review of a move's approval.
     // SHARED-NAMES-1: Search on the names page of a shared record type.
+    // SERVICE-DUE-1: one of these is the Due page's Show.
     // SUPPLIER-CREDIT-1: + Preview goods back, on Add to a record type.
-    '<button type="submit">': 32,
+    '<button type="submit">': 33,
     '<button class="secondary-action" type="submit">': 1,
     // STAFF-APPROVAL-MERGE-1: "Withdraw" a pending review request; a
     // data-changing command owed an anchor (listed by BATCH-248).

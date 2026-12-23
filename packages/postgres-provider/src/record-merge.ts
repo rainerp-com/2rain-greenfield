@@ -63,6 +63,7 @@ import {
   type MergeDocument,
   type MergeEntity,
 } from './record-merge-state.js';
+import { dueLeftBehind } from './due-merge.js';
 import { mergePairs } from './record-merge-carry.js';
 import {
   creditsOldSupplier,
@@ -107,6 +108,7 @@ export type MergeGuard =
   | 'stockRight'
   | 'stockReviewed'
   | 'chargesUnread'
+  | 'dueHistory'
   | MergeStockGuard;
 export type MergeRefusal =
   | 'unavailable'
@@ -463,6 +465,17 @@ async function readPlan(
         pair,
       )
     : null;
+  const due = judged
+    ? await dueLeftBehind(
+        client,
+        release.storage,
+        view.projections.surface.payload,
+        entity.entityId,
+        pair.duplicateId,
+        pair.keepId,
+        duplicate!.company,
+      )
+    : [];
   return {
     refusal,
     company: duplicate?.company ?? null,
@@ -483,12 +496,14 @@ async function readPlan(
           ...named.more,
           ...(await liveOn(client, release, finished, pair.duplicateId)),
           ...stock!.open,
+          ...due,
         ]
       : [],
     guards: judged
       ? [
           ...(await databaseGuard(client, entity.entityId, pair.duplicateId)),
           ...stock!.guards,
+          ...(due.length ? (['dueHistory'] as const) : []),
         ]
       : [],
     stock: stock?.plan ?? null,

@@ -121,6 +121,9 @@ const KIND_EFFECTS: Readonly<
   declarePermissionByName: PERMISSION,
   // LABOUR-COST-2: two permissions given by name only.
   declareLabourCost: PERMISSION,
+  // SERVICE-DUE-1: a check on readings, and what is shown as due.
+  addMeterReading: NONE,
+  declareDue: NONE,
   saveStaffRole: PERMISSION,
   saveWorkflow: LIFECYCLE,
   saveLogicBlock: NONE,
@@ -195,6 +198,8 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declarePermissionByName:
     'Gives a record type only to roles that name it, or to all again',
   declareLabourCost: 'Adds pay rates and labour cost',
+  addMeterReading: 'Reads a meter',
+  declareDue: 'Says when it is due again',
 };
 
 const LABEL_PATHS: readonly (readonly string[])[] = [

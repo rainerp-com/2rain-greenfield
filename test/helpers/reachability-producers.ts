@@ -394,6 +394,7 @@ export const reachabilityProducers = [
     'test/unit/merge-owed.test.ts',
     'test/unit/approved-linked-step.test.ts',
     'test/unit/bill-stages.test.ts',
+    'test/unit/due-again-customize.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

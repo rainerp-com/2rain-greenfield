@@ -1,6 +1,15 @@
 import type { OrderedForGateway } from './ordered-for.js';
 import type { RecordSupply } from '../../../packages/canonical-model/src/ordered-for.js';
 import type { StockNumbersGateway } from './stock-numbers.js';
+import { dueAgainOf } from '../../../packages/canonical-model/src/due-again.js';
+import { slotBinding, type LiveBookings } from './booking-task.js';
+import {
+  bookingEndDay,
+  DUE_SHOWS,
+  dueHref,
+  readDueAsk,
+  type DuePageGateway,
+} from './due-again.js';
 import type { CreditsWaiting } from '../../../packages/canonical-model/src/credits-waiting.js';
 import {
   moveBillStopWarning,
@@ -302,6 +311,7 @@ import {
   groupedReportHtml,
   mergedNoticeHtml,
   openAccountsBody,
+  duePageBody,
   recordMergeBody,
   openItemAccountsHtml,
   statementAccountActionsHtml,
@@ -1063,6 +1073,8 @@ export interface SurfaceRuntimeGateways {
   readonly timeClock?: TimeClockPageGateway;
   /** AGEING-STATEMENTS-1: who owes what at a day, and one account. */
   readonly openAccounts?: OpenAccountsPageGateway;
+  /** SERVICE-DUE-1: what is due again, worked out when read. */
+  readonly dueAgain?: DuePageGateway;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
   readonly recordMerges?: RecordMergePageGateway;
   /** WORK-LOG: the signed-in person's display name (the viewer value). */
@@ -1169,8 +1181,18 @@ export function renderSurfaceRuntime(
   );
 }
 
+/** Whether the release says anything of this type is, or is about what is, due. */
+const dueOnType = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  entityId: string,
+) =>
+  dueAgainOf(view.projections.surface.payload).rules.some(
+    (rule) => rule.entityId === entityId || rule.about?.entityId === entityId,
+  );
+
 /**
- * What stands beside a record's margin: what was invoiced from it, and the
+ * What stands on a record's page beside its own values: what is due, and
+ * beside its margin what was invoiced from it, and the
  * figures of the records linked to it. Only where the margin panel is this
  * person's to see; nothing is asked where it is not.
  */
@@ -1180,12 +1202,23 @@ async function besideMargin(
   company: string,
   page: SemanticRecordDto,
 ) {
-  if (!page.costObjectProfitAndLoss) return {};
+  // SERVICE-DUE-1: what is due on, or about, this record. A part this person
+  // may not be told, or that cannot be read, never stops the page.
+  const due =
+    !page.archived && gateways.dueAgain && dueOnType(view, page.entityId)
+      ? await gateways.dueAgain.read(view as never, {
+          company,
+          record: { entityId: page.entityId, id: page.recordId },
+        })
+      : undefined;
+  const beside = due && due.kind !== 'undeclared' ? { due } : {};
+  if (!page.costObjectProfitAndLoss) return beside;
   const invoiced = await gateways
     .recordInvoiced?.(view, company, page)
     .catch(() => ({ status: 'withheld' }) as const);
   const linkedFigures = await gateways.linkedFigures?.(view, company, page);
   return {
+    ...beside,
     ...(invoiced && { invoiced }),
     ...(linkedFigures?.types.length && { linkedFigures }),
   };
@@ -2444,9 +2477,16 @@ async function renderSurfaceRuntimeWithDataInContext(
               .raisedFrom?.(view, compositionScope, page)
               .catch(() => undefined),
           ]);
+          const dueBooked = await dueBeforeBookingsEnd(
+            gateways,
+            view,
+            compositionScope,
+            data.composition?.bookings,
+          );
           data = {
             ...data,
             ...margin,
+            ...(dueBooked.length && { dueBooked }),
             ...(raisedFrom?.records.length && { raisedFrom }),
           };
         }
@@ -12178,6 +12218,101 @@ export async function renderOpenAccounts(
   });
 }
 
+/** The record types something is due on, for the page's own choice. */
+const dueTypes = (view: RuntimeViewContract.RequestRuntimeView) =>
+  [
+    ...new Map(
+      dueAgainOf(view.projections.surface.payload).rules.map((rule) => [
+        rule.entityId,
+        rule.entityLabel,
+      ]),
+    ),
+  ].map(([entityId, label]) => ({ entityId, label }));
+
+/**
+ * SERVICE-DUE-1: what falls due on a booked unit before its booking ends, by
+ * unit. A note on the page of the record that books it; nothing is refused.
+ */
+async function dueBeforeBookingsEnd(
+  gateways: SurfaceRuntimeGateways,
+  view: RuntimeViewContract.RequestRuntimeView,
+  company: string,
+  bookings: LiveBookings | undefined,
+) {
+  const { dueAgain } = gateways;
+  if (!dueAgain || bookings?.status !== 'ready') return [];
+  const found = [];
+  // One at a time: each read takes a database connection of its own.
+  for (const [slotId, booking] of bookings.slots) {
+    const until = bookingEndDay(booking.agreed.end, bookings.zone);
+    if (!booking.resourceId || !until) continue;
+    const booked = slotBinding(view, slotId)?.resourceEntity;
+    if (booked === undefined || !dueOnType(view, booked)) continue;
+    const answer = await dueAgain.read(view as never, {
+      company,
+      subjects: [booking.resourceId],
+      until,
+      // With the use not known a day may still fall inside the booking.
+      show: ['overdue', 'soon', 'later', 'unknown'],
+    });
+    // Nothing due says nothing; an answer that is not whole is said.
+    if (answer.kind !== 'due' || answer.rows.length || answer.withheld)
+      found.push({
+        until,
+        unit: bookings.titles.get(booking.bookingId) ?? null,
+        answer,
+      });
+  }
+  return found;
+}
+
+/** SERVICE-DUE-1: everything that is due again in one company. */
+export async function renderDue(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  gateways: Pick<SurfaceRuntimeGateways, 'dueAgain' | 'queryGateway'>,
+): Promise<SurfaceRuntimeResponse> {
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  const ask = readDueAsk(url);
+  if (!ask || !gateways.dueAgain)
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const companies = await openAccountsCompanies(view, gateways.queryGateway);
+  const company =
+    ask.company ?? (companies.length === 1 ? companies[0]!.recordId : null);
+  const answer =
+    company === null
+      ? null
+      : await gateways.dueAgain.read(view as never, {
+          company,
+          show: DUE_SHOWS[ask.show].statuses,
+          ...(ask.type && { type: ask.type }),
+        });
+  return Object.freeze({
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      null,
+      duePageBody({ ...ask, company }, answer, companies, dueTypes(view), {
+        surfaces: selection.surfaces,
+        view,
+        ...(company && { legalEntitySelection: [company] }),
+      }),
+      null,
+      false,
+      null,
+      'Due',
+    ),
+    statusCode:
+      !answer || answer.kind === 'due' || answer.kind === 'undeclared'
+        ? 200
+        : answer.kind === 'unavailable'
+          ? 404
+          : 503,
+  });
+}
+
 /** The record page of one record, for the merge page's links. */
 function mergeRecordLink(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -12789,6 +12924,9 @@ function shellDocument(
         `<a href="${escapeHtml(openAccountsHref({ direction, company: workspaceContext?.selectedRecordId ?? null }))}">${OPEN_ACCOUNTS_WORDS[direction].title}</a>`,
     )
     .join('');
+  const due = dueAgainOf(view.projections.surface.payload).rules.length
+    ? `<a href="${escapeHtml(dueHref({ company: workspaceContext?.selectedRecordId ?? null }))}">Due</a>`
+    : '';
   const sidebarHtml = renderSidebarNavigation(
     view,
     sidebarNavigation(navigation, launcher),
@@ -12829,7 +12967,7 @@ function shellDocument(
           ${launcher ? renderShellSearch(view, launcher, workspaceContext) : ''}
           <details class="shell-account"><summary aria-label="Account and diagnostics"><span class="principal__avatar" aria-hidden="true">${escapeHtml(initials('Signed in'))}</span></summary><div class="shell-account__menu">
           <div class="principal" aria-label="Signed-in principal">Signed in</div>
-          ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${timeClock ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}
+          ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${timeClock ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}${due}
           <details class="shell-diagnostics"><summary>Diagnostics</summary><dl><dt>Tenant</dt><dd>${escapeHtml(view.tenantId)}</dd><dt>Environment</dt><dd>${escapeHtml(view.environmentId)}</dd><dt>Principal</dt><dd>${escapeHtml(view.principalId)}</dd><dt>Pinned release</dt><dd>${escapeHtml(view.release.releaseId)}</dd><dt>Release root</dt><dd>${escapeHtml(view.release.contentHash)}</dd><dt>Fence</dt><dd>${view.pointer.fence}</dd></dl></details>
           </div></details>
         </header>

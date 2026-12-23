@@ -1,3 +1,4 @@
+import { DUE_AGAIN_OPERATION_READER, declaresDueAgain } from './due-again.js';
 import { declaresChargeStages } from './charge-stages.js';
 import {
   LOCKED_STAGE_OPERATION_READER,
@@ -407,6 +408,9 @@ export function postingOperationReaderFloors(
   // MARK-SENT-1: a runtime below this rung cannot read the declared choice.
   if (declaresDocumentSending(revision))
     declared.push(DOCUMENT_SENDING_OPERATION_READER);
+  // SERVICE-DUE-1: a runtime below this rung would store a lower meter
+  // reading without a word.
+  if (declaresDueAgain(revision)) declared.push(DUE_AGAIN_OPERATION_READER);
   // DEFERRED-REVENUE-1: a runtime below rung 133 would credit a line to be
   // recognized over time straight to its income role.
   if (declaresRecognition(revision))

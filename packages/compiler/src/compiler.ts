@@ -135,6 +135,7 @@ import {
 } from './conformance.js';
 import { compilerDiagnostic, finalizeDiagnostics } from './diagnostics.js';
 import { billingBindingProblem } from './billing.js';
+import { dueAgainProblem } from '../../canonical-model/src/due-again.js';
 import { documentGenerationProblems } from '../../canonical-model/src/document-generation.js';
 import {
   WorkflowGrantBindingError,
@@ -742,6 +743,23 @@ function compileApplicationInternal(
             generationProblem.operationId,
           ),
           rule: generationProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // SERVICE-DUE-1: the same check Customize apply calls.
+  const dueProblem = dueAgainProblem(packageRevision);
+  if (dueProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            `$.${dueProblem.block}`,
+            dueProblem.subject,
+          ),
+          rule: dueProblem.message,
         },
       ],
       maximumDiagnostics,

@@ -1,3 +1,10 @@
+import {
+  DUE,
+  dueTypes,
+  jobReading,
+  plainReading,
+  serviceDue,
+} from '../helpers/due-changes.js';
 import { deliveryId, linkedStepChain } from '../helpers/linked-step-fixture.js';
 import {
   bookingRuleChain,
@@ -588,6 +595,22 @@ declaration(
   'entityId',
   id('entity.custom_repair_order'),
 ).lifecycle = 'retired';
+// SERVICE-DUE-1: the four types before a Job reads a meter, and with both
+// readings before a Plan is due again; each with its own type retired.
+const dueHosts = applied(base, [
+  { kind: 'changeSet', patches: dueTypes() },
+]) as Base;
+const dueReadings = applied(dueHosts, [jobReading(), plainReading()]) as Base;
+const [retiredDueJob, retiredDuePlan] = (
+  [
+    [dueHosts, DUE.job],
+    [dueReadings, DUE.plan],
+  ] as const
+).map(([from, entityId]) => {
+  const copy = structuredClone(from);
+  declaration(copy, 'entities', 'entityId', entityId).lifecycle = 'retired';
+  return copy;
+}) as [Base, Base];
 // BOM-1: the Pattern and Sheet record types before the Sheet fills its
 // lines from its Pattern, and the same with the Sheet retired.
 const fillHosts = applied(base, fillHostPatches()) as Base;
@@ -1552,6 +1575,21 @@ const cases = {
     },
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),
+  },
+  // SERVICE-DUE-1: a retired record type identifies each.
+  addMeterReading: {
+    source: dueHosts,
+    conflict: retiredDueJob,
+    change: jobReading(),
+    code: 'RETIRED_TARGET',
+    subject: DUE.job,
+  },
+  declareDue: {
+    source: dueReadings,
+    conflict: retiredDuePlan,
+    change: serviceDue(),
+    code: 'RETIRED_TARGET',
+    subject: DUE.plan,
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 
