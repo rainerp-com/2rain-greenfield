@@ -392,9 +392,18 @@ test('E10b: a change saved while the press already waits for that very record is
   assert.ok(prepared.grant, JSON.stringify(prepared.review));
   const { rows } = await w.admin.query<{ name: string }>(
     `SELECT table_name AS name FROM information_schema.columns
-      WHERE table_schema='north_star_module' AND column_name LIKE '%hours_done%'`,
+      WHERE table_schema='north_star_module' AND column_name='record_id'`,
   );
-  assert.equal(rows.length, 1, JSON.stringify(rows));
+  let table = '';
+  for (const { name } of rows)
+    if (
+      await w.count(
+        `SELECT count(*) AS n FROM north_star_module."${name}" WHERE record_id::text=$1`,
+        [tour],
+      )
+    )
+      table = name;
+  assert.ok(table, 'the tour was not found');
   const waiting = async (many: number) => {
     for (let i = 0; i < 100; i += 1) {
       const found = await w.count(
@@ -410,7 +419,7 @@ test('E10b: a change saved while the press already waits for that very record is
   try {
     await other.query('BEGIN');
     await other.query(
-      `SELECT 1 FROM north_star_module."${rows[0]!.name}" WHERE record_id=$1 FOR UPDATE`,
+      `SELECT 1 FROM north_star_module."${table}" WHERE record_id=$1 FOR UPDATE`,
       [tour],
     );
     // Somebody else's save is first in the line, the yes second.
