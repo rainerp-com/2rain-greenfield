@@ -397,6 +397,11 @@
           "file": "test/postgres/booked-stages-billing.test.ts",
           "name": "Generate and Change the contract at the same moment: nothing is drafted from the Quote, then billed once",
           "expected": "the contract is changed while the unit is out"
+        },
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "back before the agreed end: cancelling says that nothing more can be billed",
+          "expected": "the contract is changed while the unit is out"
         }
       ]
     },

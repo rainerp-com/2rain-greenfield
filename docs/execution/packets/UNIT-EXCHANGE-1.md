@@ -1,7 +1,7 @@
 # UNIT-EXCHANGE-1 — change the booked unit while the booking goes on: one press, stock both ways, or nothing
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51294385989
 Branch `packet/UNIT-EXCHANGE-1` from `packet/BATCH-257` `15daf03ac` (its record is BUILT). Critical: booking, stock, one migration, `0254_unit_exchange.sql`. Provisional numbers: migration 0248, operation reader 157. No new shard: GitHub holds 256, so the files stand in 214, 250 and 251, and `booked-stock-orders` moved from 251 to 230. No table, role, table grant, EXECUTE grant, new change kind, dependency or AI exception. One new right for each role that allows it, given by name only.
 
 ## Start
