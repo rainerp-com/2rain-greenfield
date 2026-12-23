@@ -1962,3 +1962,64 @@ export const CAUSES = {
   string,
   { readonly label: string; readonly pairs: readonly string[] }
 >;
+
+/**
+ * The choices INSIDE the kinds that connect blocks, read from their schemas by
+ * the test. A kind that is widened (one more thing an action can wait for, one
+ * more start of an automation) makes answers above untrue without a new kind,
+ * so each choice names the pairs it answers. A choice nobody named fails: read
+ * those pairs again, correct them, and only then name it here. A pair named
+ * here is never `silent`: a choice that connects two blocks is not silence.
+ */
+export const CHOICES = {
+  /** What an action can wait for (Customize). */
+  'guardMove.requires': {
+    linkedIn: ['link+rule', 'stage+rule', 'link+stage'],
+    signed: ['rule+paper', 'stage+paper'],
+  },
+  /** What the owner can say about one action of a lifecycle. */
+  'action carries': {
+    approval: ['stage+approval'],
+    argumentFields: ['approval+step'],
+    linkedSteps: ['stage+step', 'link+step'],
+    meaning: ['stage+stock', 'stage+booking'],
+  },
+  /** What an action checks by itself: none yet (`transition.conditions`). */
+  'action checks': {},
+  /** What a linked step does to the linked record or its booking. */
+  'linked step does': {
+    handOver: ['step+booking'],
+    return: ['step+booking'],
+    alreadyOut: ['step+booking'],
+    alreadyReturned: ['step+booking'],
+    move: ['stage+step', 'rule+step', 'approval+step', 'step+auto'],
+    alreadyMoved: ['stage+step'],
+  },
+  /** What starts an automation. */
+  'automation starts on': {
+    goodsReceiptPosted: ['stock+auto'],
+    recordCreated: ['record+auto', 'line+auto', 'raise+auto'],
+    recordTransitioned: ['stage+auto', 'owed+auto', 'stock+auto', 'paper+auto'],
+    engineFactChanged: ['booking+auto'],
+    scheduledOnField: ['record+auto', 'price+auto'],
+    conditionOnRecord: ['auto+calc', 'link+auto', 'count+auto'],
+  },
+  /** Which engines say that something happened (`registerEngineFactProvider`). */
+  'engine says': {
+    'packages/canonical-model/src/booking.ts': ['booking+auto'],
+  },
+  /** What a button makes. */
+  'button makes': {
+    create: ['record+raise', 'link+raise', 'line+raise', 'stage+raise'],
+    bill: ['raise+owed', 'raise+price', 'raise+time', 'approval+raise'],
+    collect: ['raise+owed', 'raise+price'],
+  },
+  /** What a total reads. */
+  'total reads': {
+    relationId: ['link+calc', 'line+calc', 'stage+calc'],
+    timeEntries: ['time+calc'],
+  },
+} as const satisfies Record<
+  string,
+  Readonly<Record<string, readonly string[]>>
+>;

@@ -19,6 +19,24 @@
           "expected": "change kind addWorkLog belongs to no block"
         }
       ]
+    },
+    {
+      "name": "block-pairs-new-choice-unanswered",
+      "file": "test/helpers/block-pairs.ts",
+      "claim": "A choice inside a connecting kind that names no pair fails, so a widened kind asks for its answers again: were the signature an action can wait for left out, the answers of rules and documents could stay as they were.",
+      "original": "    signed: ['rule+paper', 'stage+paper'],\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/architecture/block-pairs.test.ts"],
+        "namePattern": "every choice inside a connecting kind names the pairs it answers"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/block-pairs.test.ts",
+          "name": "every choice inside a connecting kind names the pairs it answers",
+          "expected": "guardMove.requires: signed names no pair; read the answers it changes again"
+        }
+      ]
     }
   ]
 }
