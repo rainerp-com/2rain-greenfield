@@ -1,4 +1,4 @@
-// postgres-suite: postgres-218 (estimate 240 s)
+// postgres-suite: postgres-303 (estimate 260 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -224,7 +224,9 @@ test('which changes may be sent for review is one list that only the installer w
         [{ kind: 'addDocumentField', type: 'signature' }, true],
         [{ kind: 'addDocumentField', type: 'pdf' }, false],
         [{ kind: 'addBookingSlotTasks', choices: { exchange: {} } }, true],
+        [{ kind: 'addBookingSlotTasks', choices: { stock: {} } }, true],
         [{ kind: 'addBookingSlotTasks', choices: { exchange: null } }, false],
+        [{ kind: 'addBookingSlotTasks', choices: { period: {} } }, false],
         [{}, false],
       ] as const)
         assert.equal(await member(value), admitted, JSON.stringify(value));

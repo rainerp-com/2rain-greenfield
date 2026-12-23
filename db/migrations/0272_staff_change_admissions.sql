@@ -74,14 +74,16 @@ $$;
 -- What the ready forms emit inside a set today, read from the five matchers of
 -- the worker (refund, booked record, price rule, boxes on an existing type,
 -- linked document) and proved by every owner-clicks journey. Three kinds only
--- in the shape those forms write: the move that waits for a signature, the
--- signature slot, and "may be exchanged" on a booking.
+-- in the shapes those forms write: the move that waits for a signature, the
+-- signature slot, and a booking whose hand-over moves stock or whose record may
+-- be exchanged.
 CREATE FUNCTION north_star_internal.staff_form_set_member(member jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT coalesce(CASE member->>'kind'
     WHEN 'guardMove' THEN member->'requires'->>'kind'='signed'
     WHEN 'addDocumentField' THEN member->>'type'='signature'
-    WHEN 'addBookingSlotTasks' THEN jsonb_typeof(member->'choices'->'exchange')='object'
+    WHEN 'addBookingSlotTasks' THEN coalesce(jsonb_typeof(member->'choices'->'exchange')='object',false)
+      OR coalesce(jsonb_typeof(member->'choices'->'stock')='object',false)
     ELSE member->>'kind'=ANY(ARRAY['addDateTimeField','addDocumentTemplateRevision','addField','addLineTable',
       'addLink','addRatePlanVersion','addRecordType','addTimeEntries','bindRatePlan','declareBookableResource',
       'declareBookingSlot','declareCustomerLink','declareDocumentGeneration','declareItemFlow',

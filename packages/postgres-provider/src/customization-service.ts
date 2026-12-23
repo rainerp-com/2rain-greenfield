@@ -78,6 +78,7 @@ import {
   recordedApprovals,
   storedAs,
   matchesPriceRule,
+  recordsAsStored,
   savedRecordAdditions,
   preparePatchForRecording,
   pinCompiledPostings,
@@ -4752,11 +4753,14 @@ export class PostgresCustomizationService {
         // STAFF-APPROVAL-MERGE-1: admission may rebuild a change (a
         // calculation carries its sandbox build); the stored bytes must be
         // exactly what admission would record.
-        const recorded = pinCompiledPostings(
-          preparePatchForRecording(admitted.change, parentDefinition),
-          candidateDefinition,
-        );
-        if (!recorded || canonicalize(recorded) !== canonicalize(stored))
+        if (
+          !recordsAsStored(
+            admitted.change,
+            stored,
+            parentDefinition,
+            candidateDefinition,
+          )
+        )
           return 'NOT_REPRODUCIBLE';
       }
       // A composed role's delegation is checked by the inserting SQL
