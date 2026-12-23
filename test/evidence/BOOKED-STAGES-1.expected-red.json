@@ -110,6 +110,11 @@
         },
         {
           "file": "test/unit/booked-record-draft.test.ts",
+          "name": "a booking limit set after a price rule says that the charges do not follow it",
+          "expected": "This record type already has a lifecycle."
+        },
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
           "name": "without stages a price rule limits nothing and keeps its bytes",
           "expected": "a rule on a record without stages is limited"
         }
