@@ -65,6 +65,7 @@ import {
 } from './record-merge-state.js';
 import { mergePairs } from './record-merge-carry.js';
 import {
+  creditsOldSupplier,
   readMergeStock,
   type LaterReturns,
   type MergeStockGuard,
@@ -162,6 +163,9 @@ export type RecordMergeAnswer =
       readonly laterReturns: LaterReturns | null;
       /** Received goods that this release has no bill for. */
       readonly receivedWithoutBill: boolean;
+      /** Goods received from it can still go back, in a company where the
+       * supplier's credit for them has to name it. */
+      readonly creditNeedsRestore: boolean;
       /** Its own lines, aliases and addresses, which stay with it. */
       readonly lines: readonly {
         readonly typeLabel: string;
@@ -375,8 +379,11 @@ async function liveOn(
 export function chargeReasons(
   cell: ChargeSoFar | undefined,
 ): readonly OpenReason[] {
-  // A record it cannot answer for is not finished.
-  if (cell?.status !== 'charge') return [{ kind: 'unknown' }];
+  if (cell?.status === 'refused' && cell.leaves)
+    return cell.leaves === 'credit' ? [{ kind: 'overBilled' }] : [];
+  // A record it cannot answer for is not finished; its own words say why.
+  if (cell?.status !== 'charge')
+    return [{ kind: 'unknown', ...(cell && { say: cell.reason }) }];
   return [
     ...(/^0+(?:\.0+)?$/u.test(cell.unbilled)
       ? []
@@ -767,6 +774,7 @@ export function createRecordMergeGateway(options: {
         quoteQueryId: quoteOf(entityId)!,
         records: page,
         company: holder.company,
+        finished: true,
       });
       if (answer.status === 'withheld') {
         unread = true;
@@ -861,6 +869,11 @@ export function createRecordMergeGateway(options: {
       laterReturns: plan.laterReturns,
       receivedWithoutBill:
         plan.laterReturns !== null && receivesWithoutBills(release),
+      creditNeedsRestore: await read(view, (client) =>
+        withModuleRuntimeRole(client, () =>
+          creditsOldSupplier(client, release, plan.finished),
+        ),
+      ),
       lines: plan.lines.map(({ entityId, count }) => ({
         typeLabel: typeLabels.get(entityId) ?? 'Line',
         count,

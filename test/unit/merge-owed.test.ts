@@ -5,6 +5,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { returnedBeforeStart } from '../../packages/canonical-model/src/billing-refusals.js';
+import {
+  leftOpen,
+  partsOf,
+} from '../../packages/postgres-provider/src/charge-so-far.js';
 import {
   readableOf,
   type LabelFields,
@@ -107,4 +112,68 @@ test('a hire that ended and was billed too much is not finished until the custom
     { kind: 'runs', day: null },
   ]);
   assert.deepEqual(chargeReasons(undefined), [{ kind: 'unknown' }]);
+});
+
+test('back before the agreed start: nothing is owed, unless an invoice stands or another rule may charge', () => {
+  const back = returnedBeforeStart(
+    'America/Edmonton',
+    { out: '2026-05-04T10:00:00Z', back: '2026-05-04T13:00:00Z' },
+    '2026-05-04T15:00:00Z',
+    false,
+  );
+  const line = (issued: boolean, released = false) => ({ issued, released });
+  assert.equal(leftOpen(back, 1, []), 'nothing');
+  assert.equal(leftOpen(back, 1, [line(true, true)]), 'nothing');
+  assert.equal(
+    leftOpen(back, 1, [line(true)]),
+    'credit',
+    'an invoice for time that is not charged was taken for settled',
+  );
+  assert.equal(
+    leftOpen(back, 2, []),
+    undefined,
+    'what a second price rule may still charge was taken for billed',
+  );
+  assert.equal(leftOpen(new Error('lost'), 1, []), undefined);
+  assert.equal(
+    leftOpen(new Error('billing.negativeDifference'), 1, []),
+    'credit',
+    'more was issued than is owed, and that is an answer',
+  );
+});
+
+test('a rule that charges something beside its time is not answered by the refusal of the time', () => {
+  const part = (kind: string) => ({ kind });
+  assert.equal(partsOf({ components: [part('time')] }), 1);
+  assert.equal(
+    partsOf({ components: [part('time'), part('percentage')] }),
+    1,
+    'a percentage of no time is nothing',
+  );
+  for (const kind of ['fixed', 'meter'])
+    assert.ok(
+      partsOf({ components: [part('time'), part(kind)] }) > 1,
+      `a ${kind} amount beside the time is hidden`,
+    );
+});
+
+test('a refusal that leaves nothing owed is an answer; one that is not known says why', () => {
+  const refused = { status: 'refused', reason: 'It is Cancelled.' } as const;
+  assert.deepEqual(
+    chargeReasons({ ...refused, leaves: 'nothing' }),
+    [],
+    'a cancelled contract blocks its customer for ever',
+  );
+  assert.deepEqual(chargeReasons({ ...refused, leaves: 'credit' }), [
+    { kind: 'overBilled' },
+  ]);
+  const unknown = chargeReasons({
+    status: 'refused',
+    reason: 'Two meter readings have the same date and time.',
+  });
+  assert.equal(
+    mergeReason(unknown),
+    'whether all of it was billed could not be worked out (Two meter readings have the same date and time), so open it and settle that first',
+  );
+  assert.match(mergeReason([{ kind: 'unknown' }]), /so open it and settle/u);
 });

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-257 (estimate 170 s)
+// postgres-suite: postgres-245 (estimate 170 s)
 /**
  * BATCH-258: goods that go back to the supplier (SUPPLIER-CREDIT-1) beside lots
  * and serial numbers (LOT-SERIAL-2), booked units (BOOKED-STOCK-1) and what a
@@ -194,6 +194,63 @@ test('BATCH-258: goods back to the supplier, by number, and beside a booking and
         assert.deepEqual(await w.balances(), before);
         await w.confirm(sent.id, op.sendBack);
         assert.deepEqual(await held(unit), {});
+      },
+    );
+
+    await t.test(
+      'BATCH-259: the very number a booking keeps does not go back to the supplier, another one does',
+      async () => {
+        const drill = await w.item('BOOKED-SERIAL', 'unit');
+        const lot = await billed(drill, [
+          { quantity: '1', cost: '50', number: 'S-1' },
+          { quantity: '1', cost: '50', number: 'S-2' },
+        ]);
+        // Drafted in the order they can go: costs are fixed by date and time.
+        const second = await w.draftReturn(lot, [{ line: 1, quantity: '1' }]);
+        const first = await w.draftReturn(lot, [{ line: 0, quantity: '1' }]);
+        const bodyOf = async (signature: string) =>
+          (
+            await w.pool.query<{ def: string }>(
+              `SELECT pg_get_functiondef('north_star_internal.${signature}'::regprocedure) AS def`,
+            )
+          ).rows[0]!.def;
+        // Stated again, because the design has no bookings: one unit is booked,
+        // and it is S-1.
+        const own = [
+          await bodyOf(
+            'booking_stock_left(uuid,uuid,uuid,uuid,regclass,jsonb,uuid,uuid)',
+          ),
+          await bodyOf(
+            'booking_stock_numbers(uuid,uuid,uuid,uuid,uuid,uuid,text)',
+          ),
+        ];
+        const stated = [
+          `BEGIN held:=1; reserved:=0; used:=false; turned:=false;
+           EXECUTE format('SELECT coalesce(sum(m.%I),0) FROM %s m WHERE (m.tenant_id,m.environment_id,m.legal_entity_id,m.%I,m.%I)=($1,$2,$3,$4,$5)',
+             cols->>'quantityDelta',root,cols->>'itemId',cols->>'locationId') INTO on_hand USING t,e,c,item,place; END`,
+          `BEGIN IF wanted='S-1' THEN RETURN QUERY SELECT 'none'::text,gen_random_uuid(),at_item,at_place,false,'S-1'::text; END IF; END`,
+        ];
+        for (const [index, def] of own.entries())
+          await w.pool.query(
+            def.replace(
+              /\$function\$[\s\S]*\$function\$/u,
+              () => `$function$ ${stated[index]!} $function$`,
+            ),
+          );
+        try {
+          await assert.rejects(
+            w.confirm(first.id, op.sendBack),
+            /Number S-1 is booked.*Nothing was moved/u,
+            'a booked number went back to the supplier',
+          );
+          await w.confirm(second.id, op.sendBack);
+          assert.deepEqual(await held(drill), { 'S-1': '1' });
+        } finally {
+          for (const def of own) await w.pool.query(def);
+        }
+        await w.confirm(first.id, op.sendBack);
+        assert.deepEqual(await held(drill), {});
+        await w.agree('booked numbers');
       },
     );
   });

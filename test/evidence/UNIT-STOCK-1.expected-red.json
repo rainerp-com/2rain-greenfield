@@ -149,7 +149,7 @@
     {
       "name": "unit-stock-transfer-alone",
       "claim": "A stock transfer whose booking event is missing cannot commit, even with a genuine receipt, audit document and movements. Without the booking branch of the receipt check it is accepted.",
-      "file": "db/migrations/0256_merged_stock.sql",
+      "file": "db/migrations/0258_merged_stock.sql",
       "original": "AND north_star_internal.booking_stock_matches(NEW,h,NEW.reviewed#>>'{custody,phase}'))\n      ELSE EXISTS",
       "replacement": "AND north_star_internal.booking_stock_matches(NEW,h,NEW.reviewed#>>'{custody,phase}')) OR true\n      ELSE EXISTS",
       "test": {
@@ -167,7 +167,7 @@
     {
       "name": "unit-stock-book-history",
       "claim": "In a company not in stock accounting, a unit's hand-over leaves every costed stock document working. Without the custody branch the first hand-over makes the company's cost history unavailable for good.",
-      "file": "db/migrations/0256_merged_stock.sql",
+      "file": "db/migrations/0258_merged_stock.sql",
       "original": "    WHEN m.effect IN ('transferOut','transferIn') AND a.reviewed ? 'custody' THEN\n      a.operation_id<>m.operation_id OR a.source_entity_id<>m.source_entity_id OR a.source_record_id<>m.source_record_id\n      OR a.source_revision<>m.source_revision OR m.disposition<>'quantityOnly'\n      OR north_star_internal.inventory_cost_matches(a,m) IS DISTINCT FROM true\n",
       "replacement": "",
       "test": {
@@ -185,7 +185,7 @@
     {
       "name": "unit-stock-history-proof",
       "claim": "A transfer with neither a legacy grant nor a custody grant still withholds the company's cost history. The mutant takes any transfer without a custody grant for a neutral one.",
-      "file": "db/migrations/0256_merged_stock.sql",
+      "file": "db/migrations/0258_merged_stock.sql",
       "original": "\n    ELSE legacy.grant_id IS NULL OR legacy.operation_id<>m.operation_id OR\n",
       "replacement": "\n    WHEN m.effect IN ('transferOut','transferIn') AND legacy.grant_id IS NULL THEN false\n    ELSE legacy.grant_id IS NULL OR legacy.operation_id<>m.operation_id OR\n",
       "test": {

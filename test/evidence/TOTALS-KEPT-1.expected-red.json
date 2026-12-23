@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "packet": "TOTALS-KEPT-1",
+  "entries": [
+    {
+      "name": "totals-kept-generate-makes-invoice",
+      "claim": "A price rule states that it makes its invoice and the invoice lines: were its row to say it makes nothing, an invoice type would be totalled without its line maximum held.",
+      "file": "packages/canonical-model/src/capability-inserts.ts",
+      "original": "      'chargedDocument',\n      'billing-generate.ts",
+      "replacement": "      'none',\n      'billing-generate.ts",
+      "test": {
+        "files": ["test/unit/totals-kept.test.ts"],
+        "namePattern": "^TOTALS\\-KEPT\\-1: a price rule makes its invoice and the invoice lines, and nothing else$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/totals-kept.test.ts",
+          "name": "TOTALS-KEPT-1: a price rule makes its invoice and the invoice lines, and nothing else",
+          "expected": "custom_rental_orders_billing_generate is not narrowed"
+        }
+      ]
+    },
+    {
+      "name": "totals-kept-generate-needs-plan",
+      "claim": "A Generate that no plan names stays unknown: it is not taken for an engine that makes nothing.",
+      "file": "packages/canonical-model/src/capability-inserts.ts",
+      "original": "      return documents.size\n",
+      "replacement": "      return documents.size >= 0\n",
+      "test": {
+        "files": ["test/unit/totals-kept.test.ts"],
+        "namePattern": "^TOTALS\\-KEPT\\-1: a price rule makes its invoice and the invoice lines, and nothing else$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/totals-kept.test.ts",
+          "name": "TOTALS-KEPT-1: a price rule makes its invoice and the invoice lines, and nothing else",
+          "expected": "a Generate without a plan was narrowed"
+        }
+      ]
+    },
+    {
+      "name": "totals-kept-receipt-states-books",
+      "claim": "A goods receipt states that it writes the stock books, so a total over movements stays refused.",
+      "file": "packages/canonical-model/src/capability-inserts.ts",
+      "original": "        receive: 'stockBooks',",
+      "replacement": "        receive: 'none',",
+      "test": {
+        "files": ["test/unit/totals-kept.test.ts"],
+        "namePattern": "^TOTALS\\-KEPT\\-1: a stock document makes the engine’s own books, never the document it posts$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/totals-kept.test.ts",
+          "name": "TOTALS-KEPT-1: a stock document makes the engine’s own books, never the document it posts",
+          "expected": "custom_goods_receipts_action_receive_stock is not narrowed"
+        }
+      ]
+    },
+    {
+      "name": "totals-kept-unit-move-states-books",
+      "claim": "A booked unit’s stock move states that it writes the stock books, so a total over movements stays refused.",
+      "file": "packages/canonical-model/src/capability-inserts.ts",
+      "original": "        transfer: 'stockBooks',",
+      "replacement": "        transfer: 'none',",
+      "test": {
+        "files": ["test/unit/totals-kept.test.ts"],
+        "namePattern": "^TOTALS\\-KEPT\\-1: a stock document makes the engine’s own books, never the document it posts$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/totals-kept.test.ts",
+          "name": "TOTALS-KEPT-1: a stock document makes the engine’s own books, never the document it posts",
+          "expected": "custom_rental_orders_unit_move_stock is not narrowed"
+        }
+      ]
+    },
+    {
+      "name": "totals-kept-return-writes-lines",
+      "claim": "A return states that it writes its own lines (what is no longer owed), so no stored value reads a total of them that would go stale.",
+      "file": "packages/canonical-model/src/capability-inserts.ts",
+      "original": "        return: 'stockBooksAndOwnLines',",
+      "replacement": "        return: 'stockBooks',",
+      "test": {
+        "files": ["test/unit/totals-kept.test.ts"],
+        "namePattern": "^TOTALS\\-KEPT\\-1: a stock document makes the engine’s own books, never the document it posts$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/totals-kept.test.ts",
+          "name": "TOTALS-KEPT-1: a stock document makes the engine’s own books, never the document it posts",
+          "expected": "a return does not state that it writes its own lines"
+        }
+      ]
+    },
+    {
+      "name": "totals-kept-supplied-stock-unknown",
+      "claim": "The supplied stock commands share the capability of an owner’s stock document and stay module-wide.",
+      "file": "packages/canonical-model/src/capability-inserts.ts",
+      "original": "        '*': 'unknown',\n        transfer:",
+      "replacement": "        '*': 'none',\n        transfer:",
+      "test": {
+        "files": ["test/unit/totals-kept.test.ts"],
+        "namePattern": "^TOTALS\\-KEPT\\-1: a stock document makes the engine’s own books, never the document it posts$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/totals-kept.test.ts",
+          "name": "TOTALS-KEPT-1: a stock document makes the engine’s own books, never the document it posts",
+          "expected": "a supplied stock command was narrowed"
+        }
+      ]
+    },
+    {
+      "name": "totals-kept-posted-stage-seen",
+      "claim": "A posted document’s stage is moved without the parent lock a stage total needs: the move its posting declares is seen, and the total by stage refused.",
+      "file": "packages/canonical-model/src/filtered-aggregates.ts",
+      "original": "      postedStateField(operation) === machine.stateField.fieldId,",
+      "replacement": "      postedStateField(operation) === null,",
+      "test": {
+        "files": ["test/unit/totals-kept.test.ts"],
+        "namePattern": "^TOTALS\\-KEPT\\-1: a receipt’s stage is moved by its posting, so a total by stage is refused in words$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/totals-kept.test.ts",
+          "name": "TOTALS-KEPT-1: a receipt’s stage is moved by its posting, so a total by stage is refused in words",
+          "expected": "the move a posting declares is not seen"
+        }
+      ]
+    },
+    {
+      "name": "totals-kept-ledger-undeclared-unknown",
+      "claim": "A ledger post without a declared posting moves a stage nobody declared, so it stays unknown.",
+      "file": "packages/canonical-model/src/capability-inserts.ts",
+      "original": "      variants: { '*': 'unknown', document: 'none' },",
+      "replacement": "      variants: { '*': 'none', document: 'none' },",
+      "test": {
+        "files": ["test/unit/totals-kept.test.ts"],
+        "namePattern": "^TOTALS\\-KEPT\\-1: a ledger post makes no record, and the stage it moves is the one its posting declares$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/totals-kept.test.ts",
+          "name": "TOTALS-KEPT-1: a ledger post makes no record, and the stage it moves is the one its posting declares",
+          "expected": "a ledger post that declares no stage move was narrowed"
+        }
+      ]
+    }
+  ]
+}

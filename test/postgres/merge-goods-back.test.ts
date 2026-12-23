@@ -181,6 +181,31 @@ test('billed goods went back: the credit is still expected', async () => {
     );
 });
 
+test('goods that go back after their supplier was merged away: the credit names the old one, once it is restored', async () => {
+  const p = await pair('Z');
+  const bought = await w.buy(p.old, p.part, [{ quantity: '10', cost: '5' }]);
+  await finish(w, bought);
+  const said = (seen: Awaited<ReturnType<typeof preview>>) =>
+    mergeEffects(seen).filter((line) => line.includes('before you enter'));
+  // Nothing was received from the one that stays.
+  assert.deepEqual(said(await preview(SUPPLIER, p.kept, p.old)), []);
+  const seen = await merge(SUPPLIER, p.old, p.kept);
+  assert.equal(said(seen).length, 1, 'the preview does not say so');
+  const sent = await w.draftReturn(bought, [{ quantity: '2' }]);
+  await w.confirm(sent.id, op.sendBack);
+  const lines = [{ line: sent.lines[0]!, quantity: '2', amount: '10' }];
+  const wrong = await w.draftCredit(p.kept, sent, lines);
+  await assert.rejects(w.confirm(wrong, op.issueCredit));
+  // The way out that the preview names, to its end.
+  const back = await w.world.invoke('party_restore', {
+    recordId: p.old,
+    expectedRevision: await w.revision('party', p.old),
+  });
+  assert.equal(back.outcome, 'succeeded', JSON.stringify(back));
+  const right = await w.draftCredit(p.old, sent, lines);
+  await w.confirm(right, op.issueCredit);
+});
+
 test('12 in, 10 billed, 2 back, 2 in again: two were never billed', async () => {
   const p = await pair('T');
   const bought = await w.buy(p.old, p.part, [

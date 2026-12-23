@@ -1,4 +1,4 @@
-// postgres-suite: postgres-228 (estimate 200 s)
+// postgres-suite: postgres-228 (estimate 260 s)
 /**
  * BILL-AT-CAP-1 on PostgreSQL: a price rule as the owner's form drafts it,
  * with hour, day, week and 4-week prices, billed at least every 28 days and
@@ -31,6 +31,7 @@ const HIRES = {
   rule: 'Time rates',
   units: ['hour', 'day', 'week', 'fourWeek'],
   prices: PRICES,
+  exchange: true,
 } as const;
 const AGREED = '2026-05-04T10:00';
 const REACHED = 15 * DAY + 4 * HOUR;
@@ -130,6 +131,33 @@ test(
           'back on day 30: two days of the next period',
           async () => {
             const { on, back } = await billedEarly();
+            await back(30 * DAY);
+            await on.elapsed(40 * DAY);
+            assert.deepEqual(await bill(on), [
+              ['100000', 28],
+              ['20000', 2],
+            ]);
+          },
+        );
+
+        await t.test(
+          'exchanged twice before the price is reached and once after: the same single bill',
+          async () => {
+            const on = await hire(HIRES, AGREED, 60);
+            const back = await on.out(null);
+            await back.exchange(3 * DAY + 5 * HOUR);
+            await back.exchange(10 * DAY);
+            // An hour short of it, nothing: the exchanges started no new time.
+            await on.elapsed(15 * DAY + 3 * HOUR);
+            assert.match(await on.generate(), /Nothing new to charge\./u);
+            await on.elapsed(REACHED);
+            assert.ok(words(await on.get()).includes(WHY));
+            assert.deepEqual(
+              await bill(on),
+              [['100000', 28]],
+              'an exchange cut the stretch that reaches the price',
+            );
+            await back.exchange(20 * DAY);
             await back(30 * DAY);
             await on.elapsed(40 * DAY);
             assert.deepEqual(await bill(on), [

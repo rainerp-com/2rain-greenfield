@@ -48,6 +48,11 @@ export type ChargeSoFar =
        * `stopped`: a record as it stands now is not charged at all. Absent:
        * its charge cannot be worked out. */
       readonly kind?: 'later' | 'stopped';
+      /** MERGE-RECORDS-1, only where it was asked (`finished`): the answer is
+       * known although there is no charge. Nothing more is owed, or invoices
+       * stand for time that is not charged and have to be credited. Absent: it
+       * cannot be told. */
+      readonly leaves?: 'nothing' | 'credit';
     };
 
 /**

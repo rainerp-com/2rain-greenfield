@@ -354,7 +354,22 @@ an invocation's shared read or a memo. The audit row's trigger asks again under 
 inside the write's transaction. It refuses an authority that is not live, an operation
 not listed, another company, no company, a stale lease and a named approving person.
 One internal function decides whether work is leased. It knows schedule occurrences
-today, and a later kind of work item is added there.
+and, since DAILY-STEP, the items a run listed: one record and one step each.
+
+- The database holds an item to its company, its step and one request: the audit row names
+  the company and the step, and the receipt carries the key kept on the item. An input that
+  names a record (`recordId`) must name the item's own. The database does not read which
+  records an operation changes beyond that: an operation may rightly make a new one, and an
+  input that names its record in another way is not checked.
+- Request transactions and the stock posting, which commits its own, refuse a run's write
+  that leaves no audit row of an accepted write. Other logins' transactions are not asked.
+  They are listed, with the reason no run's request gets there, in
+  `test/architecture/run-commit-check.test.ts`, which fails when a new one appears.
+- The host that would carry this work is not started anywhere. In a signed-in store it
+  refuses to start until a person writes that sign-in item 1 is closed
+  (`NORTH_STAR_DAILY_RUN_SIGN_IN_ITEM_1`). It trusts that setting and cannot know whether
+  it is true. The setting decides nothing for the owner: whether work runs by itself, and
+  which, is still the owner's to say.
 
 **A person's yes.** No confirmation token is signed for work with nobody present, and no
 approval grant names a robot. What a run submits for approval is requested by its

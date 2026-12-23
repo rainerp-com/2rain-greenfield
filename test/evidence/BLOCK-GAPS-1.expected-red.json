@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "BLOCK-GAPS-1",
+  "entries": [
+    {
+      "name": "block-pairs-new-kind-unanswered",
+      "file": "test/helpers/block-pairs.ts",
+      "claim": "A change kind that no block of the matrix names fails, so a block cannot be finished without its connections: were the work log left out, nobody would have to say how it goes with the other blocks.",
+      "original": "'addTimeEntries', 'setTimeClockRules', 'addWorkLog'",
+      "replacement": "'addTimeEntries', 'setTimeClockRules'",
+      "test": {
+        "files": ["test/architecture/block-pairs.test.ts"],
+        "namePattern": "every change kind and engine belongs to one block, and every pair of blocks has an answer"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/block-pairs.test.ts",
+          "name": "every change kind and engine belongs to one block, and every pair of blocks has an answer",
+          "expected": "change kind addWorkLog belongs to no block"
+        }
+      ]
+    },
+    {
+      "name": "block-pairs-new-choice-unanswered",
+      "file": "test/helpers/block-pairs.ts",
+      "claim": "A choice inside a connecting kind that names no pair fails, so a widened kind asks for its answers again: were the signature an action can wait for left out, the answers of rules and documents could stay as they were.",
+      "original": "    signed: ['rule+paper', 'stage+paper'],\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/architecture/block-pairs.test.ts"],
+        "namePattern": "every choice inside a connecting kind names the pairs it answers"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/block-pairs.test.ts",
+          "name": "every choice inside a connecting kind names the pairs it answers",
+          "expected": "guardMove.requires: signed names no pair; read the answers it changes again"
+        }
+      ]
+    }
+  ]
+}

@@ -24,8 +24,8 @@
 --
 -- Tables: three, append-only, closed to every runtime role. Wrapped, body
 -- unchanged under a new name: inventory_book_history, inventory_value_costs,
--- stock_books_reconcile (0256). Replaced whole, for the added cents:
--- stock_ship_relief and stock_book_merge (0256), stock_books_send_back (0248),
+-- stock_books_reconcile (0258). Replaced whole, for the added cents:
+-- stock_ship_relief and stock_book_merge (0258), stock_books_send_back (0248),
 -- stock_books_receive_whole (0164) and the claims view (0251). Three triggers: on movement facts, on stock
 -- decisions and on journal entries. `ledger_write_entry` is untouched.
 
@@ -117,7 +117,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT id FROM chain
 $$;
 
--- The movements of these items in the frozen book order (0256's key), transfers left out: they change
+-- The movements of these items in the frozen book order (0258's key), transfers left out: they change
 -- no value. What a merge takes out of one item stands before what it brings into the other.
 CREATE FUNCTION north_star_internal.stock_cost_movements(c uuid,items uuid[])
 RETURNS TABLE(n bigint,movement_id uuid,item_id uuid,quantity numeric,reverses uuid,effect text,merged text)
@@ -698,7 +698,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
     FROM north_star_internal.stock_books_reconcile_movements(c) r LEFT JOIN per p ON p.code=r.currency_code ORDER BY r.currency_code
 $$;
 
--- 0256 whole; only the item's book reads the added cents too (`book`, and the
+-- 0258 whole; only the item's book reads the added cents too (`book`, and the
 -- distinct-movement count that leaves them out).
 CREATE OR REPLACE FUNCTION north_star_internal.stock_ship_relief(t uuid,e uuid,c uuid,tx uuid) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
@@ -818,7 +818,7 @@ DECLARE quantum constant numeric:=1000000000000000000; pools jsonb; cur text; mi
   IF written<>expected THEN RAISE EXCEPTION 'stockAccounting.costHoldRefused'; END IF;
   RETURN cur; END $$;
 
--- 0256 whole, but for the added cents of the part that is merged away: they are in what leaves it.
+-- 0258 whole, but for the added cents of the part that is merged away: they are in what leaves it.
 CREATE OR REPLACE FUNCTION north_star_internal.stock_book_merge(a platform.inventory_document_grants) RETURNS void
 LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=a.tenant_id; e uuid:=a.environment_id; c uuid:=a.company_id; tx uuid:=a.transaction_id;

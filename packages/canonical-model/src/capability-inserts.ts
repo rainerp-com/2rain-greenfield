@@ -1,4 +1,14 @@
+import {
+  BILLING_GENERATE_CAPABILITY,
+  BILLING_QUOTE_CAPABILITY,
+  BILLING_TERMS_CAPABILITY,
+} from './billing.js';
 import { LEGACY_RECEIVABLES_SOURCE } from './customer-statement.js';
+import {
+  POSTING_KERNEL_LEDGER_FAMILIES,
+  STOCK_MOVEMENT_FAMILY,
+} from './inventory-document-posting.js';
+import { LEDGER_DOCUMENT_POSTING_ENGINE } from './ledger-document-posting.js';
 import { LINE_STOCK_DRAFT_CAPABILITY } from './line-stock.js';
 import moduleWriters from './module-wide-writers.json' with { type: 'json' };
 import stockRoutes from './stock-accounting-routes.json' with { type: 'json' };
@@ -15,7 +25,10 @@ import type { VersionedNormalizedApplicationPackage } from './schemas.js';
  *
  * Keyed by (capability ID, operation variant). Most capabilities have one
  * variant (`*`); docgen's one ID carries `create` and `bill` (X5-DOCGEN-2),
- * read from the operation's declared generation.
+ * read from the operation's declared generation; the stock posting engine's
+ * one ID carries the effect of an owner's stock document (`receive`,
+ * `transfer`, ...), read from the operation's declared posting, and `*` for
+ * the supplied stock commands (TOTALS-KEPT-1).
  *
  * The default for a capability without a row, or an unlisted variant, is
  * `unknown` = today's module-wide rule (fail closed). A unit test lists every
@@ -29,8 +42,9 @@ import type { VersionedNormalizedApplicationPackage } from './schemas.js';
  * without the parent lock a stage total needs, and `aggregateStageField`
  * cannot see it. So a narrowed row states `moves`: `none` (it moves no
  * stage; its executor does not use the state writer) or `declared` (every
- * move is in the operation's `effect.transitions`, which
- * `aggregateStageField` reads and refuses). A narrowed row without `moves`
+ * move is in the operation's `effect.transitions`, or is the one move its
+ * declared posting names (`documentPosting.state`); `aggregateStageField`
+ * reads both and refuses). A narrowed row without `moves`
  * is read as `unknown` (fail closed).
  */
 export type CapabilityInserts =
@@ -58,10 +72,22 @@ type Revision = Pick<
  *   type's own lines.
  * - `readBackAndLines`: the record type the operation reads back (its
  *   permission's resource), and that type's own lines.
+ * - `chargedDocument`: the document type the billing plans of this operation
+ *   draft onto, and that type's own lines.
+ * - `stockBooks`: the stock engine's own records (movements, their
+ *   transactions and balances, holds), never the document it posts.
+ * - `stockBooksAndOwnLines`: those, and the posted document with its lines,
+ *   where the engine also writes a quantity on the document's own lines.
  * - `unknown`: today's module-wide rule, stated explicitly.
  */
 export type CapabilityInsertRule =
-  'none' | 'generatedTarget' | 'readBackAndLines' | 'unknown';
+  | 'none'
+  | 'generatedTarget'
+  | 'readBackAndLines'
+  | 'chargedDocument'
+  | 'stockBooks'
+  | 'stockBooksAndOwnLines'
+  | 'unknown';
 
 export interface CapabilityInsertRow {
   readonly variants: Readonly<Record<string, CapabilityInsertRule>>;
@@ -82,6 +108,12 @@ const one = (
 
 const MODULE_WIDE =
   'first-party writer: today’s module-wide rule (fail closed)';
+const LEDGER_TABLES =
+  'its one platform.ledger_apply_* function, and all it calls, writes platform ledger and bank tables only; the company record is read';
+const SUPPLIED_ORDERS =
+  'not narrowed (TOTALS-KEPT-1): the supplied orders, receipts, shipments, bills and payments are closed, confirmed, reopened or posted by moves these operations do not all declare (purchasing-order-lifecycle.ts, fulfillment-lifecycle.ts, settlement-capability-executor.ts)';
+const OPEN_ITEMS =
+  'not narrowed (TOTALS-KEPT-1): issue and void move the stage of the item by its own binding, which the operation does not declare; the items, their lines and what settles them stay refused in any case';
 const NOT_A_WRITER =
   'a read model or platform projection, not an insert writer: kept module-wide (fail closed)';
 
@@ -129,80 +161,163 @@ export const CAPABILITY_INSERTS: Readonly<Record<string, CapabilityInsertRow>> =
       'drafts the slip header and its slip lines',
       'declared',
     ),
+    // ---- a price rule (TOTALS-KEPT-1) ----
+    [BILLING_GENERATE_CAPABILITY]: one(
+      'chargedDocument',
+      'billing-generate.ts writes module records only through the open-item supply API (writeSuppliedDraft): the draft document and its lines, and archives lines it drafted; the billed record is locked FOR SHARE and read; open_item_supply_lines and billing_record_charge_set write platform tables only (0159, 0051)',
+      'none',
+    ),
+    [BILLING_QUOTE_CAPABILITY]: one(
+      'none',
+      'a quote is a read: billing_quote_terms, billing_quote_terms_page and billing_coverage_state write nothing',
+      'none',
+    ),
+    [BILLING_TERMS_CAPABILITY]: one(
+      'none',
+      'publishing prices locks the proposal FOR SHARE; billing_publish writes platform.billing_rate_tables and platform.billing_list_assignments only',
+      'none',
+    ),
+    // ---- an owner's stock document (TOTALS-KEPT-1) ----
+    [stockRoutes.transfer.capability]: {
+      variants: {
+        // The supplied transactions, counts and reservations.
+        '*': 'unknown',
+        transfer: 'stockBooks',
+        receive: 'stockBooks',
+        issue: 'stockBooks',
+        sendBack: 'stockBooks',
+        takeBack: 'stockBooks',
+        return: 'stockBooksAndOwnLines',
+      },
+      why: 'the posting kernel counts the module rows its transaction wrote and refuses any table outside its own inventory (assertObservedWriteSetIsDerived): movements, transactions, balances and holds; the posted document changes only its stage, by the move its posting declares, and a return also stores on its own lines what is no longer owed (closeReturnedLines); a booked unit is only read (postUnitTransfer)',
+      moves: 'declared',
+    },
     // ---- first-party writers: explicit module-wide (amendment 4) ----
     'northstar.custody:capability.record': one(
       'unknown',
       'custody is decided first by declaredAggregateWrite; otherwise module-wide',
     ),
-    'northstar.billing:capability.generate': one('unknown', MODULE_WIDE),
-    'northstar.billing:capability.quote': one('unknown', MODULE_WIDE),
-    'northstar.billing:capability.terms': one('unknown', MODULE_WIDE),
-    [stockRoutes.receipt.capability]: one('unknown', MODULE_WIDE),
-    [moduleWriters.payables]: one('unknown', MODULE_WIDE),
-    'northstar.returns:capability.supplier_return': one('unknown', MODULE_WIDE),
-    [stockRoutes.shipment.capability]: one('unknown', MODULE_WIDE),
-    [LEGACY_RECEIVABLES_SOURCE.capabilityId]: one('unknown', MODULE_WIDE),
-    [moduleWriters.commercial]: one('unknown', MODULE_WIDE),
-    'northstar.settlement:capability.stated_total': one('unknown', MODULE_WIDE),
-    'northstar.ledger:capability.bank': one('unknown', MODULE_WIDE),
-    'northstar.ledger:capability.bank_complete': one('unknown', MODULE_WIDE),
-    'northstar.ledger:capability.bank_deposit': one('unknown', MODULE_WIDE),
-    'northstar.ledger:capability.bank_deposit_void': one(
+    [stockRoutes.receipt.capability]: one('unknown', SUPPLIED_ORDERS),
+    [moduleWriters.payables]: one('unknown', SUPPLIED_ORDERS),
+    'northstar.returns:capability.supplier_return': one(
       'unknown',
-      MODULE_WIDE,
+      SUPPLIED_ORDERS,
     ),
-    'northstar.ledger:capability.bank_discard': one('unknown', MODULE_WIDE),
-    'northstar.ledger:capability.bank_line_post': one('unknown', MODULE_WIDE),
-    'northstar.ledger:capability.bank_match': one('unknown', MODULE_WIDE),
-    'northstar.ledger:capability.bank_reopen': one('unknown', MODULE_WIDE),
-    'northstar.ledger:capability.bank_statement': one('unknown', MODULE_WIDE),
+    [stockRoutes.shipment.capability]: one('unknown', SUPPLIED_ORDERS),
+    [LEGACY_RECEIVABLES_SOURCE.capabilityId]: one('unknown', SUPPLIED_ORDERS),
+    [moduleWriters.commercial]: one('unknown', SUPPLIED_ORDERS),
+    'northstar.settlement:capability.stated_total': one(
+      'unknown',
+      SUPPLIED_ORDERS,
+    ),
+    'northstar.ledger:capability.bank': one('unknown', MODULE_WIDE),
+    'northstar.ledger:capability.bank_complete': one(
+      'none',
+      LEDGER_TABLES,
+      'none',
+    ),
+    'northstar.ledger:capability.bank_deposit': one(
+      'none',
+      LEDGER_TABLES,
+      'none',
+    ),
+    'northstar.ledger:capability.bank_deposit_void': one(
+      'none',
+      LEDGER_TABLES,
+      'none',
+    ),
+    'northstar.ledger:capability.bank_discard': one(
+      'none',
+      LEDGER_TABLES,
+      'none',
+    ),
+    'northstar.ledger:capability.bank_line_post': one(
+      'none',
+      LEDGER_TABLES,
+      'none',
+    ),
+    'northstar.ledger:capability.bank_match': one(
+      'none',
+      LEDGER_TABLES,
+      'none',
+    ),
+    'northstar.ledger:capability.bank_reopen': one(
+      'none',
+      LEDGER_TABLES,
+      'none',
+    ),
+    'northstar.ledger:capability.bank_statement': one(
+      'none',
+      LEDGER_TABLES,
+      'none',
+    ),
     'northstar.ledger:capability.books': one('unknown', MODULE_WIDE),
-    'northstar.ledger:capability.general_ledger': one('unknown', MODULE_WIDE),
+    [LEDGER_DOCUMENT_POSTING_ENGINE.capabilityId]: {
+      // Without a declared posting its stage move would be undeclared.
+      variants: { '*': 'unknown', document: 'none' },
+      why: 'ledger_apply_document_post writes journal tables and flips the stage its posting declares (0102); the draft and its lines are only read',
+      moves: 'declared',
+    },
     'northstar.ledger:capability.journal': one('unknown', MODULE_WIDE),
     'northstar.ledger:capability.ledger_account_put': one(
-      'unknown',
-      MODULE_WIDE,
+      'none',
+      LEDGER_TABLES,
+      'none',
     ),
     'northstar.ledger:capability.ledger_books_close': one(
-      'unknown',
-      MODULE_WIDE,
+      'none',
+      LEDGER_TABLES,
+      'none',
     ),
     'northstar.ledger:capability.ledger_books_reopen': one(
-      'unknown',
-      MODULE_WIDE,
+      'none',
+      LEDGER_TABLES,
+      'none',
     ),
     'northstar.ledger:capability.ledger_books_start': one(
-      'unknown',
-      MODULE_WIDE,
+      'none',
+      LEDGER_TABLES,
+      'none',
     ),
     'northstar.ledger:capability.ledger_chart_setup': one(
-      'unknown',
-      MODULE_WIDE,
+      'none',
+      LEDGER_TABLES,
+      'none',
     ),
-    'northstar.ledger:capability.ledger_map_put': one('unknown', MODULE_WIDE),
+    'northstar.ledger:capability.ledger_map_put': one(
+      'none',
+      LEDGER_TABLES,
+      'none',
+    ),
     'northstar.ledger:capability.ledger_intercompany_designate': one(
-      'unknown',
-      MODULE_WIDE,
+      'none',
+      LEDGER_TABLES,
+      'none',
     ),
     'northstar.ledger:capability.ledger_intercompany_post': one(
-      'unknown',
-      MODULE_WIDE,
+      'none',
+      LEDGER_TABLES,
+      'none',
     ),
     'northstar.ledger:capability.ledger_intercompany_reverse': one(
-      'unknown',
-      MODULE_WIDE,
+      'none',
+      LEDGER_TABLES,
+      'none',
     ),
     'northstar.ledger:capability.ledger_stock_setup': one(
-      'unknown',
-      MODULE_WIDE,
+      'none',
+      LEDGER_TABLES,
+      'none',
     ),
     'northstar.ledger:capability.ledger_recognition_reverse': one(
-      'unknown',
-      MODULE_WIDE,
+      'none',
+      LEDGER_TABLES,
+      'none',
     ),
     'northstar.ledger:capability.ledger_recognition_run': one(
-      'unknown',
-      MODULE_WIDE,
+      'none',
+      LEDGER_TABLES,
+      'none',
     ),
     'northstar.ledger:capability.ledger_stock_cost_add': one(
       'none',
@@ -216,39 +331,36 @@ export const CAPABILITY_INSERTS: Readonly<Record<string, CapabilityInsertRow>> =
     ),
     'northstar.ledger:capability.fixed_assets': one('unknown', MODULE_WIDE),
     'northstar.ledger:capability.ledger_fixed_asset_accounts': one(
-      'unknown',
-      MODULE_WIDE,
+      'none',
+      LEDGER_TABLES,
+      'none',
     ),
     'northstar.ledger:capability.ledger_fixed_asset_register': one(
-      'unknown',
-      MODULE_WIDE,
+      'none',
+      LEDGER_TABLES,
+      'none',
     ),
     'northstar.ledger:capability.ledger_fixed_asset_run': one(
-      'unknown',
-      MODULE_WIDE,
+      'none',
+      LEDGER_TABLES,
+      'none',
     ),
     'northstar.ledger:capability.ledger_fixed_asset_dispose': one(
-      'unknown',
-      MODULE_WIDE,
+      'none',
+      LEDGER_TABLES,
+      'none',
     ),
-    [stockRoutes.transfer.capability]: one('unknown', MODULE_WIDE),
     [moduleWriters.valuation]: one('unknown', MODULE_WIDE),
-    'northstar.openitem:capability.open_item_issue': one(
-      'unknown',
-      MODULE_WIDE,
-    ),
-    'northstar.openitem:capability.open_item_apply': one(
-      'unknown',
-      MODULE_WIDE,
-    ),
+    'northstar.openitem:capability.open_item_issue': one('unknown', OPEN_ITEMS),
+    'northstar.openitem:capability.open_item_apply': one('unknown', OPEN_ITEMS),
     'northstar.openitem:capability.open_item_carry_in': one(
       'unknown',
-      MODULE_WIDE,
+      OPEN_ITEMS,
     ),
-    'northstar.openitem:capability.open_item_void': one('unknown', MODULE_WIDE),
+    'northstar.openitem:capability.open_item_void': one('unknown', OPEN_ITEMS),
     'northstar.openitem:capability.open_item_unapply': one(
       'unknown',
-      MODULE_WIDE,
+      OPEN_ITEMS,
     ),
     'northstar.documents:capability.attach': one('unknown', MODULE_WIDE),
     'northstar.tax:capability.tax_catalog': one('unknown', MODULE_WIDE),
@@ -311,14 +423,55 @@ export const CAPABILITY_INSERTS: Readonly<Record<string, CapabilityInsertRow>> =
     ),
   };
 
+interface BillingDraftsOf {
+  readonly bindings?: {
+    readonly drafts?: {
+      readonly generateOperationId: string;
+      readonly documentEntityId: string;
+    };
+  };
+}
+
 const DOCGEN = 'northstar.docgen:capability.generate';
 
-/** The operation's variant of its capability (`*` unless docgen). */
+/** A posting without an effect is an unlisted variant, so it stays unknown. */
+function stockEffectOf(operation: Operation): string {
+  const posting = operation.documentPosting as { effect?: string } | undefined;
+  return posting ? (posting.effect ?? 'undeclared') : '*';
+}
+
+/** The records the stock engine keeps: its own module, and its holds. */
+function stockBooks(revision: Revision): string[] {
+  const local = (entityId: string) => entityId.split(':entity.')[1];
+  const movement = revision.entities.find(
+    (entity) => local(entity.entityId) === STOCK_MOVEMENT_FAMILY,
+  );
+  if (!movement) return [];
+  return revision.entities
+    .filter(
+      (entity) =>
+        entity.module.targetId === movement.module.targetId ||
+        [...POSTING_KERNEL_LEDGER_FAMILIES, 'reservation'].includes(
+          local(entity.entityId)!,
+        ),
+    )
+    .map((entity) => entity.entityId);
+}
+
+/** The operation's variant of its capability (`*` unless docgen or an owner's
+ * stock document). */
 export function capabilityVariant(
   operation: Operation,
   revision: Revision,
 ): string | undefined {
   if (operation.effect.kind !== 'registeredCapabilityEffect') return undefined;
+  if (operation.effect.capability.targetId === stockRoutes.transfer.capability)
+    return stockEffectOf(operation);
+  if (
+    operation.effect.capability.targetId ===
+    LEDGER_DOCUMENT_POSTING_ENGINE.capabilityId
+  )
+    return operation.documentPosting ? 'document' : '*';
   if (operation.effect.capability.targetId !== DOCGEN) return '*';
   const generations =
     (
@@ -403,6 +556,39 @@ export function capabilityInserts(
       return source
         ? { kind: 'entities', ids: withLines(revision, source) }
         : { kind: 'unknown' };
+    }
+    case 'chargedDocument': {
+      const documents = new Set(
+        (
+          (revision as { billingPlans?: readonly BillingDraftsOf[] })
+            .billingPlans ?? []
+        ).flatMap(({ bindings }) =>
+          bindings?.drafts?.generateOperationId === operation.operationId
+            ? [bindings.drafts.documentEntityId]
+            : [],
+        ),
+      );
+      return documents.size
+        ? {
+            kind: 'entities',
+            ids: [...documents].flatMap((id) => withLines(revision, id)),
+          }
+        : { kind: 'unknown' };
+    }
+    case 'stockBooks':
+    case 'stockBooksAndOwnLines': {
+      const books = stockBooks(revision);
+      const header = (
+        operation.documentPosting as { header?: { entity?: string } }
+      ).header?.entity;
+      if (!books.length || !header) return { kind: 'unknown' };
+      return {
+        kind: 'entities',
+        ids:
+          rule === 'stockBooks'
+            ? books
+            : [...books, ...withLines(revision, header)],
+      };
     }
     default:
       return { kind: 'unknown' };

@@ -1,7 +1,7 @@
 /**
  * MERGE-RECORDS-1, round 4: a migration that states a whole function again
  * silently takes away whatever a later migration had added to it. Every
- * function 0255 and 0256 replace is compared, line by line, with the last body
+ * function 0257 and 0258 replace is compared, line by line, with the last body
  * that was live before them: the lines that are gone are exactly the ones
  * named here, and each of them stands again with the merge beside it.
  */
@@ -10,7 +10,7 @@ import { globSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const FILES = globSync('db/migrations/*.sql').sort();
-const MINE = FILES.filter((f) => /\/025[56]_merged_/u.test(f));
+const MINE = FILES.filter((f) => /\/025[78]_merged_/u.test(f));
 const number = (file: string) => Number(/\/(\d{4})_/u.exec(file)![1]);
 
 /** Each function a file creates or replaces, whole. */

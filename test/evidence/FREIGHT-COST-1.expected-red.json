@@ -5,7 +5,7 @@
     {
       "name": "late-cost-goods-gone",
       "claim": "The part of a late cost that belongs to goods already gone goes to cost of sales, not into stock.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "part:=div(stays[own]*(-q),held[own]); stays[own]:=stays[own]-part;",
       "replacement": "part:=0; stays[own]:=stays[own]-part;",
       "test": {
@@ -32,7 +32,7 @@
     {
       "name": "late-cost-return-brings-back",
       "claim": "Goods that came back before the cost was added carry their part in stock again.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "restored[at]:=restored[at]+part; stays[own]:=stays[own]+part;",
       "replacement": "restored[at]:=restored[at]+part;",
       "test": {
@@ -49,7 +49,7 @@
     {
       "name": "late-cost-spare-cent",
       "claim": "The spare cent of a split has one place: the earlier line.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "row_number() OVER (ORDER BY rest DESC,i) AS rank,total",
       "replacement": "row_number() OVER (ORDER BY rest DESC,i DESC) AS rank,total",
       "test": {
@@ -66,7 +66,7 @@
     {
       "name": "late-cost-once",
       "claim": "One charge is not added to stock twice.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "IF amount>src.amount-src.used THEN",
       "replacement": "IF amount>src.amount THEN",
       "test": {
@@ -91,7 +91,7 @@
     {
       "name": "late-cost-typed-total",
       "claim": "Typed amounts that do not add up to the amount are refused.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "FROM unnest(weights) w)<>amount THEN",
       "replacement": "FROM unnest(weights) w)<>amount AND false THEN",
       "test": {
@@ -108,7 +108,7 @@
     {
       "name": "late-cost-closed-month",
       "claim": "A cost is never dated into a closed month.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "IF books.closed_through IS NOT NULL AND day<=books.closed_through THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -125,7 +125,7 @@
     {
       "name": "late-cost-undo-closed-month",
       "claim": "An undo dated in a closed month is refused in its own words, before anything is written.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "IF books.closed_through IS NOT NULL AND undone<=books.closed_through THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -142,7 +142,7 @@
     {
       "name": "late-cost-undo-after-leaving",
       "claim": "A cost is not undone while stock that took a part of it is out.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "<-m.quantity_delta) THEN\n    RAISE EXCEPTION 'stockCost.stockLeftSince'; END IF;",
       "replacement": "<-m.quantity_delta) AND false THEN\n    RAISE EXCEPTION 'stockCost.stockLeftSince'; END IF;",
       "test": {
@@ -164,7 +164,7 @@
     {
       "name": "late-cost-bill-in-use",
       "claim": "A bill whose cost is in stock is not voided first.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "AND north_star_internal.stock_cost_standing(NEW.company_id,a.addition_id)) THEN RAISE EXCEPTION 'stockCost.sourceInUse'",
       "replacement": "AND false) THEN RAISE EXCEPTION 'stockCost.sourceInUse'",
       "test": {
@@ -194,7 +194,7 @@
     {
       "name": "late-cost-relief-carries",
       "claim": "A take after the cost relieves its part of the added cents.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "FROM platform.stock_cost_shares s JOIN demand d ON d.item_id=s.item_id",
       "replacement": "FROM platform.stock_cost_shares s JOIN demand d ON d.item_id=s.item_id AND false",
       "test": {
@@ -231,7 +231,7 @@
     {
       "name": "late-cost-books-lock",
       "claim": "A void and an added cost of one bill wait for each other.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "PERFORM FROM platform.ledger_companies WHERE (tenant_id,environment_id,company_id)=(t,e,c) FOR NO KEY UPDATE;",
       "replacement": "PERFORM FROM platform.ledger_companies WHERE (tenant_id,environment_id,company_id)=(t,e,c);",
       "test": {
@@ -248,7 +248,7 @@
     {
       "name": "late-cost-item-lock",
       "claim": "A take waits for a cost being added to its item.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "ORDER BY record_id FOR NO KEY UPDATE) held",
       "replacement": "ORDER BY record_id) held",
       "test": {
@@ -265,7 +265,7 @@
     {
       "name": "late-cost-review-stands",
       "claim": "What was reviewed is what is written: goods that moved since ask for a new review.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "plan:=north_star_internal.stock_cost_plan(released,c,entity,record,args);\n  IF digest IS DISTINCT FROM plan->>'digest' THEN",
       "replacement": "plan:=north_star_internal.stock_cost_plan(released,c,entity,record,args);\n  IF false THEN",
       "test": {
@@ -282,7 +282,7 @@
     {
       "name": "late-cost-arrival-kept",
       "claim": "An arrival that carries an added cost is not taken back first.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "IF NEW.reversal_of_movement_id IS NOT NULL AND EXISTS (SELECT FROM platform.stock_cost_shares s",
       "replacement": "IF false AND EXISTS (SELECT FROM platform.stock_cost_shares s",
       "test": {
@@ -299,7 +299,7 @@
     {
       "name": "late-cost-tax-refused",
       "claim": "A bill with sales tax is refused: whether tax belongs in the cost is the owner’s decision.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "AND a.tax_total<>0) THEN",
       "replacement": "AND false) THEN",
       "test": {
@@ -316,7 +316,7 @@
     {
       "name": "late-cost-other-currency",
       "claim": "A cost is never spread over goods costed in another currency.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "IF r.currency<>src.currency THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -333,7 +333,7 @@
     {
       "name": "late-cost-readers-only",
       "claim": "Goods whose cost a person may not read are neither offered nor accepted.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "WHERE north_star_internal.inventory_valued_route(v->>'operationId',c,released) IS NOT NULL AND north_star_internal.stock_cost_right(c,released)",
       "replacement": "WHERE v->>'operationId' IS NOT NULL",
       "test": {
@@ -350,7 +350,7 @@
     {
       "name": "late-cost-value-withheld",
       "claim": "The value page is not told of a cost added to an item whose cost is withheld.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "AND book->'withheld' ? m.movement_id::text)",
       "replacement": "AND false)",
       "test": {
@@ -367,7 +367,7 @@
     {
       "name": "late-cost-check-names",
       "claim": "The check of the books compares each added cost with its own journal.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "FILTER (WHERE stocked IS DISTINCT FROM booked OR shared IS DISTINCT FROM amount_minor)",
       "replacement": "FILTER (WHERE shared IS DISTINCT FROM amount_minor)",
       "test": {
@@ -384,7 +384,7 @@
     {
       "name": "late-cost-on-its-record",
       "claim": "The cost of goods taken for a record counts on that record.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "CROSS JOIN LATERAL (SELECT m.effect='issue' AND m.cost_object_record_id IS NOT NULL AND",
       "replacement": "CROSS JOIN LATERAL (SELECT false AND",
       "test": {
@@ -494,7 +494,7 @@
     {
       "name": "late-cost-right-asked",
       "claim": "The database asks for the person's own right to add or undo a cost; without it the page's facts are not read.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "IF company IS NULL OR NOT north_star_internal.ledger_may(company,op->>'permissionId',entity) THEN",
       "replacement": "IF company IS NULL THEN",
       "test": {
@@ -511,7 +511,7 @@
     {
       "name": "late-cost-units-differ",
       "claim": "Pieces and kilograms are never added up to spread a cost.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "IF split='quantity' AND (SELECT count(DISTINCT u) FROM unnest(units) u)>1 THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -528,7 +528,7 @@
     {
       "name": "late-cost-not-booked",
       "claim": "A cost is not spread while a movement of the item is outside the books.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "(m.disposition<>'complete' OR o.disposition IS NULL",
       "replacement": "(m.disposition<>'complete'",
       "test": {
@@ -545,7 +545,7 @@
     {
       "name": "late-cost-charge-line",
       "claim": "A charge is its journal line: the record it was booked on is the one that is credited.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "s WHERE args->>'charge' IS NULL OR s.line_number::text=args->>'charge';",
       "replacement": "s WHERE args->>'charge' IS NULL OR args->>'charge' IN (SELECT o.line_number::text FROM north_star_internal.stock_cost_sources(c,entity,record) o) ORDER BY s.line_number LIMIT 1;",
       "test": {
@@ -562,7 +562,7 @@
     {
       "name": "late-cost-before-its-day",
       "claim": "Goods that leave before the day of an added cost never carry it.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "AND s.stocked_minor<>0) THEN\n    SELECT a.* INTO cost",
       "replacement": "AND false) THEN\n    SELECT a.* INTO cost",
       "test": {
@@ -592,7 +592,7 @@
     {
       "name": "late-cost-undo-day",
       "claim": "A cost taken out after its goods went and came back is dated when they were back, never on a day the stock account needs it.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "SELECT greatest(a.accounting_date,max(b.day)) INTO undone",
       "replacement": "SELECT greatest(a.accounting_date,max(a.accounting_date)) INTO undone",
       "test": {
@@ -614,7 +614,7 @@
     {
       "name": "late-cost-rest-is-gone",
       "claim": "A cost added after every unit left does not stand on goods that are not there.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "IF held[own]=0 AND stays[own]>0 THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -636,7 +636,7 @@
     {
       "name": "late-cost-sent-back-counts-cost",
       "claim": "What stays after goods went back is judged with the added cents.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "WHERE z.units<0 OR z.minor+z.added<0 OR (z.units=0 AND z.minor+z.added<>0);",
       "replacement": "WHERE z.units<0 OR z.minor<0 OR (z.units=0 AND z.minor<>0);",
       "test": {
@@ -663,7 +663,7 @@
     {
       "name": "late-cost-none-left-behind",
       "claim": "An arrival is not void when only an added cost would stay behind.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "p WHERE p.minor<0 OR (p.units=0 AND p.minor<>0)) THEN",
       "replacement": "p WHERE false) THEN",
       "test": {
@@ -680,7 +680,7 @@
     {
       "name": "late-cost-undo-leaves-less",
       "claim": "An undo is refused when what is left would be worth less than nothing.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "stock_cost_lowest(c,z.item_id,undone)<z.added) THEN",
       "replacement": "stock_cost_lowest(c,z.item_id,undone)<z.added AND false) THEN",
       "test": {
@@ -702,7 +702,7 @@
     {
       "name": "late-cost-follows-a-merge",
       "claim": "A cost of a merged part follows its goods into the part that stayed.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "      IF at IS NOT NULL THEN stays[own]:=stays[own]+moved[at]; END IF;\n",
       "replacement": "",
       "test": {
@@ -724,7 +724,7 @@
     {
       "name": "late-cost-merges-with-its-part",
       "claim": "A part that carries an added cost is merged with all of it.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "coalesce((SELECT sum(s.stocked_minor) FROM platform.stock_cost_shares s\n          WHERE (s.tenant_id,s.environment_id,s.company_id,s.item_id)=(t,e,c,a.source_record_id)),0),",
       "replacement": "0,",
       "test": {
@@ -741,7 +741,7 @@
     {
       "name": "late-cost-one-rule-of-costs",
       "claim": "Only a person who holds every read behind an item's cost is told one here.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "  SELECT EXISTS (SELECT FROM needs) AND EXISTS (SELECT FROM companies o WHERE NOT EXISTS (",
       "replacement": "  SELECT true OR EXISTS (SELECT FROM needs) AND EXISTS (SELECT FROM companies o WHERE NOT EXISTS (",
       "test": {
@@ -758,7 +758,7 @@
     {
       "name": "late-cost-charge-record-withheld",
       "claim": "The record a charge was for is named only to a person who may read it.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "  IF NOT north_star_internal.stock_cost_reads(c,released,entity) THEN RETURN '{}'; END IF;\n",
       "replacement": "",
       "test": {
@@ -775,7 +775,7 @@
     {
       "name": "late-cost-undo-withheld",
       "claim": "Who may not read what items cost reads only the bill's own amount when they undo.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "THEN plan ELSE plan-'stocked' END); END",
       "replacement": "THEN plan ELSE plan END); END",
       "test": {
@@ -792,7 +792,7 @@
     {
       "name": "late-cost-undo-waits",
       "claim": "A cost is not taken out while goods that brought it back wait for the books.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "IF north_star_internal.stock_cost_waiting(c,ARRAY(SELECT s.item_id FROM",
       "replacement": "IF false AND north_star_internal.stock_cost_waiting(c,ARRAY(SELECT s.item_id FROM",
       "test": {
@@ -809,7 +809,7 @@
     {
       "name": "late-cost-undo-release-day",
       "claim": "Goods that waited for the books count from the day of their release, not from the day they came.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "SELECT coalesce(x.accounting_date,north_star_internal.ledger_business_day(c,m.effective_at)),k.minor_delta",
       "replacement": "SELECT north_star_internal.ledger_business_day(c,m.effective_at),k.minor_delta",
       "test": {
@@ -826,7 +826,7 @@
     {
       "name": "late-cost-undo-each-day",
       "claim": "An undo looks at every day since, not only at what stands now.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "SELECT sum(sum(minor)) OVER (ORDER BY greatest(day,since)) AS held",
       "replacement": "SELECT sum(sum(minor)) OVER () AS held",
       "test": {
@@ -843,7 +843,7 @@
     {
       "name": "late-cost-goods-go-back",
       "claim": "Goods that carry a later cost may go back to the supplier; only a void of their arrival is held to the cost.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "WHERE o.operation_id=NEW.operation_id AND (s.tenant_id",
       "replacement": "WHERE (s.tenant_id",
       "test": {
@@ -887,7 +887,7 @@
     {
       "name": "late-cost-merged-said",
       "claim": "A cost that went along with a merged part is said to be merged, not to have left.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "THEN\n    RAISE EXCEPTION 'stockCost.mergedSince'; END IF;",
       "replacement": "AND false THEN\n    RAISE EXCEPTION 'stockCost.mergedSince'; END IF;",
       "test": {
@@ -904,7 +904,7 @@
     {
       "name": "late-cost-told-here",
       "claim": "Who may read costs only in another company is told none of this one.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "SELECT cardinality(may.ops)>0 AND NOT EXISTS",
       "replacement": "SELECT north_star_internal.stock_cost_right(c,released) AND NOT EXISTS",
       "test": {
@@ -921,7 +921,7 @@
     {
       "name": "late-cost-digest-withheld",
       "claim": "The code that binds an undo is not made from a figure that is withheld.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "sha256(convert_to((plan-'stocked')::text",
       "replacement": "sha256(convert_to(plan::text",
       "test": {
@@ -938,7 +938,7 @@
     {
       "name": "late-cost-void-counts-cost",
       "claim": "What stays after an arrival is void is judged with the added cents: freight that left with sold goods never stops it.",
-      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "OR z.added+z.minor<0 OR (z.units=0 AND z.added+z.minor<>0); END IF;",
       "replacement": "OR z.minor<0 OR (z.units=0 AND z.minor<>0); END IF;",
       "test": {

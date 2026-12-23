@@ -28,6 +28,7 @@ export interface MergeBlockerGroup {
     readonly why?: readonly {
       readonly kind: string;
       readonly day?: string | null;
+      readonly say?: string;
     }[];
   })[];
 }
@@ -61,6 +62,9 @@ export type RecordMergeAnswer =
       readonly stock: MergeStockPreview | null;
       readonly laterReturns: LaterReturns | null;
       readonly receivedWithoutBill: boolean;
+      /** Goods received from it can still go back, in a company where the
+       * supplier's credit for them has to name it. */
+      readonly creditNeedsRestore: boolean;
       readonly lines: readonly {
         readonly typeLabel: string;
         readonly count: number;
@@ -235,10 +239,14 @@ const longDay = (day: string) =>
 
 /** Why a record that is finished by its stage still stands in the way. */
 export function mergeReason(
-  why: readonly { readonly kind: string; readonly day?: string | null }[],
+  why: readonly {
+    readonly kind: string;
+    readonly day?: string | null;
+    readonly say?: string;
+  }[],
 ): string {
   return why
-    .map(({ kind, day }) =>
+    .map(({ kind, day, say }) =>
       kind === 'runs'
         ? day
           ? `its time still runs, and it is billed again on ${longDay(day)}`
@@ -253,7 +261,8 @@ export function mergeReason(
             booked: 'it has a booking that is held or confirmed',
             clock: 'somebody is clocked in on it',
             link: 'a customer link for it is still open',
-          }[kind] ?? 'whether all of it was billed could not be worked out'),
+          }[kind] ??
+          `whether all of it was billed could not be worked out${say ? ` (${say.replace(/\.$/u, '')})` : ''}, so open it and settle that first`),
     )
     .join('; ');
 }
@@ -268,6 +277,7 @@ export function mergeEffects(sides: {
   readonly stock: MergeStockPreview | null;
   readonly laterReturns: LaterReturns | null;
   readonly receivedWithoutBill: boolean;
+  readonly creditNeedsRestore: boolean;
   readonly lines: readonly {
     readonly typeLabel: string;
     readonly count: number;
@@ -315,6 +325,11 @@ export function mergeEffects(sides: {
     ...(sides.receivedWithoutBill
       ? [
           `If some goods of ${duplicate.label} came in without a supplier bill, a bill made later has to name ${keep.label}: this design has no supplier bill that takes up what was received.`,
+        ]
+      : []),
+    ...(sides.creditNeedsRestore
+      ? [
+          `If goods that were received from ${duplicate.label} go back later, its credit for them has to name ${duplicate.label}: restore it before you enter that credit.`,
         ]
       : []),
     `Lists and pickers no longer offer ${duplicate.label}. Searching for its old name or code finds ${keep.label}.`,

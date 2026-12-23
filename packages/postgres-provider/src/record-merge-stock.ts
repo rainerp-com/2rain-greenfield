@@ -401,3 +401,47 @@ export async function readMergeStock(
   // Nobody enabled a stock action with a cost, or this person may not see one.
   return refused('stockCost');
 }
+
+/**
+ * Received from the record that is merged away, on a finished receipt from
+ * which this design can still send goods back: in a company with its stock in
+ * the books the supplier's credit for them names the supplier the goods came
+ * from, and that is the archived one. The receipt names it, or what the
+ * receipt was made for (an order).
+ */
+export async function creditsOldSupplier(
+  client: PoolClient,
+  release: MergeRelease,
+  finished: readonly {
+    readonly entityId: string;
+    readonly holder: { readonly company: string | null };
+  }[],
+): Promise<boolean> {
+  const { documentStock, relations } = release.storage;
+  const operations = documentStock?.operations ?? [];
+  const receipts = new Set(
+    operations.flatMap(({ block }) => {
+      if (block.effect !== 'sendBack') return [];
+      const arrival = operations.find(
+        (one) => one.operationId === block.receiveOperation,
+      );
+      return arrival ? [arrival.block.header.entity] : [];
+    }),
+  );
+  if (!receipts.size) return false;
+  const madeFor = new Set(
+    relations.flatMap((r) =>
+      receipts.has(r.sourceEntityId) ? [r.targetEntityId] : [],
+    ),
+  );
+  const companies = new Set(
+    finished.flatMap(({ entityId, holder }) =>
+      holder.company && (receipts.has(entityId) || madeFor.has(entityId))
+        ? [holder.company]
+        : [],
+    ),
+  );
+  for (const company of companies)
+    if (await stockInBooks(client, company)) return true;
+  return false;
+}

@@ -1,5 +1,5 @@
 import {
-  BOOKED_STOCK_REFUSALS,
+  BOOKED_STOCK_MESSAGES,
   bookedStockRefusal,
 } from './booked-stock-refusal.js';
 import {
@@ -41,7 +41,7 @@ export const INVENTORY_PROVIDER_ERROR_MAPPINGS = Object.freeze([
     },
   } satisfies ModuleProviderErrorMapping),
   // BOOKED-STOCK-1: a move that holds stock for its record, refused at commit.
-  ...Object.keys(BOOKED_STOCK_REFUSALS).map((providerMessage) =>
+  ...BOOKED_STOCK_MESSAGES.map((providerMessage) =>
     Object.freeze({
       providerMessage,
       sqlstate: 'P0001',
@@ -55,7 +55,7 @@ export const INVENTORY_PROVIDER_ERROR_MAPPINGS = Object.freeze([
           ? Object.freeze({
               code: refusal.code,
               details: refusal.details,
-              message: BOOKED_STOCK_REFUSALS[providerMessage]!,
+              message: refusal.message.slice(refusal.code.length + 2),
               subjectId: input.subjectId,
             })
           : null;

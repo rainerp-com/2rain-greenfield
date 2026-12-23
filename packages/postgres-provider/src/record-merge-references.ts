@@ -50,6 +50,8 @@ export interface OpenReason {
     | 'credit'
     | 'unknown';
   readonly day?: string | null;
+  /** `unknown`: why it could not be worked out, in the engine's own words. */
+  readonly say?: string;
 }
 
 /** Each record once, with every reason found for it. */
