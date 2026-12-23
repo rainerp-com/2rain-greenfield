@@ -312,19 +312,6 @@ async function openHires(
     const { first, second } = drafts(types);
     await ship(first);
     await ship(second);
-    // The right to exchange is given by name: here to whoever may hand over.
-    for (const type of types.filter(({ exchanges }) => exchanges)) {
-      const { rowCount } = await pool.query(
-        `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
-         SELECT tenant_id,environment_id,role_id,$2,resource_id FROM platform.current_policy_permission_grants
-          WHERE permission_id=$1 AND revoked_at IS NULL`,
-        [
-          `${NS}permission.${type.local}_update`,
-          `${NS}permission.${type.local}_${slotOf(type)}_exchange`,
-        ],
-      );
-      assert.ok(rowCount, 'nobody may hand over');
-    }
     // Booking's decision clock, held by the test.
     const startClock = async (at: Date) => {
       await pool.query(
