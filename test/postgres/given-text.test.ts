@@ -15,6 +15,7 @@ import {
 import {
   defaultBoardChoices,
   draftBoardRevision,
+  TEXT_GIVEN_WORDS,
 } from '../../packages/customization/src/index.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
@@ -64,8 +65,56 @@ test(
               'activated',
             );
           };
+          /** The rule as a person makes it: the form on Customize, filled in
+           * by its visible words. */
+          const activateReasonForm = async () => {
+            const url = new URL('/?customize', app.baseUrl);
+            const html = await (
+              await fetch(url, { headers: { cookie } })
+            ).text();
+            const form = [...html.matchAll(/<form\b[\s\S]*?<\/form>/gu)]
+              .map((m) => m[0])
+              .find((f) => f.includes('an action on Tickets needs “Reason”'));
+            assert.ok(form, 'Customize offers no form for a reason');
+            const action =
+              /<option value="([^"]+)">Cancel \(to Closed\)<\/option>/u.exec(
+                form,
+              )?.[1];
+            assert.equal(action, CANCEL);
+            const answer = await fetch(url, {
+              method: 'POST',
+              headers: { cookie, origin: url.origin },
+              body: new URLSearchParams({
+                ...Object.fromEntries(
+                  [
+                    ...form.matchAll(
+                      /<input type="hidden" name="([^"]+)" value="([^"]*)">/gu,
+                    ),
+                  ].map((m) => [m[1]!, m[2]!]),
+                ),
+                operationId: action,
+              }),
+            });
+            const said = words(await answer.text());
+            assert.ok(
+              said.includes(
+                `Cancel on Tickets is refused while “Reason” on the record is empty. ${TEXT_GIVEN_WORDS}`,
+              ),
+              said.slice(-1500),
+            );
+            const { rows } = await pool.query<{ id: string; patch: unknown }>(
+              `SELECT patch_id::text AS id, convert_from(payload, 'UTF8')::jsonb AS patch
+                 FROM platform.customization_patches ORDER BY created_at DESC LIMIT 1`,
+            );
+            assert.deepEqual(rows[0]!.patch, reasonRule);
+            await opened.service.approve(rows[0]!.id);
+            assert.equal(
+              (await opened.service.activate(rows[0]!.id)).status,
+              'activated',
+            );
+          };
           await activate(ticketTypes);
-          await activate(reasonRule);
+          await activateReasonForm();
           for (const step of callSteps) await activate(step);
           const frame = (await opened.service.targets()).boards?.find(
             (b) => b.frame.entityId === TICKETS,
