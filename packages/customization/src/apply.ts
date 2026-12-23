@@ -185,6 +185,13 @@ export function applyCustomizationPatches(
    * runs.
    */
   onLastSetMember?: (memberIndex: number, authored: Readonly<Json>) => void,
+  /**
+   * BOOKING-EDGES-1 (review round 9): every change here is a recorded one,
+   * applied again. What this packet newly asks of a change is asked when it
+   * is saved, never of a recorded one: a company whose older change would be
+   * refused today could otherwise never save another.
+   */
+  recorded = false,
 ): CustomizationApplication {
   const decisions = chainDecisions(patches, origins);
   const resumed = onLastSetMember
@@ -205,10 +212,12 @@ export function applyCustomizationPatches(
   for (let index = resumed?.length ?? 0; index < patches.length; index += 1) {
     const change = patches[index]!;
     const members = change.kind === 'changeSet' ? change.patches : [change];
-    if (index === patches.length - 1) waitedBefore = mutualWaits(authored);
+    if (!recorded && index === patches.length - 1)
+      waitedBefore = mutualWaits(authored);
     // BOOKING-EDGES-1: which steps asked who has the record before a change
-    // that is being saved; a stored change is replayed as it was accepted.
+    // that is being saved; a recorded change is applied as it was accepted.
     const askedBefore =
+      !recorded &&
       checkLinksOnLastChange &&
       index === patches.length - 1 &&
       members.some((m) => m.kind === 'declareResourceBlock')
@@ -325,8 +334,9 @@ export function applyCustomizationPatches(
       });
     // BOOKING-EDGES-1: two records that would wait for each other for good,
     // whichever of the two changes came last; the compiler asks it again. One
-    // that was so before this change stops nothing: it may be live.
-    const waits = mutualWaits(authored);
+    // that was so before this change stops nothing: it may be live. Nor is a
+    // recorded change asked.
+    const waits = recorded ? [] : mutualWaits(authored);
     if (waits.length && !waitedBefore)
       return applyCustomizationPatches(
         base,

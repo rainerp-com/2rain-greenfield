@@ -15,6 +15,7 @@ import { compiledMoveConditions } from '../../packages/canonical-model/src/move-
 import { renderCustomizeScreen } from '../../apps/web/src/customize-screen.js';
 import {
   applyCustomizationPatches,
+  createChainApplier,
   customPermissionBindings,
 } from '../../packages/customization/src/apply.js';
 import {
@@ -39,6 +40,11 @@ import {
   parsePinnedOperationCatalog,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
+import {
+  compiled,
+  olderDesigns,
+  shippedNow,
+} from '../helpers/older-designs.js';
 import { composeThreeInOne, TYPES } from '../helpers/three-in-one-setup.js';
 
 type Row = Record<string, unknown>;
@@ -501,6 +507,28 @@ const save = (...more: readonly unknown[]) =>
     undefined,
     true,
   );
+/** As the service applies recorded changes before every save: each one in its
+ * turn the last, with the link check on, and told that it is recorded. */
+const replayed = (...more: readonly unknown[]) => {
+  const patches = [...chain(), ...(more as CustomizationPatch[])];
+  const { base } = composed();
+  const applier = createChainApplier();
+  let last: ReturnType<typeof save> | undefined;
+  for (let length = 1; length <= patches.length; length += 1) {
+    last = applyCustomizationPatches(
+      base,
+      patches.slice(0, length),
+      undefined,
+      true,
+      undefined,
+      applier,
+      undefined,
+      true,
+    );
+    if (last.status !== 'applied') return last;
+  }
+  return last!;
+};
 const stepsOf = (of: Row) =>
   (
     (of.stateMachines as Row[]).find((m) => (m.entity as Row).targetId === JOB)!
@@ -609,9 +637,10 @@ test('a list that leaves the meaning of a step in use open is refused by name, w
   const refused = save(...inUse, silent);
   assert.equal(refused.status, 'refused', 'nobody was asked');
   assert.match((refused as { message: string }).message, said);
-  // The same change live from before it asked: replayed as it was, and the
-  // company's next change goes through.
-  const live = authored(apply(...inUse, silent));
+  // The same change live from before it asked: applied again as every save
+  // does first (`#reproduce`: the check on, each recorded change in its turn
+  // the last), and the company's next change goes through.
+  const live = authored(replayed(...inUse, silent));
   assert.equal(
     liveMoveSteps(live).find((s) => s.action === 'Fetch unit')!.keeps,
     false,
@@ -856,4 +885,35 @@ test('in every order of three steps and their list, what is proposed is what the
   };
   go([], [], authored(apply(...PAINTING)));
   assert.equal(orders, 24);
+});
+
+test('changes recorded in batch 259 compile again to the same releases, and one of each company is refused when it is saved', () => {
+  const { shipped, ...companies } = olderDesigns();
+  for (const { changes, offending } of Object.values(companies)) {
+    const chain = changes.map(({ change }) => change);
+    const recorded = compiled(chain, { recorded: true });
+    assert.ok(
+      recorded.status === 'compiled',
+      `a recorded change is refused: ${JSON.stringify(recorded)}`,
+    );
+    if (shipped === shippedNow())
+      assert.deepEqual(
+        recorded.steps.map((step) => step.release.releaseRoot),
+        changes.map(({ releaseRoot }) => releaseRoot),
+      );
+    // Saved today, each before it is accepted and that one is not.
+    const saved = compiled(chain);
+    assert.equal(saved.status, 'refused');
+    assert.equal((saved as { patchIndex?: number }).patchIndex, offending);
+    // The next change is asked about itself, not about the recorded ones.
+    const next = compiled(chain, {
+      startAt: chain.length - 1,
+      tip: recorded.steps.at(-2)!.release,
+    });
+    assert.equal(
+      next.status,
+      chain.length - 1 === offending ? 'refused' : 'compiled',
+      JSON.stringify(next).slice(0, 400),
+    );
+  }
 });
