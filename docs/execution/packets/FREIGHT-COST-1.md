@@ -1,18 +1,19 @@
 # FREIGHT-COST-1 — Freight and other costs of getting goods in become part of what the items cost
 
-Status: STOP (review round 2 is being built on this branch by its own lane; round 1 is finished, and the gates below are round 1's)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Base `packet/MERGE-RECORDS-1` 9e0e6ad12, which holds `packet/BATCH-258` 0e4ddf4b4; both merged. Tier Critical. Provisional: migration `0257_stock_cost_additions`, operation reader 170, shards 236, 237, 247, 265. No workflow dispatched, no dependency, no grant to any role.
+Base `packet/MERGE-RECORDS-1` 9e0e6ad12, which holds `packet/BATCH-258` 0e4ddf4b4; both merged. Tier Critical. Provisional: migration `0257_stock_cost_additions` (the next free one after MERGE-RECORDS-1 here), operation reader 170, shards 236, 237, 247, 265. No workflow dispatched, no dependency, no grant to any role.
 
-## Review round 1 (REVISE at b32daef54)
-1. **A charge is its journal line.** Red first: 40.00 meant for job B came off job A. Page, plan, database and undo now name the line; the choice, the review and the undo say which record it was for, or "a record not shown to you".
-2. **No cost before its day.** Red first: a take dated before the freight went through and carried it. Whatever leaves (take, sale, return to the supplier, merge) before the day of a cost it would carry is refused with the way out, naming the bill if the person may read it.
-3. **Goods sent back** never leave a cost on no stock, in either order: added later, the rest is gone with the goods; added first, the return is refused with the way out, followed to its end in a test.
-4. **A merged part:** a later cost follows the goods into the part that stayed, along chains and after goods came back. A part that carries a cost can be merged; its cents go along.
-5. **Who reads costs:** the rule of COST-HIDDEN-1 (every read behind "Inventory value", in one same company or in all), asked in the database for every figure here. Without it the undo page names the bill's amount only.
-6. **Joined:** the shared functions are restated from their last live bodies (a unit test lists every line that is gone); the claims view is 0251's plus one arm.
+## Review round 2 (REVISE at 7c70bf18c): both defects red first on PostgreSQL
+1. **The undo on past days.** Refused while a posting of these items waits, as adding is; it takes the day of a release where goods waited for the books; and it is allowed only when, on that day and at the end of every day since, the books held at least the cents that leave of each item. By hand: 160.00 of goods, 10 of 20 taken, 100.00 of freight (50.00 stays), 120.00 back to the supplier: 10.00 stays, and neither 80.00 of new goods nor a second cost two days later opens the undo any more.
+2. **The circle.** Goods that carry a cost may go back while goods of the item stay: 92.00, less 18.40 taken, less 24.00 back leaves 5 worth 49.60, of which 9.60 is freight, said on both return pages before the yes. When nothing would stay, and for a void of the arrival, the refusal names used goods and an ordinary credit note; a bill whose cost left names the credit note. `stock-cost-ways-out` follows each to its end.
+3. **Small notes:** a cost that was undone is no longer named as the obstacle; a merged part is said to be merged; the stocked part is told only to who may read costs in THIS company, and the review code is not made from it.
+4. **Random test:** each item on each day, 130 steps. The product chooses the day of an undo, the model judges it, and every refusal must be deserved. A new step makes the holes that 6,500 random books did not meet.
 
-**Found while building this, not in the review:** an undo dated on the cost's own day left stock below zero between a take and its return (now dated when the goods were back); an undo after goods went back could leave the rest worth less than nothing (refused); voiding an arrival could leave another arrival's cost on no goods (refused).
+**Found, listed, not changed:** voiding an arrival WITHOUT a later cost can be refused with untrue words ("Enter the actual unit cost ...") when freight on another arrival of the item left with goods: the rule of 0164 sums the goods' own cents only. It never lets a wrong void through. The random test pins exactly when.
+
+## Review round 1 (REVISE at b32daef54), closed
+A charge is its journal line, not its account. Nothing leaves before the day of a cost it would carry. Goods sent back never leave a cost on no stock. A later cost follows a merged part, along chains. One rule (COST-HIDDEN-1's) says who reads costs. The shared functions are restated from their last live bodies (a unit test lists every line that is gone).
 
 ## Start
 - **Exists:** stored cost facts per movement, replayed as one moving-average pool per company, item and currency (`inventory-valuation.ts`, `document-stock-cost.ts`, `stock_ship_relief`); a replay that spreads a late charge (`replayInventoryValue(landedCharges)`), used only to estimate built-in bills; one journal writer with a claim for the stock accounts; the check of the stock books (`stock_books_reconcile`); supplier bills built in Customize that post to an expense account.
@@ -24,16 +25,17 @@ Base `packet/MERGE-RECORDS-1` 9e0e6ad12, which holds `packet/BATCH-258` 0e4ddf4b
 2. **The journal.** Debit inventory asset (still here), debit cost of sales (gone; on the record a take was made for, when its action counts costs there), credit the account the bill charged. No new account, role or clearing balance.
 3. **To the cent.** By value, by quantity (one unit only) or typed. The spare cent goes to the earlier line. The page shows each line's share, old and new cost per unit, and what goes to stock and to cost of sales. If anything moved since, the person must review again.
 4. **The date** is the bill's day, or the day of the goods if they came later, also for goods that left later. Refused in words when that month is closed.
-5. **Undo** is the exact mirror, once, back on the line it came from: on the same day, or on the day the goods that took a part were back. It waits while such goods are still out.
-6. **Kept in order:** a bill whose cost is in stock is not voided first; an arrival that carries a cost is not taken back first.
+5. **Undo** is the exact mirror, once, back on the line it came from: on the same day, or on the day the goods that took a part were back in the books. Refused while such goods are out or wait for the books, after a merge, and when any day since could not bear it.
+6. **Kept in order:** a bill whose cost is in stock is not voided first; an arrival that carries a cost is not void first; its goods may go back to the supplier while others stay.
 7. **Refused in words** (the refusal page now looks like its neighbours and has a way back): more than is left of the charge, a bill with sales tax, goods costed in another currency, mixed units by quantity, a movement not in the books yet, a void or draft bill, no cost of sales account chosen.
 8. **Who:** two rights given by name only. No role with all rights gets them; the owner holds them. Goods whose cost a person may not read are neither offered nor accepted, and the value page tells such a person nothing of the added cost.
 9. **Old designs keep their bytes** and their answers: with no added cost each wrapped read returns what it returned before.
 
 ## Proof
 - `stock-cost-additions`: own arithmetic (10 in at 8.00, 4 gone, 12.00 freight: 7.20 stays, 4.80 gone), three splits, refusals, undo, closed month, two jobs on one account, the day of a cost.
-- `stock-cost-random`: 110 random steps over six days: receive, sell, give back, send back to the supplier, void an arrival or a bill, freight, second freight, undo, costs in thirds, against an independent model (`stock-cost-model.ts`). After every step: the stock account on EVERY day (never below zero), clearing, payable, expense, cost of sales, trial balance, and each refusal where the model says so.
+- `stock-cost-random`: 130 random steps over six days: receive, sell, give back, send back to the supplier, void an arrival or a bill, freight, second freight, undo, costs in thirds, against an independent model (`stock-cost-model.ts`). After every step: each item and the stock account on EVERY day (never below zero), clearing, payable, expense, cost of sales, trial balance, and each refusal where the model says so.
 - `stock-cost-back` (new): goods sent back in both orders, voids, merges along a chain, and one person against this packet and the page "Inventory value", read by read and split over two companies.
+- `stock-cost-ways-out` (new): the four ways out on documents built in Customize, with their real credit notes.
 - `stock-cost-races`: two connections: two people add one bill, a take beside a cost, a void beside a cost in both orders, two undos; who may read; the check of the books names a wrong cent; 10,000 takes are planned in 0.2 s.
 - `stock-issue-cost-object` (extended): the late cost of a part counts on the job it was taken for.
 - `owner-clicks-carriage`: an ordinary owner from a blank company: four designs, two arrivals, a sale, two freight bills, split, undo, refusals, value page and trial balance; then the database refuses a person without the right, and an act without its confirmation.

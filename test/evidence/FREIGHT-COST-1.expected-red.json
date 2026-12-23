@@ -42,7 +42,7 @@
         {
           "file": "test/postgres/stock-cost-random.test.ts",
           "name": "stock value, cost of sales, clearing, expense and payables stay equal to an independent model over a random order",
-          "expected": "step 6 \\(freight\\)"
+          "expected": "step 28 \\(freight\\)"
         }
       ]
     },
@@ -219,6 +219,11 @@
         {
           "file": "test/postgres/stock-cost-additions.test.ts",
           "name": "a cost taken out again never leaves the stock below zero on a day between",
+          "expected": "INVENTORY_STOCK_ACCOUNTING_REFUSED"
+        },
+        {
+          "file": "test/postgres/stock-cost-additions.test.ts",
+          "name": "an undo waits for goods that are back but not in the books, and counts from the day they are",
           "expected": "INVENTORY_STOCK_ACCOUNTING_REFUSED"
         }
       ]
@@ -647,6 +652,11 @@
           "file": "test/postgres/stock-cost-back.test.ts",
           "name": "the added cents count for what may go back",
           "expected": "leave that cost on goods that are no longer there"
+        },
+        {
+          "file": "test/postgres/stock-cost-back.test.ts",
+          "name": "an undo leaves no day since worth less than nothing, whatever came later",
+          "expected": "leave that cost on goods that are no longer there"
         }
       ]
     },
@@ -887,7 +897,7 @@
         {
           "file": "test/postgres/stock-cost-back.test.ts",
           "name": "a part that carries a cost is merged with it, to the cent",
-          "expected": "stockCost\\.stockLeftSince"
+          "expected": "what was merged was said to have left"
         }
       ]
     },
