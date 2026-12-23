@@ -264,7 +264,7 @@
       "file": "packages/postgres-provider/src/return-credit-plan.ts",
       "claim": "An amount that lowered a credit already is never offered as one to void and give again.",
       "original": "          ofCredits(\n            words,",
-      "replacement": "          ofCredits(\n            creditWithoutQuantityWords({\n              number: pair.by.number,\n              amount: centsText(pair.by.cents),\n              quantity: '1',\n            }),",
+      "replacement": "          ofCredits(\n            amountCreditSentence(\n              [{ number: pair.by.number, cents: pair.by.cents }],\n              '1',\n            ),",
       "test": {
         "files": ["test/postgres/return-credit-money.test.ts"],
         "namePattern": "^money without a quantity is taken off once, and every way out works$"
