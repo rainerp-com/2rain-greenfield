@@ -672,7 +672,7 @@
       "name": "return-credit-left-asked-of-the-wrong-bill",
       "file": "packages/postgres-provider/src/return-credit-plan.ts",
       "claim": "A true price reduction is never advised to be voided while the bill of the goods that came back has money left: the customer would lose it.",
-      "original": "                              : drafted.some(\n                                  (d) => d.lineId === line.lineId,\n                                )) &",
+      "original": "                              : drafted.some(\n                                  (d) => d.lineId === line.lineId,\n                                )) &&",
       "replacement": "                              : line.lineId === c.invoiceLineId) &&",
       "test": {
         "files": ["test/postgres/return-credit-one-draft.test.ts"]
