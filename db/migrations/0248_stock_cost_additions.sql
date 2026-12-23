@@ -1,0 +1,661 @@
+-- FREIGHT-COST-1. A cost that arrives after the goods (freight, duty, a
+-- broker's fee) becomes part of what the goods cost, in a company that keeps
+-- stock in the books. One confirmed act takes an amount an issued supplier bill
+-- charged to an expense account and spreads it over received lines:
+--   * what is still in stock goes up in value (debit inventory asset);
+--   * what is already gone goes to cost of sales, on the record it was taken
+--     for when the take named one;
+--   * the expense account the bill charged is credited, with its own members.
+-- So no new account, role or clearing balance: a bill whose cost is never
+-- spread stays the expense it is today.
+--
+-- One costing method. What is left of an added cent is worked out by the
+-- moving average the stock facts already follow: each take relieves its share
+-- of what is on hand, a return brings its share back. The stocked cents are
+-- stored as a value-only fact (`stock_cost_shares`) that every later replay
+-- and relief reads at its own place in book order. Stored movements and their
+-- cents never change.
+--
+-- The undo is the writer's exact mirror. It is refused while stock of an item
+-- that took cents left after the addition, because those cents went with it:
+-- the rule receipts already follow (0165).
+--
+-- Tables: three, append-only, closed to every runtime role. Wrapped, body
+-- unchanged under a new name: inventory_book_history, inventory_value_costs,
+-- stock_books_reconcile. Replaced whole, for the added cents: stock_ship_relief
+-- (0169) and the claims view (0181). Two triggers: on movement facts and on
+-- journal entries. `ledger_write_entry` is untouched.
+
+CREATE TABLE platform.stock_cost_additions (
+  tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL, addition_id uuid NOT NULL,
+  undoes uuid, release_id uuid NOT NULL, operation_id text NOT NULL,
+  source_entity_id text NOT NULL, source_record_id uuid NOT NULL,
+  source_entry_id uuid NOT NULL, source_line_number integer NOT NULL,
+  currency_code text NOT NULL, minor_scale smallint NOT NULL,
+  amount_minor bigint NOT NULL CHECK (amount_minor<>0 AND (amount_minor>0)=(undoes IS NULL)),
+  split text NOT NULL CHECK (split IN ('value','quantity','typed')),
+  entry_id uuid NOT NULL, accounting_date date NOT NULL,
+  principal_id uuid NOT NULL, invocation_id uuid NOT NULL UNIQUE,
+  recorded_at timestamptz NOT NULL,
+  PRIMARY KEY (tenant_id,environment_id,company_id,addition_id),
+  UNIQUE (tenant_id,environment_id,entry_id),
+  FOREIGN KEY (tenant_id,environment_id,company_id) REFERENCES platform.stock_accounting_companies,
+  FOREIGN KEY (tenant_id,environment_id,company_id,undoes) REFERENCES platform.stock_cost_additions,
+  FOREIGN KEY (tenant_id,environment_id,source_entry_id,company_id,currency_code)
+    REFERENCES platform.ledger_entries(tenant_id,environment_id,entry_id,company_id,currency_code),
+  FOREIGN KEY (tenant_id,environment_id,entry_id,company_id,currency_code)
+    REFERENCES platform.ledger_entries(tenant_id,environment_id,entry_id,company_id,currency_code)
+);
+-- An addition is undone once.
+CREATE UNIQUE INDEX stock_cost_undone_once ON platform.stock_cost_additions (tenant_id,environment_id,company_id,undoes)
+  WHERE undoes IS NOT NULL;
+CREATE INDEX stock_cost_additions_source ON platform.stock_cost_additions
+  (tenant_id,environment_id,company_id,source_entry_id,source_line_number);
+-- One received line's part. `stocked_minor` is the value-only fact: it stands
+-- in the item's book order right after the last movement there was.
+CREATE TABLE platform.stock_cost_shares (
+  tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL,
+  addition_id uuid NOT NULL, movement_id uuid NOT NULL, item_id uuid NOT NULL,
+  share_minor bigint NOT NULL, stocked_minor bigint NOT NULL,
+  effective_at timestamptz NOT NULL, recorded_at timestamptz NOT NULL,
+  PRIMARY KEY (tenant_id,environment_id,company_id,addition_id,movement_id),
+  CHECK (abs(stocked_minor)<=abs(share_minor) AND share_minor::numeric*stocked_minor>=0),
+  FOREIGN KEY (tenant_id,environment_id,company_id,addition_id) REFERENCES platform.stock_cost_additions,
+  FOREIGN KEY (tenant_id,environment_id,company_id,movement_id) REFERENCES platform.inventory_movement_facts
+);
+CREATE INDEX stock_cost_shares_item ON platform.stock_cost_shares (tenant_id,environment_id,company_id,item_id,effective_at,recorded_at);
+CREATE INDEX stock_cost_shares_movement ON platform.stock_cost_shares (tenant_id,environment_id,company_id,movement_id);
+-- The claim on the protected stock account, good only in the writing transaction (X22 4.3: one table per issuer).
+CREATE TABLE platform.stock_cost_claims (
+  claimed_xact xid8 PRIMARY KEY DEFAULT pg_current_xact_id(),
+  tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL, release_id uuid NOT NULL,
+  original_entry_id uuid, inputs_digest text NOT NULL CHECK (inputs_digest ~ '^[0-9a-f]{64}$'),
+  FOREIGN KEY (tenant_id,environment_id,company_id) REFERENCES platform.stock_accounting_companies
+);
+DO $$ DECLARE tab text; BEGIN
+  FOREACH tab IN ARRAY ARRAY['stock_cost_additions','stock_cost_shares','stock_cost_claims'] LOOP
+    EXECUTE format('ALTER TABLE platform.%I ENABLE ROW LEVEL SECURITY',tab);
+    EXECUTE format('ALTER TABLE platform.%I FORCE ROW LEVEL SECURITY',tab);
+    EXECUTE format('REVOKE ALL ON platform.%I FROM PUBLIC,north_star_runtime,north_star_module_runtime',tab);
+    EXECUTE format('CREATE TRIGGER immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON platform.%I
+      FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.inventory_document_immutable()',tab); END LOOP; END $$;
+
+CREATE OR REPLACE VIEW north_star_internal.ledger_claimed_origins AS
+  SELECT tenant_id, environment_id, company_id, release_id, claimed_xact, original_entry_id, inputs_digest
+    FROM platform.stock_books_claims
+  UNION ALL
+  SELECT tenant_id, environment_id, company_id, release_id, claimed_xact, original_entry_id, inputs_digest
+    FROM platform.bill_clearing_claims
+  UNION ALL
+  SELECT tenant_id, environment_id, company_id, release_id, claimed_xact, original_entry_id, inputs_digest
+    FROM platform.stock_cost_claims;
+REVOKE ALL ON north_star_internal.ledger_claimed_origins FROM PUBLIC, north_star_runtime;
+
+CREATE FUNCTION north_star_internal.stock_cost_standing(c uuid,addition uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT EXISTS (SELECT FROM platform.stock_cost_additions a WHERE (a.tenant_id,a.environment_id,a.company_id,a.addition_id)=
+      (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c,addition) AND a.undoes IS NULL)
+    AND NOT EXISTS (SELECT FROM platform.stock_cost_additions u WHERE (u.tenant_id,u.environment_id,u.company_id,u.undoes)=
+      (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c,addition))
+$$;
+
+-- An item's movements in the frozen book order (0169's key), transfers left out: they change no value.
+CREATE FUNCTION north_star_internal.stock_cost_movements(c uuid,item uuid)
+RETURNS TABLE(n bigint,movement_id uuid,quantity numeric,reverses uuid,transaction_id uuid,effect text,disposition text,
+  operation_id text,job_entity text,job_record uuid,effective_at timestamptz,recorded_at timestamptz)
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT row_number() OVER (ORDER BY m.effective_at,m.recorded_at,
+      (CASE WHEN m.effect='receipt' THEN 'goodsReceipt' WHEN m.effect IN ('issue','return','receive') THEN 'documentStock' ELSE m.effect END) COLLATE "C",
+      (CASE WHEN m.effect IN ('issue','return','receive') THEN m.transaction_id ELSE m.source_record_id END),m.source_line_id,m.effect COLLATE "C",m.movement_id),
+    m.movement_id,m.quantity_delta,m.reversal_of_movement_id,m.transaction_id,m.effect,m.disposition,m.operation_id,
+    m.cost_object_entity_id,m.cost_object_record_id,m.effective_at,m.recorded_at
+  FROM platform.inventory_movement_facts m
+  WHERE (m.tenant_id,m.environment_id,m.company_id,m.item_id)=
+    (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c,item)
+    AND m.effect NOT IN ('transferIn','transferOut')
+$$;
+
+-- Where `share` cents added to one received line are now, by the moving
+-- average: `stays` in stock, and what each take still out carries. Whole
+-- numbers at 60 decimals: the last unit out takes exactly the rest, and a full
+-- return brings back exactly what went.
+CREATE FUNCTION north_star_internal.stock_cost_trace(c uuid,receipt uuid,item uuid,share numeric) RETURNS jsonb
+LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
+DECLARE quantum constant numeric:=1000000000000000000; fine constant numeric:=('1'||repeat('0',60))::numeric;
+  m record; held numeric:=0; stays numeric:=0; seen boolean:=false; q numeric; part numeric; at integer;
+  ids uuid[]:='{}'; went numeric[]:='{}'; took numeric[]:='{}'; back numeric[]:='{}'; restored numeric[]:='{}'; BEGIN
+  FOR m IN SELECT * FROM north_star_internal.stock_cost_movements(c,item) x ORDER BY x.n LOOP
+    q:=trunc(m.quantity*quantum);
+    IF m.movement_id=receipt THEN stays:=share*fine; seen:=true;
+    ELSIF seen AND m.reverses IS NULL AND q<0 THEN
+      IF held+q<0 THEN RAISE EXCEPTION 'stockCost.notBooked'; END IF;
+      part:=div(stays*(-q),held); stays:=stays-part;
+      ids:=ids||m.movement_id; went:=went||(-q); took:=took||part; back:=back||0::numeric; restored:=restored||0::numeric;
+    ELSIF seen AND m.reverses IS NOT NULL THEN
+      at:=array_position(ids,m.reverses);
+      IF at IS NOT NULL THEN
+        back[at]:=back[at]+q; part:=div(took[at]*back[at],went[at])-restored[at];
+        restored[at]:=restored[at]+part; stays:=stays+part; END IF; END IF;
+    held:=held+q; END LOOP;
+  IF NOT seen THEN RAISE EXCEPTION 'stockCost.receiptUnavailable'; END IF;
+  RETURN jsonb_build_object('stays',stays::text,'gone',coalesce((SELECT jsonb_agg(jsonb_build_object('movement',i,'part',(t-r)::text))
+    FROM unnest(ids,took,restored) x(i,t,r) WHERE t-r>0),'[]')); END $$;
+
+-- Whole cents by largest remainder; equal remainders go to the earlier key.
+CREATE FUNCTION north_star_internal.stock_cost_allocate(total numeric,weights numeric[]) RETURNS numeric[]
+LANGUAGE sql IMMUTABLE STRICT SET search_path=pg_catalog,pg_temp AS $$
+  WITH w AS (SELECT v,i,sum(v) OVER () AS whole FROM unnest(weights) WITH ORDINALITY x(v,i)),
+  f AS (SELECT i,div(total*v,whole) AS base,mod(total*v,whole) AS rest FROM w),
+  r AS (SELECT i,base,row_number() OVER (ORDER BY rest DESC,i) AS rank,total-sum(base) OVER () AS open FROM f)
+  SELECT array_agg(base+CASE WHEN rank<=open THEN 1 ELSE 0 END ORDER BY i) FROM r
+$$;
+
+-- The stock actions whose stored costs this person may read (0225's rule).
+CREATE FUNCTION north_star_internal.stock_cost_readable(c uuid,released uuid) RETURNS text[]
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT coalesce(array_agg(v->>'operationId'),'{}') FROM jsonb_array_elements(north_star_internal.inventory_stock_plan(
+      north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),released)#>'{documentStock,operations}') v
+    WHERE north_star_internal.inventory_valued_route(v->>'operationId',c,released) IS NOT NULL
+$$;
+
+-- Received lines a cost may be added to: valued, booked, not reversed, and
+-- with a cost this person may read.
+CREATE FUNCTION north_star_internal.stock_cost_receipts(c uuid,released uuid)
+RETURNS TABLE(movement_id uuid,item_id uuid,unit text,quantity numeric,currency text,minor numeric,day date,entry_day date,
+  entry_number bigint,effective_at timestamptz,transaction_id uuid,source_line_id uuid)
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  WITH may AS MATERIALIZED (SELECT north_star_internal.stock_cost_readable(c,released) AS ops)
+  SELECT m.movement_id,m.item_id,m.base_unit_id,m.quantity_delta,k.currency,k.minor_delta,m.business_day,x.accounting_date,
+      x.entry_number,m.effective_at,m.transaction_id,m.source_line_id
+    FROM may CROSS JOIN platform.inventory_movement_facts m
+    JOIN platform.inventory_cost_components k USING (tenant_id,environment_id,company_id,movement_id)
+    JOIN platform.stock_accounting_outcomes o USING (tenant_id,environment_id,company_id,transaction_id)
+    LEFT JOIN platform.stock_accounting_releases r USING (tenant_id,environment_id,company_id,transaction_id)
+    LEFT JOIN platform.ledger_entries x ON (x.tenant_id,x.environment_id,x.company_id,x.entry_id)=
+      (m.tenant_id,m.environment_id,m.company_id,coalesce(o.entry_id,r.entry_id))
+    WHERE (m.tenant_id,m.environment_id,m.company_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c)
+      AND m.effect IN ('receipt','receive') AND m.reversal_of_movement_id IS NULL AND m.disposition='complete' AND m.quantity_delta>0
+      AND CASE WHEN m.effect='receive' THEN m.operation_id=ANY(may.ops) ELSE cardinality(may.ops)>0 END
+      AND (o.disposition='zeroValue' OR x.entry_id IS NOT NULL)
+      AND NOT EXISTS (SELECT FROM platform.inventory_movement_facts b WHERE (b.tenant_id,b.environment_id,b.company_id,b.reversal_of_movement_id)=
+        (m.tenant_id,m.environment_id,m.company_id,m.movement_id))
+$$;
+
+-- The expense lines of one issued bill that a cost can come from, and what is
+-- left of each. One journal line per account, as the bill posted it.
+CREATE FUNCTION north_star_internal.stock_cost_sources(c uuid,entity text,record uuid)
+RETURNS TABLE(entry_id uuid,line_number integer,day date,currency text,account_id uuid,role_id text,code text,label text,
+  amount bigint,used bigint,members jsonb)
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT x.entry_id,l.line_number,x.accounting_date,l.currency_code,l.account_id,l.role_id,a.account_code,a.label,l.amount,
+      coalesce((SELECT sum(z.amount_minor) FROM platform.stock_cost_additions z
+        WHERE (z.tenant_id,z.environment_id,z.company_id,z.source_entry_id,z.source_line_number)=
+          (l.tenant_id,l.environment_id,l.company_id,l.entry_id,l.line_number)),0)::bigint,s.members
+    FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id,environment_id,company_id,entry_id)
+    JOIN platform.ledger_accounts a USING (tenant_id,environment_id,company_id,account_id)
+    JOIN platform.ledger_core_roles r ON r.role_id=a.kind_role_id
+    LEFT JOIN platform.ledger_dimension_sets s ON (s.tenant_id,s.environment_id,s.company_id,s.set_id)=
+      (l.tenant_id,l.environment_id,l.company_id,l.dimension_set_id)
+    WHERE (x.tenant_id,x.environment_id,x.company_id,x.source_type_id,x.record_id,x.reason_code)=
+        (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c,entity,record,'openItem.issue')
+      AND north_star_internal.fixed_asset_entry_stands(c,x.entry_id)
+      AND l.side='D' AND l.role_id=a.kind_role_id AND r.control_subledger_id IS NULL
+      AND a.kind_role_id IN ('northstar.ledger:role.expense','northstar.ledger:role.other_expense')
+      AND NOT EXISTS (SELECT FROM platform.ledger_origin_accounts o WHERE (o.tenant_id,o.environment_id,o.company_id,o.account_id)=
+        (l.tenant_id,l.environment_id,l.company_id,l.account_id))
+$$;
+
+-- A typed amount in the currency's own decimals, above zero or zero; never rounded.
+CREATE FUNCTION north_star_internal.stock_cost_minor(value text,scale smallint) RETURNS bigint
+LANGUAGE plpgsql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
+DECLARE parts text[]:=regexp_match(btrim(coalesce(value,'')),'^([0-9]{1,13})(?:[.]([0-9]+))?$'); BEGIN
+  IF parts IS NULL OR char_length(coalesce(parts[2],''))>scale THEN
+    RAISE EXCEPTION 'stockCost.amountInvalid: %',left(coalesce(value,''),40); END IF;
+  RETURN (parts[1]||rpad(coalesce(parts[2],''),scale,'0'))::bigint; END $$;
+
+-- What adding a cost would do, worked out from the stored facts alone. The
+-- review shows it; the write works it out again under its locks and refuses
+-- when the digest differs.
+CREATE FUNCTION north_star_internal.stock_cost_plan(released uuid,c uuid,entity text,record uuid,args jsonb) RETURNS jsonb
+LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
+  coarse constant numeric:=100000000000000000000; whole constant numeric:=10000000000000000000000000000000000000000;
+  b platform.stock_accounting_companies; books platform.ledger_companies; src record; wanted uuid[]; typed jsonb:='{}'; pair text;
+  split text:=args->>'split'; amount bigint; scale smallint; day date; r record; lines jsonb:='[]'; weights numeric[]:='{}'; shares numeric[];
+  trace jsonb; stocked bigint; stocked_total bigint:=0; exact numeric; n integer:=0; units text[]; charged integer; cost uuid;
+  named jsonb; gone jsonb; jobs jsonb:='[]'; parts numeric[]; legs jsonb:='[]'; traces jsonb:='{}'; plan jsonb; BEGIN
+  SELECT * INTO b FROM platform.stock_accounting_companies WHERE (tenant_id,environment_id,company_id)=(t,e,c);
+  IF NOT FOUND THEN RAISE EXCEPTION 'stockCost.noStockBooks'; END IF;
+  SELECT * INTO STRICT books FROM platform.ledger_companies WHERE (tenant_id,environment_id,company_id)=(t,e,c);
+  -- Tax on the bill: whether it belongs in the cost is not decided here (owner, accountant).
+  IF EXISTS (SELECT FROM platform.document_tax_assessments a WHERE (a.tenant_id,a.environment_id,a.company_id,a.document_entity_id,a.record_id)=
+      (t,e,c,entity,record) AND a.tax_total<>0) THEN RAISE EXCEPTION 'stockCost.taxed'; END IF;
+  SELECT count(*) INTO charged FROM north_star_internal.stock_cost_sources(c,entity,record);
+  IF charged=0 THEN RAISE EXCEPTION 'stockCost.nothingCharged'; END IF;
+  IF charged>1 AND args->>'account' IS NULL THEN RAISE EXCEPTION 'stockCost.accountNeeded'; END IF;
+  SELECT * INTO src FROM north_star_internal.stock_cost_sources(c,entity,record) s WHERE args->>'account' IS NULL OR s.code=args->>'account';
+  IF NOT FOUND THEN RAISE EXCEPTION 'stockCost.accountNeeded'; END IF;
+  SELECT minor_unit INTO STRICT scale FROM platform.ledger_currencies WHERE currency_code=src.currency;
+  amount:=north_star_internal.stock_cost_minor(args->>'amount',scale);
+  IF amount=0 THEN RAISE EXCEPTION 'stockCost.amountInvalid: %',args->>'amount'; END IF;
+  IF amount>src.amount-src.used THEN RAISE EXCEPTION 'stockCost.moreThanLeft: %',src.amount-src.used; END IF;
+  IF split IS NULL OR split NOT IN ('value','quantity','typed') THEN RAISE EXCEPTION 'stockCost.splitNeeded'; END IF;
+  -- `receipts`: received lines, comma-separated; with a typed split each is `line=amount`.
+  FOREACH pair IN ARRAY string_to_array(coalesce(args->>'receipts',''),',') LOOP
+    pair:=btrim(pair);
+    IF pair !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(=[0-9.]+)?$' OR (split='typed')<>(position('=' IN pair)>0) THEN
+      RAISE EXCEPTION 'stockCost.receiptUnavailable'; END IF;
+    IF typed ? split_part(pair,'=',1) THEN RAISE EXCEPTION 'stockCost.receiptRepeated'; END IF;
+    typed:=typed||jsonb_build_object(split_part(pair,'=',1),split_part(pair,'=',2)); END LOOP;
+  SELECT array_agg(k::uuid) INTO wanted FROM jsonb_object_keys(typed) k;
+  IF wanted IS NULL THEN RAISE EXCEPTION 'stockCost.receiptNeeded'; END IF;
+  IF cardinality(wanted)>200 THEN RAISE EXCEPTION 'stockCost.tooMany'; END IF;
+  day:=src.day;
+  FOR r IN SELECT * FROM north_star_internal.stock_cost_receipts(c,released) x WHERE x.movement_id=ANY(wanted)
+      ORDER BY x.effective_at,x.transaction_id,x.source_line_id,x.movement_id LOOP
+    IF r.currency<>src.currency THEN RAISE EXCEPTION 'stockCost.otherCurrency: %',r.currency; END IF;
+    n:=n+1; day:=greatest(day,coalesce(r.entry_day,r.day)); units:=units||r.unit;
+    weights:=weights||CASE split WHEN 'value' THEN r.minor WHEN 'quantity' THEN trunc(r.quantity*1000000000000000000)
+      ELSE north_star_internal.stock_cost_minor(typed->>r.movement_id::text,scale)::numeric END;
+    lines:=lines||jsonb_build_object('movement',r.movement_id,'item',r.item_id,'unit',r.unit,'quantity',trim_scale(r.quantity)::text,
+      'day',r.day,'entry',r.entry_number,'cost',r.minor::text); END LOOP;
+  IF n<>cardinality(wanted) THEN RAISE EXCEPTION 'stockCost.receiptUnavailable'; END IF;
+  IF split='quantity' AND (SELECT count(DISTINCT u) FROM unnest(units) u)>1 THEN RAISE EXCEPTION 'stockCost.unitsDiffer'; END IF;
+  IF split='typed' THEN
+    IF (SELECT sum(w) FROM unnest(weights) w)<>amount THEN
+      RAISE EXCEPTION 'stockCost.typedTotal: %',(SELECT sum(w) FROM unnest(weights) w); END IF;
+    shares:=weights;
+  ELSE
+    IF (SELECT sum(w) FROM unnest(weights) w)=0 THEN RAISE EXCEPTION 'stockCost.noValue'; END IF;
+    shares:=north_star_internal.stock_cost_allocate(amount,weights); END IF;
+  -- Every movement of these items must be valued and in the books: otherwise what is left cannot be stated.
+  IF EXISTS (SELECT FROM platform.inventory_movement_facts m LEFT JOIN platform.stock_accounting_outcomes o
+        USING (tenant_id,environment_id,company_id,transaction_id)
+      WHERE (m.tenant_id,m.environment_id,m.company_id)=(t,e,c) AND m.item_id IN (SELECT (l->>'item')::uuid FROM jsonb_array_elements(lines) l)
+        AND m.effect NOT IN ('transferIn','transferOut') AND (m.disposition<>'complete' OR o.disposition IS NULL
+          OR (o.disposition='held' AND NOT EXISTS (SELECT FROM platform.stock_accounting_releases x
+            WHERE (x.tenant_id,x.environment_id,x.company_id,x.transaction_id)=(t,e,c,m.transaction_id))))) THEN
+    RAISE EXCEPTION 'stockCost.notBooked'; END IF;
+  FOR i IN 1..n LOOP
+    stocked:=0;
+    IF shares[i]>0 THEN
+      trace:=north_star_internal.stock_cost_trace(c,(lines#>>ARRAY[(i-1)::text,'movement'])::uuid,(lines#>>ARRAY[(i-1)::text,'item'])::uuid,shares[i]);
+      -- Half up on the exact share, after dropping the last digits of its 60.
+      exact:=div((trace->>'stays')::numeric+coarse/2,coarse);
+      stocked:=div(2*exact+whole,2*whole);
+      SELECT traces||coalesce(jsonb_object_agg(g->>'movement',((g->>'part')::numeric+coalesce((traces->>(g->>'movement'))::numeric,0))::text),'{}')
+        INTO traces FROM jsonb_array_elements(trace->'gone') g; END IF;
+    stocked_total:=stocked_total+stocked;
+    lines:=jsonb_set(lines,ARRAY[(i-1)::text],(lines->(i-1))||jsonb_build_object('share',shares[i]::text,'stocked',stocked::text)); END LOOP;
+  -- What is gone, on the record each take named when its action counts costs there (0202).
+  IF amount>stocked_total THEN
+    SELECT cost_account INTO cost FROM platform.stock_cost_of_sales_accounts WHERE (tenant_id,environment_id,company_id)=(t,e,c);
+    IF NOT FOUND THEN RAISE EXCEPTION 'stockCost.noCostOfSales'; END IF;
+    SELECT jsonb_agg(jsonb_build_object('entity',g.entity,'record',g.record,'part',g.part::text) ORDER BY g.entity COLLATE "C" NULLS FIRST,g.record),
+        array_agg(g.part ORDER BY g.entity COLLATE "C" NULLS FIRST,g.record) INTO jobs,parts FROM (
+      SELECT CASE WHEN tagged THEN m.cost_object_entity_id END AS entity,CASE WHEN tagged THEN m.cost_object_record_id END AS record,
+          sum(z.carried::numeric) AS part
+        FROM jsonb_each_text(traces) z(taken,carried) JOIN platform.inventory_movement_facts m
+          ON (m.tenant_id,m.environment_id,m.company_id,m.movement_id)=(t,e,c,z.taken::uuid)
+        CROSS JOIN LATERAL (SELECT m.effect='issue' AND m.cost_object_record_id IS NOT NULL AND EXISTS (
+          SELECT FROM platform.inventory_document_grants g
+            CROSS JOIN LATERAL jsonb_array_elements(north_star_internal.inventory_stock_plan(t,e,g.release_id)#>'{documentStock,operations}') v
+            WHERE (g.tenant_id,g.environment_id,g.company_id,g.transaction_id)=(t,e,c,m.transaction_id)
+              AND v->>'operationId'=g.operation_id AND v#>'{block,costObjectLink}' IS NOT NULL) AS tagged) named
+        GROUP BY 1,2) g;
+    IF jobs IS NULL THEN RAISE EXCEPTION 'stockCost.notBooked'; END IF;
+    parts:=north_star_internal.stock_cost_allocate(amount-stocked_total,parts);
+    SELECT jsonb_agg((j-'part')||jsonb_build_object('amount',parts[i]::text) ORDER BY i) INTO jobs FROM jsonb_array_elements(jobs) WITH ORDINALITY x(j,i); END IF;
+  IF stocked_total>0 THEN legs:=legs||jsonb_build_object('accountId',b.asset_account,'roleId','northstar.ledger:role.inventory_asset',
+    'side','D','amount',stocked_total); END IF;
+  SELECT legs||coalesce(jsonb_agg(jsonb_build_object('accountId',cost,'roleId','northstar.ledger:role.cost_of_sales','side','D',
+      'amount',(j->>'amount')::bigint)||CASE WHEN j->>'record' IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('costObject',
+        jsonb_build_object('dimensionId','costObject','entityId',j->>'entity','recordId',j->>'record')) END ORDER BY i),'[]') INTO legs
+    FROM jsonb_array_elements(jobs) WITH ORDINALITY x(j,i) WHERE j->>'amount'<>'0';
+  legs:=legs||(jsonb_build_object('accountId',src.account_id,'roleId',src.role_id,'side','C','amount',amount)||
+    CASE WHEN src.members IS NULL THEN '{}'::jsonb ELSE north_star_internal.ledger_dimension_split(src.members) END);
+  -- In the period of the bill, or of the goods when they came later. Never into a closed month.
+  IF books.closed_through IS NOT NULL AND day<=books.closed_through THEN
+    RAISE EXCEPTION 'stockCost.closed: % %',day,books.closed_through; END IF;
+  plan:=jsonb_build_object('company',c,'entity',entity,'record',record,'entry',src.entry_id,'line',src.line_number,'account',src.code,
+    'accountLabel',src.label,'currency',src.currency,'scale',scale,'amount',amount::text,'charged',src.amount::text,'used',src.used::text,
+    'split',split,'date',day,'lines',lines,'stocked',stocked_total::text,'gone',jobs,'legs',legs);
+  RETURN plan||jsonb_build_object('digest',encode(sha256(convert_to(plan::text,'UTF8')),'hex')); END $$;
+
+-- What undoing one addition would do, and why it may not.
+CREATE FUNCTION north_star_internal.stock_cost_undo_plan(c uuid,entity text,record uuid,addition uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
+  a platform.stock_cost_additions; books platform.ledger_companies; plan jsonb; BEGIN
+  SELECT * INTO a FROM platform.stock_cost_additions x WHERE (x.tenant_id,x.environment_id,x.company_id,x.addition_id,x.source_entity_id,x.source_record_id)=
+    (t,e,c,addition,entity,record) AND x.undoes IS NULL;
+  IF NOT FOUND THEN RAISE EXCEPTION 'stockCost.additionUnavailable'; END IF;
+  IF NOT north_star_internal.stock_cost_standing(c,addition) THEN RAISE EXCEPTION 'stockCost.alreadyUndone'; END IF;
+  -- Cents that went into stock leave only while no stock of that item left after them.
+  IF EXISTS (SELECT FROM platform.stock_cost_shares s JOIN platform.inventory_movement_facts m
+        ON (m.tenant_id,m.environment_id,m.company_id,m.item_id)=(s.tenant_id,s.environment_id,s.company_id,s.item_id)
+      WHERE (s.tenant_id,s.environment_id,s.company_id,s.addition_id)=(t,e,c,addition) AND s.stocked_minor<>0
+        AND m.effect NOT IN ('transferIn','transferOut') AND m.reversal_of_movement_id IS NULL AND m.quantity_delta<0
+        AND (m.effective_at,m.recorded_at)>(s.effective_at,s.recorded_at)
+        AND coalesce((SELECT sum(r.quantity_delta) FROM platform.inventory_movement_facts r
+          WHERE (r.tenant_id,r.environment_id,r.company_id,r.reversal_of_movement_id)=(t,e,c,m.movement_id)),0)<-m.quantity_delta) THEN
+    RAISE EXCEPTION 'stockCost.stockLeftSince'; END IF;
+  SELECT * INTO STRICT books FROM platform.ledger_companies WHERE (tenant_id,environment_id,company_id)=(t,e,c);
+  IF books.closed_through IS NOT NULL AND a.accounting_date<=books.closed_through THEN
+    RAISE EXCEPTION 'stockCost.closed: % %',a.accounting_date,books.closed_through; END IF;
+  plan:=jsonb_build_object('addition',addition,'entry',a.entry_id,'currency',a.currency_code,'scale',a.minor_scale,'amount',a.amount_minor::text,
+    'date',a.accounting_date,'stocked',(SELECT sum(s.stocked_minor)::text FROM platform.stock_cost_shares s
+      WHERE (s.tenant_id,s.environment_id,s.company_id,s.addition_id)=(t,e,c,addition)));
+  RETURN plan||jsonb_build_object('digest',encode(sha256(convert_to(plan::text,'UTF8')),'hex')); END $$;
+
+-- An instant inside one business day of the company, for a writer that dates by instants.
+CREATE FUNCTION north_star_internal.stock_cost_instant(c uuid,day date) RETURNS timestamptz
+LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
+DECLARE at timestamptz; BEGIN
+  FOR i IN 0..47 LOOP
+    at:=(day::timestamp AT TIME ZONE 'UTC')+make_interval(hours=>12+CASE WHEN i%2=0 THEN i/2 ELSE -(i+1)/2 END);
+    IF north_star_internal.ledger_business_day(c,at)=day THEN RETURN at; END IF; END LOOP;
+  RAISE EXCEPTION 'ledger.dateBasisRefused'; END $$;
+
+-- The locks both acts take before they read anything they rely on: the items
+-- (as every stock posting does, ascending), then the company's books row, so
+-- no stock posting of these items and no journal of this company runs beside.
+CREATE FUNCTION north_star_internal.stock_cost_lock(released uuid,c uuid,items uuid[]) RETURNS void
+LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
+  storage jsonb:=north_star_internal.ledger_release_projection(released,'northstar.compiler:projection-family.storage-target'); tab text; BEGIN
+  SELECT i->>'physicalTableName' INTO STRICT tab FROM jsonb_array_elements(storage->'entities') f JOIN jsonb_array_elements(storage->'entities') i
+    ON i->>'entityId'=split_part(f->>'entityId',':',1)||':entity.item' WHERE f ? 'factStorage';
+  EXECUTE format('SELECT count(*) FROM (SELECT FROM north_star_module.%I WHERE (tenant_id,environment_id)=($1,$2) AND record_id=ANY($3)
+    ORDER BY record_id FOR NO KEY UPDATE) held',tab) USING t,e,items;
+  PERFORM FROM platform.ledger_companies WHERE (tenant_id,environment_id,company_id)=(t,e,c) FOR NO KEY UPDATE; END $$;
+
+-- The one journal of an addition or its undo, claimed for the stock account.
+CREATE FUNCTION north_star_internal.stock_cost_journal(released uuid,c uuid,id uuid,cur text,day date,legs jsonb,original uuid,reason text)
+RETURNS uuid LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
+DECLARE at timestamptz:=north_star_internal.stock_cost_instant(c,day); prov jsonb:=jsonb_build_object('sourceTypeId','northstar.stock:costAddition',
+    'recordId',id,'sourceHeaderRevision',1,'sourceLineSetVersion',1,'ruleId','stockCost/v1','ruleVersion',1,'reasonCode',reason); BEGIN
+  INSERT INTO platform.stock_cost_claims(tenant_id,environment_id,company_id,release_id,original_entry_id,inputs_digest)
+    VALUES(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c,released,original,
+      north_star_internal.ledger_entry_digest(c,'posting',cur,day,legs,prov));
+  RETURN north_star_internal.ledger_write_entry(released,c,'posting',jsonb_build_object('instant',
+    to_char(at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')),cur,CASE WHEN original IS NULL THEN legs END,prov,original); END $$;
+
+CREATE FUNCTION north_star_internal.stock_cost_add(released uuid,operation text,c uuid,entity text,record uuid,args jsonb,
+  digest text,invocation uuid) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
+  who uuid:=nullif(current_setting('north_star.principal_id',true),'')::uuid; plan jsonb; id uuid:=gen_random_uuid(); entry uuid; at timestamptz; BEGIN
+  PERFORM north_star_internal.stock_cost_lock(released,c,ARRAY(SELECT DISTINCT m.item_id FROM platform.inventory_movement_facts m
+    WHERE (m.tenant_id,m.environment_id,m.company_id)=(t,e,c)
+      AND m.movement_id::text=ANY(SELECT btrim(split_part(p,'=',1)) FROM unnest(string_to_array(coalesce(args->>'receipts',''),',')) p)));
+  plan:=north_star_internal.stock_cost_plan(released,c,entity,record,args);
+  IF digest IS DISTINCT FROM plan->>'digest' THEN RAISE EXCEPTION 'stockCost.reviewChanged'; END IF;
+  at:=date_trunc('milliseconds',clock_timestamp());
+  entry:=north_star_internal.stock_cost_journal(released,c,id,plan->>'currency',(plan->>'date')::date,plan->'legs',NULL,'stock.costAdded');
+  INSERT INTO platform.stock_cost_additions(tenant_id,environment_id,company_id,addition_id,release_id,operation_id,source_entity_id,
+      source_record_id,source_entry_id,source_line_number,currency_code,minor_scale,amount_minor,split,entry_id,accounting_date,
+      principal_id,invocation_id,recorded_at)
+    VALUES(t,e,c,id,released,operation,entity,record,(plan->>'entry')::uuid,(plan->>'line')::integer,plan->>'currency',
+      (plan->>'scale')::smallint,(plan->>'amount')::bigint,plan->>'split',entry,(plan->>'date')::date,who,invocation,at);
+  INSERT INTO platform.stock_cost_shares(tenant_id,environment_id,company_id,addition_id,movement_id,item_id,share_minor,stocked_minor,
+      effective_at,recorded_at)
+    SELECT t,e,c,id,(l->>'movement')::uuid,(l->>'item')::uuid,(l->>'share')::bigint,(l->>'stocked')::bigint,p.effective_at,greatest(at,p.recorded_at)
+      FROM jsonb_array_elements(plan->'lines') l CROSS JOIN LATERAL north_star_internal.stock_cost_place(c,(l->>'item')::uuid) p;
+  RETURN jsonb_build_object('id',id,'entry',entry,'amount',plan->>'amount','currency',plan->>'currency'); END $$;
+
+-- The end of an item's book: after its last movement and its last added cost.
+CREATE FUNCTION north_star_internal.stock_cost_place(c uuid,item uuid,OUT effective_at timestamptz,OUT recorded_at timestamptz)
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT max(x.effective_at),max(x.recorded_at) FROM (
+    SELECT m.effective_at,m.recorded_at FROM platform.inventory_movement_facts m WHERE (m.tenant_id,m.environment_id,m.company_id,m.item_id)=
+      (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c,item)
+    UNION ALL SELECT s.effective_at,s.recorded_at FROM platform.stock_cost_shares s WHERE (s.tenant_id,s.environment_id,s.company_id,s.item_id)=
+      (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c,item)) x
+$$;
+
+CREATE FUNCTION north_star_internal.stock_cost_undo(released uuid,operation text,c uuid,entity text,record uuid,addition uuid,
+  digest text,invocation uuid) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
+  who uuid:=nullif(current_setting('north_star.principal_id',true),'')::uuid; a platform.stock_cost_additions; plan jsonb; legs jsonb;
+  id uuid:=gen_random_uuid(); entry uuid; at timestamptz; BEGIN
+  PERFORM north_star_internal.stock_cost_lock(released,c,ARRAY(SELECT DISTINCT s.item_id FROM platform.stock_cost_shares s
+    WHERE (s.tenant_id,s.environment_id,s.company_id,s.addition_id)=(t,e,c,addition)));
+  plan:=north_star_internal.stock_cost_undo_plan(c,entity,record,addition);
+  IF digest IS DISTINCT FROM plan->>'digest' THEN RAISE EXCEPTION 'stockCost.reviewChanged'; END IF;
+  SELECT * INTO STRICT a FROM platform.stock_cost_additions x WHERE (x.tenant_id,x.environment_id,x.company_id,x.addition_id)=(t,e,c,addition);
+  -- The legs exactly as the writer mirrors them, for the claim's digest.
+  SELECT jsonb_agg(jsonb_build_object('accountId',l.account_id,'roleId',l.role_id,'qualifier',l.qualifier,
+      'side',CASE l.side WHEN 'D' THEN 'C' ELSE 'D' END,'amount',l.amount) ||
+      CASE WHEN s.set_id IS NULL THEN '{}'::jsonb ELSE north_star_internal.ledger_dimension_split(s.members) END ORDER BY l.line_number) INTO legs
+    FROM platform.ledger_lines l LEFT JOIN platform.ledger_dimension_sets s
+      ON (s.tenant_id,s.environment_id,s.company_id,s.set_id)=(l.tenant_id,l.environment_id,l.company_id,l.dimension_set_id)
+    WHERE (l.tenant_id,l.environment_id,l.company_id,l.entry_id)=(t,e,c,a.entry_id);
+  at:=date_trunc('milliseconds',clock_timestamp());
+  entry:=north_star_internal.stock_cost_journal(released,c,id,a.currency_code,a.accounting_date,legs,a.entry_id,'stock.costUndone');
+  INSERT INTO platform.stock_cost_additions(tenant_id,environment_id,company_id,addition_id,undoes,release_id,operation_id,source_entity_id,
+      source_record_id,source_entry_id,source_line_number,currency_code,minor_scale,amount_minor,split,entry_id,accounting_date,
+      principal_id,invocation_id,recorded_at)
+    VALUES(t,e,c,id,addition,released,operation,entity,record,a.source_entry_id,a.source_line_number,a.currency_code,a.minor_scale,
+      -a.amount_minor,a.split,entry,a.accounting_date,who,invocation,at);
+  INSERT INTO platform.stock_cost_shares(tenant_id,environment_id,company_id,addition_id,movement_id,item_id,share_minor,stocked_minor,
+      effective_at,recorded_at)
+    SELECT t,e,c,id,s.movement_id,s.item_id,-s.share_minor,-s.stocked_minor,p.effective_at,greatest(at,p.recorded_at)
+      FROM platform.stock_cost_shares s CROSS JOIN LATERAL north_star_internal.stock_cost_place(c,s.item_id) p
+      WHERE (s.tenant_id,s.environment_id,s.company_id,s.addition_id)=(t,e,c,addition);
+  RETURN jsonb_build_object('id',id,'entry',entry,'amount',plan->>'amount','currency',plan->>'currency'); END $$;
+
+-- Whoever writes a movement: a received line that carries an added cost is not
+-- taken back before that cost is, and nothing is posted into the book before
+-- an added cost that already counted what was there.
+CREATE FUNCTION north_star_internal.stock_cost_movement_guard() RETURNS trigger
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
+  IF NEW.reversal_of_movement_id IS NOT NULL AND EXISTS (SELECT FROM platform.stock_cost_shares s
+      WHERE (s.tenant_id,s.environment_id,s.company_id,s.movement_id)=(NEW.tenant_id,NEW.environment_id,NEW.company_id,NEW.reversal_of_movement_id)
+        AND north_star_internal.stock_cost_standing(NEW.company_id,s.addition_id)) THEN RAISE EXCEPTION 'stockCost.receiptHasCost'; END IF;
+  IF EXISTS (SELECT FROM platform.stock_cost_shares s WHERE (s.tenant_id,s.environment_id,s.company_id,s.item_id)=
+      (NEW.tenant_id,NEW.environment_id,NEW.company_id,NEW.item_id) AND (s.effective_at,s.recorded_at)>(NEW.effective_at,NEW.recorded_at)) THEN
+    RAISE EXCEPTION 'stockAccounting.costOrder'; END IF;
+  RETURN NEW; END $$;
+CREATE TRIGGER stock_cost_movement_guard BEFORE INSERT ON platform.inventory_movement_facts
+  FOR EACH ROW WHEN (NEW.effect NOT IN ('transferIn','transferOut')) EXECUTE FUNCTION north_star_internal.stock_cost_movement_guard();
+
+-- A bill whose cost is in stock is not voided before that cost is taken out again.
+CREATE FUNCTION north_star_internal.stock_cost_source_guard() RETURNS trigger
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
+  IF EXISTS (SELECT FROM platform.ledger_entries x JOIN platform.stock_cost_additions a
+        ON (a.tenant_id,a.environment_id,a.company_id,a.source_entry_id)=(x.tenant_id,x.environment_id,x.company_id,x.entry_id)
+      WHERE (x.tenant_id,x.environment_id,x.company_id)=(NEW.tenant_id,NEW.environment_id,NEW.company_id)
+        AND (x.entry_id=NEW.reverses_entry_id OR (NEW.reason_code='openItem.void' AND x.reason_code='openItem.issue'
+          AND (x.source_type_id,x.record_id)=(NEW.source_type_id,NEW.record_id)))
+        AND north_star_internal.stock_cost_standing(NEW.company_id,a.addition_id)) THEN RAISE EXCEPTION 'stockCost.sourceInUse'; END IF;
+  RETURN NEW; END $$;
+CREATE TRIGGER stock_cost_source_guard BEFORE INSERT ON platform.ledger_entries
+  FOR EACH ROW WHEN (NEW.reverses_entry_id IS NOT NULL OR NEW.reason_code='openItem.void')
+  EXECUTE FUNCTION north_star_internal.stock_cost_source_guard();
+
+-- The added cents of a company, as the replay reads them beside the movements.
+CREATE FUNCTION north_star_internal.stock_cost_facts(c uuid) RETURNS jsonb
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT jsonb_agg(jsonb_build_object('id',s.addition_id::text||':'||s.movement_id::text,'addition',s.addition_id,'movement',s.movement_id,
+      'item',s.item_id,'effectiveAt',to_char(s.effective_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+      'recordedAt',to_char(s.recorded_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),'currency',a.currency_code,
+      'minorScale',a.minor_scale,'minorDelta',s.stocked_minor::text) ORDER BY s.effective_at,s.recorded_at,s.addition_id,s.movement_id)
+    FROM platform.stock_cost_shares s JOIN platform.stock_cost_additions a USING (tenant_id,environment_id,company_id,addition_id)
+    WHERE (s.tenant_id,s.environment_id,s.company_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c)
+      AND s.stocked_minor<>0
+$$;
+
+-- The two reads of the book, each with the added cents beside the facts. With none, their answer is byte for byte as before.
+ALTER FUNCTION north_star_internal.inventory_book_history(text,uuid,uuid) RENAME TO inventory_book_history_movements;
+REVOKE ALL ON FUNCTION north_star_internal.inventory_book_history_movements(text,uuid,uuid) FROM PUBLIC,north_star_runtime,north_star_module_runtime;
+CREATE FUNCTION north_star_internal.inventory_book_history(op text,c uuid,r uuid) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT book||CASE WHEN added IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('additions',added) END
+    FROM north_star_internal.inventory_book_history_movements(op,c,r) book CROSS JOIN LATERAL (
+      SELECT CASE WHEN book IS NOT NULL THEN north_star_internal.stock_cost_facts(c) END) x(added)
+$$;
+REVOKE ALL ON FUNCTION north_star_internal.inventory_book_history(text,uuid,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION north_star_internal.inventory_book_history(text,uuid,uuid) TO north_star_module_runtime;
+
+-- For the value page: nothing of an item with a withheld cost, not even that a cost was added.
+ALTER FUNCTION north_star_internal.inventory_value_costs(uuid,uuid) RENAME TO inventory_value_costs_movements;
+REVOKE ALL ON FUNCTION north_star_internal.inventory_value_costs_movements(uuid,uuid) FROM PUBLIC,north_star_runtime,north_star_module_runtime;
+CREATE FUNCTION north_star_internal.inventory_value_costs(c uuid,r uuid) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT book||CASE WHEN added IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('additions',added) END
+    FROM north_star_internal.inventory_value_costs_movements(c,r) book CROSS JOIN LATERAL (
+      SELECT jsonb_agg(f) FROM jsonb_array_elements(north_star_internal.stock_cost_facts(c)) f WHERE book IS NOT NULL AND NOT EXISTS (
+        SELECT FROM platform.inventory_movement_facts m WHERE (m.tenant_id,m.environment_id,m.company_id,m.item_id)=
+          (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c,(f->>'item')::uuid)
+          AND book->'withheld' ? m.movement_id::text)) x(added)
+$$;
+REVOKE ALL ON FUNCTION north_star_internal.inventory_value_costs(uuid,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION north_star_internal.inventory_value_costs(uuid,uuid) TO north_star_module_runtime;
+
+-- The independent check: the facts now hold the added cents too, and each
+-- addition is compared with its own journal entry.
+ALTER FUNCTION north_star_internal.stock_books_reconcile(uuid) RENAME TO stock_books_reconcile_movements;
+CREATE FUNCTION north_star_internal.stock_books_reconcile(c uuid) RETURNS TABLE(currency_code text,fact_minor bigint,
+  asset_minor bigint,held_minor bigint,entitlement_minor bigint,clearing_minor bigint,first_movement uuid,difference bigint)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  WITH added AS (SELECT a.addition_id,a.currency_code AS code,a.amount_minor,a.entry_id,sum(s.stocked_minor)::bigint AS stocked,
+      sum(s.share_minor)::bigint AS shared,(array_agg(s.movement_id ORDER BY s.effective_at,s.recorded_at,s.movement_id))[1] AS movement,
+      (SELECT coalesce(sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END) FILTER (WHERE l.role_id='northstar.ledger:role.inventory_asset'),0)
+        FROM platform.ledger_lines l WHERE (l.tenant_id,l.environment_id,l.company_id,l.entry_id)=(a.tenant_id,a.environment_id,a.company_id,a.entry_id)) AS booked
+    FROM platform.stock_cost_additions a LEFT JOIN platform.stock_cost_shares s USING (tenant_id,environment_id,company_id,addition_id)
+    WHERE (a.tenant_id,a.environment_id,a.company_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c)
+    GROUP BY a.tenant_id,a.environment_id,a.company_id,a.addition_id,a.currency_code,a.amount_minor,a.entry_id),
+  per AS (SELECT code,sum(stocked)::bigint AS minor,(array_agg(movement) FILTER (WHERE stocked IS DISTINCT FROM booked OR shared IS DISTINCT FROM amount_minor))[1] AS wrong
+    FROM added GROUP BY code)
+  SELECT r.currency_code,r.fact_minor+coalesce(p.minor,0),r.asset_minor,r.held_minor,r.entitlement_minor,r.clearing_minor,
+      coalesce(r.first_movement,p.wrong),r.difference+coalesce(p.minor,0)
+    FROM north_star_internal.stock_books_reconcile_movements(c) r LEFT JOIN per p ON p.code=r.currency_code ORDER BY r.currency_code
+$$;
+
+-- 0169 whole; only the item's book reads the added cents too (`book`, and the
+-- distinct-movement count that leaves them out).
+CREATE OR REPLACE FUNCTION north_star_internal.stock_ship_relief(t uuid,e uuid,c uuid,tx uuid) RETURNS text
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE quantum constant numeric:=1000000000000000000; pools jsonb; cur text; minor_digits smallint;
+  document boolean; valid boolean; expected bigint; written bigint; denom numeric; shared_d numeric:=1; BEGIN
+  IF t IS DISTINCT FROM north_star_internal.trusted_tenant_id() OR e IS DISTINCT FROM north_star_internal.trusted_environment_id()
+    THEN RAISE EXCEPTION 'stockAccounting.costHoldRefused'; END IF;
+
+  document:=EXISTS (SELECT FROM platform.inventory_movement_facts
+    WHERE (tenant_id,environment_id,company_id,transaction_id,effect)=(t,e,c,tx,'issue'));
+  -- Include every affected item's history across locations. A neutral transfer cannot fund
+  -- relief. Any missing evidence, unbooked dependency or mixed currency refuses the document.
+  WITH demand AS (
+    SELECT item_id,min(base_unit_id) AS unit,-sum(quantity_delta) AS needed,count(*) AS lines,
+      count(DISTINCT base_unit_id)=1 AND bool_and(effect=CASE WHEN document THEN 'issue' ELSE 'shipment' END AND disposition='complete'
+        AND quantity_delta<0 AND reversal_of_movement_id IS NULL) AS fresh
+    FROM platform.inventory_movement_facts WHERE (tenant_id,environment_id,company_id,transaction_id)=(t,e,c,tx)
+    GROUP BY item_id
+  ), book AS (
+    SELECT m.item_id,m.movement_id,m.quantity_delta,k.currency,k.minor_scale,k.minor_delta,
+      m.effect IN ('transferIn','transferOut') AS transfer,
+      m.base_unit_id=d.unit AND CASE WHEN m.effect IN ('transferIn','transferOut')
+        THEN m.disposition='quantityOnly' AND o.disposition='neutralTransfer' AND k.movement_id IS NULL
+        ELSE m.effect IN ('receipt','shipment','issue','return','receive') AND m.disposition='complete'
+          AND k.covered_quantity_delta=north_star_internal.stock_rational_of(m.quantity_delta)
+          AND k.minor_delta*m.quantity_delta>=0 AND k.currency=o.currency_code AND k.minor_scale=lc.minor_unit
+          AND m.movement_id=ANY(o.movement_ids)
+          AND (o.disposition='posted' OR (o.disposition='zeroValue' AND k.minor_delta=0)
+            OR (o.disposition='held' AND r.entry_id IS NOT NULL AND r.currency_code=k.currency)) END AS funded,
+      false AS added,m.disposition<>'quantityOnly' AS valued,m.effective_at AS k1,m.recorded_at AS k2,
+      (CASE WHEN m.effect='receipt' THEN 'goodsReceipt' WHEN m.effect IN ('issue','return','receive') THEN 'documentStock' ELSE m.effect END) COLLATE "C" AS k3,
+      (CASE WHEN m.effect IN ('issue','return','receive') THEN m.transaction_id ELSE m.source_record_id END) AS k4,m.source_line_id AS k5,
+      m.effect COLLATE "C" AS k6
+    FROM platform.inventory_movement_facts m JOIN demand d ON d.item_id=m.item_id
+    LEFT JOIN platform.inventory_cost_components k USING (tenant_id,environment_id,company_id,movement_id)
+    LEFT JOIN platform.stock_accounting_outcomes o USING (tenant_id,environment_id,company_id,transaction_id)
+    LEFT JOIN platform.stock_accounting_releases r USING (tenant_id,environment_id,company_id,transaction_id)
+    LEFT JOIN platform.ledger_currencies lc ON lc.currency_code=k.currency
+    WHERE (m.tenant_id,m.environment_id,m.company_id)=(t,e,c) AND m.transaction_id<>tx
+    UNION ALL
+    -- FREIGHT-COST-1: the cents added to received lines, each at its own place.
+    SELECT s.item_id,s.movement_id,0,a.currency_code,a.minor_scale,s.stocked_minor,false,a.minor_scale=lc.minor_unit,true,true,
+      s.effective_at,s.recorded_at,'stockCost' COLLATE "C",s.addition_id,s.movement_id,'cost' COLLATE "C"
+    FROM platform.stock_cost_shares s JOIN demand d ON d.item_id=s.item_id
+    JOIN platform.stock_cost_additions a USING (tenant_id,environment_id,company_id,addition_id)
+    JOIN platform.ledger_currencies lc ON lc.currency_code=a.currency_code
+    WHERE (s.tenant_id,s.environment_id,s.company_id)=(t,e,c)
+  ), history AS (
+    SELECT *,sum(quantity_delta) FILTER (WHERE valued) OVER book_order AS running_q,
+      sum(minor_delta) OVER book_order AS running_minor
+    FROM book WINDOW book_order AS (PARTITION BY item_id ORDER BY k1,k2,k3 COLLATE "C",k4,k5,k6 COLLATE "C",movement_id)
+  ), balances AS (
+    SELECT item_id,min(currency) AS currency,min(minor_scale) AS digits,
+      sum(quantity_delta) AS available,sum(minor_delta) AS capacity,
+      count(*) FILTER (WHERE NOT added)=count(DISTINCT movement_id) FILTER (WHERE NOT added) AND count(DISTINCT currency)=1
+        AND coalesce(sum(quantity_delta) FILTER (WHERE transfer),0)=0
+        AND bool_and(funded IS TRUE AND (transfer OR (running_q>=0 AND running_minor>=0
+          AND (running_q<>0 OR running_minor=0))) IS TRUE) AS complete
+    FROM history GROUP BY item_id
+  )
+  SELECT jsonb_agg(jsonb_build_object('item',d.item_id,'qty',trunc(b.available*quantum),
+      'capacity',b.capacity,'exhausted',d.needed=b.available)),min(b.currency),min(b.digits),sum(d.lines),
+    count(DISTINCT b.currency)=1 AND bool_and((d.fresh AND b.complete AND b.capacity>=0 AND d.needed<=b.available) IS TRUE)
+    INTO pools,cur,minor_digits,expected,valid
+    FROM demand d LEFT JOIN balances b USING(item_id);
+  IF valid IS NOT TRUE OR cur IS NULL OR minor_digits IS NULL THEN RAISE EXCEPTION 'stockAccounting.costHoldRefused'; END IF;
+
+  -- The common denominator makes both the half-up target and every remainder
+  -- comparison exact. Bound its size before products approach numeric's limit.
+  FOR denom IN SELECT DISTINCT p.qty FROM jsonb_to_recordset(pools) p(qty numeric,exhausted boolean)
+      WHERE NOT p.exhausted LOOP
+    shared_d:=lcm(shared_d,denom);
+    IF length(shared_d::text)>32768 THEN RAISE EXCEPTION 'stockAccounting.costHoldRefused'; END IF; END LOOP;
+
+  -- As in allocateRelief, exhausted items each return exactly their remaining cents.
+  -- The open items share one round. Skip a row when its item's capacity is spent.
+  WITH exact AS (
+    SELECT m.movement_id,m.source_line_id,m.quantity_delta,p.item,p.capacity,
+      CASE WHEN p.exhausted THEN p.item END AS bucket,
+      CASE WHEN p.exhausted THEN p.qty ELSE shared_d END AS divisor,
+      p.capacity*quantum AS unit_n,p.qty*('1'||repeat('0',minor_digits))::numeric AS value_d,
+      trunc(m.quantity_delta*quantum)*p.capacity AS value_n,p.qty
+    FROM platform.inventory_movement_facts m
+    JOIN jsonb_to_recordset(pools) p(item uuid,qty numeric,capacity numeric,exhausted boolean) ON p.item=m.item_id
+    WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx)
+  ), shares AS (
+    SELECT *,div(-value_n,qty) AS base_minor,mod(-value_n,qty)*div(divisor,qty) AS remainder_n,
+      gcd(unit_n,value_d) AS unit_g,gcd(value_n,value_d) AS value_g
+    FROM exact
+  ), candidates AS (
+    SELECT *,remainder_n>0 AND row_number() OVER (PARTITION BY item ORDER BY remainder_n DESC,source_line_id)
+      <=capacity-sum(base_minor) OVER (PARTITION BY item) AS eligible,
+      div(2*sum(remainder_n) OVER (PARTITION BY bucket)+divisor,2*divisor) AS residual
+    FROM shares
+  ), ranked AS (
+    SELECT *,row_number() OVER (PARTITION BY bucket ORDER BY eligible DESC,remainder_n DESC,source_line_id) AS rank
+    FROM candidates
+  ), calculated(movement_id,minor_delta,covered_quantity_delta,unit_cost,value_delta) AS (
+    SELECT movement_id,-base_minor-CASE WHEN rank<=residual THEN 1 ELSE 0 END,
+      north_star_internal.stock_rational_of(quantity_delta),
+      jsonb_build_object('n',div(unit_n,unit_g)::text,'d',div(value_d,unit_g)::text),
+      jsonb_build_object('n',div(value_n,value_g)::text,'d',div(value_d,value_g)::text)
+    FROM ranked WHERE eligible OR rank>residual
+  ), inserted AS (
+    INSERT INTO platform.inventory_cost_components(tenant_id,environment_id,company_id,movement_id,currency,minor_scale,
+      minor_delta,covered_quantity_delta,unit_cost,value_delta)
+    SELECT t,e,c,movement_id,cur,minor_digits,minor_delta,covered_quantity_delta,unit_cost,value_delta
+      FROM calculated WHERE NOT document RETURNING movement_id
+  )
+  -- Documents already froze the reviewed components. Compare every line to
+  -- the same funded allocation used by shipments, without overwriting it.
+  SELECT CASE WHEN document THEN (SELECT count(*) FROM calculated v JOIN platform.inventory_cost_components k
+      ON (k.tenant_id,k.environment_id,k.company_id,k.movement_id,k.currency)=(t,e,c,v.movement_id,cur)
+      AND (k.minor_scale,k.minor_delta,k.covered_quantity_delta,k.unit_cost,k.value_delta)=
+          (minor_digits,v.minor_delta,v.covered_quantity_delta,v.unit_cost,v.value_delta))
+    ELSE (SELECT count(*) FROM inserted) END INTO written;
+  IF written<>expected THEN RAISE EXCEPTION 'stockAccounting.costHoldRefused'; END IF;
+  RETURN cur; END $$;
+
+
+DO $$ DECLARE f regprocedure; BEGIN
+  FOR f IN SELECT p.oid::regprocedure FROM pg_proc p WHERE p.pronamespace='north_star_internal'::regnamespace
+      AND (p.proname LIKE 'stock\_cost\_%' OR p.proname LIKE 'stock\_books\_reconcile%') LOOP
+    EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC,north_star_runtime,north_star_module_runtime',f); END LOOP; END $$;

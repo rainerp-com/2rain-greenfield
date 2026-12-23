@@ -22,6 +22,8 @@ import {
   type Fraction,
 } from './inventory-valuation.js';
 import {
+  addedCostEntries,
+  type AddedCost,
   freezeReceiptCosts,
   freezeStockCosts,
   costDigest,
@@ -42,6 +44,7 @@ type Snapshot = Record<keyof typeof inputs.sources, Row[]> & {
   minorUnits: Record<string, number>;
   facts: Record<string, FrozenCost | null>;
   stockJournal?: boolean;
+  additions?: AddedCost[] | null;
 };
 const required = (v: string | undefined | null) => v ?? unavailable();
 
@@ -116,7 +119,7 @@ export async function readStockCosts(
   const {
     rows: [snapshot],
   } = await client.query<Snapshot>(
-    `SELECT (book->>'stockJournal')::boolean AS "stockJournal",book->'facts' AS facts,book->'minorUnits' AS "minorUnits",${parts.join(',')} FROM north_star_internal.inventory_book_history($4,$3,$5) book WHERE book IS NOT NULL`,
+    `SELECT (book->>'stockJournal')::boolean AS "stockJournal",book->'facts' AS facts,book->'minorUnits' AS "minorUnits",book->'additions' AS additions,${parts.join(',')} FROM north_star_internal.inventory_book_history($4,$3,$5) book WHERE book IS NOT NULL`,
     [
       ctx.tenantId,
       ctx.environmentId,
@@ -140,6 +143,8 @@ export async function readStockCosts(
       STOCK_ACTION_NOT_ENABLED_SENTENCE,
     );
   }
+  // Without an added cost the approval bytes stay what they were.
+  if (!snapshot.additions) delete snapshot.additions;
   const option = (s: string) => ns + 'option.' + s;
   const history = snapshot.movements.map((m): CostMovement => ({
     id: m.id,
@@ -261,6 +266,9 @@ export async function readStockCosts(
       (entry): entry is [string, FrozenCost] => entry[1] !== null,
     ),
   );
+  const added = addedCostEntries(snapshot.additions ?? []);
+  history.push(...added.movements);
+  for (const [id, cost] of added.facts) facts.set(id, cost);
   const inputsForBook = {
     history,
     receipts,

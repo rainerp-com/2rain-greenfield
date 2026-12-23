@@ -141,16 +141,20 @@ export interface FrozenCostBook {
   invalidAfter?: Set<string>;
   /** Items stated without the book, exactly as if there were none. */
   withheldItems?: ReadonlySet<string>;
+  /** FREIGHT-COST-1: costs added to received lines after they arrived, each a
+   * movement of nothing with its value in `stored`. */
+  added?: readonly CostMovement[];
   round: (value: Fraction, currency: string) => Fraction;
 }
 
 /** Quantity-only facts plus captured receipt costs; no stored balance is healed. */
 export function replayInventoryValue(
-  movements: readonly CostMovement[],
+  moved: readonly CostMovement[],
   receipts: ReadonlyMap<string, ReceiptCost>,
   landedCharges: ReadonlyMap<string, Fraction> = new Map(),
   book?: FrozenCostBook,
 ): ValuationReplay {
+  const movements = book?.added?.length ? [...moved, ...book.added] : moved;
   const items = new Map<string, ItemValuation>();
   const effects = new Map<string, ValuationEffect>();
   // What is already back of each original movement, by every kind of undoing.
@@ -315,6 +319,10 @@ export function landedCoverageSentence(
   charges: ReadonlyMap<string, Fraction>,
   book?: FrozenCostBook,
 ): string {
+  if (book?.added?.some((m) => m.item === item))
+    return charges.size
+      ? 'Includes the costs added to its receipts; other bill charges are not included'
+      : 'Includes the costs added to its receipts';
   const charged = movements.filter((m) => m.item === item && charges.has(m.id));
   const left = charged.filter((m) => book?.stored.has(m.id));
   if (!left.length) return 'Allocated by actual receipt value';
