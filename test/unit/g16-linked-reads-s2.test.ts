@@ -1069,6 +1069,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/open-accounts.ts',
     'packages/postgres-provider/src/record-merge-state.ts',
     'packages/postgres-provider/src/step-notes.ts',
+    'packages/postgres-provider/src/step-postings.ts',
     'packages/postgres-provider/src/stock-number-trace.ts',
     'packages/postgres-provider/src/trust/postgres-trust-service.ts',
     'packages/postgres-provider/src/verification-leftovers.ts',
@@ -1076,13 +1077,15 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/workflow-execution.ts',
   ]);
   // LOT-SERIAL-2: which document moved a number: its type and ID, no value.
+  assert.doesNotMatch(readFileSync(files[6]!, 'utf8'), /\bchanges\b/u);
+  // STEPS-2: which presses of an action a record had: their keys, no value.
   assert.doesNotMatch(readFileSync(files[5]!, 'utf8'), /\bchanges\b/u);
   // PUBLISH-SPEED-3-CLEANUP, moved by PUBLISH-RETRY-1 out of release
   // verification into verification-leftovers.ts (BATCH-249): the probe
   // leftover check takes from a change document only whether it archives the
   // record (one fixed containment) and the legalEntityId it sets; the raw
   // `changes` column never comes back.
-  const verification = readFileSync(files[7]!, 'utf8');
+  const verification = readFileSync(files[8]!, 'utf8');
   assert.match(
     verification,
     /const ARCHIVES = `'\[\{"fieldId": "archiveStatus", "newState": \{"state": "VALUE", "value": true\}\}\]'::jsonb`;/u,
@@ -1182,7 +1185,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'record_id',
     'execution_principal_id',
   ]);
-  for (const file of files.slice(7)) {
+  for (const file of files.slice(8)) {
     const read = [
       ...readFileSync(file, 'utf8').matchAll(
         /\bchange\.([a-z_]+)\b(?!\s*\()/gu,
