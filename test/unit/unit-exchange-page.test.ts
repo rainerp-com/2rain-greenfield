@@ -240,6 +240,29 @@ test('the other one is asked for from the stated time; past its agreed end the b
     '2031-07-08T18:00:00.000Z',
     true,
   ]);
+  // More than 400 days left: asked as far as one read goes, and said.
+  const years = {
+    ...booking('inUse'),
+    agreed: { start: now, end: '2034-07-04T18:00:00.000Z' },
+  };
+  const far = exchangeWindow(years, NOW, null);
+  assert.equal(far.end.getTime() - far.from.getTime(), 400 * 86_400_000);
+  assert.equal(far.seenUntil, '2032-08-07T18:00:00.000Z');
+  assert.equal(exchangeWindow(booking('inUse'), NOW, null).seenUntil, null);
+  const long = exchangeWords({
+    free: true,
+    seenUntil: far.seenUntil,
+    first: 'U-1',
+    other: 'U-2',
+    out: true,
+    until: years.agreed.end,
+    zone: 'America/Edmonton',
+  });
+  assert.ok('lines' in long);
+  assert.equal(
+    long.lines.at(-1),
+    'U-2 is free until 2032-08-07 12:00. Whether it is free after that is checked when you confirm.',
+  );
   const said = exchangeWords({
     free: true,
     overdue: true,

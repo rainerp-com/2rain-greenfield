@@ -592,7 +592,11 @@ export async function exchangeReview(
       refusal: `${title} is the one this booking has already. Choose another one.`,
     };
   const out = booking.state === 'inUse';
-  const { from, end, overdue } = exchangeWindow(booking, now, statedAt);
+  const { from, end, overdue, seenUntil } = exchangeWindow(
+    booking,
+    now,
+    statedAt,
+  );
   const ask = (until: Date) =>
     freeFor(view, binding, slotId, other, recordId, scope, {
       from,
@@ -611,6 +615,7 @@ export async function exchangeReview(
     free,
     overdue,
     later,
+    seenUntil,
     first: bookings.titles.get(booking.bookingId) ?? 'The first one',
     other: title,
     out,
@@ -623,6 +628,8 @@ type FreeAnswer =
   true | (ResourceAvailability & { readonly ineligible?: true }) | null;
 /** How far ahead an overdue booking looks for who has the other one next. */
 const OVERDUE_LOOK_MS = 14 * 86_400_000;
+/** The longest stretch one availability read answers (0131). */
+const LONGEST_LOOK_MS = 400 * 86_400_000;
 
 /** The time the other one has to be free for: from the stated time, or now, to
  * the agreed end; a booking past its end asks about the moment itself. */
@@ -630,7 +637,13 @@ export function exchangeWindow(
   booking: Pick<LiveBooking, 'state' | 'agreed'>,
   now: number,
   statedAt: string | null,
-): { readonly from: Date; readonly end: Date; readonly overdue: boolean } {
+): {
+  readonly from: Date;
+  readonly end: Date;
+  readonly overdue: boolean;
+  /** The booking goes on longer than one read answers: seen until here. */
+  readonly seenUntil: string | null;
+} {
   const out = booking.state === 'inUse';
   const ends = Date.parse(booking.agreed.end);
   const from = out
@@ -638,10 +651,13 @@ export function exchangeWindow(
       ? Math.min(now, Date.parse(statedAt))
       : now
     : Math.max(now, Date.parse(booking.agreed.start));
+  const wanted = Math.max(from + 60_000, out ? now : from, ends);
+  const end = new Date(Math.min(wanted, from + LONGEST_LOOK_MS));
   return {
     from: new Date(from),
-    end: new Date(Math.max(from + 60_000, out ? now : from, ends)),
+    end,
     overdue: out && ends <= now,
+    seenUntil: end.getTime() < wanted ? end.toISOString() : null,
   };
 }
 
@@ -653,6 +669,8 @@ export function exchangeWords(of: {
   readonly overdue?: boolean;
   /** For an overdue booking: whether the other is free in the days to come. */
   readonly later?: FreeAnswer;
+  /** Set when the end of the booking is further away than could be read. */
+  readonly seenUntil?: string | null;
   readonly first: string;
   readonly other: string;
   readonly out: boolean;
@@ -689,6 +707,11 @@ export function exchangeWords(of: {
       ...(out
         ? [
             `If ${first} needs a check or a repair, set that on its own page afterwards.`,
+          ]
+        : []),
+      ...(free === true && of.seenUntil
+        ? [
+            `${other} is free until ${zoned(of.seenUntil, zone)}. Whether it is free after that is checked when you confirm.`,
           ]
         : []),
       ...(free === null
