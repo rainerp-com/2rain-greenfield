@@ -847,7 +847,10 @@ export async function move(o: OwnerClicks, label: string) {
   assert.match(await o.text(), new RegExp(label + ' complete\\.', 'u'));
 }
 
-/** Date and issue the customer's draft invoice; its record and rows. */
+/**
+ * Date and issue the customer's draft invoice; its record and rows, and what
+ * a picker calls it: its name (INVOICE-WORDS-1), when it has one, and number.
+ */
 export async function issueDraftInvoice(o: OwnerClicks, customer: string) {
   await ownList(o, 'Customer invoices');
   await o.openRow(customer, 'Draft');
@@ -856,7 +859,10 @@ export async function issueDraftInvoice(o: OwnerClicks, customer: string) {
   await o.fill('Document date', companyToday());
   await o.press('Save draft');
   const address = o.address();
-  return { record, address, ...(await issue(o)) };
+  const name = await o.heading();
+  const issued = await issue(o);
+  const called = name === '—' ? issued.number : `${name} · ${issued.number}`;
+  return { record, address, called, ...issued };
 }
 
 /**

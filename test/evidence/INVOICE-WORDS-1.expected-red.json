@@ -155,6 +155,11 @@
           "file": "test/unit/invoice-words.test.ts",
           "name": "only a text nothing reads is words; the release decides, never a name",
           "expected": "are not words"
+        },
+        {
+          "file": "test/unit/invoice-words.test.ts",
+          "name": "in a whole business the text of an invoice line stays words; a unit does not",
+          "expected": "lines_unit"
         }
       ]
     },
