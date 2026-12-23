@@ -145,6 +145,8 @@ const EXPECTED_REPAIRABLE: Readonly<
   // and a mark, and a refusal means the choice itself is wrong.
   CUSTOMIZE_PERMISSION_BY_NAME_INVALID: false,
   CUSTOMIZE_LABOUR_COST_INVALID: false,
+  CUSTOMIZE_METER_READING_INVALID: false,
+  CUSTOMIZE_DUE_INVALID: false,
 };
 
 test('(b) a drafted outcome is accepted', () => {

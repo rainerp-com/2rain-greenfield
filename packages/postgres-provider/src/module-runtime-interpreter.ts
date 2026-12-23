@@ -24,6 +24,10 @@ import {
 import { closesLinesOf, settleEditedLine } from './line-stock-owed.js';
 import { requireAcyclicStructure } from './structure-guard.js';
 import {
+  METER_READING_REFUSED,
+  requireMeterReading,
+} from './meter-readings.js';
+import {
   buildSearchKeyPredicate,
   keyReads,
   searchKeyServesText,
@@ -7123,6 +7127,33 @@ async function prepareMutationOnClient(
   );
   if (!verifying && entity.legalEntity) {
     const { effect } = request.definition;
+    // SERVICE-DUE-1: a meter reading never goes backwards without a word.
+    await requireMeterReading(
+      client,
+      storage,
+      request.view.projections.surface.payload,
+      {
+        effectKind: effect.kind,
+        entityId: entity.entityId,
+        recordId: prepared.input.recordId,
+        patch: prepared.input.patch,
+        relations: prepared.input.relations,
+        linkSet: prepared.input.linkSet,
+        company: async () =>
+          prepared.input.editCompany ??
+          writerCompany(entity, prepared.input) ??
+          (effect.kind === 'createRecordEffect'
+            ? null
+            : await readRecordCompany(client, entity, prepared.input.recordId)),
+      },
+      (message) =>
+        failure(
+          METER_READING_REFUSED,
+          message,
+          request.definition.operationId,
+          { sentence: message },
+        ),
+    );
     await requirePostingRuleUnlocked(
       client,
       request.view.projections.query.payload,

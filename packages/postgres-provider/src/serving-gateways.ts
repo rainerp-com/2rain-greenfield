@@ -42,6 +42,7 @@ import {
   createOpenAccountsGateway,
   type OpenAccountsRelease,
 } from './open-accounts.js';
+import { createDueAgainGateway } from './due-again-read.js';
 import { workLogReadModel } from './work-log.js';
 import { progressRemainingReadModel } from './progress-remaining.js';
 import { bookingAvailabilityReadModel } from './booking-availability.js';
@@ -590,12 +591,18 @@ export function composeServingGateways(
     queryGateway,
     release: async (releaseId) => (await servingFor(releaseId)).openItems(),
   });
+  const dueAgain = createDueAgainGateway({
+    pool: runtimePool,
+    queryGateway,
+    storage: async (releaseId) => (await servingFor(releaseId)).storage,
+  });
   return {
     companyCivilDays,
     policy,
     timeClock,
     viewer,
     openAccounts,
+    dueAgain,
     operationGateway,
     queryGateway,
     recordApprovals,
@@ -826,6 +833,13 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
   ): ReturnType<SemanticQueryGateway['authorizeOpenItemLedger']> {
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.authorizeOpenItemLedger(...args));
+  }
+
+  override async authorizeWholeTypes(
+    ...args: Parameters<SemanticQueryGateway['authorizeWholeTypes']>
+  ): ReturnType<SemanticQueryGateway['authorizeWholeTypes']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.authorizeWholeTypes(...args));
   }
 
   override async invokeOpenItemDetail(

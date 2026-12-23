@@ -10,12 +10,16 @@ import { calendarView } from './calendar-view.js';
 import { resourceRowsView } from './resource-rows-view.js';
 import { timelineView } from './timeline-view.js';
 import { bookingSet } from './booking-set.js';
+import { meterReadingKind } from './add-meter-reading.js';
+import { dueKind } from './declare-due.js';
 import { labourCostKind } from './declare-labour-cost.js';
 import { permissionByNameKind } from './declare-permission-by-name.js';
 
 export * from './descriptor.js';
 export * from './builder.js';
 export { boardView, calendarView, resourceRowsView, timelineView, bookingSet };
+export { meterReadingKind } from './add-meter-reading.js';
+export { dueKind } from './declare-due.js';
 export { labourCostKind } from './declare-labour-cost.js';
 export { permissionByNameKind } from './declare-permission-by-name.js';
 
@@ -32,6 +36,8 @@ export const CHANGE_KINDS = Object.freeze([
   permissionByNameKind,
   labourCostKind,
   bookingSet,
+  meterReadingKind,
+  dueKind,
 ] as const);
 
 export type DescribedChangeKind = (typeof CHANGE_KINDS)[number]['kind'];

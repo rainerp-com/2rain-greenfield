@@ -1,3 +1,7 @@
+import {
+  bindDueAgain,
+  declaresDueAgain,
+} from '../../canonical-model/src/due-again.js';
 import { STATEMENT_SURFACE_READER } from '../../canonical-model/src/customer-statement.js';
 import {
   STOCK_NUMBERS_SURFACE_READER,
@@ -1145,6 +1149,17 @@ export function lowerBaseProjectionPayloads(
         STOCK_NUMBERS_SURFACE_READER,
         surface.requiredRuntimeCapability.minimumVersion,
       ),
+    };
+  }
+  // SERVICE-DUE-1: the resolved readings and rules ride the surface manifest;
+  // the operation catalog's floor asks for a runtime that keeps them.
+  if (declaresDueAgain(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      dueAgain: bindDueAgain(verificationPackageRevision),
     };
   }
   // X5-DOCGEN: the declared generations ride the surface manifest, read by

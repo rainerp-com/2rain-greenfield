@@ -5,6 +5,7 @@ import { PostgresRecordImportGateway } from './record-import-jobs.js';
 import type { RecordImportGateway } from '../../runtime/src/record-import.js';
 import type { RecordApprovalGateway } from '../../runtime/src/record-approvals.js';
 import type { TimeClockGateway } from './time-clock.js';
+import type { DueAgainGateway } from './due-again-read.js';
 import type { OpenAccountsGateway } from './open-accounts.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import type { RecordTemplateLibrary } from '../../runtime/src/record-template-library.js';
@@ -300,6 +301,8 @@ export interface ComposedApplicationRuntime {
   readonly timeClock: TimeClockGateway;
   /** AGEING-STATEMENTS-1: who owes what at a day, and one account's statement. */
   readonly openAccounts: OpenAccountsGateway;
+  /** SERVICE-DUE-1: what is due again, worked out when read. */
+  readonly dueAgain: DueAgainGateway;
   /** WORK-LOG: the viewer's display name. */
   readonly viewer: { displayName(view: never): Promise<string | null> };
   /** STOCK-ACCOUNT-SETUP-1 and ACCOUNTING-WIRING-1 (bank Complete): the Task review steps. */
@@ -577,6 +580,7 @@ export async function createComposedApplicationRuntime(
       timeClock,
       viewer,
       openAccounts,
+      dueAgain,
     } = composeServingGateways(
       runtimePool,
       evidencePool,
@@ -635,6 +639,7 @@ export async function createComposedApplicationRuntime(
       timeClock,
       viewer,
       openAccounts,
+      dueAgain,
       taskInputReview: composedTaskInputReview(
         stockSetupTaskInputReview(runtimePool),
         bankCompletionTaskInputReview(runtimePool),
