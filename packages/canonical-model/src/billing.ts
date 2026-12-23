@@ -74,6 +74,11 @@ export const BILLING_LINE_WORDS_SURFACE_READER = 149;
  * not know the value and would refuse the release unnamed. Provisional:
  * renumbered at merge. */
 export const BILLING_SERVICE_TERM_SURFACE_READER = 153;
+/** EARLY-OUT-1: a plan billed by the actual time says what a hand-over before
+ * the agreed start charges from (`arrearsSource.earlyHandOver`). An older
+ * reader strict-parses the source and would refuse the release unnamed.
+ * Provisional: renumbered at merge. */
+export const BILLING_EARLY_START_SURFACE_READER = 154;
 /** The longest reason written on a line; its field holds at least this. */
 export const BILLING_LINE_WORDS_LIMIT = 240;
 /** The Generate charges operation's capability (s3b). */
@@ -318,6 +323,11 @@ export const BillingPlanSchema = z
                     .optional(),
                 })
                 .optional(),
+              // EARLY-OUT-1: a hand-over before the agreed start. Absent, the
+              // charges are refused until the start is changed. agreedStart
+              // charges nothing before the agreed start; handOver starts the
+              // whole service, its billing periods included, at the hand-over.
+              earlyHandOver: z.enum(['agreedStart', 'handOver']).optional(),
             }),
           ])
           .optional(),
@@ -832,6 +842,17 @@ export function hasBillingServiceTerm(plan: unknown): boolean {
   return isRecord(plan) && plan.pricingWindow === 'serviceTerm';
 }
 
+/** Whether a plan says what a hand-over before the agreed start charges from
+ * (the early-start reader). It reads the stored JSON shape. */
+export function hasBillingEarlyHandOver(plan: unknown): boolean {
+  return (
+    isRecord(plan) &&
+    isRecord(plan.bindings) &&
+    isRecord(plan.bindings.arrearsSource) &&
+    plan.bindings.arrearsSource.earlyHandOver !== undefined
+  );
+}
+
 /** Whether several plans share one Generate operation (the shared-generate
  * reader). It reads the stored JSON shape, as hasBillingDrafts does. */
 export function hasSharedBillingGenerate(plans: readonly unknown[]): boolean {
@@ -891,6 +912,9 @@ export function billingReleaseTerms(
         : 0,
       list.some(hasBillingServiceTerm)
         ? BILLING_SERVICE_TERM_SURFACE_READER
+        : 0,
+      list.some(hasBillingEarlyHandOver)
+        ? BILLING_EARLY_START_SURFACE_READER
         : 0,
       list.some(hasBillingLineWords) ? BILLING_LINE_WORDS_SURFACE_READER : 0,
       list.some(hasBillingDraftLines)
@@ -986,6 +1010,7 @@ export function billingReleaseMismatch(
         BILLING_SHARED_GENERATE_SURFACE_READER,
         BILLING_LINE_WORDS_SURFACE_READER,
         BILLING_SERVICE_TERM_SURFACE_READER,
+        BILLING_EARLY_START_SURFACE_READER,
       ].includes(surfaceFloor))
   );
 }

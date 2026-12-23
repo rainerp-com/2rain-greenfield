@@ -22,6 +22,7 @@ import {
   type CustomizationPatch,
 } from './patch.js';
 import { catalogDefinition } from './document-generation-draft.js';
+import { EARLY_START_EFFECTS, type EarlyStart } from './early-start-words.js';
 import {
   EACH_PERIOD_WORDS,
   PRICE_LENGTH_WORDS,
@@ -146,6 +147,9 @@ export interface PriceRuleChoice {
   /** With a slot: what an early return bills, to the return or to the agreed
    * end. The binding's own two choices. */
   readonly early?: EarlyReturn;
+  /** EARLY-OUT-1, with a slot: what a hand-over before the agreed start
+   * charges from. Absent is `ask`, what every rule did before the choice. */
+  readonly earlyStart?: EarlyStart;
   readonly invoice:
     | { readonly target: string; readonly roleId?: string }
     | { readonly newLabel: string; readonly prefix: string };
@@ -617,9 +621,12 @@ export function draftPriceRule(
   const base = [...document, planPatch];
   const targets = ratePlanBindingTargets(applied(authored, base).authored);
   // Several prices: the invoice line says which of them made its amount, in
-  // the first plain text field its lines have.
+  // the first plain text field its lines have. So does time charged after an
+  // early hand-over: the line says from when.
+  const earlyStart = (choice.slot && choice.earlyStart) || 'ask';
+  const time = planPatch.ratePlan.components[0]!.kind === 'time';
   const wordsField =
-    planPatch.ratePlan.slots.length > 1
+    planPatch.ratePlan.slots.length > 1 || (time && earlyStart !== 'ask')
       ? targets.invoices.find((i) => i.entityId === invoice.target)
           ?.lineTexts?.[0]?.id
       : undefined;
@@ -640,6 +647,7 @@ export function draftPriceRule(
           kind: 'bookingPossession',
           slotId: choice.slot,
           earlyReturn: { bill: choice.early ?? 'actualEnd' },
+          ...(earlyStart !== 'ask' && { earlyHandOver: earlyStart }),
         }
       : { kind: 'agreedInterval' },
     drafts: {
@@ -757,6 +765,9 @@ export function matchesPriceRule(authored: unknown, patch: unknown): boolean {
         ...(bind.source.earlyReturn && {
           early: bind.source.earlyReturn.bill,
         }),
+        ...(bind.source.earlyHandOver && {
+          earlyStart: bind.source.earlyHandOver,
+        }),
       }),
       invoice:
         document?.kind === 'addRecordType' && item?.kind === 'declareOpenItem'
@@ -825,6 +836,7 @@ export function priceRuleSentences(
     ...(slot
       ? [
           `If it comes back early: ${EARLY_RETURN_WORDS[choice.early ?? 'actualEnd'].toLowerCase()}.`,
+          EARLY_START_EFFECTS[choice.earlyStart ?? 'ask'],
         ]
       : []),
     `When it is billed: ${PRICE_SCHEDULE_WORDS[choice.schedule].toLowerCase()}. Days are counted in ${choice.zone.trim()}.`,

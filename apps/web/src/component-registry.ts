@@ -223,6 +223,7 @@ import {
   invoiceKey,
   alsoControl,
   EACH_PERIOD_CONTROL,
+  EARLY_START_CONTROL,
   staffDesignControls,
   type StaffDesignOffers,
   type StaffDesignScreen,
@@ -243,6 +244,10 @@ import {
   PRICE_LENGTH_WORDS,
   PRICING_WINDOW_WORDS,
 } from '../../../packages/customization/src/pricing-window-words.js';
+import {
+  EARLY_STARTS,
+  EARLY_START_WORDS,
+} from '../../../packages/customization/src/early-start-words.js';
 import { postingRoleLabel } from '../../../packages/customization/src/open-item-posting.js';
 
 export interface SurfaceRelationPickerOption {
@@ -2504,6 +2509,9 @@ function priceRuleForm(
       ? `<label>If it comes back early (actual time only)<select name="designEarly">${designOptions(
           EARLY_RETURNS.map((key) => [key, EARLY_RETURN_WORDS[key]]),
           values.designEarly,
+        )}</select></label><label>When it goes out earlier than agreed (actual time only)<select name="${EARLY_START_CONTROL}">${designOptions(
+          EARLY_STARTS.map((key) => [key, EARLY_START_WORDS[key]]),
+          values[EARLY_START_CONTROL] ?? 'agreedStart',
         )}</select></label>`
       : '<input type="hidden" name="designEarly" value="actualEnd">') +
     `<label>When it is billed<select name="designSchedule">${designOptions(

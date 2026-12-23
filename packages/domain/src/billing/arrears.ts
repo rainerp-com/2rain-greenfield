@@ -23,12 +23,18 @@ import type { OwedThrough } from '../../../canonical-model/src/billing-cover.js'
 import { advanceComponentIds } from '../../../canonical-model/src/billing-charge-set.js';
 import {
   serviceUseCoverage,
+  refuseReturnedBeforeStart,
   serviceUseEnd,
   serviceUseRefusal,
+  serviceUseStart,
   type ServiceUseInput,
 } from './service-use.js';
 export type { ServiceUseInput } from './service-use.js';
-import { withIssuedStart } from '../../../canonical-model/src/billing-refusals.js';
+import {
+  issuedChargesUnmatched,
+  withIssuedStart,
+} from '../../../canonical-model/src/billing-refusals.js';
+import { movedPeriodStart, movedTermPins } from './moved-start.js';
 
 /** The service anchor survives invoice boundaries. A read cannot move the
  * accounting for prior coverage or make the next occurrence due early. */
@@ -173,6 +179,8 @@ export function reviewArrearsCharges(
    * lines are for (BILLING-FOLLOWUPS-1); it is no part of the review itself. */
   options?: {
     readonly checkpoint?: boolean;
+    /** EARLY-OUT-1: the start live charges were counted from. */
+    readonly startedAt?: string | undefined;
     owed?: OwedThrough | undefined;
   },
 ) {
@@ -191,6 +199,7 @@ export function reviewArrearsCharges(
   if (hasBillingTiming(plan) && evidence.agreedEnd === undefined)
     evidence.agreedEnd = evidence.serviceEnd;
   if (use) {
+    startService(plan, evidence, use, options);
     // Before the service end moves: the agreed end compared is the record's.
     serviceUseRefusal(use, evidence);
     const term = use.earlyReturn?.minimumTerm;
@@ -201,6 +210,7 @@ export function reviewArrearsCharges(
       use.earlyReturn,
       term && minimumTermEnd(evidence, term),
     );
+    refuseReturnedBeforeStart(use, evidence);
   }
   // The service end is current here (actual use moved it above).
   const cycle = dueArrearsCycle(plan, evidence, options);
@@ -241,7 +251,11 @@ export function reviewArrearsCharges(
       cycle?.end ?? evidence.periodStart,
     );
   } catch (error) {
-    throw withIssuedStart(error, use?.issuedFrom);
+    throw use?.earlyHandOver === 'handOver' &&
+      error instanceof BillingReviewRefusal &&
+      error.code === 'billing.issuedChargesUnmatched'
+      ? issuedChargesUnmatched(evidence.zone, undefined, true)
+      : withIssuedStart(error, use?.issuedFrom);
   }
   if (options) options.owed = owedThrough(plan, evidence);
   const quoteDigest = digest({
@@ -253,6 +267,35 @@ export function reviewArrearsCharges(
   return timed
     ? { status: 'due' as const, cycle, advance, quote, quoteDigest }
     : { status: 'due' as const, cycle, quote, quoteDigest };
+}
+
+/** EARLY-OUT-1: puts the evidence on the service's one start before anything
+ * is counted from it. A plan that does not charge from the hand-over, and a
+ * hand-over at the agreed start or later, leave it as it was read. */
+function startService(
+  plan: BillingPlan,
+  evidence: BillingQuoteEvidence,
+  use: ServiceUseInput,
+  options?: {
+    readonly checkpoint?: boolean;
+    readonly startedAt?: string | undefined;
+  },
+) {
+  if (use.earlyHandOver !== 'handOver') return;
+  const agreed = evidence.anchor;
+  const start = serviceUseStart(use, agreed);
+  if (Date.parse(start) < Date.parse(agreed)) {
+    evidence.agreedStart = agreed;
+    evidence.anchor = start;
+    // Without a checkpoint the review starts where the service does.
+    if (!options?.checkpoint) evidence.periodStart = start;
+  }
+  const billedFrom = options?.startedAt;
+  if (billedFrom === undefined) return;
+  if (options?.checkpoint)
+    evidence.periodStart = movedPeriodStart(plan, evidence, billedFrom);
+  if (evidence.termPins)
+    evidence.termPins = movedTermPins(plan, evidence, billedFrom);
 }
 
 /** The end of a minimum term counted in periods from service start, on the

@@ -105,6 +105,9 @@ export const BindRatePlanSchema = z.strictObject({
             .optional(),
         })
         .optional(),
+      /** EARLY-OUT-1: what a hand-over before the agreed start charges from.
+       * Absent: no charge until the start is changed. */
+      earlyHandOver: z.enum(['agreedStart', 'handOver']).optional(),
     }),
   ]),
   /** Component timing, only while the plan version is unbound. */

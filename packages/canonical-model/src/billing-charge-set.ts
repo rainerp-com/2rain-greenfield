@@ -62,6 +62,10 @@ export interface BillingSourceFence {
    * of the pinned prices it was charged at. Kept with the line, never
    * compared: a line does not go stale by it. */
   readonly pricedAt?: string | undefined;
+  /** EARLY-OUT-1: on every line of a plan that charges from an early
+   * hand-over, the start its periods and prices were counted from. Kept with
+   * the line, never compared. */
+  readonly startedAt?: string | undefined;
 }
 
 export interface BillingCoverageLine {
@@ -182,10 +186,13 @@ export function coverageEvidence(
   // Time already billed keeps its prices when the first charged moment is
   // corrected (ADR-0083: under the original rates). An issued line decides; a
   // draft that is still current was charged at the same prices.
-  const pricedAt = (
-    live.find((l) => l.issued && l.fence.pricedAt) ??
-    live.find((l) => l.fence.pricedAt)
-  )?.fence.pricedAt;
+  const kept = (key: 'pricedAt' | 'startedAt') =>
+    (
+      live.find((l) => l.issued && l.fence[key]) ??
+      live.find((l) => l.fence[key])
+    )?.fence[key];
+  const pricedAt = kept('pricedAt');
+  const startedAt = kept('startedAt');
   const cents = new Map<string, bigint>();
   for (const line of live) {
     const k = key(line.componentId, line.occurrence);
@@ -210,12 +217,14 @@ export function coverageEvidence(
     termPins,
     customerId,
     ...(pricedAt && { pricedAt }),
+    ...(startedAt && { startedAt }),
   });
   return {
     periodStart,
     allocations,
     termPins,
     pricedAt,
+    startedAt,
     stale: stale.map((line) => line.lineId).sort(),
     revision: coverage.revision,
     digest: stateDigest,

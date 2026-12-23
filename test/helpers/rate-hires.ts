@@ -19,10 +19,13 @@ import {
 import { resolveTypedEntry } from '../../packages/canonical-model/src/date-time-field.js';
 import {
   applyCustomizationPatches,
+  bookingStatesTargets,
   draftBookedRecord,
+  draftBookingStates,
   draftPriceRule,
   pricePlan,
   type CustomizationPatch,
+  type EarlyStart,
   type PriceRuleChoice,
   type TimePriceUnit,
 } from '../../packages/customization/src/index.js';
@@ -53,6 +56,10 @@ export interface HireRule {
   readonly prices: readonly string[];
   /** Month by month from the agreed start, whatever the other rules are. */
   readonly eachPeriod?: boolean;
+  /** EARLY-OUT-1: what an early hand-over charges from. */
+  readonly earlyStart?: EarlyStart;
+  /** Booked only once it is contracted, by a stage of its own. */
+  readonly contracted?: boolean;
 }
 /** Billed for its agreed time, times the units it states. */
 export const UNITS = { local: 'custom_unit_orders', tools: '' } as const;
@@ -151,6 +158,24 @@ async function openHires(
           booked: { newLabel: type.tools },
         }),
       );
+      if (type.contracted) {
+        add({
+          kind: 'declareLifecycle',
+          entity: `${NS}entity.${type.local}`,
+          initial: 'Quote',
+          states: [{ label: 'Quote' }, { label: 'Contracted' }],
+          transitions: [{ label: 'Contract', from: 'Quote', to: 'Contracted' }],
+        } as unknown as CustomizationPatch);
+        const [limit] = draftBookingStates(bookingStatesTargets(authored), {
+          kind: 'limitBookingStates',
+          bookingStates: {
+            action: 'limit',
+            slotId: `${NS}slot.${type.local}_${slotOf(type)}`,
+            states: ['Contracted'],
+          },
+        });
+        add(limit!);
+      }
       const rule: PriceRuleChoice = {
         record: `${NS}entity.${type.local}`,
         name: type.rule,
@@ -166,6 +191,7 @@ async function openHires(
         zone: ZONE,
         slot: `${NS}slot.${type.local}_${slotOf(type)}`,
         early: 'actualEnd',
+        ...(type.earlyStart && { earlyStart: type.earlyStart }),
         invoice:
           type === types[0]
             ? { newLabel: 'Hire invoice', prefix: 'HI' }
@@ -315,6 +341,13 @@ async function openHires(
         },
         relations: { [`${NS}relation.${type.local}_customer`]: party },
       });
+      if ('contracted' in type && type.contracted) {
+        const done = await world.invoke(`${type.local}_action_contract`, {
+          recordId,
+          expectedRevision: (await world.read(type.local, recordId)).revision,
+        });
+        assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+      }
       const url = new URL('/', app.baseUrl);
       url.searchParams.set('surface', `${NS}surface.${type.local}_detail`);
       url.searchParams.set('record', recordId);
@@ -364,13 +397,15 @@ async function openHires(
           relations: {},
           values: { [`${NS}field.custom_${slotOf(type)}_name`]: 'One' },
         });
-        await clock(instant(starts) - HOUR);
+        // A unit goes out within its booking, so an early one is booked early.
+        const from = after(starts, Math.min(late, 0));
+        await clock(instant(from) - HOUR);
         const held = await step('hold', {
           resourceId: unit,
           quantity: '1',
           interval: {
             kind: 'time',
-            start: starts,
+            start: from,
             end: after(starts, booked * DAY),
           },
         });
@@ -391,8 +426,7 @@ async function openHires(
       const launch = {
         compositionAction: `${NS}action.${type.local}_billing_generate`,
       };
-      /** Generate charges as the page asks for it: seen, then done. */
-      const generate = async () => {
+      const prepare = async () => {
         const task = await post(launch);
         const taskToken = /name="taskToken" value="([^"]+)"/u.exec(
           task.html,
@@ -403,6 +437,26 @@ async function openHires(
           taskToken,
           taskStage: 'prepare',
         });
+        return { taskToken, shown };
+      };
+      /** Generate charges pressed where it is refused: what the page says. */
+      const refused = async () => {
+        const { shown } = await prepare();
+        assert.doesNotMatch(shown.html, /name="preparedId"/u);
+        return words(shown.html);
+      };
+      /** Another agreed start, as the record's own form changes it. */
+      const startAt = async (civil: string) => {
+        const done = await world.invoke(`${type.local}_update`, {
+          recordId,
+          expectedRevision: (await world.read(type.local, recordId)).revision,
+          patch: { [`${NS}field.${type.local}_starts_at`]: value(civil) },
+        });
+        assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+      };
+      /** Generate charges as the page asks for it: seen, then done. */
+      const generate = async () => {
+        const { taskToken, shown } = await prepare();
         const preparedId = /name="preparedId" value="([^"]+)"/u.exec(
           shown.html,
         )?.[1];
@@ -534,6 +588,8 @@ async function openHires(
         get,
         post,
         out,
+        startAt,
+        refused,
         generate,
         lines,
         reasons,

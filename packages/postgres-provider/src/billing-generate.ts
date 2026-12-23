@@ -6,9 +6,13 @@ import {
   PROJECTION_FAMILY_IDS,
   type StorageTargetPayloadV1,
 } from '@north-star/compiler';
-import { BILLING_GENERATE_CAPABILITY } from '../../canonical-model/src/billing.js';
+import {
+  BILLING_GENERATE_CAPABILITY,
+  billingEvidenceQuery,
+} from '../../canonical-model/src/billing.js';
 import {
   BillingReviewRefusal,
+  earlyHandOver,
   type BillingQuoteEvidence,
 } from '../../canonical-model/src/billing-evidence.js';
 import {
@@ -74,6 +78,7 @@ import {
   withTrustedRequestTransaction,
 } from './request-context.js';
 import { planPriceUnits } from '../../customization/src/booked-record-draft.js';
+import { earlyChargeWords } from '../../customization/src/early-start-words.js';
 import {
   timeChargeWords,
   type RatedTime,
@@ -773,7 +778,11 @@ export async function reviewChargeBinding(
     }),
   };
   // Before any "nothing due": BATCH-251L B1.
-  if (unaccountedLines(liveCoverage(coverage, current).live, plan).length)
+  const { live } = liveCoverage(coverage, current);
+  if (unaccountedLines(live, plan).length) throw versionUnknown(plan.id);
+  // EARLY-OUT-1: a rule made again under its own name with the other choice
+  // for an early hand-over would count billed time from another start.
+  if (live.some((l) => !l.fence.startedAt === chargesFromHandOver(plan)))
     throw versionUnknown(plan.id);
   const customerId = first.evidence.customerId;
   const storedIds = new Set(stored.lines.map((line) => line.lineId));
@@ -832,6 +841,7 @@ export async function reviewChargeBinding(
         ? chargeReasons(
             plan,
             due.quote,
+            earlyHandOver(reviewed.evidence),
             liveCoverage(coverage, current).live.filter(
               (line) => !storedIds.has(line.lineId),
             ),
@@ -864,12 +874,19 @@ function chargeReasons(
       readonly occurrence: string;
     })[];
   },
+  early: ReturnType<typeof earlyHandOver>,
   planned: readonly BillingCoverageLine[],
 ): ReadonlyMap<string, string> {
   const reasons = new Map<string, string>();
-  if ((planPriceUnits(plan)?.length ?? 0) < 2) return reasons;
+  const said =
+    early && earlyChargeWords(early, plan.bindings!.agreedInterval!.zone);
+  if ((planPriceUnits(plan)?.length ?? 0) < 2 && !said) return reasons;
   const windows = quote.timeWindows ?? [];
+  const time = new Set(
+    plan.components.filter((c) => c.kind === 'time').map((c) => c.id),
+  );
   for (const line of quote.lines) {
+    const lead = said && time.has(line.componentId) ? said : '';
     const words = timeChargeWords(
       plan,
       windows.filter(
@@ -890,11 +907,16 @@ function chargeReasons(
             .reduce((total, p) => total + BigInt(p.cents), 0n),
         ),
       },
+      lead,
     );
     if (words) reasons.set(reasonKey(line), words);
   }
   return reasons;
 }
+/** EARLY-OUT-1: a plan whose service starts at an early hand-over. */
+const chargesFromHandOver = (plan: ChargePlan) =>
+  billingEvidenceQuery(plan.bindings?.arrearsSource)?.earlyHandOver ===
+  'handOver';
 const reasonKey = (line: {
   readonly componentId: string;
   readonly occurrence: string;
@@ -903,9 +925,19 @@ const reasonKey = (line: {
 /** The fence a drafted line keeps: time of a continuous window also keeps the
  * opening of the prices it was charged at. */
 function lineFence(
-  { plan, due, current }: Pick<ReviewedBinding, 'plan' | 'due' | 'current'>,
+  {
+    plan,
+    due,
+    current: read,
+    reviewed,
+  }: Pick<ReviewedBinding, 'plan' | 'due' | 'current' | 'reviewed'>,
   componentId: string,
 ): BillingSourceFence {
+  // EARLY-OUT-1: and the start its periods were counted from, when a
+  // corrected hand-over can move that.
+  const current = chargesFromHandOver(plan)
+    ? { ...read, startedAt: reviewed.evidence.anchor }
+    : read;
   const pricedAt =
     plan.components.find((c) => c.id === componentId)?.kind === 'time'
       ? due?.quote.pricedAt
@@ -1481,6 +1513,7 @@ function generateExecutor(
                 set,
                 quantity,
                 lines,
+                reviewed,
                 reviewStatus,
               }) => {
                 return {
@@ -1512,7 +1545,10 @@ function generateExecutor(
                     currency: line.currency,
                     taxClassification: line.taxClassification,
                     fence: {
-                      ...lineFence({ plan, due, current }, line.componentId),
+                      ...lineFence(
+                        { plan, due, current, reviewed },
+                        line.componentId,
+                      ),
                       quantity,
                     },
                   })),

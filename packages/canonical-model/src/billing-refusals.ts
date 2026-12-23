@@ -54,8 +54,43 @@ export function possessionBeforeStart(
   );
 }
 
-/** Fix round 2 R3: an issued charge the current terms no longer give. */
-export function issuedChargesUnmatched(zone: string, issuedFrom?: string) {
+/** EARLY-OUT-1: back before the agreed start, under a rule that charges from
+ * the agreed start. Nothing is owed, and a silent "nothing to charge" would
+ * hide that it was out. */
+export function returnedBeforeStart(
+  zone: string,
+  use: { readonly out: string; readonly back: string },
+  anchor: string,
+  charged: boolean,
+) {
+  const [back, start] = days(zone, use.back, anchor);
+  return new BillingReviewRefusal(
+    'billing.returnedBeforeStart',
+    'Billing possession ended before the billed record starts',
+    `The booked unit came back on ${back!}, before the agreed start (${start!}), and this rule charges from the agreed start, so there is no time to charge. ${
+      charged
+        ? 'Void the charges already issued for it.'
+        : `To charge the time it was out, change the start to ${reading(zone, true)(use.out)}, then generate charges again.`
+    }`,
+    { zone },
+  );
+}
+
+/** Fix round 2 R3: an issued charge the current terms no longer give. With
+ * `handOver` (EARLY-OUT-1) the start is the hand-over, which was corrected:
+ * the record's own start is then no way out. */
+export function issuedChargesUnmatched(
+  zone: string,
+  issuedFrom?: string,
+  handOver = false,
+) {
+  if (handOver)
+    return new BillingReviewRefusal(
+      'billing.issuedChargesUnmatched',
+      'Prior allocation has no matching occurrence or quantity band',
+      'Charges already issued for this record were counted from an earlier hand-over, start or quantity, and their billing periods no longer match what it bills now. Void those charges, then generate charges again.',
+      { zone },
+    );
   const from =
     issuedFrom === undefined ? undefined : issuedDay(zone, issuedFrom);
   return new BillingReviewRefusal(

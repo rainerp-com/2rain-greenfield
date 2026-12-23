@@ -582,6 +582,10 @@ export function bindRatePlan(
             patch.source.earlyReturn && {
               earlyReturn: patch.source.earlyReturn,
             }),
+          ...(patch.source.kind === 'bookingPossession' &&
+            patch.source.earlyHandOver && {
+              earlyHandOver: patch.source.earlyHandOver,
+            }),
         }
       : { kind: 'agreedInterval' },
   };

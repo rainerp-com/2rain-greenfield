@@ -119,6 +119,7 @@ import type {
   ValidationPredicate,
 } from '../../canonical-model/src/formula-validation.js';
 import type { ReleaseDiffEnvelope } from '@north-star/compiler';
+import { EARLY_START_EFFECTS } from './early-start-words.js';
 import { PRICING_WINDOW_WORDS } from './pricing-window-words.js';
 import { sharedNamesOpens } from './shared-name-words.js';
 
@@ -2524,6 +2525,8 @@ function billingBindingSentence(
           ? `An early return still bills to the agreed end${term}.`
           : `An early return bills to the return${term}.`,
     );
+    if (possession.earlyHandOver)
+      parts.push(EARLY_START_EFFECTS[possession.earlyHandOver]);
   }
   // The labels the actions carry, so the approver reads the real buttons.
   const action = (id: string, usual: string) =>
