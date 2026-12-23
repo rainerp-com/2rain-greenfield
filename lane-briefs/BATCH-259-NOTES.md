@@ -1,6 +1,6 @@
 # BATCH-259: join notes (the integrator's list; a piece joins only when its line says JOIN NOW)
 Base: the final packet/BATCH-258. Reviews: reviews/<ID>.md on origin/claude/review-<ID>; read the join chapters of each.
-Order: DAILY-STEP; BOOKING-EDGES-1; GREEN-TAG-1; UNIT-EXCHANGE-1 (if 258 did not take it); EARLY-OUT-1; MERGE-RECORDS-1; then SERVICE-DUE-1, PART-FOR-JOB-1, BILL-TAKEN-1, RETURN-CREDIT-1, INVOICE-WORDS-1, BOOKED-NUMBER-1, FREIGHT-COST-1, COST-HIDDEN-1, BILL-LINES-STAGE-1 as they are accepted. If more than eight are ready, stop at eight and say so.
+Order: COST-HIDDEN-1; DAILY-STEP; then whichever has its JOIN NOW line; of these BOOKING-EDGES-1; GREEN-TAG-1; UNIT-EXCHANGE-1 (if 258 did not take it); EARLY-OUT-1; MERGE-RECORDS-1; then SERVICE-DUE-1, PART-FOR-JOB-1, BILL-TAKEN-1, RETURN-CREDIT-1, INVOICE-WORDS-1, BOOKED-NUMBER-1, FREIGHT-COST-1, COST-HIDDEN-1, BILL-LINES-STAGE-1 as they are accepted. If more than eight are ready, stop at eight and say so.
 Numbers promised: SERVICE-DUE-1 reader 163, shards 266 to 268; PART-FOR-JOB-1 reader 164, shards 269 to 272; EARLY-OUT-1 reader 165, shards from 273. Migrations: next free from 0254 in the order of joining. Never more than 250 shards in one GitHub matrix.
 - **DAILY-STEP 2e40b1989: ACCEPT (round 2). JOIN NOW** (into 259). It is switched off and stays off: nothing in the join may start, name or offer it. Migration 0248 becomes the next free one (also in 27 lines of its control file, `daily-work.test.ts:156`, `expected-red-live-target.test.ts:830`). With the join: the fault codes EHOSTUNREACH, ENETUNREACH, EAI_AGAIN, ENOTFOUND, 28P01 and 25006 are faults, never "The app refused this step" (`operation-fault.ts`, a unit test); the pools of the run's host get keepAlive and a query timeout. Six files of lists conflict: regenerate. Counts: 325 tables, CLASSIFIED again.
 - BOOKING-EDGES-1: not yet (round 5 is being built). GREEN-TAG-1: after it, by its own lane (ruling THE OPENED RECORD TAKES THE UNIT OVER, ROUND-254.md).
@@ -21,3 +21,10 @@ Numbers promised: SERVICE-DUE-1 reader 163, shards 266 to 268; PART-FOR-JOB-1 re
 - With MERGE-RECORDS-1: `unbilledLines` stops at the type check and needs a rule for the `taken` source.
 - `open-item-capability-executor.ts`: keep `frees` beside `creditedGoods`. `line-stock-position-read.ts`, `line-position.ts`, `line-stock.ts`: keep both sides.
 ## FREIGHT-COST-1: under review; reader 170.
+
+## COST-HIDDEN-1 9caf7c93f: ACCEPT (round 1). JOIN NOW, first
+- Add `CI tier: pending full` as line 4 of its record. Shard 213 is provisional.
+- `surface-composition.ts` by hand with later pieces: keep the `itemCostFieldIds` cell rule. `semantic-operation-gateway.ts` (GREEN-TAG-1): the cost wrapper stays around the whole of `invoke`. `serving-gateways.ts` (BOOKING-EDGES-1): keep `previewWithheldFields` and `previewMoveWarnings`; a move warning that rests on an item's cost must say nothing to a person who may not see it. New pages start from `withoutWithheldFields`.
+- Exactly one get query keeps an `average_cost` result (the first one found decides the right). A new cost field on items must be added to `ITEM_COST_FIELDS`. With FREIGHT-COST-1: check that "Inventory value" names no new read.
+- Small, with the join: read the eight permissions in one read instead of one after another, if that is simple; else list it. Titles of map groups, timeline facts and booking labels read the query with the cost removed.
+- Run `item-cost-hidden`, `item-cost-hidden-clicks`, `shared-names-owner-built`, `replenishment`, and `owner-clicks-shared-names`, whose later cost steps never ran with this packet. Re-pin the X9 digest of `inventory-definition` if 258 has not.
