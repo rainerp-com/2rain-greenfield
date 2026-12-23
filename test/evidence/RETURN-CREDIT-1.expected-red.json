@@ -9,9 +9,7 @@
       "original": "above0(moved.returned - credited)",
       "replacement": "above0(moved.returned)",
       "test": {
-        "files": [
-          "test/unit/return-credit.test.ts"
-        ],
+        "files": ["test/unit/return-credit.test.ts"],
         "namePattern": "^the cents of each part, worked out by hand$"
       },
       "kills": [
@@ -29,9 +27,7 @@
       "original": "let lower = open;",
       "replacement": "let lower = 0n;",
       "test": {
-        "files": [
-          "test/unit/return-credit.test.ts"
-        ],
+        "files": ["test/unit/return-credit.test.ts"],
         "namePattern": "^money without a quantity is taken off once and settles no goods$"
       },
       "kills": [
@@ -49,9 +45,7 @@
       "original": "above0(room - moved.out)",
       "replacement": "room",
       "test": {
-        "files": [
-          "test/unit/return-credit.test.ts"
-        ],
+        "files": ["test/unit/return-credit.test.ts"],
         "namePattern": "^goods that were sent again are on the bill they were on$"
       },
       "kills": [
@@ -69,9 +63,7 @@
       "original": "generations.some((g) => g.target.kind === 'credit')",
       "replacement": "generations.some((g) => g.target.kind === ('none' as string))",
       "test": {
-        "files": [
-          "test/unit/return-credit.test.ts"
-        ],
+        "files": ["test/unit/return-credit.test.ts"],
         "namePattern": "^the box adds a number and a button, is rebuilt whole and said in words$"
       },
       "kills": [
@@ -89,9 +81,7 @@
       "original": "drawn(again.drafts) !== planned",
       "replacement": "false",
       "test": {
-        "files": [
-          "test/postgres/return-credit.test.ts"
-        ],
+        "files": ["test/postgres/return-credit.test.ts"],
         "namePattern": "^billed goods that came back are credited once, for what they were billed at$"
       },
       "kills": [
@@ -114,9 +104,7 @@
       "original": "if (drafts.length)\n        blocked.set(",
       "replacement": "if (drafts.length > 1000)\n        blocked.set(",
       "test": {
-        "files": [
-          "test/postgres/return-credit.test.ts"
-        ],
+        "files": ["test/postgres/return-credit.test.ts"],
         "namePattern": "^billed goods that came back are credited once, for what they were billed at$"
       },
       "kills": [
@@ -134,9 +122,7 @@
       "original": "if (answer.problem !== null) return refused(answer.problem);",
       "replacement": "if (answer.problem !== null) continue;",
       "test": {
-        "files": [
-          "test/postgres/return-credit-edges.test.ts"
-        ],
+        "files": ["test/postgres/return-credit-edges.test.ts"],
         "namePattern": "^what came back is credited where it was billed, and never twice$"
       },
       "kills": [
@@ -154,9 +140,7 @@
       "original": "const taken = l.cents < room ? l.cents : room;",
       "replacement": "const taken = room > 0n ? l.cents : 0n;",
       "test": {
-        "files": [
-          "test/postgres/return-credit-edges.test.ts"
-        ],
+        "files": ["test/postgres/return-credit-edges.test.ts"],
         "namePattern": "^what came back is credited where it was billed, and never twice$"
       },
       "kills": [
@@ -174,9 +158,7 @@
       "original": "    if (drafts.length && !request.lock)\n      notes.push(...(await typedCredits(r, drafts)));",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/return-credit-edges.test.ts"
-        ],
+        "files": ["test/postgres/return-credit-edges.test.ts"],
         "namePattern": "^what came back is credited where it was billed, and never twice$"
       },
       "kills": [
@@ -194,9 +176,7 @@
       "original": "b.day.localeCompare(a.day) ||\n          b.number.length - a.number.length ||\n          b.number.localeCompare(a.number) ||",
       "replacement": "a.day.localeCompare(b.day) ||\n          a.number.length - b.number.length ||\n          a.number.localeCompare(b.number) ||",
       "test": {
-        "files": [
-          "test/postgres/return-credit-edges.test.ts"
-        ],
+        "files": ["test/postgres/return-credit-edges.test.ts"],
         "namePattern": "^what came back is credited where it was billed, and never twice$"
       },
       "kills": [
@@ -214,9 +194,7 @@
       "original": "r.binding.credit.credits.invoice.live.includes(i.state)",
       "replacement": "i.state !== 'none'",
       "test": {
-        "files": [
-          "test/postgres/return-credit-left-out.test.ts"
-        ],
+        "files": ["test/postgres/return-credit-left-out.test.ts"],
         "namePattern": "^what is not credited is said, and nothing is guessed$"
       },
       "kills": [
@@ -234,9 +212,7 @@
       "original": "claim.source === host.revision",
       "replacement": "claim.source !== null",
       "test": {
-        "files": [
-          "test/postgres/return-credit-left-out.test.ts"
-        ],
+        "files": ["test/postgres/return-credit-left-out.test.ts"],
         "namePattern": "^what is not credited is said, and nothing is guessed$"
       },
       "kills": [
@@ -254,9 +230,7 @@
       "original": "AND ${s.company(entity)}=$3::uuid\n            AND ${where(at)}",
       "replacement": "AND $3::uuid IS NOT NULL\n            AND ${where(at)}",
       "test": {
-        "files": [
-          "test/postgres/return-credit-left-out.test.ts"
-        ],
+        "files": ["test/postgres/return-credit-left-out.test.ts"],
         "namePattern": "^what is not credited is said, and nothing is guessed$"
       },
       "kills": [
@@ -274,9 +248,7 @@
       "original": "    refused(NO_RIGHT);",
       "replacement": "    void NO_RIGHT;",
       "test": {
-        "files": [
-          "test/postgres/return-credit-left-out.test.ts"
-        ],
+        "files": ["test/postgres/return-credit-left-out.test.ts"],
         "namePattern": "^what is not credited is said, and nothing is guessed$"
       },
       "kills": [
@@ -294,9 +266,7 @@
       "original": "          ofCredits(\n            words,",
       "replacement": "          ofCredits(\n            amountCreditSentence(\n              [{ number: pair.by.number, cents: pair.by.cents }],\n              '1',\n            ),",
       "test": {
-        "files": [
-          "test/postgres/return-credit-money.test.ts"
-        ],
+        "files": ["test/postgres/return-credit-money.test.ts"],
         "namePattern": "^money without a quantity is taken off once, and every way out works$"
       },
       "kills": [
@@ -314,9 +284,7 @@
       "original": "if (problem !== null) return refused(sayFor([problem], told)[0]!.text);",
       "replacement": "if (problem !== null) continue;",
       "test": {
-        "files": [
-          "test/postgres/return-credit-money.test.ts"
-        ],
+        "files": ["test/postgres/return-credit-money.test.ts"],
         "namePattern": "^money without a quantity is taken off once, and every way out works$"
       },
       "kills": [
@@ -339,9 +307,7 @@
       "original": "for (const part of parts) lowered(part, part.cents);",
       "replacement": "",
       "test": {
-        "files": [
-          "test/unit/return-credit.test.ts"
-        ],
+        "files": ["test/unit/return-credit.test.ts"],
         "namePattern": "^an amount counts for the line, on whichever invoice it stands$"
       },
       "kills": [
@@ -359,9 +325,7 @@
       "original": "    await this.#returnedQuantity(\n      client,\n      request,\n      binding.item,\n      prepared.company,\n      prepared.recordId,\n    );",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/return-credit-money.test.ts"
-        ],
+        "files": ["test/postgres/return-credit-money.test.ts"],
         "namePattern": "^money without a quantity is taken off once, and every way out works$"
       },
       "kills": [
@@ -379,9 +343,7 @@
       "original": "if (here > room)",
       "replacement": "if (here > room && !line.lineId)",
       "test": {
-        "files": [
-          "test/postgres/return-credit-money.test.ts"
-        ],
+        "files": ["test/postgres/return-credit-money.test.ts"],
         "namePattern": "^money without a quantity is taken off once, and every way out works$"
       },
       "kills": [
@@ -399,9 +361,7 @@
       "original": "!found?.plan.anythingBack ||\n        !(await readsInvoices(",
       "replacement": "!found?.plan.anythingBack ||\n        !(await ((..._: unknown[]) => Promise.resolve(true))(",
       "test": {
-        "files": [
-          "test/postgres/return-credit-left-out.test.ts"
-        ],
+        "files": ["test/postgres/return-credit-left-out.test.ts"],
         "namePattern": "^what is not credited is said, and nothing is guessed$"
       },
       "kills": [
@@ -419,9 +379,7 @@
       "original": "const bySlip = lines.some((line) => line.out !== undefined);",
       "replacement": "const bySlip = lines.some((line) => line.out === -1n);",
       "test": {
-        "files": [
-          "test/unit/return-credit.test.ts"
-        ],
+        "files": ["test/unit/return-credit.test.ts"],
         "namePattern": "^a line billed by its slip is credited for what came back of that slip$"
       },
       "kills": [
@@ -439,9 +397,7 @@
       "original": "used: used > 0n };",
       "replacement": "used: false };",
       "test": {
-        "files": [
-          "test/postgres/return-credit-slips.test.ts"
-        ],
+        "files": ["test/postgres/return-credit-slips.test.ts"],
         "namePattern": "^what came back is credited on the bill of its own slip$"
       },
       "kills": [
@@ -459,9 +415,7 @@
       "original": "    for (const row of rows) found.add(row.bill);\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/return-credit.test.ts"
-        ],
+        "files": ["test/postgres/return-credit.test.ts"],
         "namePattern": "^billed goods that came back are credited once, for what they were billed at$"
       },
       "kills": [
@@ -479,9 +433,7 @@
       "original": "if (blocked && row.kept && !row.returned) {",
       "replacement": "if (blocked && row.kept) {",
       "test": {
-        "files": [
-          "test/postgres/bill-taken-credits.test.ts"
-        ],
+        "files": ["test/postgres/bill-taken-credits.test.ts"],
         "namePattern": "^BILL-TAKEN-1: a credited quantity is billable again only when it is sent again$"
       },
       "kills": [
@@ -499,9 +451,7 @@
       "original": "const cents = above0(min(one.cents, rest));",
       "replacement": "const cents = 0n;",
       "test": {
-        "files": [
-          "test/postgres/return-credit-rest.test.ts"
-        ],
+        "files": ["test/postgres/return-credit-rest.test.ts"],
         "namePattern": "^what a bill cannot give back is named, and an open amount is asked for first$"
       },
       "kills": [
@@ -524,9 +474,7 @@
       "original": "      if (at(amount.credit) >= at(one.credit)) continue;\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/return-credit-rest.test.ts"
-        ],
+        "files": ["test/postgres/return-credit-rest.test.ts"],
         "namePattern": "^what a bill cannot give back is named, and an open amount is asked for first$"
       },
       "kills": [
@@ -549,9 +497,7 @@
       "original": "sayFor([problem], told)[0]!.text",
       "replacement": "problem.text",
       "test": {
-        "files": [
-          "test/postgres/return-credit-rest.test.ts"
-        ],
+        "files": ["test/postgres/return-credit-rest.test.ts"],
         "namePattern": "^what a bill cannot give back is named, and an open amount is asked for first$"
       },
       "kills": [
@@ -569,9 +515,7 @@
       "original": "'::text),0)>0 AND NOT',",
       "replacement": "'::text),0)<0 AND NOT',",
       "test": {
-        "files": [
-          "test/postgres/merge-taken.test.ts"
-        ],
+        "files": ["test/postgres/merge-taken.test.ts"],
         "namePattern": "^goods taken and not billed keep a customer from being merged away$"
       },
       "kills": [
@@ -625,9 +569,7 @@
       "original": "openOn(one.invoiceId) && one.cents > one.full",
       "replacement": "openOn(one.invoiceId) && one.cents > one.full * 1000n",
       "test": {
-        "files": [
-          "test/unit/return-credit.test.ts"
-        ],
+        "files": ["test/unit/return-credit.test.ts"],
         "namePattern": "^(while a draft is lowered|drafts that stay open)"
       },
       "kills": [
@@ -676,9 +618,7 @@
       "original": "if (own.length)",
       "replacement": "if (own.length > 1000)",
       "test": {
-        "files": [
-          "test/postgres/merge-credits-owed.test.ts"
-        ]
+        "files": ["test/postgres/merge-credits-owed.test.ts"]
       },
       "kills": [
         {
@@ -695,9 +635,7 @@
       "original": "        now.confirmation.digest !== pair.digest ||",
       "replacement": "        planPart(now.confirmation.digest) !== planPart(pair.digest) ||",
       "test": {
-        "files": [
-          "test/postgres/merge-credits-owed.test.ts"
-        ]
+        "files": ["test/postgres/merge-credits-owed.test.ts"]
       },
       "kills": [
         {
@@ -714,9 +652,7 @@
       "original": "          : null,\n      );",
       "replacement": "          : own.map(({ currency, cents }) => `${currency} ${centsText(cents)}`).join(' and '),\n      );",
       "test": {
-        "files": [
-          "test/postgres/merge-credits-owed.test.ts"
-        ]
+        "files": ["test/postgres/merge-credits-owed.test.ts"]
       },
       "kills": [
         {
