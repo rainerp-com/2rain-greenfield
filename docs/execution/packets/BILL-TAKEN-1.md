@@ -36,7 +36,7 @@ Branch `packet/BILL-TAKEN-1`; `packet/BATCH-253` 3fe4ec9f6, `claude/older-contro
 
 ## For the join
 - **INVOICE-WORDS-1** must call `takenDescription` (`docgen-taken.ts`): the one place that words a drafted line. The sentence for `openItem.lineSourceChanged` and typed words that a press replaces are its work too; with LOT-SERIAL-2 the number of a drill belongs in it.
-- Numbers are provisional: migration 0260, readers 174 (operation) and 176 (surface) on batch 260, shards 271 to 273. A later migration must wrap `open_item_post_facts` and `open_item_post_plan`, never replace them.
+- Numbers are provisional: migration 0261, readers 176 (operation) and 178 (surface) on batch 260, shards 275 to 280. A later migration must wrap `open_item_post_facts` and `open_item_post_plan`, never replace them.
 - **RETURN-PART-2:** `left` (`editedLines`, `docgen-bill.ts`) must also take off "No, not owed". **RETURN-CREDIT-1, MERGE-RECORDS-1 and BILL-LINES-STAGE-1** are joined: see RETURN-CREDIT-1.md, which also changed the advice of claim 3 (what to void where nothing is left to credit). **GENERATE-POOL-1:** add this press and the page's table to its pool-of-one test.
 
 ## Migration and grants

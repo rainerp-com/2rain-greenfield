@@ -2,8 +2,8 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/RETURN-CREDIT-1`; it carries BILL-TAKEN-1 and stands on `packet/BATCH-260` @@BASE@@. Critical: money, and BILL-TAKEN-1's migration, **0260** `supplied_quantity_claims`. No permission, role, change kind or AI exception. Review rounds 1 (8f4e257c0), 2 (b30e1ad74) and 3 (e5c94825b), all REVISE, are answered.
-**Numbers, provisional:** operation reader **174** (a credit's quantity), surface **175** (the credit button) and **176** (billed by what was taken): above every family there, whose highest is ONE-DOOR-1's operation 173. No two names from 140 on share a number. Shards 270 to 275.
+Branch `packet/RETURN-CREDIT-1`; it carries BILL-TAKEN-1 and stands on `packet/BATCH-260` 6fb46e93d. Critical: money, and BILL-TAKEN-1's migration, **0261** `supplied_quantity_claims`. No permission, role, change kind or AI exception. Review rounds 1 (8f4e257c0), 2 (b30e1ad74), 3 (e5c94825b) and 4 (ad7705d38), all REVISE, are answered.
+**Numbers, provisional:** operation reader **176** (a credit's quantity), surface **177** (the credit button) and **178** (billed by what was taken): above every family on that tip, whose highest is 175. Shards 275 to 280.
 
 ## Start
 - **Exists:** "Put back" names the billed lines; a credit note takes back chosen invoice lines, never more than was billed (0241); a button of a record that makes another. **Missing:** nobody joined them.
@@ -13,7 +13,7 @@ Branch `packet/RETURN-CREDIT-1`; it carries BILL-TAKEN-1 and stands on `packet/B
 1. After a return is confirmed, "Draft a credit for what came back" stands on the order and the return: one DRAFT credit note per invoice, one line per billed line, at the price it was billed at. The review shows it first; nothing is issued, refunded or used.
 2. **Cents.** The part due for all that is credited so far (half up), less the part before; the last part takes exactly the rest.
 3. **Never a second credit for the same goods.** Worked out again under the locks. The BUTTON never drafts more than came back, and its draft is refused at Issue when it no longer holds. A PERSON may credit goods the customer keeps: the review says how many are still out, never more than was billed, and nothing more is proposed when they come back.
-4. **An amount without a quantity** is money whose goods nobody stated. It counts for the ORDER LINE, on whichever invoice it stands, and is taken off once: on its own invoice first, the rest on the next one proposed. The way out ("void it and give it again with the quantity 2 ...") is said only while no credit was lowered by it; after that "CN-2 was lowered by 36.00 because CN-1 had already given that back."
+4. **An amount without a quantity** is money whose goods nobody stated. It counts for the ORDER LINE, on whichever invoice it stands, and is taken off once: on its own invoice first, the rest on the next one proposed. The way out ("void it and give it again with the quantity 2 ...") is said only while no credit was lowered by it. **Whether anything is left to credit is asked of the bills the GOODS are on** (round 4): CB-1 2 for 10.00, CB-2 3 for 15.00, 10.00 given on CB-1, 2 of CB-2 back. The page said "do the same: nothing else of that line is left to credit", which cost a customer with a true price reduction 10.00; now it says "credit the 2 by quantity", and 20.00 are given. After a use "CN-2 was lowered by 36.00 because CN-1 had already given that back."
 5. **What a bill cannot give back is named, before the yes** (round 2, defect 1). Page, review of the press and review of the draft: "CAD 5.00 of these goods cannot be credited on CB-2, because CN-1 took 5.00 there that was taken off for goods of CB-1. Credit CAD 5.00 on CB-1 without a quantity as well." Given first, the draft says "CN-4 gave that back already: leave CN-4 as it is." The button does not draft that second credit. It stays named until it is given, and nothing says "nothing left to credit".
    **One lowered draft at a time** (round 3): while an open draft of a line was lowered, or while the bill that has an open draft is to give what this one cannot, nothing more of the line is drafted on any bill: "CB-2 has an open draft credit already ... Issue or remove it first". So the order in which drafts are issued changes nothing.
 6. **One rule says which amount is open** (round 2, defect 2): `loweredCredits`, with the day and time of each credit, for the button, the billing press and the order page. An amount given after a lower credit is open and is named; one used in part is told with what it has left. **A credit is advised only where one can be given** (round 3): where the bill has nothing left, or an open amount covers the goods, page and press say "Nothing is left there to credit for the 1 that came back. Void CN-2 first, then CN-1, and then credit all that came back again by quantity." An open amount on ANOTHER bill of the line is named by the press beside its advice; the way out names the bill of the goods when the credit stands on another.
@@ -21,7 +21,7 @@ Branch `packet/RETURN-CREDIT-1`; it carries BILL-TAKEN-1 and stands on `packet/B
 8. **Which bill.** By slip (`taken`): the bill of the slip the goods were on, also when they left again on a new slip, which is billed by itself. Billed whole: the newest first; goods sent again are on the same bill and are not credited. A line changed after it was billed is left to a person.
 9. Typed credits of the customer are named before the draft (CREDIT-USED-ELSEWHERE-1); they warn only.
 10. A person who may not read the invoice, its lines or their amounts gets no button, sentence or figure.
-11. **Merging records.** A finished order billed by what was taken is open while a slip line has goods out that no issued bill holds; a cancelled one is not, because no button bills it. **A credit still owed is named before Confirm, not refused** (round 3): "Billed goods came back and are not credited yet on Order M (CAD 10.00). Credit them first ...". Refusing would be a dead end: goods settled by a typed credit, or kept by agreement, could never be cleared. Goods that come back between the page and the yes are shown first.
+11. **Merging records.** A finished order billed by what was taken is open while a slip line has goods out that no issued bill holds; a cancelled one is not, because no button bills it. **A credit still owed is named before Confirm, not refused** (round 3): "Billed goods came back and are not credited yet on Order M (CAD 10.00). Credit them first ...". Refusing would be a dead end: goods settled by a typed credit, or kept by agreement, could never be cleared. Goods that come back between the page and the yes are shown first. Who may not read the invoices reads only "Something is still open on Order M that you may not see" (round 4): no figure, and not that goods came back.
 
 | By slip at 5.00: CB-1 7 for 35.00, CB-2 3 for 15.00 | on CB-1 | on CB-2 | given | goods |
 |---|---|---|---|---|
@@ -43,9 +43,15 @@ Each line links the INVOICE LINE, holds the amount, and the credit's own Quantit
 - **Billed by slip:** `covered` holds the slip line; a quantity that is not what is out counts as changed; the stage's refusal stands after the taken units are collected. `unbilled-lines-read.ts` finds `$taken` claims, compares them with what is out, gives Cancel the amount of slips nobody billed ("Not billed yet: CAD 35.00"), and never takes this button for clocked time.
 - **Ticked stages** reach the button that bills what was taken, from the Builder, Customize and the assistant. `total` and `states` are named, so neither can take the other's place. Found here: Customize's question for the line total lost the ticked stages.
 - `neverCancelled` stands in `gateOf`, for whole lines and slips. `credit: 'generatedTarget'`, `cautions`, `earlyNotice` and `billStops` are kept. "Cancel and Bill lines at the same moment" ran again.
-- **INVOICE-WORDS-1** must take this end, not b30e1ad74. PART-FOR-JOB-1 may take 0260 first: then this migration moves up.
 
-## Controls (`test/evidence/RETURN-CREDIT-1.expected-red.json`, 34)
+## Join notes for those who come later (from review round 4)
+- **INVOICE-WORDS-1** must take this end, not b30e1ad74. Git leaves two copies of the migration, `0255_` and the new one: keep the new one only. Its reader goes above 178. Keep both wordings for lines taken off a draft ("Removed ... taken on <slip>" and its quoted words).
+- **FREIGHT-COST-1:** its migration 0260 and operation reader 174 clash without a git conflict. Compare the SQL bodies of both migrations.
+- **SERVICE-DUE-1:** its operation reader is 179; if this packet joins later, 176 must go above it. Both add to the merge preview (`dueHistory`, `creditsOwed`): check that Confirm still compares both.
+- **READ-RIGHT-1:** the drafts are read by the type's own `_get`; on a booked type use its shared read rule, then run the rights tests again.
+- **STEPS-1, silent:** a step accepts "Bill what was taken" without anybody deciding it, and "make the slip, then bill it" can never bill that slip (a Ready slip has taken nothing): refuse it in words at design time, or bill only slips confirmed before, with a test. The credit button gets the refusal about clocked time, which is untrue for it. The press takes its locks in its own order (button key, then order lines): inside a step they follow the steps' one order, and no right is asked on a second connection. Its migration 0260 clashes.
+
+## Controls (`test/evidence/RETURN-CREDIT-1.expected-red.json`, 36)
 @@CONTROLS@@
 
 ## Gates (sandbox PostgreSQL 16 en_US.UTF-8, Chromium, Node 22.22.2)
@@ -62,6 +68,7 @@ Hosted CI and the full matrix; a real model drafting the box. Two invoices of on
 5. `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/return-credit-rest.test.ts` (3 minutes).
 
 ## Follow-ups
+- From review round 4, all loud or by reading: the way out can name a bill with nothing left beside the right one (that credit is refused); the billing press does not mention an amount on another bill that is used in part (the review of the credit does); after somebody changes the invoice of a draft credit and leaves its lines, the press may say "Nothing is drafted" without naming the draft.
 - After a void one cent can be missing (74.48 for 74.49; the page names it). A fee kept first and an amount given later cancel out without a word; rarely the named rest contains such a fee. Never more than the goods were billed at.
 - The billing press reads issued credits only, not an open draft. By slip, "2 of 2 that came back are on a credit note already" counts credited goods that are still out.
 - The merge names a credit only where the design has the credit button, and not for a line changed after it was billed. A second record type billed onto the same invoice type gets the button only with another box.
