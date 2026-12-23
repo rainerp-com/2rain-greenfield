@@ -510,6 +510,11 @@
       "kills": [
         {
           "file": "test/unit/booked-record-draft.test.ts",
+          "name": "a booking limit set after a price rule says that the charges do not follow it",
+          "expected": "undefined !== 2"
+        },
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
           "name": "review B2: charges are generated only where the unit is booked, and once it is closed",
           "expected": "charges can be generated in other stages"
         }
