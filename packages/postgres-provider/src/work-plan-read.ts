@@ -417,6 +417,8 @@ export async function planAroundDiary(
     axis.resolveBoundary(
       Date.parse(workDayAfter(frame.today, n) + 'T00:00:00Z'),
     );
+  /** Where each piece of work is done: a booking elsewhere is not its work. */
+  const placeOf = new Map(facts.work.map((w) => [w.recordId, w.resourceId]));
   const lastShown = frame.days.length ? index.get(frame.days.at(-1)!)! : 0;
   for (;;) {
     const placed = placeWork(facts, frame, { spans, down });
@@ -462,7 +464,15 @@ export async function planAroundDiary(
           if (to > from)
             spans.set(resourceId, [
               ...(spans.get(resourceId) ?? []),
-              { ...span, from, until: to },
+              {
+                ...span,
+                from,
+                until: to,
+                work:
+                  span.work !== null && placeOf.get(span.work) === resourceId
+                    ? span.work
+                    : null,
+              },
             ]);
         }
         for (const id of answer.down) down.add(id);

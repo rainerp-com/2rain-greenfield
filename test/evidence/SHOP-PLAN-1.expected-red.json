@@ -235,6 +235,24 @@
           "expected": "'a',\\n\\+ +4"
         }
       ]
+    },
+    {
+      "name": "shop-plan-booked-elsewhere",
+      "claim": "A record’s booking of another machine is never counted as its work here. Red: any booking of the record is taken as its fixed time.",
+      "file": "packages/postgres-provider/src/work-plan-read.ts",
+      "original": "span.work !== null && placeOf.get(span.work) === resourceId",
+      "replacement": "span.work !== null",
+      "test": {
+        "files": ["test/unit/work-plan-read.test.ts"],
+        "namePattern": "^a booking of another machine is that machine’s time, never work done here$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/work-plan-read.test.ts",
+          "name": "a booking of another machine is that machine’s time, never work done here",
+          "expected": "2026-11-04"
+        }
+      ]
     }
   ]
 }

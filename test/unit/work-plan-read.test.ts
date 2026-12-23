@@ -198,6 +198,34 @@ test('the diary is read only as far as the plan reaches, and each hour counts on
   assert.equal(long.asked.length, 2);
 });
 
+test('a booking of another machine is that machine’s time, never work done here', async () => {
+  const two = facts([row('a', '6')], {
+    resources: ['saw', 'press'].map((recordId) => ({
+      recordId,
+      label: recordId,
+      atOnce: null,
+      hours: null,
+    })),
+  });
+  const page = (await planAroundDiary(two, () =>
+    Promise.resolve({
+      down: [],
+      spans: [
+        {
+          resourceId: 'press',
+          from: at('2026-11-04T08:00:00Z'),
+          until: at('2026-11-04T14:00:00Z'),
+          whole: false,
+          work: 'a',
+        },
+      ],
+    }),
+  )) as WorkPlanPage;
+  assert.equal(page.lines[0]!.start, '2026-11-02');
+  const press = page.rows.find((r) => r.recordId === 'press')!;
+  assert.deepEqual([press.days[2]!.other / H, press.days[2]!.work], [6, []]);
+});
+
 test('a refused or cut reading of the diary leaves no plan', async () => {
   for (const reason of ['bookingsHidden', 'tooManyBookings'] as const)
     assert.equal(
