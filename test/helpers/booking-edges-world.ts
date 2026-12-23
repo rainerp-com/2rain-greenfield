@@ -77,7 +77,8 @@ export function edgesRelease(
   const steps = blocked
     ? more.map((change) => {
         if (change.kind !== 'addLinkedStep') return change;
-        const { keeps: _keeps, ...silent } = change;
+        const silent = { ...change };
+        delete silent.keeps;
         return silent;
       })
     : more;

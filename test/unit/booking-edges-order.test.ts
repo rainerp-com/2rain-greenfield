@@ -553,7 +553,7 @@ test('the stages that stop bookings and a step between them give the same design
             : 'After this the jobs no longer has the fleet units: it passes it on as it stands, for whoever may bring it back.'
         } This counts from the next time somebody does it.`,
       ),
-      told,
+      `the approver does not read what the list changes: ${told}`,
     );
     // Steps the list does not touch are not named.
     assert.doesNotMatch(told, /“Bring back” on Jobs/u);

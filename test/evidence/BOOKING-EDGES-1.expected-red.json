@@ -791,6 +791,132 @@
           "expected": "a record was given a unit without having been opened about it"
         }
       ]
+    },
+    {
+      "name": "be-customer-answer-not-told",
+      "file": "db/migrations/0238_record_holds.sql",
+      "claim": "The customer's answer tells what the record has: without the line a unit in repair is nobody's after its customer answered, and a press by hand makes it bookable.",
+      "original": "  PERFORM north_star_internal.record_hold_answered(t,e,platform.document_app(t,e,g.release_id),storage,g.entity_id,g.record_id,operation);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/booking-edges-customer.test.ts"],
+        "namePattern": "a job whose customer answers still has its unit, and lets go of it when the answer cancels the job"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-customer.test.ts",
+          "name": "a job whose customer answers still has its unit, and lets go of it when the answer cancels the job",
+          "expected": "a unit in repair was freed by hand after its customer answered"
+        }
+      ]
+    },
+    {
+      "name": "be-customer-cancel-keeps",
+      "file": "db/migrations/0238_record_holds.sql",
+      "claim": "An answer that cancels the record lets go of what it has.",
+      "original": "holder_type, holder, operation, ends); END $$;",
+      "replacement": "holder_type, holder, operation, false); END $$;",
+      "test": {
+        "files": ["test/postgres/booking-edges-customer.test.ts"],
+        "namePattern": "a job whose customer answers still has its unit, and lets go of it when the answer cancels the job"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-customer.test.ts",
+          "name": "a job whose customer answers still has its unit, and lets go of it when the answer cancels the job",
+          "expected": "a job the customer cancelled still has its unit"
+        }
+      ]
+    },
+    {
+      "name": "be-mover-does-not-tell",
+      "file": "db/migrations/0238_record_holds.sql",
+      "claim": "A door that moves a record without telling what it has does not pass the census of record movers.",
+      "original": "  PERFORM north_star_internal.record_hold_answered(t,e,platform.document_app(t,e,g.release_id),storage,g.entity_id,g.record_id,operation);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/architecture/record-state-writers.test.ts"],
+        "namePattern": "every mover of a record tells what that record has, or says why it never has anything"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/record-state-writers.test.ts",
+          "name": "every mover of a record tells what that record has, or says why it never has anything",
+          "expected": "a mover does not tell what its record has"
+        }
+      ]
+    },
+    {
+      "name": "be-list-asks-nobody",
+      "file": "packages/customization/src/apply.ts",
+      "claim": "A list of stages that leaves open who has a unit after a step in use is refused where it is saved, whoever wrote it.",
+      "original": "      const undecided =\n        askedBefore &&",
+      "replacement": "      const undecided =\n        false &&\n        askedBefore &&",
+      "test": {
+        "files": ["test/unit/booking-edges-order.test.ts"],
+        "namePattern": "a list that leaves the meaning of a step in use open is refused by name, whoever wrote it; a live one is in nobody’s way"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-edges-order.test.ts",
+          "name": "a list that leaves the meaning of a step in use open is refused by name, whoever wrote it; a live one is in nobody’s way",
+          "expected": "nobody was asked"
+        }
+      ]
+    },
+    {
+      "name": "be-list-answer-lost",
+      "file": "packages/customization/src/booking-rules.ts",
+      "claim": "The owner's answer given with the list reaches the step: without it a repair holds or passes on its unit by the order of two changes.",
+      "original": "          if (answer.keeps) step.keeps = true;",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/booking-edges-order.test.ts"],
+        "namePattern": "the stages that stop bookings and a step between them give the same design in either order, with the owner’s answer"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-edges-order.test.ts",
+          "name": "the stages that stop bookings and a step between them give the same design in either order, with the owner’s answer",
+          "expected": "the order of two changes decides whether a repair has its unit"
+        }
+      ]
+    },
+    {
+      "name": "be-list-change-unread",
+      "file": "packages/customization/src/render.ts",
+      "claim": "The approver of a list reads every step in use whose meaning it changes, with its answer.",
+      "original": "      lines.push(...holdChange(stepId));\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/booking-edges-order.test.ts"],
+        "namePattern": "the stages that stop bookings and a step between them give the same design in either order, with the owner’s answer"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-edges-order.test.ts",
+          "name": "the stages that stop bookings and a step between them give the same design in either order, with the owner’s answer",
+          "expected": "the approver does not read what the list changes"
+        }
+      ]
+    },
+    {
+      "name": "be-closed-hire-keeps",
+      "file": "apps/web/src/customize-screen.ts",
+      "claim": "The form proposes that a record keeps a unit only when a later action of it still moves that unit.",
+      "original": "  const goesOn = move.movesLater?.includes(step.link) === true;",
+      "replacement": "  const goesOn = true;",
+      "test": {
+        "files": ["test/unit/booking-edges.test.ts"],
+        "namePattern": "the assistant and the form draft the same two changes from the listed choices"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-edges.test.ts",
+          "name": "the assistant and the form draft the same two changes from the listed choices",
+          "expected": "a finished record is proposed to keep its unit"
+        }
+      ]
     }
   ]
 }

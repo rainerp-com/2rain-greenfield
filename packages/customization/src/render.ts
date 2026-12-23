@@ -3040,7 +3040,8 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
   // Its answer about who has the record (BOOKING-EDGES-1) is read below.
   const same = (a: Step, b: Step) => {
     const bare = (one: Step) => {
-      const { keeps: _keeps, ...rest } = one;
+      const rest = { ...one };
+      delete rest.keeps;
       return canonicalize(rest);
     };
     return bare(a) === bare(b);

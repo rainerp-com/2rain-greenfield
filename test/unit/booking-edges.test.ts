@@ -781,13 +781,13 @@ test('the assistant and the form draft the same two changes from the listed choi
   // job moves the unit, so no is proposed: a finished job would keep it.
   const alone = await screen(submitted, further);
   assert.equal(alone.drafts.length, 0, 'drafted without the owner’s word');
-  assert.match(alone.html, /value="no" checked/u);
   assert.match(alone.html, /With yes, the Jobs has it until/u);
   assert.doesNotMatch(
     alone.html,
     /value="yes" checked/u,
     'a finished record is proposed to keep its unit',
   );
+  assert.match(alone.html, /value="no" checked/u);
   // With “Check passed” bringing it back, yes.
   const gives = authored(
     applyCustomizationPatches(withCheck(), [
