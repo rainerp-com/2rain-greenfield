@@ -139,44 +139,55 @@ export function chatClient(f: BrowserStaffFixture, handle: string) {
       ...changed,
     }))
       if (value !== undefined) headers[name] = value;
-    const done = new Promise<{ status: number; text: string; events: Seen[] }>(
-      (resolve, reject) => {
-        const call = request(
-          {
-            hostname: options.address ?? '127.0.0.1',
-            port: erp.port,
-            servername: erp.hostname,
-            agent: false,
-            ca: f.ca,
-            path: options.path ?? '/?assistant=' + action,
-            method: 'POST',
-            headers,
-          },
-          (res) => {
-            status = res.statusCode!;
-            let text = '';
-            let line = '';
-            res.setEncoding('utf8');
-            res.on('data', (part: string) => {
-              text += part;
-              line += part;
-              let end;
-              while ((end = line.indexOf('\n')) >= 0) {
-                const event = JSON.parse(line.slice(0, end)) as Seen;
-                line = line.slice(end + 1);
-                events.push(event);
-                for (const w of waiting)
-                  if (w.type === event.type) w.found(event);
-              }
-            });
-            res.on('error', reject);
-            res.on('end', () => resolve({ status, text, events }));
-          },
-        );
-        call.on('error', reject);
-        call.end(JSON.stringify(body));
-      },
-    );
+    const done = new Promise<{
+      status: number;
+      text: string;
+      events: Seen[];
+      /** Which of the fixture's servers answered. */
+      instance: string;
+    }>((resolve, reject) => {
+      const call = request(
+        {
+          hostname: options.address ?? '127.0.0.1',
+          port: erp.port,
+          servername: erp.hostname,
+          agent: false,
+          ca: f.ca,
+          path: options.path ?? '/?assistant=' + action,
+          method: 'POST',
+          headers,
+        },
+        (res) => {
+          status = res.statusCode!;
+          let text = '';
+          let line = '';
+          res.setEncoding('utf8');
+          res.on('data', (part: string) => {
+            text += part;
+            line += part;
+            let end;
+            while ((end = line.indexOf('\n')) >= 0) {
+              const event = JSON.parse(line.slice(0, end)) as Seen;
+              line = line.slice(end + 1);
+              events.push(event);
+              for (const w of waiting)
+                if (w.type === event.type) w.found(event);
+            }
+          });
+          res.on('error', reject);
+          res.on('end', () =>
+            resolve({
+              status,
+              text,
+              events,
+              instance: String(res.headers['x-test-instance']),
+            }),
+          );
+        },
+      );
+      call.on('error', reject);
+      call.end(JSON.stringify(body));
+    });
     return {
       done,
       /** The next event of a kind, while the answer is still being written. */

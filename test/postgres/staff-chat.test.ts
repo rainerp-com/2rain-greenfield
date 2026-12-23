@@ -34,6 +34,19 @@ test('the signed-in chat: only what the person may read, a press before every ch
       );
       const owner = await ownerSession(f);
       const mine = chatClient(f, owner);
+      // A conversation lives in one server, and the balancer keeps a sign-in on
+      // the server it met first. Another sign-in proves something about this
+      // conversation only when it asks that same server.
+      const serverOf = async (handle: string) =>
+        (await chatClient(f, handle).send('history', {}).done).instance;
+      const server = await serverOf(owner);
+      const beside = async (signIn: () => Promise<string>) => {
+        for (let tries = 0; tries < 6; tries += 1) {
+          const handle = await signIn();
+          if ((await serverOf(handle)) === server) return handle;
+        }
+        throw new Error('no other sign-in reached the same server');
+      };
       const page =
         '?' +
         new URLSearchParams({
@@ -144,7 +157,7 @@ test('the signed-in chat: only what the person may read, a press before every ch
       // It is for people who may change the application; for anybody else
       // there is no chat, though the company opened it.
       const second = await anotherApprover(f.pool, f.realm, 'Someone else');
-      const other = await sessionFor(f, second);
+      const other = await beside(() => sessionFor(f, second));
       const theirs = chatClient(f, other);
       assert.equal(
         await panel(other),
@@ -297,7 +310,7 @@ test('the signed-in chat: only what the person may read, a press before every ch
       const history = (client: ReturnType<typeof chatClient>) =>
         client.send('history', { conversation: id, page }).done;
       assert.match((await history(mine)).text, /Renamed\./u);
-      const again = await ownerSession(f);
+      const again = await beside(() => ownerSession(f));
       assert.equal(
         (await history(chatClient(f, again))).status,
         204,
