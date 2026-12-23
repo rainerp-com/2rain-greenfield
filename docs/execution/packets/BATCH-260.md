@@ -10,7 +10,7 @@ Branch `packet/BATCH-260` from `origin/packet/BATCH-259` `eb86cf374`, merged aga
 ## Numbers
 - **Migrations.** None. The highest stays 0259; both schema pictures are batch 259's, unchanged; no function is restated here. Next free: 0260.
 - **Readers.** LINKED_STEP_APPROVAL_OPERATION is **173**, final: above 259's highest of every family (surface 172, operation 163, query 22). TOTALS-KEPT-1 and BILL-LINES-STAGE-1 bring none. Every number of the tree from 140 on, listed once: 140 to 163, 165, 172, 173, each held by one name. What joins later takes 174 or higher in both families.
-- **Shards.** 267, none new; two GitHub jobs of 134 and 133. `totals-kept` moved from 265 to 267 (590 s). `bill-stages` in 265 (530 s), `owner-clicks-bill-stages` in 266 (580 s), `approved-linked-step` in 236 (640 s), `merge-running-time` in 234 (455 s). The fullest is 946 s, as before.
+- **Shards.** 269; 268 and 269 are new; two GitHub jobs of 135 and 134. `totals-kept` alone in 269 (440 s), `approved-linked-step` and `owner-clicks-bill-stages` in 268 (400 s), `bill-stages` in 267 (290 s), `merge-running-time` in 234 (455 s). No shard passes the budget of `test-reachability`.
 - Tables 325, CLASSIFIED 1727: unchanged.
 
 ## Binding notes, answered

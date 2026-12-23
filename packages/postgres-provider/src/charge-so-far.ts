@@ -202,6 +202,13 @@ export function leftOpen(
   limitRead = true,
 ): 'nothing' | 'credit' | undefined {
   if (isChargeStopped(error)) return limitRead ? 'nothing' : undefined;
+  // BATCH-260: the engine's own answer that too much was issued.
+  if (
+    rules === 1 &&
+    error instanceof Error &&
+    error.message === 'billing.negativeDifference'
+  )
+    return 'credit';
   if (
     rules > 1 ||
     !(error instanceof BillingReviewRefusal) ||

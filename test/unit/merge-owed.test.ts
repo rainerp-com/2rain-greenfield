@@ -135,6 +135,11 @@ test('back before the agreed start: nothing is owed, unless an invoice stands or
     'what a second price rule may still charge was taken for billed',
   );
   assert.equal(leftOpen(new Error('lost'), 1, []), undefined);
+  assert.equal(
+    leftOpen(new Error('billing.negativeDifference'), 1, []),
+    'credit',
+    'more was issued than is owed, and that is an answer',
+  );
 });
 
 test('a rule that charges something beside its time is not answered by the refusal of the time', () => {

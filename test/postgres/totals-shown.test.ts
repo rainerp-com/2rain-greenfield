@@ -1,4 +1,4 @@
-// postgres-suite: postgres-268 (estimate 240 s)
+// postgres-suite: postgres-270 (estimate 320 s)
 /**
  * TOTALS-SHOWN-1 on PostgreSQL, clicked in a browser from a company with no
  * records: the owner asks for the total of an order's lines on the Customize
