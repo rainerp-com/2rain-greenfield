@@ -131,7 +131,7 @@ test('a credit without a quantity is money, and settles no goods', () => {
     slipLines: [slip('A', '7', '2')],
     claims: [bill('A', '7', [[null, '1000']])],
   });
-  assert.equal(figures(a).credited, '0');
+  assert.equal(figures(a).credited, '0', 'money settled goods');
   assert.equal(figures(a).overBilled, '2');
   assert.equal(a.moneyBack, 1000n);
   // The same rule as everywhere (`loweredCredits`): given once, not twice.
@@ -158,7 +158,11 @@ test('goods credited and kept by the customer are not billed again', () => {
       claims: [bill('A', '7', [['2', '1000']])],
     }),
   );
-  assert.deepEqual([a.kept, a.toBill, a.overBilled], ['2', '0', '0']);
+  assert.deepEqual(
+    [a.kept, a.toBill, a.overBilled],
+    ['2', '0', '0'],
+    'kept goods are to bill again',
+  );
 });
 
 test('what is not known is said, never 0', () => {
@@ -166,14 +170,14 @@ test('what is not known is said, never 0', () => {
     account({ slipLines: [slip('A', '7')], claims: [bill(null, null)] }),
   );
   for (const key of ['billed', 'credited', 'overBilled', 'kept', 'toBill'])
-    assert.equal(whole[key], 'billedWhole', key);
+    assert.equal(whole[key], 'billedWhole', `whole: ${key}`);
   const hidden = account({
     slipLines: [slip('A', '7')],
     claims: null,
     holds: null,
   });
   for (const key of ['billed', 'credited', 'overBilled', 'kept', 'toBill'])
-    assert.equal(figures(hidden)[key], 'notShown', key);
+    assert.equal(figures(hidden)[key], 'notShown', `hidden: ${key}`);
   assert.equal(hidden.booked.quantity, null);
   assert.equal(hidden.moneyBack, null);
   assert.equal(hidden.apart.billed, null);
@@ -187,11 +191,11 @@ test('two units are never added: 10 BOX less 6 EA is not 4', () => {
   });
   assert.deepEqual(a.asked, { quantity: '10', unit: 'BOX', from: 'line' });
   assert.deepEqual(a.taken, { quantity: '6', unit: 'EA', from: 'slips' });
-  assert.deepEqual(a.toTake, {
-    quantity: null,
-    why: 'otherUnit',
-    from: 'slips',
-  });
+  assert.deepEqual(
+    a.toTake,
+    { quantity: null, why: 'otherUnit', from: 'slips' },
+    'EA were taken off BOX',
+  );
   // Before anything was taken nothing is mixed: 10 BOX are asked.
   assert.deepEqual(account({ lines: [line({ unit: 'BOX' })] }).toTake, {
     quantity: '10',
@@ -225,6 +229,7 @@ test('slips of the item the line named before stand apart, bill and all', () => 
   assert.deepEqual(
     [figures(a).taken, figures(a).billed, figures(a).overBilled],
     ['0', '0', '0'],
+    'goods of another item are counted as this one',
   );
 });
 
@@ -312,7 +317,7 @@ test('whatever happened: out = billed - credited - overBilled + kept + toBill', 
         units(a, 'overBilled') +
         units(a, 'kept') +
         units(a, 'toBill'),
-      JSON.stringify({ slips, claims }),
+      `the figures do not add up: ${JSON.stringify({ slips, claims })}`,
     );
   }
   assert.equal(met.size, 3, 'each kind of difference was met');
