@@ -594,6 +594,18 @@ test('a run commits no write without its audit row, and no call that cannot name
         ),
         'scheduled work wrote without an audit row: public.daily_test_effects',
       );
+      // An audit row that was taken back is no audit row.
+      assert.match(
+        await outcomeOf(
+          withTrustedRequestTransaction(w.runtime, context, async (client) => {
+            await client.query('SAVEPOINT s');
+            await w.audit(client, context);
+            await client.query('ROLLBACK TO SAVEPOINT s');
+            await insert(client);
+          }),
+        ),
+        /^scheduled work wrote without an audit row/u,
+      );
       assert.equal((await w.effects()).length, 0);
       // A read that locks is no write, and a person's write is not asked.
       const lock = (client: pg.PoolClient) =>
@@ -694,7 +706,7 @@ test('a finished item never moves, and the table is out of every login’s reach
       `SELECT p.proname AS name, string_agg(r.rolname, ',' ORDER BY r.rolname) AS to
          FROM pg_proc p JOIN pg_roles r ON r.rolname LIKE 'north_star_%' AND NOT r.rolsuper AND has_function_privilege(r.oid,p.oid,'EXECUTE')
         WHERE p.pronamespace IN ('platform'::regnamespace,'north_star_internal'::regnamespace)
-          AND (p.proname LIKE 'daily\\_%' OR p.proname IN ('standing_work_leased','standing_occurrence_leased','standing_step_guard'))
+          AND (p.proname LIKE 'daily\\_%' OR p.proname IN ('standing_work_leased','standing_occurrence_leased','standing_step_guard','standing_write_recorded'))
         GROUP BY p.proname ORDER BY 1`,
     );
     assert.deepEqual(

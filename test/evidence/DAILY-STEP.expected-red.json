@@ -78,8 +78,8 @@
       "name": "daily-step-schedule-active",
       "claim": "A paused schedule carries no item.",
       "file": "db/migrations/0246_daily_items.sql",
-      "original": "      AND i.lease_until > greatest(s.due_floor, clock_timestamp())\n      AND (s.state = 'active' OR (s.state = 'ended' AND NOT s.owner_ended))); END $$;",
-      "replacement": "      AND i.lease_until > greatest(s.due_floor, clock_timestamp())); END $$;",
+      "original": "      AND i.lease_until > greatest(s.due_floor, clock_timestamp())\n      AND (s.state = 'active' OR (s.state = 'ended' AND NOT s.owner_ended)));",
+      "replacement": "      AND i.lease_until > greatest(s.due_floor, clock_timestamp()));",
       "test": {
         "files": ["test/postgres/daily-step.test.ts"],
         "namePattern": "^(?:another item’s lease, a stale token and an unleased item carry nothing)$"
@@ -312,8 +312,8 @@
       "name": "daily-step-audited-writes-only",
       "claim": "A run commits no write that inserts no audit row.",
       "file": "packages/postgres-provider/src/request-context.ts",
-      "original": "  if (written.length > 0 && !written.includes(AUDIT_TABLE))",
-      "replacement": "  if (written.length < 0)",
+      "original": "  if (written.length > 0)\n    throw new UnauditedRunWriteError(",
+      "replacement": "  if (written.length < 0)\n    throw new UnauditedRunWriteError(",
       "test": {
         "files": ["test/postgres/daily-step.test.ts"],
         "namePattern": "^(?:a run commits no write without its audit row, and no call that cannot name it)$"
@@ -349,7 +349,7 @@
       "claim": "The change document of a run names no person as the one who did or approved it.",
       "file": "db/migrations/0245_standing_authority.sql",
       "original": "    THEN RAISE EXCEPTION 'standing.attribution'; END IF;\n  RETURN NEW; END $$;\nCREATE TRIGGER standing_change_attribution_guard",
-      "replacement": "    THEN NULL; END IF;\n  RETURN NEW; END $$;\nCREATE TRIGGER standing_change_attribution_guard",
+      "replacement": "    THEN NULL; END IF;\n  RETURN NEW; END $$$$;\nCREATE TRIGGER standing_change_attribution_guard",
       "test": {
         "files": ["test/postgres/daily-step.test.ts"],
         "namePattern": "^(?:the change document repeats the run’s attribution and names no other)$"

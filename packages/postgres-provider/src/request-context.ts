@@ -227,9 +227,10 @@ export function withTrustedWriterAttempt<T>(
 }
 
 /**
- * DAILY-STEP: work with nobody present tried to commit a write that inserts no
- * audit row. The database guards a run on that row (0245), so a write without one
- * is outside every guard. The class is refused, not a list of places.
+ * DAILY-STEP: work with nobody present tried to commit a write without the audit
+ * row of an accepted write. The database guards a run on that row (0245), so a
+ * write without one is outside every guard. The class is refused, not a list of
+ * places. A refusal's own audit row may stand alone.
  */
 export class UnauditedRunWriteError extends Error {
   readonly code = 'RUN_WRITE_UNAUDITED' as const;
@@ -255,14 +256,24 @@ async function rowsWritten(
   return new Map(rows.map((row) => [row.name, Number(row.written)]));
 }
 
-function refuseUnauditedRunWrite(
+async function refuseUnauditedRunWrite(
+  client: PoolClient,
   before: ReadonlyMap<string, number>,
-  after: ReadonlyMap<string, number>,
-): void {
-  const written = [...after]
-    .filter(([name, count]) => count > (before.get(name) ?? 0))
+): Promise<void> {
+  // The usual answers without reading every table: it wrote nothing at all, or
+  // its accepted write is on record (0246 `standing_write_recorded`).
+  const { rows } = await client.query<{ settled: boolean }>(
+    `SELECT pg_catalog.pg_current_xact_id_if_assigned() IS NULL
+         OR coalesce(current_setting('north_star.standing_recorded', true), '') = 'yes' AS settled`,
+  );
+  if (rows[0]!.settled) return;
+  const written = [...(await rowsWritten(client))]
+    .filter(
+      ([name, count]) =>
+        name !== AUDIT_TABLE && count > (before.get(name) ?? 0),
+    )
     .map(([name]) => name);
-  if (written.length > 0 && !written.includes(AUDIT_TABLE))
+  if (written.length > 0)
     throw new UnauditedRunWriteError(
       `scheduled work wrote without an audit row: ${written.sort().join(', ')}`,
     );
@@ -326,7 +337,7 @@ async function runTrustedTransaction<T>(
     result = await (write
       ? staffWrites.run(write, () => run(client))
       : run(client));
-    if (before) refuseUnauditedRunWrite(before, await rowsWritten(client));
+    if (before) await refuseUnauditedRunWrite(client, before);
     remainingMilliseconds?.();
     onCommitStart?.();
     await client.query(writerMode === 'rehearsal' ? 'ROLLBACK' : 'COMMIT');

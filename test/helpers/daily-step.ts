@@ -5,6 +5,7 @@
  * `public.daily_test_effects` keyed by the request key, written with its audit row
  * in one transaction, as the application's gateway writes a receipt.
  */
+import { AssertionError } from 'node:assert';
 import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
 
@@ -320,18 +321,34 @@ export async function dailyWorld(
       },
     );
   };
-  const drain = (
+  const drain = async (
     work: DailyWork,
     does: DailyAct = act(),
     options: { maxItemsPerPass?: number } = {},
-  ) =>
-    drainDailyItems(port(), {
-      works: [work],
-      act: does,
-      words: dailyRefusalWords,
-      passBudgetMs: 60_000,
-      ...options,
-    });
+  ) => {
+    // The drain takes a throw for the record's own refusal; a test's failed
+    // assertion inside a step must still fail the test.
+    let broken: AssertionError | undefined;
+    try {
+      return await drainDailyItems(port(), {
+        works: [work],
+        act: async (view, request) => {
+          try {
+            return await does(view, request);
+          } catch (error) {
+            if (error instanceof AssertionError) broken ??= error;
+            throw error;
+          }
+        },
+        words: dailyRefusalWords,
+        passBudgetMs: 60_000,
+        ...options,
+      });
+    } finally {
+      // eslint-disable-next-line no-unsafe-finally
+      if (broken) throw broken;
+    }
+  };
   const items = async (scheduleId: string) =>
     (
       await admin.query<{

@@ -113,6 +113,17 @@ CREATE TRIGGER standing_step_guard BEFORE INSERT ON platform.trust_action_invoca
   WHEN (NEW.outcome = 'SUCCEEDED' AND current_setting('north_star.standing_work', true) LIKE 'item:%')
   EXECUTE FUNCTION north_star_internal.standing_step_guard();
 
+-- A run's transaction that holds an accepted write's audit row says so, for the check
+-- at its commit (request-context.ts). The setting is the transaction's own: it goes
+-- when the row goes, a savepoint taken back included.
+CREATE FUNCTION north_star_internal.standing_write_recorded() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  PERFORM set_config('north_star.standing_recorded', 'yes', true);
+  RETURN NULL; END $$;
+CREATE TRIGGER standing_write_recorded AFTER INSERT ON platform.trust_action_invocations FOR EACH ROW
+  WHEN (NEW.outcome = 'SUCCEEDED' AND current_setting('north_star.standing_authority_id', true) <> '')
+  EXECUTE FUNCTION north_star_internal.standing_write_recorded();
+
 CREATE FUNCTION north_star_internal.daily_stop_words(code text) RETURNS text
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT 'Stopped: ' || CASE code
@@ -309,7 +320,7 @@ $$;
 
 DO $$ DECLARE fn regprocedure; BEGIN
   FOR fn IN SELECT p.oid::regprocedure FROM pg_proc p WHERE p.pronamespace IN ('platform'::regnamespace, 'north_star_internal'::regnamespace)
-      AND (p.proname LIKE 'daily\_%' OR p.proname IN ('standing_work_leased', 'standing_occurrence_leased', 'standing_step_guard')) LOOP
+      AND (p.proname LIKE 'daily\_%' OR p.proname IN ('standing_work_leased', 'standing_occurrence_leased', 'standing_step_guard', 'standing_write_recorded')) LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', fn); END LOOP; END $$;
 GRANT EXECUTE ON FUNCTION platform.daily_items_list(uuid, uuid, date, uuid, text, jsonb), platform.daily_item_claim(timestamptz),
   platform.daily_item_authority(uuid, uuid), platform.daily_item_request(uuid, uuid, jsonb),

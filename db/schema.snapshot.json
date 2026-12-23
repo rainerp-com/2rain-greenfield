@@ -134440,6 +134440,25 @@
     },
     {
       "schema": "north_star_internal",
+      "name": "standing_write_recorded",
+      "identity_arguments": "",
+      "kind": "f",
+      "language": "plpgsql",
+      "owner": "postgres",
+      "result_type": "trigger",
+      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.standing_write_recorded()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$ BEGIN\n  PERFORM set_config('north_star.standing_recorded', 'yes', true);\n  RETURN NULL; END $function$\n",
+      "security_definer": true,
+      "leakproof": false,
+      "strict": false,
+      "returns_set": false,
+      "volatility": "v",
+      "parallel_safety": "u",
+      "cost": 100,
+      "estimated_rows": 0,
+      "configuration": ["search_path=pg_catalog, pg_temp"]
+    },
+    {
+      "schema": "north_star_internal",
       "name": "stock_action_meaning",
       "identity_arguments": "plan jsonb, op text",
       "kind": "f",
@@ -152669,6 +152688,15 @@
     },
     {
       "schema": "north_star_internal",
+      "name": "standing_write_recorded",
+      "identity_arguments": "",
+      "grantor": "postgres",
+      "grantee": "postgres",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_internal",
       "name": "stock_action_meaning",
       "identity_arguments": "plan jsonb, op text",
       "grantor": "postgres",
@@ -167016,6 +167044,15 @@
       "relation": "trust_action_invocations",
       "name": "standing_step_guard",
       "definition": "CREATE TRIGGER standing_step_guard BEFORE INSERT ON platform.trust_action_invocations FOR EACH ROW WHEN (new.outcome = 'SUCCEEDED'::text AND current_setting('north_star.standing_work'::text, true) ~~ 'item:%'::text) EXECUTE FUNCTION north_star_internal.standing_step_guard()",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "platform",
+      "relation": "trust_action_invocations",
+      "name": "standing_write_recorded",
+      "definition": "CREATE TRIGGER standing_write_recorded AFTER INSERT ON platform.trust_action_invocations FOR EACH ROW WHEN (new.outcome = 'SUCCEEDED'::text AND current_setting('north_star.standing_authority_id'::text, true) <> ''::text) EXECUTE FUNCTION north_star_internal.standing_write_recorded()",
       "enabled": "O",
       "deferrable": false,
       "initially_deferred": false
