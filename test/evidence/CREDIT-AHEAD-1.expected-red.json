@@ -179,11 +179,6 @@
           "file": "test/postgres/credit-ahead-amounts.test.ts",
           "name": "a credit note without lines used on the invoice: nothing is drafted beside it",
           "expected": "it was drafted beside a credit already used"
-        },
-        {
-          "file": "test/postgres/credit-ahead-amounts.test.ts",
-          "name": "time billed ahead and not used is given back once, for what it was billed at",
-          "expected": "subtest"
         }
       ]
     },
@@ -202,11 +197,6 @@
           "file": "test/postgres/credit-ahead-amounts.test.ts",
           "name": "credited, then the return turns out later: the difference is billed, and earlier: the rest is credited",
           "expected": "Total CAD 112"
-        },
-        {
-          "file": "test/postgres/credit-ahead-amounts.test.ts",
-          "name": "time billed ahead and not used is given back once, for what it was billed at",
-          "expected": "subtest"
         }
       ]
     },
@@ -225,11 +215,6 @@
           "file": "test/postgres/credit-ahead-amounts.test.ts",
           "name": "credited by hand before: only the rest, and never billed again",
           "expected": "by hand"
-        },
-        {
-          "file": "test/postgres/credit-ahead-amounts.test.ts",
-          "name": "time billed ahead and not used is given back once, for what it was billed at",
-          "expected": "subtest"
         }
       ]
     },
@@ -248,11 +233,6 @@
           "file": "test/postgres/credit-ahead-press.test.ts",
           "name": "an open draft is named, never doubled; one that was removed is drafted anew",
           "expected": "a second draft was offered"
-        },
-        {
-          "file": "test/postgres/credit-ahead-press.test.ts",
-          "name": "a credit for time not used is drafted once, whoever presses and whatever changes",
-          "expected": "subtest"
         }
       ]
     },
@@ -271,11 +251,6 @@
           "file": "test/postgres/credit-ahead-press.test.ts",
           "name": "a draft whose return was corrected since cannot be issued",
           "expected": "Missing expected rejection"
-        },
-        {
-          "file": "test/postgres/credit-ahead-press.test.ts",
-          "name": "a credit for time not used is drafted once, whoever presses and whatever changes",
-          "expected": "subtest"
         }
       ]
     },
@@ -294,11 +269,6 @@
           "file": "test/postgres/credit-ahead-press.test.ts",
           "name": "an invoice of another company is never credited from here",
           "expected": "an invoice of another company was offered"
-        },
-        {
-          "file": "test/postgres/credit-ahead-press.test.ts",
-          "name": "a credit for time not used is drafted once, whoever presses and whatever changes",
-          "expected": "subtest"
         }
       ]
     }

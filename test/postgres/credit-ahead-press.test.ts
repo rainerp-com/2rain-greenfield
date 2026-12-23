@@ -27,6 +27,15 @@ test(
         await confirm();
         await confirm();
         assert.deepEqual(await w.amounts(on), DUE);
+        // And a retry that arrives after the credit was issued.
+        await w.issueCredit(on);
+        const late = await confirm();
+        assert.doesNotMatch(
+          late,
+          /could not|went wrong|unavailable/iu,
+          late.slice(-1500),
+        );
+        assert.deepEqual(await w.amounts(on), DUE);
       });
 
       await t.test(

@@ -406,7 +406,8 @@ export async function executeCredit(
             const now = await planCredit(asked, r, client);
             return {
               ...now,
-              drafts: now.invoices.slice(0, 1).map((one) => ({
+              // Issued since, it names no invoice any more: any ID parses.
+              drafts: [now.invoices[0] ?? { recordId }].map((one) => ({
                 invoiceId: one.recordId,
                 number: '',
                 partyId: one.recordId,
