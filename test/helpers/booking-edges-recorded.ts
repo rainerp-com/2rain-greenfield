@@ -9,7 +9,7 @@
  */
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import test from 'node:test';
+import type { TestContext } from 'node:test';
 
 import {
   openComposedApplicationRuntime,
@@ -72,14 +72,14 @@ export async function refused(
   }
 }
 
+/** The body of one company's test. */
 export function company(
   name: Company,
-  title: string,
   said: RegExp,
   /** Once the platform is upgraded. */
   afterwards?: (service: Service) => Promise<void>,
 ) {
-  test(title, { timeout: 1_200_000 }, async (t) => {
+  return async (t: TestContext) => {
     const { changes, offending } = designs[name];
     const sameRoot = (index: number, root: string) =>
       designs.shipped === shippedNow()
@@ -209,5 +209,5 @@ export function company(
       },
       LINEAGE_INSTALL_VOLUME,
     );
-  });
+  };
 }
