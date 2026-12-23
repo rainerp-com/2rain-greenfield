@@ -31,7 +31,10 @@ import {
   RETURN_VALUE_SENTENCE,
   type BackPosition,
 } from './document-stock-back-cost.js';
-import { InventoryPostingError } from './inventory-posting-error.js';
+import {
+  InventoryPostingError,
+  type InventoryPostingErrorCode,
+} from './inventory-posting-error.js';
 
 export interface Rational {
   n: string;
@@ -139,6 +142,20 @@ function unknown(q: Fraction, reason: string): FrozenCost {
 }
 const invalidPool = 'invalid cost pool';
 const absent = 'receipt cost absent';
+/** The exact opposite: what a merge brings into the part that stays. */
+const inverse = (r: Rational) => wire(neg(read(r)));
+function mirror(original: FrozenCost): FrozenCost {
+  return {
+    ...original,
+    unvaluedQuantityDelta: inverse(original.unvaluedQuantityDelta),
+    components: original.components.map((c) => ({
+      ...c,
+      coveredQuantityDelta: inverse(c.coveredQuantityDelta),
+      valueDelta: inverse(c.valueDelta),
+      minorDelta: String(-BigInt(c.minorDelta)),
+    })),
+  };
+}
 const badReturn = () =>
   new InventoryPostingError(
     'INVENTORY_DOCUMENT_COST_POOL_INVALID',
@@ -451,6 +468,83 @@ export function freezeStockCosts(
   }
   return costs;
 }
+
+/**
+ * MERGE-RECORDS-1: the whole stock of one item becomes another's. What leaves
+ * is relieved exactly as an issue of it would be; what enters is the opposite,
+ * so not a cent is made or lost. Refused when either value is not known to be
+ * whole, and, in a company whose stock is in its books, when any of it has no
+ * cost or the two parts are valued in different currencies.
+ */
+export function freezeMergeCosts(
+  inputs: BookInputs,
+  proposed: CostMovement[],
+  /** The line that enters, to the line it left. */
+  pairs: ReadonlyMap<string, string>,
+  booked: boolean,
+): Record<string, FrozenCost> {
+  const refuse = (code: InventoryPostingErrorCode, message: string): never => {
+    throw new InventoryPostingError(code, message);
+  };
+  const outgoing = proposed.filter((m) => !pairs.has(m.sourceLine));
+  const incoming = proposed.filter((m) => pairs.has(m.sourceLine));
+  if (!outgoing.length || outgoing.length !== incoming.length)
+    return refuse(
+      'INVENTORY_MERGE_LINES_INVALID',
+      'Each line of a merge leaves one item and enters the other.',
+    );
+  const moves = [...outgoing, ...incoming];
+  checkCostOrder(inputs, moves);
+  const costs = freezeStockCosts(inputs, outgoing);
+  for (const m of incoming)
+    costs[m.sourceLine] = mirror(costs[pairs.get(m.sourceLine)!]!);
+  const book = frozenCostBook(inputs.facts, inputs.minorUnits);
+  for (const m of moves)
+    book.stored.set(m.id, storedEffect(costs[m.sourceLine]!));
+  const invalidAfter = new Set<string>();
+  const first = [...proposed].sort(compareCostMovements)[0]!;
+  const { items } = replayInventoryValue(
+    [
+      ...inputs.history.filter((m) => compareCostMovements(m, first) < 0),
+      ...proposed,
+    ],
+    inputs.receipts,
+    inputs.charges,
+    { ...book, invalidAfter },
+  );
+  const left = items.get(outgoing[0]!.item);
+  const kept = items.get(incoming[0]!.item);
+  if (
+    proposed.some(
+      (m) =>
+        invalidAfter.has(m.id) ||
+        ![null, absent].includes(costs[m.sourceLine]!.coverageReason),
+    ) ||
+    !left?.complete ||
+    !kept?.complete ||
+    left.quantity.n !== 0n ||
+    left.unvalued.n !== 0n ||
+    [...left.pools.values()].some((p) => p.quantity.n || p.value.n)
+  )
+    return refuse(
+      'INVENTORY_MERGE_COST_UNKNOWN',
+      'The value of this stock is not known exactly, so it cannot be moved.',
+    );
+  if (booked) {
+    if (kept.unvalued.n || kept.pools.size === 0)
+      return refuse(
+        'INVENTORY_MERGE_COST_UNKNOWN',
+        'Some of this stock has no cost, and this company keeps stock in its books.',
+      );
+    if ([...kept.pools.values()].filter((p) => p.quantity.n).length > 1)
+      return refuse(
+        'INVENTORY_MERGE_CURRENCY',
+        'The stock of these two items was bought in different currencies.',
+      );
+  }
+  return costs;
+}
+
 /** Quantity, value and average of each item once these movements are in. */
 export function stockLeft(
   inputs: BookInputs,

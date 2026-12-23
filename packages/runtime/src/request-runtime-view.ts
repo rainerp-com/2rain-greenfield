@@ -378,6 +378,12 @@ export interface CurrentPolicyDecision {
    * this decision is the refusal it says it is.
    */
   readonly namesOnly?: true;
+  /**
+   * COST-HIDDEN-1: carried by a DENY only, and only for a question about what
+   * items cost (`ITEM_COST_POLICY_INPUT_KIND`), which names no company: the
+   * companies in which the person holds this one read.
+   */
+  readonly heldLegalEntityIds?: readonly string[];
 }
 
 /**
@@ -750,6 +756,10 @@ export async function authorizeCurrentPolicy(
   if (decision.namesOnly !== undefined && decision.decision !== 'DENY')
     throw new RequestRuntimeViewIntegrityError(
       'only a refusal can say that a name may be seen',
+    );
+  if (decision.heldLegalEntityIds !== undefined && decision.decision !== 'DENY')
+    throw new RequestRuntimeViewIntegrityError(
+      'only a refusal can say in which companies a read is held',
     );
   return Object.freeze({ ...decision });
 }

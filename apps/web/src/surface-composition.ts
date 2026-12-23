@@ -1,3 +1,4 @@
+import { itemCostFieldIds } from '../../../packages/runtime/src/item-costs.js';
 import { resolveTypedEntry } from '../../../packages/canonical-model/src/date-time-field.js';
 import { isGenerateCharges } from '../../../packages/canonical-model/src/charge-stages.js';
 import { hoursNotBillable } from './booking-billing-hours.js';
@@ -101,6 +102,7 @@ import {
   pressNotesHtml,
   pressOutcomeWords,
 } from './press-notes.js';
+import { earlyHoursNotice } from './booking-early-charge.js';
 import { uncertainFailure } from './task-refusal-certainty.js';
 import {
   actionBookingSlot,
@@ -150,6 +152,7 @@ import {
   takeQuantityProblems,
 } from './take-quantities.js';
 import {
+  bookingsNote,
   notFree,
   readNumbers,
   CHOSEN,
@@ -649,7 +652,9 @@ async function present(
       continue;
     }
     if (record.withheldFieldIds?.includes(column.field)) {
-      cells[column.columnId] = 'Unavailable';
+      cells[column.columnId] = itemCostFieldIds(view).has(column.field)
+        ? NAME_NOT_SHOWN
+        : 'Unavailable';
       continue;
     }
     const value = recordValue(record, column.field);
@@ -4110,6 +4115,9 @@ async function submitTaskStage(
   ) => CompositionResponse,
   track: { token?: string; session?: TaskSession },
 ): Promise<CompositionResponse> {
+  // One reader for this page or press: the check and the page it draws agree.
+  const stockNumbers =
+    gateways.stockNumbers?.forPage?.() ?? gateways.stockNumbers;
   let renderData: CompositionData | null = null;
   let displayInputs: Record<string, string> = {};
   let displayChoices: Record<string, SemanticRecordDto[]> = {};
@@ -4668,7 +4676,7 @@ async function submitTaskStage(
           } as Action['inputs'][number],
           data.record.recordId,
         ),
-      gateways.stockNumbers,
+      stockNumbers,
     );
     if (boxes) {
       session.action = boxes.action;
@@ -4823,7 +4831,7 @@ async function submitTaskStage(
   ): Promise<NumbersOf> => {
     const none: NumbersOf = { mode: 'none', onHand: null };
     const plan = input.presentation;
-    if (plan?.kind !== 'stockNumbers' || !gateways.stockNumbers) return none;
+    if (plan?.kind !== 'stockNumbers' || !stockNumbers) return none;
     const read = (value: Value) => {
       try {
         const found = resolveValue(value, current.data, inputs, {}, {});
@@ -4835,7 +4843,7 @@ async function submitTaskStage(
     const itemId = read(plan.item);
     if (!itemId) return none;
     const mode =
-      (await gateways.stockNumbers.modes(view as never, [itemId])).get(
+      (await stockNumbers.modes(view as never, [itemId])).get(
         itemId.toLowerCase(),
       ) ?? 'none';
     if (mode === 'none' || !plan.location) return { mode, onHand: null };
@@ -4844,7 +4852,7 @@ async function submitTaskStage(
       mode,
       onHand:
         locationId && current.data.scope
-          ? await gateways.stockNumbers.onHand(view as never, {
+          ? await stockNumbers.onHand(view as never, {
               company: current.data.scope,
               itemId,
               locationId,
@@ -4866,8 +4874,8 @@ async function submitTaskStage(
         return row && item ? [[rowId, { row, item }] as const] : [];
       }),
     );
-    if (!items.size || !gateways.stockNumbers) return byRow;
-    const modes = await gateways.stockNumbers.modes(view as never, [
+    if (!items.size || !stockNumbers) return byRow;
+    const modes = await stockNumbers.modes(view as never, [
       ...new Set([...items.values()].map(({ item }) => item)),
     ]);
     for (const [rowId, { row, item }] of items) {
@@ -4881,7 +4889,7 @@ async function submitTaskStage(
           mode === 'none' || !numbersPlan.location
             ? null
             : place && current.data.scope
-              ? await gateways.stockNumbers.onHand(view as never, {
+              ? await stockNumbers.onHand(view as never, {
                   company: current.data.scope,
                   itemId: item,
                   locationId: place,
@@ -5432,7 +5440,7 @@ async function submitTaskStage(
       current.data.scope,
       current.data.record,
       collected,
-      gateways.stockNumbers,
+      stockNumbers,
     ))
       if (!fieldErrors.has(inputId)) fieldErrors.set(inputId, problem);
     const inputs = Object.freeze(collected);
@@ -5626,6 +5634,18 @@ async function submitTaskStage(
               : ''
           }</section>`
         : '';
+      // EARLY-OUT-1: what time before the agreed start costs, before the yes.
+      const earlyNotice = earlyHoursNotice(
+        view,
+        current.action,
+        current.data.record.values,
+        {
+          inputs: collected,
+          statedAt,
+          zone: bookingZone(current.data),
+          now: Date.now(),
+        },
+      );
       const prepared = Object.freeze({
         id: randomUUID(),
         inputs:
@@ -5665,11 +5685,11 @@ async function submitTaskStage(
         ...(stepPreview && { stepShown: shownStep(stepPreview) }),
       });
       current.prepared = prepared;
-      if (apply) applyPrepared = true;
+      if (apply && !earlyNotice) applyPrepared = true;
       else
         return taskDocument(
           () =>
-            `<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${reviewed?.kind === 'reviewed' && reviewed.notice ? `<div role="alert" data-task-review-notice><p>${h(reviewed.notice)}</p></div>` : ''}${hoursWarning ? `<div role="status" data-task-hours-warning><p>${h(hoursWarning)}</p></div>` : ''}${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
+            `<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${reviewed?.kind === 'reviewed' && reviewed.notice ? `<div role="alert" data-task-review-notice><p>${h(reviewed.notice)}</p></div>` : ''}${hoursWarning ? `<div role="status" data-task-hours-warning><p>${h(hoursWarning)}</p></div>` : ''}${earlyNotice ? `<div role="status" data-task-early-charge><p>${h(earlyNotice)}</p></div>` : ''}${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
           inputs,
           prepared,
         );
@@ -7305,6 +7325,11 @@ export function renderMyTimeEntries(
   return `${open}${table}${archived}${hidden}${older}</section>`;
 }
 
+const uncheckedNote = (onHand: StockNumbersAtPlace): string => {
+  const note = bookingsNote(onHand);
+  return note ? ` <small data-stock-numbers-unchecked>${h(note)}</small>` : '';
+};
+
 /** One number for one line: picked where it is on hand, typed coming in. */
 export function renderOneNumber(
   name: string,
@@ -7318,11 +7343,12 @@ export function renderOneNumber(
     return `<input name="${h(name)}" value="${h(value)}" autocomplete="off" data-stock-numbers="typed"${attributes}>`;
   const rows = onHand.rows.filter((row) => row.free !== '0');
   const more = moreNumbers(onHand);
+  const unchecked = uncheckedNote(onHand);
   const words = ({ free }: StockNumberOnHand) =>
     `${canonicalDecimal(free) ?? free} free`;
   if (more)
-    return `<input name="${h(name)}" value="${h(value)}" list="${h(name)}-listed" autocomplete="off" data-stock-numbers="searched"${attributes}><datalist id="${h(name)}-listed">${rows.map((row) => `<option value="${h(row.number)}">${h(words(row))}</option>`).join('')}</datalist> <small data-stock-numbers-more>${h(more)}</small>`;
-  return `<select name="${h(name)}" data-stock-numbers="chosen"${attributes}><option value="">${rows.length ? 'Select…' : 'No number is free here'}</option>${rows.map((row) => `<option value="${h(row.number)}"${row.number === canonicalStockTrackingNumber(value) ? ' selected' : ''}>${h(row.number)} (${h(words(row))})</option>`).join('')}</select>`;
+    return `<input name="${h(name)}" value="${h(value)}" list="${h(name)}-listed" autocomplete="off" data-stock-numbers="searched"${attributes}><datalist id="${h(name)}-listed">${rows.map((row) => `<option value="${h(row.number)}">${h(words(row))}</option>`).join('')}</datalist> <small data-stock-numbers-more>${h(more)}</small>${unchecked}`;
+  return `<select name="${h(name)}" data-stock-numbers="chosen"${attributes}><option value="">${rows.length ? 'Select…' : 'No number is free here'}</option>${rows.map((row) => `<option value="${h(row.number)}"${row.number === canonicalStockTrackingNumber(value) ? ' selected' : ''}>${h(row.number)} (${h(words(row))})</option>`).join('')}</select>${unchecked}`;
 }
 
 /** The row's control: nothing for an item that is not followed. */
@@ -7345,7 +7371,7 @@ export function renderNumbers(options: {
     return `<span data-stock-numbers="withheld">${h(NUMBERS_WITHHELD)}</span>`;
   const rows = onHand.rows.filter((row) => row.free !== '0');
   if (!rows.length)
-    return '<span data-stock-numbers="empty">No number is free here</span>';
+    return `<span data-stock-numbers="empty">No number is free here${onHand.booked ? `; ${String(onHand.booked)} booked` : ''}</span>${uncheckedNote(onHand)}`;
   const named = value.split('\n').filter(Boolean);
   const chosen = new Map(
     named.map((line) => {
@@ -7374,7 +7400,7 @@ export function renderNumbers(options: {
     })
     .join(
       '',
-    )}${more || typed.length ? `<label class="stock-number"><small data-stock-numbers-more>${h(more ?? 'Any other number')}</small> <textarea name="${h(key)}" rows="2" placeholder="${example}" aria-label="${h(`${label}, any other number`)}">${h(typed.join('\n'))}</textarea></label>` : ''}</div>`;
+    )}${more || typed.length ? `<label class="stock-number"><small data-stock-numbers-more>${h(more ?? 'Any other number')}</small> <textarea name="${h(key)}" rows="2" placeholder="${example}" aria-label="${h(`${label}, any other number`)}">${h(typed.join('\n'))}</textarea></label>` : ''}${uncheckedNote(onHand)}</div>`;
 }
 
 /** LOT-SERIAL-2 part C: every movement of one lot or serial number. */

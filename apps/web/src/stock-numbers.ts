@@ -14,16 +14,24 @@ export interface StockNumberOnHand {
   readonly number: string;
   /** On hand here and not held; zero when it is here but kept. */
   readonly free: string;
+  /** The booking that keeps an asked number: "is booked for ... from ...". */
+  readonly booked?: string;
 }
 
 /** The first numbers free at a place, every asked one, and the true total. */
 export interface StockNumbersAtPlace {
   readonly rows: readonly StockNumberOnHand[];
   readonly total: number;
+  /** Numbers here that are not free because a booking keeps them, if any. */
+  readonly booked?: number;
+  /** Bookings of this item could not be read: a booked number may be listed. */
+  readonly bookingsUnknown?: true;
 }
 export const NO_NUMBERS_HERE: StockNumbersAtPlace = { rows: [], total: 0 };
 
 export interface StockNumbersGateway {
+  /** The same answers for one page or one press, reading bookings once. */
+  readonly forPage?: () => StockNumbersGateway;
   /** How each item is followed; an item the reader may not see is left out. */
   readonly modes: (
     view: never,
@@ -205,24 +213,48 @@ export function notFree(
   const free = new Map(
     onHand.rows.map((row) => [row.number, plainDecimal(row.free) ?? '0']),
   );
+  const booked = new Map(onHand.rows.map((row) => [row.number, row.booked]));
   for (const entry of entries) {
-    const left = free.get(canonicalStockTrackingNumber(entry.number));
+    const key = canonicalStockTrackingNumber(entry.number);
+    const left = free.get(key);
+    const why = booked.get(key);
     if (left === undefined)
       return `Number ${entry.number} is not on hand here.`;
+    if (left === '0' && why)
+      return `Number ${entry.number} ${why}, so it cannot be taken here.`;
     if (left === '0')
       return `Number ${entry.number} is here, but it is kept for something else.`;
     if (scaled18(entry.quantity) > scaled18(left))
-      return `Only ${left} of ${entry.number} can be taken here.`;
+      return `Only ${left} of ${entry.number} can be taken here.${why ? ` Some of it ${why}.` : ''}`;
   }
   return null;
 }
 
+/** Said beside a list that may hold a booked number, or null. The database
+ * refuses that number all the same. */
+export const bookingsNote = (onHand: StockNumbersAtPlace): string | null =>
+  onHand.bookingsUnknown
+    ? 'Bookings could not be checked here, so a number listed here may be booked. A booked number is refused when you post.'
+    : null;
+
 /** How many there are, and how to reach the ones not listed; or null. */
 export function moreNumbers(onHand: StockNumbersAtPlace): string | null {
   const listed = onHand.rows.filter((row) => row.free !== '0').length;
-  return onHand.total > listed
-    ? `${String(listed)} of the ${String(onHand.total)} numbers here are listed. Type any other one.`
-    : null;
+  const booked = onHand.booked ?? 0;
+  const said = [
+    ...(onHand.total > listed
+      ? [
+          `${String(listed)} of the ${String(onHand.total)} numbers here are listed. Type any other one.`,
+        ]
+      : []),
+    // BOOKED-NUMBER-1: what a person sees in the yard and not in the list.
+    ...(booked
+      ? [
+          `${String(booked)} more ${booked === 1 ? 'is' : 'are'} booked and not listed. Type one to see for what.`,
+        ]
+      : []),
+  ];
+  return said.length ? said.join(' ') : null;
 }
 
 function scaled18(value: string): bigint {

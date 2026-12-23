@@ -60,8 +60,43 @@ export function possessionBeforeStart(
   );
 }
 
-/** Fix round 2 R3: an issued charge the current terms no longer give. */
-export function issuedChargesUnmatched(zone: string, issuedFrom?: string) {
+/** EARLY-OUT-1: back before the agreed start, under a rule that charges from
+ * the agreed start. Nothing is owed, and a silent "nothing to charge" would
+ * hide that it was out. */
+export function returnedBeforeStart(
+  zone: string,
+  use: { readonly out: string; readonly back: string },
+  anchor: string,
+  charged: boolean,
+) {
+  const [back, start] = days(zone, use.back, anchor);
+  return new BillingReviewRefusal(
+    'billing.returnedBeforeStart',
+    'Billing possession ended before the billed record starts',
+    `The booked unit came back on ${back!}, before the agreed start (${start!}), and this rule charges from the agreed start, so there is no time to charge. ${
+      charged
+        ? 'Void the charges already issued for it.'
+        : `To charge the time it was out, change the start to ${reading(zone, true)(use.out)}, then generate charges again.`
+    }`,
+    { zone, ...(charged && ELSEWHERE) },
+  );
+}
+
+/** Fix round 2 R3: an issued charge the current terms no longer give. With
+ * `handOver` (EARLY-OUT-1) the start is the hand-over, which was corrected:
+ * the record's own start is then no way out. */
+export function issuedChargesUnmatched(
+  zone: string,
+  issuedFrom?: string,
+  handOver = false,
+) {
+  if (handOver)
+    return new BillingReviewRefusal(
+      'billing.issuedChargesUnmatched',
+      'Prior allocation has no matching occurrence or quantity band',
+      'Charges already issued for this record were counted from an earlier hand-over, start or quantity, and their billing periods no longer match what it bills now. Void those charges, then generate charges again.',
+      { zone, ...ELSEWHERE },
+    );
   const from =
     issuedFrom === undefined ? undefined : issuedDay(zone, issuedFrom);
   return new BillingReviewRefusal(
@@ -82,6 +117,9 @@ const EDITS_RECORD: ReadonlySet<BillingReviewRefusal['code']> = new Set([
   'billing.startNotAgreed',
   'billing.possessionBeforeStart',
   'billing.issuedChargesUnmatched',
+  'billing.returnedBeforeStart',
+  'billing.movedAcrossPrices',
+  'billing.movedBeforePrices',
   'billing.agreedEndDiffersFromBooking',
   'billing.quantityInvalid',
   'billing.quantitiesDisagree',
@@ -225,5 +263,59 @@ export function billingAnswer(error: unknown): unknown {
   return Object.assign(
     new BillingReviewRefusal(code, error.message, sentence, facts),
     { cause: error },
+  );
+}
+
+/** The way back of a moved start: under a rule that charges from the hand-over
+ * that is what moved it, or an edit of the record. */
+const putBack = (fromHandOver: boolean) =>
+  fromHandOver ? 'Put the hand-over or the start back' : 'Put the start back';
+
+/** The days price lists apply from, each once and in order; none when they
+ * are not told apart by it. */
+function appliesFrom(zone: string, from: readonly (string | undefined)[]) {
+  const day = new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: zone,
+  });
+  const days = from.map((at) => at && day.format(new Date(at)));
+  const lists = new Set(days);
+  return lists.size > 1 && !lists.has(undefined)
+    ? ` (the prices that apply from ${[...lists].join(' and from ')})`
+    : '';
+}
+
+/** EARLY-OUT-1: a start moved so far that one pricing period now holds days
+ * billed at different prices: no price list is right for all of them. `from`:
+ * since when each of the lists applies. */
+export const movedAcrossPrices = (
+  zone: string,
+  fromHandOver: boolean,
+  from: readonly (string | undefined)[],
+) =>
+  new BillingReviewRefusal(
+    'billing.movedAcrossPrices',
+    'A moved start puts time billed at different prices into one pricing period',
+    `Its start was moved, and days that were billed at different prices${appliesFrom(zone, from)} now fall into one pricing period; time that is billed is not priced again. ${putBack(fromHandOver)}, or void those invoices (take any payment or credit off them first), then generate charges again.`,
+    { zone, ...(fromHandOver && ELSEWHERE) },
+  );
+
+/** EARLY-OUT-1: a billed start moved to a moment before any price applies, by
+ * so much that the first pricing period holds no billed day whose prices it
+ * could keep. Voiding is no way out: the period would still have no price. */
+export function movedBeforePrices(
+  zone: string,
+  anchor: string,
+  from: string,
+  fromHandOver: boolean,
+) {
+  const [start, applies] = days(zone, anchor, from);
+  return new BillingReviewRefusal(
+    'billing.movedBeforePrices',
+    'A moved start opens a pricing period before any price applies',
+    `Its start was moved to ${start!}, and its first price applies from ${applies!}, so there is no price for the time before. ${putBack(fromHandOver)}, or publish a price that applies from ${start!}, then generate charges again.`,
+    { zone, ...(fromHandOver && ELSEWHERE) },
   );
 }
