@@ -599,7 +599,8 @@ test('a rule on an action that is a step, the first move of an opened record, or
   const edited = (change: (design: Row) => void) => {
     const design = structuredClone(authored);
     change(design);
-    return refusal(design) ?? 'accepted';
+    // The rule's own check alone: these cut-down designs hold only what it reads.
+    return companyRuleProblem(mergedSteps(design))?.rule ?? 'accepted';
   };
   const operation = (design: Row, operationId: string) =>
     (design.operations as Row[]).find((op) => op.operationId === operationId)!;
