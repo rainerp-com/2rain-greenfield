@@ -15,10 +15,21 @@ export type DueGap =
   | 'newMeterThatDay'
   /** A lower reading that day or since that does not say why, stored unasked. */
   | 'lowerUnexplained'
+  /** The record's own first figure is lower than an earlier day's reading. */
+  | 'startLower'
   /** The record's own first date is still to come. */
   | 'startToCome'
   /** A day whose readings cannot be put in order. */
   | 'doubtfulDay';
+
+/** The names on a type whose records are readings of the meter. */
+export interface TellAs {
+  readonly label: string;
+  readonly dayLabel: string;
+  readonly readingLabel: string;
+  readonly reasonLabel: string;
+  readonly newMeterLabel?: string | undefined;
+}
 
 export interface DueRow {
   readonly ruleId: string;
@@ -57,6 +68,18 @@ export interface DueRow {
     readonly day: string | null;
     /** That reading's type has a field that says the meter is new. */
     readonly newMeter?: boolean;
+    /** The day of the higher reading a first figure comes after. */
+    readonly after?: string | null;
+    /** The type on which that first figure is told as a reading. */
+    readonly tell?: TellAs | undefined;
+  } | null;
+  /**
+   * Two readings say that the meter is new and the second is not lower than
+   * the figure before it: perhaps one change of the meter, said twice.
+   */
+  readonly newMeterTwice: {
+    readonly first: string;
+    readonly again: string;
   } | null;
   /** Interval fields that hold a figure nothing can be due after. */
   readonly badIntervals: readonly {

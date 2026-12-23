@@ -57,6 +57,23 @@ test(
         return rows[0]!;
       };
 
+      // Rows as they were stored before a reading was asked about: written
+      // as a lower reading with a reason, and the reason taken off.
+      const unasked = async (
+        m: { recordId: string },
+        day: string,
+        hours: string,
+        written = day,
+      ) => {
+        const { table, column } = await w.tables();
+        const row = await read(m, written, hours, { reason: 'x' });
+        await w.admin.query(
+          `UPDATE ${table(DUE.reading)} SET "${column(DUE.reading, DUE.field('reading_reason'))}" = NULL, "${column(DUE.reading, DUE.field('reading_read_on'))}" = $2::date WHERE record_id = $1`,
+          [row.recordId, day],
+        );
+        return row;
+      };
+
       await t.test('the day is the company day', () => {
         assert.equal(today, companyDay());
       });
@@ -490,22 +507,6 @@ test(
       await t.test(
         'a drop stored before the block is not counted',
         async () => {
-          // Rows as they were stored before a reading was asked about: written
-          // as a lower reading with a reason, and the reason taken off.
-          const { table, column } = await w.tables();
-          const unasked = async (
-            m: { recordId: string },
-            day: string,
-            hours: string,
-            written = day,
-          ) => {
-            const row = await read(m, written, hours, { reason: 'x' });
-            await w.admin.query(
-              `UPDATE ${table(DUE.reading)} SET "${column(DUE.reading, DUE.field('reading_reason'))}" = NULL, "${column(DUE.reading, DUE.field('reading_read_on'))}" = $2::date WHERE record_id = $1`,
-              [row.recordId, day],
-            );
-            return row;
-          };
           const done = async (m: { recordId: string }, hours: string) => {
             const p = await plan(m, { every_hours: '250' });
             let job = await w.add(
@@ -623,7 +624,9 @@ test(
           );
           await assert.rejects(
             read(a.machineOf, day12, '10'),
-            refusedWith(/say with New meter that the meter is new/u),
+            refusedWith(
+              /say with New meter that this is the first reading of a new meter\./u,
+            ),
           );
           // Whoever follows that refusal marks the wrong reading as the first.
           const tenth = await read(a.machineOf, day12, '10', {
@@ -638,8 +641,16 @@ test(
           await w.edit('reading', a.last!, { read_on: day9 });
           await says(a.planOf, day10, 'the 3 is not explained yet');
           await w.edit('job', a.job, { new_meter: true });
+          // One change of the meter, said twice: the page names both days.
+          const twice = await rowOf(a.planOf);
+          assert.equal(
+            dueWords(twice).notes[0],
+            `A new meter is said on ${day10} and again on ${day12}. If the meter was changed only once, take the mark off the later one.`,
+            'the later mark takes 7 away without a word',
+          );
           await w.edit('reading', tenth, { new_meter: false });
           assert.deepEqual(await used(a.planOf), ['later', null, '7']);
+          assert.equal((await rowOf(a.planOf)).newMeterTwice, null);
           await read(a.machineOf, plusDays(today, -20), '40');
           assert.deepEqual(await used(a.planOf), ['later', null, '37']);
 
@@ -675,12 +686,125 @@ test(
           await w.edit('reading', back, { read_on: day9 });
           await w.edit('reading', begun, { new_meter: true });
           await read(e, day12, '10');
-          // A first figure and a new meter on one day: another day, as it says.
-          assert.deepEqual(await used(f), ['unknown', 'newMeterThatDay', null]);
+          // 505 before it: the 3 of the plan line is the new meter's.
+          assert.deepEqual(await used(f), ['later', null, '7']);
           await w.edit('plan', f, { last_done: plusDays(today, -29) });
           assert.deepEqual(await used(f), ['later', null, '7']);
         },
       );
+
+      await t.test('a first figure that is itself a drop', async () => {
+        // 500 on day 1; the meter is changed at the service of day 10, and
+        // only the plan line says so: last done day 10, at 3.
+        const [day1, day9, day10, day20, day40] = [-69, -61, -60, -50, -30].map(
+          (n) => plusDays(today, n),
+        ) as [string, string, string, string, string];
+        const start = async (name: string) => {
+          const m = await machine(name);
+          await read(m, day1, '500');
+          return m;
+        };
+        const line = (m: { recordId: string }, name: string) =>
+          plan(m, {
+            name,
+            every_hours: '250',
+            last_done: day10,
+            last_hours: '3',
+          });
+        const shows = async (p: { recordId: string }) => {
+          const row = await rowOf(p);
+          return [row.status, row.gap, row.use?.used ?? null];
+        };
+        const unknown = ['unknown', 'startLower', null];
+        const asked = `“Last hours” of “Oil” is 3 on ${day10}, already lower than the reading of Hours before it, so this reading is not the first one after that. First add a record in “Reading” with Read on ${day10} and Hours 3, and tick New meter if the meter was new then, or correct the wrong figure.`;
+        const notFirst = (error: unknown) => {
+          refusedWith(/./u)(error);
+          assert.equal((error as Error).message, asked);
+          return true;
+        };
+        // The way out the page and the refusal both name.
+        const follow = (m: { recordId: string }, day = day10) =>
+          read(m, day, '3', { new_meter: true });
+
+        // Written through the check. 200 - 3 = 197; 440 - 3 = 437 of 250.
+        const m = await start('Changed at the service');
+        const p = await line(m, 'Oil');
+        assert.deepEqual(await shows(p), unknown, '3 after 500');
+        assert.equal(
+          dueWords(await rowOf(p)).notes[0],
+          `“Last hours” of this record (3 on ${day10}) is lower than the reading before it, of ${day1}, so the use since then is not known. Add a record in “Reading” with Read on ${day10} and Hours 3, and tick New meter if the meter was new then, or correct the wrong figure.`,
+        );
+        await assert.rejects(read(m, day40, '200'), notFirst);
+        await assert.rejects(
+          read(m, day40, '200', { new_meter: true }),
+          notFirst,
+        );
+        await follow(m);
+        await read(m, day40, '200');
+        assert.deepEqual(await shows(p), ['later', null, '197']);
+        await read(m, plusDays(today, -1), '440');
+        assert.deepEqual(await shows(p), ['overdue', null, '437']);
+
+        // Stored before the block: 500, 120 on day 20, 240 on day 40.
+        for (const day of [day10, day9]) {
+          const n = await start(`Stored, told on ${day}`);
+          const q = await line(n, 'Oil');
+          const later = await unasked(n, day20, '120');
+          await read(n, day40, '240');
+          assert.deepEqual(await shows(q), unknown, '240 - 120, really 237');
+          // Another line of that machine names the 120; marked, the use from
+          // 3 to 120 would be lost there too.
+          await assert.rejects(
+            w.edit('reading', later, { new_meter: true }),
+            notFirst,
+          );
+          await follow(n, day);
+          // 13 left, within 25.
+          assert.deepEqual(await shows(q), ['soon', null, '237']);
+        }
+
+        // The later reading was marked before the plan line was written.
+        const o = await start('Marked too late');
+        const marked = await read(o, day40, '200', { new_meter: true });
+        const r = await line(o, 'Oil');
+        assert.deepEqual(await shows(r), unknown, '0 since, really 197');
+        await follow(o);
+        assert.match(
+          dueWords(await rowOf(r)).notes[0]!,
+          new RegExp(
+            `said on ${day10} and again on ${day40}.*off the later`,
+            'u',
+          ),
+        );
+        await w.edit('reading', marked, { new_meter: false });
+        assert.deepEqual(await shows(r), ['later', null, '197']);
+
+        // The old meter's last reading is of the very day of the service.
+        const x = await start('Read when it came in');
+        const last = await read(x, day10, '505');
+        const y = await line(x, 'Oil');
+        assert.deepEqual(await shows(y), unknown, '505 and 3 on one day');
+        await assert.rejects(
+          follow(x),
+          refusedWith(/Give the old meter's last reading an earlier day/u),
+        );
+        await w.edit('reading', last, { read_on: day9 });
+        await follow(x);
+        await read(x, day40, '200');
+        assert.deepEqual(await shows(y), ['later', null, '197']);
+
+        // 60 typed for 560 on the plan line: corrected, 600 - 560 = 40.
+        const c = await start('Typed low');
+        const d = await plan(c, {
+          every_hours: '250',
+          last_done: day10,
+          last_hours: '60',
+        });
+        await read(c, day40, '600');
+        assert.deepEqual(await shows(d), unknown, '600 - 60 is 540, really 40');
+        await w.edit('plan', d, { last_hours: '560' });
+        assert.deepEqual(await shows(d), ['later', null, '40']);
+      });
 
       await t.test('a first date still to come', async () => {
         const next = plusDays(today, 700);

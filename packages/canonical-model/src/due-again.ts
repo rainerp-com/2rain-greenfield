@@ -6,6 +6,7 @@ import type { DueRule, MeterReading } from './due-again-schema.js';
 
 export * from './due-again-schema.js';
 export * from './due-again-answer.js';
+export { toTell } from './due-again-title.js';
 
 /**
  * SERVICE-DUE-1: a runtime below this rung would store a lower reading

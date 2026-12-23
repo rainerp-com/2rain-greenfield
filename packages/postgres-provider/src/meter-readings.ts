@@ -21,6 +21,7 @@ import {
   dueAgainOf,
   nameKey,
   sameMeter,
+  toTell,
   type BoundDueRule,
   type BoundMeterReading,
 } from '../../canonical-model/src/due-again.js';
@@ -91,7 +92,8 @@ export const DAY_NUMBER = (day: string) =>
  * (days with a new meter or a reason), `beside` (every reading of those days),
  * `placed` (the last reading before such a day), `after` (the first later day
  * with a reading below each figure of `starts`, a query of `owner_id, day,
- * mark, figure`) and
+ * mark, figure`), `sunk` (those figures that are themselves lower than the last
+ * reading of an earlier day, while no reading of their own day tells it) and
  * `doubtful`, the days on which `READING_ORDER` cannot be known.
  *
  * Beside a new meter an ordinary reading lower than the one of the earlier
@@ -117,9 +119,12 @@ export const placedReadings = (
 ): string =>
   `${as}latest AS MATERIALIZED (SELECT owner_id, max(ARRAY[${DAY_NUMBER('day')}, value]) AS last
     FROM ${from} GROUP BY owner_id),
-  ${as}passed AS MATERIALIZED (SELECT m.owner_id, m.day, m.mark, m.special,
+  ${as}passed AS MATERIALIZED (SELECT m.owner_id, m.day, m.mark, m.special, m.figure,
       max(ARRAY[${DAY_NUMBER('r.day')}, r.value]) FILTER (WHERE m.special AND r.day < m.day) AS last,
       min(r.day) FILTER (WHERE r.day > m.day AND r.value < m.figure) AS below,
+      max(r.day) FILTER (WHERE NOT m.special AND r.day < m.day) AS earlier,
+      max(r.day) FILTER (WHERE r.day < m.day AND r.value > m.figure) AS above,
+      COALESCE(bool_or(r.day = m.day AND r.value <= m.figure), false) AS told_there,
       array_agg(r.value) FILTER (WHERE m.special AND r.day = m.day) AS told,
       array_agg(r.fresh) FILTER (WHERE m.special AND r.day = m.day) AS begun,
       array_agg(r.reasoned) FILTER (WHERE m.special AND r.day = m.day) AS explained
@@ -128,9 +133,11 @@ export const placedReadings = (
         ? ` UNION ALL SELECT owner_id, day, mark, false, figure FROM (${starts}) asked`
         : ''
     }) m JOIN ${from} r ON r.owner_id = m.owner_id
-   GROUP BY m.owner_id, m.day, m.mark, m.special),
+   GROUP BY m.owner_id, m.day, m.mark, m.special, m.figure),
   ${as}placed AS MATERIALIZED (SELECT DISTINCT ON (owner_id, day) * FROM ${as}passed WHERE special ORDER BY owner_id, day, mark),
   ${as}after AS MATERIALIZED (SELECT mark, below FROM ${as}passed WHERE NOT special AND below IS NOT NULL),
+  ${as}sunk AS MATERIALIZED (SELECT mark, day, figure, above FROM ${as}passed
+     WHERE NOT special AND above = earlier AND NOT told_there),
   ${as}beside AS MATERIALIZED (SELECT p.owner_id, p.day, x.value, x.fresh, x.reasoned, cardinality(p.told) AS company
     FROM ${as}placed p, unnest(p.told, p.begun, p.explained) AS x(value, fresh, reasoned)),
   ${as}special AS MATERIALIZED (SELECT owner_id, day,
@@ -399,7 +406,7 @@ export async function requireMeterReading(
       (owner) => `${owner} = $2::uuid`,
     );
     const { meter } = source;
-    const wayOut = `Say why in ${source.reasonLabel}${source.newMeterLabel === undefined ? '' : `, or say with ${source.newMeterLabel} that the meter is new`}.`;
+    const wayOut = `Say why in ${source.reasonLabel}${source.newMeterLabel === undefined ? '' : `, or say with ${source.newMeterLabel} that this is the first reading of a new meter`}.`;
     for (const owner of meters) {
       const mine =
         next?.value != null && next.day !== null && next.owner === owner;
@@ -440,6 +447,28 @@ export async function requireMeterReading(
         ],
       );
       const wrong = found[0];
+      if (
+        mine &&
+        !wrong?.doubtful &&
+        (next.fresh || (wrong?.own && !next.reason))
+      ) {
+        const told = await earlierFirstFigure(
+          client,
+          storage,
+          { readings, rules },
+          source,
+          rows,
+          [company, owner, write.recordId, next.day, next.value],
+        );
+        if (told)
+          throw refuse(
+            firstFigureWords(
+              told,
+              source,
+              await write.mayOpen(told.rule.listQueryId, company),
+            ),
+          );
+      }
       if (!wrong) continue;
       // A figure is named only when it stands on a record of the type being
       // written, and only to a person who may open that list: somebody who may
@@ -478,6 +507,104 @@ export async function requireMeterReading(
       );
     }
   }
+}
+
+interface FirstFigure {
+  readonly rule: BoundDueRule;
+  readonly tell: BoundMeterReading;
+  readonly title: string;
+  readonly day: string;
+  readonly figure: string;
+}
+
+/**
+ * The type on which a person tells the reading a first figure stands for: one
+ * that can say the meter is new, and rather a small record than the follow-up.
+ */
+export const tellingType = (
+  readings: readonly BoundMeterReading[],
+  rule: BoundDueRule,
+): BoundMeterReading | undefined => {
+  const all = rule.use
+    ? sourcesOf(readings, rule.about?.entityId ?? rule.entityId, rule.use.meter)
+    : [];
+  const marks = all.filter((r) => r.newMeterFieldId !== undefined);
+  const best = marks.length > 0 ? marks : all;
+  return best.find((r) => r.entityId !== rule.followUp.entityId) ?? best[0];
+};
+
+/**
+ * A first figure on a record that is due (`startReading`), of a day before the
+ * reading being written (`$4`, `$5`), at which the meter already went down and
+ * which no reading tells. The reading being written is then not the first one
+ * of a new meter: marked as such, the use from that figure to it would be lost.
+ */
+async function earlierFirstFigure(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  { readings, rules }: ReturnType<typeof dueAgainOf>,
+  source: BoundMeterReading,
+  readingsOfMeter: string,
+  values: readonly unknown[],
+): Promise<FirstFigure | null> {
+  const starts = rules.flatMap((rule, at) => {
+    const { start, use, about, entityId } = rule;
+    if (
+      !use ||
+      start?.readingFieldId === undefined ||
+      (about?.entityId ?? entityId) !== source.ownerEntityId ||
+      !sameMeter(use.meter, source.meter)
+    )
+      return [];
+    const due = dueStorage(storage, entityId);
+    const owner = rule.aboutRelationId
+      ? due.column(rule.aboutRelationId)
+      : due.id;
+    return [
+      `SELECT ${String(at)} AS rule_no, d.${due.column(rule.titleFieldId)}::text AS title,
+              d.${due.column(start.dayFieldId)}::date AS day, d.${due.column(start.readingFieldId)}::numeric AS figure
+         FROM ${due.table} d WHERE ${due.live('d')} AND d.${owner} = $2::uuid`,
+    ];
+  });
+  if (starts.length === 0) return null;
+  const { rows } = await client.query<{
+    rule_no: number;
+    title: string | null;
+    day: string;
+    figure: string;
+  }>(
+    `WITH others AS MATERIALIZED (SELECT * FROM (${readingsOfMeter}) every_reading WHERE record_id <> $3::uuid)
+     SELECT f.rule_no, f.title, to_char(f.day, 'YYYY-MM-DD') AS day, f.figure::text AS figure
+       FROM (${starts.join(' UNION ALL ')}) f
+      WHERE f.day < $4::date AND f.figure <= $5::numeric
+        AND f.figure < (SELECT o.value FROM others o WHERE o.day < f.day ORDER BY o.day DESC, o.value DESC LIMIT 1)
+        AND NOT EXISTS (SELECT 1 FROM others o WHERE o.day < $4::date
+              AND (o.day > f.day OR (o.day = f.day AND o.value <= f.figure)))
+      ORDER BY f.day, f.title, f.rule_no LIMIT 1`,
+    [...values],
+  );
+  const [row] = rows;
+  const rule = row && rules[row.rule_no];
+  if (!rule) return null;
+  return {
+    rule,
+    tell: tellingType(readings, rule) ?? source,
+    title: row.title ?? '',
+    day: row.day,
+    figure: row.figure,
+  };
+}
+
+/** The figure is named only to a person who may open the list it stands in. */
+function firstFigureWords(
+  { rule, tell, title, day, figure }: FirstFigure,
+  source: BoundMeterReading,
+  seen: boolean,
+): string {
+  const field = rule.start?.readingLabel ?? 'The first figure';
+  if (!seen)
+    return `${source.meter} already went down at a first figure on a ${rule.entityLabel}, before this reading, so this is not the first one after it. Ask a person who may open that ${rule.entityLabel} to add its figure as a reading first.`;
+  return `“${field}” of “${title}” is ${plain(figure)} on ${day}, already lower than the reading of ${source.meter} before it, so this reading is not the first one after that. First ${toTell(tell, day, plain(figure))}, or correct the wrong figure.`;
 }
 
 interface Found {

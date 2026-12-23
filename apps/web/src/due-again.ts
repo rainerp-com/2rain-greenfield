@@ -1,9 +1,10 @@
-import type {
-  DueAnswer,
-  DueGap,
-  DueRequest,
-  DueRow,
-  DueStatus,
+import {
+  toTell,
+  type DueAnswer,
+  type DueGap,
+  type DueRequest,
+  type DueRow,
+  type DueStatus,
 } from '../../../packages/canonical-model/src/due-again.js';
 
 /**
@@ -93,6 +94,13 @@ const higher = (row: DueRow): string => {
     ? `“${field ?? 'The reading'}” of this record${figure} is higher than a later reading, so the use since then is not known. Correct it there.`
     : `The reading of “${title}”${figure}, the last one that was finished, is higher than a later reading, so the use since then is not known. Correct it there.`;
 };
+/** A first figure that is itself a drop, and how to tell the reading it is. */
+const startLower = (row: DueRow): string => {
+  const { field, value, day, after, tell } = row.gapAt ?? {};
+  const way =
+    tell && day && value ? toTell(tell, day, value) : 'correct it there';
+  return `“${field ?? 'The first figure'}” of this record (${value ?? ''} on ${on(row)}) is lower than the reading before it, of ${after ?? 'an earlier day'}, so the use since then is not known. ${way.charAt(0).toUpperCase()}${way.slice(1)}${tell ? ', or correct the wrong figure' : ''}.`;
+};
 const on = (row: DueRow) => row.gapAt?.day ?? 'that day';
 
 const GAPS: Record<DueGap, string | ((row: DueRow) => string)> = {
@@ -108,6 +116,7 @@ const GAPS: Record<DueGap, string | ((row: DueRow) => string)> = {
     `The meter was changed on ${on(row)}, the day it was last done, so it cannot be told which meter that reading is from. Give one of them another day.`,
   lowerUnexplained: (row) =>
     `${row.gapAt?.title == null ? `A reading of ${on(row)}` : `The reading of “${row.gapAt.title}” on ${on(row)}`} is lower than the one before it and does not say why, so the use since it was last done is not known. Say there ${row.gapAt?.newMeter ? 'that the meter is new, or ' : ''}why it is lower, or correct the wrong reading.`,
+  startLower,
   startToCome: (row) =>
     `“${row.gapAt?.field ?? 'The day it was last done'}” of this record is ${on(row)}, which is still to come, so it cannot be said when it is due. Correct it there.`,
   doubtfulDay: (row) =>
@@ -160,6 +169,11 @@ export function dueWords(row: DueRow): {
     last: row.lastDay ?? '',
     notes: [
       ...gapWords(row),
+      ...(row.newMeterTwice
+        ? [
+            `A new meter is said on ${row.newMeterTwice.first} and again on ${row.newMeterTwice.again}. If the meter was changed only once, take the mark off the later one.`,
+          ]
+        : []),
       ...row.badIntervals.map(
         ({ field, value }) =>
           `“${field}” is ${value}: nothing can be due again after that, so that part is not known. Correct it on the record.`,

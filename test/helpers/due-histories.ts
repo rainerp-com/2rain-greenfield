@@ -116,3 +116,74 @@ export function trueUse(
   }
   return use;
 }
+
+/**
+ * A history in which part of the notes are older than the block: nobody was
+ * asked, so a lower one says nothing. The plan line's own first figure stands
+ * somewhere in it, often from the service at which the meter was changed. One
+ * note a day. As above it holds the truth and no rule of the application.
+ */
+export interface Note {
+  readonly day: string;
+  readonly meter: number;
+  readonly value: number;
+  /** The plan line's own first figure; every other one is a reading. */
+  readonly start: boolean;
+  readonly job: boolean;
+  /** Stored before a lower reading was asked about. */
+  readonly old: boolean;
+  /** Stored saying that the meter is new. */
+  marked: boolean;
+}
+
+export function olderHistory(
+  seed: number,
+  today: string,
+): { readonly notes: readonly Note[]; readonly lineLast: boolean } {
+  const any = seeded(seed * 104_729);
+  const startAt = 1 + any(4);
+  const oldUntil = any(8);
+  const changedAtStart = any(3) > 0;
+  let meter = 0;
+  let shows = 200 + any(500);
+  let day = -70;
+  const notes: Note[] = [];
+  for (let at = 0; at < 8; at += 1) {
+    day += 1 + any(8);
+    if (at > 0 && (at === startAt ? changedAtStart : any(6) === 0)) {
+      meter += 1;
+      // One in four is a used meter that may show more than the old one did.
+      shows = any(4) === 0 ? shows - 60 + any(200) : any(30);
+    } else shows += any(120);
+    const start = at === startAt;
+    notes.push({
+      day: plusDays(today, day),
+      meter,
+      value: Math.max(0, shows),
+      start,
+      job: !start && at > startAt + 2 && any(6) === 0,
+      old: at < oldUntil,
+      marked: false,
+    });
+    shows = Math.max(0, shows);
+  }
+  return { notes, lineLast: any(3) === 0 };
+}
+
+/**
+ * The use since it was last done, by the true meters; null when the change of
+ * a meter since then left no trace at all: not said, and nothing lower.
+ */
+export function trueUseSince(stored: readonly Note[]): number | null {
+  const line = [...stored].sort(
+    (a, b) => a.day.localeCompare(b.day) || Number(a.start) - Number(b.start),
+  );
+  const from = line.findLastIndex((n) => n.start || n.job);
+  let use = 0;
+  for (let i = from + 1; i < line.length; i += 1) {
+    const [last, n] = [line[i - 1]!, line[i]!];
+    if (n.meter === last.meter) use += n.value - last.value;
+    else if (!n.marked && n.value >= last.value) return null;
+  }
+  return use;
+}
