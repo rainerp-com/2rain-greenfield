@@ -79,7 +79,9 @@ export type MoveApprovalDecisionOutcome =
   // ONE-DOOR-1: the action's step changes a record this person may not read,
   // or one that could not be read just now.
   | 'linkedReadRequired'
-  | 'readUnavailable';
+  | 'readUnavailable'
+  /** READ-RIGHT-1: nothing in the release reads a record of that type. */
+  | 'readUndeclared';
 
 const refuse = (code: string, message: string) =>
   new ModuleRuntimeInterpreterError(code, message);
@@ -484,19 +486,14 @@ export class PostgresMoveApprovalService {
     const requests: RecordApprovalRequest[] = [];
     // LABOUR-COST-1 (owner ruling 5): staged values are the record's own
     // values, so they are shown only to a person who may read that record.
-    // The record is read through its operation's read-back (the record type's
-    // get query) as the viewer; anything but an exact read hides the values.
-    // A move's read-back is the record's get query; a change approval's
-    // operation reads back a line, so its header's own get query is used
-    // (record-read-state.ts, shared with workflow approvals).
+    // The record is read as the viewer, through the query that reads its type
+    // (READ-RIGHT-1, record-read-state.ts, shared with workflow approvals);
+    // anything but an exact read hides the values.
     const readable = (row: RecordApprovalRequest) =>
       recordReadState(queries, view, {
         recordType: row.recordType,
         recordId: row.recordId,
         companyId: row.companyId,
-        readBackQueryId: operations.find(
-          (operation) => operation.operationId === row.operationId,
-        )?.readBackQueryId,
       });
     for (const { reviewedLine, onlyToSay, ...unchecked } of rows) {
       // BATCH-250A fix (review M2-c): only a policy denial is "may not
@@ -1139,7 +1136,9 @@ export class PostgresMoveApprovalService {
         ))
           ? steps.some(({ access }) => access === 'policy')
             ? 'linkedReadRequired'
-            : 'readUnavailable'
+            : steps.some(({ access }) => access === 'undeclared')
+              ? 'readUndeclared'
+              : 'readUnavailable'
           : 'notDecidable';
       const image = await moveApprovalImage(
         client,

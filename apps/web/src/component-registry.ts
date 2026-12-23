@@ -2409,6 +2409,12 @@ export function approvalForm(
     (screen.saved && !screen.request
       ? '<p>Your saved approval draft is filled in. Preview it to check it again.</p>'
       : '') +
+    (screen.blind ?? [])
+      .map(
+        (sentence) =>
+          `<p role="note" data-approval-role-without-read>${escapeHtml(sentence)}</p>`,
+      )
+      .join('') +
     `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}">` +
     '<input type="hidden" name="previewLabel" value="Approval of a move">' +
     `<label>Move<select name="previewApprovalMove" required${described('move')}><option value="">Choose a move</option>` +

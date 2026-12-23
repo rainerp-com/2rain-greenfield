@@ -1,17 +1,19 @@
 /**
  * BATCH-250A fix (review M2-c, M2-d; rulings): whether the person behind a
- * request view may read one record, asked of the record type's own get query
- * through the semantic query gateway, as the record page does. Record
+ * request view may read one record, asked of the query that reads a
+ * record of its type (READ-RIGHT-1: never another query of that type) through the semantic query gateway, as the record page does. Record
  * approvals and workflow approvals ask the same question here.
  *
  * - `read`: the gateway returned exactly this record.
  * - `policy`: current policy refused the read. This, and only this, is "may
  *   not read": Approve is refused and the page says who can approve.
- * - `unavailable`: anything else (no get query, a company-scoped read with no
- *   company, the record not returned, a view of another person). Approve is
+ * - `undeclared`: the release has no query that reads a record of this type.
+ *   Nothing was asked, nobody can approve, and trying again does not help.
+ * - `unavailable`: anything else (a company-scoped read with no company, the record not returned, a view of another person). Approve is
  *   refused with its own sentence ("could not be read, try again"); values
  *   stay hidden.
  */
+import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
 import type { RequestRuntimeView } from './request-runtime-view.js';
 import {
   registeredQueryFromPinnedView,
@@ -20,7 +22,7 @@ import {
   type SemanticQueryGateway,
 } from './semantic-query-gateway.js';
 
-export type RecordReadState = 'read' | 'policy' | 'unavailable';
+export type RecordReadState = 'read' | 'policy' | 'undeclared' | 'unavailable';
 
 export async function recordReadState(
   queries:
@@ -33,23 +35,10 @@ export async function recordReadState(
     /** Null for a record not written yet (a create): the type's read. */
     readonly recordId: string | null;
     readonly companyId: string | null;
-    /** The operation's read-back; used when it is the type's get query. */
-    readonly readBackQueryId?: string | undefined;
   },
 ): Promise<RecordReadState> {
-  const own = target.readBackQueryId
-    ? registeredQueryFromPinnedView(view, target.readBackQueryId)
-    : undefined;
-  return readStateOf(
-    queries,
-    view,
-    own?.lifecycle === 'active' &&
-      own.queryType === 'get' &&
-      own.sourceEntityId === target.recordType
-      ? own
-      : headerGet(view, target.recordType),
-    target,
-  );
+  const query = pinnedRecordReadQuery(view, target.recordType);
+  return query ? readStateOf(queries, view, query, target) : 'undeclared';
 }
 
 /** The read itself, once the record type's get query is known (or not). */
@@ -98,18 +87,24 @@ export async function readStateOf(
   }
 }
 
-/** The record type's own active get query in the pinned release. */
-function headerGet(view: RequestRuntimeView, recordType: string) {
-  const ids = (
-    (view.projections.query.payload as { queries?: unknown }).queries as
-      readonly { readonly queryId?: unknown }[] | undefined
-  )?.map((candidate) => String(candidate.queryId));
-  return (ids ?? [])
-    .map((id) => registeredQueryFromPinnedView(view, id))
-    .find(
-      (candidate) =>
-        candidate?.lifecycle === 'active' &&
-        candidate.queryType === 'get' &&
-        candidate.sourceEntityId === recordType,
-    );
+/**
+ * The query that reads a record of this type in the pinned release: the one
+ * its create reads back (`record-read-query.ts`). A type may have others that
+ * ask other rights, such as its bookings; none of them is ever taken instead.
+ */
+export function pinnedRecordReadQuery(
+  view: RequestRuntimeView,
+  recordType: string,
+) {
+  const { operation, query } = view.projections;
+  const found = recordReadQuery(
+    {
+      operations: (operation.payload as { operations?: readonly object[] })
+        .operations,
+      queries: (query.payload as { queries?: readonly { queryId: string }[] })
+        .queries,
+    },
+    recordType,
+  );
+  return found && registeredQueryFromPinnedView(view, found.queryId);
 }

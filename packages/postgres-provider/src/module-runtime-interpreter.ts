@@ -1,3 +1,4 @@
+import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
 import { standingAuthorityOf } from '@north-star/runtime';
 import type { PostgresCapabilityOperationExecutorFactory } from './capability-operation-executor-factory.js';
 import {
@@ -8243,13 +8244,13 @@ async function guardMoveRefusal(
   // A record's title is its list's title column, a text field its get
   // selects (A8: never a field the reader's get does not show).
   const titleColumn = (entity: StorageEntity, readQueryId?: string) => {
-    const getQuery = rows('queries').find(
-      (q) =>
-        (readQueryId
-          ? q.queryId === readQueryId
-          : q.lifecycle !== 'retired' && q.queryType === 'get') &&
-        ref(q.sourceEntity) === entity.entityId,
-    );
+    const getQuery = readQueryId
+      ? rows('queries').find(
+          (q) =>
+            q.queryId === readQueryId &&
+            ref(q.sourceEntity) === entity.entityId,
+        )
+      : recordReadQuery(definition, entity.entityId);
     const selected = new Set(
       ((getQuery?.selections ?? []) as Record<string, unknown>[]).map((s) =>
         ref(s.field),

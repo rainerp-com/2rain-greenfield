@@ -222,8 +222,8 @@
       "name": "form-only-readable-types",
       "claim": "Wider read: an author is shown the moves and approver only of record types they may read.",
       "file": "packages/postgres-provider/src/staff-approval-draft.ts",
-      "original": "      if (await readable(ids)) types.push(type);",
-      "replacement": "      if (ids.length) types.push(type);",
+      "original": "      if (await readable([queryId])) types.push(type);",
+      "replacement": "      if (queryId) types.push(type);",
       "test": {
         "files": ["test/postgres/staff-approval-draft.test.ts"],
         "namePattern": "the approval form shows an author only what they may read, and one approval is one saved change"

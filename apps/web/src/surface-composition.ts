@@ -227,6 +227,7 @@ import type { SurfaceMessageCode } from './message-catalog.js';
 import {
   approvalDeciderSentence,
   approvalFormOffered,
+  APPROVAL_READ_CHANGE_SENTENCE,
   approvalReadSentence,
   type RecordApprovalGateway,
   type RecordApprovalRequest,
@@ -7801,7 +7802,9 @@ export function recordApprovalFacts(
             'Proposed values',
             request.readRefused === 'policy'
               ? 'Not shown: you may not read this record.'
-              : 'Not shown: this record could not be read just now.',
+              : request.readRefused === 'undeclared'
+                ? 'Not shown: nobody can read this record here.'
+                : 'Not shown: this record could not be read just now.',
             ' data-approval-values-hidden',
           )
         : '';
@@ -7836,9 +7839,15 @@ export function recordApprovalForm(
     false;
   const replacement = request.status === 'APPROVED';
   const stepRefusal = recordApprovalStepRefusal(request);
+  // READ-RIGHT-1: only where a right is what is missing, on a waiting request.
+  const readChange =
+    request.status === 'PENDING' &&
+    (request.valuesHidden
+      ? request.readRefused === 'policy'
+      : request.linkedSteps?.some(({ access }) => access === 'policy'));
   const buttons = `${
     request.valuesHidden || stepRefusal
-      ? `<p data-approval-read-required>${h(stepRefusal ?? approvalReadSentence(request, requesterMayDecide))}</p>`
+      ? `<p data-approval-read-required>${h(stepRefusal ?? approvalReadSentence(request, requesterMayDecide))}</p>${readChange ? `<p data-approval-read-change>${h(APPROVAL_READ_CHANGE_SENTENCE)}</p>` : ''}`
       : `<button name="decision" value="APPROVED">${replacement ? 'Replace approval' : 'Approve'}</button>`
   }${replacement ? '' : '<button name="decision" value="DECLINED">Decline</button>'}`;
   return `<form method="post" action="/?recordApprovals"${attribute}><input type="hidden" name="approvalId" value="${h(request.approvalId)}"><label>Reason <textarea name="reason" required maxlength="1000"></textarea></label>${buttons}</form>`;

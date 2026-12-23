@@ -257,7 +257,12 @@ import type {
   RecordApprovalGateway,
   RecordApprovalRequest,
 } from '../../../packages/runtime/src/record-approvals.js';
-import { APPROVAL_READ_UNAVAILABLE_SENTENCE } from '../../../packages/runtime/src/record-approvals.js';
+import {
+  APPROVAL_READ_CHANGE_SENTENCE,
+  APPROVAL_READ_UNDECLARED_SENTENCE,
+  APPROVAL_READ_UNAVAILABLE_SENTENCE,
+} from '../../../packages/runtime/src/record-approvals.js';
+import { pinnedRecordReadQuery } from '../../../packages/runtime/src/record-read-state.js';
 import { LineFillRefusal } from '../../../packages/canonical-model/src/line-fill.js';
 import {
   issueAccountGuidance,
@@ -5241,29 +5246,8 @@ async function submitReadyToBill(
     view.projections.operation.payload,
   ).find((op) => op.operationId === route.generate);
   const { list, company, gateway } = route;
-  const get = binding.query.sourceEntityId;
-  const read = (
-    view.projections.query.payload as unknown as {
-      readonly queries: readonly {
-        readonly queryId: string;
-        readonly queryType: string;
-        readonly lifecycle: string;
-        readonly sourceEntityId: string;
-        readonly readModel?: unknown;
-        readonly legalEntityScope?: {
-          readonly operand: { readonly parameterId: string };
-        };
-      }[];
-    }
-  ).queries.find(
-    (query) =>
-      query.sourceEntityId === get &&
-      query.queryType === 'get' &&
-      query.lifecycle === 'active' &&
-      !query.readModel &&
-      query.legalEntityScope,
-  );
-  if (!operation || !read)
+  const read = pinnedRecordReadQuery(view, binding.query.sourceEntityId);
+  if (!operation || !read?.legalEntityScope)
     return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
   const title = list.columns.find((column) => column.role === 'title')?.field;
   const outcomes: PressOutcome[] = [];
@@ -12622,6 +12606,7 @@ export function renderRecordApprovals(
     readRequired:
       'You may not read this record, so you cannot approve this request. Someone who may read the record approves it.',
     readUnavailable: APPROVAL_READ_UNAVAILABLE_SENTENCE,
+    readUndeclared: APPROVAL_READ_UNDECLARED_SENTENCE,
     linkedReadRequired: APPROVAL_STEP_READ_REQUIRED_SENTENCE,
     invalid: 'Choose a decision and enter a reason of up to 1,000 characters.',
   };
@@ -12784,7 +12769,30 @@ export const WORKFLOW_READ_REQUIRED_SENTENCE =
 export const WORKFLOW_READ_UNAVAILABLE_SENTENCE =
   'This record could not be read just now, so this step cannot be approved. Try again in a moment, or decline it.';
 
+/** READ-RIGHT-1: nothing in the release reads a record of that type. */
+export const WORKFLOW_READ_UNDECLARED_SENTENCE =
+  'This application has nothing that reads a record of this type for a person, so nobody can approve this step. You can decline it.';
+const WORKFLOW_READ_REFUSALS = {
+  policy: [
+    'A step on a record you may not read',
+    'you may not read this record',
+    WORKFLOW_READ_REQUIRED_SENTENCE,
+  ],
+  undeclared: [
+    'A step on a record nobody can read here',
+    'nobody can read this record here',
+    WORKFLOW_READ_UNDECLARED_SENTENCE,
+  ],
+  unavailable: [
+    'A step on a record that could not be read just now',
+    'this record could not be read just now',
+    WORKFLOW_READ_UNAVAILABLE_SENTENCE,
+  ],
+} as const;
+
 function renderApprovalPlan(plan: ApprovalPlan): string {
+  const [title, hidden, refusal] =
+    WORKFLOW_READ_REFUSALS[plan.readRefused ?? 'policy'];
   const identity = {
     runId: plan.runId,
     cursor: String(plan.cursor),
@@ -12792,11 +12800,11 @@ function renderApprovalPlan(plan: ApprovalPlan): string {
     digest: plan.digest,
   };
   return `<article class="panel" data-workflow-approval>
-    <h3>${plan.valuesHidden ? (plan.readRefused === 'unavailable' ? 'A step on a record that could not be read just now' : 'A step on a record you may not read') : escapeHtml(plan.summary)}</h3>
+    <h3>${plan.valuesHidden ? title : escapeHtml(plan.summary)}</h3>
     <dl><dt>Company</dt><dd>${plan.companyId === null ? 'Tenant-wide' : `<code>${escapeHtml(plan.companyId)}</code>`}</dd>
         <dt>Operation</dt><dd><code>${escapeHtml(plan.operationId)}</code></dd></dl>
     <h4>Exact inputs</h4>
-    ${plan.valuesHidden ? (plan.readRefused === 'unavailable' ? `<p data-approval-values-hidden>Not shown: this record could not be read just now.</p><p data-approval-read-required>${escapeHtml(WORKFLOW_READ_UNAVAILABLE_SENTENCE)}</p>` : `<p data-approval-values-hidden>Not shown: you may not read this record.</p><p data-approval-read-required>${escapeHtml(WORKFLOW_READ_REQUIRED_SENTENCE)}</p>`) : `<pre class="workflow-plan-input"><code>${escapeHtml(JSON.stringify(plan.input, null, 2))}</code></pre>`}
+    ${plan.valuesHidden ? `<p data-approval-values-hidden>Not shown: ${hidden}.</p><p data-approval-read-required>${escapeHtml(refusal)}</p>${(plan.readRefused ?? 'policy') === 'policy' ? `<p data-approval-read-change>${escapeHtml(APPROVAL_READ_CHANGE_SENTENCE)}</p>` : ''}` : `<pre class="workflow-plan-input"><code>${escapeHtml(JSON.stringify(plan.input, null, 2))}</code></pre>`}
     <form action="${WORKFLOW_APPROVALS_HREF}" method="post">
       ${Object.entries(identity)
         .map(

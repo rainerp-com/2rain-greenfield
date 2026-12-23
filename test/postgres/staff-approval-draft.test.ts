@@ -1,6 +1,7 @@
 // postgres-suite: postgres-218 (estimate 120 s)
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { digest } from '../../apps/api/src/staff-protocol.js';
 import { staffApprovalDraft } from '../../packages/postgres-provider/src/staff-approval-draft.js';
@@ -8,6 +9,12 @@ import {
   staffRequestEntry,
   withReadSnapshot,
 } from '../../packages/postgres-provider/src/request-context.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
+import {
+  applyCustomizationPatches,
+  CustomizationPatchSchema,
+} from '../../packages/customization/src/index.js';
+import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { staffDocumentGateway } from '../helpers/staff-document-stock.js';
 import { ownerSession, sessionFor } from '../helpers/staff-preview-client.js';
@@ -32,6 +39,41 @@ const target = {
   entityId: ns + 'entity.location',
 };
 const AUTHOR = 'northstar.runtime:permission.customize_author';
+/** READ-RIGHT-1: a live role that may approve an order but not read one. */
+const APPROVE_LINES = ns + 'permission.purchase_order_approve_line_changes';
+const withoutRead = [
+  {
+    kind: 'requireApproval',
+    entity: ns + 'entity.purchase_order_line',
+    changes: true,
+    whileIn: ['Released'],
+  },
+  {
+    kind: 'saveStaffRole',
+    role: {
+      roleKey: 'checker',
+      label: 'Checker',
+      applicationPermissions: [APPROVE_LINES],
+    },
+  },
+].map((change) => CustomizationPatchSchema.parse(change));
+/** The shipped application with that role. */
+const withBlindRole = () => {
+  const base = JSON.parse(
+    readFileSync('apps/web/release/app.authored.json', 'utf8'),
+  ) as Record<string, unknown>;
+  const result = applyCustomizationPatches(base, withoutRead);
+  assert.ok(result.status === 'applied', JSON.stringify(result));
+  const authored = { ...result.authored, package: base.package };
+  return {
+    authored,
+    compiled: nextPlatformRelease(
+      readCompiledRelease('apps/web/release/app.compiled'),
+      authored,
+      result.permissionBindings,
+    ),
+  };
+};
 
 // APPROVAL-FORM-2, after its review: the provider behind the form, called as
 // the ERP calls it. A person who is not the owner is offered only record types
@@ -94,6 +136,20 @@ test('the approval form shows an author only what they may read, and one approva
         'the owner is not offered the order: ' + String(all),
       );
       const theirs = await seen(other);
+      // READ-RIGHT-1: the role without the read is named to the owner, never
+      // to an author who may not read the type the sentence names.
+      const blind = async (form: typeof owner) => (await form())?.blind ?? [];
+      const named = await blind(owner);
+      assert.equal(named.length, 1, JSON.stringify(named));
+      assert.match(
+        named[0]!,
+        /^The staff role “Checker” holds .* may not read/u,
+      );
+      assert.deepEqual(
+        await blind(other),
+        [],
+        'an author reads the name of a record type they may not read',
+      );
       assert.ok(theirs.length, 'the second author is offered no record type');
       assert.ok(
         !theirs.includes(orders),
@@ -191,6 +247,6 @@ test('the approval form shows an author only what they may read, and one approva
       const [prepared] = await review.prepareRequested();
       assert.equal(prepared?.status, 'PREPARED', JSON.stringify(prepared));
     },
-    { drafts: true },
+    { drafts: true, initial: withBlindRole() },
   );
 });

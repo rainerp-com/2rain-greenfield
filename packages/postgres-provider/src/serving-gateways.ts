@@ -506,7 +506,9 @@ export function composeServingGateways(
       if (decision === 'APPROVED' && item.valuesHidden)
         return item.readRefused === 'policy'
           ? 'readRequired'
-          : 'readUnavailable';
+          : item.readRefused === 'undeclared'
+            ? 'readUndeclared'
+            : 'readUnavailable';
       if (item.kind === 'change' && decision === 'APPROVED') {
         const confirmed =
           parsePinnedOperationCatalog(view.projections.operation.payload).find(
