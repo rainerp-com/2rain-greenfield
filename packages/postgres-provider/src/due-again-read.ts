@@ -7,8 +7,12 @@
  *   finished follow-up.
  * - Time: that day plus the interval, on the calendar (31 January plus one
  *   month is the last day of February). Due on that day, overdue after it.
- * - Use: every rise of the meter since, over a new meter too. A new meter's
- *   first reading adds nothing; a lower reading with a reason takes back.
+ * - Use: the last reading less the one when it was last done, and over a new
+ *   meter what the old one still ran. A new meter's first reading adds
+ *   nothing; a lower reading with a reason takes back.
+ * - The order of the readings is the one the check on a write uses
+ *   (`placedReadings`). A day it cannot tell, or a reading that a later one of
+ *   the same meter contradicts, makes the use "not known", with its reason.
  * - Whichever comes first decides. When one part cannot be told, the row says
  *   so; it is never shown as fine.
  */
@@ -16,7 +20,9 @@ import type { Pool, PoolClient } from 'pg';
 
 import {
   dueAgainOf,
+  nameKey,
   type BoundDueRule,
+  type BoundMeterReading,
   type DueAgainBinding,
   type DueAnswer,
   type DueRequest,
@@ -34,8 +40,9 @@ import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gate
 import { currentPolicyVersionOf } from './current-policy.js';
 import { activeReportCompany } from './grouped-report.js';
 import {
-  READING_ORDER,
+  DAY_NUMBER,
   dueStorage,
+  placedReadings,
   plain,
   readingRows,
   sourcesOf,
@@ -77,29 +84,97 @@ export async function hasOpenFollowUp(
 
 /** Parameters: `$1` company, `$2` today, `$3` record, `$4` subjects. */
 const FIXED = 4;
-const NEWEST =
-  'day DESC, fresh DESC, reasoned DESC, value DESC, record_id DESC';
 
-/** One rule's rows. Its own numbers and IDs are parameters. */
-function ruleRows(
+/** The steps and the rows of a set of rules, over one pass for each meter. */
+function dueSteps(
   storage: StorageTargetPayloadV1,
   { readings }: DueAgainBinding,
-  rule: BoundDueRule,
-  at: number,
+  rules: readonly BoundDueRule[],
   asked: DueRequest,
   values: unknown[],
-): string {
+): { readonly steps: string; readonly rows: string } {
   const bind = (value: unknown) => {
     values.push(value);
     return '$' + String(FIXED + values.length);
   };
+  const steps = rules.map((rule, at) =>
+    subjectStep(storage, rule, `r${String(at)}_`, asked, bind),
+  );
+  // Rules that count on one meter share its readings.
+  const meters = new Map<string, { as: string; rules: number[] }>();
+  for (const [at, { use, about, entityId }] of rules.entries()) {
+    if (!use) continue;
+    const key = `${about?.entityId ?? entityId} ${nameKey(use.meter)}`;
+    const meter = meters.get(key) ?? {
+      as: `m${String(meters.size)}_`,
+      rules: [],
+    };
+    meter.rules.push(at);
+    meters.set(key, meter);
+  }
+  const whole = !asked.record && !asked.subjects;
+  const meterOf = new Map<number, string>();
+  for (const { as, rules: users } of meters.values()) {
+    const { about, entityId, use } = rules[users[0]!]!;
+    for (const at of users) meterOf.set(at, as);
+    const wanted = users
+      .map((at) => `SELECT meter_id FROM r${String(at)}_subject`)
+      .join(' UNION ');
+    steps.push(meterSteps(
+      readingRows(
+        storage,
+        sourcesOf(readings, about?.entityId ?? entityId, use!.meter),
+        whole ? undefined : (owner) => `${owner} IN (${wanted})`,
+      ),
+      as,
+    ));
+  }
+  const rows = rules.map((rule, at) => {
+    const { steps: own, rows: found } = ruleRows(
+      storage,
+      readings,
+      rule,
+      at,
+      meterOf.get(at),
+      bind,
+    );
+    steps.push(own);
+    return found;
+  });
+  return { steps: steps.join(',\n'), rows: rows.join('\nUNION ALL\n') };
+}
+
+/** One meter: its readings until today, the last one, and each new meter. */
+const meterSteps = (readings: string, as: string) => `
+  ${as}readings AS NOT MATERIALIZED (SELECT * FROM (${readings}) every_reading WHERE day <= $2::date),
+  ${placedReadings(`${as}readings`, as)},
+  ${as}latest AS MATERIALIZED (SELECT owner_id, max(ARRAY[${DAY_NUMBER('day')}, value]) AS last
+    FROM ${as}readings GROUP BY owner_id),
+  ${as}changes AS MATERIALIZED (SELECT s.owner_id, s.day, s.new_value,
+      COALESCE(b.value, k.last[2]) AS old_value,
+      CASE WHEN b.value IS NULL THEN DATE '2000-01-01' + k.last[1]::integer ELSE s.day END AS old_day,
+      lead(s.day) OVER (PARTITION BY s.owner_id ORDER BY s.day) AS until_day
+    FROM ${as}special s
+    LEFT JOIN ${as}known k ON k.owner_id = s.owner_id AND k.day = s.day
+    LEFT JOIN LATERAL (SELECT max(value) AS value FROM ${as}beside
+       WHERE owner_id = s.owner_id AND day = s.day AND NOT fresh AND value < s.new_value) b ON true
+   WHERE s.news > 0)`;
+
+const COUNTED = 'BETWEEN 1 AND 9999';
+
+/** The records one rule is about, with its interval and first date. */
+function subjectStep(
+  storage: StorageTargetPayloadV1,
+  rule: BoundDueRule,
+  as: string,
+  asked: DueRequest,
+  bind: (value: unknown) => string,
+): string {
   const due = dueStorage(storage, rule.entityId);
-  const job = dueStorage(storage, rule.followUp.entityId);
-  const about = rule.about && dueStorage(storage, rule.about.entityId);
+  const { time, use, start } = rule;
   const aboutId = rule.aboutRelationId
     ? 'd.' + due.column(rule.aboutRelationId)
     : 'NULL::uuid';
-  const { time, use, start } = rule;
   const count = !time
     ? 'NULL::numeric'
     : time.countFieldId === undefined
@@ -117,96 +192,171 @@ function ruleRows(
         : `${aboutId} = $3::uuid`),
     asked.subjects && `COALESCE(${aboutId}, d.${due.id}) = ANY($4::uuid[])`,
   ].filter(Boolean);
-  const reading = rule.followUp.readingFieldId;
-  const metered = use
-    ? `, readings AS (SELECT * FROM (${readingRows(
-        storage,
-        sourcesOf(readings, rule.about?.entityId ?? rule.entityId, use.meter),
-        (owner) => `${owner} IN (SELECT meter_id FROM subject)`,
-      )}) every_reading WHERE day <= $2::date),
-      steps AS (SELECT *, CASE WHEN fresh THEN 0
-          ELSE COALESCE(value - lag(value) OVER (PARTITION BY owner_id ORDER BY ${READING_ORDER}), 0) END AS rise
-        FROM readings),
-      totals AS MATERIALIZED (SELECT *, sum(rise) OVER (PARTITION BY owner_id ORDER BY ${READING_ORDER} ROWS UNBOUNDED PRECEDING) AS total
-        FROM steps),
-      latest AS (SELECT DISTINCT ON (owner_id) * FROM totals ORDER BY owner_id, ${NEWEST}),
-      earliest AS (SELECT DISTINCT ON (owner_id) * FROM totals ORDER BY owner_id, ${READING_ORDER}),
-      upto AS (SELECT DISTINCT ON (s.record_id) s.record_id AS due_id, t.total, t.value
-        FROM subject s JOIN totals t ON t.owner_id = s.meter_id AND t.day <= s.start_day
-        ORDER BY s.record_id, t.day DESC, t.fresh DESC, t.reasoned DESC, t.value DESC, t.record_id DESC)`
-    : '';
-  // The total when it was last done: of the finished record's own reading, or
-  // the record's first reading placed on the meter it was read from.
-  const base = `CASE WHEN done_by IS NOT NULL THEN job_total
-      WHEN start_reading IS NULL THEN NULL
-      WHEN upto_total IS NOT NULL THEN upto_total + (start_reading - upto_value)
-      WHEN earliest_fresh IS FALSE THEN earliest_total + (start_reading - earliest_value) END`;
-  return `(WITH subject AS MATERIALIZED (
+  return `${as}subject AS MATERIALIZED (
       SELECT d.${due.id} AS record_id, d.${due.column(rule.titleFieldId)}::text AS title,
              ${aboutId} AS about_id, ${rule.about ? aboutId : `d.${due.id}`} AS meter_id,
              ${start ? `d.${due.column(start.dayFieldId)}::date` : 'NULL::date'} AS start_day,
              ${start?.readingFieldId === undefined ? 'NULL::numeric' : `d.${due.column(start.readingFieldId)}::numeric`} AS start_reading,
-             CASE WHEN ${count} BETWEEN 1 AND 9999 THEN (${count})::integer END AS every_count,
-             CASE WHEN ${amount} > 0 THEN ${amount} END AS every_use
+             CASE WHEN ${count} ${COUNTED} THEN (${count})::integer END AS every_count,
+             CASE WHEN ${amount} > 0 THEN ${amount} END AS every_use,
+             CASE WHEN NOT ${count} ${COUNTED} THEN ${count} END AS bad_count,
+             CASE WHEN ${amount} <= 0 THEN ${amount} END AS bad_use
         FROM ${due.table} d
-       WHERE ${due.live('d')}${only.map((term) => ' AND ' + String(term)).join('')}),
-      finished AS (SELECT DISTINCT ON (due_id) * FROM (
-        SELECT f.${job.column(rule.done.relationId)} AS due_id, f.${job.id} AS id,
-               f.${job.column(rule.done.dayFieldId)}::date AS day,
-               ${reading === undefined ? 'NULL::numeric' : `f.${job.column(reading)}::numeric`} AS value
-          FROM ${job.table} f WHERE ${job.live('f')}
-           AND f.${job.column(rule.followUp.stateFieldId)} = ANY(${bind(rule.done.stateIds)}::text[])) jobs
+       WHERE ${due.live('d')}${only.map((term) => ' AND ' + String(term)).join('')})`;
+}
+
+/** One rule's own steps and its rows. */
+function ruleRows(
+  storage: StorageTargetPayloadV1,
+  readings: readonly BoundMeterReading[],
+  rule: BoundDueRule,
+  at: number,
+  meter: string | undefined,
+  bind: (value: unknown) => string,
+): { readonly steps: string; readonly rows: string } {
+  const as = `r${String(at)}_`;
+  const job = dueStorage(storage, rule.followUp.entityId);
+  const about = rule.about && dueStorage(storage, rule.about.entityId);
+  const { time, use } = rule;
+  // The follow-up's own reading of this meter counts when it is of this very
+  // record's meter: its link may name another one.
+  const own =
+    use &&
+    sourcesOf(readings, rule.about?.entityId ?? rule.entityId, use.meter).find(
+      (r) => r.entityId === rule.followUp.entityId,
+    );
+  const dueId = `f.${job.column(rule.done.relationId)}`;
+  const day = `f.${job.column(rule.done.dayFieldId)}::date`;
+  const title = `f.${job.column(rule.followUp.titleFieldId)}::text`;
+  const state = `f.${job.column(rule.followUp.stateFieldId)}`;
+  const done = bind(rule.done.stateIds);
+  const steps = `
+      ${as}finished AS MATERIALIZED (SELECT DISTINCT ON (due_id) * FROM (
+        SELECT ${dueId} AS due_id, f.${job.id} AS id, ${title} AS title, ${day} AS day,
+               ${own ? `f.${job.column(own.readingFieldId)}::numeric` : 'NULL::numeric'} AS value,
+               ${own ? `f.${job.column(own.relationId)}` : 'NULL::uuid'} AS meter_id
+          FROM ${job.table} f WHERE ${job.live('f')} AND ${state} = ANY(${done}::text[])) jobs
         WHERE due_id IS NOT NULL AND day <= $2::date
         ORDER BY due_id, day DESC, value DESC NULLS LAST, id DESC),
-      waiting AS (SELECT DISTINCT ON (f.${job.column(rule.done.relationId)})
-               f.${job.column(rule.done.relationId)} AS due_id, f.${job.id} AS id,
-               f.${job.column(rule.followUp.titleFieldId)}::text AS title
+      ${as}uncounted AS MATERIALIZED (SELECT DISTINCT ON (due_id) *, count(*) OVER (PARTITION BY due_id) AS n FROM (
+        SELECT ${dueId} AS due_id, f.${job.id} AS id, ${title} AS title, ${day} AS day
+          FROM ${job.table} f WHERE ${job.live('f')} AND ${state} = ANY(${done}::text[])) jobs
+        WHERE due_id IS NOT NULL AND (day IS NULL OR day > $2::date)
+        ORDER BY due_id, day NULLS FIRST, id),
+      ${as}waiting AS MATERIALIZED (SELECT DISTINCT ON (${dueId}) ${dueId} AS due_id, f.${job.id} AS id, ${title} AS title
           FROM ${job.table} f WHERE ${job.live('f')}
-           AND f.${job.column(rule.followUp.stateFieldId)} = ANY(${bind(rule.followUp.openStateIds)}::text[])
-         ORDER BY f.${job.column(rule.done.relationId)}, f.${job.id})
-      ${metered},
-      facts AS (SELECT s.*, ${about ? `a.${about.column(rule.about!.titleFieldId)}::text` : 'NULL::text'} AS about_title,
+           AND ${state} = ANY(${bind(rule.followUp.openStateIds)}::text[])
+         ORDER BY ${dueId}, f.${job.id}),
+      ${as}based AS MATERIALIZED (SELECT s.*, f.title AS done_title,
              CASE WHEN f.day >= COALESCE(s.start_day, '-infinity'::date) THEN f.id END AS done_by,
-             GREATEST(s.start_day, f.day) AS last_day, w.id AS open_id, w.title AS open_title,
+             GREATEST(s.start_day, f.day) AS last_day,
+             CASE WHEN f.day >= COALESCE(s.start_day, '-infinity'::date)
+               THEN CASE WHEN f.meter_id = s.meter_id THEN f.value END ELSE s.start_reading END AS base
+        FROM ${as}subject s LEFT JOIN ${as}finished f ON f.due_id = s.record_id)${
+          meter ? ',' + useSteps(as, meter) : ''
+        }`;
+  const rows = `(WITH facts AS (SELECT b.*, ${about ? `a.${about.column(rule.about!.titleFieldId)}::text` : 'NULL::text'} AS about_title,
+             w.id AS open_id, w.title AS open_title,
+             n.id AS missed_id, n.title AS missed_title, n.day AS missed_day, n.n AS missed,
              ${
-               use
-                 ? `l.total AS total, l.value AS reading, l.day AS reading_day, jt.total AS job_total,
-             u.total AS upto_total, u.value AS upto_value,
-             e.total AS earliest_total, e.value AS earliest_value, e.fresh AS earliest_fresh`
-                 : 'NULL::numeric AS total, NULL::numeric AS reading, NULL::date AS reading_day'
+               meter
+                 ? 'u.used, u.reading, u.reading_day, u.use_gap, u.gap_day'
+                 : 'NULL::numeric AS used, NULL::numeric AS reading, NULL::date AS reading_day, NULL::text AS use_gap, NULL::date AS gap_day'
              }
-        FROM subject s
-        LEFT JOIN finished f ON f.due_id = s.record_id
-        LEFT JOIN waiting w ON w.due_id = s.record_id
-        ${about ? `LEFT JOIN ${about.table} a ON ${about.live('a')} AND a.${about.id} = s.about_id` : ''}
-        ${
-          use
-            ? `LEFT JOIN latest l ON l.owner_id = s.meter_id
-        LEFT JOIN totals jt ON jt.record_id = f.id AND jt.owner_id = s.meter_id
-        LEFT JOIN upto u ON u.due_id = s.record_id
-        LEFT JOIN earliest e ON e.owner_id = s.meter_id`
-            : ''
-        }),
+        FROM ${as}based b
+        LEFT JOIN ${as}waiting w ON w.due_id = b.record_id
+        LEFT JOIN ${as}uncounted n ON n.due_id = b.record_id
+        ${about ? `LEFT JOIN ${about.table} a ON ${about.live('a')} AND a.${about.id} = b.about_id` : ''}
+        ${meter ? `LEFT JOIN ${as}used u ON u.record_id = b.record_id` : ''}),
       counted AS (SELECT *,
-             ${time ? `(last_day + ${time.unit === 'day' ? 'every_count' : 'make_interval(months => every_count)'})::date` : 'NULL::date'} AS due_on,
-             ${use ? `total - (${base})` : 'NULL::numeric'} AS used
+             ${time ? `(last_day + ${time.unit === 'day' ? 'every_count' : 'make_interval(months => every_count)'})::date` : 'NULL::date'} AS due_on
         FROM facts),
       judged AS (SELECT *, every_use - used AS left_use, due_on - $2::date AS left_days FROM counted)
-      SELECT ${String(at)}::integer AS rule_no, record_id, title, about_id, about_title, last_day, done_by,
+      SELECT ${String(at)}::integer AS rule_no, record_id, title, about_id, about_title, last_day, done_by, done_title,
              due_on, left_days, every_use, used, left_use, reading, reading_day, open_id, open_title,
+             missed_id, missed_title, missed_day, missed, bad_count, bad_use, base, gap_day,
              CASE WHEN last_day IS NULL THEN 'neverDone'
-                  WHEN every_count IS NULL AND every_use IS NULL THEN 'noInterval'
-                  WHEN every_use IS NOT NULL AND used IS NULL THEN
-                    CASE WHEN reading IS NULL THEN 'noReading' ELSE 'noReadingWhenDone' END
+                  WHEN every_count IS NULL AND every_use IS NULL THEN
+                    CASE WHEN bad_count IS NULL AND bad_use IS NULL THEN 'noInterval' END
+                  WHEN every_use IS NOT NULL THEN use_gap
              END AS gap,
              COALESCE(left_use <= ${bind(use?.soon ?? '0')}::numeric, false) AS near_use,
              CASE WHEN left_days < 0 OR left_use < 0 THEN 'overdue'
                   WHEN left_days <= ${bind(time?.soonDays ?? 0)}::integer OR left_use <= ${bind(use?.soon ?? '0')}::numeric THEN 'soon'
                   WHEN last_day IS NULL OR (every_count IS NULL AND every_use IS NULL)
+                    OR bad_count IS NOT NULL OR bad_use IS NOT NULL
                     OR (every_use IS NOT NULL AND used IS NULL) THEN 'unknown'
                   ELSE 'later' END AS status
         FROM judged)`;
+  return { steps, rows };
 }
+
+/**
+ * The use of each record since it was last done. The place it is counted from
+ * is the finished record's own reading, or the first figure on the record
+ * itself, which stands after every reading of its day. Every rise since then
+ * is the last reading less that figure, and for each new meter in between what
+ * the old one had reached less what the new one began with.
+ */
+const useSteps = (as: string, meter: string) => `
+      ${as}since AS MATERIALIZED (SELECT b.record_id,
+             sum(CASE WHEN b.done_by IS NOT NULL OR c.old_day > b.last_day THEN c.old_value
+                      WHEN c.old_day = b.last_day THEN GREATEST(c.old_value, b.base)
+                      WHEN c.old_day IS NOT NULL THEN b.base END - c.new_value) AS over,
+             count(*) FILTER (WHERE c.old_day IS NULL) AS unread,
+             min(c.day) AS first_day,
+             bool_or(b.done_by IS NULL AND c.day = b.last_day) AS that_day
+        FROM ${as}based b JOIN ${meter}changes c ON c.owner_id = b.meter_id
+         AND (c.day > b.last_day OR (c.day = b.last_day AND (b.done_by IS NULL OR c.new_value > b.base)))
+       GROUP BY b.record_id),
+      ${as}doubt AS MATERIALIZED (SELECT b.record_id, max(d.day) AS day
+        FROM ${as}based b JOIN ${meter}doubtful d ON d.owner_id = b.meter_id AND d.day >= b.last_day
+       GROUP BY b.record_id),
+      ${as}lower AS MATERIALIZED (
+        -- a reading with a reason, on the meter it was last done on
+        SELECT b.record_id FROM ${as}based b
+          JOIN ${meter}beside e ON e.owner_id = b.meter_id AND e.reasoned AND NOT e.fresh
+           AND e.day > b.last_day AND e.value < b.base
+          LEFT JOIN ${as}since c ON c.record_id = b.record_id
+         WHERE c.first_day IS NULL OR e.day < c.first_day
+        UNION
+        -- the record's own first figure is no reading: the next one tells
+        SELECT n.record_id FROM (SELECT b.record_id, b.base, min(ARRAY[${DAY_NUMBER('r.day')}, r.value]) AS next
+            FROM ${as}based b JOIN ${meter}readings r ON r.owner_id = b.meter_id AND r.day > b.last_day
+           WHERE b.done_by IS NULL AND b.base IS NOT NULL GROUP BY b.record_id, b.base) n
+          LEFT JOIN ${as}since c ON c.record_id = n.record_id
+         WHERE n.next[2] < n.base AND (c.first_day IS NULL OR n.next[1] < ${DAY_NUMBER('c.first_day')})),
+      ${as}began AS MATERIALIZED (SELECT b.record_id, max(c.day) AS day
+        FROM ${as}based b JOIN ${meter}changes c ON c.owner_id = b.meter_id AND c.day >= b.last_day
+        JOIN ${meter}beside e ON e.owner_id = c.owner_id AND e.reasoned AND NOT e.fresh
+         AND e.day > c.day AND (c.until_day IS NULL OR e.day < c.until_day) AND e.value < c.new_value
+       GROUP BY b.record_id),
+      ${as}used AS MATERIALIZED (SELECT x.record_id, x.reading, x.reading_day, x.use_gap,
+             CASE x.use_gap WHEN 'doubtfulDay' THEN x.doubt_day WHEN 'newMeterHigher' THEN x.began_day
+                            WHEN 'newMeterThatDay' THEN x.last_day END AS gap_day,
+             CASE WHEN x.use_gap IS NULL THEN x.used END AS used
+        FROM (SELECT y.*, CASE WHEN y.reading IS NULL THEN 'noReading'
+               WHEN y.base IS NULL OR y.unread > 0 THEN 'noReadingWhenDone'
+               WHEN y.that_day THEN 'newMeterThatDay'
+               WHEN y.doubt_day IS NOT NULL THEN 'doubtfulDay'
+               WHEN y.began_day IS NOT NULL THEN 'newMeterHigher'
+               WHEN y.contradicted OR y.used < 0 THEN 'readingHigher' END AS use_gap
+          FROM (SELECT z.*, z.reading - z.base + z.over AS used
+            FROM (SELECT b.record_id, b.base, b.last_day, COALESCE(c.over, 0) AS over, COALESCE(c.unread, 0) AS unread,
+                     COALESCE(c.that_day, false) AS that_day, d.day AS doubt_day, g.day AS began_day,
+                     w.record_id IS NOT NULL AS contradicted,
+                     -- last done after the last reading: its own figure is the newest
+                     CASE WHEN b.done_by IS NULL AND b.base IS NOT NULL AND ${DAY_NUMBER('b.last_day')} > l.last[1] THEN b.base
+                          WHEN b.done_by IS NULL AND ${DAY_NUMBER('b.last_day')} = l.last[1] THEN GREATEST(l.last[2], b.base)
+                          ELSE l.last[2] END AS reading,
+                     CASE WHEN b.done_by IS NULL AND b.base IS NOT NULL AND ${DAY_NUMBER('b.last_day')} > l.last[1] THEN b.last_day
+                          ELSE DATE '2000-01-01' + l.last[1]::integer END AS reading_day
+                FROM ${as}based b
+                LEFT JOIN ${meter}latest l ON l.owner_id = b.meter_id
+                LEFT JOIN ${as}since c ON c.record_id = b.record_id
+                LEFT JOIN ${as}doubt d ON d.record_id = b.record_id
+                LEFT JOIN ${as}began g ON g.record_id = b.record_id
+                LEFT JOIN ${as}lower w ON w.record_id = b.record_id) z) y) x)`;
 
 interface Stored {
   rule_no: number;
@@ -216,6 +366,7 @@ interface Stored {
   about_title: string | null;
   last_day: string | null;
   done_by: string | null;
+  done_title: string | null;
   due_on: string | null;
   left_days: number | null;
   every_use: string | null;
@@ -225,6 +376,14 @@ interface Stored {
   reading_day: string | null;
   open_id: string | null;
   open_title: string | null;
+  missed_id: string | null;
+  missed_title: string | null;
+  missed_day: string | null;
+  missed: number | null;
+  bad_count: string | null;
+  bad_use: string | null;
+  base: string | null;
+  gap_day: string | null;
   gap: DueRow['gap'];
   status: DueStatus;
 }
@@ -354,11 +513,13 @@ export function createDueAgainGateway(options: {
         const today = (await companyAccountHorizon(client, asked.company))
           .businessDate;
         const values: unknown[] = [];
-        const union = rules
-          .map((rule, at) =>
-            ruleRows(storage, binding, rule, at, asked, values),
-          )
-          .join('\nUNION ALL\n');
+        const { steps, rows: union } = dueSteps(
+          storage,
+          binding,
+          rules,
+          asked,
+          values,
+        );
         const show = '$' + String(FIXED + values.length + 1);
         const until = '$' + String(FIXED + values.length + 2);
         const { rows } = await withModuleRuntimeRole(client, async () =>
@@ -374,6 +535,7 @@ export function createDueAgainGateway(options: {
                 found: Stored[] | null;
               }>(
                 `WITH what AS (SELECT $1::uuid, $2::date, $3::uuid, $4::uuid[]),
+                 ${steps},
                  all_due AS MATERIALIZED (${union}),
                  every_due AS (SELECT * FROM all_due WHERE ${until}::date IS NULL
                    OR status = 'overdue' OR due_on <= ${until}::date OR near_use),
@@ -386,10 +548,12 @@ export function createDueAgainGateway(options: {
                         (SELECT json_agg(json_build_object(
                            'rule_no', rule_no, 'record_id', record_id, 'title', title,
                            'about_id', about_id, 'about_title', about_title, 'last_day', last_day,
-                           'done_by', done_by, 'due_on', due_on, 'left_days', left_days,
+                           'done_by', done_by, 'done_title', done_title, 'due_on', due_on, 'left_days', left_days,
                            'every_use', every_use::text, 'used', used::text, 'left_use', left_use::text,
                            'reading', reading::text, 'reading_day', reading_day,
-                           'open_id', open_id, 'open_title', open_title, 'gap', gap, 'status', status)
+                           'open_id', open_id, 'open_title', open_title,
+                           'missed_id', missed_id, 'missed_title', missed_title, 'missed_day', missed_day, 'missed', missed,
+                           'bad_count', bad_count::text, 'bad_use', bad_use::text, 'base', base::text, 'gap_day', gap_day, 'gap', gap, 'status', status)
                            ORDER BY array_position(ARRAY['overdue','soon','unknown','later'], status),
                              due_on NULLS LAST, left_use / NULLIF(every_use, 0) NULLS LAST, title, record_id)
                          FROM shown) AS found`,
@@ -511,6 +675,36 @@ function rowOf(rule: BoundDueRule, row: Stored): DueRow {
           }
         : null,
     gap: row.gap,
+    gapAt:
+      row.gap === 'readingHigher'
+        ? {
+            title: row.done_by === null ? null : (row.done_title ?? ''),
+            field:
+              row.done_by === null ? (rule.start?.readingLabel ?? null) : null,
+            value: number(row.base),
+            day: row.last_day,
+          }
+        : row.gap_day === null
+          ? null
+          : { title: null, field: null, value: null, day: row.gap_day },
+    badIntervals: [
+      ...(row.bad_count === null
+        ? []
+        : [{ field: rule.time?.countLabel ?? '', value: plain(row.bad_count) }]),
+      ...(row.bad_use === null
+        ? []
+        : [{ field: rule.use?.amountLabel ?? '', value: plain(row.bad_use) }]),
+    ],
+    notCounted:
+      row.missed_id === null
+        ? null
+        : {
+            entityId: rule.followUp.entityId,
+            id: row.missed_id,
+            title: row.missed_title ?? '',
+            day: row.missed_day,
+            more: (row.missed ?? 1) - 1,
+          },
     open:
       row.open_id === null
         ? null

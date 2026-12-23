@@ -3,7 +3,18 @@ export type DueStatus = 'overdue' | 'soon' | 'later' | 'unknown';
 
 /** Why it cannot be said when something is due. */
 export type DueGap =
-  'neverDone' | 'noInterval' | 'noReading' | 'noReadingWhenDone';
+  | 'neverDone'
+  | 'noInterval'
+  | 'noReading'
+  | 'noReadingWhenDone'
+  /** The reading when it was last done is higher than a later one. */
+  | 'readingHigher'
+  /** A new meter's first reading is higher than a later one of that meter. */
+  | 'newMeterHigher'
+  /** The record's own first date is the day the meter was changed. */
+  | 'newMeterThatDay'
+  /** A day whose readings cannot be put in order. */
+  | 'doubtfulDay';
 
 export interface DueRow {
   readonly ruleId: string;
@@ -34,6 +45,26 @@ export interface DueRow {
     readonly readingDay: string | null;
   } | null;
   readonly gap: DueGap | null;
+  /** Where the gap is: a finished record's title, or a field, and the day. */
+  readonly gapAt: {
+    readonly title: string | null;
+    readonly field: string | null;
+    readonly value: string | null;
+    readonly day: string | null;
+  } | null;
+  /** Interval fields that hold a figure nothing can be due after. */
+  readonly badIntervals: readonly {
+    readonly field: string;
+    readonly value: string;
+  }[];
+  /** A finished one that is not counted: no day, or a day to come. */
+  readonly notCounted: {
+    readonly entityId: string;
+    readonly id: string;
+    readonly title: string;
+    readonly day: string | null;
+    readonly more: number;
+  } | null;
   /** The one that is not finished yet. */
   readonly open: {
     readonly entityId: string;

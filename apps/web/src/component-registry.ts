@@ -476,7 +476,7 @@ export type SurfaceDataRenderState =
       readonly dueBooked?: readonly {
         readonly until: string;
         readonly unit: string | null;
-        readonly answer: Extract<DueAnswer, { kind: 'due' }>;
+        readonly answer: DueAnswer;
       }[];
       /** BOOKED-STOCK-1: what bookings hold of the stock shown here. */
       readonly bookedStock?: BookedStock;
@@ -4954,12 +4954,17 @@ const dueMore = (answer: Extract<DueAnswer, { kind: 'due' }>) =>
     ? `<p>${String(answer.withheld)} other kinds of due work are not shown: you may not open every list they are worked out from.</p>`
     : '');
 
+const dueNotShown = (kind: Exclude<DueAnswer['kind'], 'due'>) =>
+  kind === 'unavailable'
+    ? 'Not shown: you may not open every list this is worked out from.'
+    : escapeHtml(DUE_REFUSALS[kind]);
+
 /** SERVICE-DUE-1: what is due on this record, or about it. */
 function renderDuePanel(context: SurfaceComponentContext): string {
   const data = context.data?.status === 'READY' ? context.data : undefined;
   if (!data?.due) return '';
   if (data.due.kind !== 'due')
-    return `<section class="panel" data-due-panel="${data.due.kind}"><h2>Due</h2><p>${data.due.kind === 'unavailable' ? 'Not shown: you may not open every list this is worked out from.' : escapeHtml(DUE_REFUSALS[data.due.kind])}</p></section>`;
+    return `<section class="panel" data-due-panel="${data.due.kind}"><h2>Due</h2><p>${dueNotShown(data.due.kind)}</p></section>`;
   const { rows, today } = data.due;
   const own = (data.composition?.record ?? data.records[0])?.recordId;
   return `<section class="panel" data-due-panel="due"><h2>Due</h2>${rows.length ? dueTable(rows, context, `Worked out for ${today}`, own) : '<p>Nothing is due again on this record.</p>'}${dueMore(data.due)}</section>`;
@@ -4985,9 +4990,10 @@ function dueListLink(context: SurfaceComponentContext): string {
 function renderDueBooked(context: SurfaceComponentContext): string {
   const data = context.data?.status === 'READY' ? context.data : undefined;
   return (data?.dueBooked ?? [])
-    .map(
-      ({ until, unit, answer }) =>
-        `<section class="panel" role="note" data-due-booked><h2>Due before this booking ends</h2><p>${unit ? `${escapeHtml(unit)} is` : 'The booked record is'} booked until ${until}. The booking stands; plan this before, or choose another.</p>${dueTable(answer.rows, context, `Due by ${until}`)}${dueMore(answer)}</section>`,
+    .map(({ until, unit, answer }) =>
+      answer.kind !== 'due' || answer.rows.length === 0
+        ? `<section class="panel" role="note" data-due-booked="${answer.kind === 'due' ? 'withheld' : answer.kind}"><h2>Due before this booking ends</h2>${answer.kind === 'due' ? dueMore(answer) : `<p>${dueNotShown(answer.kind)}</p>`}</section>`
+        : `<section class="panel" role="note" data-due-booked><h2>Due before this booking ends</h2><p>${unit ? `${escapeHtml(unit)} is` : 'The booked record is'} booked until ${until}. The booking stands; plan this before, or choose another.</p>${dueTable(answer.rows, context, `Due by ${until}`)}${dueMore(answer)}</section>`,
     )
     .join('');
 }

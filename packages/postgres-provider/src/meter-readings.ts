@@ -2,10 +2,12 @@
  * SERVICE-DUE-1: the stored readings of a meter, and the check on a write.
  *
  * A reading is a record of a declared type that carries a number, its day and
- * a link to the record with the meter. Readings are put in one order wherever
- * they are read: by day; within a day the ordinary ones first, then the first
- * reading of a new meter, then one stored lower with a reason; then by value.
- * (Records hold no time of day, and within a day a meter rises.)
+ * a link to the record with the meter. ONE order (`READING_ORDER`) serves the
+ * check here and the count in due-again-read.ts: by day, and within a day by
+ * value. Records hold no time of day, and a day with a new meter, or with a
+ * lower reading and its reason, could be told in more than one way. The order
+ * is right for every day `placedReadings` does not name as doubtful; a day it
+ * names is refused when it is written and "not known" when it is counted.
  *
  * The check runs inside the shared record writer, in the write's own
  * transaction, so a page, an import, a button, the assistant and a linked step
@@ -17,6 +19,7 @@ import type { PoolClient } from 'pg';
 
 import {
   dueAgainOf,
+  nameKey,
   sameMeter,
   type BoundMeterReading,
 } from '../../canonical-model/src/due-again.js';
@@ -75,8 +78,52 @@ export const sourcesOf = (
     (r) => r.ownerEntityId === ownerEntityId && sameMeter(r.meter, meter),
   );
 
-/** The one order of the readings of a meter. */
-export const READING_ORDER = 'day, fresh, reasoned, value, record_id';
+/** The one order of the readings of a meter; see `placedReadings`. */
+export const READING_ORDER = 'day, value, fresh DESC, record_id';
+/** A day as a number, so a day and its value are compared as one pair. */
+export const DAY_NUMBER = (day: string) =>
+  `(${day} - DATE '2000-01-01')::numeric`;
+
+/**
+ * Steps of a statement (CTEs) over the readings named `from`, each step's name
+ * starting with `as`: `special` (days with a new meter or a reason), `beside`
+ * (every reading of those days), `known` (the last reading of an earlier day)
+ * and `doubtful`, the days on which `READING_ORDER` cannot be known.
+ *
+ * Beside a new meter an ordinary reading lower than the one of the earlier
+ * day can only be from the new meter, and one lower than the new meter's first
+ * only from the old one: by value is then their true order. What stays open:
+ * - two new meters, two reasons, or one of each on one day;
+ * - beside a new meter, a reading that could be from either one;
+ * - a reading higher than the one with a reason, unless it is lower than the
+ *   one of the earlier day: then it can only have come after;
+ * - an earlier day that itself has such company, for what was last then.
+ * Only such days are looked at, so a long history costs one pass over it.
+ */
+export const placedReadings = (from: string, as: string): string =>
+  `${as}special AS MATERIALIZED (SELECT owner_id, day,
+      count(*) FILTER (WHERE fresh) AS news,
+      count(*) FILTER (WHERE reasoned AND NOT fresh) AS whys,
+      min(value) FILTER (WHERE fresh) AS new_value,
+      min(value) FILTER (WHERE reasoned AND NOT fresh) AS why_value
+    FROM ${from} WHERE fresh OR reasoned GROUP BY owner_id, day),
+  ${as}beside AS MATERIALIZED (SELECT r.owner_id, r.day, r.value, r.fresh, r.reasoned,
+      count(*) OVER (PARTITION BY r.owner_id, r.day) AS company
+    FROM ${from} r JOIN ${as}special s ON s.owner_id = r.owner_id AND s.day = r.day),
+  ${as}crowded AS MATERIALIZED (SELECT DISTINCT owner_id, day FROM ${as}beside WHERE company > 1),
+  ${as}known AS MATERIALIZED (SELECT s.owner_id, s.day, max(ARRAY[${DAY_NUMBER('r.day')}, r.value]) AS last
+    FROM ${as}special s JOIN ${from} r ON r.owner_id = s.owner_id AND r.day < s.day
+   WHERE s.news > 0 OR (s.owner_id, s.day) IN (SELECT owner_id, day FROM ${as}crowded)
+   GROUP BY s.owner_id, s.day),
+  ${as}doubtful AS MATERIALIZED (SELECT DISTINCT b.owner_id, b.day
+    FROM ${as}beside b
+    JOIN ${as}special s ON s.owner_id = b.owner_id AND s.day = b.day
+    LEFT JOIN ${as}known k ON k.owner_id = b.owner_id AND k.day = b.day
+    LEFT JOIN ${as}crowded c ON c.owner_id = b.owner_id AND ${DAY_NUMBER('c.day')} = k.last[1]
+   WHERE b.company > 1 AND (s.news + s.whys > 1 OR c.day IS NOT NULL
+      OR (NOT b.fresh AND NOT b.reasoned AND CASE WHEN s.news = 1
+            THEN (k.last IS NULL OR b.value >= k.last[2]) = (b.value >= s.new_value)
+            ELSE b.value > s.why_value AND (k.last IS NULL OR b.value >= k.last[2]) END)))`;
 
 /** Every live reading of a meter, one row each; `where` narrows by owner. */
 export function readingRows(
@@ -102,15 +149,6 @@ export function readingRows(
     .join('\n UNION ALL ');
 }
 
-interface Reading {
-  readonly entityId: string;
-  readonly recordId: string;
-  readonly day: string;
-  readonly value: string;
-  readonly fresh: boolean;
-  readonly reasoned: boolean;
-}
-
 export interface MeterWrite {
   readonly effectKind: string;
   readonly entityId: string;
@@ -122,10 +160,27 @@ export interface MeterWrite {
   readonly company: () => Promise<string | null>;
 }
 
+/** One reading as it stands, or as it will be written. */
+interface Shape {
+  readonly owner: string | null;
+  readonly day: string | null;
+  readonly value: string | null;
+  readonly fresh: boolean;
+  readonly reason: string;
+}
+const sameShape = (a: Shape, b: Shape) =>
+  a.owner === b.owner &&
+  a.day === b.day &&
+  (a.value === null ? null : plain(a.value)) ===
+    (b.value === null ? null : plain(b.value)) &&
+  a.fresh === b.fresh &&
+  a.reason === b.reason;
+
 /**
  * Refuses a write that would let a meter go backwards without a word. Only a
- * write that touches the reading itself is checked: changing another field of
- * an old record never brings up an old reading.
+ * write that changes the reading itself is checked. An edit page sends every
+ * box it shows, so what is sent is compared with what is stored: correcting
+ * the name of an old record never brings up its reading.
  */
 export async function requireMeterReading(
   client: PoolClient,
@@ -197,34 +252,37 @@ export async function requireMeterReading(
       value: string | null,
       fresh: unknown,
       reason: unknown,
-    ) => ({
+    ): Shape => ({
       owner,
       day,
       value,
       fresh: fresh === true || fresh === 'true',
-      reasoned: (text(reason) ?? '').trim() !== '',
+      reason: (text(reason) ?? '').trim(),
     });
-    const old =
-      stored && !restoring
-        ? shape(
-            stored.owner,
-            stored.day,
-            stored.value,
-            stored.fresh,
-            stored.reason,
-          )
-        : null;
+    const was = stored
+      ? shape(
+          stored.owner,
+          stored.day,
+          stored.value,
+          stored.fresh,
+          stored.reason,
+        )
+      : null;
     const next = archiving
       ? null
       : shape(
           write.linkSet?.relationId === source.relationId
             ? write.linkSet.target
-            : text(write.relations[source.relationId] ?? stored?.owner),
+            : Object.hasOwn(write.relations, source.relationId)
+              ? text(write.relations[source.relationId])
+              : (stored?.owner ?? null),
           text(after(source.dayFieldId, stored?.day)),
           text(after(source.readingFieldId, stored?.value)),
           after(source.newMeterFieldId, stored?.fresh),
           after(source.reasonFieldId, stored?.reason),
         );
+    if (!restoring && was && next && sameShape(was, next)) continue;
+    const old = restoring ? null : was;
     if (next?.value != null && next.owner !== null) {
       if (next.day === null)
         throw refuse(
@@ -250,90 +308,102 @@ export async function requireMeterReading(
            'northstar.meter:' || north_star_internal.trusted_tenant_id()::text
            || '|' || north_star_internal.trusted_environment_id()::text
            || '|' || $1::text || '|' || $2::text || '|' || $3::text, 0))`,
-        [company, owner, source.meter.trim().toLowerCase()],
+        [company, owner, nameKey(source.meter)],
       );
     const rows = readingRows(
       storage,
       sourcesOf(readings, source.ownerEntityId, source.meter),
       (owner) => `${owner} = $2::uuid`,
     );
-    /** The reading before the end of a day and the first one after that day. */
-    const around = async (owner: string, day: string) =>
-      (
-        await client.query<Reading>(
-          `WITH readings AS (SELECT * FROM (${rows}) all_readings WHERE record_id <> $3::uuid)
-           SELECT entity_id AS "entityId", record_id::text AS "recordId", to_char(day, 'YYYY-MM-DD') AS day,
-                  value::text AS value, fresh, reasoned
-             FROM ((SELECT * FROM readings WHERE day <= $4::date
-                     ORDER BY day DESC, fresh DESC, reasoned DESC, value DESC, record_id DESC LIMIT 1)
-                   UNION ALL
-                   (SELECT * FROM readings WHERE day > $4::date
-                     ORDER BY ${READING_ORDER} LIMIT 1)) near
-            ORDER BY day, fresh, reasoned, value, record_id`,
-          [company, owner, write.recordId, day],
-        )
-      ).rows;
-    const lower = async (a: string, b: string) =>
-      (
-        await client.query<{ lower: boolean }>(
-          'SELECT $1::numeric < $2::numeric AS lower',
-          [a, b],
-        )
-      ).rows[0]?.lower === true;
-    // The figure is named only when it stands on a record of the type being
-    // written: a reading of another type may be one this person may not read.
-    const named = (r: Reading) =>
-      r.entityId === write.entityId ? `: ${plain(r.value)} on ${r.day}` : '';
+    const { meter } = source;
     const wayOut = `Say why in ${source.reasonLabel}${source.newMeterLabel === undefined ? '' : `, or say with ${source.newMeterLabel} that the meter is new`}.`;
-    // Where the reading is put: not below the one before it, and the one
-    // after it not below this one, unless a reason or a new meter says so.
-    if (next?.value != null && next.owner !== null && next.day !== null) {
-      const near = await around(next.owner, next.day);
-      const before = near.filter((r) => r.day <= next.day!).at(-1);
-      const later = near.find((r) => r.day > next.day!);
-      const explained = next.fresh || next.reasoned;
-      if (before && !explained && (await lower(next.value, before.value)))
+    for (const owner of meters) {
+      const mine =
+        next?.value != null && next.day !== null && next.owner === owner;
+      // The meter as it stands, and as it will stand: every reading that will
+      // be lower than the one before it without a word, and was not so yet.
+      const { rows: found } = await client.query<Found>(
+        `WITH stored AS MATERIALIZED (${rows}),
+          planned AS MATERIALIZED (
+            SELECT owner_id, record_id, entity_id, day, value, fresh, reasoned FROM stored WHERE record_id <> $3::uuid
+            UNION ALL SELECT $2::uuid, $3::uuid, $4::text, $5::date, $6::numeric, $7::boolean, $8::boolean WHERE $9::boolean),
+          ${placedReadings('planned', 'planned_')},
+          before AS (SELECT record_id, NOT fresh AND NOT reasoned AND value < lag(value) OVER (ORDER BY ${READING_ORDER}) AS lower FROM stored),
+          steps AS (SELECT *, lag(record_id) OVER told AS last_id, lag(entity_id) OVER told AS last_entity,
+              lag(value) OVER told AS last_value, lag(day) OVER told AS last_day
+            FROM planned WINDOW told AS (ORDER BY ${READING_ORDER}))
+         SELECT record_id = $3::uuid AS own, last_id = $3::uuid AS "afterOwn",
+                entity_id AS "entityId", value::text AS value, to_char(day, 'YYYY-MM-DD') AS day,
+                last_entity AS "lastEntity", last_value::text AS "lastValue", to_char(last_day, 'YYYY-MM-DD') AS "lastDay",
+                false AS doubtful, false AS "newMeterDay"
+           FROM steps
+          WHERE NOT fresh AND NOT reasoned AND value < last_value
+            AND (record_id = $3::uuid OR record_id NOT IN (SELECT record_id FROM before WHERE lower))
+         UNION ALL
+         SELECT true, false, NULL, NULL, NULL, NULL, NULL, NULL, true, s.news > 0
+           FROM planned_doubtful d JOIN planned_special s ON s.day = d.day
+          WHERE $9::boolean AND d.day = $5::date
+          ORDER BY own DESC, doubtful, "afterOwn" DESC, day`,
+        [
+          company,
+          owner,
+          write.recordId,
+          write.entityId,
+          mine ? next.day : null,
+          mine ? next.value : null,
+          mine && next.fresh,
+          mine && next.reason !== '',
+          mine,
+        ],
+      );
+      const wrong = found[0];
+      if (!wrong) continue;
+      // A figure is named only when it stands on a record of the type being
+      // written: another type's may be one this person may not read.
+      const named = (
+        entityId: string | null,
+        value: string | null,
+        day: string | null,
+      ) =>
+        entityId === write.entityId && value !== null
+          ? `: ${plain(value)} on ${String(day)}`
+          : '';
+      if (wrong.doubtful) {
+        const day = next!.day!;
         throw refuse(
-          `The last reading of ${source.meter} is higher than this one${named(before)}. ${wayOut}`,
+          !wrong.newMeterDay
+            ? `On ${day} ${meter} has a lower reading with its reason beside another one, and the day alone cannot tell which came first. Correct the wrong reading itself, or give one of them another day.`
+            : next!.fresh
+              ? `On ${day} ${meter} has another reading, and the day alone cannot tell whether it is from the old meter or the new one. Give the old meter's last reading an earlier day, or the new meter a later one.`
+              : `On ${day} ${meter} began on a new meter, and the day alone cannot tell which meter this reading is from. Give it an earlier day if it is from the old meter, a later one if it is from the new meter.`,
         );
-      if (
-        later &&
-        !later.fresh &&
-        !later.reasoned &&
-        !explained &&
-        (await lower(later.value, next.value))
-      )
+      }
+      if (wrong.own)
         throw refuse(
-          `A later reading of ${source.meter} is lower than this one${named(later)}. ${wayOut}`,
+          `The last reading of ${meter} is higher than this one${named(wrong.lastEntity, wrong.lastValue, wrong.lastDay)}. ${wayOut}`,
         );
-    }
-    // Where it was taken from: the two that become neighbours. Its own new
-    // place was just checked, so it stands between them if it still does.
-    if (old?.value != null && old.owner !== null && old.day !== null) {
-      const near = await around(old.owner, old.day);
-      const before = near.filter((r) => r.day <= old.day!).at(-1);
-      const later = near.find((r) => r.day > old.day!);
-      const between =
-        next?.value != null &&
-        next.owner === old.owner &&
-        next.day !== null &&
-        before !== undefined &&
-        later !== undefined &&
-        next.day >= before.day &&
-        next.day < later.day;
-      if (
-        before &&
-        later &&
-        !between &&
-        !later.fresh &&
-        !later.reasoned &&
-        (await lower(later.value, before.value))
-      )
+      if (wrong.afterOwn)
         throw refuse(
-          `Without this reading ${source.meter} would go down without a word: the reading after it is lower than the one before it. Give the later reading its reason first.`,
+          `A later reading of ${meter} is lower than this one${named(wrong.entityId, wrong.value, wrong.day)}. Correct this one, or give the later reading its reason first.`,
         );
+      throw refuse(
+        `Without this reading ${meter} would go down without a word: the reading after it is lower than the one before it. Give the later reading its reason first.`,
+      );
     }
   }
+}
+
+interface Found {
+  readonly own: boolean;
+  readonly afterOwn: boolean;
+  readonly entityId: string | null;
+  readonly value: string | null;
+  readonly day: string | null;
+  readonly lastEntity: string | null;
+  readonly lastValue: string | null;
+  readonly lastDay: string | null;
+  readonly doubtful: boolean;
+  readonly newMeterDay: boolean;
 }
 
 /** 620.0000 as 620; the digits are never rounded. */

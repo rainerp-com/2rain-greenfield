@@ -1,4 +1,7 @@
-import { dueAgainProblem } from '../../../canonical-model/src/due-again.js';
+import {
+  dueAgainProblem,
+  nameLocal,
+} from '../../../canonical-model/src/due-again.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import {
   type Json,
@@ -7,7 +10,6 @@ import {
   list,
   localOf,
   refusal,
-  slug,
 } from './shared.js';
 
 /**
@@ -28,10 +30,7 @@ export function applyMeterReading(
     return fail('Choose a record type you built.');
   const readings = (authored.meterReadings ??= []) as Json[];
   readings.push({
-    id: `${patch.entity.split(':')[0]!}:reading.${localOf(patch.entity)}_${slug(patch.meter)}`.slice(
-      0,
-      180,
-    ),
+    id: `${patch.entity.split(':')[0]!}:reading.${localOf(patch.entity)}_${nameLocal(patch.meter)}`,
     meter: patch.meter,
     entityId: patch.entity,
     relationId: patch.link,

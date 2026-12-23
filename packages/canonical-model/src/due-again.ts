@@ -1,4 +1,7 @@
+import { createHash } from 'node:crypto';
+
 import { sourceTitleFieldId } from './due-again-title.js';
+import { slug } from './record-field.js';
 import type { DueRule, MeterReading } from './due-again-schema.js';
 
 export * from './due-again-schema.js';
@@ -10,7 +13,7 @@ export * from './due-again-answer.js';
  * release that declares either block asks for it. Provisional; renumbered at
  * integration.
  */
-export const DUE_AGAIN_OPERATION_READER = 157;
+export const DUE_AGAIN_OPERATION_READER = 162;
 
 type Row = Readonly<Record<string, unknown>>;
 const rows = (def: unknown, key: string): readonly Row[] => {
@@ -41,7 +44,15 @@ export interface BoundMeterReading extends MeterReading {
   readonly reasonLabel: string;
   readonly newMeterLabel?: string;
 }
-export interface BoundDueRule extends DueRule {
+export interface BoundDueRule extends Omit<DueRule, 'time' | 'use' | 'start'> {
+  /** The parts that are read from a field, with the field's own name. */
+  readonly time?:
+    (NonNullable<DueRule['time']> & { readonly countLabel?: string }) | undefined;
+  readonly use?:
+    (NonNullable<DueRule['use']> & { readonly amountLabel?: string }) | undefined;
+  readonly start?:
+    | (NonNullable<DueRule['start']> & { readonly readingLabel?: string })
+    | undefined;
   readonly entityLabel: string;
   readonly titleFieldId: string;
   readonly listQueryId: string;
@@ -58,7 +69,7 @@ export interface BoundDueRule extends DueRule {
     readonly titleFieldId: string;
     readonly listQueryId: string;
     readonly stateFieldId: string;
-    /** Neither done nor at an end: a follow-up that is still to be finished. */
+    /** Neither done, nor cancelled, nor at an end: still to be finished. */
     readonly openStateIds: readonly string[];
     readonly readingFieldId?: string;
     /** The buttons that create it from the record that is due. */
@@ -268,11 +279,14 @@ export function bindDueAgain(def: unknown): DueAgainBinding {
       return no(
         `Choose the stages of ${followUpLabel} that mean it is done; a new one is not done.`,
       );
-    const leaves = new Set(
-      (machine.transitions as readonly Row[])
-        .filter(active)
-        .map((t) => ref(t.fromState)),
-    );
+    const moves = (machine.transitions as readonly Row[]).filter(active);
+    const leaves = new Set(moves.map((t) => ref(t.fromState)));
+    // A stage only cancelling moves reach is cancelled, also when it can be
+    // opened again: work that is not going ahead holds nothing up.
+    const cancelled = (state: string) => {
+      const into = moves.filter((t) => ref(t.toState) === state);
+      return into.length > 0 && into.every((t) => t.meaning === 'cancels');
+    };
     let about: BoundDueRule['about'];
     if (rule.aboutRelationId !== undefined) {
       const entityId = link(rule.aboutRelationId, rule.entityId);
@@ -335,8 +349,20 @@ export function bindDueAgain(def: unknown): DueAgainBinding {
           `“${String(button.label)}” creates a ${followUpLabel} only once for a ${type}. Let it be used every time; it still waits until the last one is finished.`,
         );
     }
+    const labelOf = (id: string) =>
+      String(fields.find((f) => f.fieldId === id)?.label ?? id);
+    const { time, use, start } = rule;
     return {
       ...rule,
+      ...(time?.countFieldId !== undefined && {
+        time: { ...time, countLabel: labelOf(time.countFieldId) },
+      }),
+      ...(use?.amountFieldId !== undefined && {
+        use: { ...use, amountLabel: labelOf(use.amountFieldId) },
+      }),
+      ...(start?.readingFieldId !== undefined && {
+        start: { ...start, readingLabel: labelOf(start.readingFieldId) },
+      }),
       entityLabel: type,
       titleFieldId,
       listQueryId,
@@ -348,18 +374,56 @@ export function bindDueAgain(def: unknown): DueAgainBinding {
         listQueryId: followUpList,
         stateFieldId: stateFieldIdOf(machine),
         openStateIds: states.filter(
-          (s) => leaves.has(s) && !rule.done.stateIds.includes(s),
+          (s) =>
+            leaves.has(s) && !rule.done.stateIds.includes(s) && !cancelled(s),
         ),
         ...(readingFieldId !== undefined && { readingFieldId }),
         operationIds: buttons.map((b) => String(b.operationId)),
       },
     };
   });
+  // One finished record does one kind of work: two rules that the same record
+  // finishes would clear each other, and the work nobody did would read "not
+  // due yet".
+  for (const [at, rule] of rules.entries()) {
+    const other = rules.find(
+      (one, k) =>
+        k < at &&
+        one.entityId === rule.entityId &&
+        (sameName(one.label, rule.label) ||
+          (one.done.relationId === rule.done.relationId &&
+            one.done.stateIds.some((s) => rule.done.stateIds.includes(s)))),
+    );
+    if (!other) continue;
+    const { entityLabel: type, followUp } = rule;
+    throw new DueAgainRefusal(
+      sameName(other.label, rule.label)
+        ? `${type} already has “${other.label}”.`
+        : `One finished ${followUp.label} would count for both “${other.label}” and “${rule.label}” of the ${type}, so the one that was not done would read as done. Use one record for each kind of work (a plan line that links to the ${type}, each with its own interval), or give each its own record type or its own link to the ${type}.`,
+      'dueRules',
+      rule.id,
+    );
+  }
   return { readings, rules };
 }
 
-export const sameMeter = (a: string, b: string) =>
-  a.trim().toLowerCase() === b.trim().toLowerCase();
+/** Names are one when they read the same, whatever their capitals. */
+export const nameKey = (name: string) =>
+  name.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
+export const sameName = (a: string, b: string) => nameKey(a) === nameKey(b);
+export const sameMeter = sameName;
+/**
+ * A name as the last part of an ID. An ID holds plain letters only, so a name
+ * it cannot spell whole (another script, a long one) carries its digest too:
+ * two names are never one ID.
+ */
+export function nameLocal(name: string): string {
+  const plain = slug(name);
+  const key = nameKey(name);
+  return key === plain.replace(/_/gu, ' ')
+    ? plain
+    : `${plain}_${createHash('sha256').update(key).digest('hex').slice(0, 12)}`;
+}
 
 /** The derived state field of a machine, stated or by its derived name. */
 function stateFieldIdOf(machine: Row): string {

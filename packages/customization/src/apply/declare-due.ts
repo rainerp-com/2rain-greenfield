@@ -1,4 +1,7 @@
-import { dueAgainProblem } from '../../../canonical-model/src/due-again.js';
+import {
+  dueAgainProblem,
+  nameLocal,
+} from '../../../canonical-model/src/due-again.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import {
   type Json,
@@ -7,7 +10,6 @@ import {
   list,
   localOf,
   refusal,
-  slug,
 } from './shared.js';
 
 /**
@@ -27,10 +29,7 @@ export function applyDue(
   if (!entity || !isTenantId(patch.entity))
     return fail('Choose a record type you built.');
   const id =
-    `${patch.entity.split(':')[0]!}:due.${localOf(patch.entity)}_${slug(patch.label)}`.slice(
-      0,
-      180,
-    );
+    `${patch.entity.split(':')[0]!}:due.${localOf(patch.entity)}_${nameLocal(patch.label)}`;
   const rules = (authored.dueRules ?? []) as Json[];
   const known = rules.findIndex((rule) => rule.id === id);
   if (patch.remove) {

@@ -1,6 +1,6 @@
 import type { StockNumbersGateway } from './stock-numbers.js';
 import { dueAgainOf } from '../../../packages/canonical-model/src/due-again.js';
-import type { LiveBookings } from './booking-task.js';
+import { slotBinding, type LiveBookings } from './booking-task.js';
 import {
   bookingEndDay,
   DUE_SHOWS,
@@ -11202,24 +11202,23 @@ async function dueBeforeBookingsEnd(
   bookings: LiveBookings | undefined,
 ) {
   const { dueAgain } = gateways;
-  if (
-    !dueAgain ||
-    bookings?.status !== 'ready' ||
-    !dueAgainOf(view.projections.surface.payload).rules.length
-  )
-    return [];
+  if (!dueAgain || bookings?.status !== 'ready') return [];
   const found = [];
   // One at a time: each read takes a database connection of its own.
-  for (const booking of bookings.slots.values()) {
+  for (const [slotId, booking] of bookings.slots) {
     const until = bookingEndDay(booking.agreed.end, bookings.zone);
     if (!booking.resourceId || !until) continue;
+    const booked = slotBinding(view, slotId)?.resourceEntity;
+    if (booked === undefined || !dueOnType(view, booked)) continue;
     const answer = await dueAgain.read(view as never, {
       company,
       subjects: [booking.resourceId],
       until,
-      show: ['overdue', 'soon', 'later'],
+      // With the use not known a day may still fall inside the booking.
+      show: ['overdue', 'soon', 'later', 'unknown'],
     });
-    if (answer.kind === 'due' && answer.rows.length)
+    // Nothing due says nothing; an answer that is not whole is said.
+    if (answer.kind !== 'due' || answer.rows.length || answer.withheld)
       found.push({
         until,
         unit: bookings.titles.get(booking.bookingId) ?? null,

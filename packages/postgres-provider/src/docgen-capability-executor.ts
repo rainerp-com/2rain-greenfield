@@ -837,19 +837,17 @@ function docgenExecutor(
           }
         // SERVICE-DUE-1: a button that does what is due again waits until the
         // last one it (or a person) made is finished. Under the same key.
-        const due = dueAgainOf(r.view.projections.surface.payload).rules.find(
-          (rule) =>
-            rule.followUp.operationIds.includes(r.definition.operationId),
-        );
-        if (
-          due &&
-          (await withModuleRuntimeRole(client, () =>
-            hasOpenFollowUp(client, storage, due, company, sourceId),
-          ))
-        )
-          refused(
-            `${generation.label}: the last ${due.followUp.label} of this record is not finished yet. Open it from this page.`,
-          );
+        // More than one rule may stand behind it: each is asked.
+        for (const due of dueAgainOf(r.view.projections.surface.payload).rules)
+          if (
+            due.followUp.operationIds.includes(r.definition.operationId) &&
+            (await withModuleRuntimeRole(client, () =>
+              hasOpenFollowUp(client, storage, due, company, sourceId),
+            ))
+          )
+            refused(
+              `${generation.label}: the last ${due.followUp.label} of this record is not finished yet. Open it from this page.`,
+            );
         if (!once) return;
         // I1: the once-store. A raised record archived since its raise
         // releases its row (the definer re-checks that it is archived).

@@ -116,7 +116,7 @@ export const dueKind = defineChangeKind({
     code: 'CUSTOMIZE_DUE_INVALID',
     repairable: false,
     rules: [
-      'What is due again is a record type you built that belongs to a company and has a name; the record type that does it links to it and has stages and a date. Give an interval (a number or a whole-number field, in days or months), an amount of use of a meter (a number or a number field), or both. Use needs a meter reading declared on the record type that does it, on the same date field. A button that creates it must be usable every time, not once.',
+      'What is due again is a record type you built that belongs to a company and has a name; the record type that does it links to it and has stages and a date. Give an interval (a number or a whole-number field, in days or months), an amount of use of a meter (a number or a number field), or both. Use needs a meter reading declared on the record type that does it, on the same date field. A button that creates it must be usable every time, not once. Two rules of one record type may not be done by the same link in the same stages: one finished record would count for both.',
     ],
   },
   replayEntity: (patch) => patch.entity,
@@ -125,7 +125,7 @@ export const dueKind = defineChangeKind({
   drafter: {
     input: DuePatch,
     guidance:
-      'Use declareDue when something has to be done again after a time, after an amount of use, or whichever comes first (a service every 250 hours or 6 months, an inspection every year). `entity` is the record that becomes due: the thing itself, or a plan line that links to it (`about`), one record per kind of work. `followUp` is the link from the record that does the work back to `entity`. Time: `every` (a number) or `everyField` (a whole number on the record), with `unit` day or month, and `soonDays` for how long before it counts as due soon. Use: `meter` with `useAmount` or `useField`, and `useSoon`; the meter is one the follow-up records with addMeterReading, on the record named by `about`, or on `entity` when there is no `about`. `doneStates` are the stages of the follow-up that mean it is done and `doneDay` its date. `startDay` and `startReading` are fields on the record for when it was last done before this was used. Numbers are written as text. Naming the same `label` again changes that rule; `remove: "yes"` takes it off. Nothing is created, sent or refused by itself: what is due is worked out when somebody looks. To create the follow-up with one press add declareDocumentGeneration with repeat eachPress; it waits while the last one is not finished.',
+      'Use declareDue when something has to be done again after a time, after an amount of use, or whichever comes first (a service every 250 hours or 6 months, an inspection every year). One finished record does one kind of work: for several kinds use a plan line for each. `entity` is the record that becomes due: the thing itself, or a plan line that links to it (`about`), one record per kind of work. `followUp` is the link from the record that does the work back to `entity`. Time: `every` (a number) or `everyField` (a whole number on the record), with `unit` day or month, and `soonDays` for how long before it counts as due soon. Use: `meter` with `useAmount` or `useField`, and `useSoon`; the meter is one the follow-up records with addMeterReading, on the record named by `about`, or on `entity` when there is no `about`. `doneStates` are the stages of the follow-up that mean it is done and `doneDay` its date. `startDay` and `startReading` are fields on the record for when it was last done before this was used. Numbers are written as text. Naming the same `label` again changes that rule; `remove: "yes"` takes it off. Nothing is created, sent or refused by itself: what is due is worked out when somebody looks. To create the follow-up with one press add declareDocumentGeneration with repeat eachPress; it waits while the last one is not finished.',
     examples: [
       {
         kind: 'declareDue',
@@ -146,7 +146,8 @@ export const dueKind = defineChangeKind({
     fields: [
       {
         name: 'label',
-        label: 'What is due, for example Yearly check',
+        label:
+          'What is due, for example Yearly check',
         control: 'text',
         required: true,
         maxLength: 60,

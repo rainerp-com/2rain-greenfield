@@ -108,6 +108,23 @@ function bound(def: Row): DueAgainBinding | null {
   }
 }
 
+/** Record types that link to the same thing and whose work links to it too. */
+function planned(def: Row, rule: DueAgainBinding['rules'][number]): string {
+  const from = (id: string) =>
+    rows(def, 'relations')
+      .filter((r) => active(r) && ref(r.sourceEntity) === id)
+      .map((r) => ref(r.targetEntity));
+  const lines = [...new Set(from(rule.followUp.entityId))].filter(
+    (id) => id !== rule.entityId && from(id).includes(rule.entityId),
+  );
+  const labels = lines.map(
+    (id) => rows(def, 'entities').find((e) => e.entityId === id)?.label,
+  );
+  return labels.length
+    ? `, also one made for a ${labels.map(String).join(' or a ')}`
+    : '';
+}
+
 /** Every reading and rule added, changed or taken off, in plain words. */
 export function dueAgainChangeSentences(from: Row, to: Row): string[] {
   const before = rows(from, 'meterReadings') as unknown as MeterReading[];
@@ -175,7 +192,11 @@ export function dueAgainChangeSentences(from: Row, to: Row): string[] {
     ].filter(Boolean);
     out.push(
       `${old ? 'Changes' : 'Adds'} “${rule.label}”: a ${rule.entityLabel} is due again after ${every.join(' or ')}${every.length > 1 ? ', whichever comes first' : ''}, and due soon ${soon.join(' or ')}.`,
-      `It was last done on the day “${field(rule.done.dayFieldId)}” of the latest ${rule.followUp.label} that links to it and is ${rule.done.stateIds.map(state).join(' or ')}${rule.start ? `, or on “${field(rule.start.dayFieldId)}” of the ${rule.entityLabel} itself when that is later` : ''}. What is due is worked out when somebody looks; nothing is created, sent or refused by itself.`,
+      `It was last done on the day “${field(rule.done.dayFieldId)}” of the latest ${rule.followUp.label} that links to it and is ${rule.done.stateIds.map(state).join(' or ')}${rule.start ? `, or on “${field(rule.start.dayFieldId)}” of the ${rule.entityLabel} itself when that is later` : ''}. ${
+        rule.about
+          ? ''
+          : `Every such ${rule.followUp.label} counts, whatever work it was made for${planned(to, rule)}. `
+      }What is due is worked out when somebody looks; nothing is created, sent or refused by itself.`,
       ...(rule.followUp.operationIds.length
         ? [
             `The button that creates a ${rule.followUp.label} waits while the last one is not finished.`,
