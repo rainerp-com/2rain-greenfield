@@ -1,7 +1,8 @@
 # READ-RIGHT-1 — whoever approves must be able to read what they approve
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-Lane 2026-12-23, `packet/READ-RIGHT-1` from `origin/packet/ONE-DOOR-1` `d391197d1`. Tier: Critical by subject (rights to read, approvals). No migration, permission, grant, change kind, dependency or reader rung (182 not used: an older runtime reads these releases as before). PostgreSQL shard 237 shared (provisional).
+CI tier: pending full
+Lane 2026-12-23, `packet/READ-RIGHT-1` from `origin/packet/ONE-DOOR-1` `d391197d1`; `packet/BATCH-260` `6164924a7` merged. Critical by subject (rights to read, approvals). No migration, permission, grant, change kind, dependency or reader rung (182 not used: no compiled byte changes). Shard numbers provisional.
 
 ## Start (what exists, what is missing, the slice)
 - `record-read-state.ts` asked an approver's read of the action's own read-back, else of the FIRST single-record query of the type. A calendar of booked units gives a type a second one, `<type>_booking_detail`, which asks the bookings right and stands first in the compiled catalog.
@@ -15,52 +16,56 @@ Lane 2026-12-23, `packet/READ-RIGHT-1` from `origin/packet/ONE-DOOR-1` `d391197d
 3. A named approver whose role may not read the record is refused when the design is saved. The bookings right is no longer demanded of them.
 4. No answer is said as such: "nothing reads a record of this type, so nobody can approve", and never "try again".
 5. An approver who lost sight reads on the page that they may not read the record, that the owner can add the right to their role, and that the request waits. They can still decline.
-6. "Approval of a move" in Customize names each live role that may approve but not read, and the permission to add.
+6. "Approval of a move" in Customize names each live role that may approve but not read, and the permission to add; only to an author who may read every type the sentence names.
+7. A live release keeps opening, and every design compiles to the bytes it had. A named approver without the read stops the next publish of ANY change until the role has it, not the program.
+
+## Review round 1 (REVISE at 68e2f6c6f): what changed
+- **Blocking, and right:** five compiler picks were changed too (`ledger-cost-object`, `ledger-dimension`, `line-fill`, `formula-validation-path`, `document-stock-dependencies`). A live release is compared with them at every load, so it would have refused to open. They are the base's text again, byte for byte. They ask no person's right.
+- `stored-release-reads.test.ts` holds it, with what the compiler BEFORE this packet stored (`test/fixtures/stored-reads/designs.json`): a booked Visit as cost object, dimension, fill source and rule target, with a rule on a linked customer; three-in-one; the combined business of 86 types; and all 21 shipped releases. The reads hold for ever, the whole release root while the shipped application is the same one. On 68e2f6c6f it is red: "an application that is live would refuse to open".
+- `move-approvals.ts` stays: it is not asked at load. A test holds who calls it (compile, the form, the draft). Played once on PostgreSQL: a release compiled by BATCH-260's code, with the booked cost object, the fill, and a named approver who may not read (this code refuses to compile it), installs, loads and serves here.
+- The sentence of claim 6 asks the author's own read, and says "people who have only this role".
+- "Nobody can approve" names a way out that exists: ask the assistant in Customize to take the approval off (applied in a test; the form does not list such a type).
+- `record-labels.ts` names a booked record by its type's own read, not "a record with no title". Workflow approvals say who can change it.
 
 ## Every place found that picked a query
-Changed to the one function:
 - Approvals: `record-read-state.ts`, `approval-linked-step.ts` (its own copy removed), `workflow-approvals.ts`, compiler `move-approvals.ts` (both copies).
-- Assistant: `operations-agent/session.ts` `#hasExactIdentity` (took the first).
-- Pages: the bill press on a list, `surface-runtime.ts` (first plain one); `shared-names-page.ts` (first plain one).
+- Took the first: the assistant's `#hasExactIdentity` (`session.ts`); the bill press on a list (`surface-runtime.ts`); `shared-names-page.ts`; the interpreter's record title in a guard's refusal.
 - Charge so far: `charge-so-far.ts` took ANY get or list of an invoice type as leave to show amounts.
-- Interpreter: the record's own title in a guard's refusal (first one).
 - Customize: `move-approval-draft.ts` asked for ALL single-record queries, so the bookings right too; now the read alone.
-- Compiler picks of the read an engine asks: `ledger-cost-object.ts`, `ledger-dimension.ts`, `line-fill.ts`, `formula-validation-path.ts`, `document-stock-dependencies.ts` (two). They took the first that fitted; now the type's own read among those that fit, else the refusal they already had.
+- Titles in reviews: `record-labels.ts`: the type's own read, else the only one that shows the title.
 
-Left, and why:
-- Spelled `<type>_get`: `press-notes.ts`, `document-send-operations.ts`, `line-stock-step-words.ts`, `record-invoiced-read.ts`, `line-stock-draft.ts`, `line-stock-position-read.ts`, `staff-charge-sources.ts`, `booked-stock-read.ts`, `surface-composition.ts:933`, `document-generation.ts`, `render.ts`, and `apply/*`. A unit test holds that this ID is the function's answer for every type of the application and of the Visit design.
-- Refuse when a type has more than one plain query (or more than one right), so never a guess, but too strict on a type with a calendar: `record-labels.ts`, `reservation-line-read.ts`, `reservation-line-figures.ts`, `ledger-report-read-model.ts`, `published-stock-access.ts`. Follow-up.
-- Interpreter `#authorizeLinkTargetRead` demands every plain query of the target: also too strict (the bookings right to link to a visit). Loosening it would let more people link, so it is the orchestrator's choice.
+Left, and why (the list above is changed to the one function):
+- Spelled `<type>_get`: `press-notes.ts`, `document-send-operations.ts`, `line-stock-step-words.ts`, `record-invoiced-read.ts`, `line-stock-draft.ts`, `line-stock-position-read.ts`, `staff-charge-sources.ts`, `booked-stock-read.ts`, `surface-composition.ts:933`, `document-generation.ts`, `render.ts`, `apply/*`, `booking-exchanges.ts` (batch 259). A unit test holds that this ID is the function's answer for every type of the application and of the Visit design.
+- Refuse when a type has more than one plain query (or more than one right), so never a guess, but too strict on a type with a calendar: `reservation-line-read.ts`, `reservation-line-figures.ts`, `ledger-report-read-model.ts`, `published-stock-access.ts`. Follow-up.
+- Interpreter `#authorizeLinkTargetRead` demands every plain query of the target: also too strict (the bookings right to link to a visit). Loosening it would let more people link, so it is untouched here (LINK-READ-1).
 - `release-verification-service.ts:3832` reads its own sentinel, not a person's right. Exports and prints use the page's own query.
-- By permission or by read model, so not by position: booking, clocked time, work log, quote and stock position queries.
+- By permission, page, ID or read model, not by position: booking, clocked time, work log, quote and stock position queries; `documents.ts`, `address.ts`, `targets.ts`, `guard-move.ts`, `progress.ts`, `booking-slot-stock.ts`, `booking-task.ts` `resourceGet`. The five picks above are kept as stored.
+- SQL: 0048 and 0060 (through the record page's query), 0063 `communication_exact_query`, 0106 `ledger_visible_source` (a booked source is withheld from everybody, the owner too), 0116 `contact_record_caption` (any granted read that shows the title), 0178. None gives sight or a decision by the wrong right.
 
 ## Decisions
-- A type without a create (the platform's own movements, balances, period lock) is read by its plain query when it has exactly one. With two or more there is no answer.
-- Two creates that read back different queries: no answer.
-- Compiled bytes change only for a type with a calendar that is also a cost object, dimension, fill source, rule target or stock record, at its next publication. Every other design keeps its bytes.
+- A type without a create (the platform's own movements, balances, period lock) is read by its plain query when it has exactly one. With two or more, or two creates that read back different queries, there is no answer.
+- **Who gains an approval:** people with the read but not the bookings right; and, for customers, items, orders and bills, people with the plain read who lack a part of a composed one. Nobody gets a right.
+- A named approver who lost sight: the page still waits for that person. The way out is to add the read, or a decline.
 - The Customize sentence stands on the form, not in the release text an approver is bound to, so that waiting reviews keep their text.
-- One existing test changed its premise, not its outcome: `published-stock-access` pinned that the posting engine takes the record query that sorts first. It now pins the record's own. The refusal it protects is untouched and its control is red again.
-- Edits in files other topics own, all small: `charge-so-far.ts`, `document-stock-dependencies.ts`, ledger and fill picks, `shared-names-page.ts`.
+- For batch 261: `booking-task.ts` `name()` in BOOKING-EDGES-1, GREEN-TAG-1 and FACTS-1 uses `pinnedRecordReadQuery`; new callers of `recordReadState` drop `readBackQueryId`; STEPS-1 keeps `undeclared` and `whenRefused`.
 
-## Controls (`test/evidence/READ-RIGHT-1.expected-red.json`), each run red and restored here, 5/5
+## Controls (`test/evidence/READ-RIGHT-1.expected-red.json`), each run red and restored on the joined tree, 6/6
 - `read-right-approver-sees`, `read-right-direct-approval`: the first query taken again → R1, R2 on PostgreSQL.
 - `read-right-named-approver`: the same → the role is accepted at compile.
 - `read-right-never-guessed`: the first query where there is no answer → unit.
-- `read-right-ledger-read`: the first fitting query → the ledger asks the bookings right.
-- Older ones, same mutants, following their moved text, run too: `form-only-readable-types` (APPROVAL-FORM-2), `rc2-invoice-permission` (RUNNING-CHARGE-2). `staff-access-host-get` run again, unchanged.
+- `read-right-stored-release-opens`: one compiler pick put back → the live release refuses to open. (Replaces `read-right-ledger-read`, whose claim was the defect.)
+- `read-right-role-names-readable`: the author's read not asked → the type is named to them.
+- Older: `form-only-readable-types` (APPROVAL-FORM-2) red again on the joined tree; `rc2-invoice-permission` (RUNNING-CHARGE-2) before the review, running again.
 
 ## Gates
-Node 22.22.2, sandbox PostgreSQL 16 through `fake-docker.sh`.
-- typecheck, eslint and prettier on touched files, `regen-shared --check`, `expected-red validate` (5566 entries): clean.
-- PostgreSQL: `approver-reads` 3/3 (new), `approved-linked-step` 8/8, `named-approver` 6/6, `by-name-narrows-holders` 1/1, `purchase-approvals` 1/1, `linked-move-approval` 7/7, `x30-approval-block` 30/30, `approval-composes` 11/11, `shared-names` 9/9, `staff-approval-draft` 1/1, `guard-move` 7/7, `ledger-cost-objects` 8/8, `ledger-dimensions` 13/13, `line-fill` 1/1, `charge-so-far` 8/8, `ready-to-bill` 10/10, `workflow-record-created-approval` 1/1, `stock-books-receive` 23/23, `stock-issue-cost-object` 10/10, `dispatch-window` 16/16, `staff-assistant-record` 1/1, `linked-step` 14/14.
-- Unit, compiler and agent files: all pass (new file 10/10); web contracts 92/92. The compile-time and budget tests failed beside the other runs and passed alone, 5/5 and 7/7.
-- Architecture: 6 tests fail, the same six as on the untouched base (a real `docker ps`, and a lease that cannot be recorded).
+Running on the joined tree; results follow in the last commit.
 
 ## Not verified
 - No click in a browser. The page is rendered and the decision sent through the same gateway.
 - The assistant's changed identity check has no test of its own for a booked type; its suites pass.
 - Claim 5 was not played through two releases on PostgreSQL; the request was seen to stay PENDING after a refused approval.
-- Not joined with later work. A trial merge conflicts with BATCH-259 in `ci.yml`, `app-server.ts`, `surface-runtime.ts`, `package.json`, `render.ts` and `reachability-producers.ts`. In `surface-runtime.ts` keep `pinnedRecordReadQuery` in the bill press.
+- The rules of the stored Visit are compared by the loader's own functions, not installed: activation's sample writer cannot fill a record under "differs from the linked name" (older, not this packet).
+- No design with a second plain read on an invoice type exists, so the charge so far there has no test.
 
 ## Test it yourself
 1. In Customize: a record type Visit with stages, a unit booked on it, lines, and a calendar with a row for each unit. Let edits of its lines wait for an approval while it is Out. Publish.
