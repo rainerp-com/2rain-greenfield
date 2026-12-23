@@ -245,7 +245,7 @@
       "claim": "Wrong amount: an amount typed in one currency never comes back as another when the field is added again.",
       "file": "packages/customization/src/label-key.ts",
       "original": "      if (held === undefined || held === now) continue;\n",
-      "replacement": "      if (held !== undefined || held === now) continue;\n",
+      "replacement": "      if (held === undefined || held !== now) continue;\n",
       "test": {
         "files": ["test/unit/label-key.test.ts"]
       },
