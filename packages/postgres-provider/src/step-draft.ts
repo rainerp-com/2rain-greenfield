@@ -47,7 +47,8 @@ function draftedType(
   kind: StepActionKind,
   operationId: string,
 ): { readonly entityId: string; readonly header: readonly string[] } | null {
-  if (kind === 'clockIn' || kind === 'clockOut') return null;
+  if (kind === 'clockIn' || kind === 'clockOut' || kind === 'setField')
+    return null;
   const catalog = view.projections.operation.payload;
   if (kind === 'makeSlip') {
     const take = parsePinnedOperationCatalog(catalog).find(

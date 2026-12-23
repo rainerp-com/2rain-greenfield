@@ -1,3 +1,4 @@
+import { stateLabelFromId } from './linked-step-review.js';
 import { itemCostFieldIds } from '../../../packages/runtime/src/item-costs.js';
 import { resolveTypedEntry } from '../../../packages/canonical-model/src/date-time-field.js';
 import { billStopSentences } from './bill-stage-words.js';
@@ -2959,7 +2960,7 @@ export function renderCompositionChildren(
                     ' data-record-approval-decide',
                   )
                 : '';
-              return `<li><strong>${h(recordApprovalLabel(operations, request))}</strong> <span class="composition-business-status" data-status-role="${decision.role}">${decision.label}</span><dl class="record-fields">${recordApprovalTarget(request)}${recordApprovalFacts(request, fieldLabels)}</dl>${view && request.status !== 'DECLINED' && request.status !== 'CONSUMED' ? recordApprovalSteps(operations, request, (id) => recordTypeLabel(view, id)) : ''}${request.decisionReason ? `<div>${h(request.decisionReason)}</div>` : ''}${recordApprovalDecider(request)}${decide}</li>`;
+              return `<li><strong>${h(recordApprovalLabel(operations, request))}</strong> <span class="composition-business-status" data-status-role="${decision.role}">${decision.label}</span><dl class="record-fields">${recordApprovalTarget(request)}${recordApprovalFacts(request, fieldLabels)}</dl>${view && request.status !== 'DECLINED' && request.status !== 'CONSUMED' ? recordApprovalSteps(operations, request, (id) => recordTypeLabel(view, id), stepFieldLabels(view)) : ''}${request.decisionReason ? `<div>${h(request.decisionReason)}</div>` : ''}${recordApprovalDecider(request)}${decide}</li>`;
             })
             .join('')}</ul></section>`,
     );
@@ -7745,6 +7746,22 @@ export function recordApprovalFieldLabels(
       if (typeof fieldId === 'string' && typeof label === 'string')
         labels.set(fieldId, label);
   return labels;
+}
+
+/** STEPS-2 (a): what the pages call a field, and each choice of one. */
+export function stepFieldLabels(
+  view: RequestRuntimeView | undefined,
+): (id: string) => string {
+  const labels = new Map(recordApprovalFieldLabels(view));
+  const surfaces = (
+    view?.projections.surface.payload as
+      { surfaces?: readonly CompiledSurfaceDefinition[] } | undefined
+  )?.surfaces;
+  for (const surface of surfaces ?? [])
+    for (const field of surface.fields ?? [])
+      for (const { optionId, label } of 'options' in field ? field.options : [])
+        labels.set(optionId, label);
+  return (id) => labels.get(id) ?? stateLabelFromId(id);
 }
 
 const operationOf = (

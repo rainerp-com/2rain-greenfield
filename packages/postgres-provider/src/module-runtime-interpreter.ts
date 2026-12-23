@@ -433,7 +433,10 @@ import {
   type ReadSnapshotHandle,
   type SnapshotRoleSwitch,
 } from './request-context.js';
-import { PostgresTrustService } from './trust/postgres-trust-service.js';
+import {
+  lockIdempotencyBinding,
+  PostgresTrustService,
+} from './trust/postgres-trust-service.js';
 import {
   BusinessWriteFenceError,
   holdBusinessWriteFence,
@@ -3250,72 +3253,17 @@ export class PostgresModuleRuntimeInterpreter
               }
             : linkedPlan
               ? async (client) => {
-                  // STEPS-1 (b): every record the list touches, in one order.
-                  const storage = await this.#loadPinnedStorageTarget(
+                  const live = await this.#lockStepList(
                     client,
                     request,
-                  );
-                  const under = <T>(run: () => Promise<T>) =>
-                    withModuleRuntimeRole(client, run);
-                  // The keys first, as each engine's own button takes them.
-                  const company =
-                    request.recordCompanyId ??
-                    (
-                      await under(() =>
-                        readActionTarget(
-                          client,
-                          storage,
-                          {
-                            stepId: linkedPlan.steps[0]!.compiled.stepId,
-                            targetEntityId:
-                              request.definition.effect.entity.targetId,
-                          },
-                          parsedInput.recordId,
-                        ),
-                      )
-                    )?.company;
-                  if (company)
-                    await lockStepKeys(
-                      client,
-                      storage,
-                      request.view,
-                      request.context,
-                      company,
-                      linkedPlan.steps,
-                      () =>
-                        under(() =>
-                          lockActiveCompany(client, storage, company),
-                        ),
-                    );
-                  const records = await stepLockRecords(
-                    client,
-                    request.view.release.releaseId,
-                    parsePinnedOperationCatalog(
-                      request.view.projections.operation.payload,
-                    ),
-                    {
-                      entityId: request.definition.effect.entity.targetId,
-                      recordId: parsedInput.recordId,
-                    },
                     linkedPlan.steps,
+                    parsedInput.recordId,
+                    ownAttempt?.opened !== true,
                   );
-                  await under(async () => {
-                    await lockStepRecords(client, storage, request.context, [
-                      ...records,
-                      ...(await billedLineRecords(
-                        client,
-                        storage,
-                        request.view,
-                        request.context,
-                        linkedPlan.steps,
-                      )),
-                    ]);
-                    await checkReviewedRevisions(
-                      client,
-                      storage,
-                      linkedPlan.steps,
-                    );
-                  });
+                  // STEPS-2 (a): a step before the action set a field of this
+                  // very record; it was compared when the list was opened.
+                  if (ownAttempt?.opened && live !== null)
+                    parsedInput = { ...parsedInput, expectedRevision: live };
                 }
               : undefined),
         async (client) => {
@@ -3491,34 +3439,11 @@ export class PostgresModuleRuntimeInterpreter
                 ),
             ))
           ? async (client) => {
-              const storage = await this.#loadPinnedStorageTarget(
+              await this.#lockListStock(
                 client,
                 request,
-              );
-              await withModuleRuntimeRole(client, () =>
-                lineStockHoldIdentities(
-                  client,
-                  storage,
-                  request.view.projections.operation.payload,
-                  [
-                    {
-                      operationId: request.definition.operationId,
-                      effectKind: request.definition.effect.kind,
-                      entityId: request.definition.effect.entity.targetId,
-                      recordId: parsedInput.recordId,
-                    },
-                    // STEPS-1: and those the linked records' moves would hold.
-                    ...(linkedPlan?.steps ?? [])
-                      .filter(({ reviewed }) => isReviewedLinkedMove(reviewed))
-                      .map(({ compiled, reviewed }) => ({
-                        operationId: compiled.operationId,
-                        effectKind: 'transitionStateEffect' as const,
-                        entityId: compiled.targetEntityId,
-                        recordId: reviewed.targetRecordId,
-                      })),
-                  ],
-                  request.context,
-                ),
+                parsedInput.recordId,
+                linkedPlan?.steps ?? [],
               );
             }
           : undefined,
@@ -3585,6 +3510,182 @@ export class PostgresModuleRuntimeInterpreter
         outboxId: receipt.outboxId,
       }),
       unsupportedReason: null,
+    });
+  }
+
+  /**
+   * The stock identities one press may hold or let go of, of its own record
+   * and (STEPS-1) of the linked records its steps move, in one plan.
+   */
+  async #lockListStock(
+    client: PoolClient,
+    request: Pick<
+      SemanticOperationExecutionRequest,
+      'view' | 'context' | 'definition'
+    >,
+    recordId: string,
+    steps: readonly Pick<
+      LinkedStepPlan['steps'][number],
+      'compiled' | 'reviewed'
+    >[],
+  ): Promise<void> {
+    const storage = await this.#loadPinnedStorageTarget(client, request);
+    await withModuleRuntimeRole(client, () =>
+      lineStockHoldIdentities(
+        client,
+        storage,
+        request.view.projections.operation.payload,
+        [
+          {
+            operationId: request.definition.operationId,
+            effectKind: request.definition.effect.kind,
+            entityId: request.definition.effect.entity.targetId,
+            recordId,
+          },
+          ...steps
+            .filter(({ reviewed }) => isReviewedLinkedMove(reviewed))
+            .map(({ compiled, reviewed }) => ({
+              operationId: compiled.operationId,
+              effectKind: 'transitionStateEffect' as const,
+              entityId: compiled.targetEntityId,
+              recordId: reviewed.targetRecordId,
+            })),
+        ],
+        request.context,
+      ),
+    );
+  }
+
+  /**
+   * STEPS-1 (b): every record a list touches, in one order: the engines' keys
+   * first, as each engine's own button takes them, then the rows. `compare`:
+   * each linked record is as the person reviewed it, asked once under those
+   * locks. Returns the pressed record's revision as it is now.
+   */
+  async #lockStepList(
+    client: PoolClient,
+    request: Pick<
+      SemanticOperationExecutionRequest,
+      'view' | 'context' | 'definition' | 'recordCompanyId'
+    >,
+    steps: readonly Pick<
+      LinkedStepPlan['steps'][number],
+      'compiled' | 'reviewed'
+    >[],
+    recordId: string,
+    compare: boolean,
+  ): Promise<number | null> {
+    const storage = await this.#loadPinnedStorageTarget(client, request);
+    const under = <T>(run: () => Promise<T>) =>
+      withModuleRuntimeRole(client, run);
+    const own = {
+      stepId: steps[0]!.compiled.stepId,
+      targetEntityId: request.definition.effect.entity.targetId,
+    };
+    const company =
+      request.recordCompanyId ??
+      (await under(() => readActionTarget(client, storage, own, recordId)))
+        ?.company;
+    if (company)
+      await lockStepKeys(
+        client,
+        storage,
+        request.view,
+        request.context,
+        company,
+        steps,
+        () => under(() => lockActiveCompany(client, storage, company)),
+      );
+    const records = await stepLockRecords(
+      client,
+      request.view.release.releaseId,
+      parsePinnedOperationCatalog(request.view.projections.operation.payload),
+      { entityId: own.targetEntityId, recordId },
+      steps,
+    );
+    return under(async () => {
+      await lockStepRecords(client, storage, request.context, [
+        ...records,
+        ...(await billedLineRecords(
+          client,
+          storage,
+          request.view,
+          request.context,
+          steps,
+        )),
+      ]);
+      if (compare) await checkReviewedRevisions(client, storage, steps);
+      return (
+        (await readActionTarget(client, storage, own, recordId))?.revision ??
+        null
+      );
+    });
+  }
+
+  /**
+   * STEPS-2 (a): a step writes before the action does. Everything the action
+   * would lock is locked here, in the same order: the stock, the press's own
+   * key, the serving generation, the engines' keys, the rows. Then each record
+   * is compared with what the person reviewed, the pressed one too. The very
+   * press done before writes nothing again; its receipt answers.
+   */
+  openStepList(
+    request: Parameters<
+      NonNullable<SemanticOperationExecutor['openStepList']>
+    >[0],
+  ): Promise<'new' | 'done'> {
+    const { view, context, definition, recordId, steps } = request;
+    return withRecordWrite(this.pool, context, async (client) => {
+      const attempt = recordWriterAttempt(this.pool, context);
+      const first = steps[0]!.compiled.stepId;
+      if (!attempt?.whole) throw new LinkedStepRefusalError('refused', first);
+      try {
+        await this.#lockListStock(client, request, recordId, steps);
+        await lockIdempotencyBinding(client, context, {
+          actionId: definition.operationId,
+          idempotencyKey: request.idempotencyKey,
+        });
+        const before = await client.query(
+          `SELECT 1 FROM platform.semantic_operation_receipts
+            WHERE (tenant_id,environment_id,action_id,idempotency_key)=($1,$2,$3,$4)`,
+          [
+            context.tenantId,
+            context.environmentId,
+            definition.operationId,
+            request.idempotencyKey,
+          ],
+        );
+        if (before.rowCount) return 'done';
+        if (
+          !(await holdBusinessWriteFence(client, {
+            pointerId: view.pointer.pointerId,
+            releaseId: view.release.releaseId,
+            fence: view.pointer.fence,
+          }))
+        )
+          throw new LinkedStepRefusalError('tryAgain', first);
+        const revision = await this.#lockStepList(
+          client,
+          request,
+          steps,
+          recordId,
+          true,
+        );
+        if (revision === null)
+          throw new LinkedStepRefusalError('unavailable', first);
+        if (revision !== request.expectedRevision)
+          throw failure(
+            'MODULE_REVISION_CONFLICT',
+            'the record changed since it was reviewed',
+            definition.operationId,
+          );
+        attempt.opened = true;
+        return 'new';
+      } catch (error) {
+        throw lockConflict(error)
+          ? new LinkedStepRefusalError('tryAgain', first)
+          : error;
+      }
     });
   }
 

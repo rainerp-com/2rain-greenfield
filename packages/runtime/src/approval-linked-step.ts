@@ -1,3 +1,4 @@
+import type { StepFieldValue } from '../../canonical-model/src/linked-step.js';
 import type { RegisteredOperationDefinition } from './semantic-operation-gateway.js';
 
 /**
@@ -19,6 +20,8 @@ export interface ApprovalLinkedStep {
   readonly whenRefused?: 'goOn';
   /** STEPS-1 (c): an engine action: it makes a draft, or runs a clock. */
   readonly acts?: true;
+  /** STEPS-2 (a): the field it sets, and to what; the design's facts. */
+  readonly setField?: StepFieldValue;
   /** STEPS-1 (c): on the approved record itself, not on a linked one. */
   readonly own?: true;
   /** Only when `read`. */
@@ -61,12 +64,28 @@ export function approvalStepSentence(
     readonly state: (stateId: string) => string;
     /** STEPS-1: one of several: what is done together is said once, after them. */
     readonly listed?: boolean;
+    /** STEPS-2 (a): what a field, or a choice of it, is called. */
+    readonly field?: (id: string) => string;
   },
 ): string {
   const operation = operations.find(
     ({ operationId }) => operationId === step.operationId,
   );
-  const does = `“${operation?.label ?? 'A step'}”`;
+  const set = step.setField;
+  const called = words.field ?? ((id: string) => id);
+  const does = set
+    ? `“Set ${called(set.fieldId)} to ${
+        set.value.kind === 'today'
+          ? 'the day the person confirms'
+          : typeof set.value.value === 'boolean'
+            ? set.value.value
+              ? 'yes'
+              : 'no'
+            : set.value.value.includes(':option.')
+              ? called(set.value.value)
+              : set.value.value
+      }”`
+    : `“${operation?.label ?? 'A step'}”`;
   const target = words.target;
   if (step.access === 'empty')
     return `This action also does ${does} on the ${target} it links to. It is linked to none now, so the action stops until it is, and then needs a new approval.`;
@@ -75,6 +94,8 @@ export function approvalStepSentence(
   const together = words.listed
     ? ''
     : ', in the same confirmation: both are done, or neither';
+  if (set)
+    return `This action also does ${does} on ${target} ${step.name ?? step.targetRecordId}${together}. Your approval covers this step and its value.`;
   if (step.acts)
     return `This action also does ${does} on ${step.own ? 'this record itself' : `${target} ${step.name ?? step.targetRecordId}`}${together}. Your approval covers this step, but not its figures: what it drafts is worked out when the action is confirmed, and the person who confirms reads it first.`;
   const effect = operation?.effect;

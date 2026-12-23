@@ -39,6 +39,10 @@ export function linkedStepId(
   return `${namespace}:linkedstep.${localOf(entity)}_${slug(action)}`;
 }
 
+/** STEPS-2 (a): the field a stored step sets; two of them share one Edit. */
+const setFieldOf = (step: Json): unknown =>
+  (step.setField as Json | undefined)?.fieldId;
+
 export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
   const machine = list(authored, 'stateMachines').find(
     (candidate) =>
@@ -74,7 +78,8 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
       ? steps.filter(
           (step) =>
             step.operationId !== patch.operation ||
-            step.relationId !== patch.link,
+            step.relationId !== patch.link ||
+            setFieldOf(step) !== patch.field,
         )
       : [];
     if (patch.operation && left.length === steps.length)
@@ -90,7 +95,9 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
   if (
     already.some(
       (step) =>
-        step.operationId === patch.operation && step.relationId === patch.link,
+        step.operationId === patch.operation &&
+        step.relationId === patch.link &&
+        setFieldOf(step) === patch.setField?.fieldId,
     )
   )
     return unsupported(
@@ -144,9 +151,14 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
     stepId = `${ownId}.${String(at)}`;
   // STEPS-1 (c): drafts and the clock run after every move, so a move added
   // later goes before them; among themselves the owner's order stands.
-  const after = act
-    ? already.length
-    : already.findIndex(({ operationKind }) => operationKind === 'action');
+  // STEPS-2 (a): a field is set before the action and every other step.
+  const after = patch.setField
+    ? already.findIndex((step) => !step.setField)
+    : act
+      ? already.length
+      : already.findIndex(
+          (step) => step.operationKind === 'action' && !step.setField,
+        );
   const at = after < 0 ? already.length : after;
   transition.linkedSteps = [
     ...already.slice(0, at),
@@ -164,6 +176,7 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
           ? { operationKind: 'action' }
           : {}),
       ...(patch.whenRefused ? { whenRefused: patch.whenRefused } : {}),
+      ...(patch.setField ? { setField: patch.setField } : {}),
     },
     ...already.slice(at),
   ];

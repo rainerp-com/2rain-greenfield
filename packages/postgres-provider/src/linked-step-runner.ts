@@ -661,6 +661,24 @@ async function reviewActionStep(
   );
   if (!row || row.company !== a.company)
     return { actionLine: { ...base, outcome: 'unavailable' } };
+  // STEPS-2 (a): the value is fixed here and shown: the day in the company's
+  // own calendar, or what the owner chose.
+  const set = step.setField;
+  const value =
+    set?.value.kind === 'fixed'
+      ? set.value.value
+      : set
+        ? await withModuleRole(
+            async () =>
+              (
+                await client.query<{ day: string | null }>(
+                  'SELECT north_star_internal.module_civil_date($1,now())::text AS day',
+                  [row.company],
+                )
+              ).rows[0]?.day ?? null,
+          )
+        : undefined;
+  if (value === null) return { actionLine: { ...base, outcome: 'refused' } };
   const clock = clockOf(request.view, step.operationId);
   const open =
     clock?.operation === 'clockOut'
@@ -676,6 +694,15 @@ async function reviewActionStep(
       ...base,
       outcome: 'run',
       ...(open ? { clockedInAt: open.startedAt } : {}),
+      ...(set && value !== undefined
+        ? {
+            sets: {
+              fieldId: set.fieldId,
+              value,
+              ...(set.value.kind === 'today' ? { today: true as const } : {}),
+            },
+          }
+        : {}),
     },
     reviewed: {
       stepId: step.stepId,
@@ -683,6 +710,7 @@ async function reviewActionStep(
       targetRevision: row.revision,
       expect: 'run',
       ...(open ? { entryId: open.entryId, entryRevision: open.revision } : {}),
+      ...(value === undefined ? {} : { value }),
     },
   };
 }
@@ -816,6 +844,7 @@ export async function previewLinkedSteps(
   // The records this list will have moved: a later move or hand-over that was
   // reviewed on such a record as it is now would find another stage.
   const moved = new Set<string>();
+  const set = new Set<string>();
   for (const step of steps) {
     const a = await withModuleRole(() =>
       readLinkedRecord(client, storage, entityId, step, request.recordId),
@@ -827,7 +856,7 @@ export async function previewLinkedSteps(
     const { target, company } = a;
     // STEPS-1: two links may name one record; the same action on it twice is
     // refused here, before a yes that could never be carried out.
-    const act = `${target ?? step.stepId}\u0000${step.operationId}`;
+    const act = `${target ?? step.stepId}\u0000${step.operationId}\u0000${step.setField?.fieldId ?? ''}`;
     const twice = acts.has(act);
     acts.add(act);
     let told = twice
@@ -843,6 +872,18 @@ export async function previewLinkedSteps(
       family !== 'action'
     )
       told = stoppedLine(step, target, 'sameRecord');
+    // STEPS-2 (a): so would a hand-over, or a move with an approval of its own,
+    // on a record whose field the list has set through another link.
+    if (
+      told.reviewed &&
+      target &&
+      set.has(target) &&
+      (family === 'booking' ||
+        request.linkedMoveTargets?.find((t) => t.stepId === step.stepId)
+          ?.definition.effect.approval)
+    )
+      told = stoppedLine(step, target, 'sameRecord');
+    if (target && step.setField) set.add(target);
     if (told.moveLine?.outcome === 'move') moved.add(target!);
     if (told.line) lines.push(told.line);
     if (told.moveLine) moveLines.push(told.moveLine);

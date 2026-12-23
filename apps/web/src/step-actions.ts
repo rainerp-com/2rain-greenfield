@@ -1,8 +1,12 @@
-import type { LinkedActionReviewLine } from '../../../packages/runtime/src/semantic-operation-gateway.js';
+import type {
+  LinkedActionReviewLine,
+  RegisteredOperationDefinition,
+} from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import type { StepActionKind } from '../../../packages/canonical-model/src/step-catalog.js';
 import { sameRecord } from './linked-step-review.js';
 import { plainRefusalSentence } from './plain-refusals.js';
 import { timeClockSentence } from './time-clock.js';
+import { moveRefusalOf } from './validation-refusal.js';
 
 /**
  * STEPS-1 (c): what a person reads of an engine action that an action also
@@ -18,6 +22,37 @@ export interface StepActionNames {
   /** The record type it drafts ("Customer invoice"), or null. */
   readonly made: string | null;
   readonly typeLabel: string;
+  /** STEPS-2 (a): the field it sets, and the value as the page reads it. */
+  readonly sets?: { readonly field: string; readonly value: string };
+}
+
+/** STEPS-2 (a): the field a step sets and its value, as the page says them. */
+export function setFieldNames(
+  line: Pick<LinkedActionReviewLine, 'stepId' | 'sets'>,
+  catalog: readonly RegisteredOperationDefinition[],
+  labelOf: (id: string) => string,
+): { readonly field: string; readonly value: string } {
+  const step = catalog
+    .flatMap(({ effect }) =>
+      effect.kind === 'transitionStateEffect' ? (effect.linkedSteps ?? []) : [],
+    )
+    .find(({ stepId }) => stepId === line.stepId)?.setField;
+  const value = line.sets?.value;
+  return {
+    field: step ? labelOf(step.fieldId) : 'The field',
+    value:
+      value === undefined
+        ? 'today'
+        : typeof value === 'boolean'
+          ? value
+            ? 'yes'
+            : 'no'
+          : line.sets?.today
+            ? `${value} (today)`
+            : value.includes(':option.')
+              ? `“${labelOf(value)}”`
+              : `“${value}”`,
+  };
 }
 
 const minute = (instant: string) =>
@@ -27,8 +62,19 @@ const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 /** An engine's own refusal in the page's words; never a key or a code. */
 export function stepActionRefusal(
   refusal: unknown,
-  names: Pick<StepActionNames, 'kind' | 'step' | 'typeLabel'>,
+  names: Pick<StepActionNames, 'kind' | 'step' | 'typeLabel' | 'sets'>,
 ): string {
+  if (names.kind === 'setField') {
+    const field = names.sets?.field ?? 'The field';
+    // No refusal of an engine: the company's calendar gave no day.
+    if (refusal === undefined)
+      return `${field} cannot be set to today: this company has no calendar yet, so nobody can say which day it is there.`;
+    return `${field} cannot be set now: ${
+      moveRefusalOf(refusal)?.message ??
+      plainRefusalSentence(refusal) ??
+      `the ${names.typeLabel.toLowerCase()} cannot be edited in the stage it is in.`
+    }`;
+  }
   const message = refusal instanceof Error ? refusal.message.trim() : '';
   if (names.kind === 'clockIn' || names.kind === 'clockOut')
     return timeClockSentence(message, {
@@ -57,6 +103,8 @@ export function stepActionLine(
     case 'linkEmpty':
       return `This record isn't linked to a ${names.typeLabel.toLowerCase()}.`;
     case 'permission':
+      if (names.kind === 'setField')
+        return `You can't edit ${target}, so you can't set ${names.sets?.field ?? 'its field'}. The whole action waits for somebody who may do every step.`;
       return `You can't use ${step} on ${target}. The whole action waits for somebody who may do every step.`;
     case 'unavailable':
       return `The linked ${names.typeLabel.toLowerCase()} can't be found.`;
@@ -75,6 +123,8 @@ export function stepActionLine(
   }
   const notes = line.notes?.length ? ` ${line.notes.join(' ')}` : '';
   switch (names.kind) {
+    case 'setField':
+      return `This will also set ${names.sets?.field ?? 'a field'} on ${target} to ${names.sets?.value ?? 'the value shown'}, before everything else.`;
     case 'makeSlip':
       return `This will also prepare a slip for everything still to be taken for ${target} (${step}). Nothing leaves stock until a person confirms the slip. To take only a part, discard the slip afterwards and choose ${step} on the record.${notes}`;
     case 'makeRecord':

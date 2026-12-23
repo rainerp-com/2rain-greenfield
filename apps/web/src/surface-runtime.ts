@@ -173,6 +173,7 @@ import {
   recordApprovalDecider,
   recordApprovalFacts,
   recordApprovalFieldLabels,
+  stepFieldLabels,
   recordApprovalForm,
   recordApprovalLabel,
   recordApprovalTarget,
@@ -257,7 +258,7 @@ import {
 } from './ledger-refusals.js';
 import { plainRefusalSentence } from './plain-refusals.js';
 import { actionKind } from '../../../packages/runtime/src/step-actions.js';
-import { stepActionLine } from './step-actions.js';
+import { setFieldNames, stepActionLine } from './step-actions.js';
 import { pressNotes } from './press-notes.js';
 import {
   moveDeclaresLinkedStep,
@@ -6921,6 +6922,9 @@ async function submitSurfaceRuntimeIntentInContext(
                 : `a ${typeLabel.toLowerCase()} you cannot see`,
             made: drafts.made.get(line.stepId) ?? null,
             typeLabel,
+            ...(kind === 'setField'
+              ? { sets: setFieldNames(line, catalog, stepFieldLabels(view)) }
+              : {}),
           });
         }),
       );
@@ -12604,7 +12608,7 @@ export function renderRecordApprovals(
         request.approver && !request.viewerMayDecide
           ? ''
           : recordApprovalForm(operations, request);
-      return `<article class="panel" data-record-approval><h2>${escapeHtml(recordApprovalLabel(operations, request))}</h2><dl class="record-fields"><div><dt>Record</dt><dd>${record}</dd></div><div><dt>Company</dt><dd>${escapeHtml(request.companyName ?? request.companyId ?? 'Tenant-wide')}</dd></div>${recordApprovalTarget(request)}${recordApprovalFacts(request, fieldLabels)}</dl>${landing.has(request.recordId) ? `<p data-lands-as>${escapeHtml(landingWords(landing.get(request.recordId)!))}</p>` : ''}${recordApprovalSteps(operations, request, (id) => recordTypeLabel(view, id))}${recordApprovalDecider(request)}${form}</article>`;
+      return `<article class="panel" data-record-approval><h2>${escapeHtml(recordApprovalLabel(operations, request))}</h2><dl class="record-fields"><div><dt>Record</dt><dd>${record}</dd></div><div><dt>Company</dt><dd>${escapeHtml(request.companyName ?? request.companyId ?? 'Tenant-wide')}</dd></div>${recordApprovalTarget(request)}${recordApprovalFacts(request, fieldLabels)}</dl>${landing.has(request.recordId) ? `<p data-lands-as>${escapeHtml(landingWords(landing.get(request.recordId)!))}</p>` : ''}${recordApprovalSteps(operations, request, (id) => recordTypeLabel(view, id), stepFieldLabels(view))}${recordApprovalDecider(request)}${form}</article>`;
     })
     .join('');
   const message =

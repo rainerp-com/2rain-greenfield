@@ -43,6 +43,9 @@ export interface RecordWriterAttempt {
    * its own. The posting checks compare a row's writer with the transaction
    * itself, which a row written under a savepoint would not match. */
   readonly whole?: true;
+  /** STEPS-2: the list has locked and compared all it touches (`openStepList`):
+   * what is changed after that, this very press changed. */
+  opened?: true;
 }
 
 const held = new AsyncLocalStorage<HeldWriter>();

@@ -21,7 +21,7 @@ export type StepFamily = 'booking' | 'move' | 'action';
 export type StepKind = 'handOver' | 'return' | 'move' | StepActionKind;
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
-  'makeSlip' | 'makeRecord' | 'billLines' | 'clockIn' | 'clockOut';
+  'setField' | 'makeSlip' | 'makeRecord' | 'billLines' | 'clockIn' | 'clockOut';
 
 export interface StepCatalogEntry {
   readonly kind: StepKind;
@@ -33,7 +33,7 @@ export interface StepCatalogEntry {
   readonly on: 'linked' | 'ownOrLinked';
   /** What is on the page before the yes; without it there is no yes. */
   readonly shows: readonly (
-    'record' | 'state' | 'unit' | 'hours' | 'person' | 'draft'
+    'record' | 'state' | 'unit' | 'hours' | 'person' | 'draft' | 'value'
   )[];
   /**
    * The right it takes: the step operation's own permission, held by the
@@ -49,6 +49,11 @@ export interface StepCatalogEntry {
    * before it left that record.
    */
   readonly takesRevision?: true;
+  /**
+   * STEPS-2 (a): it runs before the action itself, and so before every move: a
+   * record can often be edited only in the stage the action leaves.
+   */
+  readonly first?: true;
   /** STEPS-1 (d): it may stay undone, if the owner says so; then it reads so. */
   readonly undone?: string;
   /** Which refusals the acted record's OWN rules make: only those are passed. */
@@ -106,6 +111,13 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     undone: 'notMoved',
     mayPass: ['wrongState', 'rule', 'needsApproval'],
     refusals: [...CHANGED, 'wrongState', 'rule', 'needsApproval'],
+  },
+  // Its button: Edit, for one field and the value the owner chose; never an
+  // amount or a quantity (`settableField`).
+  setField: {
+    ...action('setField', ['record', 'value']),
+    takesRevision: true,
+    first: true,
   },
   // Its button: Take. The slip is Ready, never taken: a person confirms it.
   makeSlip: action('makeSlip', ['record', 'draft']),

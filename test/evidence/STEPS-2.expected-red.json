@@ -1,0 +1,98 @@
+{
+  "version": 1,
+  "packet": "STEPS-2",
+  "entries": [
+    {
+      "name": "step-field-own-change-written-over",
+      "claim": "What somebody else changed on the pressed record since the review stops the press before a field is written. The mutant compares nothing; the date another person typed is replaced and the ticket closes.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        if (revision !== request.expectedRevision)\n",
+      "replacement": "        if (revision === request.expectedRevision + 0.5)\n",
+      "test": {
+        "files": ["test/postgres/step-field.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-field.test.ts",
+          "name": "F3: what somebody else changed since the review stops everything, on the linked record and on the ticket itself",
+          "expected": "a change of the ticket was written over"
+        }
+      ]
+    },
+    {
+      "name": "step-field-linked-change-written-over",
+      "claim": "What somebody else changed on the linked record since the review stops the press before a field is written there. The mutant does not compare the linked records.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          recordId,\n          true,\n        );\n        if (revision === null)\n",
+      "replacement": "          recordId,\n          false,\n        );\n        if (revision === null)\n",
+      "test": {
+        "files": ["test/postgres/step-field.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-field.test.ts",
+          "name": "F3: what somebody else changed since the review stops everything, on the linked record and on the ticket itself",
+          "expected": "a change of the job was written over"
+        }
+      ]
+    },
+    {
+      "name": "step-field-repeated-press",
+      "claim": "The very press that was carried out before writes nothing again and says done. The mutant forgets it; a person whose answer was lost is told that the ticket changed, and does it again.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        if (before.rowCount) return 'done';\n",
+      "replacement": "        if (before.rowCount === -1) return 'done';\n",
+      "test": {
+        "files": ["test/postgres/step-field.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-field.test.ts",
+          "name": "F1: the review names the day and the crew and writes nothing; one yes sets both, starts the job and closes the ticket; the same request again changes nothing more",
+          "expected": "the record changed since it was reviewed|changed"
+        },
+        {
+          "file": "test/postgres/step-field.test.ts",
+          "name": "F4: two people press at once, and one person’s request arrives twice at once: it is done once",
+          "expected": "changed"
+        }
+      ]
+    },
+    {
+      "name": "step-field-older-runtime",
+      "claim": "An older runtime refuses a design that sets a field. The mutant asks for the rung of a list only; that runtime would press Edit without a value.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "    declared.push(LINKED_STEP_FIELD_OPERATION_READER);\n",
+      "replacement": "    declared.push(LINKED_STEP_LIST_OPERATION_READER);\n",
+      "test": {
+        "files": ["test/unit/step-field.test.ts"],
+        "namePattern": "^(?:fields are set first, wherever the owner adds them, and an older runtime refuses the design)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-field.test.ts",
+          "name": "fields are set first, wherever the owner adds them, and an older runtime refuses the design",
+          "expected": "an older runtime would read a design that sets a field"
+        }
+      ]
+    },
+    {
+      "name": "step-field-never-an-amount",
+      "claim": "A step sets no amount and no quantity. The mutant lets the owner fix a number; a figure the books read would then change without anybody typing it.",
+      "file": "packages/canonical-model/src/linked-step.ts",
+      "original": "    dateFieldType: 'date',\n",
+      "replacement": "    dateFieldType: 'date',\n    exactDecimalFieldType: 'text',\n    quantityFieldType: 'text',\n    moneyFieldType: 'text',\n",
+      "test": {
+        "files": ["test/unit/step-field.test.ts"],
+        "namePattern": "^(?:a step sets no amount, no quantity and no value that does not fit)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-field.test.ts",
+          "name": "a step sets no amount, no quantity and no value that does not fit",
+          "expected": "must be of type string|undefined"
+        }
+      ]
+    }
+  ]
+}

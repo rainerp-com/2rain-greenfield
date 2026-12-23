@@ -24,6 +24,8 @@ export function recordApprovalSteps(
   request: Pick<RecordApprovalRequest, 'linkedSteps'>,
   /** The record type's name on the application's own pages. */
   typeLabel: (entityId: string) => string,
+  /** STEPS-2 (a): what a field, or a choice of it, is called. */
+  fieldLabel: (id: string) => string = (id) => stateLabelFromId(id),
 ): string {
   const steps = request.linkedSteps ?? [];
   // STEPS-1: the approver reads every step, in the order they run.
@@ -35,6 +37,7 @@ export function recordApprovalSteps(
             target: typeLabel(step.targetEntityId),
             state: (stateId) => stateLabelFromId(stateId, step.targetEntityId),
             listed: steps.length > 1,
+            field: fieldLabel,
           }),
         )}</p>`,
     )

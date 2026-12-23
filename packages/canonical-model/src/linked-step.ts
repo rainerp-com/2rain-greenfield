@@ -57,6 +57,13 @@ export const LINKED_STEP_APPROVAL_OPERATION_READER = 173;
  */
 export const LINKED_STEP_LIST_OPERATION_READER = 186;
 
+/**
+ * STEPS-2: a step sets a field the owner chose. A runtime below this rung knows
+ * no such step and would press Edit without a value, so a release declaring one
+ * is refused below it. Operation family; provisional, renumbered at merge.
+ */
+export const LINKED_STEP_FIELD_OPERATION_READER = 191;
+
 /** STEPS-1: how many steps one action does at most. */
 export const LINKED_STEP_LIMIT = 4;
 
@@ -104,6 +111,23 @@ const id = z
     /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+:[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/u,
   );
 
+/**
+ * STEPS-2 (a): the field a step writes, and what it writes there: the day the
+ * person reads the review, in the company's own calendar, or a value the owner
+ * chose once, in the design.
+ */
+export const StepFieldValue = z.strictObject({
+  fieldId: id,
+  value: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('today') }),
+    z.strictObject({
+      kind: z.literal('fixed'),
+      value: z.union([z.string().min(1).max(240), z.boolean()]),
+    }),
+  ]),
+});
+export type StepFieldValue = z.infer<typeof StepFieldValue>;
+
 /** The authored step, on a state-machine transition (S1: at most one). */
 export const LinkedStepDefinition = z.strictObject({
   kind: z.literal('linkedStep'),
@@ -133,6 +157,8 @@ export const LinkedStepDefinition = z.strictObject({
    * missing right always stops it.
    */
   whenRefused: z.literal('goOn').optional(),
+  /** STEPS-2 (a): only on an `action` step whose operation is the type's Edit. */
+  setField: StepFieldValue.optional(),
 });
 export type LinkedStepDefinition = z.infer<typeof LinkedStepDefinition>;
 
@@ -149,6 +175,8 @@ export const CompiledLinkedStep = z.strictObject({
   operationKind: z.enum(['move', 'action']).optional(),
   /** STEPS-1: present only on a move that may stay undone. */
   whenRefused: z.literal('goOn').optional(),
+  /** STEPS-2 (a): present only on a step that sets a field. */
+  setField: StepFieldValue.optional(),
 });
 export type CompiledLinkedStep = z.infer<typeof CompiledLinkedStep>;
 export const CompiledLinkedSteps = z
@@ -196,6 +224,8 @@ export const ReviewedLinkedAction = z.strictObject({
     .optional(),
   entryId: z.uuid().optional(),
   entryRevision: z.int().min(1).optional(),
+  /** STEPS-2 (a): what the step writes, as the person read it. */
+  value: z.union([z.string().min(1).max(240), z.boolean()]).optional(),
 });
 export type ReviewedLinkedAction = z.infer<typeof ReviewedLinkedAction>;
 export type ReviewedStep =
@@ -294,6 +324,25 @@ export function declaresStepList(definition: unknown): boolean {
                   step.whenRefused !== undefined ||
                   stepFamily(step) === 'action',
               )),
+        ),
+    )
+  );
+}
+
+/** STEPS-2 (a): does any active move set a field? */
+export function declaresFieldStep(definition: unknown): boolean {
+  const machines = (definition as Partial<StepSource> | null)?.stateMachines;
+  return (
+    Array.isArray(machines) &&
+    machines.some(
+      (machine: StepSource['stateMachines'][number]) =>
+        machine.lifecycle !== 'retired' &&
+        machine.transitions?.some(
+          ({ linkedSteps }) =>
+            Array.isArray(linkedSteps) &&
+            linkedSteps.some(
+              (step: LinkedStepDefinition) => step.setField !== undefined,
+            ),
         ),
     )
   );
@@ -437,6 +486,104 @@ export function linkableMove(
   return { transitionId, toStateId, needsApproval, problem: null };
 }
 
+/** STEPS-2 (a): the kinds of field a step may set: never one that counts,
+ * measures or is money. */
+const SETTABLE: Readonly<Record<string, 'date' | 'yesNo' | 'choice' | 'text'>> =
+  {
+    dateFieldType: 'date',
+    booleanFieldType: 'yesNo',
+    enumFieldType: 'choice',
+    textFieldType: 'text',
+  };
+
+export interface SettableField {
+  readonly fieldId: string;
+  readonly label: string;
+  readonly kind: 'date' | 'yesNo' | 'choice' | 'text';
+  readonly options?: readonly {
+    readonly optionId: string;
+    readonly label: string;
+  }[];
+  readonly maximumLength?: number;
+}
+
+/** The fields of a record type a step may set, from the authored design. */
+export function settableFields(
+  revision: unknown,
+  entityId: string,
+): readonly SettableField[] {
+  const source = revision as {
+    readonly fields?: readonly {
+      readonly fieldId: string;
+      readonly label?: string;
+      readonly lifecycle?: string;
+      readonly entity?: Ref;
+      readonly fieldType?: {
+        readonly kind: string;
+        readonly maximumLength?: number;
+        readonly options?: SettableField['options'];
+      };
+    }[];
+  } | null;
+  return (source?.fields ?? []).flatMap((field) => {
+    const kind = SETTABLE[field.fieldType?.kind ?? ''];
+    return kind &&
+      field.lifecycle !== 'retired' &&
+      field.entity?.targetId === entityId
+      ? [
+          {
+            fieldId: field.fieldId,
+            label: field.label ?? field.fieldId,
+            kind,
+            ...(field.fieldType!.options
+              ? { options: field.fieldType!.options }
+              : {}),
+            ...(field.fieldType!.maximumLength
+              ? { maximumLength: field.fieldType!.maximumLength }
+              : {}),
+          },
+        ]
+      : [];
+  });
+}
+
+/** Why a step cannot write this value into this field, or null. */
+export function stepFieldProblem(
+  fields: readonly SettableField[],
+  { fieldId, value }: StepFieldValue,
+): string | null {
+  const field = fields.find((one) => one.fieldId === fieldId);
+  if (!field)
+    return 'A step sets a date, a choice, a yes or no, or a text of the record; never an amount, a quantity or a calculated value.';
+  const wrong = `A step cannot set ${field.label} to this value.`;
+  if (value.kind === 'today')
+    return field.kind === 'date'
+      ? null
+      : `Only a date can be set to today; ${field.label} is not a date.`;
+  switch (field.kind) {
+    case 'date':
+      return typeof value.value === 'string' &&
+        /^\d{4}-\d{2}-\d{2}$/u.test(value.value) &&
+        !Number.isNaN(Date.parse(`${value.value}T00:00:00Z`)) &&
+        new Date(`${value.value}T00:00:00Z`).toISOString().slice(0, 10) ===
+          value.value
+        ? null
+        : wrong;
+    case 'yesNo':
+      return typeof value.value === 'boolean' ? null : wrong;
+    case 'choice':
+      return field.options?.some(({ optionId }) => optionId === value.value)
+        ? null
+        : wrong;
+    case 'text':
+      return typeof value.value === 'string' &&
+        value.value.trim() === value.value &&
+        value.value.length <= (field.maximumLength ?? 240)
+        ? null
+        : wrong;
+  }
+}
+
 const DOCGEN = 'northstar.docgen:capability.generate';
 const TIME = 'northstar.time:capability.entries';
 const SLIP = slipRoute.capabilityId;
@@ -482,6 +629,12 @@ export function linkableAction(
         };
       }
     | undefined;
+  // STEPS-2 (a): the type's own Edit, for the one field the step names.
+  if (operation?.effect.kind === 'updateRecordEffect')
+    return (operation.effect as { readonly entity?: Ref }).entity?.targetId ===
+      targetEntityId
+      ? { kind: 'setField', problem: null }
+      : null;
   if (operation?.effect.kind !== 'registeredCapabilityEffect') return null;
   const states = (ids: readonly string[] | undefined) =>
     ids?.length ? { stateIds: ids } : {};
@@ -594,6 +747,10 @@ export interface ListedStepFacts {
   readonly stateIds?: readonly string[] | undefined;
   /** The stage a move leads to. */
   readonly leadsTo?: string | undefined;
+  /** STEPS-2 (a): the field a step sets. */
+  readonly field?: string | undefined;
+  /** The move runs only with an approval of the linked record. */
+  readonly needsApproval?: boolean | undefined;
 }
 
 /**
@@ -615,11 +772,39 @@ export function stepListProblem(
   // every button asked of it works.
   const open = new Map<string, readonly string[]>();
   let acted = false;
-  for (const { link, operation, family, acts, stateIds, leadsTo } of steps) {
-    const act = `${link ?? ''}\u0000${operation}`;
+  let begun = false;
+  // STEPS-2 (a): the linked records whose field the list has set by then.
+  const written = new Set<string>();
+  for (const {
+    link,
+    operation,
+    family,
+    acts,
+    stateIds,
+    leadsTo,
+    field,
+    needsApproval,
+  } of steps) {
+    const act = `${link ?? ''}\u0000${operation}\u0000${field ?? ''}`;
     if (said.has(act))
-      return 'A list of steps does the same action on the same record only once.';
+      return field
+        ? 'A list of steps sets the same field of the same record only once.'
+        : 'A list of steps does the same action on the same record only once.';
     said.add(act);
+    if (acts === 'setField') {
+      if (begun)
+        return 'A list of steps sets fields first, before the action and every other step.';
+      if (link !== undefined) written.add(link);
+      continue;
+    }
+    begun = true;
+    if (link !== undefined && written.has(link)) {
+      // Both are bound to the record as it was reviewed (0062).
+      if (family === 'booking')
+        return 'A list of steps cannot set a field of a linked record and also hand it over or take it back. Set the field from another action.';
+      if (needsApproval)
+        return 'A list of steps cannot set a field of a linked record and then do a move of it that needs its own approval: the approval would no longer fit. Set the field from another action.';
+    }
     if (family === 'action') {
       acted = true;
       // The stage the record is in by then: where the list, or for the record
@@ -671,6 +856,8 @@ function declaredStepRule(
       return 'A linked step follows a single stored link on the moved record type.';
     if (step.whenRefused !== undefined && family !== 'move')
       return 'Only a move of a linked record may stay undone when it is refused.';
+    if (step.setField !== undefined && family !== 'action')
+      return 'Only a step that edits a record sets a field.';
   }
   return undefined;
 }
@@ -729,6 +916,11 @@ export function compiledLinkedSteps(revision: StepSource): {
                 family === 'move' && on
                   ? linkableMove(revision, step.operationId, on)?.toStateId
                   : undefined,
+              field: step.setField?.fieldId,
+              needsApproval:
+                family === 'move' && on
+                  ? linkableMove(revision, step.operationId, on)?.needsApproval
+                  : undefined,
             };
           }),
           transition.toState?.targetId,
@@ -748,6 +940,18 @@ export function compiledLinkedSteps(revision: StepSource): {
         refuse(
           subject,
           'A move that needs an approval and asks for values cannot also do a linked step yet.',
+        );
+        continue;
+      }
+      // STEPS-2 (a): an approval is bound to the record as it is; a field the
+      // list sets on that very record would end it before the action runs.
+      if (
+        transition.approval !== undefined &&
+        declared.some((step) => step.setField && !step.relationId)
+      ) {
+        refuse(
+          subject,
+          'An action that needs an approval cannot also set a field of its own record: the approval covers the record as it is. Set the field on the action that comes before.',
         );
         continue;
       }
@@ -800,8 +1004,17 @@ export function compiledLinkedSteps(revision: StepSource): {
         if (family === 'action') {
           const act = linkableAction(revision, step.operationId, target);
           const rule = !act
-            ? 'A step makes a slip, a record or an invoice draft with a button of the record, or clocks the person in or out.'
-            : act.problem;
+            ? 'A step makes a slip, a record or an invoice draft with a button of the record, sets a field, or clocks the person in or out.'
+            : act.kind === 'setField'
+              ? step.setField
+                ? stepFieldProblem(
+                    settableFields(revision, target),
+                    step.setField,
+                  )
+                : 'A step that edits a record names the field and its value.'
+              : step.setField
+                ? 'Only a step that edits a record sets a field.'
+                : act.problem;
           if (rule) {
             refuse(step.stepId, rule);
             continue;
@@ -868,6 +1081,7 @@ export function compiledLinkedSteps(revision: StepSource): {
           whenLinkEmpty: 'stop',
           ...(step.operationKind ? { operationKind: step.operationKind } : {}),
           ...(step.whenRefused ? { whenRefused: step.whenRefused } : {}),
+          ...(step.setField ? { setField: step.setField } : {}),
         });
         endpoints.push([
           operationId,

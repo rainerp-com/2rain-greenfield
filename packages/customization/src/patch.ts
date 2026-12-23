@@ -23,6 +23,7 @@ import {
 } from './open-item-posting.js';
 import { TemplateBindingPatchSchema } from './record-template-binding.js';
 import { BillingPlanSchema } from '../../canonical-model/src/billing.js';
+import { StepFieldValue } from '../../canonical-model/src/linked-step.js';
 import { MAXIMUM_LIFECYCLE_STATES } from '../../canonical-model/src/line-rows.js';
 import { MapViewRevisionSchema } from './map-revision.js';
 import { AddReportRevisionSchema } from './report-revision.js';
@@ -402,14 +403,20 @@ const addLinkedStep = z
     time: z.literal('confirmation').optional(),
     whenLinkEmpty: z.literal('stop').optional(),
     whenRefused: z.literal('goOn').optional(),
+    /** STEPS-2 (a): the field the step sets, with the type's Edit operation. */
+    setField: StepFieldValue.optional(),
     remove: z.literal(true).optional(),
+    /** Taking off a step that sets a field: which field. */
+    field: canonicalId.optional(),
   })
   .refine(
     (patch) =>
       patch.remove === true
         ? (patch.link === undefined || patch.operation !== undefined) &&
+          (patch.field === undefined || patch.operation !== undefined) &&
+          patch.setField === undefined &&
           patch.whenRefused === undefined
-        : patch.operation !== undefined,
+        : patch.operation !== undefined && patch.field === undefined,
     { message: 'a linked step names its link and operation, or is removed' },
   );
 

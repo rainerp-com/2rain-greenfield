@@ -129,6 +129,7 @@ import {
   actionSteps,
   isPassingFault,
   joinedStepNotes,
+  reviewedValueStands,
   StepActionRefusal,
   stepRequestId,
 } from './step-actions.js';
@@ -609,6 +610,23 @@ export interface SemanticOperationExecutor {
     attemptId: string,
     work: () => Promise<T>,
   ): Promise<T>;
+  /**
+   * STEPS-2 (a): locks everything the list touches, in the order the action
+   * itself takes it, and compares it with what was reviewed, before a step
+   * writes ahead of the action. `done`: this very press was carried out before.
+   */
+  openStepList?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly definition: RegisteredTransitionOperationDefinition;
+    readonly recordId: string;
+    readonly expectedRevision: number;
+    readonly idempotencyKey: string;
+    readonly steps: readonly {
+      readonly compiled: CompiledLinkedStep;
+      readonly reviewed: ReviewedStep;
+    }[];
+  }): Promise<'new' | 'done'>;
   /** STEPS-1 (c): what the engine action pressed under this key just drafted. */
   readStepDraft?(request: {
     readonly view: IssuedRequestRuntimeView;
@@ -815,6 +833,12 @@ export interface LinkedActionReviewLine {
   readonly outcome: 'run' | LinkedStepRefusal;
   /** Clocking out: since when the person is clocked in here. */
   readonly clockedInAt?: string;
+  /** STEPS-2 (a): the field it sets, and the value the person reads and gives. */
+  readonly sets?: {
+    readonly fieldId: string;
+    readonly value: string | boolean;
+    readonly today?: true;
+  };
   /** What the action says beside its draft (lines it leaves out). */
   readonly notes?: readonly string[];
   /** The action's own refusal, for the page to put in words. */
@@ -2532,11 +2556,8 @@ export class SemanticOperationGateway {
         context,
         attemptIdOf([request.idempotencyKey]),
         async () => {
-          const result = await this.#invokeOne(view, request, invocation);
-          if (result.outcome !== 'succeeded')
-            throw new SemanticOperationExecutionFailedError();
           const done: Parameters<typeof joinedStepNotes>[1][number][] = [];
-          for (const step of steps) {
+          const run = async (step: CompiledLinkedStep): Promise<void> => {
             const told = reviewed.data?.find(
               ({ stepId }) => stepId === step.stepId,
             );
@@ -2560,6 +2581,8 @@ export class SemanticOperationGateway {
               request.idempotencyKey,
               step.stepId,
             ]);
+            if (!reviewedValueStands(step, told.value))
+              throw new StepActionRefusal('stale', step);
             const input = actionInput(
               kind,
               told,
@@ -2573,6 +2596,7 @@ export class SemanticOperationGateway {
                     requestKey,
                   })
                 : null,
+              step,
             );
             if (!input)
               throw new StepActionRefusal(
@@ -2639,7 +2663,31 @@ export class SemanticOperationGateway {
               label: operation.label ?? 'A step',
               result: made.capabilityResult,
             });
+          };
+          // STEPS-2 (a): fields first, before the action leaves the stage its
+          // record can be edited in; everything is locked and compared by then.
+          const first = steps.filter((step) => step.setField);
+          if (first.length) {
+            const opened = await this.#openStepList(
+              view,
+              definition,
+              request,
+              reviewed.data,
+            );
+            for (const step of first)
+              if (opened === 'new') await run(step);
+              else
+                done.push({
+                  label:
+                    catalog.find((op) => op.operationId === step.operationId)
+                      ?.label ?? 'A step',
+                  result: undefined,
+                });
           }
+          const result = await this.#invokeOne(view, request, invocation);
+          if (result.outcome !== 'succeeded')
+            throw new SemanticOperationExecutionFailedError();
+          for (const step of steps) if (!step.setField) await run(step);
           return Object.freeze({
             ...result,
             capabilityResult: joinedStepNotes(result.capabilityResult, done),
@@ -2666,6 +2714,49 @@ export class SemanticOperationGateway {
       );
       throw typedOperationFailure(failure);
     }
+  }
+
+  /**
+   * STEPS-2 (a): the token is verified here as well as at the action's own
+   * door, because a field is written before that door is reached.
+   */
+  async #openStepList(
+    view: IssuedRequestRuntimeView,
+    definition: RegisteredTransitionOperationDefinition & {
+      readonly effect: { readonly linkedSteps: readonly CompiledLinkedStep[] };
+    },
+    request: SemanticOperationRequestEnvelope,
+    reviewed: readonly ReviewedStep[] | undefined,
+  ): Promise<'new' | 'done'> {
+    const input = isRecord(request.input) ? request.input : {};
+    const first = definition.effect.linkedSteps[0]!;
+    const steps = definition.effect.linkedSteps.flatMap((compiled) => {
+      const told = reviewed?.find(({ stepId }) => stepId === compiled.stepId);
+      return told ? [{ compiled, reviewed: told }] : [];
+    });
+    if (
+      steps.length !== definition.effect.linkedSteps.length ||
+      typeof input.recordId !== 'string' ||
+      typeof input.expectedRevision !== 'number'
+    )
+      throw new StepActionRefusal('stale', first);
+    this.mediation.assertConfirmationGrant(
+      view,
+      definition,
+      request.input,
+      request.confirmationGrant,
+    );
+    if (!this.executor?.openStepList)
+      throw new StepActionRefusal('refused', first);
+    return this.executor.openStepList({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      definition,
+      recordId: input.recordId,
+      expectedRevision: input.expectedRevision,
+      idempotencyKey: request.idempotencyKey,
+      steps,
+    });
   }
 
   /**

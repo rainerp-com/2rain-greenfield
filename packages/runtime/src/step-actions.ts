@@ -81,9 +81,19 @@ export function actionInput(
   kind: StepActionKind,
   reviewed: ReviewedLinkedAction,
   revision: number | null,
+  step: Pick<CompiledLinkedStep, 'setField'> = {},
 ): Record<string, ImmutableJsonValue> | null {
   const recordId = reviewed.targetRecordId;
   switch (kind) {
+    case 'setField':
+      // The value is the one the person read, bound by the reviewed token.
+      return revision === null || !step.setField || reviewed.value === undefined
+        ? null
+        : {
+            recordId,
+            expectedRevision: revision,
+            patch: { [step.setField.fieldId]: reviewed.value },
+          };
     case 'makeSlip':
     case 'clockIn':
       return { recordId };
@@ -106,6 +116,18 @@ export function actionInput(
         : { recordId, expectedRevision: revision };
   }
 }
+
+/** STEPS-2 (a): whether what a person read is still what the design says. A day
+ * was fixed when they read it; a value the owner chose is that value. */
+export const reviewedValueStands = (
+  step: Pick<CompiledLinkedStep, 'setField'>,
+  value: string | boolean | undefined,
+): boolean =>
+  step.setField === undefined
+    ? value === undefined
+    : step.setField.value.kind === 'today'
+      ? typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/u.test(value)
+      : value === step.setField.value.value;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);

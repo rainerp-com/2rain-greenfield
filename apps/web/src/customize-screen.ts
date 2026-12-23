@@ -1044,6 +1044,9 @@ export async function renderCustomizeScreen(
                 ? {
                     link: unpair(submission.step)[0] || undefined,
                     operation: unpair(submission.step)[1],
+                    ...(submission.field
+                      ? { field: String(submission.field) }
+                      : {}),
                   }
                 : {}),
             });
@@ -1056,7 +1059,8 @@ export async function renderCustomizeScreen(
                       r.entityId === member.entity &&
                       r.action === member.action &&
                       r.link === member.link &&
-                      r.operation === member.operation,
+                      r.operation === member.operation &&
+                      r.field === member.field,
                   )!,
                 ),
               )}</p></section>`,
@@ -1072,10 +1076,11 @@ export async function renderCustomizeScreen(
               linkedStepSentence(
                 target,
                 target.moves.find((m) => m.action === step.action)!,
-                target.steps.find(
+                [...target.steps, ...(target.sets ?? [])].find(
                   (x) => x.link === step.link && x.operation === step.operation,
                 )!,
                 step.whenRefused,
+                step.setField,
               ),
             )}</p></section>`,
           );
@@ -2259,6 +2264,7 @@ function overviewGroups(
       content:
         validationSelector(targets) +
         linkedStepForms(targets.linkedSteps ?? []) +
+        setFieldForms(targets.linkedSteps ?? []) +
         linkedStepRemovalForms(targets.linkedStepRemovals ?? []) +
         postingRuleForms(targets.postingRuleForms ?? []) +
         permissionForm(targets),
@@ -5860,11 +5866,80 @@ const unpair = (value: unknown): [string, string] => {
 
 function linkedStepForms(targets: readonly LinkedStepTarget[]): string {
   return targets
+    .filter(({ steps }) => steps.length)
     .map(
       (t) =>
         `<form method="post"><fieldset class="panel"><legend>A move on ${escapeHtml(t.label)} also does a step on a linked record</legend><p>When a person confirms the move, the same confirmation also does the step on the record the link names, or on the record itself where the list says so. A step that makes a draft shows it first and runs after the moves. Time recorded: when they confirm. If the link is empty, the move stops. A move does up to four steps, one after the other in the order you add them, all of them or none. If you let a step stay undone, everything else is still done together, or none of it.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>When a person moves <select name="move">${options(t.moves.map((m) => [m.action, `${m.action} · ${m.from} → ${m.to}${m.needsApproval ? ', needs an approval' : ''}${m.does?.length ? `, after ${m.does.map(({ words }) => words).join(', ')}` : ''}`]))}</select></label><label>Also do <select name="step">${options(t.steps.map((x) => [pair(x.link ?? '', x.operation), `${x.link ? `${x.operationLabel} on the ${x.linkLabel} (${x.targetLabel})` : `${x.operationLabel} on the ${x.targetLabel} itself`}${x.onlyAfter ? `, after ${x.onlyAfter.join(' or ')}` : ''}${x.needsApproval ? ', with its own approval' : ''}`]))}</select></label>${t.steps.some((x) => x.mayStayUndone) ? '<label><input type="checkbox" name="whenRefused" value="goOn"> Go on when the linked record’s own rules refuse the move (never when the person may not do it)</label>' : ''}<button>Review linked step</button></fieldset></form>`,
     )
     .join('');
+}
+
+/**
+ * STEPS-2 (a): a move that also sets a field. Every answer is one listed line:
+ * the record, the field and the value; a day of the owner's own, or a text, is
+ * typed beside it.
+ */
+const TYPED = 'typed';
+function setFieldForms(targets: readonly LinkedStepTarget[]): string {
+  return targets
+    .map((t) => {
+      const choices = (t.sets ?? []).flatMap((x) =>
+        (x.fields ?? []).flatMap((f) => {
+          const on = x.link
+            ? `on the ${x.linkLabel} (${x.targetLabel})`
+            : `on the ${x.targetLabel} itself`;
+          const choice = (value: string, words: string) =>
+            [
+              [x.link ?? '', x.operation, f.fieldId, value].join(' '),
+              `${f.label} ${words}, ${on}`,
+            ] as const;
+          return [
+            ...(f.kind === 'date'
+              ? [choice('today', 'to the day they confirm')]
+              : []),
+            ...(f.kind === 'yesNo'
+              ? [choice('yes', 'to yes'), choice('no', 'to no')]
+              : []),
+            ...(f.options ?? []).map((o) =>
+              choice(o.optionId, `to “${o.label}”`),
+            ),
+            ...(f.kind === 'date' || f.kind === 'text'
+              ? [choice(TYPED, 'to what you type below')]
+              : []),
+          ];
+        }),
+      );
+      return choices.length
+        ? `<form method="post"><fieldset class="panel"><legend>A move on ${escapeHtml(t.label)} also sets a field</legend><p>When a person confirms the move, the field is set first, with the same checks as editing the record by hand; they read the value before they confirm. If it cannot be set, the move does not happen either. Amounts, quantities and calculated values cannot be set.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>When a person moves <select name="move">${options(t.moves.map((m) => [m.action, `${m.action} · ${m.from} → ${m.to}${m.needsApproval ? ', needs an approval' : ''}${m.does?.length ? `, after ${m.does.map(({ words }) => words).join(', ')}` : ''}`]))}</select></label><label>Set <select name="setField">${options(choices)}</select></label><label>What you type (a text, or a date as YYYY-MM-DD) <input name="setValue" maxlength="240"></label><button>Review setting the field</button></fieldset></form>`
+        : '';
+    })
+    .join('');
+}
+
+function setFieldSubmission(form: CustomizeScreenSubmission) {
+  const [link = '', operation = '', fieldId = '', value = ''] = String(
+    form.setField,
+  ).split(' ');
+  const typed = String(form.setValue ?? '').trim();
+  return {
+    ...(link ? { link } : {}),
+    operation,
+    setField: {
+      fieldId,
+      value:
+        value === 'today'
+          ? { kind: 'today' }
+          : {
+              kind: 'fixed',
+              value:
+                value === 'yes' || value === 'no'
+                  ? value === 'yes'
+                  : value === TYPED
+                    ? typed
+                    : value,
+            },
+    },
+  };
 }
 
 function linkedStepRemovalForms(
@@ -5873,17 +5948,22 @@ function linkedStepRemovalForms(
   return removals
     .map(
       (r) =>
-        `<form method="post"><fieldset class="panel"><legend>Take a linked step off ${escapeHtml(r.label)}</legend><p>${escapeHtml(r.action)} on a ${escapeHtml(r.label)} also does ${escapeHtml(r.operationLabel)} on ${escapeHtml(stepOnWords(r))}. ${r.operation ? 'The other steps stay.' : 'To change the step, take it off first.'}</p>${r.operation ? `<input type="hidden" name="step" value="${escapeHtml(pair(r.link ?? '', r.operation))}">` : ''}<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="remove" value="true"><input type="hidden" name="entity" value="${escapeHtml(r.entityId)}"><input type="hidden" name="move" value="${escapeHtml(r.action)}"><button>Review taking it off</button></fieldset></form>`,
+        `<form method="post"><fieldset class="panel"><legend>Take a linked step off ${escapeHtml(r.label)}</legend><p>${escapeHtml(r.action)} on a ${escapeHtml(r.label)} also does ${escapeHtml(r.operationLabel)} on ${escapeHtml(stepOnWords(r))}. ${r.operation ? 'The other steps stay.' : 'To change the step, take it off first.'}</p>${r.operation ? `<input type="hidden" name="step" value="${escapeHtml(pair(r.link ?? '', r.operation))}">${r.field ? `<input type="hidden" name="field" value="${escapeHtml(r.field)}">` : ''}` : ''}<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="remove" value="true"><input type="hidden" name="entity" value="${escapeHtml(r.entityId)}"><input type="hidden" name="move" value="${escapeHtml(r.action)}"><button>Review taking it off</button></fieldset></form>`,
     )
     .join('');
 }
 
 function linkedStepSubmission(form: CustomizeScreenSubmission) {
   const [link, operation] = unpair(form.step);
-  return {
+  const on = {
     kind: 'addLinkedStep',
     entity: String(form.entity ?? ''),
     action: String(form.move ?? ''),
+  };
+  if (form.setField !== undefined)
+    return { ...on, ...setFieldSubmission(form) };
+  return {
+    ...on,
     ...(link ? { link } : {}),
     operation,
     ...(form.whenRefused === 'goOn' ? { whenRefused: 'goOn' } : {}),
