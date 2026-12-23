@@ -406,7 +406,7 @@ const useSteps = (as: string, meter: string) => `
         UNION
         -- the record's own first figure is no reading: any later one tells
         SELECT b.record_id FROM ${as}based b
-          JOIN ${meter}after n ON n.mark = b.record_id 
+          JOIN ${meter}after n ON n.mark = b.record_id
           LEFT JOIN ${as}since c ON c.record_id = b.record_id
          WHERE b.done_by IS NULL AND (c.first_day IS NULL OR n.below < c.first_day)),
       ${as}began AS MATERIALIZED (SELECT b.record_id, max(c.day) AS day
