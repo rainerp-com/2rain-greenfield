@@ -1,3 +1,5 @@
+import { stockCostSentence } from '../../../packages/canonical-model/src/stock-cost.js';
+
 /**
  * REVERSE-1 fix round 3: plain words for the ledger refusals a person can
  * meet when posting a journal. The posting kernel refuses by name
@@ -15,6 +17,9 @@ export const LEDGER_REFUSAL_SENTENCES: Readonly<Record<string, string>> =
 /** The sentence for the ledger refusal an operation failed with, if listed. */
 export function ledgerRefusalSentence(error: unknown): string | null {
   if (!(error instanceof Error)) return null;
+  // FREIGHT-COST-1: a bill whose cost is in stock is not voided first.
+  if (error.message === 'stockCost.sourceInUse')
+    return stockCostSentence(error.message);
   const name = /\bledger\.[A-Za-z]+\b/u.exec(error.message)?.[0];
   return (name && LEDGER_REFUSAL_SENTENCES[name]) || null;
 }

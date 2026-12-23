@@ -11,7 +11,7 @@ import type { OwnerClicks } from './owner-clicks.js';
 export const COST_BILL_DESIGN = {
   entry: 'Carrier bill',
   title:
-    'Carrier bill, Carrier payment and Carrier allocation: new record types and 11 more changes',
+    'Carrier bill, Carrier payment and Carrier allocation: new record types and 13 more changes',
 };
 export const STOCK_COST_BOX =
   'Costs on these bills, such as freight or duty, can be added to the goods in stock';

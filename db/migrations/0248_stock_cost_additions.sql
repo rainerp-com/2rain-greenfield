@@ -694,10 +694,11 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     IF north_star_internal.stock_cost_reads(c,released,kind.entity) THEN
       SELECT f->>'fieldId' INTO numbered FROM jsonb_array_elements(app->'fields') f WHERE f#>>'{entity,targetId}'=kind.entity
         AND f->'numbering' IS NOT NULL AND f->'numbering'<>'null'::jsonb ORDER BY 1 LIMIT 1;
+      numbered:=coalesce(numbered,replace(kind.entity,':entity.',':field.')||'_name');
       documents:=documents||(SELECT jsonb_object_agg(r,btrim(coalesce((SELECT h->>'label' FROM jsonb_array_elements(app->'entities') h
           WHERE h->>'entityId'=kind.entity LIMIT 1),'')||' '||coalesce(w.words->>r::text,'')))
-        FROM unnest(kind.records) r CROSS JOIN (SELECT CASE WHEN numbered IS NULL THEN '{}'::jsonb
-          ELSE north_star_internal.stock_cost_texts(released,kind.entity,numbered,kind.records) END AS words) w); END IF; END LOOP;
+        FROM unnest(kind.records) r CROSS JOIN (
+          SELECT north_star_internal.stock_cost_texts(released,kind.entity,numbered,kind.records) AS words) w); END IF; END LOOP;
   RETURN (SELECT coalesce(jsonb_object_agg(m.movement_id,jsonb_build_object('item',items->>m.item_id::text,
       'document',documents->>m.source_record_id::text)),'{}') FROM platform.inventory_movement_facts m
     WHERE (m.tenant_id,m.environment_id,m.company_id)=(t,e,c) AND m.movement_id=ANY(movements)); END $$;
