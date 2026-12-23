@@ -1,6 +1,6 @@
 # ONE-DOOR-1 — one function after every record move, and an approved action may also do a linked step
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+Status: BUILT (last gates still running in lane, named below; full CI rides the orchestrator batch)
 Lane 2026-12-23, `packet/ONE-DOOR-1` from `origin/packet/BATCH-258` `41284b110`, its tip `18f22d472` merged in. Tier: Critical by subject (the kernel's edge, approval authority). No migration (0258 not used), permission, grant, change kind or dependency. Operation reader 173 taken (provisional), PostgreSQL shard 236 shared (provisional).
 
 ## Start (what exists, what is missing, the slice)
@@ -34,13 +34,26 @@ Lane 2026-12-23, `packet/ONE-DOOR-1` from `origin/packet/BATCH-258` `41284b110`,
 - `record-read-state.ts` falls back to the first single-record query of a type, which may be its bookings query. Approvals of changes of lines use that fallback on the header. Same fault as above, older than this packet.
 
 ## Controls (`test/evidence/ONE-DOOR-1.expected-red.json`)
-@@CONTROLS@@
+Six new, each run red and restored in this sandbox, 6/6:
+- `one-door-step-in-approval`: the step left out of what is bound → O2.
+- `one-door-approver-reads-both`: the read of the linked record not asked → O5.
+- `one-door-approved-step-never-skipped`: the steps never run → O3, the delivery completed alone.
+- `one-door-second-permission`: the second denial ignored → O7.
+- `one-door-linked-posting-refused`, `one-door-linked-counting-refused`: the run-time refusal dropped → unit.
+Re-pointed controls: runs still going.
 
 ## Gates
-@@GATES@@
+Node 22.22.2, sandbox PostgreSQL 16 through `fake-docker.sh`.
+- typecheck, eslint and prettier on touched files, `regen-shared --check`, `expected-red validate` (5561 entries): clean.
+- PostgreSQL on the finished code: `approved-linked-step` 8/8 (new), `linked-move-approval` 7/7, `linked-step` 14/14, `linked-step-move` 14/14, `linked-step-return` 7/7, `linked-step-move-controls` 4/4, `x30-approval-block` 30/30, `named-approver` 6/6, `approval-composes` 11/11, `by-name-narrows-holders` 1/1, `owner-clicks-approval-people` and `owner-clicks-repair` still running.
+- PostgreSQL on slice (a) alone: `posting-rule-step` 4/4, `progress-quantity` 21/21, `posted-freeze` 1/1, `g16-linked-reads-s2` 13/13, `universal-calculations-2` 13/13, `hold-writers-linked-calculation` 1/1, and the linked step files above.
+- Unit core 1: 1157/1157. Unit core 2 and 3 and architecture still running. Web contracts and `surface-data-binding`: 92 and 172 passed, 0 failed.
 
 ## Not verified
-@@NOT@@
+- No click-through in a browser of the new pages: their forms are posted from the rendered page (O6), not clicked in Chromium.
+- No live model call. The assistant shares the form's catalog and draft function.
+- A publication that adds the step while an approval stands was not played through two releases: O2 stores the approval as the earlier release would have. That release's number stops it as well.
+- Two people confirming at the same moment was not tested with an approval (record and approval row are both locked).
 
 ## Test it yourself
 1. In Customize make Visit (Reserved → Out, "Send out") and Delivery (Open → Completed, "Complete") in one company, with a link from Delivery to Visit. Ask for an approval on "Complete".
