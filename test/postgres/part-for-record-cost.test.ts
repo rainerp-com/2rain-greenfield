@@ -1,4 +1,4 @@
-// postgres-suite: postgres-271 (estimate 130 s)
+// postgres-suite: postgres-271 (estimate 200 s)
 /**
  * PART-FOR-JOB-1 on PostgreSQL: the cost of what is bought for a record
  * reaches it once. By hand:
@@ -13,6 +13,7 @@
  * The purchase and its bill never reach the job beside the take.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -20,6 +21,7 @@ import {
 } from '../helpers/postgres.js';
 import {
   ARRIVAL,
+  field,
   JOB,
   ns,
   relation,
@@ -28,17 +30,22 @@ import {
 } from '../helpers/part-for-record-designs.js';
 import {
   BILL,
+  JOB_INVOICE,
   OUTSIDE,
+  OUTSIDE_CREDIT,
   partForRecordBooks,
   withBills,
+  withCreditAndInvoice,
 } from '../helpers/part-for-record-books.js';
 import { partForRecordWorld } from '../helpers/part-for-record-world.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { COMPANY } from '../agent/agent-world.js';
 
 test(
   'PART-FOR-JOB-1: what is bought for a record costs it once',
   { timeout: 900_000 },
   async () => {
-    const authored = withBills(withOrderingFor(true));
+    const authored = withCreditAndInvoice(withBills(withOrderingFor(true)));
     await withEphemeralPostgres(
       'part-for-record-cost',
       async ({ connection, pool }) => {
@@ -49,7 +56,7 @@ test(
           pool,
         );
         try {
-          const { ledger, issue } = await partForRecordBooks(w, pool);
+          const { ledger, drafted, issue } = await partForRecordBooks(w, pool);
           const part = await w.item('PART');
           const job = await w.job('Job 1', [[part, '2']], true);
           const jobCost = async () => {
@@ -155,7 +162,7 @@ test(
               { job: job.recordId, ordered_as: order.lines[0]! },
               '32',
             ),
-            /Line 1 of this bill would cost Job 1 a second time\. Its goods were ordered for Job 1 on Order 1 and cost it when they are taken from stock\. Take Job 1 off this line/u,
+            /Line 1 of this bill would cost Job 1 a second time\. Its goods were ordered for Job 1 on Order 1 and cost it when they are taken from stock\. Take Job 1 off this line, or, when the line is another cost of Job 1, such as freight, take the order line off it instead\. Then issue the bill again\./u,
             'the bill costs the job what its take cost already',
           );
           assert.deepEqual(await ledger(), books);
@@ -181,6 +188,96 @@ test(
             '4',
           );
           assert.equal(await jobCost(), '75.00');
+
+          // BATCH-260. The way the refusal names works to its end: freight on
+          // the job's own order line, without that line, is billed.
+          const freight = { item: 'Freight for the part' };
+          await assert.rejects(
+            issue(
+              OUTSIDE,
+              freight,
+              { job: job.recordId, ordered_as: order.lines[0]! },
+              '4',
+            ),
+            /such as freight, take the order line off it instead/u,
+          );
+          await issue(OUTSIDE, freight, { job: job.recordId }, '4');
+          assert.equal(await jobCost(), '79.00');
+
+          // A bill typed without the order line costs the part twice (a limit
+          // that is listed). The supplier's credit that undoes it names the
+          // job and the order line, and is no second cost.
+          await issue(
+            OUTSIDE,
+            { item: 'The part, by hand' },
+            { job: job.recordId },
+            '32',
+          );
+          assert.equal(await jobCost(), '111.00');
+          const own = { job: job.recordId, ordered_as: order.lines[0]! };
+          await issue(OUTSIDE_CREDIT, { item: 'Billed twice' }, own, '32');
+          assert.equal(
+            await jobCost(),
+            '79.00',
+            'a credit that undoes a double cost does not lower the cost',
+          );
+          // What the customer is billed for the part is no cost of the job.
+          await issue(JOB_INVOICE, { item: 'The part, sold' }, own, '50');
+          assert.equal(await jobCost(), '79.00');
+
+          // Its item is not kept in stock when the bill is reviewed, and is
+          // before it is confirmed: only the check under the lock can see it.
+          const plate = await w.item('PLATE', {
+            inventory_policy: `${ns}option.item_inventory_policy_non_stocked`,
+          });
+          const last = await w.job('Job 3', [[plate, '2']], true);
+          const late = await w.order('Order 3', [
+            { item: plate, quantity: '2', for: last.lines[0]!, rate: '16' },
+          ]);
+          const bill = await drafted(
+            OUTSIDE,
+            { item: 'Parts' },
+            { job: last.recordId, ordered_as: late.lines[0]! },
+            '32',
+          );
+          const operationId = `${ns}operation.${OUTSIDE}_action_issue`;
+          const reviewed = await w.runtime.entry.run(w.manager, (view) =>
+            w.runtime.operationGateway.prepareIssueConfirmation(
+              view,
+              operationId,
+              bill,
+              COMPANY,
+            ),
+          );
+          w.succeeded(
+            await w.world.invoke('item_update', {
+              recordId: plate,
+              expectedRevision: (await w.world.read('item', plate)).revision,
+              patch: {
+                [field('item_inventory_policy')]:
+                  `${ns}option.item_inventory_policy_stocked`,
+              },
+            }),
+          );
+          const before = await ledger();
+          await assert.rejects(
+            w.runtime.entry.run(w.manager, (view) =>
+              w.runtime.operationGateway.invoke(
+                view,
+                {
+                  schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                  operationId,
+                  input: reviewed.review.input,
+                  confirmationGrant: reviewed.grant,
+                  idempotencyKey: randomUUID(),
+                },
+                w.runtime.operationMediation.issueInvocation(view, 'UI'),
+              ),
+            ),
+            /Line 1 of this bill would cost the record it names a second time/u,
+            'a bill reviewed before its item was kept in stock costs the job twice',
+          );
+          assert.deepEqual(await ledger(), before);
         } finally {
           await w.runtime.close();
         }

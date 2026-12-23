@@ -5218,7 +5218,7 @@ export function renderSupply(context: SurfaceComponentContext): string {
     `${supply.orderEntityId.split(':')[0]!}:entity.reservation`,
   );
   const letGo =
-    holdPage && supply.status === 'ready'
+    holdPage && supply.status !== 'withheld'
       ? supply.lines
           .flatMap((line) =>
             line.letGo.map(

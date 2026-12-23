@@ -1786,6 +1786,10 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
   ): Promise<CostedTwice | null> {
     const cost = item.posting?.counterRole.costObjectLink;
     if (!cost || !item.lines) return null;
+    // BATCH-260: only a supplier's bill brings a cost to a record. What a
+    // customer is billed or credited is no cost of it, and a supplier's credit
+    // takes one away, also one that came twice.
+    if (item.direction !== 'payable' || item.side !== 'debit') return null;
     const bill = {
       recordId,
       company,

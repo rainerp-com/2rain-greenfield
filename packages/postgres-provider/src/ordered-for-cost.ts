@@ -161,5 +161,5 @@ export function costedTwiceWords(
   named?: { readonly record: string; readonly order: string },
 ): string {
   const record = named?.record ?? 'the record it names';
-  return `Line ${String(billLine)} of this bill would cost ${record} a second time. Its goods were ordered for ${record}${named ? ` on ${named.order}` : ''} and cost it when they are taken from stock. Take ${record} off this line and issue the bill again.`;
+  return `Line ${String(billLine)} of this bill would cost ${record} a second time. Its goods were ordered for ${record}${named ? ` on ${named.order}` : ''} and cost it when they are taken from stock. Take ${record} off this line, or, when the line is another cost of ${record}, such as freight, take the order line off it instead. Then issue the bill again.`;
 }

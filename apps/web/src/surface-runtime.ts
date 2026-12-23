@@ -1224,7 +1224,7 @@ async function supplyForPerson(
   const offered =
     supply.offered &&
     (await mayMakeOrder(view, gateways, supply.orderEntityId, company));
-  if (supply.status !== 'ready') return { ...supply, offered };
+  if (supply.status === 'withheld') return { ...supply, offered };
   const lets =
     supply.lines.some((line) => line.letGo.length) &&
     (await gateways.operationGateway
@@ -1239,13 +1239,18 @@ async function supplyForPerson(
         (answer) => answer === 'eligible',
         () => false,
       ));
-  return {
-    ...supply,
-    offered,
-    lines: lets
-      ? supply.lines
-      : supply.lines.map((line) => ({ ...line, letGo: [] })),
-  };
+  if (lets) return { ...supply, offered };
+  return supply.status === 'ready'
+    ? {
+        ...supply,
+        offered,
+        lines: supply.lines.map((line) => ({ ...line, letGo: [] })),
+      }
+    : {
+        ...supply,
+        offered,
+        lines: supply.lines.map((line) => ({ ...line, letGo: [] })),
+      };
 }
 
 async function documentEditorPage(

@@ -188,14 +188,15 @@ export function orderedForRead(
         ? [
             getOf(order.receipt.slipEntityId),
             queryOf(order.receipt.lineEntityId),
-            // What went back to the supplier is not here any more.
-            ...[order.receipt.sentBack, order.receipt.takenBack].flatMap(
-              (own) => (own ? [own.queryId, own.lineQueryId] : []),
-            ),
           ]
         : []),
     ];
   };
+  /** What went back to the supplier is not here any more. */
+  const returnReads = ({ order }: OrderedForBound) =>
+    [order.receipt?.sentBack, order.receipt?.takenBack].flatMap((own) =>
+      own ? [own.queryId, own.lineQueryId] : [],
+    );
   /** Held and free are told only to somebody who may read both lists. */
   const stockReads = ({ binding }: OrderedForBound) =>
     ['reservation', 'posted_stock_balance'].map((local) =>
@@ -361,6 +362,7 @@ export function orderedForRead(
       ]))
     )
       return null;
+    const returnsRead = await mayRead(view, company, returnReads(bound));
     const stock = await mayRead(view, company, stockReads(bound));
     const lines = await factsOf(
       view,
@@ -383,6 +385,7 @@ export function orderedForRead(
       free ?? new Map<string, string>(),
     );
     return {
+      returnsRead,
       shelfRead: free !== null,
       facts: lines,
       lines: lines.map((line, k) => ({
@@ -438,6 +441,26 @@ export function orderedForRead(
           record.recordId,
         );
         if (!supply) return withheld;
+        // BATCH-260: no figure that needs the returns, and nothing offered on
+        // it; the orders themselves and what is held are this person's to see.
+        if (!supply.returnsRead)
+          return {
+            orderEntityId,
+            offered: false,
+            status: 'inPart',
+            lines: supply.lines.map((line) => ({
+              lineId: line.lineId,
+              lineNumber: line.lineNumber,
+              item: line.item,
+              unit: line.unit,
+              held: line.held,
+              letGo: line.letGo,
+              orders: line.orders.map(({ received: _came, ...order }) => {
+                void _came;
+                return order;
+              }),
+            })),
+          };
         const hosts = await hostsOf(view, company, storage, bound, [
           record.recordId,
         ]);
@@ -483,7 +506,7 @@ export function orderedForRead(
           bounds,
           record.recordId,
         ));
-      if (!bound || !supply) return null;
+      if (!bound || !supply?.returnsRead) return null;
       const host = (
         await hostsOf(view, company, storage, bound, [record.recordId])
       ).get(record.recordId);
@@ -592,6 +615,7 @@ export function orderedForRead(
             ...hostReads(bound),
             ...orderReads(order),
             ...coverReads(view, bound),
+            ...returnReads(bound),
             ...stockReads(bound),
           ]))
         )
@@ -748,6 +772,7 @@ export function orderedForRead(
       }
       const full = await mayRead(view, company, [
         ...coverReads(view, bound),
+        ...returnReads(bound),
         ...stockReads(bound),
       ]);
       const facts = await factsOf(

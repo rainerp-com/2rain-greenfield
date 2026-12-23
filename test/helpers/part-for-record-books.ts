@@ -26,6 +26,8 @@ import type { PartForRecordWorld } from './part-for-record-world.js';
 
 export const BILL = 'custom_supplier_bill';
 export const OUTSIDE = 'custom_outside_bill';
+export const OUTSIDE_CREDIT = 'custom_outside_credit';
+export const JOB_INVOICE = 'custom_job_invoice';
 
 /** The bill for an arrival, and one for work done outside, per job. */
 export function withBills(base: Json): Json {
@@ -40,43 +42,81 @@ export function withBills(base: Json): Json {
     },
   });
   assert.ok(billed, 'the bill of an arrival is not offered');
-  const both = changed(base, billed);
-  const patches = openDocument(
-    entity(OUTSIDE),
-    'Outside bill',
-    entity('party'),
-    'OB',
-    'debit',
-    'payable',
-  ) as Json[];
+  return withJobLines(
+    changed(base, billed),
+    OUTSIDE,
+    openDocument(
+      entity(OUTSIDE),
+      'Outside bill',
+      entity('party'),
+      'OB',
+      'debit',
+      'payable',
+    ),
+  );
+}
+
+/** A money document whose lines name a job, and an order's line. */
+const withJobLines = (base: Json, type: string, document: unknown): Json => {
+  const patches = [...(document as Json[])];
   const posting = patches.pop()!;
-  return changed(both, {
+  return changed(base, {
     kind: 'changeSet',
     patches: [
       ...patches,
       {
         kind: 'addLink',
-        entity: entity(`${OUTSIDE}_lines`),
+        entity: entity(`${type}_lines`),
         label: 'Job',
         target: entity(JOB),
       },
       {
         kind: 'addLink',
-        entity: entity(`${OUTSIDE}_lines`),
+        entity: entity(`${type}_lines`),
         label: 'Ordered as',
         target: entity(`${ORDER}_lines`),
       },
-      { ...posting, costObjectLink: relation(`${OUTSIDE}_lines_job`) },
+      { ...posting, costObjectLink: relation(`${type}_lines_job`) },
     ],
   });
-}
+};
 
+/** What takes a cost away again, and what a customer is billed, per job. */
+export const withCreditAndInvoice = (base: Json): Json =>
+  withJobLines(
+    withJobLines(
+      base,
+      OUTSIDE_CREDIT,
+      openDocument(
+        entity(OUTSIDE_CREDIT),
+        'Outside credit',
+        entity('party'),
+        'OC',
+        'credit',
+        'payable',
+        'northstar.ledger:role.expense',
+      ),
+    ),
+    JOB_INVOICE,
+    openDocument(
+      entity(JOB_INVOICE),
+      'Job invoice',
+      entity('party'),
+      'JI',
+      'debit',
+      'receivable',
+    ),
+  );
+
+type DraftedLine = [values: Json, links: Record<string, string>, total: string];
 /** Enrols the company's books, then what a person does with them. */
 export async function partForRecordBooks(w: PartForRecordWorld, pool: Pool) {
   const books = await enrolBuilderBooks(pool, [...w.scope], false, 'receive');
   for (const [code, role] of [
     ['2000', 'payable'],
     ['6000', 'expense'],
+    ['1100', 'receivable'],
+    ['4000', 'revenue'],
   ])
     await pool.query(
       'INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label) VALUES ($1,$2,$3,gen_random_uuid(),$4,$5,true,$4)',
@@ -101,8 +141,8 @@ export async function partForRecordBooks(w: PartForRecordWorld, pool: Pool) {
       ).rows.map((r) => [r.code, r.net]),
     );
 
-  /** Issue one bill of one line, as its page does. */
-  const issue = async (
+  /** One bill of one line, still in draft. */
+  const drafted = async (
     type: string,
     values: Json,
     links: Record<string, string>,
@@ -111,15 +151,22 @@ export async function partForRecordBooks(w: PartForRecordWorld, pool: Pool) {
     const { recordId } = await w.world.create(
       type,
       { name: 'Bill', currency: 'CAD', document_date: companyDay() },
-      { supplier: w.supplier },
+      type === JOB_INVOICE
+        ? { customer: w.customer }
+        : { supplier: w.supplier },
     );
     await w.world.create(
       `${type}_lines`,
       { line_number: '1', amount: total, ...values },
       { parent: recordId, ...links },
     );
-    // Reviewed and confirmed as the page does it.
-    await w.posted(`${ns}operation.${type}_action_issue`, recordId);
+    return recordId;
   };
-  return { books, ledger, issue };
+  /** The same, reviewed and confirmed as its page does it. */
+  const issue = async (type: string, ...line: DraftedLine) =>
+    w.posted(
+      `${ns}operation.${type}_action_issue`,
+      await drafted(type, ...line),
+    );
+  return { books, ledger, drafted, issue };
 }

@@ -385,12 +385,12 @@ async function partForRecordSteps(
         [parent],
       )
     ).rows.map(({ id }) => id);
-  const now = () => ({
+  const now = (ago = 60_000) => ({
     schemaVersion: 'northstar.date-time-value/v1',
     // A minute ago by the company's own clock.
     civil: new Date(
       new Date(
-        new Date(Date.now() - 60_000).toLocaleString('en-US', {
+        new Date(Date.now() - ago).toLocaleString('en-US', {
           timeZone: 'America/Edmonton',
         }) + ' UTC',
       ).valueOf(),
@@ -403,11 +403,12 @@ async function partForRecordSteps(
     arrived: string,
     orderLines: readonly string[],
     quantities: readonly (string | null)[],
+    at = now(),
   ) => {
     const received = await linesOf(ARRIVAL, arrived);
     const { recordId } = await world.create(
       SENT,
-      { name: 'Return', sent_back_at: now() },
+      { name: 'Return', sent_back_at: at },
       { arrival: arrived },
     );
     for (const [k, quantity] of quantities.entries())
