@@ -496,6 +496,18 @@ test('a job that is another company’s by then moves nothing of this one', asyn
       (error: unknown) => error instanceof Error,
       'the job of another company',
     );
+    // Nor is a yes offered to the other company for a booking of this one.
+    const told = await world.runtime.entry.run(manager, (view) =>
+      world.runtime.operationGateway.prepareMoveReview(
+        view,
+        world.runtime.operationMediation.issueInvocation(view, 'UI'),
+        delivery.operationId,
+        delivery.recordId,
+        other,
+      ),
+    );
+    assert.equal(told.grant, undefined, 'a yes across two companies');
+    assert.equal(told.review.lines[0]!.outcome, 'unavailable');
     assert.deepEqual(await u.sides(s), [1, 0]);
     assert.equal((await u.booked(v.bookingId)).state, 'confirmed');
   } finally {

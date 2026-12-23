@@ -160,16 +160,16 @@
         {
           "file": "test/postgres/delivered-unit.test.ts",
           "name": "the job against the booking's own Hand over button: whoever is first moves the unit, the other is refused, and nothing deadlocks",
-          "expected": ".*"
+          "expected": "a 40P01 was hidden"
         }
       ]
     },
     {
       "name": "du-other-company",
-      "claim": "A job moves only what is its own company’s. The mutant compares no companies and takes the unit of another one.",
+      "claim": "A job offers and moves only what is its own company’s. The mutant compares no companies at the review, so the unit of another company is read for this one.",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
-      "original": "      movedCompany === null ||\n      state.ownerCompany === null ||\n      state.ownerCompany !== movedCompany\n    )\n      throw new LinkedStepRefusalError('unavailable', step.stepId);\n    if (state.ownerRevision !== reviewed.targetRevision)",
-      "replacement": "      movedCompany === null ||\n      state.ownerCompany === null\n    )\n      throw new LinkedStepRefusalError('unavailable', step.stepId);\n    if (state.ownerRevision !== reviewed.targetRevision)",
+      "original": "  if (state.ownerCompany !== a.company) {\n    return { line: { ...base, outcome: 'unavailable' } };",
+      "replacement": "  if (state.ownerCompany === '') {\n    return { line: { ...base, outcome: 'unavailable' } };",
       "test": {
         "files": ["test/postgres/delivered-unit.test.ts"],
         "namePattern": "^(?:a job that is another company’s by then moves nothing of this one)$"
@@ -250,7 +250,7 @@
         {
           "file": "test/postgres/collected-unit.test.ts",
           "name": "the action alone: the unit is back in stock, and one check is open about it with its two questions",
-          "expected": "XX"
+          "expected": "reading 'recordId'"
         }
       ]
     },
