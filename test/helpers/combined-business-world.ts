@@ -112,6 +112,8 @@ export async function withCombinedBusiness(
   range: { readonly from: number; readonly to: number },
   run: (w: CombinedWorld) => Promise<void>,
   packing: Packing = 'fifteen',
+  /** Changes another file publishes on this company; installed after `from`. */
+  installed: readonly CustomizationPatch[] = [],
 ) {
   const began = performance.now();
   const batches = packed(packing);
@@ -128,7 +130,7 @@ export async function withCombinedBusiness(
   const start =
     range.from === 0
       ? undefined
-      : installableRelease(batches.slice(0, range.from));
+      : installableRelease([...batches.slice(0, range.from), ...installed]);
   lap('release');
   await withEphemeralPostgres(
     label,
