@@ -14,13 +14,17 @@ import {
   staffDesignChoice,
   staffDesignControls,
 } from '../../apps/web/src/staff-design-screen.js';
-import { countedFromOtherStart } from '../../packages/canonical-model/src/billing-charge-set.js';
+import {
+  countedFromOtherStart,
+  otherFormLines,
+} from '../../packages/canonical-model/src/billing-charge-set.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import {
   BILLING_EARLY_START_SURFACE_READER,
   BILLING_LINE_WORDS_LIMIT,
   billingReleaseTerms,
 } from '../../packages/canonical-model/src/billing.js';
+import { earlyHoursWords } from '../../packages/customization/src/early-start-words.js';
 import { earlyHandOver } from '../../packages/canonical-model/src/billing-evidence.js';
 import {
   applyCustomizationPatches,
@@ -173,7 +177,13 @@ test('month by month, each billed month keeps its own price when the start moves
     try {
       added = cents(hire.pressAll(now + HOUR));
     } catch (error) {
-      assert.equal((error as Error).message, 'billing.negativeDifference');
+      // Two days are two days of May in June: neither price is right.
+      assert.match(
+        (error as Error).message,
+        to - from >= DAY
+          ? /^billing\.movedAcrossPrices: /u
+          : /^billing\.negativeDifference$/u,
+      );
     }
     assert.ok(
       added.reduce((a, b) => a + b, 0) <= 20000,
@@ -307,7 +317,10 @@ test('a recurring fee whose periods a corrected hand-over moved is refused with 
       },
       {
         checkpoint: prior !== undefined,
-        startedAt: new Date(START - HOUR).toISOString(),
+        billedFrom: [START - HOUR].map((at) => ({
+          at: new Date(at).toISOString(),
+          through: new Date(at + 28 * DAY).toISOString(),
+        })),
       },
     );
   };
@@ -389,6 +402,26 @@ test('a rule made again with the other choice does not count billed time anew', 
   assert.equal(countedFromOtherStart(out, true).length, 0);
   assert.equal(countedFromOtherStart(agreed, true).length, 1);
   assert.equal(countedFromOtherStart(out, false).length, 1);
+  // Made again with another start AND another form: either check finds it.
+  const months = planOf(rule('agreedStart', FOUR, { eachPeriod: true })).plan;
+  assert.equal(otherFormLines(out, months).length, 1);
+  assert.equal(countedFromOtherStart(out, false).length, 1);
+});
+
+test('before the yes: the time before the agreed start is free or charged, as the rule says, with its day when it is another', () => {
+  const at = { out: START - HOUR, agreed: START };
+  assert.equal(
+    earlyHoursWords('handOver', at, ZONE),
+    'The contract starts at 09:00. This time is charged from 08:00.',
+  );
+  assert.equal(
+    earlyHoursWords('agreedStart', at, ZONE),
+    'The contract starts at 09:00. It is charged from then: the time before is not charged.',
+  );
+  assert.equal(
+    earlyHoursWords('handOver', { ...at, out: START - DAY }, ZONE),
+    'The contract starts at 4 May, 09:00. This time is charged from 3 May, 09:00.',
+  );
 });
 
 // ------------------------------------------------ the form and its readers

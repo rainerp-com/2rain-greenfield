@@ -37,6 +37,7 @@ import {
   BillingReviewRefusal,
   type BillingQuoteEvidence,
 } from '../../canonical-model/src/billing-evidence.js';
+import type { BilledStart } from '../../canonical-model/src/billing-charge-set.js';
 import type { OwedThrough } from '../../canonical-model/src/billing-cover.js';
 import {
   billingAnswer,
@@ -195,8 +196,8 @@ export interface BillingPriorCoverage {
   readonly termPins: NonNullable<BillingQuoteEvidence['termPins']>;
   /** RATE-START-1: the opening whose prices live time lines were charged at. */
   readonly pricedAt?: string | undefined;
-  /** EARLY-OUT-1: the start live lines were counted from. */
-  readonly startedAt?: string | undefined;
+  /** EARLY-OUT-1: the starts live lines were counted from, when it moved. */
+  readonly billedFrom?: readonly BilledStart[] | undefined;
 }
 
 type ReadModelRequest = Parameters<SemanticQueryReadModelExecutor>[0];
@@ -529,7 +530,7 @@ async function reviewService(
       // a service-use review names the owner cursor it read (fix 2).
       const side: ReviewSide = {
         checkpoint: prior !== undefined,
-        ...(prior?.startedAt && { startedAt: prior.startedAt }),
+        ...(prior?.billedFrom && { billedFrom: prior.billedFrom }),
         ...(issuedFrom !== undefined && { issuedFrom }),
       };
       const review = await readArrearsCycle(
@@ -679,7 +680,7 @@ export interface BillingUseFence {
 export interface ReviewSide {
   readonly checkpoint: boolean;
   readonly issuedFrom?: string;
-  readonly startedAt?: string;
+  readonly billedFrom?: readonly BilledStart[];
   use?: BillingUseFence;
   /** What a due review owed through earlier instants. */
   owed?: OwedThrough | undefined;

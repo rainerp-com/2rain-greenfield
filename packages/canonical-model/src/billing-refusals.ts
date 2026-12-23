@@ -209,3 +209,12 @@ export function billingAnswer(error: unknown): unknown {
     { cause: error },
   );
 }
+
+/** EARLY-OUT-1: a start moved so far that one pricing period now holds days
+ * billed at different prices: no price list is right for all of them. */
+export const movedAcrossPrices = () =>
+  new BillingReviewRefusal(
+    'billing.movedAcrossPrices',
+    'A moved start puts time billed at different prices into one pricing period',
+    'Its start was moved by a day or more, and days that were billed at different prices now fall into one pricing period; time that is billed is not priced again. Put the start back, or void those invoices (take any payment or credit off them first), then generate charges again.',
+  );

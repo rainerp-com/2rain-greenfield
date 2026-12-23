@@ -20,7 +20,7 @@ export const EARLY_START_EFFECTS: Record<EarlyStart, string> = {
   agreedStart:
     'If it goes out earlier than agreed, it is charged from the agreed start: the time before is not charged.',
   handOver:
-    'If it goes out earlier than agreed, it is charged from the hand-over: the customer pays for time before the agreed start, and the billing periods count from the hand-over.',
+    'If it goes out earlier than agreed, it is charged from the hand-over: the customer pays for time before the agreed start, and the billing periods, a minimum term and a start fee count from the hand-over.',
   ask: 'If it goes out earlier than agreed, nothing can be billed until the start is changed, however long it is out.',
 };
 
@@ -45,4 +45,23 @@ export function earlyChargeWords(
   return early.from === 'agreedStart'
     ? `Out since ${at(early.out)}, charged from the agreed ${agreed}.`
     : `Out since ${at(early.out)}, charged from then, before the agreed ${agreed}.`;
+}
+
+/** What a person reads before holding or handing over from before the agreed
+ * start: whether that time costs money. It names no amount. */
+export function earlyHoursWords(
+  early: 'agreedStart' | 'handOver',
+  at: { readonly out: number; readonly agreed: number },
+  zone: string,
+): string {
+  const [day, agreedDay] = [reading(zone)(at.out), reading(zone)(at.agreed)];
+  const said = (instant: number) => {
+    const full = reading(zone, true)(instant);
+    return day === agreedDay ? full.split(', ')[1]! : full;
+  };
+  return `The contract starts at ${said(at.agreed)}. ${
+    early === 'handOver'
+      ? `This time is charged from ${said(at.out)}.`
+      : 'It is charged from then: the time before is not charged.'
+  }`;
 }

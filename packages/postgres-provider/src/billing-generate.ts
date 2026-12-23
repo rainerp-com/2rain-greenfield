@@ -16,6 +16,7 @@ import {
   type BillingQuoteEvidence,
 } from '../../canonical-model/src/billing-evidence.js';
 import {
+  agreedStartToKeep,
   chargeSetOf,
   countedFromOtherStart,
   chargeDigest,
@@ -292,12 +293,13 @@ export function withVoidingSaid(sentence: string): string {
   return sentence + (said ?? '');
 }
 
-/** Issued time of a rule made again under its own name in the other form. */
-const formUnknown = (planId: string) =>
+/** Issued time of a rule made again under its own name: in the other form, or
+ * counting from the other kind of start. */
+const formUnknown = (planId: string, how: string) =>
   new BillingReviewRefusal(
     'billing.coverageUnknown',
     'Issued time under another form of the rule',
-    `Nothing was drafted. The time of this record was billed under an earlier form of this rule (“${planId}”), which priced it another way, so generating it now would price the same time again. Void that invoice, then generate the charges again, or bill the rest by hand.`,
+    `Nothing was drafted. The time of this record was billed under an earlier form of this rule (“${planId}”), which ${how}, so generating it now would price the same time again. ${voidingWords('that charge', 'none')}, then generate the charges again, or put the earlier billing rules back.`,
   );
 
 /** Why a binding cannot be drafted, for the refusals named only by a key. */
@@ -669,11 +671,18 @@ export async function reviewChargeBinding(
   // RATE-START-1 B3: before any price is looked up, so the refusal is this one
   // and not a price that is missing under the earlier form.
   // EARLY-OUT-1: nor time counted from the other kind of start.
-  const otherForm = [
-    ...otherFormLines(stored.lines, plan),
-    ...countedFromOtherStart(stored.lines, chargesFromHandOver(plan)),
-  ];
-  if (otherForm.some((line) => line.issued)) throw formUnknown(plan.id);
+  const otherStart = countedFromOtherStart(
+    stored.lines,
+    chargesFromHandOver(plan),
+  );
+  const otherForm = [...otherFormLines(stored.lines, plan), ...otherStart];
+  if (otherForm.some((line) => line.issued))
+    throw formUnknown(
+      plan.id,
+      otherStart.some((line) => line.issued)
+        ? 'counted it from another start'
+        : 'priced it another way',
+    );
   const redraft = new Set(otherForm.map((line) => line.lineId));
   const states = await o.onClient((client) =>
     suppliedLineStates(
@@ -951,14 +960,27 @@ function lineFence(
     due,
     current: read,
     reviewed,
-  }: Pick<ReviewedBinding, 'plan' | 'due' | 'current' | 'reviewed'>,
+    coverage,
+    set,
+  }: Pick<
+    ReviewedBinding,
+    'plan' | 'due' | 'current' | 'reviewed' | 'coverage' | 'set'
+  >,
   componentId: string,
 ): BillingSourceFence {
-  // EARLY-OUT-1: and the start its periods were counted from, when a
-  // corrected hand-over can move that.
-  const current = chargesFromHandOver(plan)
-    ? { ...read, startedAt: reviewed.evidence.anchor }
-    : read;
+  // EARLY-OUT-1: and the start its periods were counted from, always when a
+  // corrected hand-over can move that, else when no line says it yet.
+  const { anchor } = reviewed.evidence;
+  const current = {
+    ...read,
+    ...(chargesFromHandOver(plan)
+      ? { startedAt: anchor }
+      : agreedStartToKeep(
+          coverage.lines,
+          set.status === 'draft' ? set.lines : [],
+          anchor,
+        )),
+  };
   const pricedAt =
     plan.components.find((c) => c.id === componentId)?.kind === 'time'
       ? due?.quote.pricedAt
@@ -971,7 +993,9 @@ type ReviewedBinding = Omit<
   'against'
 >;
 
-/** Every pin a review used, beside those kept for the same customer. */
+/** Every pin a review used, beside those kept for the same customer. The
+ * review's own come last: a start put where a voided bill once stood is priced
+ * by the bills that stand, not by that one. */
 function mergedPins({
   coverage,
   customerId,
@@ -984,7 +1008,7 @@ function mergedPins({
     ...(sameCustomer ? coverage.termPins : []),
     ...(due?.quote.terms ?? []),
   ])
-    if (!pins.has(pin.opening)) pins.set(pin.opening, pin);
+    pins.set(pin.opening, pin);
   return [...pins.values()].sort((a, c) =>
     a.opening < c.opening ? -1 : a.opening > c.opening ? 1 : 0,
   );
@@ -1567,7 +1591,7 @@ function generateExecutor(
                     taxClassification: line.taxClassification,
                     fence: {
                       ...lineFence(
-                        { plan, due, current, reviewed },
+                        { plan, due, current, reviewed, coverage, set },
                         line.componentId,
                       ),
                       quantity,

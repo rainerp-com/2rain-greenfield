@@ -152,6 +152,7 @@ const suiteDefinitions = [
       'test/unit/document-tax-customize.test.ts',
       'test/unit/document-template-draft.test.ts',
       'test/unit/document-tolerance.test.ts',
+      'test/unit/early-out-moved.test.ts',
       'test/unit/early-out-sums.test.ts',
       'test/unit/early-out.test.ts',
       'test/unit/entered-units.test.ts',
