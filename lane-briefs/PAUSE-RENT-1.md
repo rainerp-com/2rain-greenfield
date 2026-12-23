@@ -11,3 +11,5 @@ NEVER in this public repository: a name, a file or a number of any other product
 STOP AND ASK (push `docs(PAUSE-RENT-1): STOP, a question`): a new or wider right, a new ledger account, tax, anything that posts or sends without a person's yes.
 NUMBERS: migration 0278 only if needed; reader 195 only if needed. New PostgreSQL files: pack-postgres-shards, then regen-shared.
 Push early and often. Push the code alone as `fix(PAUSE-RENT-1): code final`; the review starts there. Then gates, controls red, record (at most 80 lines). No PR, never main, never force.
+
+SECOND SLICE (added 21:00Z, same money, one design): the rent STOPS before the unit is back. The customer calls on day 10: "done with it, fetch it"; the truck comes on day 13. A person records "rent stops" (now, or planned for a date) on the hire; no rent from then on; the unit stays out, cannot be booked, and is still with the customer until Return; the return check opens at Return, not before. A planned stop may be moved or taken back until it is billed; if the customer goes on using it, the rent starts again. Finish pauses first and push them as their own slice.
