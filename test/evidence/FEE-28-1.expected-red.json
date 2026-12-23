@@ -125,12 +125,12 @@
         {
           "file": "test/postgres/reached-percentages-remade.test.ts",
           "name": "made again with one more percentage: a draft that has one is made anew, all together",
-          "expected": "."
+          "expected": "billing\\.pricesReplaced"
         },
         {
           "file": "test/postgres/reached-percentages-remade.test.ts",
           "name": "made again without it: a draft that has one is made anew, the time alone",
-          "expected": "."
+          "expected": "billing\\.coverageUnknown"
         }
       ]
     }
