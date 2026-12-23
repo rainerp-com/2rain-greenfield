@@ -77,13 +77,15 @@ test('Ana opens a task from the job, clocks in there, writes what was done, and 
     await list('Job');
     await o.open('Repair the gate');
     const record = o.address();
-    // The one way in: "Open" on the row, named by the line itself.
+    // The one way in: "Open line" on the row, named by the line itself.
     assert.equal(
-      await page.getByRole('link', { name: 'Open Paint the frame' }).count(),
+      await page
+        .getByRole('link', { name: 'Open line Paint the frame' })
+        .count(),
       1,
       'no way leads from the record to its line',
     );
-    await o.open('Open');
+    await o.open('Open line');
     assert.equal(await o.heading(), 'Paint the frame');
     const address = o.address();
     assert.ok(address.includes(`${TASK}_detail`), address);
@@ -128,7 +130,7 @@ test('Ana opens a task from the job, clocks in there, writes what was done, and 
     // A line without any block has the same way in and back.
     await list('Tool');
     await o.open('Spray gun');
-    await o.open('Open');
+    await o.open('Open line');
     assert.equal(await o.heading(), 'Clean nozzle');
     assert.equal(
       await page

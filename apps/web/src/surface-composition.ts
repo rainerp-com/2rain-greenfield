@@ -2603,9 +2603,10 @@ function actionLink(
     return `<a class="button" href="${h(navigateHref(action, data, view))}"${named}>${shown}</a>`;
   return `<form method="post" action="${h(data.url)}"><input type="hidden" name="compositionAction" value="${h(action.actionId)}"><button type="submit" data-action-id="${h(action.actionId)}"${named}>${shown}</button></form>`;
 }
-/** LINE-HOST-1: "Open" on one line of a record, named by the line itself. */
+/** LINE-HOST-1: the way to one line, named by it. Not a bare "Open": a record
+ * may have an action of that name beside its lines. */
 const lineLink = ({ href, name }: LineLink) =>
-  `<a class="line-open" href="${h(href)}"${name ? ` aria-label="${h(`Open ${name}`)}"` : ''}>Open</a>`;
+  `<a class="line-open" href="${h(href)}"${name ? ` aria-label="${h(`Open line ${name}`)}"` : ''}>Open line</a>`;
 
 function renderPresentedChild(
   child: CompositionData['children'][number],

@@ -42,8 +42,8 @@ test('a technician clocks on one work line of a job that takes stock, and the jo
       });
       mark('company, job and technician');
 
-      // The line, by its "Open", at the technician's own computer.
-      await technician.open('Open');
+      // The line, by its "Open line", at the technician's own computer.
+      await technician.open('Open line');
       assert.equal(await technician.heading(), 'Replace the seals');
       const line = technician.record();
       assert.notEqual(line, job.record);
@@ -89,7 +89,7 @@ test('a technician clocks on one work line of a job that takes stock, and the jo
         value: 'CAD -7.50',
       });
       await o.visit(job.address);
-      await o.open('Open');
+      await o.open('Open line');
       assert.ok(await o.offers('Hold Spare unit'));
       await o.visit(job.address);
       await move(o, 'Close');

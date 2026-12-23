@@ -15,7 +15,7 @@ import {
 /**
  * LINE-HOST-1: the way to one line of a record and back. A line of an
  * owner-built table has a page of its own, where its clock, its work log and
- * its bookings are. The table of lines opens it ("Open"), and that page names
+ * its bookings are. The table of lines opens it ("Open line"), and that page names
  * the record it is a line of. Both follow the stored relation between the
  * two; the design holds nothing for it.
  */

@@ -11,7 +11,7 @@ Branch `packet/LINE-HOST-1` from `packet/BATCH-261` b6ec2c682. Critical by subje
 - **Slice:** (a) the way in, (b) one host question, (c) the hours of the lines. (d) waits for batch 262 and HAS-NOW-1.
 
 ## Claims
-1. **Open.** Every row of an owner-built line table opens the line's own page, and that page leads back to its record by name. The page makes both links from the stored relation: no stored design changes. The link shows only when the page is read under the same right as the list that showed the row; the record is named only to a person who may read it. A booking on a line can now be reached.
+1. **"Open line".** Every row of an owner-built line table opens the line's own page, and that page leads back to its record by name. The page makes both links from the stored relation: no stored design changes. The link shows only when the page is read under the same right as the list that showed the row; the record is named only to a person who may read it. A booking on a line can now be reached.
 2. **One question.** `blockHost(definition, entityId)` (`canonical-model/block-host.ts`) says what a block needs and who the parent is, from the stored relation, never from a name. The clock and the log ask it; their two copies are gone. `addTimeEntries` and `addWorkLog` take a line as they take a record.
 3. **Hours of the lines.** A total of clocked time over the lines is allowed, and no other total of totals over lines. It uses the reader and the SQL that exist: seconds added, rounded once, each entry by the type it was clocked on.
 4. **Hidden, never smaller.** Without the right to the lines' time, without the right to read the lines, or with a line of another company, the total and every sum that reads it are withheld.
@@ -20,6 +20,7 @@ Branch `packet/LINE-HOST-1` from `packet/BATCH-261` b6ec2c682. Critical by subje
 7. **Nobody is locked in.** Clocking out works on an archived line of an archived record.
 
 ## Decisions
+- The link reads "Open line", not "Open": the three-in-one journey stopped at a purchase order whose own action is called Open, with two controls of one name.
 - The note beside the total says "removed lines are not counted": a line taken off the record leaves its total, as a linked record does today. Its entries are kept.
 - The top bar and "My time" call a record by its declared name field; a line was called by its number.
 - "Merge duplicate" is not shown on a line's page: the merge refuses a line anyway ("a line belongs to its record").
