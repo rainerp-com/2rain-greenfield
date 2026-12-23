@@ -106,7 +106,7 @@
         {
           "file": "test/postgres/delivered-unit.test.ts",
           "name": "a unit already out or already back is recorded as that, and no stock moves",
-          "expected": ".*"
+          "expected": "linkedStep\\.refused"
         }
       ]
     },
@@ -201,11 +201,11 @@
       ]
     },
     {
-      "name": "du-trial-approves-for-another",
-      "claim": "A trial approves for the person who reviews. The mutant writes an approval in somebody else’s name.",
+      "name": "du-trial-approves-the-assistant",
+      "claim": "Only a person's own review on the page may write a trial's approval. The mutant writes one for the assistant's channel too.",
       "file": "db/migrations/0273_reviewed_unit_steps.sql",
-      "original": "        AND m.principal_id=h)",
-      "replacement": "        AND h IS NOT NULL)",
+      "original": "IF tried ? 'custody' AND ch='UI' AND EXISTS",
+      "replacement": "IF tried ? 'custody' AND EXISTS",
       "test": {
         "files": ["test/postgres/delivered-unit.test.ts"],
         "namePattern": "^(?:0273: a trial approves its own movement and only then: not in an ordinary press, not for somebody else, and never kept)$"
@@ -232,7 +232,7 @@
         {
           "file": "test/postgres/collected-unit.test.ts",
           "name": "two returns in one press open two checks, each about its own unit",
-          "expected": "XX"
+          "expected": "0 !== 1"
         }
       ]
     },

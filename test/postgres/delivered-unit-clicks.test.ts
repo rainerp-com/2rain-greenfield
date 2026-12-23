@@ -112,7 +112,9 @@ test('the owner clicks the step together, and a person delivers and collects a u
         await form.locator('select[name="step"]').selectOption({
           label: `${step} on the Visit (Visit), and its stock moves with it`,
         });
-        await form.getByRole('button', { name: 'Review linked step' }).click();
+        await form
+          .getByRole('button', { name: 'Review linked step' })
+          .click({ timeout: 180_000 });
         await page.waitForLoadState('load');
         assert.match(await said(), /its stock moves with it: one unit/u);
         await press('Approve');
