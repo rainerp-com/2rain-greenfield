@@ -7934,10 +7934,7 @@ async function prepareMutationOnClient(
         },
         relations: prepared.input.relations,
         linkSet: prepared.input.linkSet?.relationId,
-        toStateId:
-          effect.kind === 'transitionStateEffect'
-            ? effect.toStateId
-            : undefined,
+        stage: effect.kind === 'transitionStateEffect' ? effect : undefined,
         label: (id) =>
           (storage as Partial<PinnedStorageTarget>).fieldLabels?.get(id),
         mayOpen: (queryId, company) => grant(client, queryId, company),

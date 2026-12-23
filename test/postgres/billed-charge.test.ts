@@ -371,7 +371,7 @@ test(
             (await lines(invoiceId)).map((l) => l.amount);
 
           await t.test(
-            'R1: every value the invoice was made from stays, by every door, and the refusal names the invoice; a note and an unchanged value may be saved',
+            'R1: rate, quantity, currency, day, name and stage stay for a form, the assistant, an action and a linked step, and the refusal names the invoice; a note and an unchanged value may be saved',
             async () => {
               const { id, invoiceId } = await issuedCharge('Survey', day(-12));
               const number = (
@@ -618,6 +618,35 @@ test(
               assert.match(issued!, /lineSourceChanged|changed/u);
               assert.equal(await billed(day(-17)), '0.00');
               assert.equal(await cell(second.id, 'rate'), '250.00');
+            },
+          );
+
+          await t.test(
+            'R6: a billed charge does not leave the stages it is billed in; one that is past them already moves on',
+            async () => {
+              const { id } = await issuedCharge('Filed', day(-19));
+              assert.equal(
+                await act('charge', 'action_check', id),
+                'succeeded',
+              );
+              assert.match(
+                await act('charge', 'action_file', id),
+                /^This record cannot leave the stage it was billed in: it is on issued invoice/u,
+              );
+              // Moved on before this rule stood.
+              const state = entity(CHARGE.charge).columns.find((c) =>
+                c.canonicalFieldId.endsWith('charge_state'),
+              )!.physicalName;
+              const moved = await pool.query(
+                `UPDATE ${tableOf(CHARGE.charge)} SET ${escapeIdentifier(state)}=$2 WHERE record_id=$1 AND ${escapeIdentifier(state)}=$3`,
+                [id, b.state('charge_filed'), b.state('charge_checked')],
+              );
+              assert.equal(moved.rowCount, 1);
+              assert.equal(
+                await act('charge', 'action_store', id),
+                'succeeded',
+                'it leaves no billed stage',
+              );
             },
           );
 

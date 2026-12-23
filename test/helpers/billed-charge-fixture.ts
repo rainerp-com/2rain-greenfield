@@ -9,7 +9,9 @@ import {
  * runtime code). A Job raises one Charge (Qty x Rate, billable once Approved)
  * and its customer's Invoice collects it, beside the Time entries of
  * BILLABLE-SOURCES-1. A Charge can also be moved with values asked at the
- * move ("Adjust"), and by finishing a Visit that links to it.
+ * move ("Adjust"), and by finishing a Visit that links to it. Charge has no
+ * rule and no calculation: either would lock its row a second time and hide
+ * what the control `bc1-write-does-not-wait-for-issue` takes away.
  */
 const NS = 'northstar.app:';
 const f = BILLABLE.field;
@@ -78,12 +80,16 @@ export function chargeTypes() {
             { label: 'Open' },
             { label: 'Approved' },
             { label: 'Checked' },
+            { label: 'Filed' },
+            { label: 'Stored' },
           ],
           transitions: [
             { label: 'Approve', from: 'Open', to: 'Approved' },
             { label: 'Take back', from: 'Approved', to: 'Open' },
             { label: 'Check', from: 'Approved', to: 'Checked' },
             { label: 'Adjust', from: 'Checked', to: 'Approved' },
+            { label: 'File', from: 'Checked', to: 'Filed' },
+            { label: 'Store', from: 'Filed', to: 'Stored' },
           ],
         },
         {
