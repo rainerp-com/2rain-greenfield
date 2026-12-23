@@ -320,6 +320,12 @@ test('a recurring fee whose periods a corrected hand-over moved is refused with 
         billedFrom: [START - HOUR].map((at) => ({
           at: new Date(at).toISOString(),
           through: new Date(at + 28 * DAY).toISOString(),
+          days: [
+            [
+              new Date(at).toISOString(),
+              new Date(at + 28 * DAY).toISOString(),
+            ] as const,
+          ],
         })),
       },
     );

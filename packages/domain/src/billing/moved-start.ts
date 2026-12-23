@@ -104,8 +104,9 @@ export function movedTermPins(
     (evidence.termPins ?? []).map((pin) => [instant(pin.opening), pin]),
   );
   const to = instant(evidence.anchor);
-  const starts = billed.map(({ at, through }) => ({
+  const starts = billed.map(({ at, through, days }) => ({
     at: instant(at),
+    days: days.map(([from, until]) => [instant(from), instant(until)] as const),
     through: Math.max(instant(through), instant(at)),
   }));
   if (starts.every(({ at }) => at === to)) return [...pins.values()];
@@ -165,9 +166,16 @@ export function movedTermPins(
     before.flatMap((from) =>
       from.windows.flatMap((period) => {
         const pin = pins.get(period.start);
-        const shared =
-          Math.min(period.fullEnd, from.through, fullEnd) -
-          Math.max(period.start, start);
+        const shared = from.days.reduce(
+          (sum, [a, b]) =>
+            sum +
+            Math.max(
+              0,
+              Math.min(period.fullEnd, b, fullEnd) -
+                Math.max(period.start, a, start),
+            ),
+          0,
+        );
         return pin && shared > 0 && counts(shared, from) ? [pin] : [];
       }),
     );

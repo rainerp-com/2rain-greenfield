@@ -368,6 +368,23 @@
           "expected": "This time is charged from 08:00"
         }
       ]
+    },
+    {
+      "name": "eo-voided-bill-still-holds-its-price",
+      "claim": "A voided bill between two that stand holds no price, so voiding the invoices the refusal speaks of really frees the record (harm: a way out that does not work, and a hire that can no longer be billed).",
+      "file": "packages/canonical-model/src/billing-charge-set.ts",
+      "original": "days: coverOf(uncovered(from, through, gaps)),",
+      "replacement": "days: coverOf(uncovered(from, through, gaps.slice(0, 0))),",
+      "test": {
+        "files": ["test/unit/early-out-void-frees.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/early-out-void-frees.test.ts",
+          "name": "two prices in one pricing month: voiding the invoices of either one frees the record",
+          "expected": "voiding the earlier price freed nothing"
+        }
+      ]
     }
   ]
 }

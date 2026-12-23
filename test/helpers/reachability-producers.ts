@@ -256,6 +256,7 @@ export const reachabilityProducers = [
     'test/unit/early-out-moved.test.ts',
     'test/unit/early-out-sums.test.ts',
     'test/unit/early-out.test.ts',
+    'test/unit/early-out-void-frees.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',

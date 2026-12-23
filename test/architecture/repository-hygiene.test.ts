@@ -162,6 +162,7 @@ const suiteDefinitions = [
       'test/unit/early-out-earlier.test.ts',
       'test/unit/early-out-moved.test.ts',
       'test/unit/early-out-sums.test.ts',
+      'test/unit/early-out-void-frees.test.ts',
       'test/unit/early-out.test.ts',
       'test/unit/entered-units.test.ts',
       'test/unit/fab-gaps-2.test.ts',

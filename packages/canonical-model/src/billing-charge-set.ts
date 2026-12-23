@@ -80,6 +80,9 @@ export interface BillingSourceFence {
 export interface BilledStart {
   readonly at: string;
   readonly through: string;
+  /** The time its live lines bill, each moment once: a voided bill between two
+   * that stand leaves a gap, which holds no price. */
+  readonly days: BillingCover;
 }
 
 export interface BillingCoverageLine {
@@ -166,6 +169,7 @@ function billedStarts(
 ): readonly BilledStart[] {
   const unnamed = agreedStartOf(all);
   const starts = new Map<string, number>();
+  const billed = new Map<string, Span[]>();
   for (const line of lines) {
     const at = line.fence.startedAt ?? line.fence.agreedAt ?? unnamed!;
     const through =
@@ -176,11 +180,19 @@ function billedStarts(
           )
         : Date.parse(at);
     starts.set(at, Math.max(starts.get(at) ?? through, through));
+    if (periodKind(line.occurrence) === 'time')
+      billed.set(at, [...(billed.get(at) ?? []), ...coverSpans(line)]);
   }
-  return [...starts].map(([at, through]) => ({
-    at,
-    through: new Date(through).toISOString(),
-  }));
+  return [...starts].map(([at, through]) => {
+    const from = Date.parse(at);
+    // What is left of the whole once its gaps are taken out.
+    const gaps = uncovered(from, through, billed.get(at) ?? []);
+    return {
+      at,
+      through: new Date(through).toISOString(),
+      days: coverOf(uncovered(from, through, gaps)),
+    };
+  });
 }
 
 /**
