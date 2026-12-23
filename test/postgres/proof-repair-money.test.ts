@@ -34,6 +34,14 @@ test('repair jobs, corrections', { timeout: 1_500_000 }, (t) =>
         'S1 g a charge on an issued invoice is never collected again',
         () => days.chargeOnce(shop, day),
       );
+      await t.test(
+        'MAKE 33 three charges, one invoice; TODAY WRONG a billed charge can still be changed',
+        () => days.threeCharges(shop, day),
+      );
+      await t.test(
+        'MAKE 1, HIRE S35 a deposit used in step with each bill, each share typed by hand',
+        () => days.depositShares(shop, day),
+      );
       await t.test('S37 a job and a charge on one draft', () =>
         days.oneDraft(shop, day),
       );

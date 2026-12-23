@@ -19,6 +19,7 @@ import {
   collectTargets,
   draftCollect,
 } from '../../packages/customization/src/collect-draft.js';
+import { draftCustomerCreditRefund } from '../../packages/customization/src/customer-credit-refund.js';
 import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
 import { entity, field, relation, N, type Json } from './proof-world.js';
 import {
@@ -198,6 +199,24 @@ export const JOB_STEPS: readonly Step[] = [
         'Payments',
       ),
   },
+  ...(
+    [
+      ['Deposits held', 'Deposit uses', 'HD', entity(JOB)],
+      ['Money given back', 'Refund uses', 'RF', undefined],
+    ] as const
+  ).map(([label, applicationLabel, prefix, heldFor]): Step => ({
+    name: label,
+    draft: (authored) => {
+      const made = draftCustomerCreditRefund(authored, label, {
+        credit: entity('custom_job_payments'),
+        applicationLabel,
+        prefix,
+        ...(heldFor && { heldFor }),
+      });
+      assert.equal(made.status, 'drafted', label);
+      return (made as { change: unknown }).change;
+    },
+  })),
   {
     name: 'Credit notes, line by line',
     draft: (authored) =>

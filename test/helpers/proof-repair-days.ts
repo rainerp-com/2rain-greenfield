@@ -457,7 +457,6 @@ export const thirds: Scenario = async (shop, day) => {
 
 /** S37: an open job is billed; a separate charge joins the same draft. */
 export const oneDraft: Scenario = async (shop, day) => {
-  const { o } = shop;
   const job = await day.job('Month end', [FILTER('3')]);
   await day.take(job);
   await day.clocked(job, 120);
@@ -469,4 +468,110 @@ export const oneDraft: Scenario = async (shop, day) => {
   await day.bill(job);
   assert.equal((await day.invoiced(job)).drafts, 0);
   assert.deepEqual((await day.collect('Nothing left')).lines, []);
+};
+
+/**
+ * SCENARIOS-MAKE 1 and SCENARIOS-HIRE S35, by hand: a deposit of 2,500.00 on a
+ * job of 10,000.00 is used in step with each bill. No button works out a
+ * section's share, so a person types it; and each use ends the hold on the
+ * whole deposit, so what is left is held again.
+ */
+export const depositShares: Scenario = async (shop, day) => {
+  const { o, page } = shop;
+  await day.job('Gate', [VISIT('10000.00')]);
+  const owed = await owedSince(day);
+  const income = await day.held('revenue');
+  const before = await day.held('other_liability');
+  const left = async () => by(await day.held('other_liability'), before);
+  await money(o, 'Job payments', {
+    name: 'Deposit',
+    customer: 'Customer A',
+    amount: '2500.00',
+  });
+  const { number: receipt } = await issue(o);
+  const payment = o.address();
+  const hold = async (name: string, amount: string) => {
+    await money(o, 'Deposits held', {
+      name,
+      customer: 'Customer A',
+      amount,
+      heldFor: 'Gate',
+    });
+    await issueFrom(o, page, `Deposit · ${receipt}`);
+  };
+  await hold('Hold 0', '2500.00');
+  assert.deepEqual([await owed(), await left()], ['0.00', '2500.00']);
+  for (const [words, billed, used, owes, held] of [
+    ['North 40', '3200.00', '800.00', '2400.00', '1700.00'],
+    ['North 100', '4800.00', '1200.00', '3600.00', '500.00'],
+    ['South 100', '2000.00', '500.00', '1500.00', '0.00'],
+    ['Extra', '700.00', '0.00', '700.00', '0.00'],
+  ] as const) {
+    const invoice = await day.typed(words, billed);
+    const since = await owedSince(day);
+    if (used !== '0.00') {
+      await o.visit(payment);
+      await o.press('Show held amounts');
+      await o.fill(
+        'Apply it to',
+        `${words} · ${invoice.number} · CAD ${grouped(billed)}`,
+      );
+      await o.fill('Amount to apply (CAD)', used);
+      await o.press('Review held money');
+      await o.press('Confirm use of held money');
+      if (held !== '0.00') await hold(`Hold after ${words}`, held);
+    }
+    assert.equal(by(await since(), '0'), `-${used}`.replace('-0.00', '0.00'));
+    assert.equal(await left(), held, words);
+    await o.visit(invoice.address);
+    assert.match(
+      await o.text(),
+      new RegExp(`Balance ${grouped(owes)} CAD`, 'u'),
+    );
+  }
+  assert.equal(by(await day.held('revenue'), income), '10700.00');
+};
+const grouped = (amount: string) => amount.replace(/\B(?=(\d{3})+\.)/gu, ',');
+
+/** SCENARIOS-MAKE 33: charges reach one invoice, once. */
+export const threeCharges: Scenario = async (shop, day) => {
+  const { o } = shop;
+  const owed = await owedSince(day);
+  const first = await day.charge('Section one', '2400.00');
+  await day.charge('Section two', '1500.00');
+  const draft = await day.collect('Sections');
+  assert.deepEqual(draft.lines, [
+    '— Section one 2,400.00 CAD',
+    '— Section two 1,500.00 CAD',
+  ]);
+  await day.charge('Section three', '700.00');
+  const press = async () => {
+    await o.visit(draft.address);
+    await o.press('Collect charges');
+    await o.press('Review Collect charges');
+    await o.press('Confirm Collect charges');
+    await o.visit(draft.address);
+    return (await o.tables()).flatMap(({ columns, rows }) =>
+      columns.includes('Amount') ? rows : [],
+    ).length;
+  };
+  assert.deepEqual([await press(), await press()], [3, 3]);
+  await o.press('Issue');
+  await o.press('Confirm Issue');
+  assert.equal(await owed(), '4600.00');
+  // TODAY WRONG: expected refused, the charge on an issued invoice is changed.
+  await o.visit(first);
+  await o.press('Edit');
+  await o.fill('Amount', '2500.00');
+  await o.press('Save');
+  assert.match(await o.text(), /Update complete\./u);
+  await o.fill('Amount', '2400.00');
+  await o.press('Save');
+  assert.equal(await owed(), '4600.00');
+  await o.visit(draft.address);
+  await move(o, 'Void');
+  assert.equal(await owed(), '0.00');
+  const again = await day.collect('Sections again');
+  assert.equal(again.lines.length, 3);
+  assert.deepEqual((await day.collect('Once more')).lines, []);
 };

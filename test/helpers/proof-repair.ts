@@ -17,6 +17,7 @@ import { netByRole } from './from-blank-journey.js';
 import {
   buy,
   daysAgo,
+  issue as issueShown,
   move,
   newItem,
   newParty,
@@ -463,6 +464,26 @@ export function repairDay(
       .flatMap(({ rows }) => rows.map((row) => row.join(' ')));
     return { address, said, lines };
   };
+  /** An invoice typed by hand, issued. */
+  const typed = async (words: string, amount: string) => {
+    await ownList(o, 'Job invoice');
+    await o.press('New');
+    await o.fill('Name', words);
+    await o.fill('Currency', 'CAD');
+    await o.fill('Document date', companyToday());
+    await o.choose('Customer', 'Customer', 'Customer A');
+    await o.fill('Line 1 item', words);
+    await o.fill('Line 1 amount', amount);
+    await o.press('Save draft');
+    const address = o.address();
+    const { number } = await issueShown(o);
+    return { address, number };
+  };
+  /** What a role of the books holds, as a person reads a balance. */
+  const held = async (role: string, sign = -1) => {
+    const net = await netByRole(f);
+    return ((sign * Number(net[role] ?? 0)) / 100).toFixed(2);
+  };
   /** The draft of a job given a period, and the open charges put on it. */
   const collectOnto = async (at: string) => {
     const today = companyToday();
@@ -491,6 +512,7 @@ export function repairDay(
     drafts,
     edit,
     fillLine,
+    held,
     invoiced,
     issue,
     job,
@@ -501,5 +523,6 @@ export function repairDay(
     removeDraft,
     shelf,
     take,
+    typed,
   };
 }
