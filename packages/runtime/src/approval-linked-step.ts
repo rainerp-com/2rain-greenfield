@@ -37,7 +37,7 @@ export const APPROVAL_STEP_READ_UNAVAILABLE_SENTENCE =
   'This action also changes a linked record that could not be read just now, so it cannot be approved. Try again in a moment, or decline it.';
 
 export const APPROVAL_STEP_READ_UNDECLARED_SENTENCE =
-  'This action also changes a linked record, and this application has nothing that reads a record of its type for a person, so nobody can approve it. You can decline it; the owner takes the approval or the step off in Customize.';
+  'This action also changes a linked record, and this application has nothing that reads a record of its type for a person, so nobody can approve it. You can decline it; the owner can ask the assistant in Customize to take the approval off.';
 
 /** Why Approve is not offered, or null when the steps do not stand in the way. */
 export function approvalStepRefusal(

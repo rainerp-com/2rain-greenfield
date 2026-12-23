@@ -86,14 +86,18 @@ function approverReads(
 
 /**
  * READ-RIGHT-1: the staff roles of a design that hold the right to approve
- * something but not to read it, one sentence each, for the owner's Customize
- * page. A live design may have them: nobody in such a role can approve, and
+ * something but not to read it, one sentence each, for the Customize page.
+ * Each comes with the record types it names: whoever may not read one of them
+ * is not shown the sentence. A live design may have them: nobody in such a role can approve, and
  * what they are asked waits. A role named as the approver is refused when a
  * design is saved (below); this also names it while it is still live.
  */
 export function approversWithoutRead(
   revision: VersionedNormalizedApplicationPackage,
-): readonly string[] {
+): readonly {
+  readonly sentence: string;
+  readonly entityIds: readonly string[];
+}[] {
   const bound = compiledApprovalBindings(revision as Revision);
   if (bound.problem) return [];
   const byName = byNameOnlyPermissions(revision);
@@ -104,7 +108,7 @@ export function approversWithoutRead(
       revision.permissions.find((one) => one.permissionId === id) as
         { readonly label?: string } | undefined
     )?.label ?? id;
-  const said = new Set<string>();
+  const said = new Map<string, readonly string[]>();
   for (const role of (revision.languageVersion === 'v6'
     ? revision.staffRoles
     : undefined) ?? [])
@@ -118,11 +122,12 @@ export function approversWithoutRead(
         approval.deciderResourceId,
       ))
         if (permissionId !== undefined && !holds(permissionId))
-          said.add(
-            `The staff role “${role.label}” holds “${permissionLabel(approval.deciderPermissionId)}” on “${typeLabel(approval.deciderResourceId)}” but may not read a “${typeLabel(id)}”, so people in it cannot approve: what they are asked waits. Add “${permissionLabel(permissionId)}” (${permissionId}) to the role, then give it again to everyone who has it.`,
+          said.set(
+            `The staff role “${role.label}” holds “${permissionLabel(approval.deciderPermissionId)}” on “${typeLabel(approval.deciderResourceId)}” but may not read a “${typeLabel(id)}”, so people who have only this role cannot approve: what they are asked waits. Add “${permissionLabel(permissionId)}” (${permissionId}) to the role, then give it again to everyone who has it.`,
+            [...new Set([approval.deciderResourceId, id])],
           );
     }
-  return [...said];
+  return [...said].map(([sentence, entityIds]) => ({ sentence, entityIds }));
 }
 
 type Revision = Parameters<typeof compiledApprovalBindings>[0] &
@@ -178,7 +183,7 @@ function namedApproverProblem(
         rule: `The staff role “${role.label}” is named as the approver of “${entity.label}”, but this application has nothing that reads a “${
           revision.entities.find((one) => one.entityId === unread.id)?.label ??
           unread.id
-        }” record for a person, so nobody could approve. Take the approval off.`,
+        }” record for a person, so nobody could approve. Leave the approval out or, where it is already on, ask the assistant in Customize to take it off.`,
       };
     const needed = [
       approval.deciderPermissionId,

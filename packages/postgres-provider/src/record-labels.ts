@@ -5,6 +5,7 @@ import {
   type SemanticQueryGateway,
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
+import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
 import type { RequestRuntimeView as IssuedRequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 
 /**
@@ -83,7 +84,11 @@ export function recordLabel(
   return withheld ? UNOPENABLE_RECORD : UNTITLED_RECORD;
 }
 
-/** The type's one plain active get that states its title or code. */
+/**
+ * The plain active get that states the type's title or code: the type's own
+ * read (READ-RIGHT-1; a booked type's bookings query shows the title too),
+ * else the only one there is.
+ */
 function labelQuery(
   view: IssuedRequestRuntimeView,
   entityId: string,
@@ -101,7 +106,18 @@ function labelQuery(
           isRow(s) && (s.fieldId === fields.title || s.fieldId === fields.code),
       ),
   );
-  const only = candidates.length === 1 ? candidates[0] : undefined;
+  const own = recordReadQuery(
+    {
+      operations: (
+        view.projections.operation.payload as {
+          readonly operations?: readonly object[];
+        }
+      ).operations,
+      queries: candidates,
+    },
+    entityId,
+  );
+  const only = own ?? (candidates.length === 1 ? candidates[0] : undefined);
   try {
     return only && typeof only.queryId === 'string'
       ? registeredQueryFromPinnedView(view, only.queryId)

@@ -262,7 +262,7 @@ export const APPROVAL_READ_UNAVAILABLE_SENTENCE =
 
 /** READ-RIGHT-1: nothing reads a record of this type, so nobody is guessed to. */
 export const APPROVAL_READ_UNDECLARED_SENTENCE =
-  'This application has nothing that reads a record of this type for a person, so nobody can approve this request. Trying again does not help: the owner takes the approval off in Customize.';
+  'This application has nothing that reads a record of this type for a person, so nobody can approve this request. Trying again does not help: the owner can ask the assistant in Customize to take the approval off.';
 
 /**
  * READ-RIGHT-1: who can change it that a person may not read what waits for

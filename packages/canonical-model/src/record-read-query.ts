@@ -65,17 +65,3 @@ export function recordReadQuery<D extends RecordReadDesign>(
   });
   return named.size <= 1 && plain.length === 1 ? plain[0] : undefined;
 }
-
-/**
- * The same question asked of queries a caller has already narrowed to those it
- * can use (one company, no condition): the type's own read when it is among
- * them, never another one in its place. Undefined: none of them reads it.
- */
-export function recordReadAmong<Q extends object>(
-  design: RecordReadDesign,
-  entityId: string,
-  usable: readonly Q[],
-): Q | undefined {
-  const own = recordReadQuery(design, entityId);
-  return usable.find((query) => query === own);
-}

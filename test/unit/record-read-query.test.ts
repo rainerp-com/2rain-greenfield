@@ -4,6 +4,7 @@
  * has a second single-record query that asks the bookings right.
  */
 import assert from 'node:assert/strict';
+import { globSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { workflowStepReadState } from '../../apps/web/src/workflow-approvals.js';
@@ -12,9 +13,7 @@ import {
   normalizeApplicationPackage,
   type VersionedNormalizedApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
-import { ledgerCostObjectCatalog } from '../../packages/canonical-model/src/ledger-cost-object.js';
 import {
-  recordReadAmong,
   recordReadQuery,
   type RecordReadDesign,
 } from '../../packages/canonical-model/src/record-read-query.js';
@@ -22,10 +21,18 @@ import {
   approversWithoutRead,
   moveApprovalProblem,
 } from '../../packages/compiler/src/move-approvals.js';
-import type { CustomizationPatch } from '../../packages/customization/src/index.js';
-import { approvalStepRefusal } from '../../packages/runtime/src/approval-linked-step.js';
+import {
+  moveApprovalTargets,
+  type CustomizationPatch,
+} from '../../packages/customization/src/index.js';
+import { readRecordLabels } from '../../packages/postgres-provider/src/record-labels.js';
+import {
+  APPROVAL_STEP_READ_UNDECLARED_SENTENCE,
+  approvalStepRefusal,
+} from '../../packages/runtime/src/approval-linked-step.js';
 import {
   APPROVAL_READ_CHANGE_SENTENCE,
+  APPROVAL_READ_UNDECLARED_SENTENCE,
   approvalReadSentence,
   type RecordApprovalRequest,
 } from '../../packages/runtime/src/record-approvals.js';
@@ -34,7 +41,10 @@ import {
   recordReadState,
 } from '../../packages/runtime/src/record-read-state.js';
 import { SemanticQueryPolicyDeniedError } from '../../packages/runtime/src/semantic-query-gateway.js';
-import { visitId } from '../helpers/linked-move-fixture.js';
+import {
+  approveSendOut as approveVisit,
+  visitId,
+} from '../helpers/linked-move-fixture.js';
 import {
   APPROVE_LINES,
   VISIT_BOOKINGS,
@@ -68,15 +78,6 @@ test('the query that reads a booked record is its own, wherever its bookings que
       VISIT_GET,
       'another query of the type was taken for its read',
     );
-  // Narrowed to queries that cannot read it: none, never the next best.
-  assert.equal(
-    recordReadAmong(
-      booked as never,
-      visitId,
-      queriesOf(booked).filter(({ queryId }) => queryId !== VISIT_GET),
-    ),
-    undefined,
-  );
 });
 
 test('a type with no such query has none: no create and two queries, two creates that disagree, a retired read', () => {
@@ -287,31 +288,78 @@ test('a named approver who may read the record is accepted without the bookings 
 
 test('a live design: Customize names the role that may approve but not read, and what to add', () => {
   const { live } = naming(VISIT_BOOKINGS);
-  const [sentence, ...more] = approversWithoutRead(live);
+  const [found, ...more] = approversWithoutRead(live);
   assert.deepEqual(more, []);
+  assert.deepEqual(found!.entityIds, [visitId], 'the types it names');
   assert.match(
-    sentence!,
-    /^The staff role “Dispatcher” holds “Approve line changes” on “Visit” but may not read a “Visit”, so people in it cannot approve: what they are asked waits\. Add “[^”]+” \(northstar\.app:permission\.custom_visit_read\) to the role, then give it again/u,
+    found!.sentence,
+    /^The staff role “Dispatcher” holds “Approve line changes” on “Visit” but may not read a “Visit”, so people who have only this role cannot approve: what they are asked waits\. Add “[^”]+” \(northstar\.app:permission\.custom_visit_read\) to the role, then give it again/u,
   );
 });
 
-test('the compiler picks the same read for the ledger: a visit as a cost object is read by its own right', () => {
-  const costed = normalized(
-    change(booked, [
-      {
-        kind: 'declareJournalCostObject',
-        entityId: visitId,
-        scope: 'line',
-        relationId: 'northstar.app:relation.custom_journal_visit',
-        operationId: 'northstar.app:operation.bookkeeping_draft_post',
-      } as CustomizationPatch,
-    ]),
+test('a type nothing reads: the assistant’s change takes the approval off, the form does not offer it', () => {
+  const approved = change(booked, [approveVisit]);
+  const nothingReads: Row = {
+    ...approved,
+    operations: (approved.operations as Row[]).filter(
+      ({ operationId }) =>
+        operationId !== 'northstar.app:operation.custom_visit_create',
+    ),
+  };
+  const offered = (authored: Row) =>
+    moveApprovalTargets(normalized(authored)).some(
+      ({ entity }) => entity === visitId,
+    );
+  assert.ok(offered(approved));
+  assert.ok(!offered(nothingReads));
+  const off = change(nothingReads, [
+    { ...approveVisit, required: false } as CustomizationPatch,
+  ]);
+  assert.ok(JSON.stringify(nothingReads.stateMachines).includes('"approval"'));
+  assert.ok(!JSON.stringify(off.stateMachines).includes('"approval"'));
+  assert.match(APPROVAL_READ_UNDECLARED_SENTENCE, /ask the assistant/u);
+  assert.match(APPROVAL_STEP_READ_UNDECLARED_SENTENCE, /ask the assistant/u);
+});
+
+test('a booked record is named by its own read, not "a record with no title"', async () => {
+  const asked: string[] = [];
+  const gateway = {
+    invoke: async (_view: unknown, request: { queryId: string }) => {
+      asked.push(request.queryId);
+      return {
+        outcome: 'exact',
+        records: [
+          {
+            recordId: 'v-1',
+            values: { 'northstar.app:field.custom_visit_name': 'North yard' },
+          },
+        ],
+      };
+    },
+  } as never;
+  const labels = await readRecordLabels(gateway, view, visitId, ['v-1'], 'c-1');
+  assert.equal(labels.get('v-1'), 'North yard');
+  assert.deepEqual(asked, [VISIT_GET]);
+});
+
+test('only what saves a design asks who may approve it: a live release is never held to it when it is loaded', () => {
+  // The loader and the registration read a stored release; neither compiles
+  // one, so a role without the read stops the next change, not the program.
+  const calling = (name: RegExp) =>
+    globSync(['packages/*/src/**/*.ts', 'apps/*/src/**/*.ts'])
+      .filter((path) => name.test(readFileSync(path, 'utf8')))
+      .sort();
+  assert.deepEqual(
+    calling(/\b(?:moveApprovalProblem|approversWithoutRead)\(/u),
+    [
+      'packages/compiler/src/compiler.ts',
+      'packages/compiler/src/move-approvals.ts',
+      'packages/customization/src/move-approval-draft.ts',
+      'packages/postgres-provider/src/staff-approval-draft.ts',
+    ],
   );
-  const catalog = JSON.stringify(ledgerCostObjectCatalog(costed));
-  assert.ok(
-    !catalog.includes(VISIT_BOOKING_DETAIL) &&
-      !catalog.includes(VISIT_BOOKINGS),
-    'the ledger asks the bookings right for the visit',
-  );
-  assert.ok(catalog.includes(VISIT_GET));
+  assert.deepEqual(calling(/\bcompileApplication(?:Release)?\(/u), [
+    'packages/compiler/src/compiler.ts',
+    'packages/customization/src/candidate.ts',
+  ]);
 });

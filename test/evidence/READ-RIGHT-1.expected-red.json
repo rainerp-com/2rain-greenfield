@@ -75,20 +75,37 @@
       ]
     },
     {
-      "name": "read-right-ledger-read",
-      "claim": "The ledger asks the right to read a cost object, not its bookings right. The mutant takes the first query that fits.",
+      "name": "read-right-stored-release-opens",
+      "claim": "An application that is live keeps opening: the engines ask the query that was stored when it was compiled. The mutant puts one pick of the first version of this packet back: a cost object is read by its own query.",
       "file": "packages/canonical-model/src/ledger-cost-object.ts",
-      "original": "import { recordReadAmong } from './record-read-query.js';\n",
-      "replacement": "const recordReadAmong = <Q>(_design: unknown, _id: string, fit: readonly Q[]) =>\n  fit[0];\n",
+      "original": "    const q = revision.queries.find(\n      (q) =>\n        q.lifecycle === 'active' &&\n",
+      "replacement": "    const q = revision.queries.find(\n      (q) =>\n        q.queryId === entityId?.replace(':entity.', ':query.') + '_get' &&\n        q.lifecycle === 'active' &&\n",
       "test": {
-        "files": ["test/unit/record-read-query.test.ts"],
-        "namePattern": "^(?:the compiler picks the same read for the ledger: a visit as a cost object is read by its own right)$"
+        "files": ["test/unit/stored-release-reads.test.ts"],
+        "namePattern": "^(?:a live release still opens, and compiles to the same bytes: booked visit, a cost object)$"
       },
       "kills": [
         {
-          "file": "test/unit/record-read-query.test.ts",
-          "name": "the compiler picks the same read for the ledger: a visit as a cost object is read by its own right",
-          "expected": "the ledger asks the bookings right for the visit"
+          "file": "test/unit/stored-release-reads.test.ts",
+          "name": "a live release still opens, and compiles to the same bytes: booked visit, a cost object",
+          "expected": "an application that is live would refuse to open"
+        }
+      ]
+    },
+    {
+      "name": "read-right-role-names-readable",
+      "claim": "An author never reads the name of a record type they may not read, also not in the sentence about a role that may approve but not read. The mutant shows every sentence.",
+      "file": "packages/postgres-provider/src/staff-approval-draft.ts",
+      "original": "        (await readable(reads as string[]))\n",
+      "replacement": "        reads.length > 0\n",
+      "test": {
+        "files": ["test/postgres/staff-approval-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-approval-draft.test.ts",
+          "name": "the approval form shows an author only what they may read, and one approval is one saved change",
+          "expected": "an author reads the name of a record type they may not read"
         }
       ]
     }

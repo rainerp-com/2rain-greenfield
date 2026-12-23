@@ -1,4 +1,3 @@
-import { recordReadAmong } from './record-read-query.js';
 import type { ValidationOperand } from './formula-validation.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 
@@ -61,25 +60,20 @@ export function resolveValidationPath(
         entry.classification === 'internal'),
   );
   if (!field) return null;
-  // READ-RIGHT-1: the query that reads the type, not the first that fits.
-  const reader = recordReadAmong(
-    revision,
-    targetEntityId,
-    revision.queries.filter(
-      (query) =>
-        query.lifecycle === 'active' &&
-        query.tier === 'q0' &&
-        query.queryType === 'get' &&
-        query.filter?.kind === 'booleanPredicate' &&
-        query.filter.value &&
-        (companyScoped
-          ? query.legalEntityScope?.cardinality === 'exactlyOne'
-          : query.legalEntityScope === undefined) &&
-        query.sourceEntity.targetId === targetEntityId &&
-        query.selections.some(
-          ({ field: selection }) => selection.targetId === operand.fieldId,
-        ),
-    ),
+  const reader = revision.queries.find(
+    (query) =>
+      query.lifecycle === 'active' &&
+      query.tier === 'q0' &&
+      query.queryType === 'get' &&
+      query.filter?.kind === 'booleanPredicate' &&
+      query.filter.value &&
+      (companyScoped
+        ? query.legalEntityScope?.cardinality === 'exactlyOne'
+        : query.legalEntityScope === undefined) &&
+      query.sourceEntity.targetId === targetEntityId &&
+      query.selections.some(
+        ({ field: selection }) => selection.targetId === operand.fieldId,
+      ),
   );
   return reader ? { field, reader, relation } : null;
 }

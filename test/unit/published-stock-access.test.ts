@@ -759,12 +759,9 @@ test('a record get under its own permission is refused, not missed', () => {
       o.operationId ===
       ns + 'operation.custom_dispatch_orders_lines_stock_slip_take',
   )!;
-  // READ-RIGHT-1: the engine reads the record by the query its create reads
-  // back, wherever another get sorts. It used to take the earlier one.
   assert.ok(
-    engine.reads.some((r) => r.queryId === hostGet) &&
-      !engine.reads.some((r) => r.queryId === earlier.queryId),
-    'the posting engine reads another get of the record than its own',
+    engine.reads.some((r) => r.queryId === earlier.queryId),
+    'the posting engine no longer reads the earlier get',
   );
   const decisions = [
     ...allowAll(listed(publishedStockAccess(outModel, TAKE, []))),
