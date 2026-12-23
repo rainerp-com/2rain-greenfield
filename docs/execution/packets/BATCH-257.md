@@ -1,7 +1,7 @@
 # BATCH-257 — six finished pieces joined onto batch 256
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51266147224
 Branch `packet/BATCH-257` from `packet/BATCH-256`, merged up to its final `38bb5b898`, then main `652cfb2aa`. Integrator lane: no new feature. Critical: migrations 0243 to 0247. Nobody is given a permission, role or grant by the join. Stops: none. The list is closed at these six.
 
 ## Merges, each its own commit, in this order
