@@ -17,6 +17,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 
 import {
+  ReviewedLinkedAction,
   ReviewedLinkedMove,
   ReviewedLinkedStep,
 } from '../../packages/canonical-model/src/linked-step.js';
@@ -241,9 +242,16 @@ const FOUND: Readonly<Record<string, readonly string[]>> = {
     (member) => !ACTION_ITSELF.includes(member) && member !== 'conditions',
   ),
   'action checks': kindsOf(action.conditions),
-  'linked step does': [ReviewedLinkedStep, ReviewedLinkedMove].flatMap((step) =>
-    kindsOf(of(step).shape!.expect),
-  ),
+  'linked step does': [
+    ReviewedLinkedStep,
+    ReviewedLinkedMove,
+    ReviewedLinkedAction,
+  ].flatMap((step) => {
+    const expect = of(step).shape!.expect;
+    return expect?.values
+      ? [...expect.values].map((outcome) => String(outcome))
+      : kindsOf(expect);
+  }),
   'automation starts on': Object.keys(WORKFLOW_TRIGGER_MEMBERS),
   'engine says': readdirSync(MODEL)
     .filter((file) => file.endsWith('.ts'))
@@ -306,39 +314,42 @@ test('every choice inside a connecting kind names the pairs it answers', () => {
 });
 
 test('a widened kind asks for its answers again', () => {
-  // What GREEN-TAG-1 does: a third thing an action can wait for.
-  const requires = [...FOUND['guardMove.requires']!, 'clocksStopped'];
+  // What GREEN-TAG-1 did: one more thing an action can wait for.
+  const requires = [...FOUND['guardMove.requires']!, 'costBelow'];
   const widened = { ...FOUND, 'guardMove.requires': requires };
   assert.deepEqual(choiceProblems(widened, CHOICES, PAIRS), [
-    'guardMove.requires: clocksStopped names no pair; read the answers it changes again',
+    'guardMove.requires: costBelow names no pair; read the answers it changes again',
   ]);
   // Naming it is not enough while the pair is still called silent.
   const named = (choice: readonly string[]): Named => ({
     ...CHOICES,
     'guardMove.requires': {
       ...CHOICES['guardMove.requires'],
-      clocksStopped: choice,
+      costBelow: choice,
     },
   });
-  assert.deepEqual(choiceProblems(widened, named(['rule+time']), PAIRS), [
-    'guardMove.requires: clocksStopped connects rule+time, called silent',
+  assert.deepEqual(choiceProblems(widened, named(['rule+cost']), PAIRS), [
+    'guardMove.requires: costBelow connects rule+cost, called silent',
   ]);
   assert.deepEqual(choiceProblems(widened, named([]), PAIRS), [
-    'guardMove.requires: clocksStopped names no pair',
+    'guardMove.requires: costBelow names no pair',
   ]);
   assert.deepEqual(choiceProblems(FOUND, named(['rule+tolls']), PAIRS), [
-    'guardMove.requires: clocksStopped is named and does not exist',
-    'guardMove.requires: clocksStopped names rule+tolls, which is no pair',
+    'guardMove.requires: costBelow is named and does not exist',
+    'guardMove.requires: costBelow names rule+tolls, which is no pair',
   ]);
-  // A place where nothing can be chosen today is watched too.
+  // What an action checks by itself is watched too.
   assert.deepEqual(
     choiceProblems(
-      { ...FOUND, 'action checks': ['partsTaken'] },
+      {
+        ...FOUND,
+        'action checks': [...FOUND['action checks']!, 'costBelow'],
+      },
       CHOICES,
       PAIRS,
     ),
     [
-      'action checks: partsTaken names no pair; read the answers it changes again',
+      'action checks: costBelow names no pair; read the answers it changes again',
     ],
   );
 });

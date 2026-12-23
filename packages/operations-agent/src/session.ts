@@ -5,6 +5,14 @@ import {
   type OpenItemOperationBinding,
   type TARGET_ISSUE_BINDING_VERSION,
 } from '../../canonical-model/src/open-item.js';
+import { BOOKING_USAGE_CAPABILITY } from '../../canonical-model/src/booking.js';
+import { BookingOwnerLiveSchema } from '../../canonical-model/src/booking-binding-schema.js';
+import { returnedUnitBooking } from '../../canonical-model/src/opened-record.js';
+import {
+  openedRecordSentence,
+  openingOf,
+  type ConfirmedOpening,
+} from '../../runtime/src/opened-record-run.js';
 import { readCalendarSelection } from '../../runtime/src/calendar-read.js';
 import type { SurfaceCalendar, SurfaceList } from '@north-star/canonical-model';
 import { templateCreateSurface } from '../../runtime/src/record-template-library.js';
@@ -42,6 +50,7 @@ import {
   parsePinnedOperationCatalog,
   requiresIssueReview,
   type OperationReview,
+  letsGoOfOthers,
   evaluateRegisteredOperationPrecondition,
   SEMANTIC_OPERATION_REQUEST_VERSION,
   type RegisteredOperationDefinition,
@@ -150,6 +159,8 @@ export interface PlanForApproval {
     readonly fieldKinds?: Readonly<Record<string, string>>;
     readonly review?: Pick<OperationReview, 'columns' | 'rows'>;
     readonly effect: string;
+    /** BOOKING-EDGES-1: the owner's warnings before this move. */
+    readonly warnings?: readonly string[];
     readonly target: string;
     /** The target's number or name as the host read it at planning. */
     readonly targetLabel: string | null;
@@ -284,6 +295,14 @@ interface PlanStep {
   /** For an update of an existing record: the patched fields' values before. */
   readonly prior?: Readonly<Record<string, ImmutableJsonValue>>;
   readonly risk: OperationRisk;
+  /** BOOKING-EDGES-1: what the owner wants a person warned of before this
+   * move, as it was when the plan was shown; empty when there is nothing. */
+  readonly warnings?: readonly string[];
+  /** GREEN-TAG-1: the record this step also opens and its first moves, with
+   * the words the person reads: the yes covers exactly these. */
+  readonly opening?: ConfirmedOpening & { readonly sentence: string };
+  /** What a Return brings back, by name, and what moves in stock with it. */
+  readonly returns?: string;
   /**
    * The record as the person knows it ("customer", "sales order"), from the
    * release's declared labels (X16); null when it has no business word.
@@ -1688,6 +1707,8 @@ export class OperationsAgentSession {
       operation.booking?.bindingVersion === 'booking.exactSet/v1'
     )
       return [];
+    // GREEN-TAG-1: so is a Return's one booking (`#returnStep`).
+    if (returnedUnitBooking(operation)) return [];
     const snapshots: ChildSnapshot[] = [];
     const namespace = operation.operationId.split(':')[0];
     for (const read of capabilityChildren(localName(operation.operationId))) {
@@ -1779,6 +1800,20 @@ export class OperationsAgentSession {
         kinds.push(row.values[role.kindFieldId]);
     }
     return { noun: roleNoun(words, kinds) };
+  }
+
+  /** The owner's warnings for one move now, under this person's own reads. */
+  #moveWarnings(
+    view: RequestRuntimeView,
+    operation: RegisteredOperationDefinition,
+    recordId: string,
+  ): Promise<readonly string[]> {
+    return this.#options.runtime.operationGateway.previewMoveWarnings(
+      view,
+      operation.operationId,
+      recordId,
+      this.#options.companyId,
+    );
   }
 
   // -------------------------------------------------------------------- plan
@@ -1905,6 +1940,23 @@ export class OperationsAgentSession {
         };
       }
       for (const [index, step] of steps.entries())
+        if (returnedUnitBooking(step.operation))
+          steps[index] = await this.#returnStep(view, catalog, words, step);
+      // GREEN-TAG-1: the record a step opens is named before the yes.
+      for (const [index, step] of steps.entries()) {
+        const { opens, operationId } = step.operation;
+        const sentence =
+          opens &&
+          openedRecordSentence(catalog.operations, [operationId], (id) =>
+            words.typeLabel(id),
+          );
+        if (opens && sentence)
+          steps[index] = {
+            ...step,
+            opening: { ...openingOf(opens), sentence },
+          };
+      }
+      for (const [index, step] of steps.entries())
         if (
           'documentSend' in step.operation &&
           step.operation.documentSend?.action === 'notSent'
@@ -1917,7 +1969,7 @@ export class OperationsAgentSession {
         // page (prepareMoveReview refuses channel AGENT as well).
         if (moveDeclaresLinkedStep(view, step.operation.operationId))
           throw new ToolInputError(
-            'This action also hands over on the linked record. A person confirms it on the record’s page: open the record and choose the action there.',
+            'This action also does a step beside it: it moves or hands over a linked record, or makes a draft. A person confirms it on the record’s page: open the record and choose the action there.',
           );
         const target = targetIssueOf(step.operation);
         if (target) {
@@ -1950,6 +2002,19 @@ export class OperationsAgentSession {
           );
         steps[index] = { ...step, issue };
       }
+      // BOOKING-EDGES-1 (N8): the owner's warning is said before the yes. A
+      // record an earlier step makes is not there to look at yet: that move is
+      // looked at when it runs, and stops there if it must be warned of.
+      for (const [index, step] of steps.entries())
+        if (warnsBeforeMove(catalog.operations, step.operation))
+          steps[index] = {
+            ...step,
+            warnings:
+              typeof step.recordId === 'string'
+                ? await this.#moveWarnings(view, step.operation, step.recordId)
+                : [],
+          };
+      const warned = steps.flatMap((step) => step.warnings ?? []);
       const release = releaseOf(view);
       const digest = planDigest(steps, release, this.#options.companyId);
       const only = steps.length === 1 ? steps[0] : undefined;
@@ -1961,11 +2026,12 @@ export class OperationsAgentSession {
           ? 'reversible'
           : 'needsYes';
       const reasons = [
-        ...new Set(
-          steps
+        ...new Set([
+          ...warned,
+          ...steps
             .filter((step) => step.risk.riskClass !== 'reversible')
             .map((step) => step.risk.reason),
-        ),
+        ]),
       ];
       if (only?.risk.riskClass === 'reversible' && !only.prior)
         reasons.push(
@@ -2005,14 +2071,21 @@ export class OperationsAgentSession {
           effect:
             step.issue?.review.summary ??
             step.lineFillReview ??
-            (step.templateRequest ? step.templateRequest.label + ' · ' : '') +
-              businessEffect(
-                words,
-                step.operation,
-                step.entity,
-                step.noun ?? null,
-                step.values ?? {},
-              ),
+            [
+              step.returns ??
+                (step.templateRequest
+                  ? step.templateRequest.label + ' · '
+                  : '') +
+                  businessEffect(
+                    words,
+                    step.operation,
+                    step.entity,
+                    step.noun ?? null,
+                    step.values ?? {},
+                  ),
+              ...(step.opening ? [step.opening.sentence] : []),
+            ].join('. '),
+          ...(step.warnings?.length ? { warnings: step.warnings } : {}),
           target: refText(step.recordId),
           targetLabel: step.targetLabel ?? null,
           confirmation: step.operation.confirmation,
@@ -2048,6 +2121,10 @@ export class OperationsAgentSession {
       const bySetting =
         ai !== undefined &&
         !personsUndo &&
+        // A warning is for a person: no setting confirms past it.
+        !warned.length &&
+        // Nor past a record the step opens beside itself.
+        !steps.some((step) => step.opening) &&
         !steps.some((step) => targetIssueOf(step.operation)) &&
         settingsRunPlan(await ai.confirmation(), stepClasses);
       const approved =
@@ -2417,6 +2494,122 @@ export class OperationsAgentSession {
   }
 
   /**
+   * GREEN-TAG-1: the Return of a booked unit. The host reads the record's one
+   * live booking in that role, as the page does, so the plan names the unit
+   * and what moves in stock, and the yes binds that booking at its revision.
+   * The booking engine checks both again under its own locks.
+   */
+  async #returnStep(
+    view: RequestRuntimeView,
+    catalog: PinnedCatalog,
+    words: BusinessWords,
+    step: PlanStep,
+  ): Promise<PlanStep> {
+    const { operation, recordId } = step;
+    const booked = returnedUnitBooking(operation)!;
+    const { slotId } = (operation as unknown as { booking: { slotId: string } })
+      .booking;
+    const noun = words.typeLabel(booked.booked);
+    if (typeof recordId !== 'string')
+      throw new ToolInputError(
+        'Return needs an existing record whose booking was handed over.',
+      );
+    const company = this.#options.companyId;
+    const usage = catalog.queries.find(
+      (query) =>
+        query.sourceEntityId === booked.owner &&
+        query.readModel?.capability.targetId === BOOKING_USAGE_CAPABILITY,
+    );
+    const field = usage?.readModel?.resultFields?.usage;
+    const live = usage &&
+      field && {
+        answer: await this.#options.runtime.queryGateway.invoke(view, {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId: usage.queryId,
+          arguments: withScope(
+            usage,
+            { recordId, usage: { live: true } },
+            company,
+          ),
+        }),
+      };
+    const read = live
+      ? BookingOwnerLiveSchema.safeParse(
+          live.answer.records[0]?.values[field ?? ''],
+        )
+      : null;
+    const booking =
+      read?.success && read.data.ownerRef.recordId === recordId
+        ? read.data.bookings.find((one) => one.slotId === slotId)
+        : undefined;
+    const given = isRecord(step.arguments) ? step.arguments : {};
+    if (
+      !booking?.resourceId ||
+      booking.groupId ||
+      booking.state !== 'inUse' ||
+      (given.bookingId !== undefined && given.bookingId !== booking.bookingId)
+    )
+      throw new ToolInputError(
+        `No ${noun} is handed over on this record that can be returned here. Nothing was planned.`,
+      );
+    const named = async (queryId: string | undefined, id: string) => {
+      const record =
+        queryId &&
+        (await readRecord(
+          this.#options.runtime,
+          view,
+          catalog,
+          queryId,
+          id,
+          company,
+        ).catch(() => null));
+      return record ? recordLabel(record) : null;
+    };
+    const unit = await named(
+      catalog.queries.find(
+        (query) =>
+          query.sourceEntityId === booked.booked &&
+          query.queryType === 'get' &&
+          !query.readModel,
+      )?.queryId,
+      booking.resourceId,
+    );
+    let moved;
+    try {
+      moved = await this.#options.runtime.operationGateway.previewUnitStock(
+        view as never,
+        operation.operationId,
+        recordId,
+        booking.bookingId,
+        company,
+      );
+    } catch (error) {
+      throw new ToolInputError(this.#failedStepText(error, operation));
+    }
+    const [item, from, to] = moved
+      ? await Promise.all(
+          [moved.item, moved.from, moved.to].map((one) =>
+            named(one.queryId, one.recordId),
+          ),
+        )
+      : [];
+    if (moved && !(item && from && to))
+      throw new ToolInputError(
+        'The person cannot see the item or the places this moves stock between, so it cannot be planned here.',
+      );
+    return {
+      ...step,
+      arguments: {
+        ...given,
+        bookingId: booking.bookingId,
+        bookingRevision: booking.revision,
+        ...(moved ? moved.arguments : {}),
+      },
+      returns: `returns ${unit ?? `a ${noun} the person cannot see`}${moved ? `; ${moved.quantity} ${moved.unit} of ${item!} moves from ${from!} to ${to!} in stock` : ''}`,
+    };
+  }
+
+  /**
    * MARK-SENT-1: the host, not the model, says which recorded send is taken
    * back, so the person reads it before saying yes; the database compares it
    * with the standing one.
@@ -2676,6 +2869,7 @@ export class OperationsAgentSession {
         // between two steps stops the plan before the next one runs.
         let changedTo: PlanRelease | null = null;
         let linesChanged: string | null = null;
+        let notWarned: string | null = null;
         const result = await this.#run(async (view) => {
           if (!sameRelease(releaseOf(view), plan.release)) {
             changedTo = releaseOf(view);
@@ -2723,6 +2917,16 @@ export class OperationsAgentSession {
               return null;
             }
           }
+          // BOOKING-EDGES-1: a warning nobody has read stops the move.
+          if (warnsBeforeMove(pinnedCatalog(view).operations, step.operation)) {
+            const unread = (
+              await this.#moveWarnings(view, step.operation, recordId)
+            ).filter((one) => !step.warnings?.includes(one));
+            if (unread.length) {
+              notWarned = `${unread.join(' ')} The person has not read this, so the step did not run. Plan again and ask them.`;
+              return null;
+            }
+          }
           signal?.throwIfAborted();
           return this.#options.runtime.operationGateway.invoke(
             view,
@@ -2749,10 +2953,14 @@ export class OperationsAgentSession {
                 step.operation.booking?.bindingVersion === 'booking.exactSet/v1'
                 ? this.#options.companyId
                 : undefined,
+              // Only a person's own yes covers what the step opens.
+              plan.approvedByPerson && step.opening
+                ? { entityId: step.opening.entityId, moves: step.opening.moves }
+                : undefined,
             ),
           );
         }, plan.approvedByPerson);
-        if (changedTo || linesChanged || !result) {
+        if (changedTo || linesChanged || notWarned || !result) {
           stopped = true;
           releaseChanged = changedTo;
           results.push({
@@ -2763,6 +2971,7 @@ export class OperationsAgentSession {
             revision: null,
             error:
               linesChanged ??
+              notWarned ??
               'the active release changed before this step; it did not run',
           });
           continue;
@@ -3233,6 +3442,17 @@ function relationIds(catalog: PinnedCatalog): readonly string[] {
  * An execution's receipt. Values are the execution's own read-back, or, for a
  * replay, `fresh` reads made now (a step missing from it shows no values).
  */
+/** Does the owner want a person warned of something before this move? */
+const warnsBeforeMove = (
+  catalog: readonly RegisteredOperationDefinition[],
+  operation: RegisteredOperationDefinition,
+): boolean =>
+  letsGoOfOthers(catalog, operation) ||
+  (operation.effect.kind === 'transitionStateEffect' &&
+    operation.effect.conditions?.some((c) => c.otherwise === 'warn') === true);
+const warningsOf = (step: PlanStep | undefined) =>
+  step?.warnings?.length ? { warnings: step.warnings } : {};
+
 function executionReport(
   plan: StoredPlan,
   fresh?: ReadonlyMap<number, Record<string, ImmutableJsonValue>>,
@@ -3245,6 +3465,8 @@ function executionReport(
       step: result.step,
       operationId: result.operationId,
       outcome: result.outcome,
+      // BOOKING-EDGES-1: the receipt keeps what the person was warned of.
+      ...warningsOf(plan.steps[result.step - 1]),
       ...(result.recordId ? { recordId: result.recordId } : {}),
       ...(result.error ? { error: result.error } : {}),
       ...(fresh
@@ -3532,6 +3754,9 @@ function planDigest(
                 grant: step.issue.grant,
               }
             : {}),
+          ...(step.warnings ? { warnings: step.warnings } : {}),
+          ...(step.opening ? { opening: step.opening } : {}),
+          ...(step.returns ? { returns: step.returns } : {}),
           values: step.values ?? null,
           relations: step.relations ?? null,
           patch: step.patch ?? null,

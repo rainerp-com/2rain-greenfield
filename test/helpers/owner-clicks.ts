@@ -388,6 +388,22 @@ export function ownerClicks(
       assert.deepEqual(problems, [], 'the browser reported problems ' + where);
     },
     problems: () => [...problems],
+    /**
+     * BOOKING-EDGES-1: a step that must be refused with a sentence. What the
+     * browser reports of it is taken out only when every report is that 422,
+     * and there has to be one.
+     */
+    async refused(run: () => Promise<void>) {
+      const before = problems.length;
+      await run();
+      const reports = problems.splice(before);
+      assert.ok(reports.length > 0, 'the step was not refused');
+      for (const report of reports)
+        assert.match(
+          report,
+          /^answered 422 |^console error: Failed to load resource: the server responded with a status of 422 /u,
+        );
+    },
     /** The ERP requests the page sent since the last call, as method + path. */
     takeRequests() {
       return sent.splice(0);

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-286 (estimate 150 s)
+// postgres-suite: postgres-301 (estimate 150 s)
 /**
  * HOLDS-HOME-1 on PostgreSQL, through the Customize service an owner uses, in
  * a release without sales orders and so without a hold's link to their lines:

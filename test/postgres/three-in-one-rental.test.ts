@@ -154,7 +154,8 @@ test('the same company rents a unit out and back, billed once, its deposit used 
       // PLACE FOR BOOKED-STAGES-1: billing by stage of the booking.
       assert.match(
         await task(o, 'Generate charges'),
-        /Total CAD 50\.00\./u,
+        // BOOKING-EDGES-1 (N5): out and back, beside the agreed time.
+        /Total CAD 50\.00\. .*\(agreed \S+ \S+\)/u,
         'the rental was not billed for the time it was out',
       );
       assert.match(

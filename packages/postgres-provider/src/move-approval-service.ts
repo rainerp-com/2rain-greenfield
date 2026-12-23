@@ -62,7 +62,11 @@ import {
   rowImage,
   stagedChangeApplication,
 } from './move-approval.js';
-import { approvalLinkedSteps, approvedSteps } from './approval-linked-step.js';
+import {
+  approvalLinkedSteps,
+  approvedSteps,
+  boundSteps,
+} from './approval-linked-step.js';
 import {
   approvalStepsReadable,
   type ApprovalLinkedStep,
@@ -256,7 +260,13 @@ async function resolvedMoveArgumentsDigest(
   authorizeCompany: (company: ImmutableJsonValue) => Promise<unknown>,
 ): Promise<string> {
   const patch = moveDateTimeArguments(entity, input.arguments);
-  const steps = approvedSteps(definition);
+  const steps = await boundSteps(
+    client,
+    storage,
+    view,
+    definition,
+    input.recordId,
+  );
   if (!Object.keys(patch).length)
     return approvalArgumentsDigest('move', input, undefined, steps);
   const company = entity.legalEntity

@@ -14,6 +14,7 @@ import type {
 } from '@north-star/runtime/request-runtime-view';
 import {
   moveDeclaresLinkedStep,
+  moveLinkedStepWhere,
   requiresIssueReview,
   evaluateRegisteredOperationPrecondition,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
@@ -379,7 +380,7 @@ export async function boardSlots(c: BoardContext, focusRecordId?: string) {
                     ? recordMoves(c, r, doors)
                         .map(
                           (m) =>
-                            `<a data-linked-step-door href="${h(recordHref)}">Open ${h(title)} to ${h(c.moveLabel(m))}; this also does a step on the record it links to</a>`,
+                            `<a data-linked-step-door href="${h(recordHref)}">Open ${h(title)} to ${h(c.moveLabel(m))}; this also does ${h(moveLinkedStepWhere(c.view, m.operationId))}</a>`,
                         )
                         .join('')
                     : '');
@@ -437,7 +438,7 @@ export async function boardTask(
   c: BoardContext,
   form: SurfaceRuntimeSubmission,
   /** What a person reads above Confirm when the card still holds money. */
-  heldWarning: () => Promise<string | undefined>,
+  heldWarning: (operationId: string) => Promise<string | undefined>,
 ): Promise<BoardTaskResult> {
   const { body } = c.board;
   const stages = c.stages;
@@ -547,7 +548,7 @@ export async function boardTask(
             ),
           )
         : null;
-    const warning = await heldWarning();
+    const warning = await heldWarning(operation.operationId);
     return task(
       `<p>${h(c.moveLabel(move))} moves ${title} from ${h(start)} to ${h(stages.find((s) => s.stateId === move.toStateId)!.label)}.</p>` +
         (warning ? `<p role="alert" data-held-money>${h(warning)}</p>` : '') +

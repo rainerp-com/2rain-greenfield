@@ -1043,12 +1043,15 @@ export function trustedContextForRequestRuntimeView(
 export async function issueRecordWriterChildView(
   parent: RequestRuntimeView,
   host: typeof recordWriterHost,
+  /** STEPS-1: derived from the press and the step; absent, a new one. */
+  requestId?: string,
 ) {
   if (host !== recordWriterHost)
     throw new TypeError('Record writer host required');
   const identity = trustedContextForRequestRuntimeView(parent);
   const context = await new AuthenticatedRequestEntryAdapter(
     async () => identity,
+    requestId === undefined ? undefined : () => requestId,
   ).enter({});
   const child = Object.freeze({ ...parent, requestId: context.requestId });
   issuedViews.add(child);

@@ -486,15 +486,17 @@ test(
             });
             const parts = async () =>
               ((await panel()).totals as Json[]).map((x) => x.parts);
+            // Read, then undone: the tests after this one find no later cost.
+            const reached = await parts();
+            await costs.undo(bill, added.id);
             assert.deepEqual(
-              [added.plan.gone, await parts()],
+              [added.plan.gone, reached],
               [
                 [{ entity, record: recordId, amount: String(gone) }],
                 [((1500 + gone) / 100).toFixed(2)],
               ],
               'the later cost did not reach the record',
             );
-            await costs.undo(bill, added.id);
             assert.deepEqual(await parts(), ['15.00']);
           },
         );

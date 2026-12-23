@@ -206,8 +206,8 @@
       "name": "lowered-hold-outside-stock-lock",
       "file": "packages/postgres-provider/src/line-stock-hold.ts",
       "claim": "A line that holds less is written under the stock lock every slip takes first, both ways round: without it the two would count one place at once.",
-      "original": "  const cols = holdColumns(target);\n  if (!cols) return;\n  const { rows } = await client.query<{\n    company: string;\n    item: string;\n    location: string;",
-      "replacement": "  const cols = holdColumns(target);\n  if (!cols || by === 'line') return;\n  const { rows } = await client.query<{\n    company: string;\n    item: string;\n    location: string;",
+      "original": "  if (!cols) return [];\n  const { rows } = await client.query<{",
+      "replacement": "  if (!cols || by === 'line') return [];\n  const { rows } = await client.query<{",
       "test": {
         "files": ["test/postgres/part-for-record-races.test.ts"],
         "namePattern": "^PART-FOR-JOB-1: two people at one moment never hold or order one thing twice$"
@@ -314,7 +314,7 @@
     },
     {
       "name": "rollback-counts-every-hold",
-      "file": "db/migrations/0263_holds_without_order_link.sql",
+      "file": "db/migrations/0269_holds_without_order_link.sql",
       "claim": "Where the design before holds by its own moves, only what arrived counts: were every hold counted, a shop that holds stock could never undo the change.",
       "original": "            AND ($6 IS NOT TRUE OR h.%6$I=''Held when it arrived'')'",
       "replacement": "            AND ($6 IS NOT TRUE OR h.%6$I=''Held when it arrived'' OR true)'",

@@ -754,13 +754,12 @@ async function freeAt(
   return fulfillmentQuantity(onHand.rows[0]!.quantity) - reserved;
 }
 
-async function lockIdentities(
-  client: PoolClient,
+function identitiesOf(
   scope: Scope,
   company: string,
   lines: readonly HoldLine[],
-): Promise<void> {
-  const identities: ScopedStockIdentityV1[] = lines.flatMap((l) =>
+): ScopedStockIdentityV1[] {
+  return lines.flatMap((l) =>
     l.item && l.location
       ? [
           {
@@ -773,7 +772,24 @@ async function lockIdentities(
         ]
       : [],
   );
+}
+
+/** Every stock identity lock of a hold is taken here, in one sorted plan. */
+async function lockAll(
+  client: PoolClient,
+  identities: readonly ScopedStockIdentityV1[],
+): Promise<void> {
   if (identities.length) await acquireStockIdentityLocks(client, identities);
+}
+
+async function lockIdentities(
+  client: PoolClient,
+  scope: Scope,
+  company: string,
+  lines: readonly HoldLine[],
+): Promise<void> {
+  const identities = identitiesOf(scope, company, lines);
+  await lockAll(client, identities);
 }
 
 /**
@@ -843,50 +859,76 @@ export async function lineStockHoldIdentities(
   client: PoolClient,
   target: StorageTargetPayloadV1,
   catalog: unknown,
-  write: Pick<
+  /** STEPS-1: every record's move the press makes, locked in one plan. */
+  writes: readonly Pick<
     HoldWrite,
     'operationId' | 'effectKind' | 'entityId' | 'recordId'
-  >,
+  >[],
   scope: Scope,
 ): Promise<void> {
-  // PART-FOR-JOB-1: a line that can hold less after its write.
-  if (
-    write.effectKind !== 'createRecordEffect' &&
-    holdsArrivalsFor(catalog, write.entityId)
-  )
-    return lockHeld(client, target, 'line', write.recordId, scope);
-  // An edit of the record itself, which calculates its lines again: one lock
-  // for all they hold, before the record's row, as a receipt and a slip do.
-  if (write.effectKind === 'updateRecordEffect')
-    return lockHeld(client, target, 'record', write.recordId, scope);
-  if (write.effectKind !== 'transitionStateEffect') return;
-  const placing = holdingBindings(catalog).filter(
-    ({ binding, approvedMoves }) =>
-      binding.host.entity === write.entityId &&
-      (binding.host.hold.placeMoves.includes(write.operationId) ||
-        approvedMoves.includes(write.operationId)),
-  );
-  if (!placing.length || !holdColumns(target)) return;
-  const storage = new LineStockStorage(target);
-  for (const { binding } of placing) {
-    const host = storage.entity(binding.host.entity);
-    const companies = await client.query<{ company: string }>(
-      `SELECT ${storage.company(host)}::text AS company FROM ${storage.table(host)}
-        WHERE ${storage.id(host)} = $1`,
-      [write.recordId],
-    );
-    for (const { company } of companies.rows) {
-      const { lines } = await readLines(
-        client,
-        target,
-        storage,
-        binding,
-        write.recordId,
-        company,
+  const identities: ScopedStockIdentityV1[] = [];
+  for (const write of writes) {
+    // PART-FOR-JOB-1: a line that can hold less after its write.
+    if (
+      write.effectKind !== 'createRecordEffect' &&
+      holdsArrivalsFor(catalog, write.entityId)
+    ) {
+      identities.push(
+        ...(await heldIdentities(
+          client,
+          target,
+          'line',
+          write.recordId,
+          scope,
+        )),
       );
-      await lockIdentities(client, scope, company, lines);
+      continue;
+    }
+    // An edit of the record itself, which calculates its lines again: one lock
+    // for all they hold, before the record's row, as a receipt and a slip do.
+    if (write.effectKind === 'updateRecordEffect') {
+      identities.push(
+        ...(await heldIdentities(
+          client,
+          target,
+          'record',
+          write.recordId,
+          scope,
+        )),
+      );
+      continue;
+    }
+    if (write.effectKind !== 'transitionStateEffect') continue;
+    const placing = holdingBindings(catalog).filter(
+      ({ binding, approvedMoves }) =>
+        binding.host.entity === write.entityId &&
+        (binding.host.hold.placeMoves.includes(write.operationId) ||
+          approvedMoves.includes(write.operationId)),
+    );
+    if (!placing.length || !holdColumns(target)) continue;
+    const storage = new LineStockStorage(target);
+    for (const { binding } of placing) {
+      const host = storage.entity(binding.host.entity);
+      const companies = await client.query<{ company: string }>(
+        `SELECT ${storage.company(host)}::text AS company FROM ${storage.table(host)}
+        WHERE ${storage.id(host)} = $1`,
+        [write.recordId],
+      );
+      for (const { company } of companies.rows) {
+        const { lines } = await readLines(
+          client,
+          target,
+          storage,
+          binding,
+          write.recordId,
+          company,
+        );
+        identities.push(...identitiesOf(scope, company, lines));
+      }
     }
   }
+  // Every record's locks in one sorted plan, never one record after another.
+  await lockAll(client, identities);
 }
 
 /**
@@ -902,8 +944,19 @@ async function lockHeld(
   id: string,
   scope: Scope,
 ): Promise<void> {
+  const identities = await heldIdentities(client, target, by, id, scope);
+  await lockAll(client, identities);
+}
+
+async function heldIdentities(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  by: 'line' | 'record',
+  id: string,
+  scope: Scope,
+): Promise<ScopedStockIdentityV1[]> {
   const cols = holdColumns(target);
-  if (!cols) return;
+  if (!cols) return [];
   const { rows } = await client.query<{
     company: string;
     item: string;
@@ -917,17 +970,13 @@ async function lockHeld(
         AND archived_at IS NULL`,
     [scope.tenantId, scope.environmentId, id, cols.active],
   );
-  if (rows.length)
-    await acquireStockIdentityLocks(
-      client,
-      rows.map((row) => ({
-        tenantId: scope.tenantId,
-        environmentId: scope.environmentId,
-        legalEntityId: row.company,
-        itemId: row.item,
-        locationId: row.location,
-      })),
-    );
+  return rows.map((row) => ({
+    tenantId: scope.tenantId,
+    environmentId: scope.environmentId,
+    legalEntityId: row.company,
+    itemId: row.item,
+    locationId: row.location,
+  }));
 }
 
 /**

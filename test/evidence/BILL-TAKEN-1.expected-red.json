@@ -722,8 +722,8 @@
       "name": "taken-line-total-any-route",
       "file": "packages/customization/src/apply.ts",
       "claim": "Whatever hands the change over, a new button without a line total is refused at design time in words.",
-      "original": "if (checkLinksOnLastChange && patches.length) {",
-      "replacement": "if (checkLinksOnLastChange && patches.length < 0) {",
+      "original": "if (!recorded && checkLinksOnLastChange && patches.length) {",
+      "replacement": "if (!recorded && checkLinksOnLastChange && patches.length < 0) {",
       "test": {
         "files": ["test/unit/taken-billing.test.ts"],
         "namePattern": "^(with several other amounts the line total is asked for, on every route)$"

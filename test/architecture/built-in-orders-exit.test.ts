@@ -64,7 +64,13 @@ const STEPS_THAT_FAIL: Readonly<Record<string, string>> = {
   'Time rates': `${COST}: no invoice to bill onto`,
   'Delivery fee': `${COST}: no invoice to bill onto`,
   'Deposits held': `${COST}: no payment to hold`,
+  'A job does not close while its unit is in repair': `${COST}: no jobs`,
   'Staff role Technician': `${COST}: no jobs`,
+  // Without the jobs one right has a shorter name, so the roles that ask for
+  // the longer one are not made, nor the approval that names a role.
+  'Staff role Rental approver': `${COST}: no jobs`,
+  'Staff role Rental clerk': `${COST}: no jobs`,
+  'The named role approves a rental quote': `${COST}: no such role`,
 };
 
 /** What an owner asks for that no step above uses, with the platform's words. */

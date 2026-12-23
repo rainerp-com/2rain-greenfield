@@ -232,3 +232,42 @@ test('the kinds of movement the last rule allows are 0250’s and the merge’s'
     before,
   );
 });
+
+/** BOOKING-EDGES-1 states two functions again: the merge's guard, which also
+ * asks what a record has, and the customer's answer, which also tells it. */
+const LATER: Readonly<Record<string, readonly (readonly [string, string])[]>> =
+  {
+    'platform.contact_decide': [],
+    'north_star_internal.require_record_archivable': [
+      [
+        ") SELECT jsonb_agg(jsonb_build_object('r',h.r,'why',(ARRAY['out','booked','clock','link','time','credit'])[h.rank]))",
+        ") SELECT jsonb_agg(jsonb_build_object('r',h.r,'why',(ARRAY['out','booked','clock','link','time','credit','held'])[h.rank]))",
+      ],
+      [
+        "THEN RAISE EXCEPTION 'merge.fixedAsset'; END IF; END $$",
+        "THEN RAISE EXCEPTION 'merge.fixedAsset'; END IF;",
+      ],
+    ],
+  };
+test('what record holds state again keeps every clause of the merge and of the customer’s answer', () => {
+  const file = FILES.find((f) => f.endsWith('_record_holds.sql'))!;
+  const seen = Object.fromEntries(
+    bodies(file)
+      .filter((one) => one.replaces)
+      .map(({ name, body }) => {
+        const now = lines(body);
+        return [
+          name,
+          lines(lastBefore(name, file)!.body)
+            .filter((line) => !now.includes(line))
+            .map((line) => [
+              line,
+              LATER[name]?.find(
+                ([was, stands]) => was === line && now.includes(stands),
+              )?.[1] ?? null,
+            ]),
+        ];
+      }),
+  );
+  assert.deepEqual(seen, LATER);
+});

@@ -22,6 +22,10 @@ import {
   TIME_ENTRIES_READ_BINDING,
 } from '@north-star/canonical-model';
 
+import {
+  endedAs,
+  RUNNING_CLOCK_MARKS,
+} from '../../canonical-model/src/record-fact.js';
 import type {
   ImmutableJsonValue,
   RequestRuntimeView,
@@ -55,9 +59,12 @@ import type {
 } from './capability-operation-executor-factory.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
+  withIdempotentRecordWrite,
+  withRecordWrite,
+} from './record-writer-transaction.js';
+import {
   withIdempotentTransaction,
   withTrustedRequestRead,
-  withTrustedRequestTransaction,
 } from './request-context.js';
 import type { TrustedActorEnvelopeIssuer } from './trust/trusted-actor-envelope.js';
 
@@ -167,7 +174,7 @@ class TimeCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
     // Discovery of the record's company for the gateway's company checks;
     // the writer reads it again under lock. Archived records are found: clock
     // out still works on them, and clock in refuses them in SQL (C13).
-    const scope = await withTrustedRequestTransaction(
+    const scope = await withRecordWrite(
       this.service.pool,
       request.context,
       (client) =>
@@ -225,7 +232,7 @@ class TimeCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
     )
       return refused();
     const actor = await this.service.actorIssuer.issue(request.context);
-    const result = await withIdempotentTransaction(
+    const result = await withIdempotentRecordWrite(
       this.service.pool,
       request.context,
       async (client) =>
@@ -361,12 +368,34 @@ export function timeEntriesReadModel(
           )
         ).rows[0]!.entries,
     );
+    // FACTS-1: a clock left running on a record that is over is said here, so
+    // the record's Time list and the person's own list both show it.
+    const ended = endedAs(
+      parsePinnedOperationCatalog(view.projections.operation.payload),
+      definition.sourceEntityId,
+      row.values,
+    );
+    const said =
+      ended && Array.isArray(entries)
+        ? (entries as unknown as readonly TimeEntryRow[]).map((entry) =>
+            entry.state === 'open'
+              ? {
+                  ...entry,
+                  marks: [...entry.marks, RUNNING_CLOCK_MARKS[ended]],
+                }
+              : entry,
+          )
+        : entries;
     return {
       ...result,
       records: [
         {
           ...row,
-          values: { ...row.values, [binding.resultFields.entries]: entries },
+          values: {
+            ...row.values,
+            [binding.resultFields.entries]:
+              said as unknown as ImmutableJsonValue,
+          },
         },
       ],
     };
