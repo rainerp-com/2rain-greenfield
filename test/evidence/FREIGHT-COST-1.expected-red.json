@@ -42,7 +42,7 @@
         {
           "file": "test/postgres/stock-cost-random.test.ts",
           "name": "stock value, cost of sales, clearing, expense and payables stay equal to an independent model over a random order",
-          "expected": "step 27 \\(freight\\)"
+          "expected": "step 6 \\(freight\\)"
         }
       ]
     },
@@ -571,6 +571,11 @@
           "file": "test/postgres/stock-cost-additions.test.ts",
           "name": "no goods carry a cost out before the day of that cost",
           "expected": "a take carried a cost before its day"
+        },
+        {
+          "file": "test/postgres/stock-cost-additions.test.ts",
+          "name": "a cost taken out again never leaves the stock below zero on a day between",
+          "expected": "stock stood below zero"
         },
         {
           "file": "test/postgres/stock-cost-back.test.ts",
