@@ -135,6 +135,7 @@ import {
 } from './conformance.js';
 import { compilerDiagnostic, finalizeDiagnostics } from './diagnostics.js';
 import { billingBindingProblem } from './billing.js';
+import { dueAgainProblem } from '../../canonical-model/src/due-again.js';
 import { documentGenerationProblems } from '../../canonical-model/src/document-generation.js';
 import {
   WorkflowGrantBindingError,
@@ -207,6 +208,7 @@ import {
 import { postingReaderMatches } from '../../canonical-model/src/document-posting-engines.js';
 import { timeClockDeclarationProblem } from '../../canonical-model/src/time-clock.js';
 import { workLogDeclarationProblem } from '../../canonical-model/src/work-log.js';
+import { stockCostDeclarationProblem } from '../../canonical-model/src/stock-cost.js';
 import { linkedStepProblem } from './linked-step-admission.js';
 import {
   compileLiteralFormulaRules,
@@ -674,6 +676,23 @@ function compileApplicationInternal(
       ],
       maximumDiagnostics,
     );
+  // FREIGHT-COST-1: a cost comes only from a supplier bill that posts.
+  const stockCostProblem = stockCostDeclarationProblem(packageRevision);
+  if (stockCostProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.operations',
+            stockCostProblem.subject,
+          ),
+          rule: stockCostProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
   // WORK-LOG: the blocks a release declares and their log reads.
   const workLogProblem = workLogDeclarationProblem(packageRevision);
   if (workLogProblem)
@@ -742,6 +761,23 @@ function compileApplicationInternal(
             generationProblem.operationId,
           ),
           rule: generationProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // SERVICE-DUE-1: the same check Customize apply calls.
+  const dueProblem = dueAgainProblem(packageRevision);
+  if (dueProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            `$.${dueProblem.block}`,
+            dueProblem.subject,
+          ),
+          rule: dueProblem.message,
         },
       ],
       maximumDiagnostics,

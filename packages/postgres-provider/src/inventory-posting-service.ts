@@ -1,6 +1,9 @@
 import type { StateWriter } from './record-state-move.js';
 import type { LegacyStockApproval } from './stock-accounting-approval.js';
-import { RETURN_VALUE_SENTENCE } from './document-stock-back-cost.js';
+import {
+  RETURN_VALUE_SENTENCE,
+  VOID_VALUE_SENTENCE,
+} from './document-stock-back-cost.js';
 import { readStockCosts } from './document-stock-cost-inputs.js';
 import type { FrozenCost } from './document-stock-cost.js';
 import type { CostMovement } from './inventory-valuation.js';
@@ -86,6 +89,7 @@ import {
 import type { Pool, PoolClient } from 'pg';
 
 import { INVENTORY_CONTRACT_V1 } from '../../domain/src/inventory/contracts.js';
+import { stockCostSentence } from '../../canonical-model/src/stock-cost.js';
 import {
   canonicalStockTrackingNumber,
   STOCK_TRACKING_NUMBER_MAX_LENGTH,
@@ -13211,6 +13215,12 @@ function baseUnitImmutableDetails(
 
 /** INV-BOOKS-RECEIVE refusals: nothing commits, and the person reads why. */
 const STOCK_BOOKS_REFUSALS: Readonly<Record<string, string>> = {
+  // FREIGHT-COST-1: an arrival whose goods carry a later cost.
+  'stockCost.receiptHasCost': stockCostSentence('stockCost.receiptHasCost')!,
+  'stockCost.returnLeavesCost': stockCostSentence(
+    'stockCost.returnLeavesCost',
+  )!,
+  'stockCost.voidLeavesCost': stockCostSentence('stockCost.voidLeavesCost')!,
   'billClaim.liveSettlement':
     'Void the bills linked to this receipt before reversing it.',
   'stockAccounting.beforeBooks':
@@ -13232,6 +13242,7 @@ const STOCK_BOOKS_REFUSALS: Readonly<Record<string, string>> = {
   'stockAccounting.returnClosed':
     'The books are closed for this day. Choose a day in an open period; nothing was changed.',
   'stockAccounting.returnValue': RETURN_VALUE_SENTENCE,
+  'stockAccounting.voidValue': VOID_VALUE_SENTENCE,
   'stockAccounting.returnBeforeBooks':
     'This arrival was received before stock was kept in the books.',
   'stockAccounting.returnOrderLine':
@@ -13289,9 +13300,13 @@ export function translateInventoryPostingError(error: unknown): unknown {
       'This company has enrolled in stock accounting. Valued stock posting is unavailable.',
     );
   }
+  const named = String(postgresErrorProperty(error, 'message'));
   const booksRefusal =
     code === 'P0001'
-      ? STOCK_BOOKS_REFUSALS[String(postgresErrorProperty(error, 'message'))]
+      ? // FREIGHT-COST-1: names the bill and the day its cost counts from.
+        named.startsWith('stockCost.beforeCost: ')
+        ? stockCostSentence(named)
+        : STOCK_BOOKS_REFUSALS[named]
       : undefined;
   if (booksRefusal)
     return postingError(

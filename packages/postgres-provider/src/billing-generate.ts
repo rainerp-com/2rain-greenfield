@@ -41,6 +41,14 @@ import {
   runDays,
   type BillingCover,
 } from '../../canonical-model/src/billing-cover.js';
+import {
+  readableRecordTypes,
+  readablePressNotes,
+  sayFor,
+  storedPressNotes,
+} from '../../runtime/src/press-notes.js';
+import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
+import { droppedWordsNotes, NOTHING_DROPPED } from './supplied-line-words.js';
 import { zoneOffsetSeconds } from '../../canonical-model/src/date-time-field.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
 import {
@@ -81,6 +89,8 @@ import {
   recordSuppliedLines,
   suppliedLineStates,
   writeSuppliedDraft,
+  type ReplacedLine,
+  type SuppliedClaims,
   type OpenItemIssueBinding,
 } from './open-item-capability-executor.js';
 import {
@@ -95,7 +105,7 @@ import {
   timeChargeWords,
   type RatedTime,
 } from '../../customization/src/rate-price-words.js';
-import { serviceUseFence } from './service-use-fence.js';
+import { serviceUseFence, serviceUseSameThings } from './service-use-fence.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 
@@ -153,6 +163,15 @@ const versionUnknown = (planId: string) =>
     `Nothing was drafted. This record was already billed under an earlier version of rate plan “${planId}”, for a charge its present version does not have, so billing it again could charge the same thing twice. ${voidingWords('those charges', 'some')}, or put the earlier billing rules back, then generate charges again.`,
   );
 
+/** INVOICE-WORDS-1: corrected words never make a drafted charge stale. */
+const claimsOf = (
+  view: SuppliedClaims['view'],
+  lines: readonly { readonly lineId: string; readonly lineRevision: number }[],
+): SuppliedClaims => ({
+  view,
+  at: new Map(lines.map((line) => [line.lineId, Number(line.lineRevision)])),
+});
+
 /** A charge of the record, as stored, under the plan that drafted it. */
 export type StoredCharge = StoredCoverage['lines'][number] & {
   readonly planId: string;
@@ -180,7 +199,12 @@ export const storedCharges = (
 export async function refuseChargedBefore(
   o: Pick<
     ChargeReviewReads,
-    'storage' | 'issued' | 'tenantScope' | 'onClient' | 'expectedRevision'
+    | 'storage'
+    | 'issued'
+    | 'tenantScope'
+    | 'onClient'
+    | 'expectedRevision'
+    | 'view'
   >,
   stored: readonly StoredCharge[],
   drafted: readonly ChargePlan[],
@@ -240,6 +264,7 @@ export async function refuseChargedBefore(
       o.issued,
       o.tenantScope,
       unsent.map((line) => line.lineId),
+      claimsOf(o.view, unsent),
     ),
   );
   /** A draft line that can still be sent as it was drafted. */
@@ -779,6 +804,7 @@ export async function reviewChargeBinding(
       issued,
       tenantScope,
       stored.lines.map((line) => line.lineId),
+      claimsOf(view, stored.lines),
     ),
   );
   // The quote under the caller's grants; then the review, first to
@@ -1109,6 +1135,43 @@ function chargeReasons(
   }
   return reasons;
 }
+/** INVOICE-WORDS-1: the withdrawn line of the same charge and period. */
+const replacedCharge = (
+  line: {
+    readonly componentId: string;
+    readonly occurrence: string;
+    readonly periodStart: string;
+    readonly periodEnd: string;
+  },
+  withdrawn: readonly string[],
+  stored: StoredCoverage['lines'],
+  quantity: string | undefined,
+  record: ReplacedLine['record'],
+  /** The earlier use cursors since which another thing was handed over. */
+  exchanged: ReadonlySet<string>,
+): ReplacedLine | undefined => {
+  const was = stored.filter(
+    (x) =>
+      withdrawn.includes(x.lineId) &&
+      x.componentId === line.componentId &&
+      x.occurrence === line.occurrence &&
+      Date.parse(x.periodStart) === Date.parse(line.periodStart) &&
+      Date.parse(x.periodEnd) === Date.parse(line.periodEnd),
+  );
+  return was.length === 1
+    ? {
+        lineId: was[0]!.lineId,
+        record,
+        bills:
+          was[0]!.fence.quantity === quantity &&
+          !exchanged.has(was[0]!.fence.cursor)
+            ? 'same'
+            : 'another',
+        // Its words are the rates used and why, never what is hired.
+        names: false,
+      }
+    : undefined;
+};
 /** EARLY-OUT-1: a plan whose service starts at an early hand-over. */
 const chargesFromHandOver = (plan: ChargePlan) =>
   billingEvidenceQuery(plan.bindings?.arrearsSource)?.earlyHandOver ===
@@ -1506,6 +1569,13 @@ function generateExecutor(
         tenantId: r.context.tenantId,
         environmentId: r.context.environmentId,
       };
+      // INVOICE-WORDS-1: asked before the transaction opens, as Bill does.
+      const linesReadable = await readableRecordTypes(
+        r.view,
+        ctx.queryGateway,
+        company,
+        [issued.item.lines!.entityId],
+      );
       const mutation = new PostgresTrustService(
         ctx.pool,
       ).executeIdempotentAcceptedMutation(
@@ -1642,6 +1712,7 @@ function generateExecutor(
             const fact = (
               await billingPageFacts(
                 client,
+                r.view,
                 storage,
                 issued,
                 tenantScope,
@@ -1725,6 +1796,7 @@ function generateExecutor(
           }
           const status = drafting.length ? 'draft' : 'nothingDue';
           let documentId: string | null = null;
+          let dropped = NOTHING_DROPPED;
           let afterReceipt;
           if (drafting.length) {
             // Fix 4: only a live draft of the same counterparty, currency and
@@ -1792,8 +1864,42 @@ function generateExecutor(
                 ),
               ),
             ];
+            // INVOICE-WORDS-1: another machine handed over for the first one
+            // leaves the billed record as it was; the use record tells.
+            const exchanged = new Map<string, Set<string>>();
+            for (const { plan, reviewed, set, storedLines } of supplies) {
+              const { use } = reviewed;
+              const since = new Set<string>();
+              exchanged.set(plan.id, since);
+              for (const cursor of new Set(
+                !use
+                  ? []
+                  : storedLines
+                      .filter((line) => set.withdraw.includes(line.lineId))
+                      .map((line) => line.fence.cursor)
+                      .filter((cursor) => cursor !== use.cursor),
+              ))
+                if (
+                  !(await serviceUseSameThings(use!.binding)?.(
+                    client,
+                    r.view.release.releaseId,
+                    r.view.pointer.fence,
+                    use!,
+                    cursor,
+                  ))
+                )
+                  since.add(cursor);
+            }
             const supplied = supplies.flatMap(
-              ({ plan, classify, lines, reasons }) =>
+              ({
+                plan,
+                classify,
+                lines,
+                reasons,
+                set,
+                storedLines,
+                quantity,
+              }) =>
                 lines.map((line) => {
                   const { roleId, taxCode } = classify(line.componentId);
                   // A blank stored code is refused by name, nothing drafted.
@@ -1802,6 +1908,18 @@ function generateExecutor(
                   return {
                     lineId: line.lineId,
                     cents: line.cents,
+                    replaces: replacedCharge(
+                      line,
+                      set.withdraw,
+                      storedLines,
+                      quantity,
+                      {
+                        entityId: entity.entityId,
+                        recordId,
+                        revision: current.revision,
+                      },
+                      exchanged.get(plan.id)!,
+                    ),
                     ...(roleId !== undefined && { roleId }),
                     ...(taxCode !== undefined && { taxCode }),
                     ...(wordsFields.length && {
@@ -1831,7 +1949,13 @@ function generateExecutor(
               }),
               lines: supplied,
               withdraw,
+              claims: claimsOf(
+                r.view,
+                supplies.flatMap(({ storedLines }) => storedLines),
+              ),
             });
+            dropped = written.wordsDropped;
+            const { said } = written;
             documentId = written.documentId;
             // The sources, after the draft header (the document core's lock
             // order: header, sources, then service-use cursors).
@@ -1928,6 +2052,7 @@ function generateExecutor(
                 supplier: BILLING_GENERATE_CAPABILITY,
                 operationId: r.definition.operationId,
                 requestKey: r.idempotencyKey,
+                said,
                 rows: supplies.flatMap(({ plan, lines, sources, reviewed }) =>
                   lines.map((line) => ({
                     legalEntityId: company,
@@ -1983,7 +2108,18 @@ function generateExecutor(
             }),
           };
           return {
-            mutationResult: { recordId, status, documentId },
+            mutationResult: {
+              recordId,
+              status,
+              documentId,
+              ...((dropped.anew.length || dropped.gone.length) &&
+                storedPressNotes(
+                  sayFor(
+                    droppedWordsNotes(dropped, issued.item.lines!.entityId),
+                    linesReadable,
+                  ),
+                )),
+            },
             ...(afterReceipt && { afterReceipt }),
             command: {
               actionId: r.definition.operationId,
@@ -2054,6 +2190,15 @@ function generateExecutor(
         operationId: r.definition.operationId,
         outcome: 'succeeded',
         readBack,
+        // Only a press that has something to say carries a result.
+        ...(trust.mutationResult.notes && {
+          capabilityResult: (await readablePressNotes(
+            r.view,
+            ctx.queryGateway,
+            company,
+            trust.mutationResult as unknown as ImmutableJsonValue,
+          ))!,
+        }),
         trust: {
           changeDocumentId: trust.changeDocumentId,
           domainEventId: trust.domainEventId,

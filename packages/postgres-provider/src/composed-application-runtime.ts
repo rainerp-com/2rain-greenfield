@@ -7,6 +7,7 @@ import { PostgresRecordImportGateway } from './record-import-jobs.js';
 import type { RecordImportGateway } from '../../runtime/src/record-import.js';
 import type { RecordApprovalGateway } from '../../runtime/src/record-approvals.js';
 import type { TimeClockGateway } from './time-clock.js';
+import type { DueAgainGateway } from './due-again-read.js';
 import type { OpenAccountsGateway } from './open-accounts.js';
 import type { RecordMergeGateway } from './record-merge.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
@@ -156,6 +157,7 @@ import {
 import { bankDepositTaskInputReview } from './bank-deposit-review.js';
 import { intercompanyTaskInputReview } from './intercompany-review.js';
 import { fixedAssetTaskInputReview } from './fixed-asset-review.js';
+import { stockCostTaskInputReview } from './stock-cost-review.js';
 import { stockSetupTaskInputReview } from './stock-setup-review.js';
 import { supplierReturnReview } from './supplier-return-review.js';
 import {
@@ -164,6 +166,7 @@ import {
   composedTaskInputReview,
 } from './bank-completion-review.js';
 import { chargesSoFar } from './charge-so-far.js';
+import { returnCreditRead } from './docgen-credit.js';
 import { unbilledLinesRead } from './unbilled-lines-read.js';
 import { documentSendReader } from './document-send.js';
 import {
@@ -304,6 +307,8 @@ export interface ComposedApplicationRuntime {
   readonly timeClock: TimeClockGateway;
   /** AGEING-STATEMENTS-1: who owes what at a day, and one account's statement. */
   readonly openAccounts: OpenAccountsGateway;
+  /** SERVICE-DUE-1: what is due again, worked out when read. */
+  readonly dueAgain: DueAgainGateway;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
   readonly recordMerges: RecordMergeGateway;
   /** WORK-LOG: the viewer's display name. */
@@ -313,6 +318,8 @@ export interface ComposedApplicationRuntime {
   /** RENTAL-FORMS-1: the price form of a record a rate plan bills. */
   readonly ratePrices: ReturnType<typeof ratePrices>;
   readonly chargesSoFar: ReturnType<typeof chargesSoFar>;
+  /** RETURN-CREDIT-1: billed goods that came back, on the pages. */
+  readonly returnCredit: ReturnType<typeof returnCreditRead>;
   /** MARK-SENT-1: what was recorded about sending an issued document. */
   readonly documentSends: ReturnType<typeof documentSendReader>;
   /** REPAIR-EDGES-1: a bill's stored link to its source, read both ways. */
@@ -589,6 +596,7 @@ export async function createComposedApplicationRuntime(
       timeClock,
       viewer,
       openAccounts,
+      dueAgain,
       recordMerges,
     } = composeServingGateways(
       runtimePool,
@@ -648,6 +656,7 @@ export async function createComposedApplicationRuntime(
       timeClock,
       viewer,
       openAccounts,
+      dueAgain,
       recordMerges,
       taskInputReview: composedTaskInputReview(
         stockSetupTaskInputReview(runtimePool),
@@ -656,10 +665,21 @@ export async function createComposedApplicationRuntime(
         bankDepositTaskInputReview(runtimePool),
         intercompanyTaskInputReview(runtimePool),
         fixedAssetTaskInputReview(runtimePool),
+        stockCostTaskInputReview(runtimePool),
         supplierReturnReview(runtimePool, queryGateway),
       ),
       ratePrices: ratePrices(runtimePool),
       chargesSoFar: chargesSoFar(runtimePool, queryGateway),
+      returnCredit: returnCreditRead(
+        runtimePool,
+        queryGateway,
+        async (view, operationId, company) =>
+          (await operationGateway.previewTaskEligibility(
+            view as never,
+            [operationId],
+            company,
+          )) === 'eligible',
+      ),
       documentSends: documentSendReader(runtimePool, queryGateway),
       recordInvoiced: recordInvoicedRead(
         queryGateway,

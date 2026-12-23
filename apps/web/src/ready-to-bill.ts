@@ -19,6 +19,7 @@ import {
   moneyText,
   readDeclaredListState,
 } from './list-declaration.js';
+import type { PressNotes } from './press-notes.js';
 import { withheldListNames } from './withheld-names.js';
 
 /**
@@ -225,4 +226,6 @@ export interface PressOutcome {
   /** The amount billed, or null when it was refused. */
   readonly billed: string | null;
   readonly reason: string;
+  /** What the press said, as this person may read it (`pressNotes`). */
+  readonly notes?: PressNotes;
 }

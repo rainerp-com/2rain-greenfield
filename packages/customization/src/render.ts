@@ -16,6 +16,12 @@ import {
 } from './guard-move.js';
 import { editLimitChanges, RECEIPT_NAMES } from './signed-terms.js';
 import { signedMoveGuards } from '../../canonical-model/src/formula-validation-bindings.js';
+import type { DocumentGenerationLineWords } from '../../canonical-model/src/document-generation-schema.js';
+import {
+  declaresLineWords,
+  draftNameField,
+  draftNameSentence,
+} from '../../canonical-model/src/line-words.js';
 import { lifecycleStateField } from './booking-rules.js';
 import { postingRoleLabel } from './open-item-posting.js';
 import { bindingNameOf, bindingWords } from './billing-binding.js';
@@ -23,6 +29,8 @@ import {
   billedAmountWords,
   chosenDiscounts,
   otherAmounts,
+  takenAmountWords,
+  takenLineTotals,
 } from './priced-bill-copies.js';
 import { emptyStockLinks } from './booking-slot-stock.js';
 import {
@@ -31,6 +39,7 @@ import {
 } from './booking-slot-exchange.js';
 import { approvedStepSentences } from './approved-step-words.js';
 import { relationLabels } from './relation-labels.js';
+import { RETURN_CREDIT_SENTENCE } from './return-credit-draft.js';
 import { formulaText } from './formula-text.js';
 import type { DerivedValueTerm } from './derived-value.js';
 import {
@@ -48,6 +57,7 @@ import {
 import type {
   DocumentGenerationDeclaration,
   DocumentGenerationRelationLines,
+  DocumentGenerationTakenLines,
   PostingRuleDeclaration,
 } from '@north-star/canonical-model';
 import {
@@ -101,7 +111,9 @@ import {
   olderRecordsBillingSentence,
 } from './existing-record-cautions.js';
 import { stockActionStopSentences } from './stock-action-meaning.js';
+import { stockCostChangeSentences } from './stock-cost-words.js';
 import { lineFillSentences } from './line-fill.js';
+import { dueAgainChangeSentences } from './due-again-offers.js';
 import { lineStockChangeSentences } from './line-stock-edit-draft.js';
 import { timeClockChangeSentences } from './time-clock.js';
 import { workLogChangeSentences } from './work-log.js';
@@ -662,6 +674,9 @@ export function renderReleaseDiff(input: {
   for (const sentence of structureSentences(from, to)) lines.push(sentence);
   // BOM-5: lines that count toward stock planning (declareItemFlow).
   for (const sentence of itemFlowSentences(from, to)) lines.push(sentence);
+  // FREIGHT-COST-1: a bill whose costs a person may add to stock.
+  for (const sentence of stockCostChangeSentences(from, to))
+    lines.push(sentence);
   // TIME-CLOCK slice 1: a time block (addTimeEntries) and the business's
   // time rules (setTimeClockRules), each on its own line.
   for (const sentence of timeClockChangeSentences(from, to))
@@ -670,6 +685,12 @@ export function renderReleaseDiff(input: {
   for (const sentence of workLogChangeSentences(from, to)) lines.push(sentence);
   // BOOKING-SLOT-UI slice 3: when each booking role may be booked.
   for (const sentence of bookingStatesChangeSentences(from, to))
+    lines.push(sentence);
+  // SERVICE-DUE-1: meter readings and what is due again.
+  for (const sentence of dueAgainChangeSentences(
+    from as unknown as Json,
+    to as unknown as Json,
+  ))
     lines.push(sentence);
   // BOM-1: a fill of a record's lines from a linked record (declareLineFill).
   for (const sentence of lineFillChangeSentences(from, to))
@@ -1046,14 +1067,19 @@ export function renderReleaseDiff(input: {
   }
   // X5-DOCGEN: a button that raises one record from another.
   for (const generation of to.documentGenerations ?? []) {
-    if (
-      from.documentGenerations?.some(
-        (g) => g.operationId === generation.operationId,
-      )
-    )
+    const before = from.documentGenerations?.find(
+      (g) => g.operationId === generation.operationId,
+    );
+    if (before) {
+      lines.push(
+        ...changedWordsSentences(to, before, generation),
+        ...changedDraftName(from, to, before, generation),
+      );
       continue;
+    }
     lines.push(documentGenerationSentence(to, generation));
   }
+  lines.push(...laterAmountSentences(from, to));
   // BUILDER-EXISTING-1: the same for records of a type already in use.
   lines.push(...existingRecordSentences(from, to));
   // BILL-LINES-STAGE-1: in which stages it is billed, when no one chose them.
@@ -3686,16 +3712,23 @@ function structureSentences(from: DiffDefinition, to: DiffDefinition) {
  */
 function pricedBillWords(
   to: DiffDefinition,
-  lines: DocumentGenerationRelationLines,
+  lines: DocumentGenerationRelationLines | DocumentGenerationTakenLines,
   document: string,
   named: (id: string) => string,
 ): string {
   const def = to as unknown as VersionedNormalizedApplicationPackage;
-  const priced = chosenDiscounts(def, lines.copy);
-  const others = billedAmountWords(
-    named(lines.amountFieldId),
-    otherAmounts(def, lines.amountFieldId).map(named),
-  );
+  // BILL-TAKEN-1: what was taken never goes onto a document that prices it.
+  const priced =
+    lines.kind === 'taken' ? null : chosenDiscounts(def, lines.copy);
+  const amountFieldId =
+    lines.kind === 'taken' ? lines.priceFieldId : lines.amountFieldId;
+  const others =
+    lines.kind === 'taken'
+      ? ''
+      : billedAmountWords(
+          named(amountFieldId),
+          otherAmounts(def, amountFieldId).map(named),
+        );
   const discounted =
     pricingBehind(
       (
@@ -3703,12 +3736,12 @@ function pricedBillWords(
           derivedDecimals?: readonly DerivedDecimalDeclaration[];
         }
       ).derivedDecimals ?? [],
-      lines.amountFieldId,
+      amountFieldId,
     ).length > 0;
   return (
     (priced
       ? `${document} works out each line's amount with its own pricing from the copied values, once, rounded half to even. ` +
-        `That must equal the line's own ${named(lines.amountFieldId)} to the cent; a line where it does not is not billed, and the press names both figures. ` +
+        `That must equal the line's own ${named(amountFieldId)} to the cent; a line where it does not is not billed, and the press names both figures. ` +
         priced
           .map(({ into, from }) =>
             from === undefined
@@ -3724,6 +3757,59 @@ function pricedBillWords(
   );
 }
 
+/** INVOICE-WORDS-1: what each drafted line says, for the approver. */
+function lineSays(
+  words: DocumentGenerationLineWords | undefined,
+  named: (id: string) => string,
+): string {
+  if (!words) return '';
+  const from = [
+    ...(words.ownFieldId ? [`its own ${named(words.ownFieldId)}`] : []),
+    ...(words.link
+      ? [
+          `${words.ownFieldId ? 'when that is blank, ' : ''}the ${named(words.link.nameFieldId)}${words.link.codeFieldId ? ` and ${named(words.link.codeFieldId)}` : ''} of its ${named(words.link.relationId)}`,
+        ]
+      : []),
+  ].join(', or, ');
+  return `, saying in ${named(words.toFieldId)} what is billed: ${from}`;
+}
+const WORDS_RULE =
+  'Those words are a copy of that moment: the customer reads them on the invoice, its PDF and its link, a person may correct them before the invoice is issued, and they never change after. A name the person pressing may not read is left out. ';
+const wordsRule = (words: DocumentGenerationLineWords | undefined) =>
+  words ? WORDS_RULE : '';
+
+/**
+ * BILL-TAKEN-1 (review round 3): an amount added to lines that a published
+ * button already bills by what was taken. That button names its line total,
+ * so the new amount is not compared; the approver of the field reads it.
+ */
+function laterAmountSentences(from: DiffDefinition, to: DiffDefinition) {
+  return (to.documentGenerations ?? []).flatMap((button) => {
+    const { target } = button;
+    if (target.kind !== 'bill' || target.lines.kind !== 'taken') return [];
+    const { priceFieldId, totalFieldId } = target.lines;
+    const table = to.fields.find((f) => f.fieldId === priceFieldId)?.entity;
+    const amounts = (definition: DiffDefinition) =>
+      takenLineTotals(
+        definition,
+        String((table as Json | undefined)?.targetId),
+        priceFieldId,
+      );
+    const before = new Set(amounts(from).map((t) => t.id));
+    const added = amounts(to).filter((t) => !before.has(t.id));
+    const total = amounts(to).find((t) => t.id === totalFieldId);
+    return total &&
+      added.length &&
+      from.documentGenerations?.some(
+        (g) => g.operationId === button.operationId,
+      )
+      ? [
+          `“${button.label}” compares what it bills with “${total.label}” only. ${added.map((t) => `“${t.label}”`).join(' and ')} on the same line ${added.length > 1 ? 'are' : 'is'} not compared and not billed: a total agreed there is not found by that button.`,
+        ]
+      : [];
+  });
+}
+
 /**
  * BUILDER-EXISTING-1 (review N1-N4): a type in use gains billing of lines it
  * already has, or the cost of its takes. The approver reads what the author
@@ -3735,19 +3821,24 @@ function existingRecordSentences(from: DiffDefinition, to: DiffDefinition) {
     const { target } = button;
     if (
       target.kind !== 'bill' ||
-      target.lines.kind !== 'relation' ||
+      target.lines.kind === 'time' ||
       from.documentGenerations?.some(
         (g) => g.operationId === button.operationId,
       ) ||
       !from.relations?.some(
         (r) =>
-          target.lines.kind === 'relation' &&
+          target.lines.kind !== 'time' &&
           r.relationId === target.lines.relationId,
       )
     )
       continue;
     out.add(
-      olderRecordsBillingSentence(to, button.sourceEntityId, button.label),
+      olderRecordsBillingSentence(
+        to,
+        button.sourceEntityId,
+        button.label,
+        target.lines.kind === 'taken',
+      ),
     );
     // A button with its own states waits for them; this one does not.
     if (!button.gateStateIds?.length)
@@ -3755,6 +3846,73 @@ function existingRecordSentences(from: DiffDefinition, to: DiffDefinition) {
         out.add(caution);
   }
   return out;
+}
+
+/** INVOICE-WORDS-1: what a new draft of this button is called. */
+function draftNameWords(
+  def: DiffDefinition,
+  generation: DocumentGenerationDeclaration,
+): string {
+  const { target } = generation;
+  return target.kind === 'bill' && declaresLineWords(generation)
+    ? draftNameSentence(
+        draftNameField(
+          def as unknown as VersionedNormalizedApplicationPackage,
+          target.documentEntityId,
+        ),
+        String(
+          def.entities.find((e) => e.entityId === target.documentEntityId)
+            ?.label ?? '',
+        ),
+      )
+    : '';
+}
+/** A change of another button or field can move or end that name. */
+function changedDraftName(
+  from: DiffDefinition,
+  to: DiffDefinition,
+  before: DocumentGenerationDeclaration,
+  after: DocumentGenerationDeclaration,
+): string[] {
+  const now = draftNameWords(to, after);
+  return now === '' || now === draftNameWords(from, before)
+    ? []
+    : [`“${after.label}”: ${now}`];
+}
+
+/** INVOICE-WORDS-1: what the lines of a live button say from now on. */
+function changedWordsSentences(
+  to: DiffDefinition,
+  before: DocumentGenerationDeclaration,
+  after: DocumentGenerationDeclaration,
+): string[] {
+  const said = (g: DocumentGenerationDeclaration) =>
+    g.target.kind === 'collect'
+      ? g.target.sources.map((src) => [src.entityId, src.words] as const)
+      : g.target.kind === 'bill' && g.target.lines.kind === 'relation'
+        ? [[g.target.lines.relationId, g.target.lines.words] as const]
+        : [];
+  const was = new Map(said(before));
+  const linkLabel = relationLabels(to);
+  const label = (id: string) =>
+    String(to.entities.find((e) => e.entityId === id)?.label ?? id);
+  const named = (id: string) => {
+    const field = to.fields.find((f) => f.fieldId === id);
+    return `“${field ? String(field.label) : linkLabel(id)}”`;
+  };
+  return said(after).flatMap(([billed, words]) => {
+    if (
+      canonicalize((words ?? null) as never) ===
+      canonicalize((was.get(billed) ?? null) as never)
+    )
+      return [];
+    const where = `“${after.label}” on “${label(after.sourceEntityId)}”${after.target.kind === 'collect' ? ` for each “${label(billed)}”` : ''}`;
+    return [
+      words
+        ? `${where}: each line it drafts now carries words${lineSays(words, named)}. Amounts, accounts and who may use it do not change. A line already on a draft invoice gets the new words the next time the button is used; words a person typed on it are then replaced, and the press quotes them. An issued invoice never changes. ${WORDS_RULE}`.trim()
+        : `${where}: the lines it drafts no longer say what is billed, only the amounts. A line already on a draft invoice loses its words the next time the button is used; the press quotes those a person typed. An issued invoice never changes.`,
+    ];
+  });
 }
 
 /** X5-DOCGEN §7: the preview of a Raise button, in plain words. */
@@ -3795,6 +3953,13 @@ function documentGenerationSentence(
     ? ` (when it is ${stateNames(generation.gateStateIds)})`
     : '';
   const target = generation.target;
+  // RETURN-CREDIT-1: the author and the approver read the same words.
+  if (target.kind === 'credit')
+    return (
+      `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate} makes a draft ${entity(target.documentEntityId)}. ${RETURN_CREDIT_SENTENCE} ` +
+      `Each line stores how many came back in ${named(target.quantityFieldId)}. With several invoices for one line it takes the newest first. An open draft is named, never doubled. ` +
+      'Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the invoice and its lines. A person confirms each press, also when the assistant proposes it.'
+    );
   // BILLABLE-SOURCES-1: the collect button, one sentence per record type.
   if (target.kind === 'collect') {
     const document = entity(generation.sourceEntityId);
@@ -3877,13 +4042,15 @@ function documentGenerationSentence(
       const copied = src.copy?.length
         ? `, copying ${and(src.copy.map((m) => `${named(m.from)} into ${named(m.to)}`))}`
         : '';
-      return `each ${entity(src.entityId)} that is ${stateNames(src.billableStateIds)}, for the invoice's customer through ${named(src.counterpartyRelationId)}, in ${'code' in src.currency ? src.currency.code : `its ${named(src.currency.fieldId)}`}, earned on its ${named(src.earnedFieldId)} inside the period, becomes one line of ${quantity} × ${price}, rounded half to even to the cent${role}${tax}${copied}`;
+      const words = lineSays(src.words, named);
+      return `each ${entity(src.entityId)} that is ${stateNames(src.billableStateIds)}, for the invoice's customer through ${named(src.counterpartyRelationId)}, in ${'code' in src.currency ? src.currency.code : `its ${named(src.currency.fieldId)}`}, earned on its ${named(src.earnedFieldId)} inside the period, becomes one line of ${quantity} × ${price}, rounded half to even to the cent${role}${tax}${copied}${words}`;
     });
     return (
       `“${generation.label}” on a draft ${document}${gate}: ${and(kinds)}. ` +
       `The period runs from the invoice's ${named(target.periodFromFieldId)} to its ${named(target.periodToFieldId)}, both days included. ` +
       'A record is billed once across every invoice; voiding its invoice frees it to be collected again. A record that changes after it was collected keeps the invoice from issuing until the next press replaces its line. A zero amount is skipped and named; a negative amount is refused. ' +
       'A plain-number price is billed in the record’s currency; amounts are rounded to the cent. ' +
+      wordsRule(target.sources.find((src) => src.words)?.words) +
       'Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the invoice; the press reads the chosen record types, the records their prices link to and the rate tables they look up for that person, without checking that person’s own read on them, and names a record it cannot bill. A person confirms each press, also when the assistant proposes it.'
     );
   }
@@ -3941,7 +4108,8 @@ function documentGenerationSentence(
     );
   }
   if (target.kind === 'bill') {
-    const lines = target.lines as DocumentGenerationRelationLines;
+    const lines = target.lines as
+      DocumentGenerationRelationLines | DocumentGenerationTakenLines;
     const role = lines.role;
     const roleText = !role
       ? ''
@@ -3994,9 +4162,33 @@ function documentGenerationSentence(
     const earned =
       target.earned.kind === 'pressDay'
         ? 'Each line counts as earned on the day of the press, so the invoice day must be that day or later.'
-        : target.earned.kind === 'worked'
+        : target.earned.kind === 'taken'
           ? ''
-          : `Each line counts as earned on its ${named(target.earned.fieldId)} date; a line dated after the invoice's day keeps the invoice from issuing.`;
+          : target.earned.kind === 'worked'
+            ? ''
+            : `Each line counts as earned on its ${named(target.earned.fieldId)} date; a line dated after the invoice's day keeps the invoice from issuing.`;
+    // BILL-TAKEN-1: what the lines took from stock, not what they ask for.
+    if (lines.kind === 'taken') {
+      const def = to as unknown as VersionedNormalizedApplicationPackage;
+      const table = def.fields.find((f) => f.fieldId === lines.priceFieldId)
+        ?.entity.targetId;
+      const totals = takenLineTotals(def, String(table), lines.priceFieldId);
+      const others = takenAmountWords(def, lines.priceFieldId, totals, named);
+      return (
+        `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: each quantity a ${lineTable(lines.relationId)} line took from stock on a confirmed slip, less what was put back, times the line's ${named(lines.priceFieldId)}, becomes a line on ${article} ${document} for its ${named(target.counterpartyRelationId)}, in ${'code' in target.currency ? target.currency.code : `its ${named(target.currency.fieldId)}`}${roleText}${tax}${copied}. ` +
+        `Each line is rounded once, half to even, to the cent${lines.describeFieldId ? `, and its ${named(lines.describeFieldId)} says the quantity, unit and slip` : ''}. ` +
+        (lines.totalFieldId
+          ? `The press says when a line's ${named(lines.totalFieldId)} is not its ordered quantity times its ${named(lines.priceFieldId)}; it bills the ${named(lines.priceFieldId)}. `
+          : totals.length
+            ? 'No line total was named to compare with, so a line agreed at another amount is not found by this button; the page and each press say so. '
+            : '') +
+        (others ? `${others} ` : '') +
+        'A line whose item is not kept in stock is not billed by this button; each press names it, with its amount. ' +
+        'Each line counts as earned on the day it was taken, so the invoice day must be that day or later. ' +
+        `Each slip line is billed once; stock put back before it is billed is never billed, and a draft bill of stock that came back cannot be issued until the button is pressed again. Stock put back after its bill was issued leaves that bill standing: credit the quantity that came back, where a credit note of these bills can name one, or void the bill, before billing more of the same line. A billed line stays on its invoice until the ${and(fence)} or the line itself changes${holds}; then press again. ` +
+        'Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the record and its slips. A person confirms each press, also when the assistant proposes it.'
+      );
+    }
     const twins = (
       (to as { documentGenerations?: readonly DocumentGenerationDeclaration[] })
         .documentGenerations ?? []
@@ -4008,7 +4200,9 @@ function documentGenerationSentence(
         g.target.lines.relationId === lines.relationId,
     );
     return (
-      `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: each ${lineTable(lines.relationId)} line's ${named(lines.amountFieldId)} becomes a line on ${article} ${document} for its ${named(target.counterpartyRelationId)}, in ${'code' in target.currency ? target.currency.code : `its ${named(target.currency.fieldId)}`}${roleText}${tax}${copied}. ` +
+      `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: each ${lineTable(lines.relationId)} line's ${named(lines.amountFieldId)} becomes a line on ${article} ${document} for its ${named(target.counterpartyRelationId)}, in ${'code' in target.currency ? target.currency.code : `its ${named(target.currency.fieldId)}`}${roleText}${tax}${copied}${lineSays(lines.words, named)}. ` +
+      wordsRule(lines.words) +
+      (lines.words ? `${draftNameWords(to, generation)} ` : '') +
       `${earned} A billed line stays on its invoice until the ${and(fence)} or the line itself changes${holds}; then press again. ` +
       pricedBillWords(to, lines, document, named) +
       'A zero amount is skipped and named; a negative amount is refused. A line is billed once; to bill it again, void the invoice.' +

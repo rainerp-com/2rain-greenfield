@@ -10,8 +10,11 @@ import {
   shippedProductRevenue,
 } from '../../packages/postgres-provider/src/inventory-shipment-cost.js';
 import {
+  fraction,
   itemCostFigures,
   landedCoverageSentence,
+  laterCostHeld,
+  laterCostWords,
   replayInventoryValue,
   display,
   divide,
@@ -1372,5 +1375,61 @@ test('SUPPLIER-RETURN-1: parts sent back add up to the cent, whatever else is on
       costs([['1', '3.3333']]),
     ).left,
     ['-10.00'],
+  );
+});
+
+test('what is left of a later cost follows takes, returns, goods sent back and a merge', () => {
+  const at = (id: string, quantity: string, more: Partial<CostMovement> = {}) =>
+    movement(id, quantity, {
+      sourceType: 'documentStock',
+      sourceId: `document-${id}`,
+      role: 'issue',
+      ...more,
+    });
+  const cents = new Map<string, bigint>();
+  const later = (moves: CostMovement[]) => {
+    const effects = new Map(
+      [...cents].map(([id, value]) => [
+        id,
+        {
+          quantity: fraction(0n),
+          unvalued: fraction(0n),
+          pools: new Map([
+            ['CAD', { quantity: fraction(0n), value: fraction(value, 100n) }],
+          ]),
+        },
+      ]),
+    );
+    const held = laterCostHeld(moves, effects);
+    return (item: string) => laterCostWords(held.get(item));
+  };
+  const added = at('2', '0', { sourceType: 'stockCost', role: 'cost' });
+  cents.set('2', 1200n);
+  const moves = [at('1', '10', { role: 'receive' }), added, at('3', '-2')];
+  // 12.00 on ten, two gone: 9.60.
+  assert.equal(later(moves)('item'), 'CAD 9.60');
+  // Three go back to the supplier: all of it is on the five that stay.
+  const sent = [...moves, at('4', '-3', { role: 'x', reversal: '1' })];
+  assert.equal(later(sent)('item'), 'CAD 9.60');
+  // One of the two comes back with its 1.20.
+  const back = [...sent, at('5', '1', { role: 'return', reversal: '3' })];
+  assert.equal(later(back)('item'), 'CAD 10.80');
+  // A merge takes all of it along, whichever line of the document reads first.
+  const merged = [
+    ...back,
+    at('6', '6', { sourceId: 'merge', item: 'kept', role: 'mergeIn' }),
+    at('7', '-6', { sourceId: 'merge', role: 'mergeOut' }),
+  ];
+  assert.equal(later(merged)('item'), null);
+  assert.equal(later(merged)('kept'), 'CAD 10.80');
+  // An undone cost is nothing.
+  cents.set('8', -1200n);
+  assert.equal(
+    later([
+      at('1', '10', { role: 'receive' }),
+      added,
+      at('8', '0', { sourceType: 'stockCost', role: 'cost' }),
+    ])('item'),
+    null,
   );
 });

@@ -4,9 +4,15 @@ import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import {
   collectSupplyKeyPrefix,
   DOCGEN_CAPABILITY,
+  type DocumentGenerationBillTarget,
   type DocumentGenerationDeclaration,
+  type DocumentGenerationTakenLines,
 } from '../../canonical-model/src/document-generation.js';
-import { decimalUnits } from '../../canonical-model/src/line-stock.js';
+import {
+  decimalUnits,
+  type LineStockBinding,
+} from '../../canonical-model/src/line-stock.js';
+import { centsText } from '../../canonical-model/src/taken-billing-words.js';
 import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import type {
   DraftContent,
@@ -28,12 +34,14 @@ import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operatio
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { storageOf } from './charge-so-far.js';
 import { billKeyPrefix } from './docgen-bill.js';
+import { takenCents, takenSource, type TakenUnit } from './docgen-taken.js';
 import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
 } from './fulfillment.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
+  suppliedClaims,
   suppliedLineStates,
   type OpenItemIssueBinding,
   type SuppliedHeaderCell,
@@ -195,10 +203,57 @@ async function billedNow(
       company,
       record.entityId,
       record.recordId,
-      [keyPrefix(record.entityId), keyPrefix('$time', record.entityId)],
+      [
+        keyPrefix(record.entityId),
+        keyPrefix('$time', record.entityId),
+        keyPrefix('$taken', record.entityId),
+      ],
     ],
   );
-  return asDrafted(client, view, storage, rows);
+  return asDrafted(client, view, storage, company, rows);
+}
+
+/** The record a supplied line was billed from. */
+const billedFrom = (row: StoredLine): RecordKey =>
+  row.header_fence?.[0] ?? row.sources[0]!;
+
+/**
+ * BILL-TAKEN-1: the live claims of one record on what its slips took: which
+ * slip line each bills, and whether it bills exactly what is out of it now.
+ */
+async function takenClaims(
+  client: PoolClient,
+  view: RequestRuntimeView,
+  company: string,
+  record: RecordKey,
+) {
+  const claims = new Map<
+    string,
+    { readonly unitId: string; readonly same: boolean }
+  >();
+  const prefixes = billButtonsOf(view, record.entityId).flatMap((button) => {
+    const target = button.target as DocumentGenerationBillTarget;
+    return target.lines.kind === 'taken'
+      ? [billKeyPrefix(button, target, record.recordId)]
+      : [];
+  });
+  for (const prefix of new Set(prefixes)) {
+    const { rows } = await client.query<{
+      line_id: string;
+      unit_id: string;
+      same: boolean;
+    }>(
+      `SELECT s.line_id::text, s.quantity_line_id::text AS unit_id,
+              s.quantity = coalesce(o.quantity_out, 0) AS same
+         FROM platform.open_item_supplied_by_key_prefix($1,$2,$3) s
+         LEFT JOIN LATERAL north_star_internal.stock_line_out($2, ARRAY[s.quantity_line_id]) o ON true
+        WHERE NOT s.released AND s.quantity_line_id IS NOT NULL`,
+      [DOCGEN_CAPABILITY, company, prefix],
+    );
+    for (const { line_id, unit_id, same } of rows)
+      claims.set(line_id, { unitId: unit_id, same });
+  }
+  return claims;
 }
 
 /** Of supplied lines, `on` which live draft each still is as drafted. */
@@ -206,6 +261,7 @@ async function asDrafted(
   client: PoolClient,
   view: RequestRuntimeView,
   storage: StorageTargetPayloadV1,
+  company: string,
   rows: readonly StoredLine[],
 ): Promise<(StoredLine & { readonly on: OpenItemIssueBinding | null })[]> {
   const drafted = rows.filter((row) => !row.issued);
@@ -217,6 +273,7 @@ async function asDrafted(
       issue,
       { tenantId: view.tenantId, environmentId: view.environmentId },
       drafted.map((row) => row.line_id),
+      suppliedClaims(view, drafted),
     ))
       if (
         now.documentDraft &&
@@ -244,8 +301,22 @@ async function asDrafted(
       entityId,
       await storedNow(client, view, storage, entityId, ids, [...keys]),
     );
+  // Goods that came back since: Issue refuses the line, and a press drafts it
+  // again for what is still out.
+  const moved = new Set<string>();
+  for (const record of new Map(
+    drafted.map((row) => [billedFrom(row).recordId, billedFrom(row)]),
+  ).values())
+    for (const [lineId, { same }] of await takenClaims(
+      client,
+      view,
+      company,
+      record,
+    ))
+      if (!same) moved.add(lineId);
   return rows.map((row) => {
     const same =
+      !moved.has(row.line_id) &&
       row.sources.every(({ entityId, recordId, revision }) => {
         const found = now.get(entityId)?.get(recordId);
         return (
@@ -258,6 +329,88 @@ async function asDrafted(
       );
     return { ...row, on: (same && on.get(row.line_id)) || null };
   });
+}
+
+/** The slip and its line of the Take that a button bills by. */
+function slipsOf(
+  view: RequestRuntimeView,
+  lines: DocumentGenerationTakenLines,
+): readonly string[] {
+  const operations = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ) as readonly {
+    readonly operationId: string;
+    readonly lineStock?: LineStockBinding;
+    readonly documentPosting?: {
+      readonly header: { readonly entity: string };
+      readonly lines: { readonly relation: string };
+    };
+  }[];
+  const of = (id: string | undefined) =>
+    operations.find((o) => o.operationId === id);
+  const issue = of(
+    of(lines.takeOperationId)?.lineStock?.slip.issueOperation,
+  )?.documentPosting;
+  if (!issue) throw new Error('The release has no such slips');
+  return [
+    issue.header.entity,
+    issue.lines.relation
+      .replace(':relation.', ':entity.')
+      .replace(/_parent$/u, ''),
+  ];
+}
+
+/** What slips of this record have out that no live bill or draft holds. */
+async function unbilledTaken(
+  client: PoolClient,
+  view: RequestRuntimeView,
+  storage: StorageTargetPayloadV1,
+  company: string,
+  record: RecordKey,
+  lines: DocumentGenerationTakenLines,
+): Promise<readonly TakenUnit[]> {
+  const billed = new Set(
+    (await billedNow(client, view, storage, company, record)).flatMap((row) =>
+      row.issued || row.on ? [row.line_id] : [],
+    ),
+  );
+  const held = new Set(
+    [...(await takenClaims(client, view, company, record))].flatMap(
+      ([lineId, { unitId }]) => (billed.has(lineId) ? [unitId] : []),
+    ),
+  );
+  const units = await takenSource(
+    view.projections.operation.payload,
+    storage,
+    lines,
+    [],
+    () => new Error('The release has no such slips'),
+  ).read(client, company, record.recordId);
+  return units.filter(
+    (unit) => !held.has(unit.id) && decimalUnits(unit.out) > 0n,
+  );
+}
+
+/** Their amount at the prices this person may read. */
+function openTaken(
+  currency: string | null,
+  lines: Awaited<ReturnType<typeof readLines>>,
+  units: readonly TakenUnit[],
+  priceFieldId: string,
+): UnbilledLines {
+  let cents = 0n;
+  for (const unit of units) {
+    const line = lines.find((one) => one.recordId === unit.lineId);
+    const amount = line
+      ? takenCents(unit, cell(line, priceFieldId))
+      : 'noPrice';
+    if (typeof amount !== 'bigint') return { status: 'withheld' };
+    cents += amount;
+  }
+  if (cents === 0n) return { status: 'none' };
+  return currency === null
+    ? { status: 'withheld' }
+    : { status: 'open', amount: `${currency} ${centsText(cents)}` };
 }
 
 /**
@@ -298,8 +451,8 @@ export function unbilledLinesRead(
     /**
      * What a button that bills a record's lines has not billed. Anything the
      * person may not read, or that this cannot work out, answers `withheld`,
-     * never a smaller amount and never 0. A line source other than whole
-     * lines is `withheld` until its own reader joins here.
+     * never a smaller amount and never 0. Whole lines, and what confirmed
+     * slips took; clocked time is `withheld`, because it has no amount here.
      */
     async lines(
       view: RequestRuntimeView,
@@ -309,9 +462,10 @@ export function unbilledLinesRead(
     ): Promise<UnbilledLines> {
       try {
         const { target, sourceEntityId } = button;
-        if (target.kind !== 'bill' || target.lines.kind !== 'relation')
+        if (target.kind !== 'bill' || target.lines.kind === 'time')
           return { status: 'withheld' };
-        const { relationId, amountFieldId } = target.lines;
+        const { relationId } = target.lines;
+        const taken = target.lines.kind === 'taken' ? target.lines : undefined;
         const lineEntityId = relationId
           .replace(':relation.', ':entity.')
           .replace(/_parent$/u, '');
@@ -324,6 +478,16 @@ export function unbilledLinesRead(
         )
           return { status: 'withheld' };
         const source = { entityId: sourceEntityId, recordId };
+        const slips = taken && slipsOf(view, taken);
+        if (
+          slips &&
+          !(await mayRead(
+            view,
+            company,
+            slips.flatMap((id) => [getOf(id), listOf(id)]),
+          ))
+        )
+          return { status: 'withheld' };
         const record = await readRecord(queries, view, company, source);
         if (!record) return { status: 'withheld' };
         const currency =
@@ -338,6 +502,16 @@ export function unbilledLinesRead(
           relationId,
           recordId,
         );
+        if (taken)
+          return openTaken(
+            currency,
+            lines,
+            await reading(view, (client, storage) =>
+              unbilledTaken(client, view, storage, company, source, taken),
+            ),
+            taken.priceFieldId,
+          );
+        const { amountFieldId } = target.lines as { amountFieldId: string };
         const prefix = billKeyPrefix(button, target, recordId);
         const billed = new Set(
           (
@@ -479,7 +653,7 @@ export function unbilledLinesRead(
           (issue) => issue.item.entityId === invoice.entityId,
         )?.item;
         const changed = new Set(
-          (refused ? await asDrafted(client, view, storage, rows) : [])
+          (refused ? await asDrafted(client, view, storage, company, rows) : [])
             .filter((row) => !row.on)
             .map((row) => row.line_id),
         );
@@ -488,8 +662,7 @@ export function unbilledLinesRead(
           RecordKey & { lines: Map<string, SuppliedHold | null> }
         >();
         for (const row of rows) {
-          const { entityId, recordId } =
-            row.header_fence?.[0] ?? row.sources[0]!;
+          const { entityId, recordId } = billedFrom(row);
           const of = records.get(recordId) ?? {
             entityId,
             recordId,
@@ -520,9 +693,9 @@ export function unbilledLinesRead(
               )
                 return [];
               const prefix =
-                target.lines.kind === 'relation'
-                  ? billKeyPrefix(button, target, recordId)
-                  : blockId && timeSupplyKeyPrefix(entityId, blockId, recordId);
+                target.lines.kind === 'time'
+                  ? blockId && timeSupplyKeyPrefix(entityId, blockId, recordId)
+                  : billKeyPrefix(button, target, recordId);
               return prefix ? [{ operationId, prefix }] : [];
             }),
             ...collectButtonsOf(view, invoice.entityId, entityId).map(

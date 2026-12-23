@@ -54,7 +54,13 @@ import {
   oneSentenceEach,
   sourceStateFieldId,
 } from './docgen-bill.js';
-import { openDraftsOf } from './docgen-open-drafts.js';
+import {
+  draftedElsewhere,
+  draftReads,
+  draftWords,
+  invoiceTypesOf,
+  openDraftsOf,
+} from './docgen-open-drafts.js';
 import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
@@ -65,12 +71,15 @@ import {
 } from './module-runtime-interpreter.js';
 import {
   recordSuppliedLines,
+  suppliedClaims,
   suppliedLineStates,
   writeSuppliedDraft,
+  type ReplacedLine,
   type SuppliedHeaderCell,
   type SuppliedHold,
   type SuppliedLine,
 } from './open-item-capability-executor.js';
+import { droppedWordsNotes, textLength } from './supplied-line-words.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 
@@ -246,22 +255,8 @@ export async function executeBillTime(
         : [],
     )
     .find((clock) => clock.entityId === source.entityId)?.blockId;
-  const issues = [
-    ...catalog.flatMap((o) =>
-      'openItem' in o && o.openItem ? [o.openItem] : [],
-    ),
-  ].filter(isOpenItemIssue);
   /** One binding per invoice type with lines; the button's own type first. */
-  const invoiceTypes = [
-    ...(isOpenItemIssue(issue) ? [issue] : []),
-    ...issues.filter(
-      (binding, i) =>
-        binding.item.lines !== undefined &&
-        binding.item.entityId !== bill.documentEntityId &&
-        issues.findIndex((b) => b.item.entityId === binding.item.entityId) ===
-          i,
-    ),
-  ];
+  const invoiceTypes = invoiceTypesOf(operations, bill.documentEntityId);
   const timeQuery = (
     r.view.projections.query.payload as {
       readonly queries?: readonly {
@@ -300,10 +295,10 @@ export async function executeBillTime(
     plain: `${plain} ${also.length ? OF_TIME_AND_BILL : OF_TIME}`,
     about: [...told, ...also],
   });
-  const describe = entityOf(issue.item.lines.entityId).columns.find(
-    (c) => c.canonicalFieldId === time.describeFieldId,
-  )?.fieldContract as { readonly maximumLength?: number } | undefined;
-  const textLength = describe?.maximumLength ?? 240;
+  const describeLength = textLength(
+    entityOf(issue.item.lines.entityId),
+    time.describeFieldId,
+  );
   const stateFieldId = sourceStateFieldId(operations, source.entityId);
   const gate = generation.gateStateIds;
   const holdStates = bill.holdStateIds;
@@ -355,55 +350,12 @@ export async function executeBillTime(
       ? ` AND ${identifier(entity.legalEntity.column)} = ${parameter}::uuid`
       : ` AND ${parameter}::text IS NOT NULL`;
 
-  /** A live draft of another invoice type, as a person finds it in its list. */
-  const draftWords = async (
-    client: PoolClient,
-    binding: (typeof invoiceTypes)[number],
-    draftId: string,
-  ): Promise<string> => {
-    const { item } = binding;
-    const document = entityOf(item.entityId);
-    const lineEntity = entityOf(item.lines!.entityId);
-    const parent = storage.relations.find(
-      (x) => x.relationId === item.lines!.relationId,
-    )?.relationColumn.physicalName;
-    if (!parent) throw unbound();
-    const { rows } = await withModuleRuntimeRole(client, () =>
-      client.query<{
-        number: string | null;
-        currency: string | null;
-        total: string;
-      }>(
-        `SELECT h.${column(document, item.numberFieldId)}::text AS number,
-                h.${column(document, item.currencyFieldId)}::text AS currency,
-                (SELECT coalesce(sum(l.${column(lineEntity, item.lines!.amountFieldId)}),0)::numeric(38,2)::text
-                   FROM ${fulfillmentTable(lineEntity)} l
-                  WHERE l.tenant_id=h.tenant_id AND l.environment_id=h.environment_id
-                    AND l.${identifier(parent)}=h.record_id AND l.archived_at IS NULL) AS total
-           FROM ${fulfillmentTable(document)} h
-          WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.record_id=$3`,
-        [...scope, draftId],
-      ),
-    );
-    const row = rows[0];
-    const named = blank(row?.number);
-    const kind = item.entityId
-      .slice(item.entityId.indexOf(':entity.') + 8)
-      .replace(/^custom_/u, '')
-      .replace(/_/gu, ' ');
-    return `the draft ${kind} ${named ? `“${named}” ` : ''}of ${row?.currency ?? ''} ${row?.total ?? '0.00'}${named ? '' : ' (it has no number yet)'}`;
-  };
-  /** What it takes to read a draft's number and its total. */
-  const readsOf = ({ item }: (typeof invoiceTypes)[number]) => [
-    item.entityId,
-    item.lines!.entityId,
-  ];
   // Asked before the press opens its transaction, as Bill does.
   const readable = await readableRecordTypes(
     r.view,
     ctx.queryGateway,
     company,
-    [...told, ...invoiceTypes.flatMap(readsOf)],
+    [...told, ...invoiceTypes.flatMap(draftReads)],
   );
   const mutation = new PostgresTrustService(
     ctx.pool,
@@ -507,33 +459,18 @@ export async function executeBillTime(
         issue,
         tenantScope,
         undecided.map((row) => row.line_id),
+        suppliedClaims(r.view, undecided),
       );
       // Draft lines the button's invoice type does not hold: every other
       // invoice type is asked, as Collect does.
-      const elsewhere = new Map<
-        string,
-        {
-          readonly binding: (typeof invoiceTypes)[number];
-          readonly live: boolean;
-        }
-      >();
-      for (const binding of invoiceTypes.slice(1)) {
-        const lineIds = undecided
-          .map((row) => row.line_id)
-          .filter((id) => !states.has(id) && !elsewhere.has(id));
-        if (!lineIds.length) break;
-        for (const [id, at] of await suppliedLineStates(
-          client,
-          storage,
-          binding,
-          tenantScope,
-          lineIds,
-        ))
-          elsewhere.set(id, {
-            binding,
-            live: at.documentDraft && !at.documentArchived && !at.archived,
-          });
-      }
+      const elsewhere = await draftedElsewhere(
+        client,
+        storage,
+        invoiceTypes.slice(1),
+        tenantScope,
+        undecided.map((row) => row.line_id).filter((id) => !states.has(id)),
+        suppliedClaims(r.view, undecided),
+      );
 
       const notes: PressSentence[] = [];
       const covered = new Set<string>();
@@ -590,10 +527,9 @@ export async function executeBillTime(
       for (const [draftId, { binding, seconds }] of waitingOn)
         notes.push(
           ofTime(
-            `${durationWords(seconds)} of ${recordName} is already on ${await draftWords(client, binding, draftId)} and is not billed here. Issue that draft, or remove the line there and press again.`,
+            `${durationWords(seconds)} of ${recordName} is already on ${await draftWords(client, storage, binding, tenantScope, draftId)} and is not billed here. Issue that draft, or remove the line there and press again.`,
             'Time of this record is already on another draft invoice.',
-            // Its total is the sum of its lines.
-            readsOf(binding),
+            draftReads(binding),
           ),
         );
       if (unfound)
@@ -825,7 +761,7 @@ export async function executeBillTime(
               from: days[0]!,
               to: days.at(-1)!,
             },
-            textLength,
+            describeLength,
           );
           const billed = Object.fromEntries(
             part.map((entry) => [
@@ -983,19 +919,21 @@ export async function executeBillTime(
               issue,
               ...tenantScope,
               company,
-              prefix: [source.entityId],
+              view: r.view,
+              entityId: source.entityId,
               recordId: sourceId,
               counterpartyId: party,
               currency,
             })
           : undefined);
+      const claims = suppliedClaims(r.view, undecided);
       // A removed draft's own line goes with it, in its own type's table.
       for (const binding of invoiceTypes.slice(1)) {
         const gone = withdraw.filter(
           (id) => elsewhere.get(id)?.binding === binding,
         );
-        if (gone.length)
-          await writeSuppliedDraft(client, {
+        if (gone.length) {
+          const { wordsDropped } = await writeSuppliedDraft(client, {
             storage,
             issue: binding,
             ...tenantScope,
@@ -1004,8 +942,39 @@ export async function executeBillTime(
             currency,
             lines: [],
             withdraw: gone,
+            claims,
           });
+          notes.push(
+            ...droppedWordsNotes(wordsDropped, binding.item.lines!.entityId),
+          );
+        }
       }
+      // INVOICE-WORDS-1: the withdrawn line of the same time entries, else the
+      // one whose time the new line bills too (more was clocked since): that is
+      // another line, drafted anew. The words of a time line state its hours,
+      // rate and days, so comparing them is enough.
+      const replacedBy = (
+        line: (typeof lines)[number],
+      ): ReplacedLine | undefined => {
+        const gone = undecided.filter((x) => withdraw.includes(x.line_id));
+        const same = gone.find((x) => x.supply_key === line.supplyKey);
+        const row =
+          same ??
+          gone.find((x) => billedBy(x).some(([id]) => id in line.entries));
+        return (
+          row && {
+            lineId: row.line_id,
+            record: {
+              entityId: source.entityId,
+              recordId: sourceId,
+              revision: expectedRevision,
+            },
+            bills: same ? 'same' : 'another',
+            // Who worked, and when: its claim keeps no revision to compare.
+            names: true,
+          }
+        );
+      };
       const written = await writeSuppliedDraft(client, {
         storage,
         issue,
@@ -1020,9 +989,14 @@ export async function executeBillTime(
           ...(time.role && { roleId: time.role.roleId }),
           ...(taxCode != null && { taxCode }),
           cells: [{ fieldId: time.describeFieldId, value: line.text }],
+          replaces: replacedBy(line),
         })),
         withdraw,
+        claims,
       });
+      notes.push(
+        ...droppedWordsNotes(written.wordsDropped, issue.item.lines!.entityId),
+      );
       const still = await withModuleRuntimeRole(client, () =>
         client.query(
           `SELECT 1 FROM ${fulfillmentTable(source)}
@@ -1047,6 +1021,7 @@ export async function executeBillTime(
           supplier: DOCGEN_CAPABILITY,
           operationId: r.definition.operationId,
           requestKey: r.idempotencyKey,
+          said: written.said,
           rows: lines.map((line) => ({
             legalEntityId: company,
             itemId: written.documentId!,

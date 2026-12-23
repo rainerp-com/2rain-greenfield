@@ -35,6 +35,7 @@ import {
   type CustomizationPatch,
 } from './patch.js';
 import { relationLabels } from './relation-labels.js';
+import { returnCreditMembers } from './return-credit-draft.js';
 import { oncePerRelease } from './release-authored.js';
 import {
   draftGoodsBack,
@@ -50,7 +51,8 @@ import { timeEntriesTargets } from './time-clock.js';
  * type is made, added to a record type that already exists: people clock in
  * and out on it, the cost of taken stock is recorded on it, part of a slip can
  * come back (RETURN-PART-2), what its lines are short of can be ordered for
- * them (PART-FOR-JOB-1), and its lines are billed on a customer invoice, with or without the payment. The members are
+ * them (PART-FOR-JOB-1), a credit for billed goods that came back is drafted
+ * for a person to read (RETURN-CREDIT-1), and its lines are billed on a customer invoice, with or without the payment. The members are
  * the ones the new-record form drafts, built by the same functions.
  */
 export interface RecordAdditions {
@@ -58,6 +60,8 @@ export interface RecordAdditions {
   readonly recordCost?: true;
   /** RETURN-PART-2: part of a slip of its lines can come back. */
   readonly partReturns?: true;
+  /** RETURN-CREDIT-1: billed goods that came back offer a filled-in credit. */
+  readonly returnCredit?: true;
   /** PART-FOR-JOB-1: what its lines are short of can be ordered for them on
    * this record type, with a date the order is expected on. */
   readonly orderedOn?: {
@@ -98,6 +102,9 @@ export interface RecordAdditionOffers {
   readonly recordCost: RecordAdditionOffer;
   /** Only on a type whose lines take stock. */
   readonly partReturns?: RecordAdditionOffer;
+  /** Only where part of a slip can come back and a credit note takes back
+   * lines of the invoice its lines are billed on. */
+  readonly returnCredit?: RecordAdditionOffer;
   /** PART-FOR-JOB-1: only on such a type, where there is something to choose
    * or it is there already. */
   readonly orderedOn?: RecordAdditionOffer & {
@@ -278,7 +285,7 @@ const changesStorage = (patches: readonly unknown[]) =>
     (m as Row).kind === 'declareJournalCostObject'
       ? // Only a journal's new link is stored.
         (m as Row).relationId !== undefined
-      : (m as Row).kind === 'addRecordType' ||
+      : ['addRecordType', 'addField'].includes(String((m as Row).kind)) ||
         (m as Row).partReturns === true ||
         (m as Row).orderedOn !== undefined,
   );
@@ -448,6 +455,22 @@ function additionOffersOf(
   // Either brings a storage change, so a box without one can go with it.
   const partsOffered =
     partReturns?.state === 'offered' || orderedOn?.state === 'offered';
+  const back = returnCreditMembers(base, entityId);
+  const backBrings = !!back && changesStorage(back);
+  const returnCredit: RecordAdditionOffer | undefined =
+    back === null
+      ? undefined
+      : !back.length
+        ? { state: 'present' }
+        : backBrings
+          ? judged(back)
+          : carried(
+              { ...OFFERED },
+              billable ||
+                orderedOn?.state === 'offered' ||
+                (linked.state === 'offered' && costBrings),
+            );
+  const creditOffered = returnCredit?.state === 'offered' && backBrings;
   const stockCaution = stockAccountsCaution(base);
   const goods = goodsBackSource(base, entityId);
   const goodsBack: RecordAdditionOffer | undefined =
@@ -471,10 +494,14 @@ function additionOffersOf(
             judged(timeMembers(base, entityId)),
             billable ||
               partsOffered ||
+              creditOffered ||
               (linked.state === 'offered' && costBrings),
           ),
-    recordCost: costBrings ? linked : carried(linked, billable || partsOffered),
+    recordCost: costBrings
+      ? linked
+      : carried(linked, billable || partsOffered || creditOffered),
     ...(partReturns && { partReturns }),
+    ...(returnCredit && { returnCredit }),
     ...(orderedOn && { orderedOn }),
     ...(goodsBack && { goodsBack }),
     invoice: billed(base, entityId)
@@ -582,6 +609,13 @@ export function readableAdditionOffers(
   };
 }
 
+/** The boxes without choices of their own. */
+export const ADDITION_BOXES = [
+  'timeEntries',
+  'recordCost',
+  'partReturns',
+  'returnCredit',
+] as const;
 const keysOf = (value: object, allowed: readonly string[]) =>
   Object.keys(value).every((key) => allowed.includes(key));
 const named = (value: unknown): value is string =>
@@ -602,17 +636,8 @@ export function draftRecordAdditions(
   if (
     !offers ||
     !choice ||
-    !keysOf(choice, [
-      'timeEntries',
-      'recordCost',
-      'partReturns',
-      'orderedOn',
-      'goodsBack',
-      'invoice',
-    ]) ||
-    (choice.timeEntries === undefined &&
-      choice.recordCost === undefined &&
-      choice.partReturns === undefined &&
+    !keysOf(choice, [...ADDITION_BOXES, 'orderedOn', 'goodsBack', 'invoice']) ||
+    (ADDITION_BOXES.every((box) => choice[box] === undefined) &&
       choice.orderedOn === undefined &&
       choice.goodsBack === undefined &&
       choice.invoice === undefined)
@@ -623,7 +648,7 @@ export function draftRecordAdditions(
       offers.goodsBack?.state === 'offered'
       ? draftGoodsBack(authored, entityId, choice.goodsBack)
       : null;
-  for (const box of ['timeEntries', 'recordCost', 'partReturns'] as const)
+  for (const box of ADDITION_BOXES)
     if (
       choice[box] !== undefined &&
       (choice[box] !== true || offers[box]?.state !== 'offered')
@@ -656,6 +681,8 @@ export function draftRecordAdditions(
     if (typeof cost === 'string') return null;
     change.patches.push(...cost);
   }
+  if (choice.returnCredit)
+    change.patches.push(...(returnCreditMembers(authored, entityId) ?? []));
   const { invoice } = choice;
   if (invoice !== undefined) {
     const picked = offers.invoice.choices.find(
@@ -733,7 +760,12 @@ export function savedRecordAdditions(
       m.partReturns !== true &&
       m.orderedOn === undefined,
   );
-  const at = members.findIndex((m) => m.kind === 'declareDocumentGeneration');
+  const back = members.find(
+    (m) => m.kind === 'declareDocumentGeneration' && m.target.kind === 'credit',
+  );
+  const at = members.findIndex(
+    (m) => m.kind === 'declareDocumentGeneration' && m.target.kind !== 'credit',
+  );
   const bill = members[at];
   let invoice: RecordAdditions['invoice'];
   if (bill?.kind === 'declareDocumentGeneration') {
@@ -772,12 +804,15 @@ export function savedRecordAdditions(
             ? ordered.recordType
             : bill?.kind === 'declareDocumentGeneration'
               ? bill.source
-              : undefined;
+              : back?.kind === 'declareDocumentGeneration'
+                ? back.source
+                : undefined;
   if (!entityId) return undefined;
   const boxes: RecordAdditions = {
     ...(time && { timeEntries: true as const }),
     ...(cost && { recordCost: true as const }),
     ...(parts && { partReturns: true as const }),
+    ...(back && { returnCredit: true as const }),
     ...(ordered?.kind === 'declareLineStock' && {
       orderedOn: {
         recordType: ordered.orderedOn!.recordType,

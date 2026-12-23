@@ -69,12 +69,43 @@ import {
   recordTransitions,
 } from './record-creation-occurrences.js';
 import {
+  readableRecordTypes,
+  sayFor,
+  type PressSentence,
+} from '../../runtime/src/press-notes.js';
+import {
+  creditVoidProblem,
+  lockCreditedRecords,
+  returnCreditBindings,
+  returnedQuantity,
+} from './return-credit-plan.js';
+import {
+  decimalUnits,
+  unitsDecimal,
+} from '../../canonical-model/src/line-stock.js';
+import { supplyRefusalSentence } from '../../runtime/src/refusal-sentences.js';
+import {
+  addsCostsToStock,
   costedTwice,
   costedTwiceWords,
   type CostedTwice,
 } from './ordered-for-cost.js';
 import { readRecordLabels } from './record-labels.js';
 import { serviceUseFence } from './service-use-fence.js';
+import {
+  editsSinceClaim,
+  lineWordFields,
+  namesOfLines,
+  describedFields,
+  fieldsMoved,
+  NOTHING_DROPPED,
+  saysAnother,
+  LINE_REFUSAL_ORDER,
+  sayLineRefusal,
+  suppliedLineRefusal,
+  type DroppedWords,
+  type SuppliedLineProblem,
+} from './supplied-line-words.js';
 import {
   creditedGoodsSummary,
   supplierCreditRefusal,
@@ -148,6 +179,11 @@ export function creditLineRefusal(error: unknown): string | undefined {
     const [currency = '', left = '', taken = ''] = (detail ?? '').split(' ');
     return `The invoice has credits that already take back lines of it: only ${currency} ${left} of what it billed is left to credit, and this would use ${taken}. Use less, use the credit on another invoice, or refund it.`;
   }
+  // BILL-TAKEN-1: the same, by quantity (0262).
+  if (key === 'creditOverQuantity') {
+    const [left = '', taken = ''] = (detail ?? '').split(' ');
+    return `Only ${left} of what an invoice line was billed for is left to credit, and this credit takes back ${taken} of it. Lower the quantity, or void an earlier credit first.`;
+  }
   if (key === 'creditAccountRetired')
     return `The invoice was booked on account ${detail ?? ''}, which is no longer in use, and a credit goes back to that account. Put the account back in use first, or correct the invoice with a journal entry instead.`;
   return key === undefined ? undefined : CREDIT_REFUSALS[key];
@@ -165,6 +201,8 @@ const CREDIT_REFUSALS: Readonly<Record<string, string>> = {
     'A credit line names a line of another invoice. Every line must take back a line of the invoice this credit names.',
   creditAmountMissing:
     'A credit line has no amount to take back. Enter an amount above zero, or remove the line.',
+  creditQuantityInvalid:
+    'A credit line takes back a quantity of zero or less. Enter how much comes back, or leave the quantity blank to credit an amount only.',
   creditInvoiceAccounts:
     'The invoice was booked on more than one account, or on another account than its lines use now, so the books do not say where each line goes back to. Correct it with a journal entry instead.',
   creditInvoiceNotPosted:
@@ -177,6 +215,82 @@ const INVOICE_CREDITED =
 /** CREDIT-PART-1: said at every line credit's review. */
 const CREDIT_KEEPS_BILLED =
   'The credited lines stay billed: the same work or goods cannot be billed again from their source unless the invoice itself is voided.';
+/** BILL-TAKEN-1: one credit line on what was billed by what was taken (0262). */
+export interface CreditedClaim {
+  /** The bill line it takes something back of. */
+  readonly line: string;
+  /** Null: an amount without a quantity. */
+  readonly taken: string | null;
+  readonly amount: string;
+  readonly claimed: string;
+  readonly claimedMinor: string;
+  /** What live credits took back of the line before, and their amount. */
+  readonly earlier: string;
+  readonly earlierMinor: string;
+}
+/** BILL-TAKEN-1: asked at the review of every credit of a line that bills goods. */
+const HOW_MANY =
+  'How many came back? Leave it empty only for a price reduction.';
+/** What a credit frees, said at its review: never more than its quantities. */
+export function creditFreesSentence(
+  currency: string,
+  claims: readonly CreditedClaim[],
+): string {
+  if (!claims.length) return CREDIT_KEEPS_BILLED;
+  const quantities = claims.flatMap((c) =>
+    c.taken === null ? [] : [{ ...c, taken: c.taken }],
+  );
+  const empty = claims.length - quantities.length;
+  const asked = empty
+    ? `${HOW_MANY} ${
+        quantities.length
+          ? `${String(empty)} of the lines ${empty === 1 ? 'names' : 'name'} no quantity.`
+          : 'This credit names no quantity.'
+      }`
+    : HOW_MANY;
+  if (!quantities.length) return `${asked} ${CREDIT_KEEPS_BILLED}`;
+  const money = (minor: bigint) => `${currency} ${decimal(minor, 2)}`;
+  const amounts = [...new Set(quantities.map((c) => c.line))].flatMap(
+    (line) => {
+      const all = claims.filter((c) => c.line === line);
+      const { claimed, claimedMinor, earlier, earlierMinor } = all[0]!;
+      const sum = (values: readonly bigint[]) =>
+        values.reduce((n, v) => n + v, 0n);
+      const of = decimalUnits(claimed);
+      const taken = sum(
+        all.flatMap((c) => (c.taken === null ? [] : [decimalUnits(c.taken)])),
+      );
+      const given = (blank: boolean) =>
+        sum(
+          all
+            .filter((c) => (c.taken === null) === blank)
+            .map((c) => units(c.amount, 2) ?? 0n),
+        );
+      // The last of a line is compared with what is left of its amount, so
+      // three thirds of 10.00 are never 9.99 without a word.
+      const last = taken + decimalUnits(earlier) === of;
+      const share = last
+        ? BigInt(claimedMinor) - BigInt(earlierMinor) - given(true)
+        : // What this much was billed at, to the cent; a fee kept back is allowed.
+          (2n * BigInt(claimedMinor) * taken + of) / (2n * of);
+      const quantity = `${unitsDecimal(taken)} of ${claimed}`;
+      return given(false) === share
+        ? []
+        : [
+            // Money given back before without a quantity is off it as well.
+            last && share !== BigInt(claimedMinor)
+              ? `${quantity} is the last of it, with ${money(share)} left to credit, and this credit gives back ${money(given(false))}.`
+              : `${quantity} was billed at ${money(share)}, and this credit gives back ${money(given(false))}.`,
+          ];
+    },
+  );
+  return [
+    asked,
+    `This credit takes back ${quantities.map((c) => `${c.taken} of ${c.claimed} billed`).join(', ')}: that much no longer counts as billed. Goods that came back can be billed again only when they are sent again.`,
+    ...amounts,
+    'Any other line, or a line without a quantity, stays billed unless the invoice itself is voided.',
+  ].join(' ');
+}
 /** How many credits one review names; the rest are counted in words. */
 const NAMED_CREDITS = 20;
 
@@ -950,7 +1064,22 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             binding.bindingVersion === 'openItem.void/v1'
           ? binding.item.entityId
           : binding.source.entityId;
-    const trust = await new PostgresTrustService(
+    // Asked before the write opens: one request never holds two connections.
+    const told =
+      binding.bindingVersion === 'openItem.void/v1' && binding.item.credits
+        ? await readableRecordTypes(
+            request.view,
+            this.context.queryGateway,
+            prepared.company,
+            returnCreditBindings(request.view.projections).flatMap((b) =>
+              b.credit.credits.creditors.flatMap((c) => [
+                c.entityId,
+                c.lines.entityId,
+              ]),
+            ),
+          )
+        : new Set<string>();
+    const mutation = new PostgresTrustService(
       this.context.pool,
     ).executeIdempotentAcceptedMutation<{
       readonly recordId: string;
@@ -1055,6 +1184,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                       binding,
                       grant,
                       moves,
+                      told,
                     )
                   : await this.#unapply(
                       client,
@@ -1153,6 +1283,15 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           },
         };
       },
+    );
+    // Asked once the transaction is over: a press never holds two connections.
+    const trust = await mutation.catch((error: unknown) =>
+      sayLineRefusal(
+        error,
+        request.view,
+        this.context.queryGateway,
+        prepared.company,
+      ),
     );
     let record: SemanticOperationResultEnvelope['readBack'] = null;
     const readBackId = (
@@ -1605,7 +1744,6 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             `This customer also has credit not used on any invoice: ${await list(unused)}. If it was given for this invoice, do not credit the same amount again.`,
           ]
         : []),
-      CREDIT_KEEPS_BILLED,
     ].join(' ');
   }
 
@@ -1825,10 +1963,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         )
       ).get(of.recordId)!;
     refused(
-      costedTwiceWords(twice, {
-        record: await name(twice.record),
-        order: await name(twice.order),
-      }),
+      costedTwiceWords(
+        twice,
+        {
+          record: await name(twice.record),
+          order: await name(twice.order),
+        },
+        addsCostsToStock(view, binding.item.entityId),
+      ),
     );
   }
 
@@ -1908,10 +2050,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     let counted:
       | {
           currency: string;
+          frees: string;
           used: readonly CountedCredit[];
           unused: readonly UnusedCredit[];
         }
       | undefined;
+    let goods: readonly PressSentence[] = [];
     // SUPPLIER-CREDIT-1: said after the review's own transaction, as the reader.
     let creditedGoods:
       { goods: CreditedGoods; currency: string; minorUnit: number } | undefined;
@@ -1946,6 +2090,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         });
         if (!draft) return undefined;
         const owner = String(draft.row[unquote(item.company)]);
+        goods = await this.#returnedQuantity(
+          client,
+          request,
+          binding.item,
+          owner,
+          recordId,
+        );
         const currency = String(
           draft.row[unquote(item.column(binding.item.currencyFieldId))],
         );
@@ -1967,6 +2118,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                 postingDigest: string;
                 otherCredits?: readonly CountedCredit[];
                 returnedGoods?: CreditedGoods;
+                creditedClaims?: readonly CreditedClaim[];
                 recognition?: {
                   lines: {
                     amount: string;
@@ -2014,6 +2166,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             );
             counted = await withModuleRuntimeRole(client, async () => ({
               currency,
+              frees: creditFreesSentence(currency, plan.creditedClaims ?? []),
               used:
                 plan.otherCredits ??
                 (await this.#creditsOnInvoice(
@@ -2225,10 +2378,25 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           )}`,
         };
       if (!credits || !counted) return reviewed;
-      const { currency, used, unused } = counted;
+      const { currency, frees, used, unused } = counted;
       return {
         ...reviewed,
-        summary: `${reviewed.summary} ${await this.#creditWarnings(request, currency, used, unused)}`,
+        summary: [
+          reviewed.summary,
+          ...sayFor(
+            goods,
+            await readableRecordTypes(
+              view,
+              this.context.queryGateway,
+              company,
+              goods.flatMap(({ about }) => about),
+            ),
+          ).map(({ text }) => text),
+          await this.#creditWarnings(request, currency, used, unused),
+          frees,
+        ]
+          .filter(Boolean)
+          .join(' '),
         ...(unused.length ? { otherCreditNamed: true as const } : {}),
       };
     } catch (error) {
@@ -2329,6 +2497,57 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         if (goods) return refused(goods);
         throw error;
       });
+  }
+
+  /** RETURN-CREDIT-1: `run` for each button that drafts this credit type. */
+  async #returnCredits<T>(
+    client: PoolClient,
+    request: Pick<IssueReviewRequest, 'context' | 'view'>,
+    item: OpenItemTypeBinding,
+    company: string,
+    creditId: string,
+    run: (asked: Parameters<typeof returnedQuantity>[0]) => Promise<T>,
+  ): Promise<readonly T[]> {
+    if (!item.credits) return [];
+    const answers: T[] = [];
+    for (const binding of returnCreditBindings(request.view.projections))
+      if (binding.credit.entityId === item.entityId)
+        answers.push(
+          await run({
+            client,
+            storage: this.context.projection(
+              PROJECTION_FAMILY_IDS.storageTarget,
+            ).payload as StorageTargetPayloadV1,
+            context: request.context,
+            binding,
+            company,
+            creditId,
+          }),
+        );
+    return answers;
+  }
+
+  /** What a credit by quantity says about goods, at its review and again at
+   * Issue, where the invoice is locked; refused when it no longer holds. */
+  async #returnedQuantity(
+    client: PoolClient,
+    request: Pick<IssueReviewRequest, 'context' | 'view'>,
+    item: OpenItemTypeBinding,
+    company: string,
+    creditId: string,
+  ): Promise<readonly PressSentence[]> {
+    const notes: PressSentence[] = [];
+    for (const answer of await this.#returnCredits(
+      client,
+      request,
+      item,
+      company,
+      creditId,
+      returnedQuantity,
+    ))
+      if (answer.problem !== null) return refused(answer.problem);
+      else notes.push(...answer.notes);
+    return notes;
   }
 
   /**
@@ -2663,6 +2882,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const tax = binding.tax;
     const stateColumn = item.column(binding.item.stateFieldId);
     await this.#lockCreditedInvoice(client, request, prepared, binding.item);
+    // RETURN-CREDIT-1: never two credits for the same goods that came back.
+    await this.#returnedQuantity(
+      client,
+      request,
+      binding.item,
+      prepared.company,
+      prepared.recordId,
+    );
     // Header lock first; a line writer takes the header FOR SHARE before its
     // line (the parent guard), so the line set is frozen from here on, and
     // no line is ever locked after a header.
@@ -2695,7 +2922,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       prepared.company,
       prepared.recordId,
     );
-    if (twice) return refused(costedTwiceWords(twice));
+    if (twice)
+      return refused(
+        costedTwiceWords(
+          twice,
+          undefined,
+          addsCostsToStock(request.view, binding.item.entityId),
+        ),
+      );
     if (!tax && units(prepared.arguments.total, scale) !== header.total)
       return refused('openItem.totalChanged');
     // TAX-2: assessed after the line-set check and before the counter, as
@@ -2756,11 +2990,23 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       header.row,
       header.lineRows,
     );
-    await client.query('SELECT platform.open_item_mark_supplied($1,$2,$3)', [
-      grant,
-      prepared.recordId,
-      supplied,
-    ]);
+    await client
+      .query('SELECT platform.open_item_mark_supplied($1,$2,$3)', [
+        grant,
+        prepared.recordId,
+        supplied,
+      ])
+      .catch((error: unknown) => {
+        // BILL-TAKEN-1: what the bill charges for came back to stock.
+        if (
+          error instanceof Error &&
+          error.message === 'openItem.supplyOverTaken'
+        )
+          return refused(error.message);
+        const credit = creditLineRefusal(error);
+        if (credit) return refused(credit);
+        throw error;
+      });
     // Counter last: the number, drawn for this confirmed issue only.
     const numbered = await client.query<{ number: string }>(
       'SELECT platform.open_item_allocate_number($1,$2,$3,$4,$5,$6,$7) AS number',
@@ -2826,6 +3072,11 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
    * or was archived (each held FOR SHARE to commit), or a service-use cursor
    * moved (compared through its registered fence). A supplied line still
    * drafted on the item but not in the issued set refuses too (fix 5).
+   * INVOICE-WORDS-1: its words may be corrected (`editsSinceClaim`); every
+   * refusal names the line and the way out (`suppliedLineRefusal`). All lines
+   * are looked at before one reason is said: what a person did to the invoice,
+   * then a stage its record is not billed in (its move raises the record's own
+   * revision, and the button does not help there), then a source that moved.
    * Returns the supplied line IDs of the issued set.
    */
   async #suppliedFence(
@@ -2858,8 +3109,67 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       [String(header.record_id)],
     );
     if (!rows.rows.length) return [];
-    const changed = (): never => refused('openItem.lineSourceChanged');
+    const lineEntity = this.#storage.entity(binding.lines!.entityId);
+    const names = await namesOfLines(
+      client,
+      request,
+      lineEntity,
+      lines.map((line) => line.record_id),
+    );
+    const said: {
+      first?: {
+        readonly row: { readonly line_id: string };
+        readonly why: SuppliedLineProblem;
+      };
+    } = {};
+    const changed = (
+      row: { readonly line_id: string },
+      why: SuppliedLineProblem,
+    ): void => {
+      if (
+        !said.first ||
+        LINE_REFUSAL_ORDER[why.kind] < LINE_REFUSAL_ORDER[said.first.why.kind]
+      )
+        said.first = { row, why };
+    };
+    const refuseChanged = (): void => {
+      if (!said.first) return;
+      const { row, why } = said.first;
+      const source = rows.rows.find((x) => x.line_id === row.line_id)
+        ?.sources[0]?.entityId;
+      throw suppliedLineRefusal({
+        view: request.view,
+        storage: this.#storage.target,
+        document: binding.entityId,
+        line: lineEntity,
+        name: names.get(row.line_id),
+        source,
+        why,
+      });
+    };
     const live = new Map(lines.map((line) => [line.record_id, line]));
+    // INVOICE-WORDS-1: only words changed on a line leave its claim standing.
+    const edits = await editsSinceClaim(
+      client,
+      {
+        view: request.view,
+        line: lineEntity,
+        tenantId: request.context.tenantId,
+        environmentId: request.context.environmentId,
+      },
+      rows.rows.flatMap((row) => {
+        const line = live.get(row.line_id);
+        return line
+          ? [
+              {
+                lineId: row.line_id,
+                claimed: Number(row.line_revision),
+                current: Number(line.revision),
+              },
+            ]
+          : [];
+      }),
+    );
     const party = String(header[unquote(item.counterparty)]);
     const currency = String(
       header[unquote(item.column(binding.currencyFieldId))],
@@ -2868,17 +3178,26 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     for (const row of rows.rows) {
       const line = live.get(row.line_id);
       if (!line) {
-        if (!row.released && !row.issued) changed();
+        if (!row.released && !row.issued) changed(row, { kind: 'removed' });
         continue;
       }
       if (
-        row.released ||
-        row.issued ||
-        row.line_revision !== line.revision ||
-        row.counterparty_id !== party ||
-        row.currency !== currency
+        row.line_revision !== line.revision &&
+        !edits.get(row.line_id)?.wordsOnly
       )
-        changed();
+        changed(row, {
+          kind: 'edited',
+          fields: edits.get(row.line_id)?.claimed ?? [],
+        });
+      if (row.counterparty_id !== party || row.currency !== currency)
+        changed(row, { kind: 'header' });
+      if (row.released || row.issued) changed(row, { kind: 'source' });
+      issued.push(row.line_id);
+    }
+    // Nothing is said before these, so nothing more is read or locked.
+    if (said.first && LINE_REFUSAL_ORDER[said.first.why.kind] === 0)
+      refuseChanged();
+    for (const row of rows.rows.filter((row) => live.has(row.line_id))) {
       for (const source of row.sources) {
         const entity = this.#storage.entity(source.entityId);
         const held = await withModuleRuntimeRole(client, () =>
@@ -2901,30 +3220,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           (source.revision !== undefined &&
             current.revision !== String(source.revision))
         )
-          changed();
+          changed(row, { kind: 'source' });
       }
-      for (const use of row.use_fences) {
-        const fence = serviceUseFence(use.binding);
-        if (!fence) return changed();
-        try {
-          await fence(
-            client,
-            request.view.release.releaseId,
-            request.view.pointer.fence,
-            [
-              {
-                queryId: use.queryId,
-                entityId: use.entityId,
-                recordId: use.recordId,
-                cursor: use.cursor,
-              },
-            ],
-          );
-        } catch {
-          changed();
-        }
-      }
-      issued.push(row.line_id);
     }
     // X5-DOCGEN slice 2 (A3, N4, N5): a row fenced on source header cells
     // issues only while each cell holds the value it was drafted with, and a
@@ -2940,21 +3237,49 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     for (const row of fenced.rows) {
       for (const cell of row.header_fence)
         if ((await this.#sourceCell(client, request, cell)) !== cell.value)
-          changed();
+          changed(row, { kind: 'source' });
       if (row.hold) {
         const state = await this.#sourceCell(client, request, {
           entityId: row.hold.entityId,
           recordId: row.hold.recordId,
           key: row.hold.fieldId,
         });
-        if (
-          state === null ||
-          state === undefined ||
-          !row.hold.states.includes(state)
-        )
-          changed();
+        if (state === undefined) changed(row, { kind: 'source' });
+        else if (state === null || !row.hold.states.includes(state))
+          changed(row, {
+            kind: 'stage',
+            entityId: row.hold.entityId,
+            state,
+            states: row.hold.states,
+          });
       }
     }
+    refuseChanged();
+    // Last, after every record: a refused fence may leave the transaction
+    // unable to read anything more.
+    for (const row of rows.rows.filter((row) => live.has(row.line_id)))
+      for (const use of row.use_fences) {
+        const fence = serviceUseFence(use.binding);
+        try {
+          if (!fence) throw new Error('No service-use fence');
+          await fence(
+            client,
+            request.view.release.releaseId,
+            request.view.pointer.fence,
+            [
+              {
+                queryId: use.queryId,
+                entityId: use.entityId,
+                recordId: use.recordId,
+                cursor: use.cursor,
+              },
+            ],
+          );
+        } catch {
+          changed(row, { kind: 'source' });
+          refuseChanged();
+        }
+      }
     return issued.sort();
   }
 
@@ -3211,16 +3536,50 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     binding: Bound<'openItem.void/v1'>,
     grant: string,
     moves: ItemMove[],
+    /** The credit types this person may read, for a refusal that names one. */
+    told: ReadonlySet<string>,
   ): Promise<Applied> {
     const item = this.#storage.item(binding.item);
     const { scale, states } = binding.item;
+    // RETURN-CREDIT-1: the records whose goods it credits, as a press that
+    // drafts a credit for them locks them; then the customer, as an Issue
+    // does. What stands on this credit is read under both.
+    const credited = [
+      client,
+      request,
+      binding.item,
+      prepared.company,
+      prepared.recordId,
+    ] as const;
+    if ((await this.#returnCredits(...credited, lockCreditedRecords)).length) {
+      await withModuleRuntimeRole(client, () =>
+        this.#counterparty(client, request, item, prepared),
+      );
+      for (const problem of await this.#returnCredits(
+        ...credited,
+        creditVoidProblem,
+      ))
+        if (problem !== null) return refused(sayFor([problem], told)[0]!.text);
+    }
     // A voided item's supplied lines are released (their supplier bills that
     // coverage again on current evidence, BILLING-1 s3b), as the serving
     // role: a refusal below rolls this back with the void.
-    await client.query('SELECT platform.open_item_mark_supplied($1,$2,NULL)', [
-      grant,
-      prepared.recordId,
-    ]);
+    const release = () =>
+      client
+        .query('SELECT platform.open_item_mark_supplied($1,$2,NULL)', [
+          grant,
+          prepared.recordId,
+        ])
+        .catch((error: unknown) => {
+          // BILL-TAKEN-1: something was billed in place of what it credited.
+          const sentence = supplyRefusalSentence(error);
+          if (sentence) return refused(sentence);
+          throw error;
+        });
+    // A credit note takes the order lines' locks after its customer's, as its
+    // issue does; any other void releases first, as before.
+    const credits = binding.item.credits !== undefined;
+    if (!credits) await release();
     const applied = await withModuleRuntimeRole(client, async () => {
       const counterparty = await this.#counterparty(
         client,
@@ -3324,6 +3683,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         metadata: { number: String(number) },
       };
     });
+    if (credits) await release();
     // TAX-2 (E9): a voided document's tax assessment, if it has one, is
     // marked withdrawn under this void's own confirmed grant. It keeps its
     // number and is never reissued, so the assessment stays as evidence.
@@ -3549,6 +3909,51 @@ export interface SuppliedLine {
   readonly cells?:
     | readonly { readonly fieldId: string; readonly value: string | null }[]
     | undefined;
+  /**
+   * INVOICE-WORDS-1: the withdrawn line this one stands for; undefined when
+   * there is none. Words a person typed on it are kept while the button would
+   * still say the same (`keepTypedWords`). Never optional: a supplier that
+   * forgot it would lose typed words.
+   */
+  readonly replaces: ReplacedLine | undefined;
+}
+/**
+ * INVOICE-WORDS-1: on a line that carries a person's words over from the one
+ * it replaced, a digest of what the button itself would have written, by
+ * field. Kept with the line's claim, so the next press can still tell the
+ * person's words from the button's, and whether the button says the same.
+ */
+export type SaidByButton = ReadonlyMap<
+  string,
+  Readonly<Record<string, string>>
+>;
+const saidDigest = (text: string | null | undefined): string =>
+  createHash('sha256')
+    .update(text ?? '')
+    .digest('hex');
+/** INVOICE-WORDS-1: a line that is drafted again. */
+export interface ReplacedLine {
+  readonly lineId: string;
+  /** The record it bills, as it stands now. */
+  readonly record: {
+    readonly entityId: string;
+    readonly recordId: string;
+    readonly revision: number;
+  };
+  /**
+   * Whether the new line bills the same numbers as the old one (a quantity, a
+   * price): the supplier's own answer, or the fields of the record that count
+   * (`fieldsMoved`). Two at 20.00 and four at 10.00 come to one amount and
+   * are not the same.
+   */
+  readonly bills: 'same' | 'another' | readonly string[];
+  /**
+   * Whether the words the supplier writes name the thing that is billed, so
+   * that comparing them tells another machine from the same one. The rates a
+   * charge used, or a quantity on a slip, do not: there the record itself is
+   * compared as well (`describedFields`). Never optional.
+   */
+  readonly names: boolean;
 }
 
 /** A3, N4: one source header cell a supplied row is fenced on at issue: a
@@ -3579,6 +3984,11 @@ export interface SuppliedDraft {
   readonly documentId?: string | undefined;
   readonly lines: readonly SuppliedLine[];
   readonly withdraw: readonly string[];
+  /** INVOICE-WORDS-1: what a new draft is called until it has a number. */
+  readonly name?:
+    { readonly fieldId: string; readonly value: string } | null | undefined;
+  /** The claims of every line it withdraws or replaces (`suppliedClaims`). */
+  readonly claims: SuppliedClaims;
 }
 
 /**
@@ -3612,9 +4022,283 @@ export function suppliedLineCells(
   return cells;
 }
 
-export async function writeSuppliedDraft(
+/**
+ * INVOICE-WORDS-1, for every supplier: the lines to write, each with the words
+ * a person typed on the line it replaces, while the button would still say
+ * the same: only words were changed on that line, both claim one amount,
+ * classification and set of copied values, the record bills the same numbers,
+ * and the words the button writes now are those it wrote then. A button that
+ * says nothing there, or whose words never name what is billed (`names`),
+ * cannot tell, so then the record itself must be as it was
+ * in everything a person could have described (`describedFields`). Anything else
+ * gives nothing on, because the typed words may no longer be true; they are
+ * returned, so that the press can quote them.
+ */
+async function keepTypedWords(
   client: PoolClient,
   supply: SuppliedDraft,
+  storage: Storage,
+): Promise<{
+  readonly lines: readonly SuppliedLine[];
+  /** Typed words that go with a line taken off: said, never lost unsaid. */
+  readonly dropped: DroppedWords;
+  readonly said: SaidByButton;
+}> {
+  const { view, at } = supply.claims;
+  const binding = supply.issue.item;
+  const old = [
+    ...new Set([
+      ...supply.lines.flatMap((line) => line.replaces?.lineId ?? []),
+      ...supply.withdraw,
+    ]),
+  ].filter((lineId) => at.has(lineId));
+  if (!old.length || !binding.lines)
+    return { lines: supply.lines, dropped: NOTHING_DROPPED, said: new Map() };
+  const lineEntity = storage.entity(binding.lines.entityId);
+  const scope = {
+    tenantId: supply.tenantId,
+    environmentId: supply.environmentId,
+  };
+  const words = lineWordFields(view, lineEntity);
+  const read = new Set([
+    binding.lines.amountFieldId,
+    ...words,
+    ...supply.lines.flatMap((line) => [
+      ...suppliedLineCells(supply.issue, line).map((cell) => cell.fieldId),
+      ...(line.cells ?? []).map((cell) => cell.fieldId),
+    ]),
+  ]);
+  const stored = await withModuleRuntimeRole(client, () =>
+    client.query<{
+      record_id: string;
+      revision: string;
+      cells: Record<string, string | null>;
+    }>(
+      `SELECT record_id::text, revision::text,
+              jsonb_build_object(${[...read]
+                .map(
+                  (fieldId) =>
+                    `'${fieldId}', ${storage.column(lineEntity, fieldId)}::text`,
+                )
+                .join(', ')}) AS cells
+         FROM ${storage.item(binding).lines!.table}
+        WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])
+          AND archived_at IS NULL
+        ORDER BY record_id FOR UPDATE`,
+      [scope.tenantId, scope.environmentId, old],
+    ),
+  );
+  const rows = new Map(stored.rows.map((row) => [row.record_id, row]));
+  const edits = await editsSinceClaim(
+    client,
+    { view, line: lineEntity, ...scope },
+    stored.rows.map((row) => ({
+      lineId: row.record_id,
+      claimed: at.get(row.record_id)!,
+      current: Number(row.revision),
+    })),
+  );
+  // The claim as it was recorded: the records it bills, and, on a line that
+  // took typed words over from an earlier one, what the button said there.
+  const claims = new Map(
+    (
+      await client.query<{
+        line_id: string;
+        sources: readonly {
+          readonly recordId?: string;
+          readonly revision?: number;
+          readonly said?: Readonly<Record<string, string>>;
+        }[];
+      }>(
+        'SELECT line_id::text, sources FROM platform.open_item_supplied_state($1::uuid[])',
+        [old],
+      )
+    ).rows.map((row) => [row.line_id, row.sources]),
+  );
+  /** Of those, the words that are still not the button's own. */
+  const saidOn = (lineId: string) =>
+    Object.entries(claims.get(lineId)?.[0]?.said ?? {}).filter(
+      ([fieldId, digest]) =>
+        words.has(fieldId) &&
+        saidDigest(rows.get(lineId)?.cells[fieldId]) !== digest,
+    );
+  /** The fields that hold a person's words, not the button's. */
+  const typedOn = (lineId: string): readonly string[] => [
+    ...new Set([
+      ...(edits.get(lineId)?.words ?? []),
+      ...saidOn(lineId).map(([fieldId]) => fieldId),
+    ]),
+  ];
+  const same = (a: string | null | undefined, b: string | null | undefined) =>
+    (a || null) === (b || null) ||
+    (units(a, binding.scale) !== null &&
+      units(a, binding.scale) === units(b, binding.scale));
+  // What each line would keep, were nothing it says or bills another now.
+  const kept = supply.lines.flatMap((line) => {
+    const lineId = line.replaces?.lineId ?? '';
+    const row = rows.get(lineId);
+    const mine = typedOn(lineId);
+    if (!line.replaces || !row || !mine.length) return [];
+    // A line whose revision did not move is as it was drafted.
+    if (edits.get(lineId)?.wordsOnly === false) return [];
+    const cells = line.cells ?? [];
+    const claim = [
+      {
+        fieldId: binding.lines!.amountFieldId,
+        value: decimal(
+          BigInt(line.cents) * 10n ** BigInt(binding.scale - 2),
+          binding.scale,
+        ),
+      },
+      ...suppliedLineCells(supply.issue, line),
+      ...cells.filter(({ fieldId }) => !words.has(fieldId)),
+    ];
+    if (!claim.every(({ fieldId, value }) => same(row.cells[fieldId], value)))
+      return [];
+    const saysNow = (fieldId: string) =>
+      cells.find((cell) => cell.fieldId === fieldId)?.value ?? null;
+    // A text nobody typed over still says what the button wrote.
+    if (
+      cells.some(
+        ({ fieldId, value }) =>
+          words.has(fieldId) &&
+          !mine.includes(fieldId) &&
+          (row.cells[fieldId] || null) !== (value || null),
+      )
+    )
+      return [];
+    const before = new Map(saidOn(lineId));
+    if (
+      [...before].some(
+        ([fieldId, digest]) => saidDigest(saysNow(fieldId)) !== digest,
+      )
+    )
+      return [];
+    return [
+      {
+        line: line.lineId,
+        old: lineId,
+        replaces: line.replaces,
+        says:
+          line.replaces.names &&
+          cells.some(({ fieldId, value }) => words.has(fieldId) && value),
+        typed: mine,
+        /** Typed on this very line: its own history says what stood there. */
+        typedHere: mine.filter((fieldId) => !before.has(fieldId)),
+        saysNow,
+      },
+    ];
+  });
+  const another = await saysAnother(
+    client,
+    { line: lineEntity, ...scope },
+    kept.flatMap(({ old: lineId, typedHere, saysNow }) =>
+      typedHere.map((fieldId) => ({
+        lineId,
+        claimed: at.get(lineId)!,
+        fieldId,
+        now: saysNow(fieldId),
+      })),
+    ),
+  );
+  for (const { old: lineId, says, replaces } of kept) {
+    if (another.has(lineId)) continue;
+    const { record, bills } = replaces;
+    const entity = storage.entity(record.entityId);
+    const fieldIds = [
+      ...(typeof bills === 'string' ? [] : bills),
+      ...(says ? [] : describedFields(view, storage.target, entity)),
+    ];
+    if (
+      bills === 'another' ||
+      (fieldIds.length &&
+        (await fieldsMoved(
+          client,
+          { entity, ...scope },
+          {
+            recordId: record.recordId,
+            claimed: claims
+              .get(lineId)
+              ?.find(({ recordId }) => recordId === record.recordId)?.revision,
+            current: record.revision,
+            fieldIds,
+          },
+        )))
+    )
+      another.add(lineId);
+  }
+  const typed = supply.lines.map((line) => {
+    const found = kept.find((one) => one.line === line.lineId);
+    return !found || another.has(found.old)
+      ? []
+      : found.typed.map((fieldId) => ({
+          fieldId,
+          value: rows.get(found.old)!.cells[fieldId] || null,
+        }));
+  });
+  // Every line of one supply writes the same fields.
+  const fields = [
+    ...new Set([
+      ...(supply.lines[0]?.cells ?? []).map((cell) => cell.fieldId),
+      ...typed.flat().map((cell) => cell.fieldId),
+    ]),
+  ];
+  const lines = supply.lines.map((line, k) => ({
+    ...line,
+    ...(fields.length && {
+      cells: fields.map((fieldId) => {
+        const own = typed[k]!.find((cell) => cell.fieldId === fieldId);
+        return (
+          own ??
+          line.cells?.find((cell) => cell.fieldId === fieldId) ?? {
+            fieldId,
+            value: null,
+          }
+        );
+      }),
+    }),
+  }));
+  const carried = new Set(
+    supply.lines.flatMap((line, k) =>
+      typed[k]!.length && line.replaces ? [line.replaces.lineId] : [],
+    ),
+  );
+  // Words that the new line says all the same are not lost.
+  const lost = (lineId: string, now?: SuppliedLine) =>
+    typedOn(lineId).flatMap((fieldId) => {
+      const text = rows.get(lineId)?.cells[fieldId]?.trim();
+      const says = now?.cells?.find((cell) => cell.fieldId === fieldId)?.value;
+      return text && text !== says ? [text] : [];
+    });
+  const drafted = new Map(
+    supply.lines.flatMap((line) =>
+      line.replaces ? [[line.replaces.lineId, line] as const] : [],
+    ),
+  );
+  const dropped = {
+    anew: [...drafted].flatMap(([lineId, line]) =>
+      carried.has(lineId) ? [] : lost(lineId, line),
+    ),
+    gone: old
+      .filter((lineId) => !drafted.has(lineId))
+      .flatMap((lineId) => lost(lineId)),
+  };
+  const said = new Map(
+    kept
+      .filter(({ old: lineId }) => !another.has(lineId))
+      .map(({ line, typed: mine, saysNow }) => [
+        line,
+        Object.fromEntries(
+          mine.map((fieldId) => [fieldId, saidDigest(saysNow(fieldId))]),
+        ),
+      ]),
+  );
+  return { lines, dropped, said };
+}
+
+export async function writeSuppliedDraft(
+  client: PoolClient,
+  asked: SuppliedDraft,
 ): Promise<{
   readonly documentId: string | null;
   readonly created: boolean;
@@ -3622,13 +4306,19 @@ export async function writeSuppliedDraft(
     readonly lineId: string;
     readonly revision: number;
   }[];
+  /** INVOICE-WORDS-1: typed words that could not be kept (`droppedWordsNotes`). */
+  readonly wordsDropped: DroppedWords;
+  /** For `recordSuppliedLines`. */
+  readonly said: SaidByButton;
 }> {
-  const storage = new Storage(supply.storage);
-  const binding = supply.issue.item;
+  const storage = new Storage(asked.storage);
+  const binding = asked.issue.item;
   const item = storage.item(binding);
   if (!item.lines || !binding.lines || binding.scale < 2)
     return refused('openItem.supplyUnbound');
   const lines = item.lines;
+  const kept = await keepTypedWords(client, asked, storage);
+  const supply: SuppliedDraft = { ...asked, lines: kept.lines };
   const lineEntity = storage.entity(binding.lines.entityId);
   // Every classification is checked before anything is written.
   const cells = supply.lines.map((line) =>
@@ -3660,7 +4350,13 @@ export async function writeSuppliedDraft(
     if (!supply.lines.length) {
       // Only withdrawn lines: no draft is created or locked.
       await withdrawLines(client, lines.table, scope, supply.withdraw);
-      return { documentId: null, created: false, lines: [] };
+      return {
+        documentId: null,
+        created: false,
+        lines: [],
+        wordsDropped: kept.dropped,
+        said: kept.said,
+      };
     }
     await requireLiveNames(client, supply);
     let documentId = supply.documentId;
@@ -3670,8 +4366,8 @@ export async function writeSuppliedDraft(
       await client.query(
         `INSERT INTO ${item.table}
            (tenant_id,environment_id,${item.company},record_id,revision,archived_at,
-            ${item.counterparty},${currencyColumn},${stateColumn})
-         VALUES ($1,$2,$3,$4,1,NULL,$5,$6,$7)`,
+            ${item.counterparty},${currencyColumn},${stateColumn}${supply.name ? `,${item.column(supply.name.fieldId)}` : ''})
+         VALUES ($1,$2,$3,$4,1,NULL,$5,$6,$7${supply.name ? ',$8' : ''})`,
         [
           ...scope,
           supply.company,
@@ -3679,6 +4375,7 @@ export async function writeSuppliedDraft(
           supply.counterpartyId,
           supply.currency,
           binding.states.draft,
+          ...(supply.name ? [supply.name.value] : []),
         ],
       );
       await recordCreations(client, item.entity, supply.company, [documentId]);
@@ -3727,6 +4424,8 @@ export async function writeSuppliedDraft(
       documentId,
       created,
       lines: supply.lines.map((line) => ({ lineId: line.lineId, revision: 1 })),
+      wordsDropped: kept.dropped,
+      said: kept.said,
     };
   });
 }
@@ -3818,11 +4517,20 @@ export async function recordSuppliedLines(
       }[];
       /** X5-DOCGEN slice 2 (0159): consumed among draft and issued rows. */
       readonly consumeOnce?: boolean;
+      /** BILL-TAKEN-1 (supplied_quantity_claims): the stock quantity this line bills, once. */
+      readonly claim?: {
+        readonly quantityLineId: string;
+        readonly originLineId: string;
+        readonly quantity: string;
+        readonly amountMinor: string;
+      };
       readonly headerFence?: readonly SuppliedHeaderCell[];
       readonly hold?: SuppliedHold;
       readonly declarationDigest?: string;
     }[];
     readonly withdrawn: readonly string[];
+    /** INVOICE-WORDS-1: as `writeSuppliedDraft` answered. */
+    readonly said: SaidByButton;
   },
 ): Promise<void> {
   await client.query(
@@ -3831,24 +4539,56 @@ export async function recordSuppliedLines(
       supply.supplier,
       supply.operationId,
       supply.requestKey,
-      JSON.stringify(supply.rows),
+      JSON.stringify(
+        supply.rows.map(({ claim, ...row }) => {
+          const said = supply.said.get(row.lineId);
+          const [first, ...rest] = row.sources;
+          return {
+            ...row,
+            ...(said && { sources: [{ ...first!, said }, ...rest] }),
+            ...claim,
+          };
+        }),
+      ),
       [...supply.withdrawn],
     ],
   );
 }
 
+/** INVOICE-WORDS-1: what tells corrected words from a changed claim: the
+ * serving release, and the revision each line was supplied at. */
+export interface SuppliedClaims {
+  readonly view: Pick<Execution['view'], 'projections'>;
+  readonly at: ReadonlyMap<string, number>;
+}
+/** The claims of stored supplied rows, as the core's readers return them. */
+export const suppliedClaims = (
+  view: SuppliedClaims['view'],
+  rows: readonly {
+    readonly line_id: string;
+    readonly line_revision: string;
+  }[],
+): SuppliedClaims => ({
+  view,
+  at: new Map(rows.map((row) => [row.line_id, Number(row.line_revision)])),
+});
+
 /** The supplied lines' items, revisions and archive state as the item tables
- * hold them now (a supplier's view of hand edits to its drafts). */
+ * hold them now (a supplier's view of hand edits to its drafts). By `claims`,
+ * a line on which only words changed still has the revision it was supplied
+ * at, so no supplier takes corrected words for a changed line. */
 export async function suppliedLineStates(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   issue: OpenItemIssueBinding,
   scope: { readonly tenantId: string; readonly environmentId: string },
   lineIds: readonly string[],
+  claims: SuppliedClaims,
 ): Promise<
   ReadonlyMap<
     string,
     {
+      /** The line's revision, or the claim's when only words changed since. */
       readonly revision: number;
       /** The stored line role and tax code (null when blank or undeclared):
        * a supplier compares them with what it would supply now. */
@@ -3900,11 +4640,29 @@ export async function suppliedLineStates(
       [scope.tenantId, scope.environmentId, [...lineIds]],
     ),
   );
+  const edits = await editsSinceClaim(
+    client,
+    { view: claims.view, line: lineEntity, ...scope },
+    result.rows.flatMap((row) => {
+      const claimed = claims.at.get(row.record_id);
+      return claimed === undefined
+        ? []
+        : [
+            {
+              lineId: row.record_id,
+              claimed,
+              current: Number(row.revision),
+            },
+          ];
+    }),
+  );
   return new Map(
     result.rows.map((row) => [
       row.record_id,
       {
-        revision: Number(row.revision),
+        revision: edits.get(row.record_id)?.wordsOnly
+          ? claims.at.get(row.record_id)!
+          : Number(row.revision),
         roleId: row.role === '' ? null : row.role,
         taxCode: row.tax_code === '' ? null : row.tax_code,
         archived: row.archived,

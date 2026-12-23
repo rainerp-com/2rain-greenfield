@@ -421,6 +421,7 @@ export function refusalForMoveCode(
     // HOLD-WRITERS-1 (review L1): a linked hold move with stock short (or a
     // hold rule) refuses as the step's rule, with its sentence.
     case 'MODULE_TRANSITION_GUARD_REFUSED':
+    case 'MODULE_METER_READING_REFUSED': // SERVICE-DUE-1: a lower reading, in the meter's words.
     case 'LINE_STOCK_SLIP_WAITING':
     case 'LINE_STOCK_HOLD_REFUSED':
     case 'LINE_STOCK_DRAFT_REFUSED':

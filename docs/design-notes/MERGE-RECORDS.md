@@ -39,6 +39,8 @@ Words: **D** is the duplicate (goes away), **K** is the record that stays.
    - clocked time that a button of this release still bills at the record's stage is on an issued invoice (round 4): not a draft,
      not time after the approval where only approved time is billed, not a rate of zero. Blocks while it can be billed, not for ever;
    - a hire that ended and was billed too much is credited;
+   - nothing is due again by it (SERVICE-DUE-1): a reading of a meter, a finished follow-up or a first "last done" that is newer
+     than what K has would stay with D, and K would read as not due. Refused by name (`PG/due-merge.ts`) until the work is done on K;
    - goods that went back to the supplier are owed no bill, and are credited when they had been billed; goods taken in again are
      owed one.
    Every table and every part of a design has an answer to "what does a merge do with it" in `test/unit/merge-points-at.test.ts`;

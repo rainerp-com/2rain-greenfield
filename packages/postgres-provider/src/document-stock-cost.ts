@@ -11,11 +11,14 @@ import { CostingRefused } from '../../canonical-model/src/costing/refusal.js';
 import { canonicalizeAndHash } from '@north-star/canonical-model';
 import {
   add,
+  ADDED_COST_SOURCE,
   compareCostMovements,
   divide,
   exact,
   fraction,
   itemCostFigures,
+  laterCostHeld,
+  laterCostWords,
   multiply,
   neg,
   replayInventoryValue,
@@ -31,6 +34,10 @@ import {
   RETURN_VALUE_SENTENCE,
   type BackPosition,
 } from './document-stock-back-cost.js';
+import {
+  laterCostStays,
+  stockCostSentence,
+} from '../../canonical-model/src/stock-cost.js';
 import {
   InventoryPostingError,
   type InventoryPostingErrorCode,
@@ -317,6 +324,65 @@ export function freezeReceiptCosts(
   return Object.fromEntries(costs);
 }
 
+/** FREIGHT-COST-1: cents added to one received line after it arrived
+ * (freight, duty), as the database hands them over: a value with no quantity,
+ * at its own place in the item's book. */
+export interface AddedCost {
+  id: string;
+  addition: string;
+  movement: string;
+  item: string;
+  effectiveAt: string;
+  recordedAt: string;
+  currency: string;
+  minorScale: number;
+  minorDelta: string;
+}
+
+/** The added cents as entries of the same book: one movement of nothing with
+ * its stored cost each, so the one replay carries them. */
+export function addedCostEntries(added: readonly AddedCost[]): {
+  movements: CostMovement[];
+  facts: [string, FrozenCost][];
+} {
+  const none = wire(zero);
+  return {
+    movements: added.map((a) => ({
+      id: a.id,
+      item: a.item,
+      unit: '',
+      quantity: '0',
+      effectiveAt: a.effectiveAt,
+      recordedAt: a.recordedAt,
+      sourceType: ADDED_COST_SOURCE,
+      sourceId: a.addition,
+      sourceLine: a.movement,
+      role: 'cost',
+      reversal: null,
+    })),
+    facts: added.map((a) => [
+      a.id,
+      {
+        disposition: 'complete',
+        coverageReason: null,
+        unvaluedQuantityDelta: none,
+        components: [
+          {
+            currency: a.currency,
+            minorScale: a.minorScale,
+            coveredQuantityDelta: none,
+            unitCost: none,
+            valueDelta: wire(
+              fraction(BigInt(a.minorDelta), power(a.minorScale)),
+            ),
+            minorDelta: a.minorDelta,
+          },
+        ],
+      },
+    ]),
+  };
+}
+
 /** The stored costs as the replay reads them, in the currency's minor unit:
  * one reading for the posting kernel and for the inventory value page. */
 export function frozenCostBook(
@@ -461,7 +527,19 @@ export function freezeStockCosts(
     if (positions && base.get(m.item)?.complete)
       throw new InventoryPostingError(
         'INVENTORY_STOCK_ACCOUNTING_REFUSED',
-        RETURN_VALUE_SENTENCE,
+        // FREIGHT-COST-1: a later cost, not undone since, is what would stay behind.
+        prior.reduce(
+          (sum, one) =>
+            one.item === m.item && one.sourceType === ADDED_COST_SOURCE
+              ? [...stored.get(one.id)!.pools.values()].reduce(
+                  (total, pool) => add(total, pool.value),
+                  sum,
+                )
+              : sum,
+          zero,
+        ).n !== 0n
+          ? stockCostSentence('stockCost.returnLeavesCost')!
+          : RETURN_VALUE_SENTENCE,
       );
     if (m.reversal) throw badReturn();
     costs[m.sourceLine] = unknown(exact(m.quantity), invalidPool);
@@ -551,8 +629,9 @@ export function stockLeft(
   proposed: readonly CostMovement[],
   costs: Record<string, FrozenCost>,
 ): { item: string; figures: string }[] {
-  const { items } = replayInventoryValue(
-    [...inputs.history, ...proposed],
+  const movements = [...inputs.history, ...proposed];
+  const { items, effects } = replayInventoryValue(
+    movements,
     inputs.receipts,
     inputs.charges,
     frozenCostBook(
@@ -563,13 +642,16 @@ export function stockLeft(
       inputs.minorUnits,
     ),
   );
+  const later = laterCostHeld(movements, effects);
   return [...new Set(proposed.map((m) => m.item))].map((item) => {
     const f = itemCostFigures(items.get(item));
+    const stays = laterCostWords(later.get(item));
     return {
       item,
       figures:
         `${f.on_hand}, worth ${f.inventory_value ?? 'an amount not stated'}` +
-        (f.average_cost ? `, on average ${f.average_cost} each` : ''),
+        (f.average_cost ? `, on average ${f.average_cost} each` : '') +
+        (stays ? `, and ${laterCostStays(stays, f.on_hand!)}` : ''),
     };
   });
 }

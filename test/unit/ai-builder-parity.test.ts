@@ -1535,9 +1535,16 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // drafter's own conversion; form-drafter parity is asserted in
   // declare-permission-by-name-customize.test.ts.
   'declarePermissionByName',
+  // FREIGHT-COST-1: the same declarative descriptor form; form-drafter parity
+  // is asserted in declare-stock-costs-customize.test.ts.
+  'declareStockCosts',
   // LABOUR-COST-2: the same declarative descriptor form; form-drafter parity
   // is asserted in declare-labour-cost-customize.test.ts.
   'declareLabourCost',
+  // SERVICE-DUE-1: the same declarative descriptor form, linked from the
+  // Customize page; parity is asserted in due-again-customize.test.ts.
+  'addMeterReading',
+  'declareDue',
 ];
 /** Kinds the screen drafts only as members of another form's change set. */
 const INSIDE_FORMS: readonly CustomizationPatchKind[] = [

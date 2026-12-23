@@ -1,5 +1,6 @@
 import type { ImmutableJsonValue } from '../../../packages/runtime/src/request-runtime-view.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
+import { pinnedRecordReadQuery } from '../../../packages/runtime/src/record-read-state.js';
 import {
   registeredSemanticQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
@@ -55,6 +56,9 @@ function plainQuery(
   query: RegisteredSemanticQueryDefinition,
 ): RegisteredSemanticQueryDefinition | null {
   if (query.queryType === 'aggregate' || !query.readModel) return query;
+  // READ-RIGHT-1: one record's plain read is the type's own, by its create.
+  if (query.queryType === 'get')
+    return pinnedRecordReadQuery(view, query.sourceEntityId) ?? null;
   const { queries } = view.projections.query.payload as unknown as {
     queries: readonly {
       readonly lifecycle: string;

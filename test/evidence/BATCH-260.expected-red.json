@@ -6,17 +6,25 @@
       "name": "batch-260-cancelled-lines-hold-customer",
       "file": "packages/postgres-provider/src/record-merge-owed.ts",
       "claim": "The join of MERGE-RECORDS-1 and BILL-LINES-STAGE-1: a button that names no stages never bills a cancelled record, so its lines are not open. Without the rule the merge of its customer is refused for ever, for lines that no press can bill.",
-      "original": "            .map((term) => term + ' AND ')\n",
-      "replacement": "            .map((term) => '((' + term + ') OR true) AND ')\n",
+      "original": "        .map((term) => term + ' AND ')\n",
+      "replacement": "        .map((term) => '((' + term + ') OR true) AND ')\n",
       "test": {
-        "files": ["test/postgres/bill-stages.test.ts"],
-        "namePattern": "^a cancelled record that no button bills any more lets its customer merge away"
+        "files": [
+          "test/postgres/bill-stages.test.ts",
+          "test/postgres/taken-stages.test.ts"
+        ],
+        "namePattern": "^(a cancelled record that no button bills any more lets its customer merge away|a cancelled order bills no slip)"
       },
       "kills": [
         {
           "file": "test/postgres/bill-stages.test.ts",
           "name": "a cancelled record that no button bills any more lets its customer merge away; a finished one that is not billed does not",
           "expected": "lines of a cancelled record block its customer for ever"
+        },
+        {
+          "file": "test/postgres/taken-stages.test.ts",
+          "name": "a cancelled order bills no slip, and every place says what is lost",
+          "expected": "slips of a cancelled order block its customer for ever"
         }
       ]
     },
@@ -135,8 +143,8 @@
       "name": "batch-260-bill-reviewed-before-costs-twice",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
       "claim": "The question is asked again under the bill's lock: an item that came to be kept in stock between the review and the yes would else cost the record twice, and nobody would be told.",
-      "original": "    if (twice) return refused(costedTwiceWords(twice));\n",
-      "replacement": "",
+      "original": "    if (twice)\n      return refused(\n        costedTwiceWords(",
+      "replacement": "    if (twice && !request)\n      return refused(\n        costedTwiceWords(",
       "test": {
         "files": ["test/postgres/part-for-record-cost.test.ts"],
         "namePattern": "^PART-FOR-JOB-1: what is bought for a record costs it once$"

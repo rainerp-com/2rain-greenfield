@@ -3,6 +3,7 @@ import {
   billsPricedLines,
   docgenLineNumberFieldId,
   fieldsBehind,
+  ownCurrency,
   pricedOperandIds,
   pricingBehind,
   pricingFieldIds,
@@ -186,6 +187,166 @@ export function otherAmounts(
           fieldsBehind(derived, f.fieldId).includes(amountFieldId)),
     )
     .map((f) => f.fieldId as string);
+}
+
+/** Whether one value of a line is worked out from another. */
+export function workedOutFrom(def: Def, fieldId: string, from: string) {
+  const lines = def.fields.find((f) => f.fieldId === fieldId)?.entity.targetId;
+  return (
+    lines !== undefined &&
+    fieldsBehind(derivedOn(def, lines), fieldId).includes(from)
+  );
+}
+
+type Loose = Readonly<Record<string, unknown>>;
+
+/** Another amount of a line; `code` when it is always in that currency. */
+export interface TakenLineTotal {
+  readonly id: string;
+  readonly label: string;
+  readonly code?: string;
+}
+
+/**
+ * BILL-TAKEN-1: all the other amounts of a line, typed or calculated, however
+ * their currency is declared: what was agreed for the line may stand in any of
+ * them. The one list for the form, the assistant, the approver and the check
+ * of a change handed over; `comparedAmounts` is the same list at run time.
+ * Read from a definition before or after it is normalized.
+ */
+export function takenLineTotals(
+  source: unknown,
+  lineEntityId: string,
+  priceFieldId: string,
+): readonly TakenLineTotal[] {
+  const { entities = [], fields = [] } = source as {
+    readonly entities?: readonly Loose[];
+    readonly fields?: readonly Loose[];
+  };
+  const amounts =
+    (
+      entities.find((e) => e.entityId === lineEntityId)?.reportSource as
+        | {
+            readonly amounts?: readonly {
+              readonly fieldId: string;
+              readonly currency: unknown;
+            }[];
+          }
+        | undefined
+    )?.amounts ?? [];
+  const price = amounts.find((a) => a.fieldId === priceFieldId);
+  if (!price) return [];
+  return amounts.flatMap((a) => {
+    const field = fields.find((f) => f.fieldId === a.fieldId);
+    if (a.fieldId === priceFieldId || !field || field.lifecycle === 'retired')
+      return [];
+    const own = ownCurrency(a.currency, price.currency);
+    return [
+      {
+        id: a.fieldId,
+        label: String(field.label),
+        ...(own && 'code' in own && { code: own.code }),
+      },
+    ];
+  });
+}
+
+/** Said beside a total that is always in one currency; empty for others. */
+export const fixedTotalWords = (
+  totals: readonly TakenLineTotal[],
+  named: (total: TakenLineTotal) => string = (t) => t.label,
+): string =>
+  totals
+    .flatMap((t) =>
+      t.code
+        ? [
+            ` ${named(t)} is always in ${t.code}, so it is compared only on a record in ${t.code}.`,
+          ]
+        : [],
+    )
+    .join('');
+
+/**
+ * BILL-TAKEN-1: what a bill of quantity times price does not bill: the line's
+ * other amounts, and a discount one of them takes off that price. For the
+ * form, the assistant and the approver; empty when the line has no other.
+ */
+export function takenAmountWords(
+  def: Def,
+  priceFieldId: string,
+  others: readonly TakenLineTotal[],
+  named: (id: string) => string,
+): string {
+  if (!others.length) return '';
+  const totals = others.map((t) => t.id);
+  const lines = def.fields.find((f) => f.fieldId === priceFieldId)?.entity
+    .targetId;
+  const derived = lines === undefined ? [] : derivedOn(def, lines);
+  const discounts = [
+    ...new Set(
+      totals.flatMap((id) =>
+        pricingBehind(derived, id).flatMap(pricingFieldIds),
+      ),
+    ),
+  ];
+  return (
+    billedAmountWords(
+      `The quantity taken times ${named(priceFieldId)}`,
+      totals.map(named),
+    ) +
+    (discounts.length
+      ? ` ${discounts.map(named).join(' and ')} ${discounts.length > 1 ? 'are' : 'is'} not taken off by this button.`
+      : '') +
+    fixedTotalWords(others, (t) => named(t.id))
+  );
+}
+
+/**
+ * BILL-TAKEN-1: why a new button that bills what was taken may not go to
+ * review: its lines keep another amount and it does not name the line total.
+ * Asked of what is drafted now, never of a published design, whose page and
+ * press say it instead (`comparedAmounts`).
+ */
+export function unnamedTakenTotal(
+  authored: unknown,
+  members: readonly unknown[],
+): string | null {
+  for (const member of members as readonly {
+    readonly kind: string;
+    readonly label?: string;
+    readonly target?: {
+      readonly kind: string;
+      readonly lines?: {
+        readonly kind?: string;
+        readonly relation?: string;
+        readonly price?: string;
+        readonly total?: string;
+      };
+    };
+  }[]) {
+    const lines = member.target?.lines;
+    if (
+      member.kind !== 'declareDocumentGeneration' ||
+      member.target?.kind !== 'bill' ||
+      lines?.kind !== 'taken' ||
+      lines.total !== undefined
+    )
+      continue;
+    const { relations = [] } = authored as {
+      readonly relations?: readonly Loose[];
+    };
+    const relation = relations.find((r) => r.relationId === lines.relation);
+    const table = (relation?.sourceEntity as { targetId?: string } | undefined)
+      ?.targetId;
+    const totals = takenLineTotals(
+      authored,
+      String(table),
+      String(lines.price),
+    );
+    if (totals.length)
+      return `${String(member.label)} bills a quantity times a price, but its lines also keep ${totals.map((t) => t.label).join(' and ')}. Choose which of them is the line total, so that a line agreed at another amount is named before it is billed.`;
+  }
+  return null;
 }
 
 /** Which of a line's amounts is billed, in one sentence; empty for one. */

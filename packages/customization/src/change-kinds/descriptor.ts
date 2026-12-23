@@ -138,6 +138,8 @@ export interface ChangeKindDescriptor<
     readonly offerInput?: (offer: unknown) => Record<string, unknown>;
     /** With `fields`: the offer's name in the form's heading and choice. */
     readonly offerLabel?: (offer: unknown) => string;
+    /** With `fields`: the Customize page links to the form of each offer. */
+    readonly listed?: true;
   };
 }
 

@@ -78,6 +78,7 @@ import {
   heldRecordTargets,
 } from './customer-credit-refund.js';
 import {
+  ADDITION_BOXES,
   draftRecordAdditions,
   readableAdditionOffers,
   recordAdditionOffers,
@@ -341,12 +342,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       : []),
     ...(targets.recordAdditions?.length
       ? [
-          'Existing record types that can gain clocked time, the cost of taken stock, returns of part of a slip, ordering for their lines, a customer invoice or goods that go back to the supplier (changeSet selection recordAdditions; target is the ID; "together" boxes need another one with them):',
+          'Existing record types that can gain clocked time, the cost of taken stock, returns of part of a slip, a drafted credit for billed goods that came back, ordering for their lines, a customer invoice or goods that go back to the supplier (changeSet selection recordAdditions; target is the ID; "together" boxes need another one with them):',
           ...targets.recordAdditions.map((offer) =>
             JSON.stringify({
               target: offer.entityId,
               label: offer.label,
-              ...(['timeEntries', 'recordCost', 'partReturns'] as const).reduce(
+              ...ADDITION_BOXES.reduce(
                 (boxes, box) =>
                   offer[box]?.state === 'offered'
                     ? {
@@ -651,11 +652,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
     // AI-BUILDER-PARITY-1: the Customize screen's billing button choices.
     ...(targets.lineBilling?.length
       ? [
-          "Billing buttons that draft a separate invoice from a record's lines (declareDocumentGeneration with label and billMapping; whenStates optionally lists the stages it is billed in, from stages):",
+          "Billing buttons that draft a separate invoice from a record's lines (declareDocumentGeneration with label and billMapping; whenStates optionally lists the stages it is billed in, from stages; billWords lists what each line can say, the suggestion is used when it is left out):",
           ...targets.lineBilling.map((t) =>
             JSON.stringify({
               billMapping: lineBillingKey(t),
               description: t.description,
+              ...(t.words && { billWords: t.words }),
               ...(t.stages && { stages: t.stages }),
               ...(t.discounts?.length && {
                 billDiscounts: t.discounts.map((d) => ({
@@ -665,8 +667,18 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
                   preselected: d.preselected ?? null,
                 })),
               }),
+              ...((t.taken?.totals.length ?? 0) > 1 && {
+                billTotal: t.taken!.totals,
+              }),
             }),
           ),
+        ]
+      : []),
+    // INVOICE-WORDS-1: the words of a button that is already live.
+    ...(targets.wordedButtons?.length
+      ? [
+          'Live billing buttons whose invoice lines can say what is billed (declareDocumentGeneration with kind, the listed label and buttonWords: {button, billed, words?}; words from the listed offer, left out for its suggestion, null to say nothing):',
+          ...targets.wordedButtons.map((t) => JSON.stringify(t)),
         ]
       : []),
     // HOURS-TO-BILL-1: the Customize screen's clocked-time button choices.
@@ -1337,6 +1349,7 @@ function recordAdditionChoices(
         offer.timeEntries,
         offer.recordCost,
         offer.partReturns,
+        offer.returnCredit,
         offer.orderedOn,
         offer.invoice,
         offer.goodsBack,
@@ -2837,7 +2850,7 @@ const CHANGE_SET_SELECTION_READERS: Readonly<
       .safeParse(selection);
     if (!request.success)
       return invalid(
-        'selection: use only kind, target, timeEntries, recordCost, partReturns, orderedOn, goodsBack and invoice, as described.',
+        'selection: use only kind, target, timeEntries, recordCost, partReturns, returnCredit, orderedOn, goodsBack and invoice, as described.',
       );
     const { kind: _kind, target, ...boxes } = request.data;
     void _kind;

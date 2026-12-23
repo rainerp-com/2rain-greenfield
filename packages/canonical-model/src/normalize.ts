@@ -669,6 +669,25 @@ function normalizeParsed(
             compareCodeUnits(left.operationId, right.operationId),
         ),
       }),
+    // SERVICE-DUE-1: emitted only when declared, so omission keeps every byte.
+    ...(authored.languageVersion === 'v6' &&
+      authored.meterReadings && {
+        meterReadings: [...authored.meterReadings].sort((left, right) =>
+          compareCodeUnits(left.id, right.id),
+        ),
+      }),
+    ...(authored.languageVersion === 'v6' &&
+      authored.dueRules && {
+        dueRules: authored.dueRules
+          .map((rule) => ({
+            ...rule,
+            done: {
+              ...rule.done,
+              stateIds: sortedStrings(rule.done.stateIds),
+            },
+          }))
+          .sort((left, right) => compareCodeUnits(left.id, right.id)),
+      }),
     // POSTING-RULES-1: emitted only when declared, so omission keeps every byte.
     ...(authored.languageVersion === 'v6' &&
       authored.postingRules && {

@@ -36,6 +36,8 @@ export async function timeBillingWorld(
   name: string,
   release: unknown,
   own?: World,
+  /** The release has the table of rates per person. */
+  rates = true,
 ) {
   const w = await timeWorld(name, release, own);
   await w.link(w.ana);
@@ -153,16 +155,16 @@ export async function timeBillingWorld(
     assert.notEqual(said, 'succeeded', 'the press drafted something');
     return said;
   };
+  const lineRecords = (invoice: string, document = BILL) =>
+    world.list(`${NS}:query.${document}_lines_list`, {
+      parentScope: {
+        recordId: invoice,
+        relationId: `${NS}:relation.${document}_lines_parent`,
+      },
+    });
   /** The invoice's live lines: what each says and its amount. */
   const lines = async (invoice: string, document = BILL) =>
-    (
-      await world.list(`${NS}:query.${document}_lines_list`, {
-        parentScope: {
-          recordId: invoice,
-          relationId: `${NS}:relation.${document}_lines_parent`,
-        },
-      })
-    )
+    (await lineRecords(invoice, document))
       .map(({ values }) => [
         String(values[field(`${document}_lines_item`)] ?? ''),
         String(values[field(`${document}_lines_amount`)]),
@@ -301,8 +303,10 @@ export async function timeBillingWorld(
       { person: who.worker },
       company,
     );
-  await rateRow(w.ben, '80');
-  await rateRow(w.ana, '100.01');
+  if (rates) {
+    await rateRow(w.ben, '80');
+    await rateRow(w.ana, '100.01');
+  }
   return {
     w,
     customer,
@@ -315,6 +319,7 @@ export async function timeBillingWorld(
     pressPage,
     refusedPress,
     lines,
+    lineRecords,
     move,
     issue,
     invoicedFrom,

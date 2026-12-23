@@ -123,6 +123,7 @@ import {
   type ContentAddressedArtifact,
   type StorageTargetPayloadV1,
 } from '@north-star/compiler';
+import { newNamedApproverProblem } from '../../compiler/src/move-approvals.js';
 import type { MintedUuid } from '@north-star/platform-runtime';
 import { workflowScheduleFieldTargets } from '../../canonical-model/src/workflow-schedule.js';
 import { workflowConditionFieldTargets } from '../../canonical-model/src/workflow-condition.js';
@@ -3436,6 +3437,22 @@ export class PostgresCustomizationService {
         status: 'refused',
         code: 'CUSTOMIZE_TARGET_NOT_FOUND',
         message: unreadRole.message,
+      };
+    // READ-RIGHT-1 (review round 2): a named approver who may not read what
+    // they approve is refused here, of the change being saved. Recorded
+    // changes compile as they did (`moveApprovalProblem`), or the company
+    // could never save another one.
+    const unableApprover = newNamedApproverProblem(
+      parseNormalizedApplicationPackageJson(
+        prepared.live.normalizedDefinitionBytes,
+      ),
+      normalized,
+    );
+    if (unableApprover)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_TARGET_NOT_FOUND',
+        message: unableApprover.rule,
       };
     const patch = pinCompiledPostings(provisional, normalized);
     if (!patch)

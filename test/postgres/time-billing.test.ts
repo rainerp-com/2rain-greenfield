@@ -1,4 +1,4 @@
-// postgres-suite: postgres-241 (estimate 180 s)
+// postgres-suite: postgres-241 (estimate 190 s)
 /**
  * HOURS-TO-BILL-1 on PostgreSQL: the time people clocked on a record becomes
  * lines of a customer invoice at a SELLING rate, once each. The application
@@ -397,6 +397,46 @@ test('approval withdrawn after drafting: the invoice waits, the next press takes
   assert.equal(issued.outcome, 'succeeded', JSON.stringify(issued));
 });
 
+test('INVOICE-WORDS-1: the words of a time line may be corrected and stay; its amount may not', async () => {
+  const s = await shop();
+  const visit = await s.visit('Visit 9', '80');
+  await s.clocked(s.w.ben, VISIT, visit, '2025-06-20T16:00:00Z', 60);
+  const { documentId } = await s.press(VISIT, visit);
+  assert.ok(documentId);
+  const edit = async (patch: Record<string, string>) => {
+    const [line] = await s.lineRecords(documentId);
+    await s.invoke(`${BILL}_lines_update`, {
+      recordId: line!.recordId,
+      expectedRevision: line!.revision,
+      patch: Object.fromEntries(
+        Object.entries(patch).map(([k, v]) => [field(`${BILL}_lines_${k}`), v]),
+      ),
+    });
+  };
+  await edit({ item: 'One hour at the hall' });
+  assert.match(
+    await s.refusedPress(VISIT, visit),
+    /No new time to bill on Visit 9\./u,
+    'corrected words made a time line stale',
+  );
+  assert.deepEqual(await s.lines(documentId), [
+    ['One hour at the hall', '80.00'],
+  ]);
+  await edit({ amount: '60' });
+  assert.match(
+    await outcome(s.issue(documentId, '60')),
+    /openItem\.lineSourceChanged/u,
+    'an amount changed by hand was issued',
+  );
+  await s.press(VISIT, visit);
+  await edit({ item: 'One hour at the hall' });
+  const issued = await s.issue(documentId, '80');
+  assert.equal(issued.outcome, 'succeeded', JSON.stringify(issued));
+  assert.deepEqual(await s.lines(documentId), [
+    ['One hour at the hall', '80.00'],
+  ]);
+});
+
 test('time clocked after the record was approved is left out, and the page of the press says so', async () => {
   const s = await shop();
   const { ben } = s.w;
@@ -415,5 +455,59 @@ test('time clocked after the record was approved is left out, and the page of th
     page,
     /Bill time: done, with notes 1 time entry is not approved: it did not end before Job 9 was approved\./u,
     'the page does not say that time was left out',
+  );
+});
+
+test('INVOICE-WORDS-1: words typed for one day never stay on time of another day, nor vanish unsaid', async () => {
+  const s = await shop();
+  const visit = await s.visit('Visit 10', '80');
+  const first = await s.clocked(
+    s.w.ben,
+    VISIT,
+    visit,
+    '2040-01-10T16:00:00Z',
+    60,
+  );
+  const { documentId } = await s.press(VISIT, visit);
+  assert.ok(documentId);
+  const type = async (item: string) => {
+    const [line] = await s.lineRecords(documentId);
+    await s.invoke(`${BILL}_lines_update`, {
+      recordId: line!.recordId,
+      expectedRevision: line!.revision,
+      patch: { [field(`${BILL}_lines_item`)]: item },
+    });
+  };
+  const told = (words: string) =>
+    `Words typed on the draft were not kept, because their lines were drafted anew from what is billed now: “${words}”. Read the new words, and type yours again if they still fit.`;
+  await type('Tuesday at the hall');
+  // The same hour, a day later.
+  await s.w.admin.query(
+    `INSERT INTO platform.time_entry_revisions
+     SELECT (jsonb_populate_record(v, jsonb_build_object('revision',v.revision+1,
+              'started_at',v.started_at+interval '1 day','ended_at',v.ended_at+interval '1 day','work_day',v.work_day+1))).*
+       FROM platform.time_entry_revisions v JOIN platform.time_entry_heads h USING (tenant_id,environment_id,entry_id,revision)
+      WHERE v.entry_id=$1`,
+    [first],
+  );
+  await s.w.admin.query(
+    "UPDATE platform.time_entry_heads SET revision=revision+1, started_at=started_at+interval '1 day', ended_at=ended_at+interval '1 day' WHERE entry_id=$1",
+    [first],
+  );
+  const moved = await s.press(VISIT, visit);
+  const [[fresh, amount]] = (await s.lines(documentId)) as [[string, string]];
+  assert.match(fresh, /11 Jan 2040/u);
+  assert.equal(amount, '80.00');
+  assert.ok(
+    moved.notes.includes(told('Tuesday at the hall')),
+    moved.notes.join(),
+  );
+  // More time joins the line: it is another line now, and says so.
+  await type('Tuesday at the hall');
+  await s.clocked(s.w.ben, VISIT, visit, '2040-01-12T16:00:00Z', 60);
+  const more = await s.press(VISIT, visit);
+  assert.ok(
+    more.notes.includes(told('Tuesday at the hall')),
+    more.notes.join(),
   );
 });

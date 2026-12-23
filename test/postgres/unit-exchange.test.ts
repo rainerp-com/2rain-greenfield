@@ -176,19 +176,25 @@ test('before the hand-over the booking takes the other unit and no stock moves; 
 });
 
 test('a unit that is not in stock at its place is not handed out, also when the first one comes back to that very place', async () => {
-  const a = await w.u.stockedUnit();
-  // The other unit names the same two places, and nothing of it is there.
-  const other = await w.u.unitOf(a.from, a.out);
-  const { v, handed } = await out(a);
-  await assert.rejects(w.exchange(v, other, handed.revision), {
-    code: 'INVENTORY_STOCK_NEGATIVE',
-  });
-  assert.deepEqual(await w.u.sides(a), [0, 1]);
-  assert.deepEqual(await w.u.booked(v.bookingId), {
-    state: 'inUse',
-    revision: handed.revision,
-  });
-  assert.equal((await w.u.transfers(v.bookingId)).length, 2);
+  // Both halves carry one moment, and the ledger orders movements of one moment
+  // by their random ids: with the halves swapped (`ue1-back-before-out`) stock
+  // is below zero in between only about every other time. Ten fresh pairs meet
+  // that order in all but one run of a thousand.
+  for (let pair = 0; pair < 10; pair++) {
+    const a = await w.u.stockedUnit();
+    // The other unit names the same two places, and nothing of it is there.
+    const other = await w.u.unitOf(a.from, a.out);
+    const { v, handed } = await out(a);
+    await assert.rejects(w.exchange(v, other, handed.revision), {
+      code: 'INVENTORY_STOCK_NEGATIVE',
+    });
+    assert.deepEqual(await w.u.sides(a), [0, 1]);
+    assert.deepEqual(await w.u.booked(v.bookingId), {
+      state: 'inUse',
+      revision: handed.revision,
+    });
+    assert.equal((await w.u.transfers(v.bookingId)).length, 2);
+  }
 });
 
 test('a unit somebody else booked for part of the time left is refused; nothing moves', async () => {

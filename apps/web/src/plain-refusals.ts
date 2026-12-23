@@ -1,3 +1,5 @@
+import { stockCostSentence } from '../../../packages/canonical-model/src/stock-cost.js';
+import { supplyRefusalSentence } from '../../../packages/runtime/src/refusal-sentences.js';
 import { ledgerRefusalSentence } from './ledger-refusals.js';
 
 /**
@@ -31,9 +33,18 @@ import { ledgerRefusalSentence } from './ledger-refusals.js';
  *   period's end and the fixed way to correct it, never a deposit, an asset
  *   or another record.
  *
+ * - SERVICE-DUE-1: a meter reading lower than the one before it
+ *   (`MODULE_METER_READING_REFUSED`). meter-readings.ts writes it from fixed
+ *   sentences: the meter's name, the labels of the fields the person is
+ *   filling, and a figure only of the record type they are writing.
+ *
  * - HELD-SESSION-2: a save stopped because one of its own checks would have
  *   waited for it (`STAFF_SESSION_HELD`). One fixed sentence, naming nothing.
  *
+ * - INVOICE-WORDS-1: an invoice line that is no longer what was billed. The
+ *   open-item core keeps its key as the message and words the refusal beside
+ *   it (`sentence`, supplied-line-words.ts): it names the line only to a
+ *   person who may read the lines of that invoice.
  * - MERGE-RECORDS-1: a write that names a record merged into another one, or
  *   the restore of one whose stock moved with it. Two fixed sentences.
  *
@@ -78,6 +89,9 @@ const MAXIMUM_SENTENCE = 600;
 export function plainRefusalSentence(error: unknown): string | null {
   const ledger = ledgerRefusalSentence(error);
   if (ledger) return ledger;
+  // BILL-TAKEN-1: a billed quantity the database refused, by its fixed words.
+  const supply = supplyRefusalSentence(error);
+  if (supply) return supply;
   if (
     error instanceof Error &&
     (error as { code?: unknown }).code === 'FULFILLMENT_RESERVATION_SHORTAGE' &&
@@ -88,12 +102,22 @@ export function plainRefusalSentence(error: unknown): string | null {
   // a source line (an arrival against its order). It names no record.
   if (error instanceof Error && error.message === 'PROGRESS_QUANTITY_EXCEEDED')
     return PROGRESS_EXCEEDED;
+  // FREIGHT-COST-1: a bill whose cost is in stock is not voided first.
+  if (error instanceof Error && error.message === 'stockCost.sourceInUse')
+    return stockCostSentence(error.message);
   if (
     !(error instanceof Error) ||
     !('code' in error) ||
     typeof error.code !== 'string'
   )
     return null;
+  if (
+    error.message === 'openItem.lineSourceChanged' &&
+    error.code === 'SEMANTIC_OPERATION_INPUT_INVALID' &&
+    'sentence' in error &&
+    typeof error.sentence === 'string'
+  )
+    return error.sentence;
   // A stock posting refusal's message is "CODE: sentence".
   const code = error.code;
   const message = (
@@ -134,6 +158,12 @@ export function plainRefusalSentence(error: unknown): string | null {
   if (
     error.name === 'ModuleRuntimeInterpreterError' &&
     code === 'MODULE_POSTING_RULE_REFUSED'
+  )
+    return message;
+  // SERVICE-DUE-1: a lower meter reading; see the list above.
+  if (
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    code === 'MODULE_METER_READING_REFUSED'
   )
     return message;
   if (

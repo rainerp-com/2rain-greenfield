@@ -52,6 +52,9 @@ const ASKED: Answers = {
     billing_charge_sets billing_service_coverage`),
   'stock and its cost, which moves with the part: `readMergeStock`': words(`
     inventory_cost_components inventory_movement_facts`),
+  'a cost added to its goods later, whose cents go along with the stock: `readMergeCosts`':
+    words(`
+    stock_cost_shares`),
   'the documents that say where a merged record leads: `readMergeDocuments`':
     words(`
     trust_business_change_documents`),
@@ -71,6 +74,7 @@ const HISTORY: Answers = {
     open_item_carry_ins open_item_issued_numbers
     open_item_post_dispositions open_item_send_withdrawals open_item_sends
     open_item_target_sources stock_clearing_entitlements
+    stock_cost_additions
     supplier_credit_claims`),
   'what happened to a booking, a link, a clock or a record; nobody acts on it again':
     words(`
@@ -89,6 +93,9 @@ const HISTORY: Answers = {
   'its document is asked: while it is not finished it blocks': words(`
     card_collections progress_allocations signature_obligations
     signature_outcomes`),
+  'what a credit note took back of a bill line; both are documents that are asked':
+    words(`
+    open_item_credited_claims`),
   "bound to the record's revision, which the merge moves on": words(`
     confirmation_grants contact_enrollments`),
   'revenue of an issued invoice, posted by its own schedule; nobody owes it':
@@ -211,7 +218,7 @@ const NO_RECORD = [
     standing_robots stock_accounting_companies
     stock_accounting_obligations stock_accounting_outcomes
     stock_accounting_releases stock_books_claims
-    stock_clearing_retirements stock_cost_of_sales_accounts
+    stock_clearing_retirements stock_cost_claims stock_cost_of_sales_accounts
     stock_document_routes stock_tracking_switches task_journal_steps
     tax_catalog_codes tax_catalog_receipts tax_catalog_reviews
     tax_catalog_version_components tax_catalog_versions tax_components
@@ -307,6 +314,10 @@ const DESIGN: Readonly<Record<string, string>> = {
   documentTemplateRevisions: 'words of a document, no record',
   documentTemplatePointers: 'words of a document, no record',
   mapPlacements: 'an address stays with the record it is of',
+  meterReadings:
+    'asked: readings newer than those of the one that stays, `dueLeftBehind`',
+  dueRules:
+    'asked: finished follow-ups and first figures newer than those of the one that stays, `dueLeftBehind`',
   workflows: 'gap: a workflow that waits for the record is not asked',
   ...Object.fromEntries(
     [
@@ -368,8 +379,10 @@ const BLOCKS: Record<
   'button collect': 'what Collect would still bill',
   'button bill': 'what the button would still bill',
   'button create': 'makes a record that is asked like any other',
+  'button credit': 'drafts a credit note, which is asked while it is open',
   'bills relation': 'each line until an issued invoice holds it',
   'bills time': 'each entry until an issued invoice holds it',
+  'bills taken': 'each slip line with goods out until an issued bill holds it',
 };
 
 /** PART-FOR-JOB-1: what "Lines take stock" keeps about a record, by the parts

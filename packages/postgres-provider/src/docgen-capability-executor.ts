@@ -1,3 +1,7 @@
+import {
+  dueAgainOf,
+  dueRulesBehind,
+} from '../../canonical-model/src/due-again.js';
 import { dateTimeWriteAt } from '../../canonical-model/src/date-time-field.js';
 import { createHash } from 'node:crypto';
 
@@ -40,7 +44,10 @@ import {
 import { executeBill, sourceStateFieldId } from './docgen-bill.js';
 import { executeBillTime } from './docgen-time.js';
 import { executeCollect } from './docgen-collect.js';
+import { executeCredit, previewCredit } from './docgen-credit.js';
+import { returnCreditBindings } from './return-credit-plan.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import { openFollowUp } from './due-again-read.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 
 /**
@@ -209,8 +216,39 @@ function docgenExecutor(
     return generation;
   };
 
+  /** RETURN-CREDIT-1: one `credit` generation with all it names resolved. */
+  const creditOf = (
+    view: {
+      readonly projections: Parameters<typeof returnCreditBindings>[0];
+    },
+    operationId: string,
+  ) => {
+    const found = returnCreditBindings(view.projections).find(
+      (b) => b.generation.operationId === operationId,
+    );
+    if (!found) throw unbound();
+    return found;
+  };
+
   return {
     capabilityId: DOCGEN_CAPABILITY,
+    // RETURN-CREDIT-1: the drafts a person confirms, read first. Other
+    // buttons say nothing here, as before.
+    async previewTaskStep(request) {
+      const generation = bind(
+        request.definition.operationId,
+        request.readBackDefinition.sourceEntityId,
+      );
+      if (generation.target.kind !== 'credit') return null;
+      return previewCredit(
+        {
+          ctx,
+          storage,
+          binding: creditOf(request.view, generation.operationId),
+        },
+        request,
+      );
+    },
     async prepareAuthorization(r) {
       const i = r.input,
         q = r.readBackDefinition;
@@ -313,6 +351,20 @@ function docgenExecutor(
           storage,
           company,
           sourceId,
+          expectedRevision,
+          unbound,
+        );
+      // RETURN-CREDIT-1: what came back, on draft credit notes.
+      if (generation.target.kind === 'credit')
+        return executeCredit(
+          {
+            ctx,
+            storage,
+            binding: creditOf(r.view, generation.operationId),
+            company,
+            recordId: sourceId,
+          },
+          r,
           expectedRevision,
           unbound,
         );
@@ -862,6 +914,21 @@ function docgenExecutor(
                 `${generation.label}: you need permission to create this record in this company.`,
               );
           }
+        // SERVICE-DUE-1: a button that does what is due again waits until the
+        // last one it (or a person) made is finished. Under the same key.
+        // More than one rule may stand behind it: each is asked.
+        for (const due of dueRulesBehind(
+          dueAgainOf(r.view.projections.surface.payload),
+          r.definition.operationId,
+        ))
+          if (
+            await withModuleRuntimeRole(client, () =>
+              openFollowUp(client, storage, due, company, sourceId),
+            )
+          )
+            refused(
+              `${generation.label}: the last ${due.followUp.label} of this record is not finished yet. Open it from this page.`,
+            );
         if (!once) return;
         // I1: the once-store. A raised record archived since its raise
         // releases its row (the definer re-checks that it is archived).

@@ -1,3 +1,4 @@
+import { DUE_AGAIN_OPERATION_READER, declaresDueAgain } from './due-again.js';
 import { declaresChargeStages } from './charge-stages.js';
 import {
   LOCKED_STAGE_OPERATION_READER,
@@ -38,8 +39,10 @@ import {
   declaresLineCostObject,
   LINE_COST_OBJECT_OPERATION_READER,
   CREDIT_LINES_OPERATION_READER,
+  CREDIT_QUANTITY_OPERATION_READER,
   declaresCreditLines,
   declaresDocumentSending,
+  declaresCreditQuantity,
   declaresTargetIssue,
   DOCUMENT_SENDING_OPERATION_READER,
   ISSUE_APPLY_OPERATION_READER,
@@ -88,6 +91,7 @@ import {
   TIME_CLOCK_OPERATION_READER,
 } from './time-clock.js';
 import { hasWorkLog, WORK_LOG_OPERATION_READER } from './work-log.js';
+import { hasStockCosts, STOCK_COST_OPERATION_READER } from './stock-cost.js';
 import {
   declaresDivision,
   DIVISION_OPERATION_READER,
@@ -303,6 +307,8 @@ export function postingOperationReaderFloors(
   if (hasLabourRates(revision)) declared.push(LABOUR_RATE_OPERATION_READER);
   // WORK-LOG: a runtime below rung 105 would add an entry without its rules.
   if (hasWorkLog(revision)) declared.push(WORK_LOG_OPERATION_READER);
+  // FREIGHT-COST-1: a runtime below rung 180 does not know a cost added to stock.
+  if (hasStockCosts(revision)) declared.push(STOCK_COST_OPERATION_READER);
   // LINKED-STEP S1: a runtime below rung 103 would run the move alone.
   if (declaresLinkedSteps(revision))
     declared.push(LINKED_STEP_OPERATION_READER);
@@ -379,6 +385,9 @@ export function postingOperationReaderFloors(
   // without taking anything off what waits for them.
   if (declaresReturnedGoods(revision))
     declared.push(RETURNED_GOODS_OPERATION_READER);
+  // BILL-TAKEN-1: nor would it know what a credited quantity frees.
+  if (declaresCreditQuantity(revision))
+    declared.push(CREDIT_QUANTITY_OPERATION_READER);
   // COST-OBJECT-SOURCES-1: a runtime below this rung would post a stock
   // issue's cost without the record it names.
   if (declaresStockCostObject(revision))
@@ -407,6 +416,9 @@ export function postingOperationReaderFloors(
   // MARK-SENT-1: a runtime below this rung cannot read the declared choice.
   if (declaresDocumentSending(revision))
     declared.push(DOCUMENT_SENDING_OPERATION_READER);
+  // SERVICE-DUE-1: a runtime below this rung would store a lower meter
+  // reading without a word.
+  if (declaresDueAgain(revision)) declared.push(DUE_AGAIN_OPERATION_READER);
   // DEFERRED-REVENUE-1: a runtime below rung 133 would credit a line to be
   // recognized over time straight to its income role.
   if (declaresRecognition(revision))

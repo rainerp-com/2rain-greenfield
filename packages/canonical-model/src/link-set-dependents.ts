@@ -256,6 +256,20 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'emit',
     reason: 'line fill copies values at create; not recomputed',
   },
+  // SERVICE-DUE-1: what is due is worked out at each read; a link set later on
+  // a reading is checked like an edited reading (meter-reading-guard.ts).
+  'meterReadings[].relationId': {
+    class: 'emit',
+    reason: 'readings are read live; setting the link checks them again',
+  },
+  'dueRules[].aboutRelationId': {
+    class: 'emit',
+    reason: 'the record it is about, and its meter, are read live',
+  },
+  'dueRules[].done.relationId': {
+    class: 'emit',
+    reason: 'the last time it was done is read live',
+  },
   'progressMeasures[].sourceParentRelation': {
     class: 'emit',
     reason:

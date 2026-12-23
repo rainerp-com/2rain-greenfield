@@ -1,3 +1,4 @@
+import { pinnedRecordReadQuery } from './record-read-state.js';
 import type {
   ImmutableJsonValue,
   RequestRuntimeView,
@@ -35,15 +36,14 @@ export async function readableRecordTypes(
   for (const recordType of new Set(recordTypes)) {
     // Asked without reading: no record and no denial is written. An answer
     // that cannot be had is a no.
-    const answer = await queries
-      .previewEligibility(
-        view,
-        recordType.includes(':query.')
-          ? recordType
-          : `${recordType.replace(':entity.', ':query.')}_get`,
-        company,
-      )
-      .catch(() => 'ineligible' as const);
+    const queryId = recordType.includes(':query.')
+      ? recordType
+      : pinnedRecordReadQuery(view, recordType)?.queryId;
+    const answer =
+      queryId &&
+      (await queries
+        .previewEligibility(view, queryId, company)
+        .catch(() => 'ineligible' as const));
     if (answer === 'eligible') readable.add(recordType);
   }
   return readable;
