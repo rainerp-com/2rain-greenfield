@@ -8,7 +8,7 @@
 ## HAS-NOW-1: JOIN NOW, second, at e35be22e0 or later (ACCEPTED; see its section at the end)
 - FACTS-1's and GREEN-TAG-1's ways to ask about running clocks go through `hasNow`. `giveBackAction` reads ALL steps of an action.
 
-## HOLDS-HOME-1: JOIN NOW, third, at 6085ece26 or later (ACCEPTED; section at the end). LINE-HOST-1: JOIN NOW, fourth, at 25145c90f or later (ACCEPTED; section at the end). STEPS-2: wait (round 1)
+## HOLDS-HOME-1: JOIN NOW, third, at 6085ece26 or later (ACCEPTED; section at the end). LINE-HOST-1: JOIN NOW, fourth, at 25145c90f or later (ACCEPTED; section at the end). STEPS-2: JOIN NOW, fifth and last, at 8e3663f05 or later (ACCEPTED; section at the end)
 
 ## LINE-HOST-1: silent clashes (from its first review; still wait for JOIN NOW)
 1. MOST DANGEROUS: `booking_move_open` (migration 0265 of 262) and the rule "nobody is clocked in" count only clocks on the record itself: somebody clocked in on a LINE passes unseen and no test turns red. Count the lines, with a test. Before that merge, search for EVERY reader of `time_entries` that asks by record.
@@ -54,3 +54,19 @@ Two small cures follow there ("two small cures, code final"): merge them. A new 
 
 ## Owner's direction, 2026-12-23: join what is accepted, widen nothing
 No new change kind, and no new option on an existing one, that configures what an action does. In "LINE-HOST-1 beside the others", point 5: do NOT offer the rule on more kinds of record; list it as open. Faults of the join, words, checks and tests go on as written. If wrong money or stock can only be cured by such an option, stop and write it down for the orchestrator. The plan carries this now (docs/execution/current-plan.md on this branch, by the orchestrator): keep that text when you merge.
+
+## STEPS-2 beside the others (ACCEPTED at 8e3663f05; review: reviews/STEPS-2.md on origin/claude/review-STEPS-2). Silent first
+1. **Two readers are both 191** (262's list reader, STEPS-2's field reader). Put STEPS-2's above every rung in use, 192 included.
+2. `linkableAction`: keep 262's `lines.kind === 'relation'` with its refusal of "bill what was taken", and STEPS-2's `default` branch beside it.
+3. Step limit 6 (yours is 4), `STEPS_1_LIMIT` stays 4.
+4. `lockIssueNumbers` stays right before `open_item_allocate_number`; you changed the lines above it. Run L2 again.
+5. Words inside a list for the newer refusals: `openItem.supplyOverTaken` and those of credit lines.
+6. "Press another button" compares end stages: leave out actions whose end stage is empty.
+7. `recordReadState` lost `readBackQueryId` here and can answer `undeclared`: follow it into the approver's rights. BOTH `boundSteps` and `stepFigures` go into the approval digest and the decision.
+8. The four new outcomes into the catalogue AND the family check, one commit.
+9. HAS-NOW-1 must not refuse Finish for a clock the same list stops (test).
+10. Taking off a field step and a posting step against 262's "opened record" removal (test).
+11. No unit or quantity field of QUANTITY-1 or LINE-HOST-1 is offered to a step. `takes` in one lock plan; the three stock-lock controls again. A test for `creditedCustomers` only if a list can make a credit.
+12. One copy of 0261/0268; new shards; all 49 STEPS controls (12 and 37) after the join.
+13. Add no choice while joining (the owner's direction).
+When all five are in: push the code ALONE as `merge(BATCH-263): all five pieces joined, code final`; the join review starts there.
