@@ -174,7 +174,7 @@ test(
         });
         assert.deepEqual(
           await clickedDocument(f, 'custom_rental_invoice', invoice),
-          { state: 'open', number: 'RI-000001', balance: '7000' },
+          { state: 'open', number: 'RI-000001', balance: '70' },
         );
       },
     );

@@ -934,7 +934,11 @@ function scripted(input: { patches: Row[] }): DraftingModel {
 const asDrafted = (member: Row): Row => {
   const shown = { ...member };
   delete shown.companyAccessIndex;
-  if (member.kind === 'bindRatePlan') delete shown.schemaVersion;
+  if (member.kind === 'bindRatePlan') {
+    delete shown.schemaVersion;
+    // Worked out from the record's booking limit, never typed.
+    delete shown.stages;
+  }
   return shown;
 };
 /** Both as they are stored: the hidden key and the IDs assigned on Save. */
@@ -1035,6 +1039,7 @@ test('parity: the AI drafter drafts the same price rules, with the same settings
     [first.authored, rule({ unit: 'hour', also: ['day', 'week', 'month'] })],
     [second.authored, fee()],
     [second.authored, fee({ early: 'agreedEnd', schedule: 'days28' })],
+    [staged.authored, rule()],
   ] as const) {
     const form = draftPriceRule(authored, choice);
     const ai = await drafted(
