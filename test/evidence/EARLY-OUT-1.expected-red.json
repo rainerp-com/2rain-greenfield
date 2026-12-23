@@ -295,8 +295,8 @@
       "name": "eo12-agreed-start-edited-prices-anew",
       "claim": "Under any rule an edited agreed start keeps the prices of the billed time (silent harm: 420.00 more on 2,100.00 for one price, 200.00 more on 1,000.00 month by month).",
       "file": "packages/canonical-model/src/billing-charge-set.ts",
-      "original": "line.fence.startedAt ?? line.fence.agreedAt ?? unnamed!",
-      "replacement": "line.fence.startedAt ?? (unnamed && anchor)!",
+      "original": "billedStarts(oldest, coverage.lines);",
+      "replacement": "billedStarts(\n    oldest.filter((line) => line.fence.startedAt),\n    coverage.lines,\n  );",
       "test": {
         "files": ["test/postgres/early-out-moves.test.ts"]
       },
