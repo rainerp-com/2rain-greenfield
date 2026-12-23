@@ -1258,6 +1258,7 @@ test('CI aggregates only after every evidence-producing job succeeds', () => {
       'language-coverage': { result: 'success' },
       security: { result: 'success' },
       postgres: { result: 'success' },
+      'postgres-b': { result: 'success' },
       'postgres-composed': { result: 'success', outputs: { replay } },
       'postgres-composed-relation-install': {
         result: 'success',
