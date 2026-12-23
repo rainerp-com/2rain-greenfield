@@ -377,6 +377,7 @@ export async function startComposedApplication(
         timeClock: runtime.timeClock as never,
         viewer: runtime.viewer as never,
         openAccounts: runtime.openAccounts as never,
+        dueAgain: runtime.dueAgain as never,
         recordMerges: runtime.recordMerges as never,
       },
       runtime.identityMode === 'LOCAL_DEMO' ? runtime.localDemoActors : null,

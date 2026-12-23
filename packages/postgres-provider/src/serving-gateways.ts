@@ -43,6 +43,7 @@ import {
   createOpenAccountsGateway,
   type OpenAccountsRelease,
 } from './open-accounts.js';
+import { createDueAgainGateway } from './due-again-read.js';
 import { chargesSoFar } from './charge-so-far.js';
 import { createRecordMergeGateway } from './record-merge.js';
 import { workLogReadModel } from './work-log.js';
@@ -505,7 +506,9 @@ export function composeServingGateways(
       if (decision === 'APPROVED' && item.valuesHidden)
         return item.readRefused === 'policy'
           ? 'readRequired'
-          : 'readUnavailable';
+          : item.readRefused === 'undeclared'
+            ? 'readUndeclared'
+            : 'readUnavailable';
       if (item.kind === 'change' && decision === 'APPROVED') {
         const confirmed =
           parsePinnedOperationCatalog(view.projections.operation.payload).find(
@@ -595,6 +598,11 @@ export function composeServingGateways(
     queryGateway,
     release: async (releaseId) => (await servingFor(releaseId)).openItems(),
   });
+  const dueAgain = createDueAgainGateway({
+    pool: runtimePool,
+    queryGateway,
+    storage: async (releaseId) => (await servingFor(releaseId)).storage,
+  });
   // MERGE-RECORDS-1: the duplicate's own archive, with where it leads.
   const recordMerges = createRecordMergeGateway({
     pool: runtimePool,
@@ -614,6 +622,7 @@ export function composeServingGateways(
     timeClock,
     viewer,
     openAccounts,
+    dueAgain,
     recordMerges,
     operationGateway,
     queryGateway,
@@ -846,6 +855,13 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
   ): ReturnType<SemanticQueryGateway['authorizeOpenItemLedger']> {
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.authorizeOpenItemLedger(...args));
+  }
+
+  override async authorizeWholeTypes(
+    ...args: Parameters<SemanticQueryGateway['authorizeWholeTypes']>
+  ): ReturnType<SemanticQueryGateway['authorizeWholeTypes']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.authorizeWholeTypes(...args));
   }
 
   override async invokeOpenItemDetail(

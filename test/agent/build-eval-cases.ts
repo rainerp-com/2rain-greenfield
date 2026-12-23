@@ -12,6 +12,7 @@
  * matches a generated id when their slugs are equal or one contains the other.
  */
 // Kept free of the database world so unit tests can read the cases.
+import { DUE, dueTypes } from '../helpers/due-changes.js';
 import type { RatePlanPrices } from './rate-plan-pricing.js';
 import {
   basePatches as postingRuleBase,
@@ -129,6 +130,13 @@ export type Expectation =
       readonly resource: string;
       readonly member: string;
       readonly owner: string;
+    }
+  | {
+      /** SERVICE-DUE-1: the meter a record type reads, or what is due again. */
+      readonly outcome: 'meterReading' | 'dueAgain';
+      readonly entity: string;
+      /** Drafted member keys and the value each must have. */
+      readonly parts: Readonly<Record<string, string | readonly string[]>>;
     }
   | {
       readonly outcome: 'journalCostObject';
@@ -880,6 +888,45 @@ export const BUILD_CASES: readonly BuildCase[] = [
       outcome: 'journalCostObject',
       entity: 'custom_tool',
       scope: 'line',
+    },
+  },
+  {
+    id: 'MR01',
+    split: 'test',
+    category: 'follow-up',
+    base: [{ kind: 'changeSet', patches: dueTypes() }],
+    request:
+      'The Hours on a Job are the hour meter of its Machine, read on the day the job was done. Ask for the reason when the number is lower than last time, unless New meter is ticked.',
+    expect: {
+      outcome: 'meterReading',
+      entity: DUE.job,
+      parts: {
+        link: DUE.relation('job_machine'),
+        readingField: DUE.field('job_hours'),
+        dayField: DUE.field('job_done_on'),
+        reasonField: DUE.field('job_reason'),
+        newMeterField: DUE.field('job_new_meter'),
+      },
+    },
+  },
+  {
+    id: 'DA01',
+    split: 'test',
+    category: 'follow-up',
+    base: [{ kind: 'changeSet', patches: dueTypes() }],
+    request:
+      'Each Plan is due again after its number of Months, counted from the day its last finished Job was done. Warn us 14 days before.',
+    expect: {
+      outcome: 'dueAgain',
+      entity: DUE.plan,
+      parts: {
+        followUp: DUE.relation('job_plan'),
+        everyField: DUE.field('plan_months'),
+        unit: 'month',
+        soonDays: '14',
+        doneStates: [DUE.state('job_done')],
+        doneDay: DUE.field('job_done_on'),
+      },
     },
   },
   {
@@ -3638,6 +3685,8 @@ export function scoredKinds(c: BuildCase): readonly string[] {
   if (e.outcome === 'ratePlan') return ['addRatePlanVersion'];
   if (e.outcome === 'presentation') return ['addPresentationRevision'];
   if (e.outcome === 'journalCostObject') return ['declareJournalCostObject'];
+  if (e.outcome === 'meterReading') return ['addMeterReading'];
+  if (e.outcome === 'dueAgain') return ['declareDue'];
   if (e.outcome === 'openItemPosting') return ['declareOpenItemPosting'];
   if (e.outcome === 'postingRule') return ['addPostingRule'];
   if (e.outcome === 'postingRuleEnded') return ['endPostingRule'];
@@ -3709,6 +3758,15 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       owner: 'orchestrator: live-scored eval wave',
       reason:
         'Scored offline by a scripted model (the form and the drafter give the same member over a listed record type with time entries); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
+    // FREIGHT-COST-1: scored offline by a scripted model through the same
+    // member the Customize form saves
+    // (test/unit/declare-stock-costs-customize.test.ts).
+    declareStockCosts: {
+      since: '2026-12-22',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over a listed supplier bill); a BUILD_CASES case is a capped live model run, which lanes may not make.',
     },
     // SANDBOXED-LOGIC-1: scored offline by a scripted model through the
     // same member the Customize form saves (test/unit/logic-block.test.ts).
@@ -4031,3 +4089,21 @@ export const WORKFLOW_CONDITION_CASES: readonly BuildCase[] = [
     expect: { outcome: 'unsupported', capabilities: ['linkedCondition'] },
   },
 ];
+
+/** SERVICE-DUE-1: whether an accepted change is the requested one, part by part. */
+export function dueDraftProblem(
+  expect: Extract<Expectation, { outcome: 'meterReading' | 'dueAgain' }>,
+  accepted: unknown,
+): string | null {
+  const member = accepted as Readonly<Record<string, unknown>> | null;
+  const kind =
+    expect.outcome === 'meterReading' ? 'addMeterReading' : 'declareDue';
+  if (member?.kind !== kind || member.entity !== expect.entity)
+    return `The accepted change is not one ${kind} on the requested record type.`;
+  const wrong = Object.entries(expect.parts).filter(
+    ([key, value]) => JSON.stringify(member[key]) !== JSON.stringify(value),
+  );
+  return wrong.length
+    ? `Not as requested: ${wrong.map(([key]) => key).join(', ')}.`
+    : null;
+}

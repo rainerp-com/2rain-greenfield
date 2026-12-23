@@ -62,6 +62,7 @@ import {
   type FieldType,
   type TypeSpec,
   type WorkflowCallSpec,
+  dueDraftProblem,
 } from './build-eval-cases.js';
 
 // ---------------------------------------------------------------- secrets
@@ -1501,6 +1502,15 @@ export async function runBuildCase(
       result.e2e = result.activated;
       result.behaviour = ok;
       if (!ok) result.reasons.push('the staff role is not the requested one');
+    }
+    // SERVICE-DUE-1: one reading or one rule, exactly as asked, and live.
+    if (
+      (expect.outcome === 'meterReading' || expect.outcome === 'dueAgain') &&
+      result.activated
+    ) {
+      const problem = dueDraftProblem(expect, accepted);
+      result.e2e = result.behaviour = problem === null;
+      if (problem) result.reasons.push(problem);
     }
     if (expect.outcome === 'journalCostObject' && result.activated) {
       const parsed = parseCustomizationPatch(accepted);

@@ -236,6 +236,8 @@ export const RECORD_MERGE_GUARDS: Readonly<Record<string, string>> = {
     'It is on finished records that are charged by time, and you may not see whether all of that time was billed. Ask somebody who may see their prices and invoices to merge it.',
   stockReviewed:
     'It has stock, and in this design stock moved by hand has a review of its own that a merge cannot show. Use up or move its stock first.',
+  dueHistory:
+    'Work that is due again, or a meter, counts on its records, and they would not come along: the one that stays would read as not due, or as due too late. Do that work first on the one that stays (where nothing is due, enter the newer reading there), or keep the one whose records are newer.',
   stockRight: 'It has stock, and you do not have the right to post stock.',
 };
 
@@ -260,18 +262,20 @@ export function mergeReason(
         ? day
           ? `its time still runs, and it is billed again on ${longDay(day)}`
           : 'its time still runs, and more of it is still to be billed'
-        : ({
-            unbilled: 'something on it is not billed yet',
-            overBilled:
-              'the customer was billed more than its time costs, and has to be credited',
-            time: 'time clocked on it is not on an issued invoice yet',
-            credit: 'the supplier still has to credit goods that went back',
-            out: 'what it booked is still out',
-            booked: 'it has a booking that is held or confirmed',
-            clock: 'somebody is clocked in on it',
-            link: 'a customer link for it is still open',
-          }[kind] ??
-          `whether all of it was billed could not be worked out${say ? ` (${say.replace(/\.$/u, '')})` : ''}, so open it and settle that first`),
+        : kind === 'due'
+          ? `“${say ?? 'What is due'}” counts on it, and it would stay behind`
+          : ({
+              unbilled: 'something on it is not billed yet',
+              overBilled:
+                'the customer was billed more than its time costs, and has to be credited',
+              time: 'time clocked on it is not on an issued invoice yet',
+              credit: 'the supplier still has to credit goods that went back',
+              out: 'what it booked is still out',
+              booked: 'it has a booking that is held or confirmed',
+              clock: 'somebody is clocked in on it',
+              link: 'a customer link for it is still open',
+            }[kind] ??
+            `whether all of it was billed could not be worked out${say ? ` (${say.replace(/\.$/u, '')})` : ''}, so open it and settle that first`),
     )
     .join('; ');
 }

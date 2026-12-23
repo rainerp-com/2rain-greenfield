@@ -230,6 +230,7 @@ import type { SurfaceMessageCode } from './message-catalog.js';
 import {
   approvalDeciderSentence,
   approvalFormOffered,
+  APPROVAL_READ_CHANGE_SENTENCE,
   approvalReadSentence,
   type RecordApprovalGateway,
   type RecordApprovalRequest,
@@ -5886,7 +5887,7 @@ async function submitTaskStage(
       else
         return taskDocument(
           () =>
-            `<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${reviewed?.kind === 'reviewed' && reviewed.notice ? `<div role="alert" data-task-review-notice><p>${h(reviewed.notice)}</p></div>` : ''}${hoursWarning ? `<div role="status" data-task-hours-warning><p>${h(hoursWarning)}</p></div>` : ''}${earlyNotice ? `<div role="status" data-task-early-charge><p>${h(earlyNotice)}</p></div>` : ''}${billStops}${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}${cautions.length ? `<ul role="alert" data-task-cautions>${cautions.map((caution) => `<li>${h(caution)}</li>`).join('')}</ul>` : ''}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
+            `<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${reviewed?.kind === 'reviewed' && reviewed.notice ? `<div role="alert" data-task-review-notice><p>${h(reviewed.notice)}</p></div>` : ''}${hoursWarning ? `<div role="status" data-task-hours-warning><p>${h(hoursWarning)}</p></div>` : ''}${earlyNotice ? `<div role="status" data-task-early-charge><p>${h(earlyNotice)}</p></div>` : ''}${billStops}${reviewed?.kind === 'reviewed' && reviewed.table ? `<section data-task-step-preview><p>${h(reviewed.table.summary)}</p>${reviewPairs(reviewed.table.columns, reviewed.table.rows)}</section>` : ''}${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}${cautions.length ? `<ul role="alert" data-task-cautions>${cautions.map((caution) => `<li>${h(caution)}</li>`).join('')}</ul>` : ''}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
           inputs,
           prepared,
         );
@@ -7290,6 +7291,12 @@ export interface TaskInputReviewGateway {
         >;
         /** Said on the review, before the confirmation. */
         readonly notice?: string;
+        /** What the act would do, line by line. */
+        readonly table?: {
+          readonly summary: string;
+          readonly columns: readonly string[];
+          readonly rows: readonly (readonly string[])[];
+        };
       }
     | { readonly kind: 'refused'; readonly message: string }
   >;
@@ -7309,7 +7316,7 @@ export interface TaskInputReviewGateway {
  * or without a detail after the code.
  */
 const REVIEW_CHANGED =
-  /(?:^|\s)(?:bank\.reviewChanged|bank\.outstandingChanged|ledger\.previewChanged)(?::|$|\s)/u;
+  /(?:^|\s)(?:bank\.reviewChanged|bank\.outstandingChanged|ledger\.previewChanged|stockCost\.reviewChanged)(?::|$|\s)/u;
 const refusedAs = (error: unknown, codes: RegExp): boolean => {
   for (let e: unknown = error, depth = 0; e && depth < 8; depth++) {
     const message = (e as { message?: unknown }).message;
@@ -7853,7 +7860,9 @@ export function recordApprovalFacts(
             'Proposed values',
             request.readRefused === 'policy'
               ? 'Not shown: you may not read this record.'
-              : 'Not shown: this record could not be read just now.',
+              : request.readRefused === 'undeclared'
+                ? 'Not shown: nobody can read this record here.'
+                : 'Not shown: this record could not be read just now.',
             ' data-approval-values-hidden',
           )
         : '';
@@ -7888,9 +7897,15 @@ export function recordApprovalForm(
     false;
   const replacement = request.status === 'APPROVED';
   const stepRefusal = recordApprovalStepRefusal(request);
+  // READ-RIGHT-1: only where a right is what is missing, on a waiting request.
+  const readChange =
+    request.status === 'PENDING' &&
+    (request.valuesHidden
+      ? request.readRefused === 'policy'
+      : request.linkedSteps?.some(({ access }) => access === 'policy'));
   const buttons = `${
     request.valuesHidden || stepRefusal
-      ? `<p data-approval-read-required>${h(stepRefusal ?? approvalReadSentence(request, requesterMayDecide))}</p>`
+      ? `<p data-approval-read-required>${h(stepRefusal ?? approvalReadSentence(request, requesterMayDecide))}</p>${readChange ? `<p data-approval-read-change>${h(APPROVAL_READ_CHANGE_SENTENCE)}</p>` : ''}`
       : `<button name="decision" value="APPROVED">${replacement ? 'Replace approval' : 'Approve'}</button>`
   }${replacement ? '' : '<button name="decision" value="DECLINED">Decline</button>'}`;
   return `<form method="post" action="/?recordApprovals"${attribute}><input type="hidden" name="approvalId" value="${h(request.approvalId)}"><label>Reason <textarea name="reason" required maxlength="1000"></textarea></label>${buttons}</form>`;

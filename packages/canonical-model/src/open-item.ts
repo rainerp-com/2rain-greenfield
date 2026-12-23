@@ -143,7 +143,7 @@ export const CREDIT_LINES_OPERATION_READER = 152;
  * BILL-TAKEN-1: a credit line that also names a quantity. A runtime below this
  * rung would void or word such a credit without what its quantity freed.
  */
-export const CREDIT_QUANTITY_OPERATION_READER = 176;
+export const CREDIT_QUANTITY_OPERATION_READER = 181;
 
 export function declaresCreditQuantity(definition: unknown): boolean {
   return (

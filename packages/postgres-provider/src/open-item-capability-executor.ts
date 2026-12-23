@@ -85,6 +85,7 @@ import {
 } from '../../canonical-model/src/line-stock.js';
 import { supplyRefusalSentence } from '../../runtime/src/refusal-sentences.js';
 import {
+  addsCostsToStock,
   costedTwice,
   costedTwiceWords,
   type CostedTwice,
@@ -164,7 +165,7 @@ export function creditLineRefusal(error: unknown): string | undefined {
     const [currency = '', left = '', taken = ''] = (detail ?? '').split(' ');
     return `The invoice has credits that already take back lines of it: only ${currency} ${left} of what it billed is left to credit, and this would use ${taken}. Use less, use the credit on another invoice, or refund it.`;
   }
-  // BILL-TAKEN-1: the same, by quantity (0261).
+  // BILL-TAKEN-1: the same, by quantity (0262).
   if (key === 'creditOverQuantity') {
     const [left = '', taken = ''] = (detail ?? '').split(' ');
     return `Only ${left} of what an invoice line was billed for is left to credit, and this credit takes back ${taken} of it. Lower the quantity, or void an earlier credit first.`;
@@ -200,7 +201,7 @@ const INVOICE_CREDITED =
 /** CREDIT-PART-1: said at every line credit's review. */
 const CREDIT_KEEPS_BILLED =
   'The credited lines stay billed: the same work or goods cannot be billed again from their source unless the invoice itself is voided.';
-/** BILL-TAKEN-1: one credit line on what was billed by what was taken (0261). */
+/** BILL-TAKEN-1: one credit line on what was billed by what was taken (0262). */
 export interface CreditedClaim {
   /** The bill line it takes something back of. */
   readonly line: string;
@@ -1939,10 +1940,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         )
       ).get(of.recordId)!;
     refused(
-      costedTwiceWords(twice, {
-        record: await name(twice.record),
-        order: await name(twice.order),
-      }),
+      costedTwiceWords(
+        twice,
+        {
+          record: await name(twice.record),
+          order: await name(twice.order),
+        },
+        addsCostsToStock(view, binding.item.entityId),
+      ),
     );
   }
 
@@ -2894,7 +2899,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       prepared.company,
       prepared.recordId,
     );
-    if (twice) return refused(costedTwiceWords(twice));
+    if (twice)
+      return refused(
+        costedTwiceWords(
+          twice,
+          undefined,
+          addsCostsToStock(request.view, binding.item.entityId),
+        ),
+      );
     if (!tax && units(prepared.arguments.total, scale) !== header.total)
       return refused('openItem.totalChanged');
     // TAX-2: assessed after the line-set check and before the counter, as

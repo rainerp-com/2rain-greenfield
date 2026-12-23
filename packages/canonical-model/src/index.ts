@@ -254,6 +254,7 @@ export * from './logical-field.js';
 export * from './logical-field-bindings.js';
 export * from './line-rows.js';
 export * from './move-approval.js';
+export * from './record-read-query.js';
 export * from './map-view.js';
 export * from './map-viewport.js';
 export {
@@ -316,7 +317,9 @@ export * from './posted-delivery.js';
 export * from './posted-charge.js';
 export * from './posted-charge-values.js';
 export * from './time-clock.js';
+export * from './due-again.js';
 export * from './work-log.js';
+export * from './stock-cost.js';
 export * from './linked-step.js';
 export * from './link-set.js';
 export * from './link-set-dependents.js';

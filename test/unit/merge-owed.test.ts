@@ -14,6 +14,7 @@ import {
   readableOf,
   type LabelFields,
 } from '../../packages/postgres-provider/src/record-labels.js';
+import { tooHighAtTheEnd } from '../../packages/postgres-provider/src/billing-generate.js';
 import { chargeReasons } from '../../packages/postgres-provider/src/record-merge.js';
 import { mergeReason } from '../../apps/web/src/record-merge.js';
 import type { MergeRelease } from '../../packages/postgres-provider/src/record-merge-owed.js';
@@ -140,6 +141,22 @@ test('back before the agreed start: nothing is owed, unless an invoice stands or
     'credit',
     'more was issued than is owed, and that is an answer',
   );
+});
+
+test('a credit settles what was issued too much only when no time is left to charge', () => {
+  const quote = {
+    lines: [{ differenceCents: '-180000' }, { differenceCents: '0' }],
+  };
+  const at = (serviceEnd: string | null, end: string) =>
+    tooHighAtTheEnd(
+      { serviceEnd, asOf: '2026-06-01T00:00:00Z' },
+      { cycle: { end }, quote },
+    ).length;
+  assert.equal(at('2026-05-11T00:00:00Z', '2026-05-11T00:00:00Z'), 1);
+  const early = 'time that still runs would never be billed after a credit';
+  assert.equal(at(null, '2026-05-29T00:00:00Z'), 0, early);
+  assert.equal(at('2026-06-20T00:00:00Z', '2026-06-20T00:00:00Z'), 0, early);
+  assert.equal(at('2026-05-30T00:00:00Z', '2026-05-29T00:00:00Z'), 0, early);
 });
 
 test('a rule that charges something beside its time is not answered by the refusal of the time', () => {

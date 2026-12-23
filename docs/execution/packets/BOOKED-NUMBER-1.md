@@ -1,7 +1,7 @@
 # BOOKED-NUMBER-1 — a booked unit keeps its own lot or serial number out of sales, not only one of its kind
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by batch 259; full CI green there)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51330596446
 Branch `packet/BOOKED-NUMBER-1` from `packet/BATCH-257` 8226b1899, merged up to 287962af9. Critical: every stock movement and reservation passes the changed check. **Migration 0259**, numbered by batch 259 (0248 in the lane). No table, permission, role, table grant or EXECUTE grant; no reader rung, change kind, dependency or AI exception.
 
 ## Start

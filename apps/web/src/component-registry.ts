@@ -18,6 +18,19 @@ import type {
 } from '../../../packages/runtime/src/document-gateway.js';
 import type { OpenItemAccountsResult } from '../../../packages/canonical-model/src/open-item-detail.js';
 import type { BookedStock } from '../../../packages/canonical-model/src/booked-stock.js';
+import type {
+  DueAnswer,
+  DueRow,
+} from '../../../packages/canonical-model/src/due-again.js';
+import { dueAgainOf } from '../../../packages/canonical-model/src/due-again.js';
+import {
+  dueHref,
+  DUE_PARAMETER,
+  DUE_REFUSALS,
+  DUE_SHOWS,
+  dueWords,
+  type DueAsk,
+} from './due-again.js';
 import { slotExchangeSentence } from '../../../packages/customization/src/booking-slot-exchange.js';
 import {
   bookedStockWords,
@@ -481,6 +494,8 @@ export interface StaffReceiptChoice {
 export interface StaffPayableChoice extends Omit<StaffReceiptChoice, 'goesTo'> {
   readonly paymentLabel: string;
   readonly paymentPrefix: string;
+  /** FREIGHT-COST-1: costs on these bills can be added to stock. */
+  readonly stockCosts?: true;
 }
 export interface StaffReceiptTarget {
   readonly direction?: 'payable' | 'receivable';
@@ -525,6 +540,14 @@ export type SurfaceDataRenderState =
       readonly purposes?: OrderPurposes;
       /** COST-MANY-1: figures of the cost-collecting records linked here. */
       readonly linkedFigures?: LinkedFigures;
+      /** SERVICE-DUE-1: what is due on, or about, this record. */
+      readonly due?: DueAnswer;
+      /** SERVICE-DUE-1: what falls due on a booked unit before it is back. */
+      readonly dueBooked?: readonly {
+        readonly until: string;
+        readonly unit: string | null;
+        readonly answer: DueAnswer;
+      }[];
       /** BOOKED-STOCK-1: what bookings hold of the stock shown here. */
       readonly bookedStock?: BookedStock;
       /** LOT-SERIAL-2: one sentence about this record, shown above its sections. */
@@ -1492,57 +1515,60 @@ function renderDataGrid(context: SurfaceComponentContext): string {
     );
     return slotPanel(
       context,
-      `${feedbackHtml(context.feedback)}${totalled.note}${renderDeclaredList({
-        base: declaredListBase(context),
-        chargeRefusal: (record, column) =>
-          charged.refusal(record, column) ?? totalled.missing(record, column),
-        chargeSplit: charged.split,
-        ...(data.result.listCoverage.totalCount === 0 && {
-          unfilteredHref: unfilteredListHref(context),
-        }),
-        coverage: data.result.listCoverage,
-        detailHref,
-        exportLimit:
-          'exportMaximumResultCount' in binding.query
-            ? (binding.query.exportMaximumResultCount ?? null)
+      `${feedbackHtml(context.feedback)}${totalled.note}${dueListLink(context)}${renderDeclaredList(
+        {
+          base: declaredListBase(context),
+          chargeRefusal: (record, column) =>
+            charged.refusal(record, column) ?? totalled.missing(record, column),
+          chargeSplit: charged.split,
+          ...(data.result.listCoverage.totalCount === 0 && {
+            unfilteredHref: unfilteredListHref(context),
+          }),
+          coverage: data.result.listCoverage,
+          detailHref,
+          exportLimit:
+            'exportMaximumResultCount' in binding.query
+              ? (binding.query.exportMaximumResultCount ?? null)
+              : null,
+          createLink: listCreateLink(context),
+          list: totalled.list,
+          ...(context.surface.presentation
+            ? { presentation: context.surface.presentation }
+            : {}),
+          now: data.declaredList.now,
+          // A band figure reads as the label its List declares for the value.
+          present: (record, fieldId, value) =>
+            figureBandLabel(context.surface.list!, fieldId, value) ??
+            displayFieldValue(context.view, record, fieldId, value),
+          ...(data.declaredList.labelsWithheld
+            ? { labelsWithheld: data.declaredList.labelsWithheld }
+            : {}),
+          progressWithheld: data.declaredList.progressWithheld ?? null,
+          supplyWithheld: data.declaredList.supplyWithheld ?? null,
+          recordLabel,
+          records: totalled.records,
+          // The row's record page, at the section its action names -- only a
+          // section the page's composition declares (the validator refuses any
+          // other), so a link never promises a place the page does not have.
+          rowActionHref: (record, action) => {
+            const href = detailHref(record);
+            if (href === null || action.section === undefined) return href;
+            return detail?.composition?.children.some(
+              (child) => child.datasetId === action.section,
+            )
+              ? `${href}#${action.section}`
+              : null;
+          },
+          selectionCell: hasNamedSlot(context.surface, 'bulkActions')
+            ? (record, title) =>
+                selectionCell(formId, record, recordLabel, title)
             : null,
-        createLink: listCreateLink(context),
-        list: totalled.list,
-        ...(context.surface.presentation
-          ? { presentation: context.surface.presentation }
-          : {}),
-        now: data.declaredList.now,
-        // A band figure reads as the label its List declares for the value.
-        present: (record, fieldId, value) =>
-          figureBandLabel(context.surface.list!, fieldId, value) ??
-          displayFieldValue(context.view, record, fieldId, value),
-        ...(data.declaredList.labelsWithheld
-          ? { labelsWithheld: data.declaredList.labelsWithheld }
-          : {}),
-        progressWithheld: data.declaredList.progressWithheld ?? null,
-        supplyWithheld: data.declaredList.supplyWithheld ?? null,
-        recordLabel,
-        records: totalled.records,
-        // The row's record page, at the section its action names -- only a
-        // section the page's composition declares (the validator refuses any
-        // other), so a link never promises a place the page does not have.
-        rowActionHref: (record, action) => {
-          const href = detailHref(record);
-          if (href === null || action.section === undefined) return href;
-          return detail?.composition?.children.some(
-            (child) => child.datasetId === action.section,
-          )
-            ? `${href}#${action.section}`
-            : null;
+          ...(data.declaredList.sending
+            ? { sending: data.declaredList.sending }
+            : {}),
+          state: data.declaredList.state,
         },
-        selectionCell: hasNamedSlot(context.surface, 'bulkActions')
-          ? (record, title) => selectionCell(formId, record, recordLabel, title)
-          : null,
-        ...(data.declaredList.sending
-          ? { sending: data.declaredList.sending }
-          : {}),
-        state: data.declaredList.state,
-      })}${renderBookedStock(data.bookedStock)}`,
+      )}${renderBookedStock(data.bookedStock)}`,
       'data-grid-slot',
     );
   }
@@ -2393,6 +2419,12 @@ export function approvalForm(
     (screen.saved && !screen.request
       ? '<p>Your saved approval draft is filled in. Preview it to check it again.</p>'
       : '') +
+    (screen.blind ?? [])
+      .map(
+        (sentence) =>
+          `<p role="note" data-approval-role-without-read>${escapeHtml(sentence)}</p>`,
+      )
+      .join('') +
     `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}">` +
     '<input type="hidden" name="previewLabel" value="Approval of a move">' +
     `<label>Move<select name="previewApprovalMove" required${described('move')}><option value="">Choose a move</option>` +
@@ -3597,7 +3629,10 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     payable && supplier && !invalid
       ? `<p>Use <strong>${escapeHtml(supplier.label)}</strong> for the supplier on both records. Enter each expense bill manually in <strong>${name}</strong> with number prefix <strong>${billPrefix}</strong>. Issuing a bill debits expense and credits payables.</p>` +
         `<p>Record a payment in <strong>${paymentName}</strong> with number prefix <strong>${paymentPrefix}</strong>. Issuing a payment debits payables and credits cash. Apply it to a bill separately using <strong>${applicationName}</strong>. The company, supplier and currency must match.</p>` +
-        '<p>These records do not move stock, match orders or transfer money through a bank.</p>'
+        (payable.stockCosts
+          ? '<p>These records do not receive goods, match orders or transfer money through a bank.</p>' +
+            `<p>On an issued bill of <strong>${name}</strong> a person can add a cost, such as freight or duty, to the goods it was for. It moves the amount from expense to stock, and to cost of sales for goods already gone, after a review that shows every cent. Two new rights go with it, one to add and one to undo. They are given by name only: you hold them, and nobody else until you name them on a role. It needs a company that keeps stock in the books, and a bill with sales tax is refused.</p>`
+          : '<p>These records do not move stock, match orders or transfer money through a bank.</p>')
       : '';
   const receiptPrefix = escapeHtml(receipt?.prefix ?? '');
   const payingSupplier = invoiceTarget?.direction === 'payable';
@@ -4330,6 +4365,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             `<label>Payment number prefix<input name="previewPaymentPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" required value="${escapeHtml(values?.paymentPrefix ?? '')}"></label>` +
             '<p>Choose different prefixes of up to eight uppercase letters or digits. Start each with a letter.</p>' +
             `<label>Payment application record name<input name="previewAllocation" maxlength="80" required value="${escapeHtml(values ? values.applicationLabel : (receipt?.applicationLabel ?? ''))}"></label>` +
+            `<label><input type="checkbox" name="previewStockCosts" value="yes"${values?.stockCosts ? ' checked' : ''}> Costs on these bills, such as freight or duty, can be added to the goods in stock</label>` +
             '<button type="submit">Preview bills and payments</button></form>'
           : '';
       const payableForm = payableFormFor(
@@ -4594,7 +4630,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             ? `<input type="hidden" name="previewChainTarget" value="${escapeHtml(chain.target)}"><input type="hidden" name="previewChainNext" value="${nextName}">`
             : '') +
           (payable
-            ? `<input type="hidden" name="previewPayableTarget" value="${escapeHtml(payable.target)}"><input type="hidden" name="previewBillPrefix" value="${billPrefix}"><input type="hidden" name="previewPayment" value="${paymentName}"><input type="hidden" name="previewPaymentPrefix" value="${paymentPrefix}"><input type="hidden" name="previewAllocation" value="${applicationName}">`
+            ? `<input type="hidden" name="previewPayableTarget" value="${escapeHtml(payable.target)}"><input type="hidden" name="previewBillPrefix" value="${billPrefix}"><input type="hidden" name="previewPayment" value="${paymentName}"><input type="hidden" name="previewPaymentPrefix" value="${paymentPrefix}"><input type="hidden" name="previewAllocation" value="${applicationName}">${payable.stockCosts ? '<input type="hidden" name="previewStockCosts" value="yes">' : ''}`
             : '') +
           (receipt
             ? `<input type="hidden" name="previewReceiptTarget" value="${escapeHtml(receipt.target)}"><input type="hidden" name="previewReceiptPrefix" value="${receiptPrefix}">${receipt.goesTo ? '<input type="hidden" name="previewReceiptGoesTo" value="bank">' : ''}<input type="hidden" name="previewApplication" value="${applicationName}">` +
@@ -5209,6 +5245,137 @@ function recordPageOf(
       surface.surfaceRole === 'record' &&
       surfaceSourceEntityId(context.view, surface) === entityId,
   );
+}
+
+type DueLinks = Pick<
+  SurfaceComponentContext,
+  'surfaces' | 'view' | 'legalEntitySelection'
+>;
+
+/** SERVICE-DUE-1: rows of what is due; `own` leaves out the record itself. */
+function dueTable(
+  rows: readonly DueRow[],
+  links: DueLinks,
+  caption: string,
+  own?: string,
+): string {
+  const link = (entityId: string, recordId: string, title: string) => {
+    const page = recordPageOf(links as SurfaceComponentContext, entityId);
+    const name = escapeHtml(title || 'Open');
+    return page
+      ? `<a href="${escapeHtml(surfaceHref(page, recordId, false, links as SurfaceComponentContext))}">${name}</a>`
+      : name;
+  };
+  const columns = ['Due', 'Status', 'Next', 'Last done', 'In progress'];
+  return `<div class="data-table-wrap"><table class="review-pairs" role="table"><caption>${escapeHtml(caption)}</caption><thead role="rowgroup"><tr role="row">${columns.map((name) => `<th scope="col" role="columnheader">${name}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows
+    .map((row) => {
+      const words = dueWords(row);
+      const names = [
+        ...(row.record.id === own
+          ? []
+          : [link(row.record.entityId, row.record.id, row.title)]),
+        ...(row.about && row.about.id !== own
+          ? [link(row.about.entityId, row.about.id, row.about.title)]
+          : []),
+      ].join(' · ');
+      const cell = (column: string, html: string) =>
+        `<td role="cell" data-column-label="${column}">${html}</td>`;
+      return `<tr role="row" data-due="${row.status}" data-record-id="${escapeHtml(row.record.id)}"><th scope="row" role="rowheader">${escapeHtml(row.label)}${names ? `<br>${names}` : ''}</th>${cell('Status', escapeHtml(words.status))}${cell(
+        'Next',
+        [words.next, ...words.notes]
+          .filter(Boolean)
+          .map((text) => escapeHtml(text))
+          .join('<br>'),
+      )}${cell('Last done', escapeHtml(words.last))}${cell(
+        'In progress',
+        row.open ? link(row.open.entityId, row.open.id, row.open.title) : '',
+      )}</tr>`;
+    })
+    .join('')}</tbody></table></div>`;
+}
+
+const dueMore = (answer: Extract<DueAnswer, { kind: 'due' }>) =>
+  (answer.more
+    ? `<p>${String(answer.more)} more are not on this page. Finish or narrow what is shown to see them.</p>`
+    : '') +
+  (answer.withheld
+    ? `<p>${String(answer.withheld)} other kinds of due work are not shown: you may not open every list they are worked out from.</p>`
+    : '');
+
+const dueNotShown = (kind: Exclude<DueAnswer['kind'], 'due'>) =>
+  kind === 'unavailable'
+    ? 'Not shown: you may not open every list this is worked out from.'
+    : escapeHtml(DUE_REFUSALS[kind]);
+
+/** SERVICE-DUE-1: what is due on this record, or about it. */
+function renderDuePanel(context: SurfaceComponentContext): string {
+  const data = context.data?.status === 'READY' ? context.data : undefined;
+  if (!data?.due) return '';
+  if (data.due.kind !== 'due')
+    return `<section class="panel" data-due-panel="${data.due.kind}"><h2>Due</h2><p>${dueNotShown(data.due.kind)}</p></section>`;
+  const { rows, today } = data.due;
+  const own = (data.composition?.record ?? data.records[0])?.recordId;
+  return `<section class="panel" data-due-panel="due"><h2>Due</h2>${rows.length ? dueTable(rows, context, `Worked out for ${today}`, own) : '<p>Nothing is due again on this record.</p>'}${dueMore(data.due)}</section>`;
+}
+
+/** SERVICE-DUE-1: from a type's list to what is due on it. */
+function dueListLink(context: SurfaceComponentContext): string {
+  const type = surfaceSourceEntityId(context.view, context.surface);
+  if (
+    !dueAgainOf(context.view.projections.surface.payload).rules.some(
+      (rule) => rule.entityId === type,
+    )
+  )
+    return '';
+  const company =
+    context.legalEntitySelection?.length === 1
+      ? context.legalEntitySelection[0]!
+      : null;
+  return `<p><a data-due-list-link href="${escapeHtml(dueHref({ company, type }))}">What is due</a></p>`;
+}
+
+/** SERVICE-DUE-1: beside a booking: due before the booked unit is back. */
+function renderDueBooked(context: SurfaceComponentContext): string {
+  const data = context.data?.status === 'READY' ? context.data : undefined;
+  return (data?.dueBooked ?? [])
+    .map(({ until, unit, answer }) =>
+      answer.kind !== 'due' || answer.rows.length === 0
+        ? `<section class="panel" role="note" data-due-booked="${answer.kind === 'due' ? 'withheld' : answer.kind}"><h2>Due before this booking ends</h2>${answer.kind === 'due' ? dueMore(answer) : `<p>${dueNotShown(answer.kind)}</p>`}</section>`
+        : `<section class="panel" role="note" data-due-booked><h2>Due before this booking ends</h2><p>${unit ? `${escapeHtml(unit)} is` : 'The booked record is'} booked until ${until}. The booking stands; plan this before, or choose another.</p>${dueTable(answer.rows, context, `Due by ${until}`)}${dueMore(answer)}</section>`,
+    )
+    .join('');
+}
+
+/** SERVICE-DUE-1: the body of the Due page. */
+export function duePageBody(
+  ask: DueAsk,
+  answer: DueAnswer | null,
+  companies: readonly { readonly recordId: string; readonly label: string }[],
+  types: readonly { readonly entityId: string; readonly label: string }[],
+  links: DueLinks,
+): string {
+  const known = companies.some((c) => c.recordId === ask.company);
+  const form = `<form method="get" action="/" class="open-accounts-form"><input type="hidden" name="${DUE_PARAMETER}" value="">${
+    companies.length
+      ? `<label>Company <select name="company" required>${known ? '' : '<option value="">Choose a company</option>'}${companies.map((c) => `<option value="${escapeHtml(c.recordId)}"${c.recordId === ask.company ? ' selected' : ''}>${escapeHtml(c.label)}</option>`).join('')}</select></label>`
+      : `<input type="hidden" name="company" value="${escapeHtml(ask.company ?? '')}">`
+  }${
+    types.length > 1
+      ? `<label>Record type <select name="type"><option value="">Every type</option>${types.map((t) => `<option value="${escapeHtml(t.entityId)}"${t.entityId === ask.type ? ' selected' : ''}>${escapeHtml(t.label)}</option>`).join('')}</select></label>`
+      : ''
+  }<label>Show <select name="show">${Object.entries(DUE_SHOWS)
+    .map(
+      ([value, { label }]) =>
+        `<option value="${value}"${value === ask.show ? ' selected' : ''}>${escapeHtml(label)}</option>`,
+    )
+    .join('')}</select></label><button type="submit">Show</button></form>`;
+  const body =
+    answer === null
+      ? '<p>Choose a company.</p>'
+      : answer.kind !== 'due'
+        ? `<p role="alert" data-due-refusal="${answer.kind}">${escapeHtml(DUE_REFUSALS[answer.kind])}</p>`
+        : `<p data-due-counts>Overdue: ${String(answer.counts.overdue)} · Due soon: ${String(answer.counts.soon)} · Not known: ${String(answer.counts.unknown)} · Not due yet: ${String(answer.counts.later)}</p>${answer.rows.length ? dueTable(answer.rows, links, `Worked out for ${answer.today}`) : '<p>Nothing to show here.</p>'}${dueMore(answer)}`;
+  return `<section class="panel open-accounts" data-due-page><header><h1>Due</h1></header>${form}${body}</section>`;
 }
 
 /** REPAIR-EDGES-1: the records this bill or invoice was raised from. */
@@ -5855,6 +6022,8 @@ function renderSections(context: SurfaceComponentContext): string {
       ? (context.data.recordNote
           ? `<p class="panel" data-record-note>${escapeHtml(context.data.recordNote)}${context.data.recordNoteHref ? ` <a href="${escapeHtml(context.data.recordNoteHref)}">Where did a number go</a>` : ''}</p>`
           : '') +
+        renderDueBooked(context) +
+        renderDuePanel(context) +
         renderRaisedFrom(context) +
         renderCreditsWaiting(context) +
         renderBookedStock(context.data.bookedStock) +

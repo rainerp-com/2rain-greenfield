@@ -2216,6 +2216,8 @@ export interface StaffPayableChoice {
   readonly paymentLabel: string;
   readonly paymentPrefix: string;
   readonly applicationLabel: string;
+  /** FREIGHT-COST-1: costs on these bills can be added to stock. */
+  readonly stockCosts?: true;
 }
 
 // A separately entered expense. No order, receipt, stock or bank operation
@@ -2239,6 +2241,7 @@ export function draftSupplierSettlement(
         typeof value === 'string' && /^[A-Z][A-Z0-9]{0,7}$/u.test(value),
     ) ||
     choice.prefix === choice.paymentPrefix ||
+    (choice.stockCosts !== undefined && choice.stockCosts !== true) ||
     !staffLineReferenceTargets(authored).some((t) => t.target === choice.target)
   )
     return null;
@@ -2273,6 +2276,9 @@ export function draftSupplierSettlement(
         'Payment',
         'Bill',
       ),
+      ...(choice.stockCosts
+        ? [{ kind: 'declareStockCosts', entity: bill }]
+        : []),
     ],
   };
 }
@@ -2333,6 +2339,9 @@ function supplierTermsFromChange(
     paymentLabel: payment.label,
     paymentPrefix: credit.numbering.prefix,
     applicationLabel: allocation.label,
+    ...(rest.some((m) => m.kind === 'declareStockCosts') && {
+      stockCosts: true as const,
+    }),
   };
   const expected = parseCustomizationPatch(
     draftSupplierSettlement(authored, header.label, choice),

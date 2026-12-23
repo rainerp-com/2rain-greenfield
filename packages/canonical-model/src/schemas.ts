@@ -33,6 +33,7 @@ import {
   TimeClockRulesSchema,
 } from './time-clock.js';
 import { VIEWER_VALUE_FIELDS, WorkLogOperationBinding } from './work-log.js';
+import { StockCostBinding } from './stock-cost.js';
 import { LinkedStepDefinition } from './linked-step.js';
 import { DocumentPostingBinding } from './document-posting-schema.js';
 import { SurfaceLayoutSchema } from './layout.js';
@@ -71,6 +72,7 @@ import {
 } from './line-totals-schema.js';
 import { progressDeclarations } from './progress-schema.js';
 import { openItemSchemas } from './open-item-schema.js';
+import { dueAgainSchemas } from './due-again-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
 import { documentMatchSchemas } from './document-match-schema.js';
 import { postingRuleSchemas } from './posting-rule-schema.js';
@@ -3332,6 +3334,8 @@ const normalizedV6OperationDefinition = normalizedV3OperationDefinition.extend({
   timeClock: TimeClockOperationBinding.optional(),
   // WORK-LOG: the Add log entry of one work-log block.
   workLog: WorkLogOperationBinding.optional(),
+  // FREIGHT-COST-1: add a bill's cost to stock, or undo it.
+  stockCost: StockCostBinding.optional(),
   generationTarget: generationTarget.optional(),
 });
 const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
@@ -3351,6 +3355,8 @@ const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
   timeClock: TimeClockOperationBinding.optional(),
   // WORK-LOG: the Add log entry of one work-log block.
   workLog: WorkLogOperationBinding.optional(),
+  // FREIGHT-COST-1: add a bill's cost to stock, or undo it.
+  stockCost: StockCostBinding.optional(),
   generationTarget: generationTarget.optional(),
 });
 // A whole settings record, or one policy field, can require the person's yes.
@@ -3558,6 +3564,7 @@ const documentTaxes = documentTaxSchemas(CanonicalIdSchema);
 const documentMatches = documentMatchSchemas(CanonicalIdSchema);
 // X5-DOCGEN: one record raises another (declared generations).
 const documentGenerations = documentGenerationSchemas(CanonicalIdSchema);
+const dueAgain = dueAgainSchemas(CanonicalIdSchema);
 // POSTING-RULES-1: universal posting rules for owner-built documents.
 const postingRules = postingRuleSchemas(CanonicalIdSchema);
 
@@ -4058,6 +4065,7 @@ const v6NormalizedShape = {
   ...documentTaxes,
   ...documentMatches,
   ...documentGenerations,
+  ...dueAgain,
   ...postingRules,
   operationRoleNarrowings,
   staffRoles,
@@ -4246,6 +4254,7 @@ const v6AuthoredShape = {
   ...documentTaxes,
   ...documentMatches,
   ...documentGenerations,
+  ...dueAgain,
   ...postingRules,
   operationRoleNarrowings,
   staffRoles,

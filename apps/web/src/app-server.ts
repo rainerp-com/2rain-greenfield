@@ -56,6 +56,7 @@ import {
   withTimeClockIndicator,
 } from './surface-runtime.js';
 import { OPEN_ACCOUNTS_PARAMETER } from './open-accounts.js';
+import { DUE_PARAMETER } from './due-again.js';
 import { RECORD_MERGE_PARAMETER } from './record-merge.js';
 import type {
   AuthenticatedRequestRuntimeEntryAdapter,
@@ -114,6 +115,7 @@ import {
   renderApplicationDiagnostic,
   loadStaffNames,
   renderSurfaceRuntime,
+  renderDue,
   renderOpenAccounts,
   renderMyTime,
   renderStockNumberPage,
@@ -1107,7 +1109,10 @@ async function handleRequest(
           (role ? (role.sharedNames ? 2 : 1) : 0) +
           STAFF_APPROVAL_CONTROLS.filter((name) => Object.hasOwn(form, name))
             .length +
-          (payable ? payableControls.length : 0) +
+          // An unticked box sends nothing.
+          (payable
+            ? payableControls.length - (payable.stockCosts ? 0 : 1)
+            : 0) +
           additionControls.filter((name) => form[name] !== undefined).length +
           2 * extra.pairs ||
       (document &&
@@ -1531,6 +1536,26 @@ async function handleRequest(
       }
       const page = await entry.run({ headers: request.headers }, (view) =>
         renderRecordMerge(view, url, gateways, submission),
+      );
+      writeHtml(
+        response,
+        withLocalDemoIdentity(
+          page,
+          demoActors,
+          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
+            'buyer',
+          url.pathname + url.search,
+        ),
+      );
+      return;
+    }
+    if (
+      gateways?.dueAgain &&
+      request.method === 'GET' &&
+      url.searchParams.has(DUE_PARAMETER)
+    ) {
+      const page = await entry.run({ headers: request.headers }, (view) =>
+        renderDue(view, url, gateways),
       );
       writeHtml(
         response,
@@ -2148,6 +2173,7 @@ const payableControls = [
   'previewPayment',
   'previewPaymentPrefix',
   'previewAllocation',
+  'previewStockCosts',
 ];
 const bookingControls = [
   'previewBooked',
@@ -2404,7 +2430,8 @@ function previewPayable(form: Readonly<Record<string, string>>) {
     !/^[A-Z][A-Z0-9]{0,7}$/u.test(prefix) ||
     !paymentPrefix ||
     !/^[A-Z][A-Z0-9]{0,7}$/u.test(paymentPrefix) ||
-    prefix === paymentPrefix
+    prefix === paymentPrefix ||
+    !['yes', undefined].includes(form.previewStockCosts)
   )
     return null;
   return {
@@ -2413,6 +2440,7 @@ function previewPayable(form: Readonly<Record<string, string>>) {
     paymentPrefix,
     paymentLabel: paymentLabel.trim(),
     applicationLabel: applicationLabel.trim(),
+    ...(form.previewStockCosts && { stockCosts: true as const }),
   };
 }
 

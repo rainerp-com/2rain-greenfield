@@ -113,10 +113,12 @@ export async function partReturns(w: World, books: boolean) {
   const receive = async (
     item: string,
     costs: readonly (readonly [string, string | null])[],
+    at?: string,
   ) => {
     const received = await stockReceipts({ ...w, item }, supplier).receive(
       costs.map(([quantity, unitCost]) => ({ quantity, unitCost })),
       COMPANY,
+      at,
     );
     assert.equal(
       received.result.outcome,
@@ -125,8 +127,20 @@ export async function partReturns(w: World, books: boolean) {
     );
     return received;
   };
-  const take = async (item: string, quantity: string): Promise<Slip> => {
-    const slip = await draft(quantity, undefined, false, item);
+  const take = async (
+    item: string,
+    quantity: string,
+    at?: string,
+  ): Promise<Slip> => {
+    const slip = await draft(
+      quantity,
+      undefined,
+      false,
+      item,
+      undefined,
+      [],
+      at,
+    );
     assert.equal((await post(await review(slip.id))).outcome, 'succeeded');
     return { id: slip.id, line: slip.line, item };
   };
@@ -231,6 +245,7 @@ export async function partReturns(w: World, books: boolean) {
     return row;
   };
   return {
+    supplier,
     accounts,
     account,
     scoped,

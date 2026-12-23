@@ -24,6 +24,8 @@ import {
   VersionedNormalizedApplicationPackageSchema,
   WORKFLOW_TRIGGER_MEMBERS,
 } from '../../packages/canonical-model/src/schemas.js';
+import { MeterReadingPatch } from '../../packages/customization/src/change-kinds/add-meter-reading.js';
+import { DuePatch } from '../../packages/customization/src/change-kinds/declare-due.js';
 import { AddDerivedValueSchema } from '../../packages/customization/src/derived-value.js';
 import { DeclareDocumentGenerationSchema } from '../../packages/customization/src/document-generation.js';
 import { GuardMovePatch } from '../../packages/customization/src/guard-move.js';
@@ -228,6 +230,10 @@ const total = of(AddDerivedValueSchema)
   .find((form) => kindsOf(form).includes('total'))!.shape!;
 const MODEL = 'packages/canonical-model/src/';
 
+/** What a change names, beside its own kind. */
+const named = (patch: unknown) =>
+  Object.keys(of(patch).shape!).filter((member) => member !== 'kind');
+
 const FOUND: Readonly<Record<string, readonly string[]>> = {
   'guardMove.requires': kindsOf(of(GuardMovePatch).shape!.requires),
   'action carries': Object.keys(action).filter(
@@ -250,6 +256,9 @@ const FOUND: Readonly<Record<string, readonly string[]>> = {
     ...('relationId' in total ? ['relationId'] : []),
     ...kindsOf(total.source),
   ],
+  // SERVICE-DUE-1: both kinds name fields, links and stages, no kinds.
+  'a reading names': named(MeterReadingPatch),
+  'due again says': named(DuePatch),
 };
 
 type Named = Readonly<

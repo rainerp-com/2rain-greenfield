@@ -1,3 +1,7 @@
+import {
+  bindDueAgain,
+  declaresDueAgain,
+} from '../../canonical-model/src/due-again.js';
 import { STATEMENT_SURFACE_READER } from '../../canonical-model/src/customer-statement.js';
 import {
   STOCK_NUMBERS_SURFACE_READER,
@@ -1155,6 +1159,17 @@ export function lowerBaseProjectionPayloads(
       ),
     };
   }
+  // SERVICE-DUE-1: the resolved readings and rules ride the surface manifest;
+  // the operation catalog's floor asks for a runtime that keeps them.
+  if (declaresDueAgain(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      dueAgain: bindDueAgain(verificationPackageRevision),
+    };
+  }
   // X5-DOCGEN: the declared generations ride the surface manifest, read by
   // the generate capability; the surface reader rises to rung 101.
   const generations = documentGenerationsOf(verificationPackageRevision);
@@ -1777,6 +1792,10 @@ function operationCatalogPayload(
         ...('workLog' in operation && operation.workLog
           ? { workLog: operation.workLog }
           : {}),
+        // FREIGHT-COST-1: a bill's Add costs to stock or its undo.
+        ...('stockCost' in operation && operation.stockCost
+          ? { stockCost: operation.stockCost }
+          : {}),
         // X30-APPROVAL-BLOCK: a declared move approval travels in the compiled
         // effect, with the decider's resource resolved here so the runtime
         // never walks permissions; a change approval on the operation itself.
@@ -1858,6 +1877,8 @@ function operationCatalogPayload(
                     'timeClock' in operation ||
                     // WORK-LOG: add carries no entry id.
                     'workLog' in operation ||
+                    // FREIGHT-COST-1: both acts take text arguments.
+                    'stockCost' in operation ||
                     openItems.operations.has(operation.operationId) ||
                     (operation.effect.kind === 'registeredCapabilityEffect' &&
                       operation.effect.capability.targetId ===

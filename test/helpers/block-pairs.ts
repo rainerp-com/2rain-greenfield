@@ -108,7 +108,11 @@ export const BLOCKS = {
   },
   cost: {
     label: 'Costs',
-    kinds: ['declareJournalCostObject', 'declareLabourCost'],
+    kinds: [
+      'declareJournalCostObject',
+      'declareLabourCost',
+      'declareStockCosts',
+    ],
     engines: [],
   },
   time: {
@@ -171,6 +175,11 @@ export const BLOCKS = {
     engines: [],
   },
   assist: { label: 'Assistant', kinds: [], engines: [] },
+  due: {
+    label: 'Due again and meters',
+    kinds: ['addMeterReading', 'declareDue'],
+    engines: [],
+  },
 } as const satisfies Record<string, Block>;
 export type BlockId = keyof typeof BLOCKS;
 
@@ -223,6 +232,17 @@ type Row = readonly [
   text: string,
 ];
 
+const DUE = CM + 'due-again.ts';
+/** Values the platform writes are offered neither as a reading nor a reason. */
+const TYPED_ONLY = [
+  CU + 'due-again-offers.ts',
+  "['derivedDecimals', 'derivedTotals', 'rollups']",
+] as const;
+/** What is due is read; it moves, bills and posts nothing. */
+const ONLY_READ = [
+  CU + 'due-again-offers.ts',
+  'nothing is created, sent or refused by itself.',
+] as const;
 const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
   record: [
     [
@@ -1233,9 +1253,9 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'cost',
       'together',
-      'A taken part costs its record once.',
-      T + 'stock-issue-cost-object.test.ts',
-      'records its cost on its record, once',
+      'A taken part costs its record once, with the freight that was added to it. Limit: freight is added from a supplier bill, by a person, and not when that bill has sales tax.',
+      T + 'stock-cost-for-record.test.ts',
+      'the job gets its share of the freight once, with the goods it takes',
     ],
     [
       'time',
@@ -1673,7 +1693,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'assist',
       'together',
-      'The assistant drafts labour cost.',
+      'The assistant drafts labour cost, and a bill whose costs are added to stock.',
       CU + 'change-kinds/declare-labour-cost.ts',
       'Use declareLabourCost when an owner wants clocked time',
     ],
@@ -1830,6 +1850,148 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'saveStaffRole: {',
     ],
   ],
+  due: [
+    [
+      'record',
+      'together',
+      'Any own type can be due again, do the work or tell a reading. Limit: a type that belongs to a company and has its own list; its date, number and text fields.',
+      DUE,
+      'A reading is on a record type that belongs to a company and has its own list, not on a line.',
+    ],
+    [
+      'link',
+      'together',
+      'Links say what is due, what did it and what has the meter. Limit: one single link each.',
+      DUE,
+      'to the record that has the meter; that record belongs to a company.',
+    ],
+    [
+      'line',
+      'refused',
+      'A line is never due and tells no reading; the form offers records only.',
+      DUE,
+      'A reading is on a record type that belongs to a company and has its own list, not on a line.',
+    ],
+    [
+      'stage',
+      'together',
+      'A stage says that the work is done, and an open or cancelled one whether the button waits.',
+      DUE,
+      'that mean it is done; a new one is not done.',
+    ],
+    [
+      'rule',
+      'refused',
+      'No action can wait for “not overdue” or for a reading; the form offers a linked record’s stage and a signature.',
+      ...GUARD_KINDS,
+    ],
+    [
+      'approval',
+      'together',
+      'Work whose last action waits for a yes counts as done once it is given. A lower reading refuses the approved action too, and the approval is kept.',
+      T + 'due-again-joins.test.ts',
+      'one half was done, or the approval was used up',
+    ],
+    [
+      'step',
+      'together',
+      'A linked step can finish the work, and a lower reading in it refuses both records in the meter’s words. Limit: Customize offers no step that writes a value.',
+      T + 'due-again-joins.test.ts',
+      'the refusal is not in the words of the meter',
+    ],
+    [
+      'booking',
+      'together',
+      'Beside a booking: what falls due before it ends. Limit: a note; the booking stands, and the list of units to choose from does not say it.',
+      T + 'due-again-pages.test.ts',
+      'beside a booking: due before it ends',
+    ],
+    [
+      'stock',
+      'silent',
+      'What a job took from stock is no use of a meter, and nobody says so.',
+      ...TYPED_ONLY,
+    ],
+    [
+      'count',
+      'silent',
+      'Pieces counted on lines are no reading: a person types the reading.',
+      ...TYPED_ONLY,
+    ],
+    [
+      'raise',
+      'together',
+      'The button that makes the follow-up waits until the last one is finished.',
+      PG + 'docgen-capability-executor.ts',
+      'of this record is not finished yet. Open it from this page.',
+    ],
+    [
+      'price',
+      'silent',
+      'The billing engine can bill a meter, but from readings of its own: not from these.',
+      CM + 'billing.ts',
+      'export const BILLING_METER_READINGS_READER',
+    ],
+    [
+      'owed',
+      'silent',
+      'Work that is due is no money that is due; nothing is owed for it.',
+      ...ONLY_READ,
+    ],
+    ['books', 'silent', 'What is due posts nothing.', ...ONLY_READ],
+    [
+      'cost',
+      'silent',
+      'The Due page does not say what the last one cost; the record’s own page does.',
+      ...ONLY_READ,
+    ],
+    [
+      'time',
+      'silent',
+      'Clocked hours are no reading: nothing is due again after so many hours of work.',
+      ...TYPED_ONLY,
+    ],
+    [
+      'paper',
+      'refused',
+      'No document can print when something is due next.',
+      ...PRINTED,
+    ],
+    [
+      'auto',
+      'together',
+      'An automation that would make a second follow-up while one is open leaves it out, and its run says which one. Limit: nothing starts when something falls due.',
+      T + 'due-again-joins.test.ts',
+      'two automations made two follow-ups',
+    ],
+    [
+      'calc',
+      'refused',
+      'No formula or total reads what is due, and a calculated number is not offered as a reading.',
+      ...TYPED_ONLY,
+    ],
+    [
+      'view',
+      'together',
+      'One Due page for all types, linked from each type’s list. Limit: no column, filter, board or report has it.',
+      T + 'due-again-pages.test.ts',
+      'the Due page, its link and its choices',
+    ],
+    [
+      'role',
+      'together',
+      'Only a person who may open every list behind an answer sees it.',
+      T + 'due-again.test.ts',
+      'a person who may not open one list is told nothing',
+    ],
+    [
+      'assist',
+      'together',
+      'The assistant drafts readings and due rules. Limit: it cannot answer what is due.',
+      CU + 'change-kinds/declare-due.ts',
+      'Use declareDue when something has to be done again after a time',
+    ],
+  ],
 };
 
 export const PAIRS: readonly Pair[] = Object.entries(ROWS).flatMap(
@@ -1905,6 +2067,8 @@ export const CAUSES = {
       'count+raise',
       'count+price',
       'count+time',
+      'due+stock',
+      'due+count',
     ],
   },
   read: {
@@ -1928,6 +2092,12 @@ export const CAUSES = {
       'time+view',
       'paper+calc',
       'paper+view',
+      'due+rule',
+      'due+price',
+      'due+cost',
+      'due+time',
+      'due+paper',
+      'due+calc',
     ],
   },
   line: {
@@ -1939,6 +2109,7 @@ export const CAUSES = {
       'line+cost',
       'line+time',
       'line+paper',
+      'due+line',
     ],
   },
   who: {
@@ -1954,6 +2125,8 @@ export const CAUSES = {
       'owed+calc',
       'books+time',
       'time+assist',
+      'due+owed',
+      'due+books',
     ],
   },
 } as const satisfies Record<
@@ -2018,6 +2191,36 @@ export const CHOICES = {
   'total reads': {
     relationId: ['link+calc', 'line+calc', 'stage+calc'],
     timeEntries: ['time+calc'],
+  },
+  /** What "A reading of a meter" names on a record type. */
+  'a reading names': {
+    entity: ['due+record'],
+    meter: ['due+record'],
+    link: ['due+link'],
+    dayField: ['due+record'],
+    readingField: ['due+record'],
+    reasonField: ['due+record'],
+    newMeterField: ['due+record'],
+  },
+  /** What "Due again" counts by. */
+  'due again says': {
+    entity: ['due+record'],
+    followUp: ['due+link', 'due+raise', 'due+auto'],
+    label: ['due+record'],
+    remove: ['due+record'],
+    about: ['due+link'],
+    every: ['due+record'],
+    everyField: ['due+record'],
+    unit: ['due+record'],
+    soonDays: ['due+view', 'due+booking'],
+    meter: ['due+record', 'due+step', 'due+approval'],
+    useAmount: ['due+record'],
+    useField: ['due+record'],
+    useSoon: ['due+view', 'due+booking'],
+    doneStates: ['due+stage'],
+    doneDay: ['due+record'],
+    startDay: ['due+record'],
+    startReading: ['due+record'],
   },
 } as const satisfies Record<
   string,

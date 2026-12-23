@@ -159,6 +159,7 @@ import {
   changeKindDescriptor,
   changeKindFormInput,
   changeKindMembers,
+  CHANGE_KINDS,
   changeKindOffers,
   type AnyChangeKindDescriptor,
 } from '@north-star/customization';
@@ -2219,6 +2220,7 @@ function overviewGroups(
         timeTotalForm(targets) +
         workLogForm(targets) +
         guardMoveForms(targets) +
+        listedChangeKindForms(targets) +
         lineFillForm(targets) +
         lineStockForms(targets.lineStock ?? []) +
         lineStockEditForms(targets.lineStockEdits ?? []) +
@@ -6794,6 +6796,25 @@ export function formulaSubmission(
 }
 
 /**
+ * SERVICE-DUE-1: a way to each declarative form its kind asks to be listed,
+ * one choice per record type it can be used on.
+ */
+function listedChangeKindForms(targets: CustomizationTargets): string {
+  const h = escapeHtml;
+  return CHANGE_KINDS.flatMap((kind) => {
+    const descriptor: AnyChangeKindDescriptor = kind;
+    const { listed, reviewLabel, offerLabel } = descriptor.builder;
+    const offers = listed
+      ? changeKindOffers(descriptor, targets as ServiceTargets)
+      : [];
+    if (!offers.length) return [];
+    return [
+      `<form method="get" action="/"><fieldset class="panel"><legend>${h(reviewLabel(''))}</legend><input type="hidden" name="customize" value=""><input type="hidden" name="changeKind" value="${h(descriptor.kind)}"><label>On <select name="offer">${offers.map((offer, at) => `<option value="${String(at)}">${h(offerLabel?.(offer) ?? `Choice ${String(at + 1)}`)}</option>`).join('')}</select></label><button class="primary-action">Continue</button></fieldset></form>`,
+    ];
+  }).join('');
+}
+
+/**
  * CHANGE-KIND-SCAFFOLD-1: the declarative Customize form of a change kind
  * whose descriptor lists `builder.fields`. It is opened on one listed offer
  * (`/?customize&changeKind=<kind>&offer=<n>`), carries the offer's content
@@ -6809,7 +6830,7 @@ export function renderChangeKindForm(
   const offers = changeKindOffers(descriptor, targets);
   const offer = offers[offerIndex];
   const fields = descriptor.builder.fields ?? [];
-  if (offer === undefined || fields.length === 0)
+  if (offer === undefined || !descriptor.builder.fields)
     return '<p>This change is not available here.</p>';
   const name =
     descriptor.builder.offerLabel?.(offer) ?? `Choice ${offerIndex + 1}`;

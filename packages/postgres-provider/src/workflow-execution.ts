@@ -174,6 +174,11 @@ export class WorkflowPermanentEffectFailure extends Error {
   override readonly name = 'WorkflowPermanentEffectFailure';
 }
 
+/** The effect was not needed: the run goes on and says why (`reason`). */
+export class WorkflowEffectSkipped extends Error {
+  override readonly name = 'WorkflowEffectSkipped';
+}
+
 export class WorkflowRemedyRefused extends Error {
   override readonly name = 'WorkflowRemedyRefused';
 }
@@ -468,8 +473,16 @@ export class PostgresWorkflowExecution {
   ): Promise<void> {
     const { run, call, idempotencyKey } = dispatch;
     let result: ImmutableJsonValue;
+    let skipped: string | null = null;
     try {
-      result = await this.gateway.dispatch(run, call, idempotencyKey);
+      result = await this.gateway
+        .dispatch(run, call, idempotencyKey)
+        .catch((error: unknown) => {
+          if (!(error instanceof WorkflowEffectSkipped)) throw error;
+          skipped = error.message;
+          // The answer every body already has to expect when nothing is made.
+          return { outcome: 'unsupported', readBack: null };
+        });
     } catch (error) {
       if (!(
         error instanceof WorkflowEffectRefusal ||
@@ -505,6 +518,7 @@ export class PostgresWorkflowExecution {
         await setStatus(client, current, 'SUSPENDED', 'stale-release-pin');
         return;
       }
+      if (skipped !== null) await recordControl(client, current, skipped, null);
       await persistEffectResult(client, current, dispatch, result);
     });
   }

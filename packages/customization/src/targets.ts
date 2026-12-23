@@ -14,6 +14,9 @@ import {
   documentMatchTargets,
 } from './document-match-targets.js';
 import type { BookingSetTarget } from './booking-set.js';
+import type { MeterReadingOffer } from './change-kinds/add-meter-reading.js';
+import type { DueOffer } from './change-kinds/declare-due.js';
+import type { StockCostsOffer } from './change-kinds/declare-stock-costs.js';
 import type { LabourCostOffer } from './change-kinds/declare-labour-cost.js';
 import type { PermissionByNameOffer } from './change-kinds/declare-permission-by-name.js';
 import type { ResourceRowsTarget } from './resource-rows-revision.js';
@@ -325,6 +328,9 @@ export interface CustomizationTargets {
   readonly resourceRows?: readonly ResourceRowsTarget[];
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
+  readonly meterReadingOffers?: readonly MeterReadingOffer[];
+  readonly dueOffers?: readonly DueOffer[];
+  readonly stockCostsOffers?: readonly StockCostsOffer[];
   readonly labourCostOffers?: readonly LabourCostOffer[];
   readonly permissionByNameOffers?: readonly PermissionByNameOffer[];
   readonly boards?: readonly BoardTarget[];

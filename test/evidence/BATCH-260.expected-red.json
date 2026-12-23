@@ -138,8 +138,8 @@
       "name": "batch-260-bill-reviewed-before-costs-twice",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
       "claim": "The question is asked again under the bill's lock: an item that came to be kept in stock between the review and the yes would else cost the record twice, and nobody would be told.",
-      "original": "    if (twice) return refused(costedTwiceWords(twice));\n",
-      "replacement": "",
+      "original": "    if (twice)\n      return refused(\n        costedTwiceWords(",
+      "replacement": "    if (twice && !request)\n      return refused(\n        costedTwiceWords(",
       "test": {
         "files": ["test/postgres/part-for-record-cost.test.ts"],
         "namePattern": "^PART-FOR-JOB-1: what is bought for a record costs it once$"
@@ -167,6 +167,42 @@
           "file": "test/postgres/part-for-record-sent-back.test.ts",
           "name": "who may not see the returns",
           "expected": "who may not see the returns is told what rests on them, or nothing at all"
+        }
+      ]
+    },
+    {
+      "name": "batch-260-credit-given-still-owed",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "claim": "A credit that was given settles what was issued too much, and only as far as it goes. Were any credit taken for all of it, 800.00 still owed to the customer would merge away.",
+      "original": "        -BigInt(line.differenceCents) <=\n",
+      "replacement": "        1n <=\n",
+      "test": {
+        "files": ["test/postgres/merge-running-time.test.ts"],
+        "namePattern": "^a contract that was billed too much is finished once the credit is given, cancelled or closed$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/merge-running-time.test.ts",
+          "name": "a contract that was billed too much is finished once the credit is given, cancelled or closed",
+          "expected": "cancel_contract: 800.00 that is still owed to the customer is hidden"
+        }
+      ]
+    },
+    {
+      "name": "batch-260-credit-settles-running-time",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "claim": "While time still runs a credit settles nothing: later time may cost what was issued, and taking the line for settled would leave it unbilled without a word.",
+      "original": "    serviceEnd === null ||\n    Date.parse(serviceEnd) > Date.parse(asOf) ||\n",
+      "replacement": "    (serviceEnd !== null && Date.parse(serviceEnd) > Infinity) ||\n",
+      "test": {
+        "files": ["test/unit/merge-owed.test.ts"],
+        "namePattern": "^a credit settles what was issued too much only when no time is left to charge$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/merge-owed.test.ts",
+          "name": "a credit settles what was issued too much only when no time is left to charge",
+          "expected": "time that still runs would never be billed after a credit"
         }
       ]
     }

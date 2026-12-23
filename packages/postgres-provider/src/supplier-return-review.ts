@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { laterCostStays } from '../../canonical-model/src/stock-cost.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import {
   registeredSemanticQueryFromPinnedView,
@@ -72,7 +73,15 @@ export function supplierReturnReview(
         company,
         lines,
       );
-      return found.map(unstatedReturnSentence).join(' ') || undefined;
+      return (
+        found
+          .map((one) =>
+            'later' in one
+              ? `${one.name}: after this return ${laterCostStays(one.later, one.units)}.`
+              : unstatedReturnSentence(one),
+          )
+          .join(' ') || undefined
+      );
     } catch (error) {
       return error instanceof SemanticQueryPolicyDeniedError
         ? 'You may not read stock values, so this page cannot say whether this return leaves a product without a value.'

@@ -23,7 +23,7 @@ export async function withStockDocuments(
   ) => Promise<void>,
   valued = false,
   /** 'returns' enrols too, and the release also books goods sent back. */
-  rails: false | 'enrol' | 'unmanaged' | 'returns' = false,
+  rails: false | 'enrol' | 'unmanaged' | 'returns' | 'purchases' = false,
   effect: 'issue' | 'receive' = 'issue',
   /** TASKS-SURVIVE-2: the runtime's confirmation grant setting. */
   confirmationGrantRows?: 'issue',
@@ -33,7 +33,7 @@ export async function withStockDocuments(
   const f = stockIssueApplication(
       withReturn,
       valued,
-      rails === 'returns' ? rails : !!rails,
+      rails === 'returns' || rails === 'purchases' ? rails : !!rails,
       effect,
       prices,
     ),
@@ -68,7 +68,7 @@ export async function withStockDocuments(
             databaseUrl,
             String(connection.database),
             slug,
-            effect === 'issue' && rails !== 'enrol' && rails !== 'returns',
+            effect === 'issue' && (!rails || rails === 'unmanaged'),
           ),
         );
       } finally {
@@ -145,7 +145,10 @@ async function prepareStockDocuments(
       'SELECT tenant_id AS t,environment_id AS e FROM platform.active_release_pointers LIMIT 1',
     )
   ).rows[0]!;
-  const createHeader = async (company: string = COMPANY) => {
+  const createHeader = async (
+    company: string = COMPANY,
+    at = new Date().toISOString(),
+  ) => {
     const id = randomUUID();
     const res = await world.invoke(f.name + '_create', {
       recordId: id,
@@ -155,7 +158,7 @@ async function prepareStockDocuments(
         [field(f.name + '_kind')]: ns + 'option.' + f.name + '_kind_manual',
         [field(f.name + '_currency')]: 'CAD',
         [field(f.name + '_date')]: effective.slice(0, 10),
-        [f.block.roles.effectiveAt]: new Date().toISOString(),
+        [f.block.roles.effectiveAt]: at,
       },
     });
     assert.equal(res.outcome, 'succeeded');
@@ -227,8 +230,10 @@ async function prepareStockDocuments(
     costRecord = cost,
     /** LOT-SERIAL-2: the lot or serial of the first line and of the second. */
     numbers: readonly string[] = [],
+    /** FREIGHT-COST-1: the moment the goods left, when not now. */
+    at?: string,
   ) => {
-    const id = await createHeader(),
+    const id = await createHeader(COMPANY, at),
       line = randomUUID();
     const rows = [
       { id: line, quantity: qty, cost: selfCost ? id : costRecord },

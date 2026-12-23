@@ -1,7 +1,7 @@
 # COST-HIDDEN-1 — Who may not see costs does not see an item's standard cost
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by batch 259; full CI green there)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51330596446
 Branch `packet/COST-HIDDEN-1` from `packet/BATCH-258`, merged again at `fa2fb21e9`. Decided by the owner, 2026-12-23. Critical: permissions. No migration, no new right, role or grant. Shard 213 is provisional.
 
 ## Existed, missing, slice

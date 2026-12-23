@@ -13,6 +13,7 @@ import {
   documentSendNamed,
   sendIsShown,
 } from '../../canonical-model/src/document-send.js';
+import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import { personFacingRefusal } from '../../runtime/src/refusal-sentences.js';
 import {
   availablePopups,
@@ -840,9 +841,9 @@ export class OperationsAgentSession {
     const evidence = this.#identities.get(key);
     if (evidence !== 'candidate') return evidence === 'exact';
     const catalog = pinnedCatalog(view);
-    const get = catalog.queries.find(
-      (q) => q.queryType === 'get' && q.sourceEntityId === entity,
-    );
+    // READ-RIGHT-1: the query that reads a record of the type, never the
+    // first of its single-record queries.
+    const get = pinnedRecordReadQuery(view, entity);
     if (
       !get ||
       !(await readRecord(
