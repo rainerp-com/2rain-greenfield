@@ -319,6 +319,16 @@ export const CAPABILITY_INSERTS: Readonly<Record<string, CapabilityInsertRow>> =
       LEDGER_TABLES,
       'none',
     ),
+    'northstar.ledger:capability.ledger_stock_cost_add': one(
+      'none',
+      'writes platform.stock_cost_* and one journal entry; the bill is only locked and read',
+      'none',
+    ),
+    'northstar.ledger:capability.ledger_stock_cost_undo': one(
+      'none',
+      'writes platform.stock_cost_* and one journal entry; the bill is only locked and read',
+      'none',
+    ),
     'northstar.ledger:capability.fixed_assets': one('unknown', MODULE_WIDE),
     'northstar.ledger:capability.ledger_fixed_asset_accounts': one(
       'none',

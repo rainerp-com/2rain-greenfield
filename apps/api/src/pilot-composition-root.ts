@@ -34,6 +34,7 @@ import { staffRefundDraft } from '../../../packages/postgres-provider/src/staff-
 import { bankDepositTaskInputReview } from '../../../packages/postgres-provider/src/bank-deposit-review.js';
 import { intercompanyTaskInputReview } from '../../../packages/postgres-provider/src/intercompany-review.js';
 import { fixedAssetTaskInputReview } from '../../../packages/postgres-provider/src/fixed-asset-review.js';
+import { stockCostTaskInputReview } from '../../../packages/postgres-provider/src/stock-cost-review.js';
 import { stockSetupTaskInputReview } from '../../../packages/postgres-provider/src/stock-setup-review.js';
 import { supplierReturnReview } from '../../../packages/postgres-provider/src/supplier-return-review.js';
 import {
@@ -386,6 +387,8 @@ export async function createPilotApplication(options: {
           intercompanyTaskInputReview(pool),
           // FIXED-ASSETS-WIRING-1: every fixed-asset Task's review.
           fixedAssetTaskInputReview(pool),
+          // FREIGHT-COST-1: a bill's cost added to stock, and its undo.
+          stockCostTaskInputReview(pool),
           supplierReturnReview(pool, queryGateway),
         ),
         // TASKS-SURVIVE-3 (B2): a confirmed Task survives a restart for a

@@ -4,7 +4,8 @@ Design note, 2026-12-23, `packet/BLOCK-GAPS-1`, cut from `packet/BATCH-258` `73b
 statement names code, a test, or a small design that was applied and compiled on the three-in-one company
 (`test/helpers/three-in-one-setup.ts`). Corrected after review round 1. Batch 259 joined UNIT-EXCHANGE-1, EARLY-OUT-1 and
 COST-HIDDEN-1 and corrected seven answers in the matrix. It also joined HAPPENED-1: stock with automations and time with
-automations now work together, and the counts below say so. Paths: `CU/` = `packages/customization/src/`, `CM/` =
+automations now work together, and the counts below say so. Batch 261 joined FREIGHT-COST-1: freight and duty on an own
+supplier bill can be added to the goods in stock. Paths: `CU/` = `packages/customization/src/`, `CM/` =
 `packages/canonical-model/src/`, `CO/` = `packages/compiler/src/`, `PG/` = `packages/postgres-provider/src/`.
 
 ## 0. The answer
@@ -51,7 +52,7 @@ record type the owner built that belongs to one company.
 | 12 | Price rules | Any own type, never a line; one customer, one invoice type per record type | Draft invoice lines | A person's press |
 | 13 | Money owed, held, credited | Any own type with a customer or supplier, a currency and dates | Settling, posting, change of stage | A person |
 | 14 | Books and tax | Issued documents; or one posting rule per own type | Journals | Issue, or the named action |
-| 15 | Costs | Any own type, never a line; needs a page | Nothing | Postings that name the record; clocked hours |
+| 15 | Costs | Any own type, never a line; needs a page. Freight and duty: an own supplier bill without sales tax | Nothing; a cost added to stock posts its journal | Postings that name the record; clocked hours; a person's press on the bill |
 | 16 | Clocked time, work log | Any own type, never a line. No photos in the log yet | Nothing | A person |
 | 17 | Documents, signatures, customer links | Any own type with a contact, never a line; one signer per slot | A signature frees an action; the customer's yes moves the record | A person; the customer |
 | 18 | Automations | Any own type; due dates on a date field; conditions on the record's own stored fields | **A new record only** | A record made or moved, a booking fact, a date, a condition |
@@ -193,7 +194,7 @@ start to end on types built by clicking (`owner-clicks-*`, `three-in-one-*`).
 
 Moving them: ship the built-in orders as a starter design made of blocks (a starter exists,
 `packages/domain/src/starters/distribution.ts`), fill what only they have, then retire the old screens. What only they
-have today: customer credit limit and hold at confirm, reservation by order line, landed cost spread, a list of what is
+have today: customer credit limit and hold at confirm, reservation by order line, a list of what is
 owed per order, counter sale, change of an approved order. Before the first tenant no records need to be carried over
 (ADR-0066); afterwards they do, so it is far cheaper before.
 

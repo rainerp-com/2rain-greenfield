@@ -108,7 +108,11 @@ export const BLOCKS = {
   },
   cost: {
     label: 'Costs',
-    kinds: ['declareJournalCostObject', 'declareLabourCost'],
+    kinds: [
+      'declareJournalCostObject',
+      'declareLabourCost',
+      'declareStockCosts',
+    ],
     engines: [],
   },
   time: {
@@ -1249,9 +1253,9 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'cost',
       'together',
-      'A taken part costs its record once.',
-      T + 'stock-issue-cost-object.test.ts',
-      'records its cost on its record, once',
+      'A taken part costs its record once, with the freight that was added to it. Limit: freight is added from a supplier bill, by a person, and not when that bill has sales tax.',
+      T + 'stock-cost-for-record.test.ts',
+      'the job gets its share of the freight once, with the goods it takes',
     ],
     [
       'time',
@@ -1689,7 +1693,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'assist',
       'together',
-      'The assistant drafts labour cost.',
+      'The assistant drafts labour cost, and a bill whose costs are added to stock.',
       CU + 'change-kinds/declare-labour-cost.ts',
       'Use declareLabourCost when an owner wants clocked time',
     ],

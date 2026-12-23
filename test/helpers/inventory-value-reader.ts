@@ -89,5 +89,8 @@ export function inventoryValueReader({
         DROP TABLE public.routes_aside`);
     }
   };
-  return { shown, without, withoutRoutes };
+  /** What the page says of freight and other charges in the value. */
+  const coverage = async () =>
+    String((await values())[ns + 'metric.landed_cost_coverage']);
+  return { coverage, shown, without, withoutRoutes };
 }

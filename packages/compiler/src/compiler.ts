@@ -208,6 +208,7 @@ import {
 import { postingReaderMatches } from '../../canonical-model/src/document-posting-engines.js';
 import { timeClockDeclarationProblem } from '../../canonical-model/src/time-clock.js';
 import { workLogDeclarationProblem } from '../../canonical-model/src/work-log.js';
+import { stockCostDeclarationProblem } from '../../canonical-model/src/stock-cost.js';
 import { linkedStepProblem } from './linked-step-admission.js';
 import {
   compileLiteralFormulaRules,
@@ -671,6 +672,23 @@ function compileApplicationInternal(
             timeClockProblem.subject,
           ),
           rule: timeClockProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // FREIGHT-COST-1: a cost comes only from a supplier bill that posts.
+  const stockCostProblem = stockCostDeclarationProblem(packageRevision);
+  if (stockCostProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.operations',
+            stockCostProblem.subject,
+          ),
+          rule: stockCostProblem.rule,
         },
       ],
       maximumDiagnostics,

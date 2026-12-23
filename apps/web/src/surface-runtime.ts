@@ -655,9 +655,10 @@ export function savedPayablePrefill(result: {
     ).length !== 1
   )
     return undefined;
-  return Object.fromEntries(
-    terms.map((key) => [key, saved[key] as string]),
-  ) as unknown as StaffPayableChoice & { readonly label: string };
+  return {
+    ...Object.fromEntries(terms.map((key) => [key, saved[key] as string])),
+    ...(saved.stockCosts === true && { stockCosts: true }),
+  } as unknown as StaffPayableChoice & { readonly label: string };
 }
 
 /** The page a step was pressed on, as a link inside this site. */
@@ -3136,6 +3137,7 @@ async function renderSurfaceRuntimeWithDataInContext(
               result.payable?.paymentLabel !== payable?.paymentLabel ||
               result.payable?.paymentPrefix !== payable?.paymentPrefix ||
               result.payable?.applicationLabel !== payable?.applicationLabel ||
+              result.payable?.stockCosts !== payable?.stockCosts ||
               (payable !== undefined &&
                 (result.payableAvailable !== true ||
                   fieldType !== 'text' ||
@@ -7264,16 +7266,20 @@ async function submitSurfaceRuntimeIntentInContext(
     // plain words, never by its name. UI-GAPS-1: so is every other refusal
     // the provider already words (plain-refusals.ts), one mechanism.
     const plainSentence = plainRefusalSentence(error);
-    if (plainSentence)
+    if (plainSentence) {
+      const title = ledgerRefusalSentence(error)
+        ? 'Not posted'
+        : `${operation.label}: not done`;
+      const from = new URL(requestUrl, 'http://surface-runtime.local');
       return {
         statusCode: 422,
         html: plainRefusalPage(
-          ledgerRefusalSentence(error)
-            ? 'Not posted'
-            : `${operation.label}: not done`,
+          title,
           plainSentence,
+          from.pathname + from.search,
         ),
       };
+    }
     // TASKS-SURVIVE-1 S0: a review drawn by another server, or before a
     // restart, says so and offers a fresh review with what was typed.
     if (
@@ -12027,9 +12033,13 @@ function printDocumentPage(
   });
 }
 
-/** A refusal said in words, as a page of its own like every other refusal. */
-function plainRefusalPage(title: string, sentence: string): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(title)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main role="alert" data-plain-refusal><h1>${escapeHtml(title)}</h1><p>${escapeHtml(sentence)}</p></main></body></html>`;
+/** A refusal said in words, as a page of its own like every other refusal, with a way back when it has one. */
+function plainRefusalPage(
+  title: string,
+  sentence: string,
+  back?: string,
+): string {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(title)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><div class="standalone__card"><main role="alert" data-plain-refusal><h1>${escapeHtml(title)}</h1><p>${escapeHtml(sentence)}</p>${back === undefined ? '' : `<a class="secondary-action" href="${escapeHtml(back)}">Back</a>`}</main></div></body></html>`;
 }
 
 export function renderApplicationDiagnostic(

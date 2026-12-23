@@ -337,7 +337,8 @@ function withLineNumbers({
 export function stockIssueApplication(
   withReturn: boolean | 'part' | 'partNumbered' = false,
   valued = false,
-  rails: boolean | 'returns' = false,
+  /** `purchases`: receipts and supplier returns only, so stock may be moved by hand and parts merged. */
+  rails: boolean | 'returns' | 'purchases' = false,
   effect: 'issue' | 'receive' = 'issue',
   /** STOCK-BOOKS-CARRY-2: a priced receipt with two prices; `after` is the
    * application this one replaces on the same tenant. */
@@ -380,14 +381,18 @@ export function stockIssueApplication(
   }
   if (rails) {
     for (const [operationId, family, effect, counter] of [
-      [
-        'inventory_transaction_post',
-        'inventory_transaction',
-        'transfer',
-        'inventory_asset',
-      ],
+      ...(rails === 'purchases'
+        ? []
+        : [
+            [
+              'inventory_transaction_post',
+              'inventory_transaction',
+              'transfer',
+              'inventory_asset',
+            ],
+          ]),
       ['goods_receipt_post', 'goods_receipt', 'receipt', 'accrued_liability'],
-      ...(rails === 'returns'
+      ...(rails === 'returns' || rails === 'purchases'
         ? [
             [
               'goods_receipt_return',

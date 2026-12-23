@@ -130,8 +130,8 @@
       "name": "batch-260-bill-reviewed-before-costs-twice",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
       "claim": "The question is asked again under the bill's lock: an item that came to be kept in stock between the review and the yes would else cost the record twice, and nobody would be told.",
-      "original": "    if (twice) return refused(costedTwiceWords(twice));\n",
-      "replacement": "",
+      "original": "    if (twice)\n      return refused(\n        costedTwiceWords(",
+      "replacement": "    if (twice && !request)\n      return refused(\n        costedTwiceWords(",
       "test": {
         "files": ["test/postgres/part-for-record-cost.test.ts"],
         "namePattern": "^PART-FOR-JOB-1: what is bought for a record costs it once$"

@@ -89,6 +89,7 @@ import {
   TIME_CLOCK_OPERATION_READER,
 } from './time-clock.js';
 import { hasWorkLog, WORK_LOG_OPERATION_READER } from './work-log.js';
+import { hasStockCosts, STOCK_COST_OPERATION_READER } from './stock-cost.js';
 import {
   declaresDivision,
   DIVISION_OPERATION_READER,
@@ -304,6 +305,8 @@ export function postingOperationReaderFloors(
   if (hasLabourRates(revision)) declared.push(LABOUR_RATE_OPERATION_READER);
   // WORK-LOG: a runtime below rung 105 would add an entry without its rules.
   if (hasWorkLog(revision)) declared.push(WORK_LOG_OPERATION_READER);
+  // FREIGHT-COST-1: a runtime below rung 180 does not know a cost added to stock.
+  if (hasStockCosts(revision)) declared.push(STOCK_COST_OPERATION_READER);
   // LINKED-STEP S1: a runtime below rung 103 would run the move alone.
   if (declaresLinkedSteps(revision))
     declared.push(LINKED_STEP_OPERATION_READER);

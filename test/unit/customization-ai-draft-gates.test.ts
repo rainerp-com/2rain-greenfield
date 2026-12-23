@@ -147,6 +147,8 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_LABOUR_COST_INVALID: false,
   CUSTOMIZE_METER_READING_INVALID: false,
   CUSTOMIZE_DUE_INVALID: false,
+  // FREIGHT-COST-1: only a listed supplier bill can be named.
+  CUSTOMIZE_STOCK_COSTS_INVALID: false,
 };
 
 test('(b) a drafted outcome is accepted', () => {

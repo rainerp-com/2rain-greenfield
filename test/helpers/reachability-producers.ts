@@ -275,6 +275,7 @@ export const reachabilityProducers = [
     'test/unit/early-out-moved.test.ts',
     'test/unit/early-out.test.ts',
     'test/unit/merge-live-bodies.test.ts',
+    'test/unit/declare-stock-costs-customize.test.ts',
     'test/unit/totals-kept.test.ts',
     'test/unit/bill-stage-issue-words.test.ts',
     'test/unit/totals-shown.test.ts',

@@ -1109,7 +1109,10 @@ async function handleRequest(
           (role ? (role.sharedNames ? 2 : 1) : 0) +
           STAFF_APPROVAL_CONTROLS.filter((name) => Object.hasOwn(form, name))
             .length +
-          (payable ? payableControls.length : 0) +
+          // An unticked box sends nothing.
+          (payable
+            ? payableControls.length - (payable.stockCosts ? 0 : 1)
+            : 0) +
           additionControls.filter((name) => form[name] !== undefined).length +
           2 * extra.pairs ||
       (document &&
@@ -2170,6 +2173,7 @@ const payableControls = [
   'previewPayment',
   'previewPaymentPrefix',
   'previewAllocation',
+  'previewStockCosts',
 ];
 const bookingControls = [
   'previewBooked',
@@ -2424,7 +2428,8 @@ function previewPayable(form: Readonly<Record<string, string>>) {
     !/^[A-Z][A-Z0-9]{0,7}$/u.test(prefix) ||
     !paymentPrefix ||
     !/^[A-Z][A-Z0-9]{0,7}$/u.test(paymentPrefix) ||
-    prefix === paymentPrefix
+    prefix === paymentPrefix ||
+    !['yes', undefined].includes(form.previewStockCosts)
   )
     return null;
   return {
@@ -2433,6 +2438,7 @@ function previewPayable(form: Readonly<Record<string, string>>) {
     paymentPrefix,
     paymentLabel: paymentLabel.trim(),
     applicationLabel: applicationLabel.trim(),
+    ...(form.previewStockCosts && { stockCosts: true as const }),
   };
 }
 

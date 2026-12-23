@@ -1780,6 +1780,10 @@ function operationCatalogPayload(
         ...('workLog' in operation && operation.workLog
           ? { workLog: operation.workLog }
           : {}),
+        // FREIGHT-COST-1: a bill's Add costs to stock or its undo.
+        ...('stockCost' in operation && operation.stockCost
+          ? { stockCost: operation.stockCost }
+          : {}),
         // X30-APPROVAL-BLOCK: a declared move approval travels in the compiled
         // effect, with the decider's resource resolved here so the runtime
         // never walks permissions; a change approval on the operation itself.
@@ -1861,6 +1865,8 @@ function operationCatalogPayload(
                     'timeClock' in operation ||
                     // WORK-LOG: add carries no entry id.
                     'workLog' in operation ||
+                    // FREIGHT-COST-1: both acts take text arguments.
+                    'stockCost' in operation ||
                     openItems.operations.has(operation.operationId) ||
                     (operation.effect.kind === 'registeredCapabilityEffect' &&
                       operation.effect.capability.targetId ===

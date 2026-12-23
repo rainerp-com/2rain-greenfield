@@ -69,6 +69,7 @@ import {
   recordTransitions,
 } from './record-creation-occurrences.js';
 import {
+  addsCostsToStock,
   costedTwice,
   costedTwiceWords,
   type CostedTwice,
@@ -1825,10 +1826,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         )
       ).get(of.recordId)!;
     refused(
-      costedTwiceWords(twice, {
-        record: await name(twice.record),
-        order: await name(twice.order),
-      }),
+      costedTwiceWords(
+        twice,
+        {
+          record: await name(twice.record),
+          order: await name(twice.order),
+        },
+        addsCostsToStock(view, binding.item.entityId),
+      ),
     );
   }
 
@@ -2695,7 +2700,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       prepared.company,
       prepared.recordId,
     );
-    if (twice) return refused(costedTwiceWords(twice));
+    if (twice)
+      return refused(
+        costedTwiceWords(
+          twice,
+          undefined,
+          addsCostsToStock(request.view, binding.item.entityId),
+        ),
+      );
     if (!tax && units(prepared.arguments.total, scale) !== header.total)
       return refused('openItem.totalChanged');
     // TAX-2: assessed after the line-set check and before the counter, as

@@ -6793,7 +6793,7 @@ export function renderChangeKindForm(
   const offers = changeKindOffers(descriptor, targets);
   const offer = offers[offerIndex];
   const fields = descriptor.builder.fields ?? [];
-  if (offer === undefined || fields.length === 0)
+  if (offer === undefined || !descriptor.builder.fields)
     return '<p>This change is not available here.</p>';
   const name =
     descriptor.builder.offerLabel?.(offer) ?? `Choice ${offerIndex + 1}`;

@@ -124,6 +124,8 @@ const KIND_EFFECTS: Readonly<
   // SERVICE-DUE-1: a check on readings, and what is shown as due.
   addMeterReading: NONE,
   declareDue: NONE,
+  // FREIGHT-COST-1: two permissions given by name only, and a new posting.
+  declareStockCosts: POSTING,
   saveStaffRole: PERMISSION,
   saveWorkflow: LIFECYCLE,
   saveLogicBlock: NONE,
@@ -200,6 +202,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareLabourCost: 'Adds pay rates and labour cost',
   addMeterReading: 'Reads a meter',
   declareDue: 'Says when it is due again',
+  declareStockCosts: 'Lets a bill’s costs be added to stock',
 };
 
 const LABEL_PATHS: readonly (readonly string[])[] = [

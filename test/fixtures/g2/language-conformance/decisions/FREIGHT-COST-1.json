@@ -1,0 +1,11 @@
+{
+  "packet": "FREIGHT-COST-1",
+  "rationale": {
+    "unobserved": "The G2 fixtures hold no operation that adds a supplier bill's cost to stock. An owner's choice in Customize writes it on a bill type the owner built; the unit test declare-stock-costs-customize compiles both acts and the refusals, and the PostgreSQL test owner-clicks-carriage presses both on the released page."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].stockCost.$presence",
+    "authoredLanguage:$.operations[].stockCost.act",
+    "authoredLanguage:$.operations[].stockCost.bindingVersion"
+  ]
+}

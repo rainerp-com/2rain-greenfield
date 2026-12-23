@@ -157,6 +157,7 @@ import {
 import { bankDepositTaskInputReview } from './bank-deposit-review.js';
 import { intercompanyTaskInputReview } from './intercompany-review.js';
 import { fixedAssetTaskInputReview } from './fixed-asset-review.js';
+import { stockCostTaskInputReview } from './stock-cost-review.js';
 import { stockSetupTaskInputReview } from './stock-setup-review.js';
 import { supplierReturnReview } from './supplier-return-review.js';
 import {
@@ -661,6 +662,7 @@ export async function createComposedApplicationRuntime(
         bankDepositTaskInputReview(runtimePool),
         intercompanyTaskInputReview(runtimePool),
         fixedAssetTaskInputReview(runtimePool),
+        stockCostTaskInputReview(runtimePool),
         supplierReturnReview(runtimePool, queryGateway),
       ),
       ratePrices: ratePrices(runtimePool),

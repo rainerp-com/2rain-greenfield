@@ -93,3 +93,7 @@ export function backCost(
 /** Goods used at an average leave the rest at another value than a return takes. */
 export const RETURN_VALUE_SENTENCE =
   'Part of these goods has been sold or used at an average cost. Sending this quantity back at the cost of its receipt would leave a value on goods that are no longer there, or less than nothing on goods that are. Send back fewer, or take the goods out as used goods, at the value stock holds for them, and enter the supplier credit as an ordinary credit note.';
+
+/** An arrival is void as a whole, so "send back fewer" is no way out of it. */
+export const VOID_VALUE_SENTENCE =
+  'Goods of this item were sold, used or sent back since at other costs. Taking this arrival back at its own cost would leave a value on goods that are no longer there, or less than nothing on goods that are. Take the goods out as used goods, at the value stock holds for them, and enter the supplier credit as an ordinary credit note. If you may not do that, ask a person who may.';
