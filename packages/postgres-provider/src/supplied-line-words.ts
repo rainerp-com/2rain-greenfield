@@ -370,7 +370,7 @@ export async function draftName(
     text ? cutAtWord(text.replace(/\s+/gu, ' ').trim(), NAME_CHARACTERS) : '';
   const digits = asked.cents.toString().padStart(3, '0');
   const amount = `${asked.currency} ${digits.slice(0, -2)}.${digits.slice(-2)}${asked.taxed ? ' plus tax' : ''}`;
-  const value = [short(named), `${amount} drafted ${day}`]
+  const value = [short(named), `${amount} on ${day}`]
     .filter((part) => part !== '')
     .join(' · ');
   return value.length <= textLength(document, title)
