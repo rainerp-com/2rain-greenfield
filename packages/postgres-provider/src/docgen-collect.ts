@@ -73,7 +73,7 @@ import {
   type SuppliedLine,
 } from './open-item-capability-executor.js';
 import {
-  droppedWordsNote,
+  droppedWordsNotes,
   numberFields,
   readableWords,
   wordlessNote,
@@ -1055,13 +1055,11 @@ export async function executeCollect(
           }),
           replaces: row && {
             lineId: row.line_id,
-            billed: [
-              {
-                entityId: c.entity.entityId,
-                recordId: c.recordId,
-                revision: Number(c.revision),
-              },
-            ],
+            record: {
+              entityId: c.entity.entityId,
+              recordId: c.recordId,
+              revision: Number(c.revision),
+            },
             bills: billedNumbers(c),
           },
           candidate: c,
@@ -1121,8 +1119,7 @@ export async function executeCollect(
       }
       const batches = [...groups.values()];
       if (!batches.length) batches.push([]);
-      const anew: string[] = [];
-      const gone: string[] = [];
+      const dropped = { anew: [] as string[], gone: [] as string[] };
       const claims = suppliedClaims(r.view, open);
       // Each call takes off the lines its own ones stand for; the first, the
       // rest too.
@@ -1147,12 +1144,12 @@ export async function executeCollect(
           ),
           claims,
         });
-        anew.push(...written.wordsDropped.anew);
-        gone.push(...written.wordsDropped.gone);
+        dropped.anew.push(...written.wordsDropped.anew);
+        dropped.gone.push(...written.wordsDropped.gone);
         for (const [lineId, words] of written.said)
           saidByButton.set(lineId, words);
       }
-      notes.push(...droppedWordsNote({ anew, gone }, lineType.entityId));
+      notes.push(...droppedWordsNotes(dropped, lineType.entityId));
       // 5. Each collected record, then the invoice, FOR SHARE at what was read.
       await withModuleRuntimeRole(client, async () => {
         for (const plan of plans) {

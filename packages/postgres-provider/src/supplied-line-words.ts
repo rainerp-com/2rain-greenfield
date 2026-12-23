@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
+import { docgenLineNumberFieldId } from '../../canonical-model/src/document-generation.js';
 import type {
   DocumentGenerationDeclaration,
   DocumentGenerationLineWords,
@@ -12,7 +13,6 @@ import {
   wordFieldIds,
   wordsReads,
 } from '../../canonical-model/src/line-words.js';
-import { docgenLineNumberFieldId } from '../../canonical-model/src/document-generation.js';
 import {
   readableRecordTypes,
   type PressSentence,
@@ -84,6 +84,12 @@ export function lineWordFields(
   return found;
 }
 
+/** A text is compared as it is written: "1.0" is another code than "1". */
+const textFields = (entity: Entity): string[] =>
+  entity.columns
+    .filter((c) => c.fieldContract.fieldKind === 'textFieldType')
+    .map((c) => auditFieldId(c.canonicalFieldId));
+
 /**
  * What people changed on each line since the revision it was supplied at. Only
  * lines whose revision moved are read; the others are not in the answer.
@@ -136,10 +142,7 @@ export async function editsSinceClaim(
       asked.environmentId,
       asked.line.entityId,
       moved.map((line) => line.lineId),
-      // A text is compared as it is written: "1.0" is another code than "1".
-      asked.line.columns
-        .filter((c) => c.fieldContract.fieldKind === 'textFieldType')
-        .map((c) => auditFieldId(c.canonicalFieldId)),
+      textFields(asked.line),
     ],
   );
   return new Map(
@@ -226,61 +229,65 @@ export async function saysAnother(
   return new Set(rows.map((row) => row.line_id));
 }
 
-/** A billed row as it was claimed and as it stands now. */
-export interface BilledRowThen {
-  readonly entity: Entity;
-  readonly recordId: string;
-  readonly claimed: number | undefined;
-  readonly current: number;
-}
-
 /**
- * Whether a billed row changed since the revision it was billed at: in one of
- * `fieldIds` (a quantity, a price), or, without them, in anything a person
- * could have described: every text, link, number, date and choice, all but
- * its stage, its place, a yes/no and its archive mark. A revision whose
- * history names no field of the row (a press writes of itself there too)
- * counts as a change: typed words are then quoted, not kept on a guess.
+ * What a person could have described of a billed record: its texts, numbers,
+ * dates, choices and links. Not its stage, a yes or no, or a line's place.
  */
-export async function billedRowChanged(
-  client: PoolClient,
-  scope: {
-    readonly storage: StorageTargetPayloadV1;
-    readonly view: Pick<RequestRuntimeView, 'projections'>;
-    readonly tenantId: string;
-    readonly environmentId: string;
-  },
-  row: BilledRowThen,
-  fieldIds?: readonly string[],
-): Promise<boolean> {
-  const { entity, claimed, current } = row;
-  if (claimed === undefined) return true;
-  if (claimed === current) return false;
-  const known = [
-    ...entity.columns.map((c) => c.canonicalFieldId),
-    ...scope.storage.relations
-      .filter((x) => x.sourceEntityId === entity.entityId)
-      .map((x) => x.relationId),
-  ];
-  const still = new Set([
-    ...stateFieldIds(scope.view, entity.entityId),
+export function describedFields(
+  view: Pick<RequestRuntimeView, 'projections'>,
+  storage: StorageTargetPayloadV1,
+  entity: Entity,
+): readonly string[] {
+  const still = new Set<string>([
     docgenLineNumberFieldId(entity.entityId),
     ...entity.columns
       .filter((c) => c.fieldContract.fieldKind === 'booleanFieldType')
       .map((c) => c.canonicalFieldId),
+    ...parsePinnedOperationCatalog(view.projections.operation.payload).flatMap(
+      ({ effect }) =>
+        effect.kind === 'transitionStateEffect' &&
+        effect.entity.targetId === entity.entityId
+          ? [effect.stateFieldId]
+          : [],
+    ),
   ]);
-  const asked = fieldIds ?? known.filter((id) => !still.has(id));
+  return [
+    ...entity.columns.map((c) => c.canonicalFieldId),
+    ...storage.relations
+      .filter((x) => x.sourceEntityId === entity.entityId)
+      .map((x) => x.relationId),
+  ].filter((id) => !still.has(id));
+}
+
+/**
+ * Whether one of `fieldIds` (a quantity, a price) of the billed record moved
+ * since the revision it was billed at. A revision its history does not tell
+ * of counts as moved: typed words are then quoted, not kept on a guess.
+ */
+export async function fieldsMoved(
+  client: PoolClient,
+  scope: {
+    readonly entity: Entity;
+    readonly tenantId: string;
+    readonly environmentId: string;
+  },
+  asked: {
+    readonly recordId: string;
+    readonly claimed: number | undefined;
+    readonly current: number;
+    readonly fieldIds: readonly string[];
+  },
+): Promise<boolean> {
+  if (asked.claimed === undefined) return true;
+  if (asked.claimed === asked.current) return false;
   const { rows } = await client.query<{ told: string; moved: boolean }>(
-    `SELECT count(DISTINCT d.revision) FILTER (WHERE EXISTS (
-              SELECT 1 FROM jsonb_array_elements(d.changes) c
-               WHERE c->>'fieldId' = ANY($8::text[])))::text AS told,
+    `SELECT count(DISTINCT d.revision)::text AS told,
             coalesce(bool_or(EXISTS (
               SELECT 1 FROM jsonb_array_elements(d.changes) c
                WHERE c->>'fieldId' = ANY($7::text[])
                  AND (c#>>'{oldState,state}' NOT IN ('VALUE','CLEARED','ABSENT')
                       OR (c->'oldState' IS DISTINCT FROM c->'newState'
-                          -- A text is compared as it is written.
-                          AND CASE WHEN c->>'fieldId' <> ALL($9::text[])
+                          AND CASE WHEN c->>'fieldId' <> ALL ($8::text[])
                                     AND c#>>'{oldState,value}' ~ '^-?[0-9]+([.][0-9]+)?$'
                                     AND c#>>'{newState,value}' ~ '^-?[0-9]+([.][0-9]+)?$'
                                    THEN (c#>>'{oldState,value}')::numeric <> (c#>>'{newState,value}')::numeric
@@ -291,33 +298,17 @@ export async function billedRowChanged(
     [
       scope.tenantId,
       scope.environmentId,
-      entity.entityId,
-      row.recordId,
-      claimed,
-      current,
-      asked.map(auditFieldId),
-      [...known.map(auditFieldId), 'archiveStatus'],
-      entity.columns
-        .filter((c) => c.fieldContract.fieldKind === 'textFieldType')
-        .map((c) => auditFieldId(c.canonicalFieldId)),
+      scope.entity.entityId,
+      asked.recordId,
+      asked.claimed,
+      asked.current,
+      asked.fieldIds.map(auditFieldId),
+      textFields(scope.entity),
     ],
   );
   const { told, moved } = rows[0]!;
-  return moved || Number(told) !== current - claimed;
+  return moved || Number(told) !== asked.current - asked.claimed;
 }
-
-/** The fields that hold the stage of a type. */
-const stateFieldIds = (
-  view: Pick<RequestRuntimeView, 'projections'>,
-  entityId: string,
-): readonly string[] =>
-  parsePinnedOperationCatalog(view.projections.operation.payload).flatMap(
-    ({ effect }) =>
-      effect.kind === 'transitionStateEffect' &&
-      effect.entity.targetId === entityId
-        ? [effect.stateFieldId]
-        : [],
-  );
 
 /** The numbers of a billed line that its bill stands on: all but its place. */
 export const numberFields = (
@@ -558,25 +549,24 @@ export function wordlessNote(
   return `${lines === 1 ? '1 line does' : `${String(lines)} lines do`} not say what is billed, because ${kept ? 'you may not read the name' : 'no name was found'}. Type the words on the draft before you issue it.`;
 }
 
-/** Typed words that a press could not keep. */
+/** Typed words that no line of the draft says any more. */
 export interface DroppedWords {
-  /** Their line was drafted anew, and says something else now. */
+  /** On a line that was drafted again. */
   readonly anew: readonly string[];
-  /** Their line was taken off, and no line stands for it. */
+  /** On a line that was taken off. */
   readonly gone: readonly string[];
 }
+export const NOTHING_DROPPED: DroppedWords = { anew: [], gone: [] };
 
 /**
- * What a press says when typed words could not go onto the new line: which,
- * for a person who may read the lines of the document (`line`), so that a
- * correction can be typed again. A line that was only taken off (its goods
- * came back, its record left) is not said to be drafted anew.
+ * What a press says of them: which, for a person who may read the lines of
+ * the document (`line`), so that a correction can be typed again.
  */
-export function droppedWordsNote(
+export function droppedWordsNotes(
   { anew, gone }: DroppedWords,
   line: string,
 ): PressSentence[] {
-  const quote = (
+  const note = (
     texts: readonly string[],
     say: (which: string) => string,
   ): PressSentence[] => {
@@ -586,28 +576,27 @@ export function droppedWordsNote(
       .map(
         (text) =>
           `“${cutAtWord(text.replace(/\s+/gu, ' '), QUOTED_CHARACTERS)}”`,
-      );
-    const more = texts.length - shown.length;
+      )
+      .join(', ');
+    const more = texts.length - QUOTED;
     return [
       {
-        text: say(
-          `: ${shown.join(', ')}${more ? ` and ${String(more)} more` : ''}`,
-        ),
+        text: say(`: ${shown}${more > 0 ? ` and ${String(more)} more` : ''}`),
         plain: say(''),
         about: [line],
       },
     ];
   };
   return [
-    ...quote(
+    ...note(
       anew,
       (which) =>
         `Words typed on the draft were not kept, because their lines were drafted anew from what is billed now${which}. Read the new words, and type yours again if they still fit.`,
     ),
-    ...quote(
+    ...note(
       gone,
       (which) =>
-        `Words typed on the draft went with a line that was taken off it${which}.`,
+        `Words typed on the draft went with the lines that were taken off it${which}.`,
     ),
   ];
 }

@@ -4730,7 +4730,7 @@ export function renderReadyPage(
       ? `<section class="panel" role="status" aria-label="What was billed"><h2>What was billed</h2><ul>${outcomes
           .map(
             (o) =>
-              `<li><strong>${escapeHtml(o.name)}</strong>: ${o.billed === null ? 'not billed. ' : `draft invoice of ${escapeHtml(o.billed)} made. `}${escapeHtml(o.reason)}${o.press ? pressNotesHtml(o.press) : ''}</li>`,
+              `<li><strong>${escapeHtml(o.name)}</strong>: ${o.billed === null ? 'not billed. ' : `draft invoice of ${escapeHtml(o.billed)} made. `}${escapeHtml(o.reason)}${o.notes ? pressNotesHtml(o.notes) : ''}</li>`,
           )
           .join('')}</ul></section>`
       : '') +
@@ -5023,7 +5023,7 @@ async function submitReadyToBill(
           name,
           billed: `${charge.currency} ${moneyText(shown)}`,
           reason: '',
-          press: pressNotes(pressed.done.capabilityResult),
+          notes: pressNotes(pressed.done.capabilityResult),
         });
     } catch {
       refused(

@@ -61,6 +61,7 @@ const order = (
       { label: 'Amount', type: 'money', currency: stored },
       { label: 'Serial', type: 'text' },
       { label: 'Site note', type: 'text' },
+      { label: 'Urgent', type: 'yesNo' },
       ...more,
     ],
   },
@@ -72,9 +73,9 @@ const order = (
   },
 ];
 
-/** A record type collected onto an invoice, one line each. */
-const collected = (label: string) => {
-  const own = entity(label.toLowerCase());
+/** A record type that is billed by the hour, each record one line. */
+const collected = (label: 'Visit' | 'Trip') => {
+  const local = label.toLowerCase();
   return [
     {
       kind: 'addRecordType',
@@ -90,14 +91,14 @@ const collected = (label: string) => {
     },
     {
       kind: 'addLink',
-      entity: own,
+      entity: entity(local),
       label: 'Client',
       target: entity('client'),
       required: true,
     },
     {
       kind: 'declareLifecycle',
-      entity: own,
+      entity: entity(local),
       initial: 'Planned',
       states: [{ label: 'Planned' }, { label: 'Done' }, { label: 'Checked' }],
       transitions: [
@@ -209,8 +210,9 @@ export const invoiceWordsTypes = () => [
     defaultRoleId: 'northstar.ledger:role.revenue',
     allowedRoleIds: ['northstar.ledger:role.revenue'],
   },
-  ...collected('Visit'),
-  ...collected('Errand'),
+  // Records collected onto an invoice, one line each: a visit says its name
+  // there, a trip nothing.
+  ...(['Visit', 'Trip'] as const).flatMap((label) => collected(label)),
   {
     kind: 'addRecordType',
     label: 'Reminder',
@@ -227,7 +229,7 @@ export const invoiceWordsTypes = () => [
   ...order('order', 'Order'),
   ...order('old_order', 'Old order', [
     { label: 'Wanted on', type: 'date' },
-    { label: 'Rush', type: 'yesNo' },
+    { label: 'Colour', type: 'choice', options: ['Red', 'Blue'] },
   ]),
   {
     kind: 'declareLifecycle',
@@ -328,26 +330,24 @@ export const reminderButton = () => ({
   },
 });
 
-/** "Collect visits" on a draft invoice, as the Customize form drafts it; the
- * errands it collects too get no words. */
+/** "Collect visits" on a draft invoice, as the Customize form drafts it. */
 export function collectButton(words?: null) {
-  const source = (local: string, without: boolean) => ({
-    entity: entity(local),
-    counterparty: relation(`${local}_client`),
-    currency: { fieldId: field(`${local}_currency`) },
-    states: [state(`${local}_done`), state(`${local}_checked`)],
-    earned: field(`${local}_done_on`),
-    quantity: { fieldId: field(`${local}_hours`) },
-    price: { fieldId: field(`${local}_rate`) },
-    ...(without && { words: null }),
-  });
   return draftCollect(collectTargets(wordsAuthored()), 'Collect visits', {
     invoice: entity('invoice'),
     period: {
       from: field('invoice_period_from'),
       to: field('invoice_period_to'),
     },
-    sources: [source('visit', words === null), source('errand', true)],
+    sources: ['visit', 'trip'].map((local) => ({
+      entity: entity(local),
+      counterparty: relation(`${local}_client`),
+      currency: { fieldId: field(`${local}_currency`) },
+      states: [state(`${local}_done`), state(`${local}_checked`)],
+      earned: field(`${local}_done_on`),
+      quantity: { fieldId: field(`${local}_hours`) },
+      price: { fieldId: field(`${local}_rate`) },
+      ...((words === null || local === 'trip') && { words: null }),
+    })),
   });
 }
 

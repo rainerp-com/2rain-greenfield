@@ -34,7 +34,7 @@ import {
   renderCustomizeScreen,
   type CustomizeScreenService,
 } from '../../apps/web/src/customize-screen.js';
-import { droppedWordsNote } from '../../packages/postgres-provider/src/supplied-line-words.js';
+import { droppedWordsNotes } from '../../packages/postgres-provider/src/supplied-line-words.js';
 import { customizeChangeTitle } from '../../packages/postgres-provider/src/change-title.js';
 import { changeMemberTitle } from '../../packages/customization/src/change-member.js';
 import { plainRefusalSentence } from '../../apps/web/src/plain-refusals.js';
@@ -277,16 +277,15 @@ test('a new draft is named only in the field that names an invoice, and the appr
     'A new draft gets no name, because “Invoice” is not called by a text a person types.',
   );
   assert.notEqual(stored(compiled(plain)), PO);
-
-  // A name that no two invoices may share: two drafts can read alike, so the
-  // button would be refused for the second. It names neither, and says so.
-  const single = structuredClone(plain) as unknown as { fields: Json[] };
-  single.fields.find((f) => f.fieldId === NAME)!.businessKey =
-    'tenantEnvironmentCaseInsensitiveUnique';
-  const why = draftNameField(def(single), entity('invoice'));
-  assert.deepEqual(why, { why: 'unique', label: 'Name' });
+  // Two invoices of one customer, amount and day may not share the name.
+  const alone = structuredClone(plain) as unknown as {
+    fields: { fieldId: string; businessKey?: string }[];
+  };
+  alone.fields.find((f) => f.fieldId === NAME)!.businessKey = 'company';
+  const unique = draftNameField(alone as never, entity('invoice'));
+  assert.deepEqual(unique, { why: 'unique', label: 'Name' });
   assert.equal(
-    draftNameSentence(why, 'Invoice'),
+    draftNameSentence(unique, 'Invoice'),
     'A new draft gets no name, because no two “Invoice” may have the same “Name”.',
   );
 
@@ -586,18 +585,22 @@ test('the page says the refusal of a changed line in words, by its key alone', (
 
 test('a press says apart what was drafted anew and what was only taken off', () => {
   const LINE = entity('invoice_lines');
-  assert.deepEqual(droppedWordsNote({ anew: [], gone: [] }, LINE), []);
-  assert.deepEqual(droppedWordsNote({ anew: ['Door'], gone: ['Lamp'] }, LINE), [
-    {
-      text: 'Words typed on the draft were not kept, because their lines were drafted anew from what is billed now: “Door”. Read the new words, and type yours again if they still fit.',
-      plain:
-        'Words typed on the draft were not kept, because their lines were drafted anew from what is billed now. Read the new words, and type yours again if they still fit.',
-      about: [LINE],
-    },
-    {
-      text: 'Words typed on the draft went with a line that was taken off it: “Lamp”.',
-      plain: 'Words typed on the draft went with a line that was taken off it.',
-      about: [LINE],
-    },
-  ]);
+  assert.deepEqual(droppedWordsNotes({ anew: [], gone: [] }, LINE), []);
+  assert.deepEqual(
+    droppedWordsNotes({ anew: ['Door'], gone: ['Lamp'] }, LINE),
+    [
+      {
+        text: 'Words typed on the draft were not kept, because their lines were drafted anew from what is billed now: “Door”. Read the new words, and type yours again if they still fit.',
+        plain:
+          'Words typed on the draft were not kept, because their lines were drafted anew from what is billed now. Read the new words, and type yours again if they still fit.',
+        about: [LINE],
+      },
+      {
+        text: 'Words typed on the draft went with the lines that were taken off it: “Lamp”.',
+        plain:
+          'Words typed on the draft went with the lines that were taken off it.',
+        about: [LINE],
+      },
+    ],
+  );
 });

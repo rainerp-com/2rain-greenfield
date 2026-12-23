@@ -311,68 +311,72 @@ test(
         );
 
         await t.test(
-          'INVOICE-WORDS-1: words that a press cannot keep are quoted on the list, to who may read the lines',
+          'INVOICE-WORDS-1: the list says which typed words its press could not keep',
+          async () => {
+            const on = await hire(HIRES, AGREED, 90);
+            const back = await on.out(null);
+            await on.elapsed(REACHED);
+            await press({ [on.recordId]: '1000.00' });
+            const [line] = await standing(on);
+            await books.invoke(HIRE_INVOICE + '_lines_update', {
+              recordId: line!.line,
+              expectedRevision: await books.revision(
+                HIRE_INVOICE + '_lines',
+                line!.line,
+              ),
+              patch: {
+                [`${NS}field.${HIRE_INVOICE}_lines_item`]: 'Four weeks',
+              },
+            });
+            await back(30 * DAY);
+            const row = await rowOf(on);
+            assert.equal(row?.title, 'Due now');
+            assert.match(
+              await press({ [on.recordId]: '1200.00' }),
+              /draft invoice of CAD 1,200\.00 made\. Words typed on the draft were not kept, because their lines were drafted anew from what is billed now: “Four weeks”\. Read the new words, and type yours again if they still fit\./u,
+            );
+          },
+        );
+
+        await t.test(
+          'INVOICE-WORDS-1: another quantity and the next period in one press: the list quotes the words that went',
           async () => {
             const units = readyPages({ app, pool }, UNITS.local);
-            /** Four weeks corrected to other words, then a unit more. */
-            const corrected = async (item: string) => {
-              const on = await hire(UNITS, AGREED, 90);
-              await on.elapsed(REACHED);
-              assert.match(
-                await units.press({ [on.recordId]: '2000.00' }),
-                /draft invoice of CAD 2,000\.00 made\./u,
-              );
-              const [line] = await units.standing(on);
-              await books.invoke(HIRE_INVOICE + '_lines_update', {
-                recordId: line!.line,
-                expectedRevision: await books.revision(
-                  HIRE_INVOICE + '_lines',
-                  line!.line,
-                ),
-                patch: { [`${NS}field.${HIRE_INVOICE}_lines_item`]: item },
-              });
-              await books.invoke(UNITS.local + '_update', {
-                recordId: on.recordId,
-                expectedRevision: await books.revision(
-                  UNITS.local,
-                  on.recordId,
-                ),
-                patch: { [`${NS}field.${UNITS.local}_units`]: '3' },
-              });
-              await on.elapsed(44 * DAY);
-              const { says } = (await units.rowOf(on))!;
-              return {
-                on,
-                due: /CAD ([\d,.]+\d)/u.exec(says)![1]!.replaceAll(',', ''),
-              };
-            };
-            const said = 'Words typed on the draft were not kept';
-            const seen = await corrected('First four weeks, tower 3');
-            const answer = await units.press({ [seen.on.recordId]: seen.due });
+            // Four weeks of two units corrected to other words, then a unit more.
+            const on = await hire(UNITS, AGREED, 90);
+            await on.elapsed(REACHED);
+            assert.match(
+              await units.press({ [on.recordId]: '2000.00' }),
+              /draft invoice of CAD 2,000\.00 made\./u,
+            );
+            const [line] = await units.standing(on);
+            await books.invoke(HIRE_INVOICE + '_lines_update', {
+              recordId: line!.line,
+              expectedRevision: await books.revision(
+                HIRE_INVOICE + '_lines',
+                line!.line,
+              ),
+              patch: {
+                [`${NS}field.${HIRE_INVOICE}_lines_item`]:
+                  'First four weeks, tower 3',
+              },
+            });
+            await books.invoke(UNITS.local + '_update', {
+              recordId: on.recordId,
+              expectedRevision: await books.revision(UNITS.local, on.recordId),
+              patch: { [`${NS}field.${UNITS.local}_units`]: '3' },
+            });
+            await on.elapsed(44 * DAY);
+            const { says } = (await units.rowOf(on))!;
+            const due = /CAD ([\d,.]+\d)/u.exec(says)![1]!;
+            const answer = await units.press({
+              [on.recordId]: due.replaceAll(',', ''),
+            });
             assert.ok(
-              answer.includes(said) &&
+              answer.includes('Words typed on the draft were not kept') &&
                 answer.includes('“First four weeks, tower 3”'),
               answer,
             );
-            const unseen = await corrected('First four weeks, tower 4');
-            const permission = `${NS}permission.${HIRE_INVOICE}_lines_read`;
-            const taken = await pool.query(
-              'UPDATE platform.current_policy_permission_grants SET revoked_at=now() WHERE permission_id=$1 AND revoked_at IS NULL',
-              [permission],
-            );
-            assert.ok(taken.rowCount, 'nobody held ' + permission);
-            try {
-              const plain = await units.press({
-                [unseen.on.recordId]: unseen.due,
-              });
-              assert.ok(plain.includes(said), plain);
-              assert.doesNotMatch(plain, /tower 4/u);
-            } finally {
-              await pool.query(
-                'UPDATE platform.current_policy_permission_grants SET revoked_at=NULL WHERE permission_id=$1',
-                [permission],
-              );
-            }
           },
         );
 

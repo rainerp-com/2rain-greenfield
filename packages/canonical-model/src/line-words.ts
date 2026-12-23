@@ -190,8 +190,7 @@ export type DraftName =
 /**
  * The one field a new draft of `documentEntityId` is named in: the field that
  * names the type on every page (the first key it is looked up by), when that
- * is a free text a person may type, two documents may be called alike (two
- * drafts of one customer, total and day are) and no button fills it. Never another
+ * is a free text a person may type, two may share it and no button fills it. Never another
  * field: the next text may be the customer's own order number.
  */
 export function draftNameField(
@@ -231,7 +230,9 @@ export function draftNameField(
     )
   )
     return { why: 'unnamed' };
-  if (field.businessKey !== undefined && field.businessKey !== 'none')
+  // Two invoices of one customer, amount and day would share it.
+  const { businessKey } = field as { businessKey?: string };
+  if (businessKey !== undefined && businessKey !== 'none')
     return { why: 'unique', label: field.label };
   const fills = documentGenerationsOf(def).find(
     ({ target }) =>

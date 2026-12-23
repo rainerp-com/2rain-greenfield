@@ -2,9 +2,7 @@
 /**
  * INVOICE-WORDS-1 on PostgreSQL, Generate charges: a person writes what a
  * drafted charge is for; Generate pressed again keeps it, Issue accepts it,
- * and an amount changed by hand is still refused, in words. A rule of one
- * price writes no words: typed ones go, quoted, when the record they describe
- * is changed.
+ * and an amount changed by hand is still refused, in words.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -61,8 +59,32 @@ test(
         const [fresh] = await hire.lines();
         assert.equal(fresh!.amount, drafted.amount);
         await edit(fresh!.lineId, { item: 'First week' });
+        // A rule with one price says nothing itself: once the record says
+        // another thing, the typed words are quoted, not kept.
+        await w.updateAgreement(hire.hire.recordId, {
+          'northstar.app:field.custom_agreement_name':
+            'Hire of another machine',
+        });
+        const again = await w.world.invoke(
+          'custom_agreement_billing_generate',
+          {
+            recordId: hire.hire.recordId,
+            expectedRevision: (
+              await w.world.read('custom_agreement', hire.hire.recordId)
+            ).revision,
+          },
+        );
+        assert.deepEqual(
+          (again.capabilityResult as unknown as { notes: string[] }).notes,
+          [
+            'Words typed on the draft were not kept, because their lines were drafted anew from what is billed now: “First week”. Read the new words, and type yours again if they still fit.',
+          ],
+        );
+        assert.deepEqual(await said(), [[null, drafted.amount]]);
+        const [last] = await hire.lines();
+        await edit(last!.lineId, { item: 'First week' });
         assert.equal(
-          await w.issue(fresh!.note, String(Number(fresh!.amount))),
+          await w.issue(last!.note, String(Number(fresh!.amount))),
           'succeeded',
         );
         assert.deepEqual(await said(), [['First week', drafted.amount]]);
@@ -109,8 +131,8 @@ test(
         assert.deepEqual(await press(), [
           'Words typed on the draft were not kept, because their lines were drafted anew from what is billed now: “Loader 7, first week”. Read the new words, and type yours again if they still fit.',
         ]);
-        const last = await now();
-        assert.deepEqual([last.role, last.amount], [null, first.amount]);
+        const renamed = await now();
+        assert.deepEqual([renamed.role, renamed.amount], [null, first.amount]);
       },
     ),
 );

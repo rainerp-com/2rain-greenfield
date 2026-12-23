@@ -79,7 +79,7 @@ import {
 } from './open-item-capability-executor.js';
 import {
   draftName,
-  droppedWordsNote,
+  droppedWordsNotes,
   numberFields,
   readableParty,
   readableWords,
@@ -1289,28 +1289,17 @@ export async function executeBill(
         return (
           row && {
             lineId: row.rowId,
-            billed: [
-              {
-                entityId: lineEntity.entityId,
-                recordId: line.record_id,
-                revision: Number(line.revision),
-              },
-              ...(unit && taken
-                ? [
-                    {
-                      entityId: taken.slipLineEntityId,
-                      recordId: unit.id,
-                      revision: Number(unit.revision),
-                    },
-                  ]
-                : []),
-            ],
-            bills: unit
-              ? // The same quantity at the same amount has the same price.
+            record: {
+              entityId: lineEntity.entityId,
+              recordId: line.record_id,
+              revision: Number(line.revision),
+            },
+            bills: !unit
+              ? billedNumbers
+              : // The same quantity at the same amount has the same price.
                 row.quantity !== null && sameDecimal(row.quantity, unit.out)
                 ? 'same'
-                : 'another'
-              : billedNumbers,
+                : 'another',
           }
         );
       };
@@ -1782,7 +1771,7 @@ export async function executeBill(
             claims: suppliedClaims(r.view, supplied),
           });
           notes.push(
-            ...droppedWordsNote(wordsDropped, binding.item.lines!.entityId),
+            ...droppedWordsNotes(wordsDropped, binding.item.lines!.entityId),
           );
         }
       }
@@ -1816,7 +1805,7 @@ export async function executeBill(
             }),
           }),
       });
-      notes.push(...droppedWordsNote(written.wordsDropped, invoiceLine));
+      notes.push(...droppedWordsNotes(written.wordsDropped, invoiceLine));
       notes.push(
         ...(await editedLines(
           withdraw,

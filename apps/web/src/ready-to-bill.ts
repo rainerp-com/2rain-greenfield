@@ -226,6 +226,6 @@ export interface PressOutcome {
   /** The amount billed, or null when it was refused. */
   readonly billed: string | null;
   readonly reason: string;
-  /** What the press said beside it, as this person may read it. */
-  readonly press?: PressNotes;
+  /** What the press said, as this person may read it (`pressNotes`). */
+  readonly notes?: PressNotes;
 }

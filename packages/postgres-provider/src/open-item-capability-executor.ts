@@ -86,10 +86,12 @@ import {
 import { supplyRefusalSentence } from '../../runtime/src/refusal-sentences.js';
 import { serviceUseFence } from './service-use-fence.js';
 import {
-  billedRowChanged,
   editsSinceClaim,
   lineWordFields,
   namesOfLines,
+  describedFields,
+  fieldsMoved,
+  NOTHING_DROPPED,
   saysAnother,
   sayLineRefusal,
   suppliedLineRefusal,
@@ -3800,24 +3802,19 @@ const saidDigest = (text: string | null | undefined): string =>
 /** INVOICE-WORDS-1: a line that is drafted again. */
 export interface ReplacedLine {
   readonly lineId: string;
-  /**
-   * What it bills, as it stands now: the record, or the order line and its
-   * slip line. Where the button writes no words, typed ones stay only while
-   * nothing of these that a person could have described changed.
-   */
-  readonly billed: readonly [BilledRow, ...BilledRow[]];
+  /** The record it bills, as it stands now. */
+  readonly record: {
+    readonly entityId: string;
+    readonly recordId: string;
+    readonly revision: number;
+  };
   /**
    * Whether the new line bills the same numbers as the old one (a quantity, a
-   * price): the supplier's own answer, or the fields of the first billed row
-   * that count (`billedRowChanged`). Two at 20.00 and four at 10.00 come to
-   * one amount and are not the same.
+   * price): the supplier's own answer, or the fields of the record that count
+   * (`fieldsMoved`). Two at 20.00 and four at 10.00 come to one amount and
+   * are not the same.
    */
   readonly bills: 'same' | 'another' | readonly string[];
-}
-export interface BilledRow {
-  readonly entityId: string;
-  readonly recordId: string;
-  readonly revision: number;
 }
 
 /** A3, N4: one source header cell a supplied row is fenced on at issue: a
@@ -3892,10 +3889,10 @@ export function suppliedLineCells(
  * the same: only words were changed on that line, both claim one amount,
  * classification and set of copied values, the record bills the same numbers,
  * and the words the button writes now are those it wrote then. A button that
- * writes none says "nothing" both times, which proves nothing: there the
- * billed record itself must stand as it was (`billedRowChanged`). Anything
- * else gives nothing on, because the typed words may no longer be true; they
- * are returned, so that the press can quote them.
+ * says nothing there cannot tell, so then the record itself must be as it was
+ * in everything a person could have described (`describedFields`). Anything else
+ * gives nothing on, because the typed words may no longer be true; they are
+ * returned, so that the press can quote them.
  */
 async function keepTypedWords(
   client: PoolClient,
@@ -3916,11 +3913,7 @@ async function keepTypedWords(
     ]),
   ].filter((lineId) => at.has(lineId));
   if (!old.length || !binding.lines)
-    return {
-      lines: supply.lines,
-      dropped: { anew: [], gone: [] },
-      said: new Map(),
-    };
+    return { lines: supply.lines, dropped: NOTHING_DROPPED, said: new Map() };
   const lineEntity = storage.entity(binding.lines.entityId);
   const scope = {
     tenantId: supply.tenantId,
@@ -4046,10 +4039,7 @@ async function keepTypedWords(
         line: line.lineId,
         old: lineId,
         replaces: line.replaces,
-        /** The button writes no words on it (and `saysAnother`: nor did it). */
-        wordless: !cells.some(
-          ({ fieldId, value }) => words.has(fieldId) && value?.trim(),
-        ),
+        says: cells.some(({ fieldId, value }) => words.has(fieldId) && value),
         typed: mine,
         /** Typed on this very line: its own history says what stood there. */
         typedHere: mine.filter((fieldId) => !before.has(fieldId)),
@@ -4069,31 +4059,31 @@ async function keepTypedWords(
       })),
     ),
   );
-  for (const { old: lineId, replaces, wordless } of kept) {
+  for (const { old: lineId, says, replaces } of kept) {
     if (another.has(lineId)) continue;
-    const { bills, billed } = replaces;
-    const changed = (
-      { entityId, recordId, revision }: BilledRow,
-      of?: readonly string[],
-    ) =>
-      billedRowChanged(
-        client,
-        { storage: supply.storage, view, ...scope },
-        {
-          entity: storage.entity(entityId),
-          recordId,
-          claimed: claims
-            .get(lineId)
-            ?.find((source) => source.recordId === recordId)?.revision,
-          current: revision,
-        },
-        of,
-      );
-    let moved = bills === 'another';
-    if (!moved && typeof bills !== 'string')
-      moved = await changed(billed[0], bills);
-    if (wordless) for (const row of billed) moved ||= await changed(row);
-    if (moved) another.add(lineId);
+    const { record, bills } = replaces;
+    const entity = storage.entity(record.entityId);
+    const fieldIds = [
+      ...(typeof bills === 'string' ? [] : bills),
+      ...(says ? [] : describedFields(view, storage.target, entity)),
+    ];
+    if (
+      bills === 'another' ||
+      (fieldIds.length &&
+        (await fieldsMoved(
+          client,
+          { entity, ...scope },
+          {
+            recordId: record.recordId,
+            claimed: claims
+              .get(lineId)
+              ?.find(({ recordId }) => recordId === record.recordId)?.revision,
+            current: record.revision,
+            fieldIds,
+          },
+        )))
+    )
+      another.add(lineId);
   }
   const typed = supply.lines.map((line) => {
     const found = kept.find((one) => one.line === line.lineId);
@@ -4131,17 +4121,26 @@ async function keepTypedWords(
       typed[k]!.length && line.replaces ? [line.replaces.lineId] : [],
     ),
   );
-  const anew: string[] = [];
-  const gone: string[] = [];
-  for (const lineId of old.filter((one) => !carried.has(one))) {
-    const next = supply.lines.find((line) => line.replaces?.lineId === lineId);
-    for (const fieldId of typedOn(lineId)) {
+  // Words that the new line says all the same are not lost.
+  const lost = (lineId: string, now?: SuppliedLine) =>
+    typedOn(lineId).flatMap((fieldId) => {
       const text = rows.get(lineId)?.cells[fieldId]?.trim();
-      const now = next?.cells?.find((cell) => cell.fieldId === fieldId)?.value;
-      // The button writes the very same words now: nothing is lost.
-      if (text && text !== now?.trim()) (next ? anew : gone).push(text);
-    }
-  }
+      const says = now?.cells?.find((cell) => cell.fieldId === fieldId)?.value;
+      return text && text !== says ? [text] : [];
+    });
+  const drafted = new Map(
+    supply.lines.flatMap((line) =>
+      line.replaces ? [[line.replaces.lineId, line] as const] : [],
+    ),
+  );
+  const dropped = {
+    anew: [...drafted].flatMap(([lineId, line]) =>
+      carried.has(lineId) ? [] : lost(lineId, line),
+    ),
+    gone: old
+      .filter((lineId) => !drafted.has(lineId))
+      .flatMap((lineId) => lost(lineId)),
+  };
   const said = new Map(
     kept
       .filter(({ old: lineId }) => !another.has(lineId))
@@ -4152,7 +4151,7 @@ async function keepTypedWords(
         ),
       ]),
   );
-  return { lines, dropped: { anew, gone }, said };
+  return { lines, dropped, said };
 }
 
 export async function writeSuppliedDraft(
@@ -4165,7 +4164,7 @@ export async function writeSuppliedDraft(
     readonly lineId: string;
     readonly revision: number;
   }[];
-  /** INVOICE-WORDS-1: typed words that could not be kept (`droppedWordsNote`). */
+  /** INVOICE-WORDS-1: typed words that could not be kept (`droppedWordsNotes`). */
   readonly wordsDropped: DroppedWords;
   /** For `recordSuppliedLines`. */
   readonly said: SaidByButton;
