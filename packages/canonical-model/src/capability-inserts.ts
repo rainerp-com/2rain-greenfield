@@ -8,6 +8,7 @@ import {
   POSTING_KERNEL_LEDGER_FAMILIES,
   STOCK_MOVEMENT_FAMILY,
 } from './inventory-document-posting.js';
+import { LEDGER_DOCUMENT_POSTING_ENGINE } from './ledger-document-posting.js';
 import { LINE_STOCK_DRAFT_CAPABILITY } from './line-stock.js';
 import moduleWriters from './module-wide-writers.json' with { type: 'json' };
 import stockRoutes from './stock-accounting-routes.json' with { type: 'json' };
@@ -107,6 +108,12 @@ const one = (
 
 const MODULE_WIDE =
   'first-party writer: today’s module-wide rule (fail closed)';
+const LEDGER_TABLES =
+  'its one platform.ledger_apply_* function, and all it calls, writes platform ledger and bank tables only; the company record is read';
+const SUPPLIED_ORDERS =
+  'not narrowed (TOTALS-KEPT-1): the supplied orders, receipts, shipments, bills and payments are closed, confirmed, reopened or posted by moves these operations do not all declare (purchasing-order-lifecycle.ts, fulfillment-lifecycle.ts, settlement-capability-executor.ts)';
+const OPEN_ITEMS =
+  'not narrowed (TOTALS-KEPT-1): issue and void move the stage of the item by its own binding, which the operation does not declare; the items, their lines and what settles them stay refused in any case';
 const NOT_A_WRITER =
   'a read model or platform projection, not an insert writer: kept module-wide (fail closed)';
 
@@ -190,107 +197,160 @@ export const CAPABILITY_INSERTS: Readonly<Record<string, CapabilityInsertRow>> =
       'unknown',
       'custody is decided first by declaredAggregateWrite; otherwise module-wide',
     ),
-    [stockRoutes.receipt.capability]: one('unknown', MODULE_WIDE),
-    [moduleWriters.payables]: one('unknown', MODULE_WIDE),
-    'northstar.returns:capability.supplier_return': one('unknown', MODULE_WIDE),
-    [stockRoutes.shipment.capability]: one('unknown', MODULE_WIDE),
-    [LEGACY_RECEIVABLES_SOURCE.capabilityId]: one('unknown', MODULE_WIDE),
-    [moduleWriters.commercial]: one('unknown', MODULE_WIDE),
-    'northstar.settlement:capability.stated_total': one('unknown', MODULE_WIDE),
-    'northstar.ledger:capability.bank': one('unknown', MODULE_WIDE),
-    'northstar.ledger:capability.bank_complete': one('unknown', MODULE_WIDE),
-    'northstar.ledger:capability.bank_deposit': one('unknown', MODULE_WIDE),
-    'northstar.ledger:capability.bank_deposit_void': one(
+    [stockRoutes.receipt.capability]: one('unknown', SUPPLIED_ORDERS),
+    [moduleWriters.payables]: one('unknown', SUPPLIED_ORDERS),
+    'northstar.returns:capability.supplier_return': one(
       'unknown',
-      MODULE_WIDE,
+      SUPPLIED_ORDERS,
     ),
-    'northstar.ledger:capability.bank_discard': one('unknown', MODULE_WIDE),
-    'northstar.ledger:capability.bank_line_post': one('unknown', MODULE_WIDE),
-    'northstar.ledger:capability.bank_match': one('unknown', MODULE_WIDE),
-    'northstar.ledger:capability.bank_reopen': one('unknown', MODULE_WIDE),
-    'northstar.ledger:capability.bank_statement': one('unknown', MODULE_WIDE),
+    [stockRoutes.shipment.capability]: one('unknown', SUPPLIED_ORDERS),
+    [LEGACY_RECEIVABLES_SOURCE.capabilityId]: one('unknown', SUPPLIED_ORDERS),
+    [moduleWriters.commercial]: one('unknown', SUPPLIED_ORDERS),
+    'northstar.settlement:capability.stated_total': one(
+      'unknown',
+      SUPPLIED_ORDERS,
+    ),
+    'northstar.ledger:capability.bank': one('unknown', MODULE_WIDE),
+    'northstar.ledger:capability.bank_complete': one(
+      'none',
+      LEDGER_TABLES,
+      'none',
+    ),
+    'northstar.ledger:capability.bank_deposit': one(
+      'none',
+      LEDGER_TABLES,
+      'none',
+    ),
+    'northstar.ledger:capability.bank_deposit_void': one(
+      'none',
+      LEDGER_TABLES,
+      'none',
+    ),
+    'northstar.ledger:capability.bank_discard': one(
+      'none',
+      LEDGER_TABLES,
+      'none',
+    ),
+    'northstar.ledger:capability.bank_line_post': one(
+      'none',
+      LEDGER_TABLES,
+      'none',
+    ),
+    'northstar.ledger:capability.bank_match': one(
+      'none',
+      LEDGER_TABLES,
+      'none',
+    ),
+    'northstar.ledger:capability.bank_reopen': one(
+      'none',
+      LEDGER_TABLES,
+      'none',
+    ),
+    'northstar.ledger:capability.bank_statement': one(
+      'none',
+      LEDGER_TABLES,
+      'none',
+    ),
     'northstar.ledger:capability.books': one('unknown', MODULE_WIDE),
-    'northstar.ledger:capability.general_ledger': one('unknown', MODULE_WIDE),
+    [LEDGER_DOCUMENT_POSTING_ENGINE.capabilityId]: {
+      // Without a declared posting its stage move would be undeclared.
+      variants: { '*': 'unknown', document: 'none' },
+      why: 'ledger_apply_document_post writes journal tables and flips the stage its posting declares (0102); the draft and its lines are only read',
+      moves: 'declared',
+    },
     'northstar.ledger:capability.journal': one('unknown', MODULE_WIDE),
     'northstar.ledger:capability.ledger_account_put': one(
-      'unknown',
-      MODULE_WIDE,
+      'none',
+      LEDGER_TABLES,
+      'none',
     ),
     'northstar.ledger:capability.ledger_books_close': one(
-      'unknown',
-      MODULE_WIDE,
+      'none',
+      LEDGER_TABLES,
+      'none',
     ),
     'northstar.ledger:capability.ledger_books_reopen': one(
-      'unknown',
-      MODULE_WIDE,
+      'none',
+      LEDGER_TABLES,
+      'none',
     ),
     'northstar.ledger:capability.ledger_books_start': one(
-      'unknown',
-      MODULE_WIDE,
+      'none',
+      LEDGER_TABLES,
+      'none',
     ),
     'northstar.ledger:capability.ledger_chart_setup': one(
-      'unknown',
-      MODULE_WIDE,
+      'none',
+      LEDGER_TABLES,
+      'none',
     ),
-    'northstar.ledger:capability.ledger_map_put': one('unknown', MODULE_WIDE),
+    'northstar.ledger:capability.ledger_map_put': one(
+      'none',
+      LEDGER_TABLES,
+      'none',
+    ),
     'northstar.ledger:capability.ledger_intercompany_designate': one(
-      'unknown',
-      MODULE_WIDE,
+      'none',
+      LEDGER_TABLES,
+      'none',
     ),
     'northstar.ledger:capability.ledger_intercompany_post': one(
-      'unknown',
-      MODULE_WIDE,
+      'none',
+      LEDGER_TABLES,
+      'none',
     ),
     'northstar.ledger:capability.ledger_intercompany_reverse': one(
-      'unknown',
-      MODULE_WIDE,
+      'none',
+      LEDGER_TABLES,
+      'none',
     ),
     'northstar.ledger:capability.ledger_stock_setup': one(
-      'unknown',
-      MODULE_WIDE,
+      'none',
+      LEDGER_TABLES,
+      'none',
     ),
     'northstar.ledger:capability.ledger_recognition_reverse': one(
-      'unknown',
-      MODULE_WIDE,
+      'none',
+      LEDGER_TABLES,
+      'none',
     ),
     'northstar.ledger:capability.ledger_recognition_run': one(
-      'unknown',
-      MODULE_WIDE,
+      'none',
+      LEDGER_TABLES,
+      'none',
     ),
     'northstar.ledger:capability.fixed_assets': one('unknown', MODULE_WIDE),
     'northstar.ledger:capability.ledger_fixed_asset_accounts': one(
-      'unknown',
-      MODULE_WIDE,
+      'none',
+      LEDGER_TABLES,
+      'none',
     ),
     'northstar.ledger:capability.ledger_fixed_asset_register': one(
-      'unknown',
-      MODULE_WIDE,
+      'none',
+      LEDGER_TABLES,
+      'none',
     ),
     'northstar.ledger:capability.ledger_fixed_asset_run': one(
-      'unknown',
-      MODULE_WIDE,
+      'none',
+      LEDGER_TABLES,
+      'none',
     ),
     'northstar.ledger:capability.ledger_fixed_asset_dispose': one(
-      'unknown',
-      MODULE_WIDE,
+      'none',
+      LEDGER_TABLES,
+      'none',
     ),
     [moduleWriters.valuation]: one('unknown', MODULE_WIDE),
-    'northstar.openitem:capability.open_item_issue': one(
-      'unknown',
-      MODULE_WIDE,
-    ),
-    'northstar.openitem:capability.open_item_apply': one(
-      'unknown',
-      MODULE_WIDE,
-    ),
+    'northstar.openitem:capability.open_item_issue': one('unknown', OPEN_ITEMS),
+    'northstar.openitem:capability.open_item_apply': one('unknown', OPEN_ITEMS),
     'northstar.openitem:capability.open_item_carry_in': one(
       'unknown',
-      MODULE_WIDE,
+      OPEN_ITEMS,
     ),
-    'northstar.openitem:capability.open_item_void': one('unknown', MODULE_WIDE),
+    'northstar.openitem:capability.open_item_void': one('unknown', OPEN_ITEMS),
     'northstar.openitem:capability.open_item_unapply': one(
       'unknown',
-      MODULE_WIDE,
+      OPEN_ITEMS,
     ),
     'northstar.documents:capability.attach': one('unknown', MODULE_WIDE),
     'northstar.tax:capability.tax_catalog': one('unknown', MODULE_WIDE),
@@ -397,6 +457,11 @@ export function capabilityVariant(
   if (operation.effect.kind !== 'registeredCapabilityEffect') return undefined;
   if (operation.effect.capability.targetId === stockRoutes.transfer.capability)
     return stockEffectOf(operation);
+  if (
+    operation.effect.capability.targetId ===
+    LEDGER_DOCUMENT_POSTING_ENGINE.capabilityId
+  )
+    return operation.documentPosting ? 'document' : '*';
   if (operation.effect.capability.targetId !== DOCGEN) return '*';
   const generations =
     (

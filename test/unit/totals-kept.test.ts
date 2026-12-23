@@ -307,3 +307,24 @@ test('TOTALS-KEPT-1: with a price rule in the design, a refusal about counting b
   );
   assert.equal(billingBindingProblem(revision), undefined);
 });
+
+test('TOTALS-KEPT-1: a ledger post makes no record, and the stage it moves is the one its posting declares', () => {
+  const post = operation('bookkeeping_draft_post');
+  assert.deepEqual(
+    capabilityInserts(post, revision),
+    { kind: 'none' },
+    'a ledger post is not narrowed',
+  );
+  assert.equal(
+    aggregateStageField(revision, entity('bookkeeping_draft'), 'Drafts')
+      ?.postedBy,
+    'Post',
+  );
+  const { documentPosting: _posting, ...undeclared } = post;
+  void _posting;
+  assert.deepEqual(
+    capabilityInserts(undeclared as Operation, revision),
+    { kind: 'unknown' },
+    'a ledger post that declares no stage move was narrowed',
+  );
+});
