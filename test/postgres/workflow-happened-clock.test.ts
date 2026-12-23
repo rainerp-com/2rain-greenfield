@@ -1,4 +1,4 @@
-// postgres-suite: postgres-117 (estimate 180 s)
+// postgres-suite: postgres-250 (estimate 180 s)
 /**
  * HAPPENED-1 (ii) on PostgreSQL: a clock out starts one run in the record's
  * own company, and a follow-up appears; a request sent twice names and starts
