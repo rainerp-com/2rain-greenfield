@@ -13,6 +13,7 @@ import {
 } from '../../canonical-model/src/billing-role-sources.js';
 import { UNUSED_TIME_LABEL } from './unused-time-draft.js';
 import { zoneOffsetSeconds } from '../../canonical-model/src/date-time-field.js';
+import { bindingWords } from './billing-binding.js';
 import {
   planPriceUnits,
   planPriceWords,
@@ -27,10 +28,21 @@ import {
  */
 type Slot = AuthoredBillingPlan['slots'][number];
 
+/** FEE-28-1: which percentage of the time a slot holds, for a rule whose
+ * prices are otherwise told in full; null for any other slot. */
+const percentageWords = (plan: AuthoredBillingPlan, slot: Slot) => {
+  const charged = planPriceUnits(plan)
+    ? plan.components.find((c) => c.kind === 'percentage' && c.rate === slot.id)
+    : undefined;
+  return charged
+    ? `for ${bindingWords(charged.id)}, of the time charged`
+    : null;
+};
 /** What one slot's amount buys. A plan with other terms is not described by
  * its prices: its slot is named by its ID, and the words say there is more. */
 export const slotWords = (plan: AuthoredBillingPlan, slot: Slot) =>
   planPriceWords(plan, slot.id) ??
+  percentageWords(plan, slot) ??
   `for ${slot.id.replace(/[_-]+/gu, ' ')}, with the rule’s other terms`;
 export const slotUnit = (slot: Slot) =>
   slot.kind === 'money'
@@ -43,9 +55,12 @@ export const slotUnit = (slot: Slot) =>
  * them in the order of their IDs, which would put a day before an hour. */
 export const slotsInOrder = (plan: AuthoredBillingPlan): readonly Slot[] => {
   const order = (planPriceUnits(plan) ?? []).map((price) => price.slot);
-  return [...plan.slots].sort(
-    (a, b) => order.indexOf(a.id) - order.indexOf(b.id),
-  );
+  // What is no price for a time comes after them.
+  const place = (slot: Slot) => {
+    const at = order.indexOf(slot.id);
+    return at < 0 ? order.length : at;
+  };
+  return [...plan.slots].sort((a, b) => place(a) - place(b));
 };
 
 /** The stored decimal, never rounded, with at least the slot's cents. */
@@ -203,11 +218,15 @@ function reachedWords(window: RatedTime, zone: string | undefined): string {
 /** BILL-AT-CAP-1: more is billed than the time until now costs. The same words
  * on the record, before Generate charges and on "Ready to bill", every day for
  * as long as it is so. */
-export function overBilledWords(over: {
-  readonly cents: string;
-  readonly goesOn: boolean;
-}): string {
-  const amount = centsWords(BigInt(over.cents));
+export function overBilledWords(
+  over: {
+    readonly cents: string;
+    readonly goesOn: boolean;
+  },
+  /** FEE-28-1: percentages of the time are in the amount too. */
+  percentages = false,
+): string {
+  const amount = `${centsWords(BigInt(over.cents))}${percentages ? ' (with its percentages)' : ''}`;
   return over.goesOn
     ? `Billed ${amount} more than the time costs so far; it is taken off the next bills, or credit it. After a credit, bill that part by hand: the next bills still take it off.`
     : `Billed ${amount} more than the time costs; no later bill can take it off, so credit it.`;
@@ -247,6 +266,46 @@ export function nextDueWords(
     : `${period}: more time can still cost more. If it goes on, their price is reached on ${time(next.from)} and they can be billed from then; at the latest on ${time(next.end)}.`;
 }
 
+/**
+ * FEE-28-1: what a percentage of the time was taken of, from the reviewed
+ * quote itself: its rate and the time amount of the same occurrence, which is
+ * all of it since the start. What is billed of it already is said beside it.
+ */
+export function percentageChargeWords(
+  line: {
+    readonly componentId: string;
+    readonly occurrence: string;
+    readonly derivation: readonly unknown[];
+  },
+  lines: readonly {
+    readonly componentId: string;
+    readonly occurrence: string;
+    readonly entitlementCents: string;
+  }[],
+  billed: { readonly before: string; readonly planned?: string },
+): string | null {
+  const [taken] = line.derivation as readonly (
+    { readonly rate: string; readonly base: string } | undefined
+  )[];
+  const of = lines.find(
+    (other) =>
+      other.componentId === taken?.base &&
+      JSON.stringify(['pct', other.occurrence]) === line.occurrence,
+  );
+  if (!taken || !of) return null;
+  const before = BigInt(billed.before),
+    planned = BigInt(billed.planned ?? '0');
+  const parts = [
+    ...(before > planned
+      ? [`${centsWords(before - planned)} of it is billed already`]
+      : []),
+    ...(planned > 0n
+      ? [`${centsWords(planned)} will be on the bills before this one`]
+      : []),
+  ];
+  return `${bindingWords(line.componentId)}: ${taken.rate} % of ${centsWords(BigInt(of.entitlementCents))} for the time charged${before > 0n ? ' since the start' : ''}${parts.length ? `; ${parts.join(' and ')}` : ''}.`;
+}
+
 /** How much of a long charge is told: this many pricing periods one by one,
  * with their reasons or not; the first of these that fits the line's text. */
 const TELLINGS = [
@@ -265,7 +324,10 @@ const TELLINGS = [
  * whose amounts these words would not account for.
  */
 export function timeChargeWords(
-  plan: Pick<AuthoredBillingPlan, 'components' | 'bindings' | 'pricingWindow'>,
+  plan: Pick<
+    AuthoredBillingPlan,
+    'components' | 'bindings' | 'pricingWindow' | 'schedule'
+  >,
   windows: readonly RatedTime[],
   billed: {
     readonly before: string;

@@ -300,6 +300,7 @@ export const reachabilityProducers = [
     'test/unit/line-host.test.ts',
     'test/unit/step-posting-words.test.ts',
     'test/unit/steps-beside-others.test.ts',
+    'test/unit/credit-ahead-customize.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',
@@ -428,7 +429,7 @@ export const reachabilityProducers = [
     'test/unit/record-finish-lists.test.ts',
     'test/unit/stock-lists-without-orders.test.ts',
     'test/unit/line-hours-words.test.ts',
-    'test/unit/credit-ahead-customize.test.ts',
+    'test/unit/reached-percentages.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
