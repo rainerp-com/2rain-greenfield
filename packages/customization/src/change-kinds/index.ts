@@ -35,9 +35,9 @@ export const CHANGE_KINDS = Object.freeze([
   timelineView,
   permissionByNameKind,
   labourCostKind,
-  bookingSet,
   meterReadingKind,
   dueKind,
+  bookingSet,
 ] as const);
 
 export type DescribedChangeKind = (typeof CHANGE_KINDS)[number]['kind'];

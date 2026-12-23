@@ -372,8 +372,8 @@ test(
             'overdue',
             'not done until finished',
           );
-          job = await w.press('custom_job_start', job);
-          job = await w.press('custom_job_finish', job);
+          job = await w.press('custom_job_action_start', job);
+          job = await w.press('custom_job_action_finish', job);
           const after = await rowOf(p);
           assert.deepEqual(
             [
@@ -395,7 +395,7 @@ test(
           assert.equal((await press('manager')).outcome, 'succeeded');
           const second = (await rowOf(p)).open!;
           await w.press(
-            'custom_job_cancel',
+            'custom_job_action_cancel',
             await w.world.read('custom_job', second.id),
           );
           const cancelled = await rowOf(p);
