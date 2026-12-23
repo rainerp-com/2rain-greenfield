@@ -1,0 +1,10 @@
+# PAIRS-1: which parts refuse to work together
+YOUR ID: PAIRS-1. Tests and a list only: no product change. Branch packet/PAIRS-1 from the newest origin/packet/BATCH-263. Model claude-opus-5-6. Read FIX-252.md in this folder first (working rules, PostgreSQL here, owner's decisions).
+WHY: most of what an owner cannot build today is two existing parts that refuse each other, found one at a time and late. We want the whole list at once.
+BUILD
+1. Read what exists: packages/customization (every change kind and every option), block-pairs.ts and its tests, the opened-stages rule, linkedStep and billing refusals. Make one table of the parts an owner adds through Customize (each change kind, and each option of it that changes behaviour).
+2. A generated test: a small neutral company (an order with lines, a job, a unit with stock, a customer, a bill) and, for every pair of parts that can sit on the same record or on two linked records, add A then B and B then A, and compile. Outcome per pair: works; refused with a sentence; refused WITHOUT a clear sentence; different result by order; crash. It runs in a few minutes on one core, split into parts; no database for this step.
+3. For the pairs that compile and touch money, stock or bookings, a sampled run on PostgreSQL (at least 40 pairs, chosen by weight, seed fixed and written down): one press through both, exact amounts, undo.
+4. The result as docs/execution/packets/PAIRS-1-list.md: every refusal grouped by its cause, most useful first: is it right (say why, for example "posted records are never edited"), or a missing connection (say what a person in two different trades could not do, and which file refuses). Every crash or silent difference with its reproduction. The generated test stays as a ratchet: a pair that worked never stops working unnoticed.
+Never weaken a refusal here. Never name another product of the owner in this repository.
+Push early and often to packet/PAIRS-1; push `docs(PAIRS-1): first list` as soon as step 2 has run, then go on. End with `fix(PAIRS-1): code final`, gates, record (at most 80 lines). No PR, never main, never force.
