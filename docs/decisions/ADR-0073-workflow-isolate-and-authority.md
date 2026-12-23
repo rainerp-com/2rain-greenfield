@@ -43,6 +43,9 @@ evidence is filed under sign-in packet item 1. The workflow scheduler defaults
 to off. Enable it only in the local demo until sign-in closes item 1.
 [Filed findings](../execution/current-plan-archive.md#filed-during-the-freeze)
 
+SIGNIN-YES-1 (2026-12-23): the scheduler and every automation stay OFF in the signed-in
+server; the signed workflow decision ships closed, and no command opens it.
+
 ## Host and SDK
 
 Use exactly `quickjs-emscripten@0.32.0`. Each execution attempt gets a fresh
@@ -1051,3 +1054,44 @@ state and defaults to a pinned source. Choosing any source is explicit.
 The same rule is owed for a visual trigger editor. Before the workflow gateway
 admits capability effects, both engine executors must pass the run's causation
 ID through their trust command. Today both set it to null.
+
+## A person's yes inside a workflow (SIGNIN-YES-1)
+
+In a signed-in store a workflow step is approved or declined only by a `workflow`
+decision ([ADR-0081](ADR-0081-staff-sign-in-and-decision-authority.md)): a passkey
+gesture over the exact plan, figures, company, run, cursor and fence, consumed once.
+The old function stays revoked and is called only by the consuming function; a trigger
+binds the decided row to that proof. When the step runs, the last question before the
+write, in the write's own transaction, is whether the yes still stands: the same
+operation and figures, the live fence, not used by an earlier step, and a person who
+still has an active account, the approver role, the right to the operation and to read
+the record in that company. Otherwise the run is suspended with
+`approval-no-longer-stands`. A run that never asked keeps the unattended rules above.
+
+The kind is closed by an empty table, `staff_workflow_decision_openings`. The runtime,
+worker, identity and verifier logins cannot write it, and no installer command does.
+
+### DRAFT, NOT IN FORCE: closing sign-in item 1. For the orchestrator to sign
+
+> Sign-in packet item 1 is closed for a signed-in (`pilot`) store, and only there.
+>
+> 1. *Release approval and verification.* The runtime and worker logins cannot write a
+>    release approval, activation attempt, swap receipt, verification receipt, staff
+>    proof or staff receipt, cannot move the release pointer, cannot become the identity
+>    or verifier login, and can call no function that does it for them. An approval row
+>    needs its own consumed proof whoever writes it.
+> 2. *Workflow approval.* The same logins cannot decide a step. A yes is the signed
+>    decision described above, and it is asked again when the step runs.
+>
+> Shown on the real logins by `test/postgres/staff-workflow-decision.test.ts`.
+>
+> This does not start the scheduler, open a workflow decision or register any work. Still
+> needed first: the separate guest process (A6), enablement per company with its cut-over
+> (X42 S3), the worker mode (X42 S5), an owner and deputy in the engine patch policy, and
+> the owner's own yes to automations. Who connected a provider account (CONNECT-1) is not
+> part of item 1's gate for the scheduler and stays open. A local demo store keeps the
+> old trust by design.
+>
+> Signed: ____________________  Date: ____________
+
+Until it is signed, item 1 is open and *Authority boundaries* above applies unchanged.
