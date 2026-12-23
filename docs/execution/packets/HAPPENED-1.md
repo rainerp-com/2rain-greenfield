@@ -27,13 +27,15 @@ Branch `packet/HAPPENED-1` from `packet/BATCH-258` 41284b110. Critical (one migr
 
 ## Controls (`test/evidence/HAPPENED-1.expected-red.json`), all five red and restored in the sandbox
 `happened-slip-moves-known`, `happened-silent-writer-unknown`, `happened-older-runtime-refuses`, `happened-clock-named-in-write`, `happened-clock-never-other-company`.
-The 18 controls of TIME-CLOCK-1 that moved to the new migration: STILL RUNNING; 2 red and restored so far.
+The 18 controls of TIME-CLOCK-1 that moved to the new migration: all red and restored. One, `time-entry-company-is-record-company`, now goes red for a new reason, declared: the fact refuses the wrong company before the old check is reached.
 
 ## Gates
 Sandbox, Node 22.22.2, PostgreSQL 16 (en_US.UTF-8), Chromium already there. No workflow was dispatched.
-- PostgreSQL (node's counts, 0 failed): `workflow-happened-clock` 6, `workflow-happened-stock` 4, `time-clock` 30, `workflow-engine-fact` 7. The stock database ends at 234 MB, so it uses the larger install volume.
-- `workflow-happened` (unit) 6. Typecheck, eslint and prettier on touched files green. Schema snapshot regenerated on 254 migrations.
-- STILL RUNNING: the wider unit and architecture suites.
+- PostgreSQL (node's counts, 0 failed): `workflow-happened-clock` 6, `workflow-happened-stock` 4, `time-clock` 30, `workflow-engine-fact` 7, `labour-cost` 10, `time-totals` 14, `time-billing` 10. The stock database ends at 234 MB, so it uses the larger install volume.
+- Unit, the files around automations, clock, stock lines, Customize and the assistant: 615, 1 failed: "X9 compiles a quantity-only issue ..." in `inventory-definition.test.ts`, red with the same digest on 41284b110.
+- Architecture (12 files with one compiler file): 156, 5 failed. Four need a real Docker and fail the same on 41284b110 ("docker ps failed"). The fifth was mine (a full shard), fixed; its file and `ci-tiers` then 41 passed.
+- Typecheck, eslint and prettier on touched files, `regen-shared --check`, `check-schema` (254 applied and verified) green.
+- **Not verified:** full CI; the whole unit, integration and PostgreSQL suites; the fresh-tenant replay; a run by a real model; the return's automation end to end (its admission and its stored event are proven, a run on it is not). BATCH-258 moved by test commits after the base; not merged.
 
 ## Pairs of BLOCK-GAPS-1 that change their answer (its branch is not in this base)
 - **time+auto**: silent, now together. Limit: clocked in and out only; an automation makes a record.
@@ -60,3 +62,7 @@ Sandbox, Node 22.22.2, PostgreSQL 16 (en_US.UTF-8), Chromium already there. No w
 2. Take a part and confirm the slip. A minute later one new follow-up is on its list. Discard another slip: nothing appears.
 3. The same with "When somebody clocks out of a job, make a follow-up": clock in, clock out, look at the list.
 4. Or run it (4 minutes each, side by side), after `export ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu PATH=/tmp/fakebin:$PATH`: `node --import tsx --test test/postgres/workflow-happened-clock.test.ts` and `...-stock.test.ts`. Both end with clicks in a real Chromium; the automation itself is saved by the test, since no real model may be called.
+
+```record-claim
+{"schemaVersion": "northstar.record-claim/v1", "packet": "HAPPENED-1", "base": "41284b11077d1bde58271dd156fbbcd81b697f0a", "head": "179c3aab3a82837ee9fc23af155edd2f15904899", "changedPaths": [".github/workflows/ci.yml", "db/migrations/0254_time_clock_facts.sql", "db/schema.snapshot.json", "package.json", "packages/canonical-model/src/engine-transition-moves.ts", "packages/canonical-model/src/reader-rungs.ts", "packages/canonical-model/src/time-clock.ts", "packages/canonical-model/src/workflow-trigger-events.ts", "packages/canonical-model/src/workflows.ts", "packages/customization/src/render.ts", "packages/customization/src/workflow-start-words.ts", "test/architecture/expected-red-live-target.test.ts", "test/architecture/repository-hygiene.test.ts", "test/evidence/HAPPENED-1.expected-red.json", "test/evidence/TIME-CLOCK-1.expected-red.json", "test/helpers/happened-world.ts", "test/helpers/reachability-producers.ts", "test/postgres/workflow-happened-clock.test.ts", "test/postgres/workflow-happened-stock.test.ts", "test/unit/workflow-happened.test.ts"], "symbols": [{"path": "packages/canonical-model/src/time-clock.ts", "name": "timeClockEngineFacts"}, {"path": "packages/customization/src/workflow-start-words.ts", "name": "workflowStartWords"}, {"path": "packages/canonical-model/src/workflows.ts", "name": "ENGINE_HAPPENED_TRIGGER_READER"}]}
+```
