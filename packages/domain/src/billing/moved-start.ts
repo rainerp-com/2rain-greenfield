@@ -1,4 +1,7 @@
-import type { BillingPlan } from '../../../canonical-model/src/billing.js';
+import {
+  billingEvidenceQuery,
+  type BillingPlan,
+} from '../../../canonical-model/src/billing.js';
 import type { BillingQuoteEvidence } from '../../../canonical-model/src/billing-evidence.js';
 import type { BilledStart } from '../../../canonical-model/src/billing-charge-set.js';
 import { movedAcrossPrices } from '../../../canonical-model/src/billing-refusals.js';
@@ -111,6 +114,9 @@ export function movedTermPins(
     ...starts.map((start) => start.through),
   );
   const window = plan.pricingWindow;
+  const fromHandOver =
+    billingEvidenceQuery(plan.bindings?.arrearsSource)?.earlyHandOver ===
+    'handOver';
   /** The windows time is priced in, then the periods of each cadence. */
   const periods = (start: number) => {
     const calendar = new BillingCalendar(start, evidence.zone);
@@ -179,6 +185,7 @@ export function movedTermPins(
     if (new Set(held.map((pin) => pricesOf(evidence, pin))).size > 1)
       throw movedAcrossPrices(
         evidence.zone,
+        fromHandOver,
         held.map((pin) => tableOf(evidence, pin)?.effectiveFrom),
       );
     const pin = held[0] ?? nearestPin(start, (from) => from.windows);
@@ -203,7 +210,7 @@ export function movedTermPins(
         c.occurrence.at === 'serviceStart',
     );
     if (pin && timed && charged && !appliesAt(evidence, to, pin))
-      throw movedAcrossPrices(evidence.zone, []);
+      throw movedAcrossPrices(evidence.zone, fromHandOver, []);
     if (pin && (charged || !timed)) moved.set(to, pin);
   }
   for (const [k, openings] of now.cadences.entries())

@@ -8,7 +8,10 @@ import {
 } from '../../../packages/postgres-provider/src/record-invoiced-read.js';
 import { recordLinkedFiguresRead } from '../../../packages/postgres-provider/src/record-linked-figures-read.js';
 import { bookedStockRead } from '../../../packages/postgres-provider/src/booked-stock-read.js';
-import { lineStockPositionRead } from '../../../packages/postgres-provider/src/line-stock-position-read.js';
+import {
+  lineStockPositionRead,
+  slipStockPositionRead,
+} from '../../../packages/postgres-provider/src/line-stock-position-read.js';
 import { staffChargeSources } from '../../../packages/postgres-provider/src/staff-charge-sources.js';
 import { accountLinkStates } from '../../../packages/postgres-provider/src/account-link-read-model.js';
 import {
@@ -17,6 +20,11 @@ import {
   staffReviewWithdraw,
 } from '../../../packages/postgres-provider/src/staff-field-preview.js';
 import { chargesSoFar } from '../../../packages/postgres-provider/src/charge-so-far.js';
+import { documentSendReader } from '../../../packages/postgres-provider/src/document-send.js';
+import { stockNumberTraceRead } from '../../../packages/postgres-provider/src/stock-number-trace.js';
+import { stockNumbersRead } from '../../../packages/postgres-provider/src/stock-numbers-read.js';
+import { stockTrackingScreens } from '../../../packages/postgres-provider/src/stock-tracking-screens.js';
+import { supplierCreditsWaiting } from '../../../packages/postgres-provider/src/supplier-credits-waiting.js';
 import { ratePrices } from '../../../packages/postgres-provider/src/rate-prices.js';
 import { staffDesignDraft } from '../../../packages/postgres-provider/src/staff-design-draft.js';
 import { staffStarterInvite } from '../../../packages/postgres-provider/src/staff-starter.js';
@@ -252,6 +260,7 @@ export async function createPilotApplication(options: {
         accountLinkStates: (view, entityId, ids) =>
           accountLinkStates(pool, view, entityId, ids),
         lineStockPosition: lineStockPositionRead(queryGateway, pool),
+        slipStockPosition: slipStockPositionRead(queryGateway),
         // REPAIR-EDGES-1: the stored link of a bill, read both ways.
         recordInvoiced: recordInvoicedRead(
           queryGateway,
@@ -264,11 +273,20 @@ export async function createPilotApplication(options: {
           recordInvoicedRead(queryGateway, storedInvoiceLinks(pool)),
         ),
         bookedStock: bookedStockRead(queryGateway),
+        creditsWaiting: supplierCreditsWaiting(pool, queryGateway),
         activationSettings: staffActivationSettings(pool),
+        // LOT-SERIAL-2: the owner's lot and serial switch, and the item note.
+        stockTracking: stockTrackingScreens(pool),
+        stockNumbers: {
+          ...stockNumbersRead(pool, queryGateway),
+          trace: stockNumberTraceRead(pool, queryGateway),
+        },
         // RENTAL-FORMS-1: the price form of a record a rate plan bills.
         ratePrices: ratePrices(pool),
         // RUNNING-CHARGE-2: what each billed record has been charged so far.
         chargesSoFar: chargesSoFar(pool, queryGateway),
+        // MARK-SENT-1: who sent an issued document, how, to whom and when.
+        documentSends: documentSendReader(pool, queryGateway),
         // STAFF-APPROVAL-MERGE-1 (review M2): Withdraw on the status line.
         ...(options.drafting && {
           withdrawReview: staffReviewWithdraw(
@@ -291,6 +309,7 @@ export async function createPilotApplication(options: {
                 withheld: options.drafting.staffReviewWithheld,
                 // STAFF-APPROVAL-MERGE-1: the author's request status line.
                 requests: options.drafting.staffReviewRequestLines,
+                ready: options.drafting.readyToDraft,
                 // STARTER-INSTALL-1: the ready-made apps, as data.
                 starters: STARTERS,
               }
@@ -316,6 +335,7 @@ export async function createPilotApplication(options: {
             write: options.drafting.draftStaffPreview,
             submit: options.drafting.requestStaffReview,
             withheld: options.drafting.staffReviewWithheld,
+            consentRevision: options.drafting.nextConsentRevision,
           }),
         }),
         // ROLE-PUBLISH-SIGNED-1: the staff role composer, same writer. Review

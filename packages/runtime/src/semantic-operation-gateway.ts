@@ -39,6 +39,7 @@ import {
 import { DocumentPostingBinding } from '../../canonical-model/src/document-posting.js';
 import {
   LINE_STOCK_DRAFT_CAPABILITY,
+  LINE_STOCK_PUT_BACK_KEYS,
   LINE_STOCK_QUANTITIES,
   LineStockBinding,
 } from '../../canonical-model/src/line-stock.js';
@@ -89,7 +90,10 @@ import {
   type PredicateKernelReceipt,
 } from '@north-star/canonical-model';
 
-import type { TrustedRequestContext } from './request-context.js';
+import {
+  standingAuthorityOf,
+  type TrustedRequestContext,
+} from './request-context.js';
 import {
   LEGAL_ENTITY_READ_SCOPE_PERMISSION_ID,
   REQUEST_RUNTIME_PROJECTION_FAMILIES,
@@ -102,6 +106,8 @@ import {
   type CurrentPolicyGateway,
   type ImmutableJsonValue,
 } from './request-runtime-view.js';
+import type { DocumentSendOperationBinding } from '../../canonical-model/src/document-send.js';
+import { documentSendOperations } from './document-send-operations.js';
 import type { RequestRuntimeView as IssuedRequestRuntimeView } from './request-runtime-view.js';
 import type { SemanticRecordDto } from './semantic-query-gateway.js';
 import { DOCUMENT_ATTACH_CAPABILITY } from '../../canonical-model/src/documents.js';
@@ -226,6 +232,11 @@ export interface RegisteredCapabilityOperationDefinition extends RegisteredOpera
   readonly timeClock?: TimeClockOperationBinding;
   /** WORK-LOG: the Add log entry of one work-log block. */
   readonly workLog?: WorkLogOperationBinding;
+  /**
+   * MARK-SENT-1: "Mark as sent" and its undo. Never in a release: derived
+   * from the type's own Issue when the catalog is read.
+   */
+  readonly documentSend?: DocumentSendOperationBinding;
   readonly effect: {
     readonly capability: {
       readonly kind: string;
@@ -1133,6 +1144,10 @@ export class SemanticOperationMediationAuthority {
     reviewed?: typeof reviewedGrant,
   ): string {
     assertRequestRuntimeView(view);
+    // SCHED-3A (BILL-RUN read, change 13): this token is a person's yes, signed
+    // with the server's own key. With nobody present there is none to sign.
+    if (standingAuthorityOf(trustedContextForRequestRuntimeView(view)))
+      throw new SemanticOperationConfirmationRequiredError(operationId);
     const definition = readPinnedOperationCatalog(view).find(
       (operation) => operation.operationId === operationId,
     );
@@ -2439,7 +2454,11 @@ export class SemanticOperationGateway {
         isRegisteredTransitionOperation(definition) ||
         definition.effect.kind === 'setRelationEffect'
       ) {
-        assertClosedOperationArguments(definition, request.input);
+        assertClosedOperationArguments(
+          definition,
+          request.input,
+          operationCatalog,
+        );
       }
       // TASKS-SURVIVE-2 (ruling 4): a stored grant is read here, once.
       await this.mediation.resolveConfirmationGrant(
@@ -3063,6 +3082,7 @@ function parseSemanticOperationRequest(
 function assertClosedOperationArguments(
   definition: RegisteredOperationDefinition,
   value: ImmutableJsonValue,
+  catalog: readonly RegisteredOperationDefinition[],
 ): void {
   const contract = definition.inputContract;
   if (!contract) return;
@@ -3076,6 +3096,20 @@ function assertClosedOperationArguments(
   // name what to take per line. Its executor checks every entry.
   if ('lineStock' in definition && definition.lineStock)
     admitted.add(LINE_STOCK_QUANTITIES);
+  // RETURN-PART-2: the Put back draft of a design whose return has lines of
+  // its own, found by the permission it shares with that design's Take.
+  if (
+    definition.effect.kind === 'registeredCapabilityEffect' &&
+    definition.effect.capability.targetId === LINE_STOCK_DRAFT_CAPABILITY &&
+    !('lineStock' in definition && definition.lineStock) &&
+    catalog.some(
+      (take) =>
+        'lineStock' in take &&
+        take.lineStock?.return.sendAgain !== undefined &&
+        take.permissionId === definition.permissionId,
+    )
+  )
+    for (const key of LINE_STOCK_PUT_BACK_KEYS) admitted.add(key);
   if (Object.keys(value).some((key) => !admitted.has(key))) {
     throw new MalformedSemanticOperationRequestError(
       'semantic operation input contains a key outside its compiled contract',
@@ -3251,6 +3285,14 @@ function parseOperationCatalogPayload(
         'pinned operation catalog contains a duplicate operationId',
       );
     }
+    operationIds.add(operation.operationId);
+    operations.push(operation);
+  }
+  for (const operation of documentSendOperations(operations)) {
+    if (operationIds.has(operation.operationId))
+      throw new MalformedPinnedOperationCatalogError(
+        'a released operation uses the identity of a derived one',
+      );
     operationIds.add(operation.operationId);
     operations.push(operation);
   }

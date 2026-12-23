@@ -279,6 +279,18 @@ export function zoneOffsetSeconds(zone: string, instantMs: number): number {
   return match[1] === '-' ? -seconds : seconds;
 }
 
+/** SUPPLIER-CREDIT-1: an instant as a person in the zone would have typed it,
+ * with the offset that tells an hour that happens twice apart. */
+export function dateTimeWriteAt(instant: string, zone: string): DateTimeWrite {
+  const ms = Date.parse(instant);
+  const offsetSeconds = zoneOffsetSeconds(zone, ms);
+  return {
+    schemaVersion: DATE_TIME_VALUE_VERSION,
+    civil: new Date(ms + offsetSeconds * 1000).toISOString().slice(0, -1),
+    offsetSeconds,
+  };
+}
+
 /** Every instant whose civil time in the zone is exactly `civil`. */
 /**
  * X7 fix round (F3): the milliseconds of a UTC wall clock, `Date.UTC`'s
@@ -498,6 +510,8 @@ const ADMITTED = new Set([
   // stored UTC instant; a civil-day offset keeps the wall time in the
   // company's business-calendar zone (X4-DATE-TRIGGERS).
   'workflows.trigger.fieldId',
+  // SUPPLIER-CREDIT-1: a Raise enters the moment it is pressed, a whole value.
+  'documentGenerations.target.stampFieldIds',
 ]);
 
 const CONSUMERS: readonly (readonly [string, string])[] = [
@@ -542,9 +556,11 @@ export function dateTimeConsumerRefusal(
       // header. No other stock role or older operation gains a consumer.
       if (
         path === 'operations.documentPosting.roles.effectiveAt' &&
-        (ancestors.at(-2)?.bindingVersion === 'documentStock/v4' ||
+        (((ancestors.at(-2)?.bindingVersion === 'documentStock/v4' ||
           ancestors.at(-2)?.bindingVersion === 'documentStock/v5') &&
-        ancestors.at(-2)?.effect === 'receive'
+          ancestors.at(-2)?.effect === 'receive') ||
+          // SUPPLIER-CREDIT-1: goods sent back leave at the confirmed instant.
+          ancestors.at(-2)?.bindingVersion === 'documentStock/v8')
       )
         return;
       if (

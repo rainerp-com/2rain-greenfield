@@ -72,6 +72,10 @@ export const BillingQuoteEvidenceSchema = z.strictObject({
   asOf: time,
   // Arrears can be reviewed after close, using terms published by the review.
   coverageThrough: time.optional(),
+  // BILL-AT-CAP-1: why this period is owed. Absent: it has ended by `asOf`.
+  // Present: it has not, and the time until `asOf` already costs what the
+  // whole period costs, which the calculation proves again on every replay.
+  owed: z.literal('priceReached').optional(),
   serviceEnd: time.nullable(),
   // The agreed end before actual use moves the service end (calculation v5).
   // Advance fees are rated on agreed coverage; absent on earlier plans.

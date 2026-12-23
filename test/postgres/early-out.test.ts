@@ -1,4 +1,4 @@
-// postgres-suite: postgres-254 (estimate 200 s)
+// postgres-suite: postgres-274 (estimate 200 s)
 /**
  * EARLY-OUT-1 on PostgreSQL: contracted records whose unit goes out before the
  * agreed start, billed through the page's own Generate charges. A rule that

@@ -442,7 +442,9 @@ test('census: the plain edits the derivation alone would let act at once, per op
   // CUSTOM-RESERVATION-SOURCE-1 adds the reservation's held-for record and line.
   // SUPPLIER-RETURN-1: Return to supplier depends on a receipt's kind, so that
   // field no longer changes at once.
-  assert.equal(total, 222);
+  // LOT-SERIAL-2: an item's Tracking and the lot or serial number of a receipt,
+  // shipment, stock document and count line and of a hold (six fields).
+  assert.equal(total, 228);
   assert.ok(
     act.get('vendor_bill_update')?.includes('vendor_bill_supplier_total'),
   );

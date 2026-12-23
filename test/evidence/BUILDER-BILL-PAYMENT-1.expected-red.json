@@ -150,8 +150,8 @@
       "name": "pay-existing-direction-label",
       "file": "apps/web/src/component-registry.ts",
       "claim": "Make each direction visible in a mixed list.",
-      "original": "'Pay supplier \u00b7 '",
-      "replacement": "'Receive from customer \u00b7 '",
+      "original": "'Pay supplier · '",
+      "replacement": "'Receive from customer · '",
       "test": {
         "files": ["apps/web/test/surface-runtime-contract.test.ts"],
         "namePattern": "the Builder explains supplier payments and customer receipts by target"
@@ -204,8 +204,8 @@
       "name": "pay-existing-visible",
       "file": "packages/postgres-provider/src/staff-field-preview.ts",
       "claim": "Carry stock status through the signed-in proposal.",
-      "original": "        direction,\n        stock,",
-      "replacement": "        direction,\n        stock:false,",
+      "original": "          stock,\n          ...(recognized &&",
+      "replacement": "          stock: false,\n          ...(recognized &&",
       "test": {
         "files": ["test/postgres/staff-receipt-payable.test.ts"],
         "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"

@@ -73,12 +73,16 @@ export const BILLING_LINE_WORDS_SURFACE_READER = 149;
  * first charged moment (`pricingWindow: 'serviceTerm'`). An older reader does
  * not know the value and would refuse the release unnamed. Provisional:
  * renumbered at merge. */
-export const BILLING_SERVICE_TERM_SURFACE_READER = 153;
+export const BILLING_SERVICE_TERM_SURFACE_READER = 161;
+/** BILL-AT-CAP-1: an invoice period is also owed as soon as its price can no
+ * longer change (`schedule.orWhen: 'priceReached'`). An older reader would
+ * refuse the key unnamed. Provisional: renumbered at merge. */
+export const BILLING_PRICE_REACHED_SURFACE_READER = 162;
 /** EARLY-OUT-1: a plan billed by the actual time says what a hand-over before
  * the agreed start charges from (`arrearsSource.earlyHandOver`). An older
  * reader strict-parses the source and would refuse the release unnamed.
  * Provisional: renumbered at merge. */
-export const BILLING_EARLY_START_SURFACE_READER = 154;
+export const BILLING_EARLY_START_SURFACE_READER = 165;
 /** The longest reason written on a line; its field holds at least this. */
 export const BILLING_LINE_WORDS_LIMIT = 240;
 /** The Generate charges operation's capability (s3b). */
@@ -150,8 +154,14 @@ const cadence = z.discriminatedUnion('kind', [
     boundaryMinutes: z.int().min(0).max(1439),
   }),
 ]);
-const schedule = z.union([
-  cadence,
+// BILL-AT-CAP-1: an invoice period is owed when it has ended, or already when
+// the time so far costs what the whole period costs. Absent: when it ended.
+const orWhen = z.literal('priceReached').optional();
+const [anniversary, fixedDays, calendarMonth] = cadence.options;
+const schedule = z.discriminatedUnion('kind', [
+  anniversary.extend({ orWhen }),
+  fixedDays.extend({ orWhen }),
+  calendarMonth.extend({ orWhen }),
   z.strictObject({ kind: z.literal('onServiceEnd') }),
 ]);
 const component = z.discriminatedUnion('kind', [
@@ -508,6 +518,8 @@ export const BillingPlanSchema = z
       }
     }
     if (used.size !== slots.size) issue('Unused or unknown billing slots');
+    if (hasBillingPriceReached(plan))
+      for (const reason of priceReachedRefusals(plan)) issue(reason);
     // BILLING-G8: every declared reading stream is one meter's stream and
     // unit, and every meter beside readings has its stream declared.
     const readings = plan.bindings?.meterReadings;
@@ -644,6 +656,73 @@ export const BillingPlanSchema = z
       if (!fits) issue('A minimum duration can never fit its pricing window');
     }
   });
+/**
+ * BILL-AT-CAP-1: why a plan may not bill a period before it has ended. The
+ * setting rests on one fact: with every price fixed on the day the time
+ * begins, and the cheapest combination of whole blocks, more time never costs
+ * less. So once the time so far costs what the whole period costs, nothing
+ * that happens later in the period changes it. What breaks that fact is
+ * refused, and so is what the words of the bill could not account for.
+ */
+function priceReachedRefusals(plan: {
+  readonly pricingWindow?: string | undefined;
+  readonly components: readonly z.infer<typeof component>[];
+  readonly bindings?:
+    { readonly arrearsSource?: object | undefined } | undefined;
+}): string[] {
+  const start = 'Billing as soon as the price is reached ';
+  const out: string[] = [];
+  const refuse = (reason: string) => out.push(start + reason);
+  if (plan.pricingWindow !== 'serviceTerm')
+    refuse(
+      'needs the whole time priced as one stretch: in months or weeks of their own, a new price can still arrive before the period ends',
+    );
+  if (plan.bindings && !plan.bindings.arrearsSource)
+    refuse('needs a rule that bills each period in turn');
+  const source = plan.bindings?.arrearsSource;
+  if (
+    source &&
+    'earlyReturn' in source &&
+    isRecord(source.earlyReturn) &&
+    source.earlyReturn.minimumTerm !== undefined
+  )
+    refuse(
+      'does not go with a minimum: the bill could not say which price was reached',
+    );
+  const [c, ...more] = plan.components;
+  if (more.length || c?.kind !== 'time') {
+    refuse(
+      'is for a rule of time prices only: metered use is not known before the period ends, and a fee or a percentage is a rule of its own',
+    );
+    return out;
+  }
+  if (Object.keys(c.rates).length < 2)
+    refuse('needs several time prices, of which the cheapest is charged');
+  if (c.timing?.when === 'advance')
+    refuse('does not go with time billed in advance, which is billed earlier');
+  if (
+    (c.combination && c.combination.rule !== 'bestPrice') ||
+    c.partial ||
+    c.partialTime === 'prorateShortestTail'
+  )
+    refuse(
+      'needs the cheapest combination of whole started periods: under any other way of adding prices up, more time can cost less, or the price moves with every minute',
+    );
+  if (c.minimumMoney || c.minimumDuration)
+    refuse(
+      'does not go with a minimum: the bill could not say which price was reached',
+    );
+  if (c.cap)
+    refuse(
+      'does not go with a cap, which is for the whole time and not for each period',
+    );
+  if (c.discount)
+    refuse(
+      'does not go with a discount: the bill could not say which price was reached',
+    );
+  return out;
+}
+
 export const BillingPlansSchema = z
   .array(BillingPlanSchema)
   .min(1)
@@ -853,6 +932,16 @@ export function hasBillingEarlyHandOver(plan: unknown): boolean {
   );
 }
 
+/** Whether a plan also bills a period as soon as its price is reached (the
+ * price-reached reader). It reads the stored JSON shape. */
+export function hasBillingPriceReached(plan: unknown): boolean {
+  return (
+    isRecord(plan) &&
+    isRecord(plan.schedule) &&
+    plan.schedule.orWhen !== undefined
+  );
+}
+
 /** Whether several plans share one Generate operation (the shared-generate
  * reader). It reads the stored JSON shape, as hasBillingDrafts does. */
 export function hasSharedBillingGenerate(plans: readonly unknown[]): boolean {
@@ -909,6 +998,9 @@ export function billingReleaseTerms(
         : 0,
       hasSharedBillingGenerate(list)
         ? BILLING_SHARED_GENERATE_SURFACE_READER
+        : 0,
+      list.some(hasBillingPriceReached)
+        ? BILLING_PRICE_REACHED_SURFACE_READER
         : 0,
       list.some(hasBillingServiceTerm)
         ? BILLING_SERVICE_TERM_SURFACE_READER
@@ -1010,6 +1102,7 @@ export function billingReleaseMismatch(
         BILLING_SHARED_GENERATE_SURFACE_READER,
         BILLING_LINE_WORDS_SURFACE_READER,
         BILLING_SERVICE_TERM_SURFACE_READER,
+        BILLING_PRICE_REACHED_SURFACE_READER,
         BILLING_EARLY_START_SURFACE_READER,
       ].includes(surfaceFloor))
   );

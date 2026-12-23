@@ -80,6 +80,16 @@ export function createSandboxStepCache(maximumEntries = 32): SandboxStepCache {
 }
 
 /**
+ * BATCH-257: whether compiling a chain of this many live changes ahead of a
+ * save spares the save anything. A longer chain pushes its own first step out
+ * of the store, so the save would compile every step again.
+ */
+export const stepCacheHoldsChain = (
+  cache: SandboxStepCache,
+  liveChanges: number,
+): boolean => liveChanges <= cache.maximumEntries;
+
+/**
  * `compileInSandbox` with the step cache in front: the longest cached run of
  * steps from `startAt` is taken as is, and the worker compiles only from the
  * first step whose inputs it has not compiled before, starting from the last

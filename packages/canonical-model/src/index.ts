@@ -129,6 +129,7 @@ export {
 export {
   canonicalAuthoredProjection,
   canonicalizeNormalized,
+  isParsedPackage,
   normalizeApplicationPackage,
   parseAuthoredApplicationPackageJson,
   parseNormalizedApplicationPackageJson,
@@ -288,6 +289,7 @@ export type {
 } from './line-totals-schema.js';
 export * from './quantity-entry.js';
 export * from './open-item.js';
+export * from './open-item-returned-goods.js';
 export * from './open-item-detail.js';
 export * from './open-item-history.js';
 export * from './recognition.js';

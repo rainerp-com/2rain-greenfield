@@ -28,6 +28,7 @@ import {
   receiptBinding,
   receiptColumn,
   receiptLineColumn,
+  receiptLineNumber,
   receiptError,
   receiptOption,
   receiptRelation,
@@ -479,6 +480,10 @@ class ReceivingCapabilityExecutor implements RegisteredCapabilityOperationExecut
                   currency: value('currency') as string | null,
                   reversalOfMovementId: value('reversal_of_movement_id') as
                     string | null,
+                  ...((number) =>
+                    number === null ? {} : { trackingNumber: number })(
+                    receiptLineNumber(binding, row),
+                  ),
                 };
               }),
             };

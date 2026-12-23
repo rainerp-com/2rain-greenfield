@@ -1,0 +1,252 @@
+{
+  "version": 1,
+  "packet": "RETURN-PART-2",
+  "entries": [
+    {
+      "name": "put-back-over-out",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "claim": "No more of a line can be put back than is still out: were earlier returns not subtracted, 5 of the 4 still out would be prepared.",
+      "original": "          decimalUnits(line.returnedQuantity ?? '0'),\n      );",
+      "replacement": "          0n * decimalUnits(line.returnedQuantity ?? '0'),\n      );",
+      "test": {
+        "files": ["test/unit/line-stock-part-returns.test.ts"],
+        "namePattern": "^RETURN-PART-2: no more comes back than is still out, after what is back already$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-part-returns.test.ts",
+          "name": "RETURN-PART-2: no more comes back than is still out, after what is back already",
+          "expected": "more can come back than is still out"
+        }
+      ]
+    },
+    {
+      "name": "design-upgraded-by-itself",
+      "file": "packages/customization/src/apply/line-stock.ts",
+      "claim": "A design gets part returns only when its owner’s change asks for them: were they added to every design, a saved or published one would change by itself.",
+      "original": "  if (patch.partReturns) {\n    const problem = addPartReturns(",
+      "replacement": "  if (patch.kind) {\n    const problem = addPartReturns(",
+      "test": {
+        "files": ["test/unit/line-stock-part-returns.test.ts"],
+        "namePattern": "^RETURN-PART-2: a published design changes only by its owner’s own change$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-part-returns.test.ts",
+          "name": "RETURN-PART-2: a published design changes only by its owner’s own change",
+          "expected": "documentStock/v3"
+        }
+      ]
+    },
+    {
+      "name": "order-quietly-closed",
+      "file": "packages/postgres-provider/src/line-stock-owed.ts",
+      "claim": "Only goods a person said are not sent again lower what is owed: were every return read so, the one to be sent again would never be owed.",
+      "original": "  if (said.rows[0]?.answer !== answer.no) return [];\n",
+      "replacement": "  if (said.rows[0]?.answer === undefined) return [];\n",
+      "test": {
+        "files": ["test/postgres/put-back-part.test.ts"],
+        "namePattern": "^RETURN-PART-2: part of a slip comes back, is sent again or not, and may be set aside$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/put-back-part.test.ts",
+          "name": "1 goes to a place that is not offered and is sent again from the shelf",
+          "expected": "goods that are to be sent again are not owed"
+        }
+      ]
+    },
+    {
+      "name": "put-back-unanswered",
+      "file": "packages/postgres-provider/src/line-stock-draft.ts",
+      "claim": "“Send them again?” is answered by a person: were a missing answer accepted, it would be stored as “No” and the order closed for those goods without a word.",
+      "original": "  if (own && machines.back.sendAgain && input.back?.sendAgain === undefined)\n",
+      "replacement": "  if (own && !machines.back.sendAgain && input.back?.sendAgain === undefined)\n",
+      "test": {
+        "files": ["test/postgres/put-back-part.test.ts"],
+        "namePattern": "^RETURN-PART-2: part of a slip comes back, is sent again or not, and may be set aside$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/put-back-part.test.ts",
+          "name": "more than is out, nothing, no answer and an offered place are refused in words",
+          "expected": "not refused"
+        },
+        {
+          "file": "test/postgres/put-back-part.test.ts",
+          "name": "2 come back and are not sent again: the order says so and asks for nothing",
+          "expected": "A stock slip is waiting. Confirm or discard it first."
+        },
+        {
+          "file": "test/postgres/put-back-part.test.ts",
+          "name": "1 goes to a place that is not offered and is sent again from the shelf",
+          "expected": "A stock slip is waiting. Confirm or discard it first."
+        },
+        {
+          "file": "test/postgres/put-back-part.test.ts",
+          "name": "no quantities is everything still out, and then nothing more comes back",
+          "expected": "A stock slip is waiting. Confirm or discard it first."
+        },
+        {
+          "file": "test/postgres/put-back-part.test.ts",
+          "name": "the pages ask, show and say the same",
+          "expected": "2 !== 3"
+        }
+      ]
+    },
+    {
+      "name": "damaged-offered-for-sale",
+      "file": "packages/postgres-provider/src/document-stock.ts",
+      "claim": "Goods set aside go only to a place whose stock is not offered: were a usable place accepted, they would count as available and be sold.",
+      "original": "  if (row.status === null || row.status === ns + ':option.' + OFFERED_STATUS)\n",
+      "replacement": "  if (row.status === null && row.status === ns + ':option.' + OFFERED_STATUS)\n",
+      "test": {
+        "files": ["test/postgres/put-back-part.test.ts"],
+        "namePattern": "^RETURN-PART-2: part of a slip comes back, is sent again or not, and may be set aside$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/put-back-part.test.ts",
+          "name": "more than is out, nothing, no answer and an offered place are refused in words",
+          "expected": "not refused"
+        },
+        {
+          "file": "test/postgres/put-back-part.test.ts",
+          "name": "2 come back and are not sent again: the order says so and asks for nothing",
+          "expected": "A stock slip is waiting. Confirm or discard it first."
+        },
+        {
+          "file": "test/postgres/put-back-part.test.ts",
+          "name": "1 goes to a place that is not offered and is sent again from the shelf",
+          "expected": "A stock slip is waiting. Confirm or discard it first."
+        },
+        {
+          "file": "test/postgres/put-back-part.test.ts",
+          "name": "no quantities is everything still out, and then nothing more comes back",
+          "expected": "A stock slip is waiting. Confirm or discard it first."
+        },
+        {
+          "file": "test/postgres/put-back-part.test.ts",
+          "name": "the pages ask, show and say the same",
+          "expected": "2 !== 3"
+        }
+      ]
+    },
+    {
+      "name": "set-aside-never-held",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "claim": "Goods set aside are never held for the record: were they, the order would keep damaged stock instead of good stock.",
+      "original": "                  .filter((line) => !line.returnPlace)\n",
+      "replacement": "                  .filter((line) => line.returnPlace ?? true)\n",
+      "test": {
+        "files": ["test/postgres/put-back-upgrade.test.ts"],
+        "namePattern": "^RETURN-PART-2: a published design puts back parts only once its owner chose it$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/put-back-upgrade.test.ts",
+          "name": "the hold is as it was: what comes back to the shelf is held for the order again, what is set aside never is",
+          "expected": "goods set aside were held for the order"
+        }
+      ]
+    },
+    {
+      "name": "return-place-unconfirmed",
+      "file": "db/migrations/0246_document_stock_return_place.sql",
+      "claim": "The database puts returned goods elsewhere only when the confirmed return names that place: were any place accepted, stock would move without a review.",
+      "original": "(src.item_id,coalesce(place,src.location_id),src.base_unit_id,src.cost_object_entity_id,src.cost_object_record_id,src.source_line_entity_id,src.source_line_id)\n",
+      "replacement": "(src.item_id,NEW.location_id,src.base_unit_id,src.cost_object_entity_id,src.cost_object_record_id,src.source_line_entity_id,src.source_line_id)\n",
+      "test": {
+        "files": ["test/postgres/document-stock-part-return-rule.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-part-return-rule.test.ts",
+          "name": "a return is of the movement it names",
+          "expected": "location_id"
+        }
+      ]
+    },
+    {
+      "name": "no-closes-what-was-not-owed",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "claim": "“No, they are no longer owed” closes only what the order still owed: were everything that came back closed, an order lowered first and raised again would never owe, offer or demand those goods.",
+      "original": "  owed <= 0n ? 0n : owed < back ? owed : back;\n",
+      "replacement": "  owed <= 0n ? back : back;\n",
+      "test": {
+        "files": ["test/postgres/put-back-owed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/put-back-owed.test.ts",
+          "name": "the order is lowered first, then the goods come back",
+          "expected": "Nothing on this record is left to take from stock"
+        },
+        {
+          "file": "test/postgres/put-back-owed.test.ts",
+          "name": "the goods come back first, then the order is lowered",
+          "expected": "a return closed goods the order did not owe"
+        },
+        {
+          "file": "test/postgres/put-back-owed.test.ts",
+          "name": "different answers, and a raise between two returns",
+          "expected": "a return closed goods the order did not owe"
+        },
+        {
+          "file": "test/postgres/put-back-owed.test.ts",
+          "name": "only a part of what comes back was still owed",
+          "expected": "a return closed goods the order did not owe"
+        },
+        {
+          "file": "test/postgres/put-back-owed.test.ts",
+          "name": "drafted before the order changes and confirmed after: what is owed then decides",
+          "expected": "a return closed goods the order did not owe"
+        }
+      ]
+    },
+    {
+      "name": "lowered-line-keeps-it-closed",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "A line lowered after a “No” gives up what it had closed: were it kept, a raise back to the old quantity would owe nothing and nobody would be told.",
+      "original": "  if (!closesLinesOf(catalog, entity.entityId)) return;\n",
+      "replacement": "  if (!closesLinesOf(catalog, '')) return;\n",
+      "test": {
+        "files": ["test/postgres/put-back-owed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/put-back-owed.test.ts",
+          "name": "the goods come back first, then the order is lowered",
+          "expected": "a return closed goods the order did not owe"
+        },
+        {
+          "file": "test/postgres/put-back-owed.test.ts",
+          "name": "different answers, and a raise between two returns",
+          "expected": "a return closed goods the order did not owe"
+        }
+      ]
+    },
+    {
+      "name": "used-part-returns-rolled-back",
+      "file": "db/migrations/0247_part_return_rollback.sql",
+      "claim": "The live release never goes back to a design that reads a return of a part as the whole slip: were it to, 5 of 7 with the customer would read as back and be owed again.",
+      "original": "  IF found.confirmed+found.waiting>0 THEN\n",
+      "replacement": "  IF found.confirmed+found.waiting<0 THEN\n",
+      "test": {
+        "files": ["test/postgres/put-back-rollback-used.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/put-back-rollback-used.test.ts",
+          "name": "a return of 2 of 7, confirmed after the check and before the switch: the switch itself refuses",
+          "expected": "the switch went through although a return used the change"
+        },
+        {
+          "file": "test/postgres/put-back-rollback-used.test.ts",
+          "name": "after 2 of 7 came back it is refused, and nothing is read otherwise",
+          "expected": "the whole slip reads as back"
+        }
+      ]
+    }
+  ]
+}

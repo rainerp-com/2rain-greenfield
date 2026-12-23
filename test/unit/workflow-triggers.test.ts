@@ -1,4 +1,5 @@
 import { releaseVerificationBinding } from '../../packages/postgres-provider/src/release-verification-service.js';
+import { withoutNumberInputs } from '../helpers/without-line-numbers.js';
 import { workflowServingBindingsMatch } from '../../packages/postgres-provider/src/request-runtime-view-service.js';
 import { engineTransitionMoves } from '../../packages/canonical-model/src/engine-transition-moves.js';
 import {
@@ -87,7 +88,10 @@ import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-fil
 
 type Json = Record<string, unknown>;
 const file = 'apps/web/release/app.authored.json';
-const base: Json = JSON.parse(readFileSync(file, 'utf8'));
+// LOT-SERIAL-2: without the later rung the shipped number inputs need.
+const base: Json = withoutNumberInputs(
+  JSON.parse(readFileSync(file, 'utf8')) as Json,
+);
 delete base.staffRoles;
 const tip = parseCompiledApplication(
   readCompiledRelease('apps/web/release/app.compiled'),
@@ -1105,7 +1109,7 @@ test('an open-item machine admits all ten bound moves, and offers every source f
     grants: { queries: [], operations: [] },
   };
   const compiled = compileOpenItems(
-    { ...authored, workflows: [workflow] },
+    withoutNumberInputs({ ...authored, workflows: [workflow] }),
     bindings,
   );
   assert.ok(

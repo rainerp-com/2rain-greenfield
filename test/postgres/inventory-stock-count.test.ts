@@ -607,7 +607,7 @@ test('stock-count expected: a stale expected is refused and posts nothing, and a
             service.postStockCount(context, actor, twice, admission),
           ),
         'INVENTORY_POSTING_INPUT_INVALID',
-        /a stock count names each item once/u,
+        /a stock count names each item, or each of its numbers, once/u,
         'deleting the one-line-per-item rule must let one item be counted twice',
       );
       assert.equal(

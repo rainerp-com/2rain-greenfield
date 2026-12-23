@@ -1,4 +1,4 @@
-import type { BillingPlan } from './billing.js';
+import { hasBillingPriceReached, type BillingPlan } from './billing.js';
 import {
   BillingReviewRefusal,
   type BillingQuoteEvidence,
@@ -70,6 +70,10 @@ export interface BillingSourceFence {
    * from, kept only when the lines' own dates do not say it (`agreedStartOf`):
    * where no start moved a line stores what it always did. Never compared. */
   readonly agreedAt?: string | undefined;
+  /** BILL-AT-CAP-1: on a drafted time line of a rule that also bills once its
+   * price is reached. Its periods are shorter than those of the same rule
+   * without that. Kept with the line, never compared. */
+  readonly reached?: true | undefined;
 }
 
 /** A start live lines were counted from, and how far time was billed on it. */
@@ -395,6 +399,8 @@ export type BillingChargeSet =
  * the positive differences only: a negative difference is a credit (s4a),
  * never a negative line, so it refuses the whole Generate and stays visible.
  * Nothing positive and no closed cycle means nothing is written.
+ * BILL-AT-CAP-1: `overBilled` says the review states itself how much too much
+ * is billed. That is shown and nothing is refused, so other charges go on.
  */
 export function chargeSetOf(
   lines: readonly BillingQuoteLine[],
@@ -402,8 +408,11 @@ export function chargeSetOf(
   coverage: BillingCoverage,
   current: BillingSourceFence,
   service: { readonly start: string; readonly owed: OwedThrough },
+  overBilled = false,
 ): BillingChargeSet {
-  const negative = lines.filter((line) => BigInt(line.differenceCents) < 0n);
+  const negative = overBilled
+    ? []
+    : lines.filter((line) => BigInt(line.differenceCents) < 0n);
   if (negative.length)
     return {
       status: 'refused',
@@ -483,7 +492,7 @@ export function chargeSetOf(
       taxClassification: line.taxClassification,
     });
   }
-  if (!drafted.length && !closedCycle && !stale.length)
+  if (!drafted.length && (!closedCycle || overBilled) && !stale.length)
     return { status: 'nothingDue' };
   return {
     status: 'draft',
@@ -905,7 +914,9 @@ export function chargedBefore<Charge extends RecordCharge>(
  * `pricedAt`, a line of any other window never does, so a rule rolled back and
  * made again under its own name is seen here although its plan and component
  * IDs are the same. Its prices are other prices: an issued line refuses, a
- * draft line is drafted again.
+ * draft line is drafted again. BILL-AT-CAP-1: a rule that also bills once its
+ * price is reached is another form too. It has price lists of its own, and
+ * the periods it billed can be shorter than those of the rule without it.
  */
 export function otherFormLines<
   L extends Pick<BillingCoverageLine, 'componentId' | 'released' | 'fence'>,
@@ -913,6 +924,7 @@ export function otherFormLines<
   lines: readonly L[],
   plan: {
     readonly pricingWindow?: string | undefined;
+    readonly schedule?: object | undefined;
     readonly components: readonly {
       readonly id: string;
       readonly kind: string;
@@ -922,11 +934,13 @@ export function otherFormLines<
   const time = new Set(
     plan.components.filter((c) => c.kind === 'time').map((c) => c.id),
   );
+  const reached = hasBillingPriceReached(plan);
   return lines.filter(
     (line) =>
       !line.released &&
       (plan.pricingWindow === 'serviceTerm'
-        ? time.has(line.componentId) && !line.fence.pricedAt
+        ? time.has(line.componentId) &&
+          (!line.fence.pricedAt || !!line.fence.reached !== reached)
         : !!line.fence.pricedAt),
   );
 }

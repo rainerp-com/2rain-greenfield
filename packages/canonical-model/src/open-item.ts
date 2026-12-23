@@ -23,6 +23,11 @@ import type {
   OpenItemApplicationDeclaration,
   OpenItemDeclaration,
 } from './open-item-schema.js';
+import {
+  bindReturnedGoods,
+  PRICE_DIFFERENCE_ROLE,
+  returnedGoodsBinding,
+} from './open-item-returned-goods.js';
 
 /**
  * OPEN-ITEM-1: the order-free open-item core (design note v2 and its binding
@@ -95,6 +100,24 @@ export const TARGET_ISSUE_BINDING_VERSION = 'openItem.issueApply/v2' as const;
  * release declaring it is refused below it.
  */
 export const LINE_COST_OBJECT_OPERATION_READER = 130;
+
+/**
+ * MARK-SENT-1: a declared choice about "Mark as sent". A runtime below this
+ * rung does not know the key and would refuse the catalog, so a release
+ * declaring it is refused below it. Absent, every byte is as before.
+ */
+export const DOCUMENT_SENDING_OPERATION_READER = 153;
+
+/** True when any open-item type states whether its documents are marked. */
+export function declaresDocumentSending(definition: unknown): boolean {
+  return (
+    isRecord(definition) &&
+    Array.isArray(definition.openItems) &&
+    definition.openItems.some(
+      (item) => isRecord(item) && item.sending !== undefined,
+    )
+  );
+}
 
 /** True when any open-item posting rule carries its lines' record link. */
 export function declaresLineCostObject(definition: unknown): boolean {
@@ -264,7 +287,12 @@ export function holdsMoney(
     { bindingVersion: 'openItem.issueApply/v2' }
   >,
 ): boolean {
-  const role = binding.issue.item.posting?.counterRole;
+  return isHeldMoney(binding.issue.item);
+}
+
+/** The document itself records money held: it goes to nobody. */
+export function isHeldMoney(item: OpenItemTypeBinding): boolean {
+  const role = item.posting?.counterRole;
   return (
     role?.allowedRoleIds.length === 1 &&
     role.allowedRoleIds[0] === HELD_MONEY_ROLE
@@ -407,6 +435,7 @@ const itemBinding = z.strictObject({
       uses: z.array(creditUseBinding).max(128),
     })
     .optional(),
+  returned: returnedGoodsBinding(id).optional(),
   posting: z
     .strictObject({
       id,
@@ -443,6 +472,7 @@ const itemBinding = z.strictObject({
     start: z.int().min(1).max(1_000_000_000),
   }),
   scale: z.int().min(0).max(18),
+  sending: z.enum(['marked', 'notMarked']).optional(),
 });
 export type OpenItemTypeBinding = z.infer<typeof itemBinding>;
 
@@ -945,7 +975,12 @@ export function bindOpenItems(
     if (
       new Set(role.allowedRoleIds).size !== role.allowedRoleIds.length ||
       !role.allowedRoleIds.includes(role.defaultRoleId) ||
-      role.allowedRoleIds.some((id) => !counterRoles.has(id))
+      role.allowedRoleIds.some(
+        (id) =>
+          !counterRoles.has(id) &&
+          // SUPPLIER-CREDIT-1: only a credit for goods sent back.
+          !(id === PRICE_DIFFERENCE_ROLE && item.returned),
+      )
     )
       return reject(
         'Counter roles must be distinct known non-control, non-tax roles and include the default.',
@@ -1528,6 +1563,7 @@ export function bindOpenItems(
         start: numbering.start,
       },
       scale: scale!,
+      ...(item.sending === undefined ? {} : { sending: item.sending }),
     };
     bound.set(item.entityId, binding);
     // OO-2a: the original gross is written only by the carry-in.
@@ -1669,6 +1705,26 @@ export function bindOpenItems(
         uses,
       },
     };
+    bound.set(item.entityId, binding);
+    operationBindings.set(item.issue.operationId, {
+      bindingVersion: 'openItem.issue/v2',
+      item: binding,
+    });
+  }
+
+  // SUPPLIER-CREDIT-1: bound once every item type is: a credit for goods sent
+  // back reads the bill types of the same suppliers.
+  for (const item of items) {
+    if (!item.returned) continue;
+    const goods = bindReturnedGoods(
+      v6,
+      item,
+      bound,
+      postingFloor >= MAPPED_POSTING_OPERATION_READER,
+    );
+    if (typeof goods === 'string')
+      return refuse('$.openItems.returned', item.entityId, goods);
+    const binding = { ...bound.get(item.entityId)!, returned: goods };
     bound.set(item.entityId, binding);
     operationBindings.set(item.issue.operationId, {
       bindingVersion: 'openItem.issue/v2',

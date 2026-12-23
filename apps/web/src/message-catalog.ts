@@ -424,6 +424,17 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
     sentence: 'Not enough stock',
     subject: 'refusalCode',
   },
+  // LOT-SERIAL-2: the stock kernel refused the lot or serial number of a line.
+  OPERATION_TRACKING_NUMBER: {
+    consequence: 'blocking',
+    detail:
+      'An item followed by lot or serial number moves only under its number: every line names one, a serial moves one piece at a time and is in one place only, and an item that is not followed has none. Nothing was moved.',
+    nextAction:
+      'Check the item and the number on each line, then try again. If the company does not follow lots and serial numbers yet, its owner turns that on first.',
+    placements: ['page'],
+    sentence: 'The lot or serial number does not fit',
+    subject: 'refusalCode',
+  },
   // PARTS-FROM-STOCK: a slip of the record's lines waits for a person to
   // take or discard it, so the lines and the record's step cannot change.
   OPERATION_SLIP_WAITING: {
@@ -776,6 +787,7 @@ export const OPERATION_DIAGNOSTIC_CODES = Object.freeze([
   'OPERATION_SLIP_WAITING',
   'OPERATION_STOCK_NOT_PREPARED',
   'OPERATION_STOCK_SHORT',
+  'OPERATION_TRACKING_NUMBER',
   'OPERATION_UNAVAILABLE',
   'OPERATION_UNSUPPORTED',
   'OPERATION_WAITED_TOO_LONG',

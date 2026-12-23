@@ -1,4 +1,4 @@
-// postgres-suite: postgres-255 (estimate 190 s)
+// postgres-suite: postgres-259 (estimate 190 s)
 /**
  * RATE-START-1 (review B3), on PostgreSQL, through the Customize service a
  * person uses: a rule rolled back and made again under its own name, its time
@@ -19,7 +19,7 @@ import {
   example,
   openRollbackWorld,
   weekly,
-} from '../helpers/billing-remade-world.js';
+} from '../helpers/rate-remade-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -119,7 +119,7 @@ test(
                   );
                   assert.match(
                     pressed,
-                    /billing\.coverageUnknown: Nothing was drafted\. .*billed under an earlier form of this rule .*which priced it another way, .*Void the invoice that carries that charge \(take any payment or credit off it first\), then generate the charges again, or put the earlier billing rules back\./u,
+                    /billing\.coverageUnknown: Nothing was drafted\. .*billed under an earlier form of this rule .*which priced it another way, .*Void the invoice that carries that charge \(take any payment or credit off it first\), then generate the charges again at the prices of the rule as it is now\. Or put the earlier billing rules back, or bill the rest by hand\./u,
                   );
                 },
               );

@@ -1,5 +1,9 @@
 import { STATEMENT_SURFACE_READER } from '../../canonical-model/src/customer-statement.js';
 import {
+  STOCK_NUMBERS_SURFACE_READER,
+  takesStockNumbers,
+} from '../../canonical-model/src/stock-numbers.js';
+import {
   BOOKING_LIVE_SURFACE_READER,
   BOOKING_TASK_SURFACE_READER,
 } from '../../canonical-model/src/booking-binding-schema.js';
@@ -11,6 +15,8 @@ import {
   DOCGEN_TIME_SURFACE_READER,
   DOCGEN_PER_LINE_SURFACE_READER,
   DOCGEN_LINE_UNIT_SURFACE_READER,
+  DOCGEN_LINE_LINK_SURFACE_READER,
+  declaresGenerationLineLink,
   DOCGEN_SHORTFALL_SURFACE_READER,
   DOCGEN_SURFACE_READER,
   documentGenerationsOf,
@@ -1130,6 +1136,19 @@ export function lowerBaseProjectionPayloads(
       ),
     };
   }
+  // LOT-SERIAL-2: a Task whose rows take lot or serial numbers.
+  if (takesStockNumbers(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.requiredRuntimeCapability = {
+      ...surface.requiredRuntimeCapability,
+      minimumVersion: Math.max(
+        STOCK_NUMBERS_SURFACE_READER,
+        surface.requiredRuntimeCapability.minimumVersion,
+      ),
+    };
+  }
   // X5-DOCGEN: the declared generations ride the surface manifest, read by
   // the generate capability; the surface reader rises to rung 101.
   const generations = documentGenerationsOf(verificationPackageRevision);
@@ -1171,6 +1190,10 @@ export function lowerBaseProjectionPayloads(
           (g) => g.target.kind === 'create' && g.target.lines?.unit,
         )
           ? DOCGEN_LINE_UNIT_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // SUPPLIER-CREDIT-1: each new line links to the line it came from.
+        declaresGenerationLineLink(generations)
+          ? DOCGEN_LINE_LINK_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         // BILLABLE-SOURCES-1: a collect generation needs its reader.
         generations.some((g) => g.target.kind === 'collect')

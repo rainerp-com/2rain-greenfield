@@ -1,0 +1,299 @@
+{
+  "version": 1,
+  "packet": "LOT-SERIAL-1",
+  "entries": [
+    {
+      "name": "tracked-item-without-number",
+      "claim": "A tracked item's movement without a tracking number would post as untracked stock of a tracked item: stock nobody can issue by lot and a recall that misses it. The kernel refuses it under the item lock (INVENTORY_TRACKING_NUMBER_REQUIRED); deleting the refusal lets the missing-number post commit.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "  if (movement.trackingNumber === null)\n    throw postingError(\n      'INVENTORY_TRACKING_NUMBER_REQUIRED',",
+      "replacement": "  if (movement.trackingNumber === '\\u0000never')\n    throw postingError(\n      'INVENTORY_TRACKING_NUMBER_REQUIRED',",
+      "test": {
+        "files": ["test/postgres/stock-tracking.test.ts"],
+        "namePattern": "LOT-SERIAL-1 tracked stock"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking.test.ts",
+          "name": "LOT-SERIAL-1 required: a tracked item refuses a movement without a number",
+          "expected": "INVENTORY_TRACKING_NUMBER_REQUIRED was not refused"
+        }
+      ]
+    },
+    {
+      "name": "untracked-item-with-number",
+      "claim": "A tracking number on an untracked item would split its stock into identities its own documents cannot see. The kernel refuses it (INVENTORY_TRACKING_NUMBER_NOT_TRACKED); deleting the refusal lets it commit.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "  if (mode === 'none') {\n    if (movement.trackingNumber !== null)",
+      "replacement": "  if (mode === 'none') {\n    if (movement.trackingNumber === '\\u0000never')",
+      "test": {
+        "files": ["test/postgres/stock-tracking.test.ts"],
+        "namePattern": "LOT-SERIAL-1 tracked stock"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking.test.ts",
+          "name": "LOT-SERIAL-1 untracked: posts v1 as before and refuses a number",
+          "expected": "INVENTORY_TRACKING_NUMBER_NOT_TRACKED was not refused"
+        }
+      ]
+    },
+    {
+      "name": "negative-check-ignores-tracking",
+      "claim": "Issuing a lot that is not at the place (or more than the lot holds) would commit while the item as a whole has enough: a wrong quantity per lot. The per-identity projection includes the tracking number; projecting the running balance per (company, item, place) only, while still refusing a tracked negative, lets L-99 leave with 15 of other lots on hand.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "      const member = movement.trackingNumber ?? null;\n      const balance = (projected.get(member) ?? 0n) + movement.quantityScaled;\n      projected.set(member, balance);",
+      "replacement": "      const member = movement.trackingNumber ?? null;\n      const balance = (projected.get(null) ?? 0n) + movement.quantityScaled;\n      projected.set(null, balance);",
+      "test": {
+        "files": ["test/postgres/stock-tracking.test.ts"],
+        "namePattern": "LOT-SERIAL-1 tracked stock"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking.test.ts",
+          "name": "LOT-SERIAL-1 lot: a lot that is not there, or short, refuses though the item has enough",
+          "expected": "INVENTORY_STOCK_NEGATIVE was not refused"
+        }
+      ]
+    },
+    {
+      "name": "serial-received-twice",
+      "claim": "A unit-tracked number received twice (here, or at a second place while still on hand at the first) would show one serial as two units. The company-wide running projection refuses on-hand above one; removing the bound lets the duplicate commit.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "      if (onHand <= SCALED_ONE) continue;",
+      "replacement": "      continue;",
+      "test": {
+        "files": ["test/postgres/stock-tracking.test.ts"],
+        "namePattern": "LOT-SERIAL-1 tracked stock"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking.test.ts",
+          "name": "LOT-SERIAL-1 serial: received twice, here or elsewhere, or shipped twice, refuses",
+          "expected": "INVENTORY_TRACKING_UNIT_DUPLICATE was not refused"
+        }
+      ]
+    },
+    {
+      "name": "tracked-movement-stamped-v1",
+      "claim": "A movement carrying a tracking number stamped v1 would hide the era boundary ADR-0016 exists to declare. Stamping by the command's version instead of the member's presence commits v1 rows with numbers; the read-back accepts them because it compares against the plan, and the stamps the test reads from PostgreSQL differ.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "    stockDimensionSetVersion:\n      trackingNumberOf(line) === null ? command.stockDimensionSetVersion : 'v2',",
+      "replacement": "    stockDimensionSetVersion: command.stockDimensionSetVersion,",
+      "test": {
+        "files": ["test/postgres/stock-tracking.test.ts"],
+        "namePattern": "LOT-SERIAL-1 tracked stock"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking.test.ts",
+          "name": "LOT-SERIAL-1 stamp: a numbered movement is stamped v2",
+          "expected": "stamped v2, not v1"
+        }
+      ]
+    },
+    {
+      "name": "unit-quantity-not-one",
+      "claim": "A serial line moving half a unit passes both the on-hand-once bound and the negative check (0.5 is neither above one nor below zero), so the unit-quantity rule is its only guard: weakening it to refuse only zero lets +0.5 of a serial commit.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "    absolute(movement.quantityScaled) !== SCALED_ONE &&\n    !(counting",
+      "replacement": "    movement.quantityScaled === 0n &&\n    !(counting",
+      "test": {
+        "files": ["test/postgres/stock-tracking.test.ts"],
+        "namePattern": "LOT-SERIAL-1 tracked stock"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking.test.ts",
+          "name": "LOT-SERIAL-1 unit quantity: a serial line moves exactly one, never two or a half",
+          "expected": "INVENTORY_TRACKING_UNIT_QUANTITY was not refused"
+        }
+      ]
+    },
+    {
+      "name": "tracked-negative-follows-dial",
+      "claim": "A lot or serial must never go below zero whatever the company's negative-stock setting says. With the dial at allow, deleting the tracked-identity clause lets a lot be issued past what it holds.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "      if (member !== null || configuration.negativeStock === 'reject') {",
+      "replacement": "      if (configuration.negativeStock === 'reject') {",
+      "test": {
+        "files": ["test/postgres/stock-tracking.test.ts"],
+        "namePattern": "LOT-SERIAL-1 tracked stock"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking.test.ts",
+          "name": "LOT-SERIAL-1 dial: a tracked balance refuses below zero even when the company allows negative stock",
+          "expected": "INVENTORY_STOCK_NEGATIVE was not refused"
+        }
+      ]
+    },
+    {
+      "name": "command-number-not-the-reviewed-line",
+      "claim": "The command's tracking number must be the one the reviewed stock line holds under the header lock, so a caller (or a stale read) cannot post lot A against a line that says lot B. Treating the numbers as always equal lets the stale command commit.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "    enteredTrackingNumber(row.trackingNumber) === (line.trackingNumber ?? null)",
+      "replacement": "    true",
+      "test": {
+        "files": ["test/postgres/stock-tracking.test.ts"],
+        "namePattern": "LOT-SERIAL-1 tracked stock"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking.test.ts",
+          "name": "LOT-SERIAL-1 reviewed line: the command number must be the stored line number",
+          "expected": "INVENTORY_TRANSACTION_STATE_CONFLICT was not refused"
+        }
+      ]
+    },
+    {
+      "name": "partial-tracking-binding",
+      "claim": "A release declaring the tracking number on only some of item, movement and stock line would let a posting write a tracked movement the item or the document cannot see. Binding refuses it as storage invalid; without the all-or-none check the binding proceeds into a half-declared member.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "  if (!itemTracking || !movementTracking || !lineTracking)",
+      "replacement": "  if (itemTracking === undefined && itemTracking !== undefined)",
+      "test": {
+        "files": ["test/unit/stock-tracking-binding.test.ts"],
+        "namePattern": "partial tracking declaration"
+      },
+      "kills": [
+        {
+          "file": "test/unit/stock-tracking-binding.test.ts",
+          "name": "LOT-SERIAL-1: a partial tracking declaration is refused when the kernel binds storage",
+          "expected": "partial tracking declaration \\(no inventory_transaction_line_tracking_number\\) was not refused"
+        }
+      ]
+    },
+    {
+      "name": "kernel-door-closed",
+      "claim": "Until the owner turns on Track lots and serial numbers for a company, no movement there may carry a tracking number (the one-way door). Deleting the kernel's switch check lets a numbered movement post in a company whose switch is off.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "      if (open.rows[0]?.enabled !== true)\n        throw postingError(\n          'INVENTORY_TRACKING_SWITCH_OFF',",
+      "replacement": "      if (open.rows[0]?.enabled === ('never' as unknown))\n        throw postingError(\n          'INVENTORY_TRACKING_SWITCH_OFF',",
+      "test": {
+        "files": ["test/postgres/stock-tracking.test.ts"],
+        "namePattern": "LOT-SERIAL-1 tracked stock"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking.test.ts",
+          "name": "LOT-SERIAL-1 door, postings: no numbered movement posts in a company whose switch is off",
+          "expected": "INVENTORY_TRACKING_SWITCH_OFF was not refused"
+        }
+      ]
+    },
+    {
+      "name": "item-tracked-while-door-closed",
+      "claim": "No item may be given a tracking mode until a company has turned on Track lots and serial numbers. Deleting the item write path's switch check lets an item be set to By batch with the switch off.",
+      "file": "packages/postgres-provider/src/inventory-write-invariants.ts",
+      "original": "                if (open.rows[0]?.enabled !== true)\n                  return ITEM_TRACKING_SWITCH_OFF_REFUSAL;",
+      "replacement": "                if (open.rows[0]?.enabled === ('never' as unknown))\n                  return ITEM_TRACKING_SWITCH_OFF_REFUSAL;",
+      "test": {
+        "files": ["test/postgres/stock-tracking.test.ts"],
+        "namePattern": "LOT-SERIAL-1 tracked stock"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking.test.ts",
+          "name": "LOT-SERIAL-1 door, items: no item takes a tracking mode until the owner turns tracking on",
+          "expected": "item set to By batch while the switch is off was not refused"
+        }
+      ]
+    },
+    {
+      "name": "tracking-mode-changed-after-stock",
+      "claim": "Changing an item's Tracking once it has stock corrupts permanent rows (a serial on hand many times, a lot balance that is not there, untracked stock stranded). Removing the history guard lets a By batch item with stock become Not tracked.",
+      "file": "packages/postgres-provider/src/inventory-write-invariants.ts",
+      "original": "              return used.rows[0]?.used === true\n                ? ITEM_TRACKING_FIXED_REFUSAL\n                : null;",
+      "replacement": "              return used.rows[0]?.used === ('never' as unknown)\n                ? ITEM_TRACKING_FIXED_REFUSAL\n                : null;",
+      "test": {
+        "files": ["test/postgres/stock-tracking.test.ts"],
+        "namePattern": "LOT-SERIAL-1 tracked stock"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking.test.ts",
+          "name": "LOT-SERIAL-1 mode fixed: Tracking cannot change once the item has stock history",
+          "expected": "By batch with stock to none was not refused"
+        }
+      ]
+    },
+    {
+      "name": "history-mode-mismatch-posts",
+      "claim": "If an item's mode ever disagrees with its stock history (a mode written past the write path), the kernel must post nothing. Deleting its fail-closed check lets an unnumbered movement post for an item whose stock carries numbers.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "    if (row.numbered !== null && row.numbered !== (mode !== 'none'))",
+      "replacement": "    if (row.numbered === ('never' as unknown))",
+      "test": {
+        "files": ["test/postgres/stock-tracking.test.ts"],
+        "namePattern": "LOT-SERIAL-1 tracked stock"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking.test.ts",
+          "name": "LOT-SERIAL-1 history mismatch: the kernel refuses when an item mode and its stock history disagree",
+          "expected": "INVENTORY_TRACKING_HISTORY_MISMATCH was not refused"
+        }
+      ]
+    },
+    {
+      "name": "tracking-number-not-canonical",
+      "claim": "S-001, s-001, a zero-width spelling and a full-width one must be one stock; otherwise one serial is on hand several times and a lot splits. Storing the number as typed instead of its canonical form splits the five spellings.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "    ? canonicalStockTrackingNumber(line.trackingNumber)\n    : null;",
+      "replacement": "    ? line.trackingNumber\n    : null;",
+      "test": {
+        "files": ["test/postgres/stock-tracking.test.ts"],
+        "namePattern": "LOT-SERIAL-1 tracked stock"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking.test.ts",
+          "name": "LOT-SERIAL-1 canonical: case, width, zero-width and spacing variants are one number",
+          "expected": "five spellings are one stock under its canonical number"
+        },
+        {
+          "file": "test/postgres/stock-tracking.test.ts",
+          "name": "LOT-SERIAL-2 reconciliation: a movement under another number than its line is found",
+          "expected": "the typed form is the same"
+        }
+      ]
+    },
+    {
+      "name": "serial-transfer-in-leg-first",
+      "claim": "A transfer's in leg sorts before its out leg on the frozen order, so counting the posting's legs in that order makes every serial transfer refuse as on hand twice. The on-hand-once bound counts the out leg first; reverting to the frozen order refuses a legitimate serial move.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "    ].toSorted(compareTrackedUnitEntries);",
+      "replacement": "    ].toSorted(compareInventoryMovementOrderEntries);",
+      "test": {
+        "files": ["test/postgres/stock-tracking.test.ts"],
+        "namePattern": "LOT-SERIAL-1 tracked stock"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking.test.ts",
+          "name": "LOT-SERIAL-1 serial transfer: a serial moves between places",
+          "expected": "would be on hand more than once"
+        }
+      ]
+    },
+    {
+      "name": "hold-on-tracked-item",
+      "claim": "A hold carries no tracking number yet, so a hold on a lot- or serial-tracked item would be placed, its shipment would then refuse, and the live hold would block that item's other movements at the place. The reserve path refuses it; deleting the refusal places the hold.",
+      "file": "packages/postgres-provider/src/fulfillment-lifecycle.ts",
+      "original": "  if (followed && held === null)",
+      "replacement": "  if (followed && held === '')",
+      "test": {
+        "files": ["test/postgres/stock-tracking.test.ts"],
+        "namePattern": "LOT-SERIAL-1 tracked stock"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking.test.ts",
+          "name": "LOT-SERIAL-1 hold: a hold on a tracked item is refused until holds name a number",
+          "expected": "INVENTORY_TRACKING_NUMBER_REQUIRED was not refused for a hold"
+        }
+      ]
+    }
+  ]
+}

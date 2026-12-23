@@ -172,7 +172,7 @@
         {
           "file": "test/unit/early-out.test.ts",
           "name": "a rule that chose nothing keeps its bytes, and an older program refuses one that chose",
-          "expected": "54 !== 154"
+          "expected": "54 !== 165"
         }
       ]
     },

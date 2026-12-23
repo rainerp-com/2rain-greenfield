@@ -96,6 +96,7 @@ export type OperationMessageRef =
         | 'OPERATION_SLIP_WAITING'
         | 'OPERATION_STOCK_NOT_PREPARED'
         | 'OPERATION_STOCK_SHORT'
+        | 'OPERATION_TRACKING_NUMBER'
       >;
       readonly subject?: undefined;
     }
@@ -106,7 +107,8 @@ export type OperationMessageRef =
         | 'OPERATION_REFUSED'
         | 'OPERATION_SLIP_WAITING'
         | 'OPERATION_STOCK_NOT_PREPARED'
-        | 'OPERATION_STOCK_SHORT';
+        | 'OPERATION_STOCK_SHORT'
+        | 'OPERATION_TRACKING_NUMBER';
       readonly subject: string;
     };
 
@@ -118,6 +120,7 @@ type SubjectlessOperationDiagnosticCode = Exclude<
   | 'OPERATION_SLIP_WAITING'
   | 'OPERATION_STOCK_NOT_PREPARED'
   | 'OPERATION_STOCK_SHORT'
+  | 'OPERATION_TRACKING_NUMBER'
 >;
 
 const OPERATION_ERROR_MESSAGE_CODES: Readonly<
@@ -203,6 +206,8 @@ export function operationMessageRef(error: unknown): OperationMessageRef {
     // The refusal code stays the message's subject, as for any refusal.
     if (error.code === 'INVENTORY_STOCK_NEGATIVE')
       return { code: 'OPERATION_STOCK_SHORT', subject: error.code };
+    if (error.code.startsWith('INVENTORY_TRACKING_'))
+      return { code: 'OPERATION_TRACKING_NUMBER', subject: error.code };
     if (error.code === 'LINE_STOCK_SLIP_WAITING')
       return { code: 'OPERATION_SLIP_WAITING', subject: error.code };
     if (error.code === 'LINE_STOCK_DRAFT_REFUSED')

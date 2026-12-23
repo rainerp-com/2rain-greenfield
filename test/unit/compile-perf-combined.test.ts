@@ -80,7 +80,9 @@ test('COMPILE-PERF-3: the combined rental, repair and distribution application',
       ].map(count),
       // FIXED-ASSETS-WIRING-1: four Tasks and three permissions in the base.
       // SUPPLIER-RETURN-1: goods_receipt_return and its own permission.
-      [71, 433, 218, 389, 323, 433],
+      // LOT-SERIAL-2: Tracking on Item, the number on the movement, on four
+      // supplied stock lines and on a hold, and on the chain's own slip line.
+      [71, 441, 218, 389, 323, 433],
     );
   });
 

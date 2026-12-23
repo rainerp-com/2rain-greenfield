@@ -87,6 +87,8 @@ interface InventoryDraftBinding {
     lineNumber: string;
     quantity: string;
     toLocationId: string;
+    /** LOT-SERIAL-1: absent on a release from before the tracking member. */
+    trackingNumber: string | null;
     unitId: string;
   }>;
   readonly lineTransactionColumn: string;
@@ -104,6 +106,8 @@ interface HydratedAdjustmentDraft {
     readonly lineNumber: string;
     readonly quantity: string;
     readonly toLocationId: string | null;
+    /** LOT-SERIAL-1: the stored line's lot or serial, when it has one. */
+    readonly trackingNumber: string | null;
     readonly transactionLineId: string;
     readonly unitId: string;
   }>[];
@@ -736,6 +740,7 @@ function adjustmentLines(draft: HydratedAdjustmentDraft) {
         locationId,
         quantityDelta: line.quantity,
         sourceLine: line.lineNumber,
+        ...trackingOf(line),
         transactionLineId: line.transactionLineId,
         unitId: line.unitId,
       });
@@ -767,11 +772,19 @@ function transferLines(draft: HydratedAdjustmentDraft) {
         quantity: line.quantity,
         sourceLine: line.lineNumber,
         toLocationId: line.toLocationId,
+        ...trackingOf(line),
         transactionLineId: line.transactionLineId,
         unitId: line.unitId,
       });
     }),
   );
+}
+
+/** LOT-SERIAL-1: an untracked line keeps the command shape it always had. */
+function trackingOf(line: { readonly trackingNumber: string | null }) {
+  return line.trackingNumber === null
+    ? {}
+    : { trackingNumber: line.trackingNumber };
 }
 
 function reasonCode(draft: HydratedAdjustmentDraft): string | null {
@@ -959,6 +972,7 @@ async function hydrateInventoryDraft(
               ${quoted(binding.lineFields.lineNumber)}::text AS "lineNumber",
               ${quoted(binding.lineFields.quantity)}::text AS "quantity",
               ${quoted(binding.lineFields.toLocationId)}::text AS "toLocationId",
+              ${binding.lineFields.trackingNumber ? quoted(binding.lineFields.trackingNumber) : 'NULL::text'} AS "trackingNumber",
               ${quoted(binding.lineFields.unitId)} AS "unitId"
          FROM ${table(binding.line)}
         WHERE tenant_id = $1 AND environment_id = $2
@@ -992,6 +1006,13 @@ async function hydrateInventoryDraft(
               lineNumber: requiredText(line.lineNumber, 'line.lineNumber'),
               quantity: canonicalDecimal(line.quantity, 'line.quantity'),
               toLocationId: nullableUuid(line.toLocationId),
+              // LOT-SERIAL-1: a cleared field (empty or blank) is no number,
+              // so an untracked line never refuses as a malformed one.
+              trackingNumber:
+                line.trackingNumber === null ||
+                String(line.trackingNumber).trim() === ''
+                  ? null
+                  : String(line.trackingNumber),
               transactionLineId: requiredUuid(
                 line.recordId,
                 'line.transactionLineId',
@@ -1065,6 +1086,13 @@ function inventoryDraftBinding(
         line,
         'inventory_transaction_line_to_location_id',
       ),
+      trackingNumber: line.columns.some((column) =>
+        column.canonicalFieldId.endsWith(
+          ':field.inventory_transaction_line_tracking_number',
+        ),
+      )
+        ? physicalField(line, 'inventory_transaction_line_tracking_number')
+        : null,
       unitId: physicalField(line, 'inventory_transaction_line_unit_id'),
     }),
     lineTransactionColumn: safeIdentifier(

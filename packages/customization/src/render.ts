@@ -1,3 +1,5 @@
+import { PART_RETURNS_SENTENCE } from '../../canonical-model/src/line-stock.js';
+import { chargeStagesSentence } from './charge-stages.js';
 import {
   BY_NAME_COPIES_SENTENCE,
   BY_NAME_SENTENCE,
@@ -56,9 +58,10 @@ import {
   type BookingOperationBinding,
 } from '@north-star/canonical-model';
 import type { RecordTemplateBinding } from '@north-star/canonical-model';
-import type {
-  BillingPlan,
-  BillingSchedule,
+import {
+  hasBillingPriceReached,
+  type BillingPlan,
+  type BillingSchedule,
 } from '../../canonical-model/src/billing.js';
 import type {
   MeasureRevision,
@@ -120,7 +123,10 @@ import type {
 } from '../../canonical-model/src/formula-validation.js';
 import type { ReleaseDiffEnvelope } from '@north-star/compiler';
 import { EARLY_START_EFFECTS } from './early-start-words.js';
-import { PRICING_WINDOW_WORDS } from './pricing-window-words.js';
+import {
+  PRICE_REACHED_WORDS,
+  PRICING_WINDOW_WORDS,
+} from './pricing-window-words.js';
 import { sharedNamesOpens } from './shared-name-words.js';
 
 /**
@@ -136,6 +142,17 @@ export const RENDERED_DIFF_VERSION =
 type Json = Record<string, unknown>;
 
 export interface DiffDefinition extends LayoutDefinition {
+  readonly openItems?:
+    | readonly {
+        readonly entityId: string;
+        readonly returned?:
+          | {
+              readonly returnRelationId: string;
+              readonly quantityFieldId: string;
+            }
+          | undefined;
+      }[]
+    | undefined;
   readonly resolvedValues?:
     | readonly {
         readonly entityId: string;
@@ -551,6 +568,7 @@ export function renderReleaseDiff(input: {
           .map(([period, slot]) => `${period} at “${slot}”`)
           .join(', ');
         terms =
+          (hasBillingPriceReached(plan) ? `${PRICE_REACHED_WORDS} ` : '') +
           `Best price across ${offers} in ${plan.pricingWindow === 'serviceTerm' ? 'one continuous' : `each ${plan.pricingWindow === 'fourWeek' ? '4-week' : plan.pricingWindow}`} window. Tail policy ${c.partialTime}.` +
           (plan.pricingWindow === 'serviceTerm' ||
           (Object.keys(c.rates).length > 1 &&
@@ -827,6 +845,15 @@ export function renderReleaseDiff(input: {
       lines.push(
         `${entityLabel(to, rule.openItemEntityId)} uses "${label(stock.itemFieldId)}" for the product, "${label(stock.receiptLink)}" for the receipt and "${fieldLabel(to, stock.quantityFieldId)}" for the quantity.`,
         'The default account is Expense. Companies using stock accounting cannot post stock lines to Expense.',
+      );
+      continue;
+    }
+    const goods = to.openItems?.find(
+      (i) => i.entityId === rule.openItemEntityId,
+    )?.returned;
+    if (goods) {
+      lines.push(
+        `${entityLabel(to, rule.openItemEntityId)} credits goods that went back after the supplier billed them. Each credit names one return through "${relationLabel(to, goods.returnRelationId)}", each line one of its lines and a "${fieldLabel(to, goods.quantityFieldId)}", never more than went back. Issuing it debits payables with the amount credited and clears what the goods were booked at; what is between them goes to Price difference. No other document can use that account.`,
       );
       continue;
     }
@@ -2641,6 +2668,17 @@ function billingBindingSentence(
     parts.push(
       `Once this is live and priced, “${generate}” on an existing “${billedLabel}” drafts these charges for its earlier dates too.${billedBefore}`,
     );
+  // BOOKED-STAGES-1: where Generate is limited to stages, its approver reads it.
+  const stages =
+    generate &&
+    chargeStagesSentence(
+      to,
+      billed,
+      billedLabel,
+      generate,
+      generates?.precondition,
+    );
+  if (stages) parts.push(stages);
   if (beside.length) {
     const plans = (list: typeof beside) => listed(list.map((p) => `“${p.id}”`));
     parts.push(
@@ -2692,6 +2730,8 @@ function billingBindingSentence(
 }
 
 function billingScheduleText(schedule: BillingSchedule): string {
+  if (schedule.kind !== 'onServiceEnd' && schedule.orWhen)
+    return `${billingScheduleText({ ...schedule, orWhen: undefined })}, and as soon as the price of that period is reached`;
   switch (schedule.kind) {
     case 'onServiceEnd':
       return 'at service end';
@@ -2867,6 +2907,11 @@ function moveMeaningSentences(
   return lines;
 }
 
+/** What naming a staff role as the approver means; the booked record's form
+ * (BOOKED-STAGES-1) tells its author the same words the approver reads. */
+export const NAMED_APPROVER_WAITS =
+  "Only people given that role in the record's company can approve; while nobody holds it, requests wait, unless the owner is the only person who may approve. Anyone given that role before it could approve, or before this approval was last taken off, must be given it again: until then they cannot approve, and the owner cannot approve alone in their place.";
+
 /**
  * OWNER-APPROVER-1 (D2): who may approve is named authority, so every approval
  * put on, taken off, or given another approver, decider right, set of states
@@ -2953,9 +2998,7 @@ export function approvalSentences(
   const who = (definition: DiffDefinition, approval: Json) =>
     role(definition, approval) ?? right(definition, approval);
   const waits = (approval: Json) =>
-    approval.approver
-      ? " Only people given that role in the record's company can approve; while nobody holds it, requests wait, unless the owner is the only person who may approve. Anyone given that role before it could approve, or before this approval was last taken off, must be given it again: until then they cannot approve, and the owner cannot approve alone in their place."
-      : '';
+    approval.approver ? ` ${NAMED_APPROVER_WAITS}` : '';
   // APPROVAL-FORM-2 (S1): going live takes a retired right out of every
   // holder's role (0217); only the owner seat keeps it, and putting the
   // approval back returns it to nobody.
@@ -3298,7 +3341,9 @@ function unitStockSentences(from: DiffDefinition, to: DiffDefinition) {
     );
     const empty = emptyStockLinks(
       unit,
-      Object.values(roles)
+      Object.entries(roles)
+        .filter(([key]) => key !== 'trackingNumber')
+        .map(([, id]) => id)
         .filter(
           (id) =>
             def.relations?.find((r) => r.relationId === id)?.required !== true,
@@ -3310,6 +3355,13 @@ function unitStockSentences(from: DiffDefinition, to: DiffDefinition) {
       unit,
       empty,
       link: (key: string) => `“${label(roles[key]!)}”`,
+      // LOT-SERIAL-2: which of its fields is its own number.
+      number:
+        roles.trackingNumber === undefined
+          ? ''
+          : ` An item followed by lot or serial number moves under its “${String(
+              def.fields.find((f) => f.fieldId === roles.trackingNumber)?.label,
+            )}”.`,
     };
   };
   const out: string[] = [];
@@ -3319,7 +3371,7 @@ function unitStockSentences(from: DiffDefinition, to: DiffDefinition) {
       continue;
     const s = said(to, block);
     out.push(
-      `${old ? 'Changes what' : 'From now on,'} “${s.role}” ${old ? 'moves in stock: it' : 'also'} moves one of the ${s.unit}'s ${s.link('item')} from ${s.link('location')} to ${s.link('outLocation')}, and its return moves it back to where it left from. A person confirms the item and both places, and needs the permission to move this stock too. The value of stock does not change.${s.empty} ${old ? `This cannot go live while such a ${s.unit} is handed over under the old setting.` : `A ${s.unit} already handed over when this goes live is not moved: stock keeps counting it where it was, and its return moves no stock.`}`,
+      `${old ? 'Changes what' : 'From now on,'} “${s.role}” ${old ? 'moves in stock: it' : 'also'} moves one of the ${s.unit}'s ${s.link('item')} from ${s.link('location')} to ${s.link('outLocation')}, and its return moves it back to where it left from. A person confirms the item and both places, and needs the permission to move this stock too. The value of stock does not change.${s.number}${s.empty} ${old ? `This cannot go live while such a ${s.unit} is handed over under the old setting.` : `A ${s.unit} already handed over when this goes live is not moved: stock keeps counting it where it was, and its return moves no stock.`}`,
     );
   }
   for (const [id, block] of before)
@@ -3330,6 +3382,19 @@ function unitStockSentences(from: DiffDefinition, to: DiffDefinition) {
       );
     }
   return out;
+}
+
+/** RETURN-PART-2: the return this take uses states its own lines. */
+function partReturns(
+  definition: DiffDefinition,
+  take: Json | undefined,
+): boolean {
+  const back = (take?.lineStock as Json | undefined)?.return as
+    Json | undefined;
+  const posting = definition.operations?.find(
+    (o) => o.operationId === back?.returnOperation,
+  )?.documentPosting as Json | undefined;
+  return back !== undefined && posting?.lines !== undefined;
 }
 
 function lineStockSentences(
@@ -3364,6 +3429,35 @@ function lineStockSentences(
       continue;
     }
     if (
+      block?.bindingVersion === 'documentStock/v8' &&
+      !(from.operations ?? []).some(
+        (o) => o.operationId === operation.operationId,
+      )
+    ) {
+      const named = (entityId: unknown) =>
+        String(
+          to.entities.find((e) => e.entityId === entityId)?.label ?? entityId,
+        );
+      const byName =
+        ' The right to confirm it is given by name only: the owner holds it, and a role with every permission gets it only when it is given to that role by name.';
+      const blockOf = (id: unknown) =>
+        (to.operations ?? []).find((o) => o.operationId === id)
+          ?.documentPosting as Json | undefined;
+      const document = named((block.header as Json).entity);
+      if (block.effect === 'takeBack') {
+        const sent = blockOf(block.sendBackOperation);
+        out.push(
+          `A person confirms "${String(operation.label)}" on "${document}" to take goods of one "${named((sent?.header as Json | undefined)?.entity)}" in again, never more than still waits for the supplier's credit, at the cents they went back at. Confirmation debits inventory and credits the liability for goods received but not yet billed. Closed books refuse it.${byName}`,
+        );
+        continue;
+      }
+      const arrival = blockOf(block.receiveOperation);
+      out.push(
+        `A person confirms "${String(operation.label)}" on "${document}" to send goods of one "${named((arrival?.header as Json | undefined)?.entity)}" back to the supplier: the lines chosen, never more than is left of each, at the cost they were received at. With stock accounting, an administrator must enable this action once. Confirmation credits inventory and debits the liability for goods received but not yet billed. Goods the supplier has already billed then wait for the supplier's credit, and that bill can no longer be voided. It creates no credit and changes no bill. Closed books refuse it.${byName}`,
+      );
+      continue;
+    }
+    if (
       block?.bindingVersion !== 'documentStock/v3' ||
       block.effect !== 'issue'
     )
@@ -3391,6 +3485,14 @@ function lineStockSentences(
         out.push(
           `From now on, when stock accounting is on, each confirmed "${String(take.label)}" slip records its cost of sales on its "${host}", so the parts count in that ${host}'s profit; putting such a slip back reverses the cost on the same ${host}. Slips confirmed before this change keep the posting they had, and so do their put backs.`,
         );
+      // RETURN-PART-2: only by this change, never by another one.
+      if (
+        partReturns(to, take) &&
+        !partReturns(from, lineStockDraftOf(from, slip))
+      )
+        out.push(
+          `From now on part of a slip of a "${host}" can come back. ${PART_RETURNS_SENTENCE} What is back already stays back.`,
+        );
       continue;
     }
     const takeLabel = String(take.label);
@@ -3400,7 +3502,7 @@ function lineStockSentences(
         to.fields?.find((f) => f.fieldId === limit)?.label ?? limit,
       );
       out.push(
-        `Each slip takes up to "${label}" from each line of "${host}", never more than the quantity remaining. Enter a positive limit. Returning a slip puts back its full quantity.`,
+        `Each slip takes up to "${label}" from each line of "${host}", never more than the quantity remaining. Enter a positive limit.${partReturns(to, take) ? '' : ' Returning a slip puts back its full quantity.'}`,
       );
     }
     const guarded = (to.stateMachines ?? []).some(
@@ -3410,6 +3512,7 @@ function lineStockSentences(
       `Lines of "${host}" take stock: "${takeLabel}" offers what is still to take of every line with a stocked item, the person chooses how much per line, and a person confirms the slip before anything leaves stock. ${block.costing === 'movingAverage' ? 'Use moving average cost and keep the cost recorded for each issue.' : 'Quantity only, without cost.'}`,
       `While a slip waits, the lines of that ${host} cannot be changed${guarded ? ' and it cannot be moved back to where it started' : ''}. Nobody can make or change a slip by hand.`,
     );
+    if (partReturns(to, take)) out.push(PART_RETURNS_SENTENCE);
     // COST-OBJECT-SOURCES-1
     if (block.costObjectLink !== undefined)
       out.push(

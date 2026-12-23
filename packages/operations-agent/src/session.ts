@@ -8,6 +8,11 @@ import {
 import { readCalendarSelection } from '../../runtime/src/calendar-read.js';
 import type { SurfaceCalendar, SurfaceList } from '@north-star/canonical-model';
 import { templateCreateSurface } from '../../runtime/src/record-template-library.js';
+import {
+  DOCUMENT_SEND_REFUSALS,
+  documentSendNamed,
+  sendIsShown,
+} from '../../canonical-model/src/document-send.js';
 import { personFacingRefusal } from '../../runtime/src/refusal-sentences.js';
 import {
   availablePopups,
@@ -124,7 +129,9 @@ export type AgentRuntime = Pick<
   ComposedApplicationRuntime,
   'entry' | 'operationGateway' | 'operationMediation' | 'queryGateway'
 > &
-  Partial<Pick<ComposedApplicationRuntime, 'recordTemplates'>>;
+  Partial<
+    Pick<ComposedApplicationRuntime, 'recordTemplates' | 'documentSends'>
+  >;
 
 export interface PlanForApproval {
   readonly planId: string;
@@ -1661,6 +1668,9 @@ export class OperationsAgentSession {
     // Issue carries the reviewed line-set digest in its grant. The executor
     // verifies that set under the header lock when the person confirms.
     if (requiresIssueReview(view, operation.operationId)) return [];
+    // MARK-SENT-1: it changes no line and reads none; the database checks the
+    // document's revision and state under its lock.
+    if ('documentSend' in operation && operation.documentSend) return [];
     // Exact-set members and their reviewed revisions are the capability input.
     // Booking rechecks them under its diary and endpoint locks.
     if (
@@ -1884,6 +1894,12 @@ export class OperationsAgentSession {
           },
         };
       }
+      for (const [index, step] of steps.entries())
+        if (
+          'documentSend' in step.operation &&
+          step.operation.documentSend?.action === 'notSent'
+        )
+          steps[index] = await this.#takeBackStep(view, step);
       for (const [index, step] of steps.entries()) {
         if (!requiresIssueReview(view, step.operation.operationId)) continue;
         // LINKED-STEP S1 (Q10, A6): the assistant cannot confirm a move that
@@ -2387,6 +2403,47 @@ export class OperationsAgentSession {
               refused: `the declared precondition does not hold for this record (${describePredicate(operation.precondition)})`,
             }
           : {}),
+    };
+  }
+
+  /**
+   * MARK-SENT-1: the host, not the model, says which recorded send is taken
+   * back, so the person reads it before saying yes; the database compares it
+   * with the standing one.
+   */
+  async #takeBackStep(
+    view: RequestRuntimeView,
+    step: PlanStep,
+  ): Promise<PlanStep> {
+    const args = step.arguments;
+    if (
+      typeof step.recordId !== 'string' ||
+      step.pinnedRevision === null ||
+      !isRecord(args) ||
+      typeof args.reason !== 'string' ||
+      Object.keys(args).length !== 1
+    )
+      throw new ToolInputError(
+        'Name one document you looked up and give arguments {"reason": "why it was not sent after all"}.',
+      );
+    const sendings = await this.#options.runtime.documentSends?.(
+      view,
+      step.entity,
+      [this.#options.companyId],
+      [step.recordId],
+    );
+    const standing = sendings
+      ?.get(step.recordId)
+      ?.sends.find((send) => send.withdrawn === null);
+    if (!standing)
+      throw new ToolInputError(DOCUMENT_SEND_REFUSALS['openItem.sendNone']!);
+    if (!sendIsShown(standing))
+      throw new ToolInputError(
+        DOCUMENT_SEND_REFUSALS['openItem.sendNotShown']!,
+      );
+    return {
+      ...step,
+      arguments: { reason: args.reason, ...documentSendNamed(standing) },
     };
   }
 

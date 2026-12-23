@@ -1,4 +1,5 @@
 import type { StaffNameList, StaffTransport } from './staff-names-screen.js';
+import type { StockTrackingSettings } from './stock-tracking-settings.js';
 import {
   duplicateKindsSentence,
   duplicateWorkLogKinds,
@@ -46,6 +47,10 @@ import {
   type MoveKindTarget,
 } from '../../../packages/customization/src/move-kind.js';
 import { MOVE_KIND_SENTENCES } from '../../../packages/customization/src/apply/move-meaning.js';
+import {
+  LOCKED_STAGE_HINT,
+  LOCKED_STAGE_LABEL,
+} from '../../../packages/customization/src/locked-stages.js';
 import {
   LINE_STOCK_ROLE_WORDS,
   draftLineStockEdit,
@@ -227,6 +232,8 @@ interface CustomizationStatus {
   readonly activeFence: number;
   readonly historyUnavailable?: true;
   readonly rollbackAvailable: boolean;
+  /** Why the latest change cannot be rolled back, shown instead of the button. */
+  readonly rollbackRefused?: string;
   readonly activeChain: readonly PatchSummary[];
   readonly activeReleaseId: string;
   readonly upgradeRefusal: {
@@ -1094,9 +1101,16 @@ export async function renderCustomizeScreen(
             await service.draft(member, 'visualBuilder', undefined, actor),
             `<section class="panel" aria-label="Lines take stock preview"><p>${escapeHtml(
               lineStockSentence(
-                targets.find((t) => t.lines === member.lines)!,
+                targets.find(
+                  (t) =>
+                    t.lines === member.lines &&
+                    (t.adds === undefined ||
+                      (t.adds === 'partReturns') === !!member.partReturns),
+                )!,
                 member.costing,
                 member.costObjectLink !== undefined,
+                member.enteredUnits !== undefined,
+                member.partReturns === true,
               ),
             )}</p>${
               member.hold
@@ -1269,6 +1283,9 @@ export async function renderCustomizeScreen(
                   item: String(submission.stockItem ?? ''),
                   location: String(submission.stockLocation ?? ''),
                   outLocation: String(submission.stockOutLocation ?? ''),
+                  ...(submission.stockNumber && {
+                    trackingNumber: String(submission.stockNumber),
+                  }),
                 },
           );
           return drafted(
@@ -2017,7 +2034,7 @@ async function overview(
         : status.historyUnavailable
           ? '<p>The verified release is live. Its customization history is unavailable.</p>'
           : '<p>The standard application, with no customizations.</p>'
-    }${status.rollbackAvailable ? (await invitationWarning(service, actor, 'rolling back')) + button('rollback', 'Roll back the latest change', { releaseId: status.activeReleaseId, fence: String(status.activeFence) }) : ''}</section>`,
+    }${status.rollbackAvailable ? (await invitationWarning(service, actor, 'rolling back')) + button('rollback', 'Roll back the latest change', { releaseId: status.activeReleaseId, fence: String(status.activeFence) }) : status.rollbackRefused ? `<p data-rollback-refused>${escapeHtml(status.rollbackRefused)}</p>` : ''}</section>`,
     workflows.length
       ? `<section data-customize-workflows class="panel"><h2>Live workflows</h2>${workflows.map(renderLiveWorkflow).join('')}</section>`
       : '',
@@ -2332,13 +2349,13 @@ function recordTypeDetails(
   }).join('');
   const states = Array.from({ length: 8 }, (_, index) => {
     const n = index + 1;
-    return `<div><label>State ${n} name <input name="state_${n}_label"></label><label>Meaning <select name="state_${n}_role"><option value="">Neutral</option><option value="inProgress">In progress</option><option value="success">Success</option><option value="attention">Needs attention</option><option value="blocked">Blocked</option></select></label></div>`;
+    return `<div><label>State ${n} name <input name="state_${n}_label"></label><label>Meaning <select name="state_${n}_role"><option value="">Neutral</option><option value="inProgress">In progress</option><option value="success">Success</option><option value="attention">Needs attention</option><option value="blocked">Blocked</option></select></label><label><input type="checkbox" name="state_${n}_locked" value="1"> ${escapeHtml(LOCKED_STAGE_LABEL)}</label></div>`;
   }).join('');
   const actions = Array.from({ length: 12 }, (_, index) => {
     const n = index + 1;
     return `<div><label>Action ${n} name <input name="transition_${n}_label"></label><label>From <input name="transition_${n}_from"></label><label>To <input name="transition_${n}_to"></label><label><input type="checkbox" name="transition_${n}_cancels" value="1"> This move cancels the record</label></div>`;
   }).join('');
-  return `<details><summary>Line table</summary><p class="hint" data-phase-as-record>Lines cannot have their own lines. Work with its own stages, people, hours or materials (phases, visits, tasks) is its own record type: add it with this form and give it a link to its parent (Project), then put its materials here as its line table.</p><label>Table name <input name="lines_label"></label>${linkTargets ? '<label>Price lines from the catalog <input name="priced_quantity" placeholder="Quantity label, e.g. Hours" maxlength="80"></label><p>For a company-owned record, enter a quantity label to add customer and item pickers, currency, pricing date and automatic unit prices. Customer, currency and pricing date stay fixed after saving. Leave blank for ordinary lines.</p>' : ''}${fieldRows('line')}</details>${linkTargets?.length ? `<details><summary>Links</summary>${links}</details>` : ''}<details><summary>States and actions</summary><label>Initial state <input name="initial"></label>${states}<p class="hint" data-move-cancels>${escapeHtml(MOVE_KIND_SENTENCES.cancels)} Tick it only when the move really means that; an action named Cancel, Void, Withdraw or Abandon is not marked for you, and the review suggests it.</p>${actions}</details>`;
+  return `<details><summary>Line table</summary><p class="hint" data-phase-as-record>Lines cannot have their own lines. Work with its own stages, people, hours or materials (phases, visits, tasks) is its own record type: add it with this form and give it a link to its parent (Project), then put its materials here as its line table.</p><label>Table name <input name="lines_label"></label>${linkTargets ? '<label>Price lines from the catalog <input name="priced_quantity" placeholder="Quantity label, e.g. Hours" maxlength="80"></label><p>For a company-owned record, enter a quantity label to add customer and item pickers, currency, pricing date and automatic unit prices. Customer, currency and pricing date stay fixed after saving. Leave blank for ordinary lines.</p>' : ''}${fieldRows('line')}</details>${linkTargets?.length ? `<details><summary>Links</summary>${links}</details>` : ''}<details><summary>States and actions</summary><label>Initial state <input name="initial"></label>${states}<p class="hint" data-locked-stage>${escapeHtml(LOCKED_STAGE_HINT)}</p><p class="hint" data-move-cancels>${escapeHtml(MOVE_KIND_SENTENCES.cancels)} Tick it only when the move really means that; an action named Cancel, Void, Withdraw or Abandon is not marked for you, and the review suggests it.</p>${actions}</details>`;
 }
 
 function journalCostObjectForms(targets: CustomizationTargets): string {
@@ -3321,8 +3338,13 @@ export function patchFromForm(
       const states = Array.from({ length: 8 }, (_, index) => {
         const key = `state_${index + 1}`;
         const role = value(`${key}_role`);
-        return { label: value(`${key}_label`), ...(role ? { role } : {}) };
-      }).filter((entry) => entry.label || entry.role);
+        const locked = ['1', 'on'].includes(value(`${key}_locked`));
+        return {
+          label: value(`${key}_label`),
+          ...(role ? { role } : {}),
+          ...(locked && { locked: true as const }),
+        };
+      }).filter((entry) => entry.label || entry.role || entry.locked);
       const transitions = Array.from({ length: 12 }, (_, index) => {
         const key = `transition_${index + 1}`;
         // MOVE-KIND-1: only the owner's tick says a move cancels.
@@ -4738,6 +4760,61 @@ export function renderStaffActivationSettings(
   );
 }
 
+/**
+ * LOT-SERIAL-2: the owner's switch, company by company. Turning it on takes
+ * two steps: choose the company, then read the permanent sentence, tick it and
+ * confirm. The database refuses anyone but the owner whatever is posted.
+ */
+export function renderStockTrackingSettings(
+  settings: StockTrackingSettings,
+  companies: StaffNameList,
+  stylesheetHref: string,
+  chosen: string | null,
+  turnedOn: boolean,
+) {
+  const h = escapeHtml;
+  const { words } = settings;
+  const company = companies.rows.find((row) => row.id === chosen);
+  const heading = pageHeading('Lot and serial numbers');
+  const alert = settings.refusal
+    ? `<p class="panel" role="alert" data-stock-tracking-refused>${h(settings.refusal)}</p>`
+    : '';
+  if (
+    settings.owner &&
+    company &&
+    !turnedOn &&
+    !settings.enabledAt.has(company.id)
+  )
+    return renderPage(
+      stylesheetHref,
+      'Lot and serial numbers',
+      heading +
+        alert +
+        `<form class="panel" method="post" data-stock-tracking-confirm><h2>${h(words.label)} for ${h(company.name)}</h2><p>${h(words.screenText)}</p><input type="hidden" name="stockTrackingCompany" value="${h(company.id)}"><label><input type="checkbox" name="stockTrackingConfirmation" value="${h(words.confirmation)}" required> ${h(words.confirmation)}</label><button class="primary-action" type="submit">Turn on for ${h(company.name)}, for good</button></form><p class="panel"><a href="/?customize=stock-tracking">Back without turning it on</a></p>`,
+    );
+  const rows = companies.rows
+    .map((row) => {
+      const since = settings.enabledAt.get(row.id);
+      const state = since
+        ? `On since ${h(since.slice(0, 10))}`
+        : settings.owner
+          ? `Off <form method="post"><input type="hidden" name="stockTrackingCompany" value="${h(row.id)}"><button type="submit" class="secondary-action">Turn on for ${h(row.name)}</button></form>`
+          : 'Off';
+      return `<li data-stock-tracking-company="${h(row.id)}"><strong>${h(row.name)}</strong>${row.detail ? ' · ' + h(row.detail) : ''}: ${state}</li>`;
+    })
+    .join('');
+  return renderPage(
+    stylesheetHref,
+    'Lot and serial numbers',
+    heading +
+      alert +
+      (turnedOn && company
+        ? `<p class="panel" role="status" data-stock-tracking-on>${h(words.label)} is on for ${h(company.name)}. Choose Tracking on an item before its first stock movement.</p>`
+        : '') +
+      `<section class="panel"><p>${h(words.screenText)}</p><ul>${rows}</ul>${companies.more ? '<p>Only the first companies are listed.</p><form method="get"><input type="hidden" name="customize" value="stock-tracking"><label>Company <input name="search"></label><button type="submit">Search</button></form>' : ''}${settings.owner ? '' : '<p>Only the owner can turn this on.</p>'}</section>`,
+  );
+}
+
 /** STAFF-PICKERS-1: each name links back to Staff or Decisions, vouched for. */
 export async function renderStaffNames(
   listed: StaffNameList,
@@ -5574,9 +5651,10 @@ function lineStockForms(targets: readonly LineStockTarget[]): string {
     .map((t) =>
       // COST-OBJECT-SOURCES-2 (review L5): the lines already take stock with
       // cost; the form repeats the recorded choices and adds only the link.
-      t.adds === 'costObjectLink'
-        ? `<form method="post"><fieldset class="panel"><legend>${escapeHtml(t.label)} ${escapeHtml(t.linesLabel)} take stock</legend><p>${escapeHtml(lineStockSentence(t))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}"><input type="hidden" name="item" value="${escapeHtml(t.items[0]!.id)}"><input type="hidden" name="quantity" value="${escapeHtml(t.quantities[0]!.id)}">${t.units[0] ? `<input type="hidden" name="unit" value="${escapeHtml(t.units[0].id)}">` : ''}<input type="hidden" name="location" value="${escapeHtml(pair(t.locations[0]!.on, t.locations[0]!.id))}"><input type="hidden" name="costing" value="withCost"><input type="hidden" name="costObjectLink" value="record"><button>Review recording part costs in each ${escapeHtml(t.label)}'s profit</button></fieldset></form>`
-        : `<form method="post"><fieldset class="panel"><legend>${escapeHtml(t.label)} ${escapeHtml(t.linesLabel)} take stock</legend><p>${escapeHtml(lineStockSentence(t))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}"><label>What the lines hold <input name="noun" maxlength="40" placeholder="${escapeHtml(t.linesLabel.toLowerCase())}"></label><label>Item <select name="item">${options(t.items.map((c) => [c.id, c.label]))}</select></label><label>How many <select name="quantity">${options(t.quantities.map((c) => [c.id, c.label]))}</select></label><label>Unit <select name="unit"><option value="">No unit field</option>${options(t.units.map((c) => [c.id, c.label]))}</select></label><label>Stock location <select name="location">${options(t.locations.map((c) => [pair(c.on, c.id), `${c.label} (on the ${c.on === 'line' ? 'lines' : 'record'})`]))}</select></label>${t.costings.includes('withCost') ? `<label>Cost <select name="costing"><option value="quantityOnly">Quantity only</option><option value="withCost">Charge each slip to the record at moving average cost</option></select></label>${t.recordsCost ? `<label><input type="checkbox" name="costObjectLink" value="record"> Record part costs in each ${escapeHtml(t.label)}'s profit (with cost only)</label>` : ''}<p>Taken when a person presses Take.</p>` : '<p>Taken when a person presses Take; quantity only.</p>'}${lineStockTakeInChoices(t)}${lineStockHoldChoices(t)}<button>Review lines take stock</button></fieldset></form>`,
+      // RETURN-PART-2: or only that part of a slip can come back.
+      t.adds !== undefined
+        ? `<form method="post"><fieldset class="panel"><legend>${escapeHtml(t.label)} ${escapeHtml(t.linesLabel)} take stock</legend><p>${escapeHtml(lineStockSentence(t))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}"><input type="hidden" name="item" value="${escapeHtml(t.items[0]!.id)}"><input type="hidden" name="quantity" value="${escapeHtml(t.quantities[0]!.id)}">${t.units[0] ? `<input type="hidden" name="unit" value="${escapeHtml(t.units[0].id)}">` : ''}<input type="hidden" name="location" value="${escapeHtml(pair(t.locations[0]!.on, t.locations[0]!.id))}"><input type="hidden" name="costing" value="${t.costings[0]!}">${t.adds === 'partReturns' ? '<input type="hidden" name="partReturns" value="1"><button>Review putting back part of a slip</button>' : `<input type="hidden" name="costObjectLink" value="record"><button>Review recording part costs in each ${escapeHtml(t.label)}'s profit</button>`}</fieldset></form>`
+        : `<form method="post"><fieldset class="panel"><legend>${escapeHtml(t.label)} ${escapeHtml(t.linesLabel)} take stock</legend><p>${escapeHtml(lineStockSentence(t))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}"><label>What the lines hold <input name="noun" maxlength="40" placeholder="${escapeHtml(t.linesLabel.toLowerCase())}"></label><label>Item <select name="item">${options(t.items.map((c) => [c.id, c.label]))}</select></label><label>How many <select name="quantity">${options(t.quantities.map((c) => [c.id, c.label]))}</select></label><label>Unit <select name="unit"><option value="">No unit field</option>${options(t.units.map((c) => [c.id, c.label]))}</select></label><label>Stock location <select name="location">${options(t.locations.map((c) => [pair(c.on, c.id), `${c.label} (on the ${c.on === 'line' ? 'lines' : 'record'})`]))}</select></label>${t.enteredQuantities.length && t.enteredUnits.length ? `<label>Entered in another unit: how many <select name="enteredQuantity"><option value="">Stock unit only</option>${options(t.enteredQuantities.map((c) => [c.id, c.label]))}</select></label><label>Entered unit <select name="enteredUnit"><option value="">Stock unit only</option>${options(t.enteredUnits.map((c) => [c.id, c.label]))}</select></label>` : ''}${t.costings.includes('withCost') ? `<label>Cost <select name="costing"><option value="quantityOnly">Quantity only</option><option value="withCost">Charge each slip to the record at moving average cost</option></select></label>${t.recordsCost ? `<label><input type="checkbox" name="costObjectLink" value="record"> Record part costs in each ${escapeHtml(t.label)}'s profit (with cost only)</label>` : ''}<p>Taken when a person presses Take.</p>` : '<p>Taken when a person presses Take; quantity only.</p>'}<label><input type="checkbox" name="partReturns" value="1" checked> Part of a slip can come back</label>${lineStockTakeInChoices(t)}${lineStockHoldChoices(t)}<button>Review lines take stock</button></fieldset></form>`,
     )
     .join('');
 }
@@ -5792,8 +5870,13 @@ export function lineStockSubmission(form: CustomizeScreenSubmission) {
   const takeIn = ticked('take_in');
   const takeEarly = ticked('take_early');
   const holdEarly = ticked('hold_early');
+  const enteredQuantity = String(form.enteredQuantity ?? '');
+  const enteredUnit = String(form.enteredUnit ?? '');
   return {
     kind: 'declareLineStock',
+    ...((enteredQuantity || enteredUnit) && {
+      enteredUnits: { quantity: enteredQuantity, unit: enteredUnit },
+    }),
     ...((costing === 'withCost' || costing === 'quantityOnly') && {
       costing,
     }),
@@ -5816,6 +5899,7 @@ export function lineStockSubmission(form: CustomizeScreenSubmission) {
     ...(form.costObjectLink === 'record' && {
       costObjectLink: 'record' as const,
     }),
+    ...(form.partReturns === '1' && { partReturns: true as const }),
   };
 }
 
@@ -6135,7 +6219,7 @@ function bookingSlotStockForms(targets: readonly SlotStockTarget[]): string {
         `<label>${escapeHtml(label)} <select name="${name}" required><option value="">Choose a link of the ${escapeHtml(t.resourceLabel)}</option>${of.map((l) => `<option value="${escapeHtml(l.id)}"${l.id === chosen ? ' selected' : ''}>${escapeHtml(l.label)}</option>`).join('')}</select></label>`;
       const link = t.problem
         ? `<fieldset class="panel">${legend}<p>${escapeHtml(t.problem)}</p></fieldset>`
-        : `<form method="post"><fieldset class="panel">${legend}<p>${escapeHtml(slotStockSentence(t))}</p>${head}<input type="hidden" name="stockAction" value="linkStock">${pick('Which item it is in stock', 'stockItem', t.items, t.linked?.item)}${pick('Where it sits when it is available', 'stockLocation', t.locations, t.linked?.location)}${pick('Where it is when it is out', 'stockOutLocation', t.locations, t.linked?.outLocation)}<button>Review stock moved</button></fieldset></form>`;
+        : `<form method="post"><fieldset class="panel">${legend}<p>${escapeHtml(slotStockSentence(t))}</p>${head}<input type="hidden" name="stockAction" value="linkStock">${pick('Which item it is in stock', 'stockItem', t.items, t.linked?.item)}${pick('Where it sits when it is available', 'stockLocation', t.locations, t.linked?.location)}${pick('Where it is when it is out', 'stockOutLocation', t.locations, t.linked?.outLocation)}<label>Its own number, for an item followed by lot or serial number <select name="stockNumber">${t.numbers.map((f) => `<option value="${escapeHtml(f.id)}"${f.id === (t.linked?.trackingNumber ?? t.numbers[0]?.id) ? ' selected' : ''}>${escapeHtml(f.label)}</option>`).join('')}</select></label><button>Review stock moved</button></fieldset></form>`;
       const stop = t.linked
         ? `<form method="post"><fieldset class="panel"><legend>Stop moving stock with ${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}</legend><p>Hand over and Return stay, and move no stock. This cannot go live while a ${escapeHtml(t.resourceLabel)} is handed over: return it first.</p>${head}<input type="hidden" name="stockAction" value="unlinkStock"><button>Review removal</button></fieldset></form>`
         : '';

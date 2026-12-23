@@ -1,3 +1,4 @@
+import { standingAuthorityOf } from '@north-star/runtime';
 import type { PostgresCapabilityOperationExecutorFactory } from './capability-operation-executor-factory.js';
 import {
   linkedMoveBypassesRule,
@@ -20,6 +21,7 @@ import {
   applyLineStockHold,
   lineStockHoldIdentities,
 } from './line-stock-hold.js';
+import { closesLinesOf, settleEditedLine } from './line-stock-owed.js';
 import { requireAcyclicStructure } from './structure-guard.js';
 import {
   buildSearchKeyPredicate,
@@ -190,13 +192,30 @@ import {
 } from '@north-star/canonical-model';
 import { declaredDateTimeFields } from './date-time-admission.js';
 import {
+  bindHistoryWriteInvariants,
   bindWriteInvariants,
+  historyWriteInvariantRefusal,
   MODULE_WRITE_INVARIANT_REFUSAL_CODE,
   stateWriteInvariantRefusal,
   validatedWriteInvariantProviders,
+  type HistoryDependentWriteInvariant,
   type ModuleWriteInvariantProvider,
   type StateDependentWriteInvariant,
 } from './module-write-invariants.js';
+
+/**
+ * The state-dependent invariants by entity, carrying the history-dependent
+ * ones (LOT-SERIAL-1) beside them so one bound value threads the writer.
+ */
+type BoundWriteInvariants = ReadonlyMap<
+  string,
+  readonly StateDependentWriteInvariant[]
+> & {
+  readonly history: ReadonlyMap<
+    string,
+    readonly HistoryDependentWriteInvariant[]
+  >;
+};
 import { enqueueAddress } from './address-geocodes.js';
 import {
   DateTimeEntryError,
@@ -385,6 +404,7 @@ import {
   withReadSnapshot,
   withTrustedRequestRead,
   isStaffSessionRefusal,
+  NoSpareConnectionError,
   verifyHeldStaffSession,
   withTrustedRequestTransaction,
   type ReadSnapshotHandle,
@@ -424,6 +444,7 @@ import {
   type LinkedStepPlan,
   type LinkedStepRun,
 } from './linked-step-runner.js';
+import { documentSendOf } from '../../runtime/src/document-send-operations.js';
 import { isReviewedLinkedMove } from '../../canonical-model/src/linked-step.js';
 import type { LinkedMoveTarget } from '../../runtime/src/semantic-operation-gateway.js';
 
@@ -641,7 +662,7 @@ export class PostgresModuleRuntimeInterpreter
   readonly #writeInvariants: readonly ModuleWriteInvariantProvider[];
   readonly #boundInvariants = new WeakMap<
     StorageTargetPayloadV1,
-    ReadonlyMap<string, readonly StateDependentWriteInvariant[]>
+    BoundWriteInvariants
   >();
   #trust: PostgresTrustService;
   readonly #capabilityFactories: readonly PostgresCapabilityOperationExecutorFactory[];
@@ -764,12 +785,15 @@ export class PostgresModuleRuntimeInterpreter
     return interpreter;
   }
 
-  #boundWriteInvariants(
-    storage: StorageTargetPayloadV1,
-  ): ReadonlyMap<string, readonly StateDependentWriteInvariant[]> {
+  #boundWriteInvariants(storage: StorageTargetPayloadV1): BoundWriteInvariants {
     let bound = this.#boundInvariants.get(storage);
     if (!bound) {
-      bound = bindWriteInvariants(this.#writeInvariants, storage);
+      bound = Object.assign(
+        bindWriteInvariants(this.#writeInvariants, storage),
+        {
+          history: bindHistoryWriteInvariants(this.#writeInvariants, storage),
+        },
+      );
       this.#boundInvariants.set(storage, bound);
     }
     return bound;
@@ -1491,6 +1515,7 @@ export class PostgresModuleRuntimeInterpreter
         error.code === 'MODULE_LEGAL_ENTITY_READ_SCOPE_NOT_FOUND'
       )
         return unavailableProgressResult(request.definition.queryId);
+      if (error instanceof NoSpareConnectionError) throw error;
       throw providerBoundaryFailure(
         error,
         request.definition.sourceEntityId,
@@ -5417,7 +5442,7 @@ async function refreshHeaderTotals(
   line: StorageEntity,
   input: MutationInput,
   verifying: boolean,
-  writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
+  writeInvariants: BoundWriteInvariants,
 ): Promise<readonly BusinessFieldChangeInput[]> {
   const changes: BusinessFieldChangeInput[] = [];
   const catalog = parsePinnedOperationCatalog(
@@ -5506,7 +5531,7 @@ async function refreshOwnTotals(
   header: StorageEntity,
   input: MutationInput,
   verifying: boolean,
-  writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
+  writeInvariants: BoundWriteInvariants,
 ): Promise<readonly BusinessFieldChangeInput[]> {
   const update = parsePinnedOperationCatalog(
     request.view.projections.operation.payload,
@@ -5566,7 +5591,7 @@ async function refreshStoredTotals(
   headerId: string,
   company: string | null,
   verifying: boolean,
-  writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
+  writeInvariants: BoundWriteInvariants,
 ): Promise<readonly BusinessFieldChangeInput[]> {
   const prior = await loadRawRecord(
     client,
@@ -6625,7 +6650,7 @@ async function rederiveHeaderLines(
   headerRecordId: string,
   patch: Readonly<Record<string, ImmutableJsonValue>>,
   verifying: boolean,
-  writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
+  writeInvariants: BoundWriteInvariants,
 ): Promise<readonly BusinessFieldChangeInput[]> {
   // Review N1: a move without arguments carries no header dependents; when a
   // calculation set header fields on it, the lines re-derive as the record
@@ -6732,7 +6757,7 @@ async function rederiveRestoredLine(
   line: StorageEntity,
   input: MutationInput,
   verifying: boolean,
-  writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
+  writeInvariants: BoundWriteInvariants,
 ): Promise<readonly BusinessFieldChangeInput[]> {
   const update = parsePinnedOperationCatalog(
     request.view.projections.operation.payload,
@@ -6814,7 +6839,7 @@ async function rederiveLine(
   company: string | null,
   headerChanged: ReadonlySet<string>,
   verifying: boolean,
-  writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
+  writeInvariants: BoundWriteInvariants,
   onHeader = true,
 ): Promise<readonly BusinessFieldChangeInput[]> {
   const prior = await loadRawRecord(
@@ -6858,6 +6883,7 @@ async function rederiveLine(
   );
   refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
   await updateRecord(client, line, expandDateTimeInputs(line, prepared.input));
+  await settleReturnedLine(client, storage, line, request, input);
   return onHeader
     ? prepared.changes.map((change) =>
         Object.freeze({
@@ -7080,7 +7106,7 @@ async function prepareMutationOnClient(
   input: MutationInput,
   verifying: boolean,
   authorizedValidationReads: ReadonlySet<string>,
-  writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
+  writeInvariants: BoundWriteInvariants,
   authorizeAggregate?: AggregateReadAuthorizer,
 ): Promise<MutationPreparation> {
   const prepared = await prepareMutationBody(
@@ -7136,7 +7162,7 @@ async function prepareMutationBody(
   input: MutationInput,
   verifying: boolean,
   authorizedValidationReads: ReadonlySet<string>,
-  writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
+  writeInvariants: BoundWriteInvariants,
   authorizeAggregate?: AggregateReadAuthorizer,
 ): Promise<MutationPreparation> {
   const kind = request.definition.effect.kind;
@@ -7454,6 +7480,14 @@ async function prepareMutationBody(
       input.patch,
       'candidate',
     );
+    await requireHistoryWriteInvariants(
+      writeInvariants,
+      client,
+      entity,
+      input.recordId,
+      null,
+      input.patch,
+    );
     if (bindings.length)
       await requireFormulaValidation(
         client,
@@ -7639,6 +7673,14 @@ async function prepareMutationBody(
     requireStateWriteInvariants(
       writeInvariants,
       entity,
+      prior.values,
+      input.patch,
+    );
+    await requireHistoryWriteInvariants(
+      writeInvariants,
+      client,
+      entity,
+      input.recordId,
       prior.values,
       input.patch,
     );
@@ -8626,6 +8668,35 @@ function requireStateWriteInvariants(
 }
 
 /**
+ * LOT-SERIAL-1: the capability-declared history-dependent write invariants on
+ * this entity, run in the write's transaction before anything is written.
+ */
+async function requireHistoryWriteInvariants(
+  invariants: BoundWriteInvariants,
+  client: PoolClient,
+  entity: StorageEntity,
+  recordId: string,
+  prior: Readonly<Record<string, ImmutableJsonValue>> | null,
+  patch: Readonly<Record<string, ImmutableJsonValue>>,
+): Promise<void> {
+  const declared = invariants.history.get(entity.entityId);
+  if (!declared) return;
+  const refusal = await historyWriteInvariantRefusal(
+    declared,
+    client,
+    recordId,
+    prior,
+    patch,
+  );
+  if (refusal !== null)
+    throw failure(
+      MODULE_WRITE_INVARIANT_REFUSAL_CODE,
+      refusal,
+      entity.entityId,
+    );
+}
+
+/**
  * LINKED-STEP S1 (note §7): A's change document gains one entry per step --
  * the linked record, the outcome, the booking request key, and who handed
  * over and when -- beside the move's own state change.
@@ -8709,6 +8780,18 @@ function acceptedCommand(
     operationId: classified('INTERNAL', request.definition.operationId),
     requestKind: classified('INTERNAL', requestKind),
   });
+  // SCHED-3A: with nobody present the audit row names the company written to,
+  // so the database can hold it to the authority's own (0245). The owner is
+  // the record's: stored and locked, or the one a create is bound to.
+  const owner =
+    preparation.input.editCompany ?? preparation.input.systemInput?.value;
+  const decidedOn: EvidenceMetadataInput =
+    owner && standingAuthorityOf(request.context)
+      ? Object.freeze({
+          ...metadata,
+          legalEntityId: classified('INTERNAL', owner),
+        })
+      : metadata;
   return Object.freeze({
     actionId: request.definition.operationId,
     causationId,
@@ -8743,7 +8826,7 @@ function acceptedCommand(
       decision: 'ALLOW',
       evaluatorVersion: 'northstar.semantic-gateway-policy-evaluator/v1',
       policyVersion: request.policyVersion,
-      relevantInputs: metadata,
+      relevantInputs: decidedOn,
       schemaVersion: POLICY_DECISION_EVIDENCE_VERSION,
     }),
     releaseContentHash: request.view.release.contentHash,
@@ -8942,6 +9025,31 @@ async function projectProgressSourceEdit(
   return toDto(entity, rawRecord(entity, result.rows[0]!), selections);
 }
 
+/** RETURN-PART-2: a changed order line gives up what its returns had closed
+ * beyond what it still orders; the stored line decides, after the write. */
+async function settleReturnedLine(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  request: SemanticOperationExecutionRequest,
+  input: MutationInput,
+): Promise<void> {
+  const catalog = request.view.projections.operation.payload;
+  if (!closesLinesOf(catalog, entity.entityId)) return;
+  const company =
+    input.editCompany ??
+    writerCompany(entity, input) ??
+    (await readRecordCompany(client, entity, input.recordId));
+  await settleEditedLine(
+    client,
+    storage,
+    catalog,
+    entity.entityId,
+    input.recordId,
+    company,
+  );
+}
+
 async function executeMutationOnClient(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
@@ -9067,6 +9175,12 @@ async function executeMutationOnClient(
       );
       break;
   }
+  if (
+    definition.effect.kind === 'updateRecordEffect' ||
+    definition.effect.kind === 'transitionStateEffect' ||
+    definition.effect.kind === 'setRelationEffect'
+  )
+    await settleReturnedLine(client, storage, entity, request, input);
   const record = await loadRawRecord(
     client,
     entity,
@@ -10642,6 +10756,9 @@ async function executeQueryOnClient(
           figuresPlan,
           searchChildPlans,
           storage,
+          list.query.sending
+            ? notSentPlan(request.view, entity, definition)
+            : null,
         );
         // Workspace entry reads the company list before the editor asks for
         // its scoped records and calendar. Each returned master row already
@@ -12900,7 +13017,20 @@ type FigureStockPlan = {
   readonly slipState: string;
   readonly taken: string;
 } & (
-  | { readonly direction: 'supply' }
+  | {
+      readonly direction: 'supply';
+      /** SUPPLIER-CREDIT-1: goods sent back, then those taken in again, each
+       * line of which names a line of the document before it. */
+      readonly goodsBack: readonly {
+        readonly header: StorageEntity;
+        readonly line: StorageEntity;
+        readonly state: string;
+        readonly posted: string;
+        readonly parent: string;
+        readonly original: string;
+        readonly quantity: string;
+      }[];
+    }
   | {
       readonly direction: 'demand';
       readonly back: StorageEntity;
@@ -12914,6 +13044,8 @@ type FigureStockPlan = {
         readonly parent: string;
         readonly original: string;
         readonly quantity: string;
+        /** RETURN-PART-2: of it, what the order no longer owes. */
+        readonly closed?: string;
       };
     }
 );
@@ -13272,8 +13404,46 @@ function figurePartsPlanner(
       slipState: state(slip, read.slipStateFieldId, read.takenState),
       taken: read.takenState,
     };
-    if (read.direction === 'supply')
-      return Object.freeze({ ...movement, direction: read.direction });
+    if (read.direction === 'supply') {
+      let before = line;
+      const goodsBack = [read.sentBack, read.takenBack].flatMap((own) => {
+        if (!own) return [];
+        const header = entityOf(own.queryId);
+        const entity = entityOf(own.lineQueryId);
+        if (
+          header.entityId !== own.entityId ||
+          entity.entityId !== own.lineEntityId ||
+          ![header, entity].every(legalEntityReadScopeRequirement)
+        )
+          return invalid(read.operationId);
+        const plan = Object.freeze({
+          header,
+          line: entity,
+          state: state(header, own.stateFieldId, own.postedState),
+          posted: own.postedState,
+          parent: link(
+            own.parentRelationId,
+            entity,
+            header.entityId,
+            'parentScopedChild',
+          ),
+          original: link(own.originalLineRelationId, entity, before.entityId),
+          quantity: column(
+            entity,
+            own.quantityFieldId,
+            ['exactDecimalFieldType'],
+            'a quantity sent back requires a compiled exact decimal',
+          ).physicalName,
+        });
+        before = entity;
+        return [plan];
+      });
+      return Object.freeze({
+        ...movement,
+        direction: read.direction,
+        goodsBack,
+      });
+    }
     // RETURN-PART-1: the return's own lines, each a line of the slip.
     const backLinePlan = (
       own: NonNullable<typeof read.returnLine>,
@@ -13301,6 +13471,14 @@ function figurePartsPlanner(
           ['exactDecimalFieldType'],
           'a returned quantity requires a compiled exact decimal',
         ).physicalName,
+        ...(own.closedFieldId !== undefined && {
+          closed: column(
+            entity,
+            own.closedFieldId,
+            ['exactDecimalFieldType'],
+            'a quantity that is no longer owed requires a compiled exact decimal',
+          ).physicalName,
+        }),
       });
     };
     const back = entityOf(read.returnQueryId);
@@ -13664,7 +13842,31 @@ function figureStockTotalSql(
   const total = `(SELECT coalesce(sum(${quantity}),0)
       ${from}
      WHERE `;
-  if (stock.direction === 'supply') return total + taken() + ')';
+  if (stock.direction === 'supply') {
+    // SUPPLIER-CREDIT-1: what stays of a line is its quantity less what went
+    // back, less in turn what of that came in again.
+    const less = (at: number, original: string): string => {
+      const own = stock.goodsBack[at];
+      if (!own) return '';
+      const header = `figure_goods_back_${String(at)}`,
+        part = `figure_goods_back_line_${String(at)}`;
+      const inner = less(
+        at + 1,
+        qualified(part, own.line.recordIdentity.column),
+      );
+      return ` - (SELECT coalesce(sum(${qualified(part, own.quantity)}${inner}),0)
+          FROM north_star_module.${quoted(own.line.physicalTableName)} AS ${quoted(part)}
+          JOIN north_star_module.${quoted(own.header.physicalTableName)} AS ${quoted(header)}
+            ON ${qualified(header, own.header.recordIdentity.column)} = ${qualified(part, own.parent)}
+         WHERE ${scoped(part, own.line)}
+           AND ${scoped(header, own.header)}
+           AND ${qualified(header, own.state)} = ${parameter(values, own.posted)}::text
+           AND ${qualified(part, own.original)} = ${original})`;
+    };
+    return `(SELECT coalesce(sum(${quantity}${less(0, qualified(line, stock.line.recordIdentity.column))}),0)
+      ${from}
+     WHERE ${taken()})`;
+  }
   const returns =
     () => `north_star_module.${quoted(stock.back.physicalTableName)} AS ${quoted(back)}
           WHERE ${scoped(back, stock.back)}
@@ -13684,9 +13886,13 @@ function figureStockTotalSql(
     () => `FROM north_star_module.${quoted(own.entity.physicalTableName)} AS ${quoted(part)}
             WHERE ${scoped(part, own.entity)}
               AND ${qualified(part, own.parent)} = ${qualified(back, stock.back.recordIdentity.column)}`;
+  // RETURN-PART-2: what is back and no longer owed is not demanded again.
+  const open = own.closed
+    ? `${qualified(part, own.quantity)} - coalesce(${qualified(part, own.closed)},0)`
+    : qualified(part, own.quantity);
   return `(SELECT coalesce(sum(${quantity} - (
          SELECT CASE WHEN bool_or(NOT EXISTS (SELECT 1 ${lines()})) THEN ${quantity}
-             ELSE least(coalesce(sum((SELECT coalesce(sum(${qualified(part, own.quantity)}),0) ${lines()}
+             ELSE least(coalesce(sum((SELECT coalesce(sum(${open}),0) ${lines()}
               AND ${qualified(part, own.original)} = ${qualified(line, stock.line.recordIdentity.column)})),0), ${quantity}) END
            FROM ${returns()})),0)
       ${from}
@@ -14270,6 +14476,44 @@ function withinSearchKeyCut(
   );
 }
 
+interface NotSentPlan {
+  readonly stateColumn: string;
+  readonly issued: readonly string[];
+}
+
+/**
+ * MARK-SENT-1: what "issued" means for this record type, from its own
+ * released Issue, never from the request. A type nobody sends, and a list
+ * that does not show the document's state, refuse the filter.
+ */
+function notSentPlan(
+  view: SemanticQueryExecutionRequest['view'],
+  entity: StorageEntity,
+  definition: RegisteredQueryDefinition,
+): NotSentPlan {
+  const send = documentSendOf(
+    parsePinnedOperationCatalog(view.projections.operation.payload),
+    entity.entityId,
+  )?.documentSend;
+  const column = entity.columns.find(
+    (candidate) => candidate.canonicalFieldId === send?.stateFieldId,
+  );
+  if (
+    !send ||
+    !column ||
+    !definition.selections.some(({ fieldId }) => fieldId === send.stateFieldId)
+  )
+    throw new SharedListContractError(
+      'LIST_FIELD_NOT_AUTHORIZED',
+      'only a list that shows the state of documents we send can be narrowed to those not sent',
+      entity.entityId,
+    );
+  return Object.freeze({
+    stateColumn: column.physicalName,
+    issued: send.states.issued,
+  });
+}
+
 async function listSharedRecords(
   client: PoolClient,
   entity: StorageEntity,
@@ -14284,6 +14528,7 @@ async function listSharedRecords(
   figures: ListFiguresPlan | null = null,
   searchChildren: readonly SearchChildPlan[] | null = null,
   storage: StorageTargetPayloadV1 | null = null,
+  notSent: NotSentPlan | null = null,
 ): Promise<SemanticQueryResultEnvelope> {
   const sourceAlias = 'table_source';
   const selectedColumns = definition.selections.map((selection) => {
@@ -14473,6 +14718,13 @@ async function listSharedRecords(
       `${band.value} = ANY(${parameter(values, [...kept.values])}::text[])`,
     );
   }
+  // MARK-SENT-1: issued, standing, and still waiting (0243 decides). The
+  // row's own company scope above is the only company this reads in.
+  if (notSent)
+    predicates.push(
+      `${qualified(sourceAlias, notSent.stateColumn)} = ANY(${parameter(values, [...notSent.issued])}::text[])`,
+      `NOT EXISTS (SELECT 1 FROM north_star_internal.open_items_not_waiting(${parameter(values, entity.entityId)}) done WHERE done.record_id = ${qualified(sourceAlias, 'record_id')})`,
+    );
   appendListBeforePredicates(
     selectedColumns,
     sourceAlias,
@@ -14594,6 +14846,7 @@ async function listSharedRecords(
       ? { progress: list.query.progress }
       : {}),
     ...(figures && list.query.figures ? { figures: list.query.figures } : {}),
+    ...(notSent && list.query.sending ? { sending: list.query.sending } : {}),
     // Echoed when applied, and when there was no text to apply them to.
     ...(list.query.searchChildren &&
     (searchChildren !== null || list.query.search.trim() === '')

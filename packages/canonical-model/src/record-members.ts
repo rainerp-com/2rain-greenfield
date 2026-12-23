@@ -153,6 +153,13 @@ export function isStaffStockPlan(value: unknown): value is StaffStockPlan {
   return STAFF_STOCK_PLANS.some((plan) => plan === value);
 }
 
+/** RETURN-PART-2: the choices whose lines take stock, so slips come back. */
+export const takesStaffStock = (stock: unknown): boolean =>
+  stock === true ||
+  stock === 'withCost' ||
+  stock === 'demandAndTake' ||
+  stock === 'demandAndTakeWithCost';
+
 export interface StaffLineColumn {
   readonly label: string;
   readonly format: (typeof STAFF_LINE_FORMATS)[number];
@@ -425,6 +432,11 @@ export const STAFF_CREDIT_ROLES = {
   payable: [
     { role: 'northstar.ledger:role.expense', label: 'Expense' },
     { role: 'northstar.ledger:role.other_expense', label: 'Other expense' },
+    // SUPPLIER-CREDIT-1: not a cost the author picks, but goods that went back.
+    {
+      role: 'northstar.ledger:role.purchase_price_variance',
+      label: 'The goods sent back',
+    },
   ],
   receivable: [
     { role: 'northstar.ledger:role.revenue', label: 'Revenue' },

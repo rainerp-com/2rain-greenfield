@@ -2,8 +2,9 @@
  * RATE-START-1 (review B3), pure: a rule with several time prices, rolled back
  * and made again under its own name in its other form (one stretch, or month by
  * month), sees the time its earlier form billed, and drops the price lists it
- * can no longer read once nothing live was charged at them. The route itself is
- * in test/postgres/rate-rule-remade.test.ts.
+ * can no longer read once nothing live was charged at them. BILL-AT-CAP-1: so
+ * does a rule made again with or without billing at the reached price. The
+ * route itself is in test/postgres/rate-rule-remade.test.ts.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -75,4 +76,31 @@ test('a rule made again in its other form sees the time its earlier form billed'
       assert.deepEqual(pins(true, again), []);
       assert.deepEqual(pins(true, first), first.terms);
     }
+});
+
+test('a rule made again with or without billing at the reached price is another form', () => {
+  const prices = { hour: 25, day: 100, week: 400, fourWeek: 1000 };
+  const reached = planFor(prices, 'days28Reached').plan;
+  const ended = planFor(prices, 'days28').plan;
+  const line = (more: { reached?: true }) => ({
+    componentId: 'time_rates',
+    released: false,
+    fence: {
+      recordId: 'hire',
+      revision: 1,
+      cursor: '1',
+      pricedAt: '2026-05-04T16:00:00.000Z',
+      ...more,
+    },
+  });
+  // Its periods can be shorter than 28 days; only the mark tells them apart.
+  const early = line({ reached: true }),
+    late = line({});
+  assert.deepEqual(otherFormLines([early, late], reached), [late]);
+  assert.deepEqual(
+    otherFormLines([early, late], ended),
+    [early],
+    'periods of the reached price are billed on by a rule without it',
+  );
+  assert.deepEqual(otherFormLines([{ ...early, released: true }], ended), []);
 });

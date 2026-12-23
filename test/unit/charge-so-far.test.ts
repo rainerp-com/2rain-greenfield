@@ -12,6 +12,7 @@
  *   without it keeps its floor.
  * - The change preview says where the number comes from and who sees it.
  */
+import { withoutNumberInputs } from '../helpers/without-line-numbers.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -265,7 +266,11 @@ test('the canonical model refuses a charge so far column that is not an unsorted
 test('a release with a charge so far column lifts the surface reader; one without keeps its floor; the preview says who sees it', () => {
   const floorOf = (authored: Json) => {
     const { bindings } = billingDraftsAuthored({ member: true });
-    const compiled = compileOpenItems(authored as never, bindings);
+    // LOT-SERIAL-2: without the later rung the shipped number inputs need.
+    const compiled = compileOpenItems(
+      withoutNumberInputs(authored) as never,
+      bindings,
+    );
     assert.equal(
       compiled.status,
       'compiled',

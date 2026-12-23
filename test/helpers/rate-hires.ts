@@ -23,12 +23,14 @@ import {
   draftBookedRecord,
   draftBookingStates,
   draftPriceRule,
+  draftSettlement,
   pricePlan,
   type CustomizationPatch,
   type EarlyStart,
   type PriceRuleChoice,
   type TimePriceUnit,
 } from '../../packages/customization/src/index.js';
+import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-item.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
@@ -60,6 +62,13 @@ export interface HireRule {
   readonly earlyStart?: EarlyStart;
   /** Booked only once it is contracted, by a stage of its own. */
   readonly contracted?: boolean;
+  /** What an early return bills; the time until the return unless said. */
+  readonly early?: PriceRuleChoice['early'];
+  /** A second rule of the same record: one amount, due when it is back. */
+  readonly fee?: string;
+  /** Its price rule goes live in a release of its own, which `remake`
+   * rolls back. Never for the first type, whose rule brings the invoice. */
+  readonly later?: true;
 }
 /** Billed for its agreed time, times the units it states. */
 export const UNITS = { local: 'custom_unit_orders', tools: '' } as const;
@@ -68,7 +77,7 @@ const slotOf = (type: HireType) => type.tools.toLowerCase();
 
 export const words = (html: string) =>
   html
-    .replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script\s*>/giu, ' ')
+    .replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script[^>]*>/giu, ' ')
     .replace(/<[^>]+>/gu, ' ')
     .replace(/&quot;|&#34;/gu, '"')
     .replace(/&#39;/gu, "'")
@@ -111,6 +120,15 @@ const after = (civil: string, ms: number) => {
   return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
 };
 
+/** `unitRates`: the prices and billing of the rule on Unit orders (else the
+ * four prices, billed once). `onTestClock`: a charge review reads the test's
+ * clock too, so a hire can be reviewed while it is still out. */
+export interface HiresOptions {
+  readonly unitRates?: Pick<PriceRuleChoice, 'schedule' | 'unit' | 'also'>;
+  readonly onTestClock?: boolean;
+  /** CREDIT-PART-1: also a credit note that takes invoice lines back. */
+  readonly credits?: boolean;
+}
 type Database = Parameters<Parameters<typeof withEphemeralPostgres>[1]>[0];
 /** The application with these rules live; `types[0]` brings the invoice.
  * `eachPeriod`: month by month from the agreed start, not one stretch. */
@@ -119,6 +137,7 @@ async function openHires(
   name: string,
   types: readonly HireRule[],
   eachPeriod: boolean,
+  { unitRates, onTestClock, credits }: HiresOptions = {},
 ) {
   const options = {
     databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
@@ -133,161 +152,230 @@ async function openHires(
   };
   try {
     // The two forms' own drafts, for two record types, in one change.
-    let authored = JSON.parse(
-      readFileSync('apps/web/release/app.authored.json', 'utf8'),
-    ) as Row;
-    const members: CustomizationPatch[] = [];
-    const add = (change: CustomizationPatch) => {
-      const applied = applyCustomizationPatches(
-        authored,
-        [change],
-        undefined,
-        true,
+    const drafts = (types: readonly HireRule[]) => {
+      let authored = JSON.parse(
+        readFileSync('apps/web/release/app.authored.json', 'utf8'),
+      ) as Row;
+      let members: CustomizationPatch[] = [];
+      const later: PriceRuleChoice[] = [];
+      const add = (change: CustomizationPatch) => {
+        const applied = applyCustomizationPatches(
+          authored,
+          [change],
+          undefined,
+          true,
+        );
+        assert.ok(applied.status === 'applied', JSON.stringify(applied));
+        authored = applied.authored as Row;
+        members.push(
+          ...(change.kind === 'changeSet' ? change.patches : [change]),
+        );
+      };
+      for (const type of types) {
+        add(
+          draftBookedRecord(authored, {
+            label: type.label,
+            customer: { target: NS + 'entity.party', label: 'Customer' },
+            booked: { newLabel: type.tools },
+          }),
+        );
+        if (type.contracted) {
+          add({
+            kind: 'declareLifecycle',
+            entity: `${NS}entity.${type.local}`,
+            initial: 'Quote',
+            states: [{ label: 'Quote' }, { label: 'Contracted' }],
+            transitions: [
+              { label: 'Contract', from: 'Quote', to: 'Contracted' },
+            ],
+          } as unknown as CustomizationPatch);
+          const [limit] = draftBookingStates(bookingStatesTargets(authored), {
+            kind: 'limitBookingStates',
+            bookingStates: {
+              action: 'limit',
+              slotId: `${NS}slot.${type.local}_${slotOf(type)}`,
+              states: ['Contracted'],
+            },
+          });
+          add(limit!);
+        }
+        const rule: PriceRuleChoice = {
+          record: `${NS}entity.${type.local}`,
+          name: type.rule,
+          unit: type.units[0]!,
+          also: type.units.slice(1),
+          eachPeriod: type.eachPeriod ?? eachPeriod,
+          schedule: type.schedule,
+          currency: 'CAD',
+          customer: `${NS}relation.${type.local}_customer`,
+          currencyField: `${NS}field.${type.local}_currency`,
+          start: `${NS}field.${type.local}_starts_at`,
+          end: `${NS}field.${type.local}_ends_at`,
+          zone: ZONE,
+          slot: `${NS}slot.${type.local}_${slotOf(type)}`,
+          early: type.early ?? 'actualEnd',
+          ...(type.earlyStart && { earlyStart: type.earlyStart }),
+          invoice:
+            type === types[0]
+              ? { newLabel: 'Hire invoice', prefix: 'HI' }
+              : { target: NS + 'entity.custom_hire_invoice' },
+        };
+        if (type.later) later.push(rule);
+        else add(draftPriceRule(authored, rule));
+        if (type.fee)
+          add(
+            draftPriceRule(authored, {
+              ...rule,
+              name: type.fee,
+              unit: 'atStart',
+              also: [],
+              schedule: 'end',
+              early: 'actualEnd',
+              invoice: { target: NS + 'entity.custom_hire_invoice' },
+            }),
+          );
+      }
+      const units = (kind: string, local: string) =>
+        `${NS}${kind}.${UNITS.local}_${local}`;
+      add({
+        kind: 'changeSet',
+        patches: [
+          {
+            kind: 'addRecordType',
+            label: 'Unit orders',
+            companyOwnership: 'entityOwned',
+            fields: [
+              { label: 'Name', type: 'text', required: true },
+              { label: 'Currency', type: 'currency', required: true },
+              { label: 'Units', type: 'number', required: true },
+            ],
+          },
+          {
+            kind: 'addLink',
+            entity: `${NS}entity.${UNITS.local}`,
+            label: 'Customer',
+            target: NS + 'entity.party',
+            required: true,
+          },
+          ...['Starts at', 'Ends at'].map((label) => ({
+            kind: 'addDateTimeField',
+            schemaVersion: 'northstar.date-time-field/v1',
+            target: {
+              kind: 'tenantRecordType',
+              recordTypeId: `${NS}entity.${UNITS.local}`,
+            },
+            fieldId: units(
+              'field',
+              label === 'Starts at' ? 'starts_at' : 'ends_at',
+            ),
+            label,
+            required: true,
+            zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
+          })),
+          {
+            kind: 'addRatePlanVersion',
+            schemaVersion: 'v6',
+            ratePlan: pricePlan({
+              name: 'Unit rates',
+              unit: 'hour',
+              also: ['day', 'week', 'month'],
+              schedule: 'end',
+              ...unitRates,
+              eachPeriod,
+              currency: 'CAD',
+            }),
+          },
+          {
+            kind: 'bindRatePlan',
+            schemaVersion: 'v6',
+            binding: 'unit_rates',
+            plan: { id: 'Unit rates', version: '1' },
+            billedType: `${NS}entity.${UNITS.local}`,
+            roles: {
+              customer: units('relation', 'customer'),
+              currency: units('field', 'currency'),
+              start: units('field', 'starts_at'),
+              end: units('field', 'ends_at'),
+              quantity: units('field', 'units'),
+              zone: ZONE,
+            },
+            source: { kind: 'agreedInterval' },
+            drafts: {
+              documentType: NS + 'entity.custom_hire_invoice',
+              wordsField: NS + 'field.custom_hire_invoice_lines_item',
+            },
+          },
+        ],
+      } as CustomizationPatch);
+      if (credits)
+        add(
+          draftSettlement(authored, 'Hire credit', {
+            target: NS + 'entity.custom_hire_invoice',
+            applicationLabel: 'Use hire credit',
+            prefix: 'HC',
+            creditRole: CREDIT_INVOICE_LINES,
+          }) as CustomizationPatch,
+        );
+      const first = members;
+      members = [];
+      for (const rule of later) add(draftPriceRule(authored, rule));
+      return { first, second: members };
+    };
+    const ship = async (patches: readonly CustomizationPatch[]) => {
+      if (!patches.length) return;
+      const change = await opened.service.draft(
+        { kind: 'changeSet', patches },
+        'visualBuilder',
       );
-      assert.ok(applied.status === 'applied', JSON.stringify(applied));
-      authored = applied.authored as Row;
-      members.push(
-        ...(change.kind === 'changeSet' ? change.patches : [change]),
+      assert.ok(change.status === 'drafted', JSON.stringify(change));
+      await opened.service.approve(change.patchId);
+      assert.equal(
+        (await opened.service.activate(change.patchId)).status,
+        'activated',
       );
     };
-    for (const type of types) {
-      add(
-        draftBookedRecord(authored, {
-          label: type.label,
-          customer: { target: NS + 'entity.party', label: 'Customer' },
-          booked: { newLabel: type.tools },
-        }),
-      );
-      if (type.contracted) {
-        add({
-          kind: 'declareLifecycle',
-          entity: `${NS}entity.${type.local}`,
-          initial: 'Quote',
-          states: [{ label: 'Quote' }, { label: 'Contracted' }],
-          transitions: [{ label: 'Contract', from: 'Quote', to: 'Contracted' }],
-        } as unknown as CustomizationPatch);
-        const [limit] = draftBookingStates(bookingStatesTargets(authored), {
-          kind: 'limitBookingStates',
-          bookingStates: {
-            action: 'limit',
-            slotId: `${NS}slot.${type.local}_${slotOf(type)}`,
-            states: ['Contracted'],
-          },
-        });
-        add(limit!);
-      }
-      const rule: PriceRuleChoice = {
-        record: `${NS}entity.${type.local}`,
-        name: type.rule,
-        unit: type.units[0]!,
-        also: type.units.slice(1),
-        eachPeriod: type.eachPeriod ?? eachPeriod,
-        schedule: type.schedule,
-        currency: 'CAD',
-        customer: `${NS}relation.${type.local}_customer`,
-        currencyField: `${NS}field.${type.local}_currency`,
-        start: `${NS}field.${type.local}_starts_at`,
-        end: `${NS}field.${type.local}_ends_at`,
-        zone: ZONE,
-        slot: `${NS}slot.${type.local}_${slotOf(type)}`,
-        early: 'actualEnd',
-        ...(type.earlyStart && { earlyStart: type.earlyStart }),
-        invoice:
-          type === types[0]
-            ? { newLabel: 'Hire invoice', prefix: 'HI' }
-            : { target: NS + 'entity.custom_hire_invoice' },
-      };
-      add(draftPriceRule(authored, rule));
-    }
-    const units = (kind: string, local: string) =>
-      `${NS}${kind}.${UNITS.local}_${local}`;
-    add({
-      kind: 'changeSet',
-      patches: [
-        {
-          kind: 'addRecordType',
-          label: 'Unit orders',
-          companyOwnership: 'entityOwned',
-          fields: [
-            { label: 'Name', type: 'text', required: true },
-            { label: 'Currency', type: 'currency', required: true },
-            { label: 'Units', type: 'number', required: true },
-          ],
-        },
-        {
-          kind: 'addLink',
-          entity: `${NS}entity.${UNITS.local}`,
-          label: 'Customer',
-          target: NS + 'entity.party',
-          required: true,
-        },
-        ...['Starts at', 'Ends at'].map((label) => ({
-          kind: 'addDateTimeField',
-          schemaVersion: 'northstar.date-time-field/v1',
-          target: {
-            kind: 'tenantRecordType',
-            recordTypeId: `${NS}entity.${UNITS.local}`,
-          },
-          fieldId: units(
-            'field',
-            label === 'Starts at' ? 'starts_at' : 'ends_at',
-          ),
-          label,
-          required: true,
-          zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
-        })),
-        {
-          kind: 'addRatePlanVersion',
-          schemaVersion: 'v6',
-          ratePlan: pricePlan({
-            name: 'Unit rates',
-            unit: 'hour',
-            also: ['day', 'week', 'month'],
-            eachPeriod,
-            schedule: 'end',
-            currency: 'CAD',
-          }),
-        },
-        {
-          kind: 'bindRatePlan',
-          schemaVersion: 'v6',
-          binding: 'unit_rates',
-          plan: { id: 'Unit rates', version: '1' },
-          billedType: `${NS}entity.${UNITS.local}`,
-          roles: {
-            customer: units('relation', 'customer'),
-            currency: units('field', 'currency'),
-            start: units('field', 'starts_at'),
-            end: units('field', 'ends_at'),
-            quantity: units('field', 'units'),
-            zone: ZONE,
-          },
-          source: { kind: 'agreedInterval' },
-          drafts: {
-            documentType: NS + 'entity.custom_hire_invoice',
-            wordsField: NS + 'field.custom_hire_invoice_lines_item',
-          },
-        },
-      ],
-    } as CustomizationPatch);
-    const change = await opened.service.draft(
-      { kind: 'changeSet', patches: members },
-      'visualBuilder',
-    );
-    assert.ok(change.status === 'drafted', JSON.stringify(change));
-    await opened.service.approve(change.patchId);
-    assert.equal(
-      (await opened.service.activate(change.patchId)).status,
-      'activated',
-    );
+    const { first, second } = drafts(types);
+    await ship(first);
+    await ship(second);
     // Booking's decision clock, held by the test.
-    await pool.query(
-      'CREATE TABLE public.booking_test_clock(instant timestamptz NOT NULL)',
-    );
-    await pool.query('INSERT INTO public.booking_test_clock VALUES (now())');
+    const startClock = async (at: Date) => {
+      await pool.query(
+        'CREATE TABLE public.booking_test_clock(instant timestamptz NOT NULL)',
+      );
+      await pool.query('INSERT INTO public.booking_test_clock VALUES ($1)', [
+        at,
+      ]);
+    };
+    await startClock(new Date());
+    /** The later rules rolled back and made again under their names. The clock
+     * is no table of a release, so it is put away meanwhile. */
+    const remake = async (types: readonly HireRule[]) => {
+      const { rows } = await pool.query<{ instant: Date }>(
+        'SELECT instant FROM public.booking_test_clock',
+      );
+      await pool.query('DROP TABLE public.booking_test_clock');
+      assert.equal((await opened.service.rollback()).status, 'rolledBack');
+      await ship(drafts(types).second);
+      await startClock(rows[0]!.instant);
+    };
     await pool.query(
       'CREATE OR REPLACE FUNCTION north_star_internal.booking_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT instant FROM public.booking_test_clock $$',
     );
+    if (onTestClock)
+      for (const name of ['billing_quote_terms', 'billing_quote_terms_page']) {
+        const { rows } = await pool.query<{ sql: string }>(
+          `SELECT pg_get_functiondef(p.oid) AS sql FROM pg_proc p
+            WHERE p.pronamespace='platform'::regnamespace AND p.proname=$1`,
+          [name],
+        );
+        assert.equal(rows.length, 1);
+        const sql = rows[0]!.sql.replace(
+          'statement_timestamp()',
+          '(SELECT instant FROM public.booking_test_clock)',
+        );
+        assert.notEqual(sql, rows[0]!.sql);
+        await pool.query(sql);
+      }
     const clock = (at: number) =>
       pool.query('UPDATE public.booking_test_clock SET instant=$1', [
         new Date(at).toISOString(),
@@ -425,14 +513,30 @@ async function openHires(
           ...ref(confirmed),
           reason: null,
         });
-        if (length === null) return;
-        await clock(instant(after(starts, late + length)));
-        await step('return', { ...ref(started), reason: null });
+        const back = async (length: number) => {
+          await clock(instant(starts) + late + length);
+          await step('return', { ...ref(started), reason: null });
+        };
+        if (length !== null) await back(length);
+        return back;
+      };
+      /** Another agreed end, as the record's own form changes it. */
+      const extend = async (days: number) => {
+        const result = await world.invoke(`${type.local}_update`, {
+          recordId,
+          expectedRevision: (await world.read(type.local, recordId)).revision,
+          patch: {
+            [`${NS}field.${type.local}_ends_at`]: value(
+              after(starts, days * DAY),
+            ),
+          },
+        });
+        assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
       };
       const launch = {
         compositionAction: `${NS}action.${type.local}_billing_generate`,
       };
-      const prepare = async () => {
+      const seen = async () => {
         const task = await post(launch);
         const taskToken = /name="taskToken" value="([^"]+)"/u.exec(
           task.html,
@@ -447,7 +551,7 @@ async function openHires(
       };
       /** Generate charges pressed where it is refused: what the page says. */
       const refused = async () => {
-        const { shown } = await prepare();
+        const { shown } = await seen();
         assert.doesNotMatch(shown.html, /name="preparedId"/u);
         return words(shown.html);
       };
@@ -460,27 +564,44 @@ async function openHires(
         });
         assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
       };
-      /** Generate charges as the page asks for it: seen, then done. */
-      const generate = async () => {
-        const { taskToken, shown } = await prepare();
+      /** The confirmation of Generate charges, seen but not pressed yet. */
+      const prepare = async () => {
+        const { taskToken, shown } = await seen();
         const preparedId = /name="preparedId" value="([^"]+)"/u.exec(
           shown.html,
         )?.[1];
         assert.ok(preparedId, words(shown.html).slice(-900));
-        const done = await post({
-          ...launch,
-          taskToken,
-          preparedId,
-          taskStage: 'confirm',
-        });
-        assert.match(words(done.html), /Generate charges: done/u);
-        return words(shown.html);
+        const press = async () =>
+          words(
+            (
+              await post({
+                ...launch,
+                taskToken,
+                preparedId,
+                taskStage: 'confirm',
+              })
+            ).html,
+          );
+        return { shown: words(shown.html), press };
+      };
+      /** Generate charges as the page asks for it: seen, then done. */
+      const generate = async () => {
+        const { shown, press } = await prepare();
+        assert.match(await press(), /Generate charges: done/u);
+        return shown;
       };
       /** The invoice lines of this hire, in the order drafted. */
       const lines = async (on: string | null = null) =>
         (
-          await pool.query<{ cents: string; line: string }>(
-            `SELECT l.cents::text AS cents, l.line_id::text AS line
+          await pool.query<{
+            cents: string;
+            line: string;
+            days: number;
+            invoice: string;
+          }>(
+            `SELECT l.cents::text AS cents, l.line_id::text AS line,
+                    round(extract(epoch FROM l.period_end-l.period_start)/86400)::int AS days,
+                    s.document_id::text AS invoice
              FROM platform.billing_charge_lines l
              JOIN platform.billing_charge_sets s USING (tenant_id,environment_id,charge_set_id)
             WHERE s.service_record=$1 AND ($2::uuid IS NULL OR s.document_id=$2) ORDER BY l.period_start, l.line_id`,
@@ -497,6 +618,8 @@ async function openHires(
           (r) => r.values[`${NS}field.custom_hire_invoice_lines_item`],
         );
       };
+      /** Elapsed time since the agreed start, on the test's clock. */
+      const elapsed = (ms: number) => clock(instant(starts) + ms);
       /**
        * The recorded use corrected by so much, by the booking kernel's own
        * functions: the form that makes these record types offers no action
@@ -598,6 +721,9 @@ async function openHires(
         out,
         startAt,
         refused,
+        extend,
+        elapsed,
+        prepare,
         generate,
         lines,
         reasons,
@@ -654,7 +780,18 @@ async function openHires(
       assert.deepEqual(await on.reasons(), [reason]);
     };
 
-    return { pool, hire, customer, review, tables, billed, close };
+    return {
+      app,
+      world,
+      pool,
+      hire,
+      customer,
+      review,
+      tables,
+      billed,
+      remake,
+      close,
+    };
   } catch (error) {
     await close();
     throw error;
@@ -667,6 +804,7 @@ export const withHires = (
   types: readonly HireRule[],
   eachPeriod: boolean,
   run: (world: Hires) => Promise<void>,
+  options: HiresOptions = {},
 ) =>
   withEphemeralPostgres(
     name,
@@ -676,6 +814,7 @@ export const withHires = (
         name,
         types,
         eachPeriod,
+        options,
       );
       try {
         await run(world);
