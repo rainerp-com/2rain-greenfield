@@ -2,7 +2,7 @@ Verdict: REVISE
 cac39212af73ecbbcecd051fc08b781924e4bcd3
 
 First round. Only the packet's own commits (base 844167145). The amounts are right: no hire was billed twice, too much, or too
-little in about 24,000 random hires against my own price search. Two findings block. Both are small, and B1 may be settled by
+little in about 27,000 random hires against my own price search. Two findings block. Both are small, and B1 may be settled by
 an owner's answer plus true words.
 
 ## Blocking
@@ -61,7 +61,7 @@ an owner's answer plus true words.
 ## Tests and controls
 - All nine controls name text that occurs exactly once in its file, and no older control of a touched file went stale.
 - Missing control: the checks under the lock in Generate (`billing-generate.ts:1198` hold, `:1199` touched, `:1225` amount
-  changed). bc7 breaks only the page's own check, bc8 and bc9 the shared reader, so removing those three lines leaves all green.
+  changed). bc7 breaks only the page's own check, bc8 and bc9 the shared reader, so by my reading (not run) those three lines could go and all stays green.
 - I found no test for: another company's record in a press; one record failing in the middle through a real error; a later
   period added to an existing untouched draft.
 - The packet's sum test compares the engine with itself. My independent model agrees with it, see below.
@@ -75,7 +75,7 @@ an owner's answer plus true words.
   price sets, late hand-over to 40 days, both clock changes, pauses, unit swaps, quantity 1 and 3, prices published in between.
 - With RATE-START-1 merged: 4,963 more hires, 0 differences. 4,682 hires with corrected hand-over, pause or return and doubled
   prices published in between (and 2,237 on this tip without new prices): the right sum, or the spoken "needs a credit" refusal.
-- With random voids, extensions, early-return rules, and 7-day, 28-day, monthly and calendar-month bills: 9,600 hires, all equal.
+- With random voids, extensions, early-return rules, and 7-day, 28-day, monthly and calendar-month bills: 9,600 hires, all equal (17 more refused: collected after their agreed end, so no use to bill).
 - By reading: once reached, the price cannot fall through a later pause, return, swap or extension, because every block of the
   cheapest cover has begun. Only a correction of past time lowers it, and that is refused in words.
 - One search with its reasons for a hire of 730 days: 0.1 to 0.5 s, also where an hour costs about 1/21 of a day.
