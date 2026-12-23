@@ -2935,6 +2935,10 @@ async function renderSurfaceRuntimeWithDataInContext(
               result.document?.invoice?.label !== invoice?.label ||
               result.document?.invoice?.amountLabel !== invoice?.amountLabel ||
               result.document?.invoice?.prefix !== invoice?.prefix ||
+              !isDeepStrictEqual(
+                result.document?.invoice?.stages,
+                invoice?.stages,
+              ) ||
               (['label', 'prefix', 'applicationLabel'] as const).some(
                 (key) =>
                   result.document?.invoice?.receipt?.[key] !==

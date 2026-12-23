@@ -14,6 +14,31 @@ import {
 export const BILL_STAGES_HINT =
   'Tick the stages in which it is billed. A draft made in one of them can be issued only while the record is in one of them. Tick none to bill in every stage except one the record is cancelled in: a stage no action leaves, with the meaning Blocked or reached only by actions marked as cancelling.';
 
+/** The stages of the Builder's own record with planned stock. */
+const PLANNED = ['Draft', 'Open', 'Closed', 'Cancelled'] as const;
+export const PLANNED_STAGES: readonly BillStage[] = PLANNED.map((label) => ({
+  id: label,
+  label,
+  cancelled: label === 'Cancelled',
+  unmarkedEnd: false,
+}));
+export const PLANNED_STAGE_LABELS = PLANNED;
+
+/** Stages the Builder's forms name by their labels, as the member stores them. */
+export const stageIdsOf = (
+  stages: readonly BillStage[] | undefined,
+  labels: readonly string[] | undefined,
+): readonly string[] | undefined =>
+  // An unlisted label stays as it is, so `chosenStages` refuses it.
+  labels?.map(
+    (label) => stages?.find((stage) => stage.label === label)?.id ?? label,
+  );
+export const stageLabelsOf = (
+  stages: readonly BillStage[],
+  ids: readonly string[],
+): readonly string[] =>
+  stages.filter(({ id }) => ids.includes(id)).map(({ label }) => label);
+
 const quoted = (stages: readonly BillStage[]) =>
   listOr(stages.map((stage) => `“${stage.label}”`));
 

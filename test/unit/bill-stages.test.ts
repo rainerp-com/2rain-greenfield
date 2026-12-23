@@ -21,15 +21,24 @@ import { draftDocumentGenerationFromInput } from '../../packages/customization/s
 import {
   applyCustomizationPatches,
   draftLinkedDocument,
+  matchesLinkedDocument,
   draftLineBilling,
   draftTimeBilling,
   lineBillingKey,
   lineBillingTargets,
+  parseCustomizationPatch,
+  pinCompiledPostings,
+  preparePatchForRecording,
   renderReleaseDiff,
   timeBillingTargets,
   type CustomizationPatch,
   type DiffDefinition,
 } from '../../packages/customization/src/index.js';
+import {
+  draftRecordAdditions,
+  recordAdditionOffers,
+  savedRecordAdditions,
+} from '../../packages/customization/src/record-additions.js';
 import {
   BEFORE_BUTTONS,
   BILL,
@@ -312,5 +321,96 @@ test('a stage added after the owner chose is not billed, and the approver reads 
   assert.match(
     said(to, later),
     /“Bill again” does not bill a “Orders” that is “Checked”: the stages it bills in were chosen before\./u,
+  );
+});
+
+/** The Builder's own form: an order with an invoice, billed in some stages. */
+const orderWith = (stages?: readonly string[]) =>
+  draftLinkedDocument(
+    timeBillingAuthored(BEFORE_BUTTONS).authored,
+    `${NS}:entity.location`,
+    'Works',
+    'exactDecimal',
+    {
+      linesLabel: 'Work items',
+      valueLabel: 'Quantity',
+      columns: [{ label: 'Charge', format: 'money' }],
+      headerReference: { label: 'Customer', target: `${NS}:entity.party` },
+      reference: { label: 'Product', target: `${NS}:entity.item` },
+      stock: 'demandAndTake',
+      invoice: {
+        label: 'Works invoice',
+        amountLabel: 'Charge',
+        prefix: 'WI',
+        ...(stages && { stages }),
+      },
+    },
+  );
+/** The change as it is saved and reviewed: recorded, posting pins compiled. */
+const recorded = (from: Row, change: unknown) => {
+  const parsed = parseCustomizationPatch(change);
+  assert.ok(parsed.status === 'parsed');
+  const saved = preparePatchForRecording(parsed.patch);
+  return pinCompiledPostings(
+    saved,
+    normalizeApplicationPackage(applied(from, saved)),
+  );
+};
+
+test('the signed-in Builder: the ticked stages are drafted, and only what a form can draft is rebuilt', () => {
+  const base = timeBillingAuthored(BEFORE_BUTTONS).authored;
+  const chosen = recorded(base, orderWith(['Open', 'Closed']));
+  const button = (
+    chosen as unknown as { patches: { kind: string; gate?: unknown }[] }
+  ).patches.find((p) => p.kind === 'declareDocumentGeneration');
+  assert.deepEqual(button?.gate, {
+    states: [
+      `${NS}:state.custom_works_open`,
+      `${NS}:state.custom_works_closed`,
+    ],
+  });
+  assert.equal(
+    matchesLinkedDocument(base, chosen),
+    true,
+    'a saved design with chosen stages cannot be sent for review',
+  );
+  const plain = recorded(base, orderWith());
+  assert.equal(matchesLinkedDocument(base, plain), true);
+  assert.ok(!JSON.stringify(plain).includes('"gate"'));
+  assert.equal(orderWith(['Finished']), null);
+  assert.equal(orderWith(['Open', 'Open']), null);
+  assert.equal(orderWith([]), null);
+});
+
+test('the signed-in Builder: an existing record type offers its own stages, and the change is rebuilt', () => {
+  const entity = `${NS}:entity.${JOB}`;
+  const offers = recordAdditionOffers(authored, entity)!;
+  assert.deepEqual(
+    offers.invoice.stages?.map((s) => s.label),
+    ['Draft', 'Open', 'Closed', 'Cancelled'],
+  );
+  const [pair] = offers.invoice.choices;
+  const boxes = {
+    invoice: {
+      label: 'Order invoice',
+      prefix: 'OI',
+      amount: pair!.amount,
+      customer: pair!.customer,
+      stages: ['Closed'],
+    },
+  };
+  const change = recorded(
+    authored,
+    draftRecordAdditions(authored, entity, boxes),
+  );
+  assert.ok(
+    JSON.stringify(change).includes(
+      JSON.stringify({ gate: { states: [state('closed')] } }).slice(1, -1),
+    ),
+  );
+  assert.deepEqual(
+    savedRecordAdditions(authored, change),
+    { target: entity, boxes },
+    'a saved change with chosen stages cannot be sent for review',
   );
 });

@@ -366,6 +366,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
                     customerLabel,
                   }),
                 ),
+                ...(offer.invoice.stages && {
+                  stages: offer.invoice.stages.map(({ label, cancelled }) => ({
+                    label,
+                    ...(cancelled && { cancelled }),
+                  })),
+                }),
               }),
             }),
           ),

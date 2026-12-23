@@ -1,3 +1,4 @@
+import { PLANNED_STAGE_LABELS } from './bill-stage-words.js';
 import { CustomerLinkDrafterInput } from './customer-link.js';
 import { LINE_TABLE_LIMIT } from './apply/shared.js';
 import { TemplateBindingChoicesSchema } from './record-template-binding.js';
@@ -1037,6 +1038,15 @@ const linkedDocumentInput = ([, ...links]: readonly [string, ...string[]]) => {
           description: 'The label of one money column',
         }),
         prefix: numberPrefix,
+        stages: z
+          .array(z.enum(PLANNED_STAGE_LABELS))
+          .min(1)
+          .max(PLANNED_STAGE_LABELS.length)
+          .optional()
+          .meta({
+            description:
+              'Only when asked: bill lines only while the record is in one of these; left out, in every stage except Cancelled',
+          }),
         receipt: z
           .strictObject({
             label: settlementName,
@@ -1106,6 +1116,11 @@ export function linkedDocumentProposal(
           label: invoice.label,
           amountLabel: invoice.amountLabel,
           prefix: invoice.prefix,
+          ...(invoice.stages && {
+            stages: PLANNED_STAGE_LABELS.filter((label) =>
+              invoice.stages!.includes(label),
+            ),
+          }),
           ...(invoice.receipt && { receipt: invoice.receipt }),
         },
       }),
@@ -1325,6 +1340,10 @@ export const CHANGE_SET_SELECTIONS = {
             customer: z
               .string()
               .meta({ description: 'The customer ID listed with it' }),
+            stages: z.array(settlementName).min(1).max(12).optional().meta({
+              description:
+                'Only when asked: listed stage labels to bill in; left out, every stage except a cancelled one',
+            }),
             receipt: z
               .strictObject({
                 label: settlementName.meta({
@@ -1341,7 +1360,7 @@ export const CHANGE_SET_SELECTIONS = {
           .optional(),
       }),
     guidance:
-      'To let people clock in and out on a record type that exists already, record the cost of taken stock on it, let part of a slip come back (partReturns), or bill its lines on a customer invoice, draft {kind: "changeSet", selection: {kind: "recordAdditions", target, timeEntries, recordCost, partReturns, invoice}} with no patches: target is a listed record type ID; send true only for a listed box the request asks for; invoice names a new invoice type, its number prefix, a listed amount and customer pair and, when payments are asked for, receipt with the payment type, its own prefix and the type that applies it. A box listed as together cannot be drafted alone. Records that exist already keep everything stored on them. To let goods of an arrival go back to the supplier, send only goodsBack with two new names, on a type that lists it; nothing else goes with it.',
+      'To let people clock in and out on a record type that exists already, record the cost of taken stock on it, let part of a slip come back (partReturns), or bill its lines on a customer invoice, draft {kind: "changeSet", selection: {kind: "recordAdditions", target, timeEntries, recordCost, partReturns, invoice}} with no patches: target is a listed record type ID; send true only for a listed box the request asks for; invoice names a new invoice type, its number prefix, a listed amount and customer pair, only when the request says in which stages to bill, stages (listed stage labels; left out, every stage except a cancelled one) and, when payments are asked for, receipt with the payment type, its own prefix and the type that applies it. A box listed as together cannot be drafted alone. Records that exist already keep everything stored on them. To let goods of an arrival go back to the supplier, send only goodsBack with two new names, on a type that lists it; nothing else goes with it.',
   },
   /**
    * AI-NEW-RECORD-1: the signed-in Builder's "New record with lines". Only
