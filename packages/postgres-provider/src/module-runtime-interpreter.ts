@@ -1,13 +1,10 @@
 import { standingAuthorityOf } from '@north-star/runtime';
 import type { PostgresCapabilityOperationExecutorFactory } from './capability-operation-executor-factory.js';
 import {
-  linkedMoveBypassesRule,
   PostingRuleRefusal,
-  postingRuleRefusalMessage,
-  postingRuleWriteOf,
-  postRuleStep,
   requirePostingRuleUnlocked,
 } from './posting-rule-step.js';
+import { recordMoveAfter } from './record-move-after.js';
 import { requireNotInvoiced } from './docgen-invoiced-guard.js';
 import { linkGroupsBody } from '../../canonical-model/src/report-pivot.js';
 import {
@@ -2243,6 +2240,16 @@ export class PostgresModuleRuntimeInterpreter
             selection:
               (TemplateApplicationSelection & { applied: boolean }) | null,
           ) => {
+            // ONE-DOOR-1: what follows the write, built before it.
+            const after = recordMoveAfter({
+              door: 'press',
+              view: request.view,
+              definition: request.definition,
+              entityId: currentEntity.entityId,
+              recordId: parsedInput.recordId,
+              companyOwned: Boolean(currentEntity.legalEntity),
+              verifying: verifier,
+            });
             assertOperationSystemInputStorageContract(
               request.definition,
               currentEntity,
@@ -2504,40 +2511,37 @@ export class PostgresModuleRuntimeInterpreter
                     'A progress edit cannot change a value its lines read.',
                     request.definition.operationId,
                   );
-                const lineChanges =
-                  effectKind === 'updateRecordEffect' ||
-                  effectKind === 'transitionStateEffect'
-                    ? await rederiveHeaderLines(
-                        client,
-                        currentStorage,
-                        request,
-                        prepareMutation,
-                        currentEntity,
-                        input.recordId,
-                        // SANDBOXED-LOGIC-2: a header field a block set is
-                        // re-read by the lines like a typed one.
-                        preparation.input.patch,
-                        verifier,
-                        this.#boundWriteInvariants(currentStorage),
-                      )
-                    : effectKind === 'restoreRecordEffect'
-                      ? await rederiveRestoredLine(
+                const { withChanges } = await after.totals({
+                  lines: () =>
+                    effectKind === 'updateRecordEffect' ||
+                    effectKind === 'transitionStateEffect'
+                      ? rederiveHeaderLines(
                           client,
                           currentStorage,
                           request,
                           prepareMutation,
                           currentEntity,
-                          input,
+                          input.recordId,
+                          // SANDBOXED-LOGIC-2: a header field a block set is
+                          // re-read by the lines like a typed one.
+                          preparation.input.patch,
                           verifier,
                           this.#boundWriteInvariants(currentStorage),
                         )
-                      : [];
-                // UNIVERSAL-CALCULATIONS-2 fix round 3 (1a): a header write
-                // that re-derived its lines re-reads its own totals over them
-                // as now left, in the same transaction, and the read-back is
-                // the row as committed.
-                const ownTotalChanges = lineChanges.length
-                  ? await refreshOwnTotals(
+                      : effectKind === 'restoreRecordEffect'
+                        ? rederiveRestoredLine(
+                            client,
+                            currentStorage,
+                            request,
+                            prepareMutation,
+                            currentEntity,
+                            input,
+                            verifier,
+                            this.#boundWriteInvariants(currentStorage),
+                          )
+                        : Promise.resolve([]),
+                  own: () =>
+                    refreshOwnTotals(
                       client,
                       currentStorage,
                       request,
@@ -2546,53 +2550,43 @@ export class PostgresModuleRuntimeInterpreter
                       input,
                       verifier,
                       this.#boundWriteInvariants(currentStorage),
-                    )
-                  : [];
-                if (ownTotalChanges.length) {
-                  const company =
-                    input.editCompany ?? writerCompany(currentEntity, input);
-                  const record = await loadRawRecord(
-                    client,
-                    currentEntity,
-                    input.recordId,
-                    true,
-                    [],
-                    false,
-                    company,
-                  );
-                  if (!record)
-                    throw failure(
-                      'MODULE_MUTATION_READ_BACK_MISSING',
-                      'successful module mutation had no read-back record',
+                    ),
+                  // The read-back is the row as committed, its own totals too.
+                  ownWritten: async () => {
+                    const company =
+                      input.editCompany ?? writerCompany(currentEntity, input);
+                    const record = await loadRawRecord(
+                      client,
+                      currentEntity,
+                      input.recordId,
+                      true,
+                      [],
+                      false,
+                      company,
                     );
-                  mutationResult = toDto(
-                    currentEntity,
-                    record,
-                    request.readBackDefinition.selections,
-                  );
-                }
-                // UNIVERSAL-CALCULATIONS-2 ruling 3: a line write refreshes
-                // its header's stored formulas over a total of its lines.
-                const totalChanges = await refreshHeaderTotals(
-                  client,
-                  currentStorage,
-                  request,
-                  prepareMutation,
-                  currentEntity,
-                  input,
-                  verifier,
-                  this.#boundWriteInvariants(currentStorage),
-                );
-                const ownChanges = ownTotalChanges.length
-                  ? mergeFieldChanges(preparation.changes, ownTotalChanges)
-                  : preparation.changes;
-                const withTotals =
-                  totalChanges.length || ownTotalChanges.length
-                    ? {
-                        ...preparation,
-                        changes: [...ownChanges, ...totalChanges],
-                      }
-                    : preparation;
+                    if (!record)
+                      throw failure(
+                        'MODULE_MUTATION_READ_BACK_MISSING',
+                        'successful module mutation had no read-back record',
+                      );
+                    mutationResult = toDto(
+                      currentEntity,
+                      record,
+                      request.readBackDefinition.selections,
+                    );
+                  },
+                  header: () =>
+                    refreshHeaderTotals(
+                      client,
+                      currentStorage,
+                      request,
+                      prepareMutation,
+                      currentEntity,
+                      input,
+                      verifier,
+                      this.#boundWriteInvariants(currentStorage),
+                    ),
+                });
 
                 const memberRows: Record<string, string> = {};
                 // X5-DOCGEN N1: the one line-insert path a create's lines take,
@@ -2799,6 +2793,7 @@ export class PostgresModuleRuntimeInterpreter
                   await requireCreatedTotals();
                 }
                 return Object.freeze({
+                  after,
                   memberRows,
                   addresses: requests.filter((r) => !r.value.pin),
                   owner:
@@ -2814,12 +2809,7 @@ export class PostgresModuleRuntimeInterpreter
                   outboxId: ids.outboxId,
                   command: acceptedCommand(
                     { ...request, policyVersion },
-                    lineChanges.length
-                      ? {
-                          ...withTotals,
-                          changes: [...withTotals.changes, ...lineChanges],
-                        }
-                      : withTotals,
+                    withChanges(preparation),
                     ids,
                     // ADR-0073 A1: a write a workflow run commits names the run
                     // as its causation, taken from the run row, never the script.
@@ -2889,50 +2879,14 @@ export class PostgresModuleRuntimeInterpreter
             );
           }
           await raised?.afterCreates?.(client);
-          // POSTING-RULES-1: after the module-role scope has closed, in the
-          // same transaction: a step an approved posting rule names posts
-          // through the kernel, and every other write to a type a rule posts
-          // (or to its lines) meets the kernel's posted-record guard
-          // (orchestrator ruling 2). Release verification arranges records
-          // only.
-          const ruleStep =
-            request.definition.effect.kind === 'transitionStateEffect'
-              ? request.definition.effect.transition.targetId
-              : null;
-          const ruleWrite =
-            currentEntity.legalEntity &&
-            this.#documentNumbers !== 'verificationSentinel'
-              ? postingRuleWriteOf(
-                  request.view.projections.query.payload,
-                  currentEntity.entityId,
-                  ruleStep,
-                )
-              : null;
-          if (ruleWrite)
-            await postRuleStep(
-              client,
-              request.view.release.releaseId,
-              currentEntity.entityId,
-              ruleStep,
-              parsedInput.recordId,
-              ruleWrite,
-            ).catch((error: unknown) => {
-              throw error instanceof PostingRuleRefusal
-                ? failure(
-                    'MODULE_POSTING_RULE_REFUSED',
-                    error.message,
-                    request.definition.operationId,
-                    { reason: error.reason },
-                  )
-                : error;
-            });
-          // LINKED-STEP S1 (A3): after the module-role scope has closed, in
-          // the same transaction: A's UPDATE, its occurrence, then the steps.
+          // ONE-DOOR-1: after the module-role scope has closed, in the same
+          // transaction: the posting rule, then the steps (LINKED-STEP S1, A3).
           // Note §7: A's change document carries each step's outcome (handed
           // over, or already handed over by whom and when), so A's history
           // shows it beside the move.
           let linkedCommands: readonly AcceptedMutationCommand[] = [];
-          if (linkedDefinition && linkedPlan) {
+          const runSteps = async () => {
+            if (!linkedDefinition || !linkedPlan) return;
             const runs = await runLinkedSteps(
               client,
               currentStorage,
@@ -2997,7 +2951,8 @@ export class PostgresModuleRuntimeInterpreter
                 moves,
               ),
             };
-          }
+          };
+          await accepted.after.engines(client, runSteps);
           if (selection)
             await client.query(
               'SELECT platform.finish_record_template_create($1,$2,$3,$4,$5,$6,$7)',
@@ -3032,8 +2987,9 @@ export class PostgresModuleRuntimeInterpreter
             mutationResult: accepted.mutationResult,
             ...(furtherCommands.length > 0 && { furtherCommands }),
             ...(linkedCommands.length ? { linkedCommands } : {}),
-            ...(progress && {
-              afterReceipt: async (connection: PoolClient) => {
+            ...accepted.after.counting(
+              async (connection: PoolClient, guardAgain) => {
+                if (!progress) return;
                 try {
                   if (progress.action === 'floor') {
                     await connection.query(
@@ -3062,24 +3018,7 @@ export class PostgresModuleRuntimeInterpreter
                     // transaction, outside the module role (the shared
                     // preparation's lock already refused a record standing
                     // posted under an active rule).
-                    if (ruleWrite)
-                      await postRuleStep(
-                        connection,
-                        request.view.release.releaseId,
-                        currentEntity.entityId,
-                        null,
-                        parsedInput.recordId,
-                        'edit',
-                      ).catch((error: unknown) => {
-                        throw error instanceof PostingRuleRefusal
-                          ? failure(
-                              'MODULE_POSTING_RULE_REFUSED',
-                              error.message,
-                              request.definition.operationId,
-                              { reason: error.reason },
-                            )
-                          : error;
-                      });
+                    await guardAgain();
                   } else {
                     const sql =
                       progress.action === 'apply'
@@ -3104,7 +3043,7 @@ export class PostgresModuleRuntimeInterpreter
                   );
                 }
               },
-            }),
+            ),
           };
         },
         raised?.serialize ??
@@ -3409,25 +3348,16 @@ export class PostgresModuleRuntimeInterpreter
     // POSTING-RULES-3 (review M-2): the compile refuses a linked step that
     // would skip a posting rule; this is its run-time backstop, so a caller
     // added tomorrow cannot move a ruled record past the kernel unseen.
-    const linkedEffect = request.definition.effect;
-    if (
-      linkedEffect.kind === 'transitionStateEffect' &&
-      linkedMoveBypassesRule(
-        request.view.projections.query.payload,
-        entity.entityId,
-        {
-          transitionId: linkedEffect.transition.targetId,
-          fromStateId: linkedEffect.fromStateId,
-          toStateId: linkedEffect.toStateId,
-        },
-      )
-    )
-      throw failure(
-        'MODULE_POSTING_RULE_REFUSED',
-        postingRuleRefusalMessage('postingRule.linkedStep'),
-        request.definition.operationId,
-        { reason: 'postingRule.linkedStep' },
-      );
+    // ONE-DOOR-1: counting and a step of its own are refused there too.
+    const after = recordMoveAfter({
+      door: 'linkedMove',
+      view: request.view,
+      definition: request.definition,
+      entityId: entity.entityId,
+      recordId,
+      companyOwned: Boolean(entity.legalEntity),
+      verifying: this.#documentNumbers === 'verificationSentinel',
+    });
     assertOperationSystemInputStorageContract(
       request.definition,
       entity,
@@ -3520,19 +3450,21 @@ export class PostgresModuleRuntimeInterpreter
         // press does, every live line reading a header field it changed is
         // re-derived, and then B's own totals over them, with the same
         // changes recorded on B's change document.
-        const lineChanges = await rederiveHeaderLines(
-          client,
-          storage,
-          request,
-          prepare,
-          entity,
-          parsed.recordId,
-          preparation.input.patch,
-          verifier,
-          this.#boundWriteInvariants(storage),
-        );
-        const ownTotalChanges = lineChanges.length
-          ? await refreshOwnTotals(
+        const { withChanges } = await after.totals({
+          lines: () =>
+            rederiveHeaderLines(
+              client,
+              storage,
+              request,
+              prepare,
+              entity,
+              parsed.recordId,
+              preparation.input.patch,
+              verifier,
+              this.#boundWriteInvariants(storage),
+            ),
+          own: () =>
+            refreshOwnTotals(
               client,
               storage,
               request,
@@ -3541,32 +3473,25 @@ export class PostgresModuleRuntimeInterpreter
               parsed,
               verifier,
               this.#boundWriteInvariants(storage),
-            )
-          : [];
-        // CALCULATIONS-JOINT-1: B may be a line. Its state move refreshes
-        // its header's stored formulas over a total of its lines (a total of
-        // the lines in some stages), as the by-hand move does.
-        const totalChanges = await refreshHeaderTotals(
-          client,
-          storage,
-          request,
-          prepare,
-          entity,
-          parsed,
-          verifier,
-          this.#boundWriteInvariants(storage),
-        );
-        const ownChanges = ownTotalChanges.length
-          ? mergeFieldChanges(preparation.changes, ownTotalChanges)
-          : preparation.changes;
+            ),
+          // CALCULATIONS-JOINT-1: B may be a line. Its state move refreshes
+          // its header's stored formulas over a total of its lines (a total
+          // of the lines in some stages), as the by-hand move does.
+          header: () =>
+            refreshHeaderTotals(
+              client,
+              storage,
+              request,
+              prepare,
+              entity,
+              parsed,
+              verifier,
+              this.#boundWriteInvariants(storage),
+            ),
+        });
         return acceptedCommand(
           request,
-          totalChanges.length || ownTotalChanges.length || lineChanges.length
-            ? {
-                ...preparation,
-                changes: [...ownChanges, ...totalChanges, ...lineChanges],
-              }
-            : preparation,
+          withChanges(preparation),
           {
             changeDocumentId: randomUUID(),
             correlationId,
@@ -3588,6 +3513,9 @@ export class PostgresModuleRuntimeInterpreter
         );
       }
     });
+    // ONE-DOOR-1: the same second half as a press: the posted-record guard.
+    // It has nothing to post, count or step (refused above).
+    await after.engines(client);
     await client.query(
       "SELECT set_config('north_star.creation_action', $1, true)",
       [parentAction],
@@ -5558,20 +5486,6 @@ async function refreshOwnTotals(
     verifying,
     writeInvariants,
   );
-}
-
-/** A later change of a field replaces its new state; its old state stays. */
-function mergeFieldChanges(
-  earlier: readonly BusinessFieldChangeInput[],
-  later: readonly BusinessFieldChangeInput[],
-): readonly BusinessFieldChangeInput[] {
-  const out = [...earlier];
-  for (const change of later) {
-    const at = out.findIndex((entry) => entry.fieldId === change.fieldId);
-    if (at < 0) out.push(change);
-    else out[at] = Object.freeze({ ...out[at]!, newState: change.newState });
-  }
-  return out;
 }
 
 /**
