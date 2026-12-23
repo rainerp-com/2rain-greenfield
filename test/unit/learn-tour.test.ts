@@ -285,7 +285,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
   'apps/web/src/document-editor.ts': {
     '<button form="draft-editor-form" class="link-action draft-line__remove" ': 1,
     '<button form="draft-editor-form" name="draftAction" value="${buffer.pend': 1,
-    '<button form="draft-editor-form" class="secondary-action" name="draftAct': 2,
+    '<button form="draft-editor-form" class="secondary-action" name="draftAct': 3,
     '<button form="draft-editor-form" name="draftAction" value="saveThen">': 1,
     '<button form="draft-editor-form" name="draftAction" value="save">': 1,
     '<button class="sr-only" name="draftAction" value="refresh" tabindex="-1"': 1,

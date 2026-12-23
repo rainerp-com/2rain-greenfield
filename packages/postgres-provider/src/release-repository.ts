@@ -159,7 +159,10 @@ import {
   billingReleaseMismatch,
   RUNNING_CHARGE_SURFACE_READER,
 } from '../../canonical-model/src/billing.js';
-import { listNeedsRunningChargeReader } from '../../canonical-model/src/surface-list.js';
+import {
+  listNeedsRunningChargeReader,
+  surfacesShowTotals,
+} from '../../canonical-model/src/surface-list.js';
 import { billingRoleBindings } from '../../canonical-model/src/billing-role-sources.js';
 import {
   popupDeclarationProblem,
@@ -202,6 +205,7 @@ import {
   STAFF_ROLES_SURFACE_READER,
   VIEWER_FILTER_SURFACE_READER,
   LIST_FILTER_SURFACE_READER,
+  SHOWN_TOTAL_SURFACE_READER,
   listNeedsListFilterReader,
   isViewerOperand,
   UNIQUE_SCOPE_SURFACE_READER,
@@ -885,6 +889,20 @@ function verifyCompiledRelease(
     throw integrity(
       'RUNNING_CHARGE_READER_MISMATCH',
       'The running charge declaration and surface reader floor disagree.',
+    );
+  // TOTALS-SHOWN-1: a shown total needs the reader that reads it.
+  const showsTotals =
+    isRecord(layoutDefinition) &&
+    Array.isArray(layoutDefinition.surfaces) &&
+    surfacesShowTotals(layoutDefinition.surfaces);
+  if (
+    showsTotals
+      ? surfaceFloor < SHOWN_TOTAL_SURFACE_READER
+      : surfaceFloor === SHOWN_TOTAL_SURFACE_READER
+  )
+    throw integrity(
+      'SHOWN_TOTAL_READER_MISMATCH',
+      'The shown totals and the surface reader floor disagree.',
     );
   if (
     hasOpenItemAccounts(layoutDefinition)

@@ -76,6 +76,7 @@ import {
 } from './surface-contract.js';
 import {
   displayFieldValue,
+  isTotal,
   presentedField,
   text,
 } from './field-value-format.js';
@@ -454,6 +455,7 @@ export function compositionRelationTargets(
     ...definition.selections.map((selection) => selection.fieldId),
     ...Object.values(definition.readModel?.resultFields ?? {}),
     ...(definition.rollups ?? []).map((rollup) => rollup.fieldId),
+    ...(definition.derivedTotals ?? []).map((total) => total.fieldId),
     ...calculatedDisplaysForQuery(view, definition.queryId).map(
       ({ declaration }) => declaration.fieldId,
     ),
@@ -666,9 +668,11 @@ async function present(
       continue;
     }
     if (record.withheldFieldIds?.includes(column.field)) {
-      cells[column.columnId] = itemCostFieldIds(view).has(column.field)
-        ? NAME_NOT_SHOWN
-        : 'Unavailable';
+      // A total withheld here is named in the list with the same words.
+      cells[column.columnId] =
+        itemCostFieldIds(view).has(column.field) || isTotal(view, column.field)
+          ? NAME_NOT_SHOWN
+          : 'Unavailable';
       continue;
     }
     const value = recordValue(record, column.field);
@@ -2758,6 +2762,28 @@ function renderCompositionTotals(
   return `<dl class="composition-totals">${shown.map((id) => `<div><dt>${h(label(id))}${id === last && currency && currency !== '—' ? ` <span class="composition-totals__currency">${h(currency)}</span>` : ''}</dt><dd>${h(data.fields.cells[id] ?? '—')}</dd></div>`).join('')}</dl>`;
 }
 
+/**
+ * TOTALS-SHOWN-1: the record's totals that stand under a table of its rows,
+ * each a label and its amount, right-aligned; on a phone too they follow the
+ * rows. The record's own read states them, so they show with no rows as well.
+ */
+function renderTotalsUnderRows(
+  surface: CompiledSurfaceDefinition | undefined,
+  data: CompositionData,
+  child: CompositionData['children'][number],
+): string {
+  const ids = child.definition.totals ?? [];
+  if (!surface || !ids.length || data.fieldsFailed) return '';
+  return `<dl class="composition-totals" data-totals-under-rows>${ids
+    .map((id) => {
+      const column = surface.composition!.fields.find((c) => c.columnId === id);
+      return column
+        ? `<div data-field-id="${h(column.field)}"><dt>${h(column.label)}</dt><dd>${h(data.fields.cells[id] ?? '—')}</dd></div>`
+        : '';
+    })
+    .join('')}</dl>`;
+}
+
 /** The URL of this record's printable document, preserving its scope. */
 export function compositionPrintHref(data: CompositionData): string {
   const url = new URL(data.url, 'http://surface-runtime.local');
@@ -2857,7 +2883,11 @@ export function renderCompositionFields(
       ]
     : [];
   const blocks = surface.composition!.presentation?.blocks ?? [];
-  const blocked = new Set(blocks.flatMap((block) => block.columns));
+  const blocked = new Set([
+    ...blocks.flatMap((block) => block.columns),
+    // TOTALS-SHOWN-1: these stand under their rows.
+    ...surface.composition!.children.flatMap((child) => child.totals ?? []),
+  ]);
   const fields = surface.composition!.fields.filter(
     (column) =>
       !assigned.includes(column.columnId) && !blocked.has(column.columnId),
@@ -2982,7 +3012,9 @@ export function renderCompositionChildren(
           return '';
         }
         const presented = renderPresentedChild(child, data, surface, view);
-        const totals = renderCompositionTotals(surface, data, child);
+        const totals =
+          renderCompositionTotals(surface, data, child) +
+          renderTotalsUnderRows(surface, data, child);
         return totals
           ? `${presented.slice(0, -'</section>'.length)}${totals}</section>`
           : presented;
@@ -3012,7 +3044,7 @@ export function renderCompositionChildren(
                   return `<tr data-compact-card="true" data-record-id="${h(row.record.recordId)}"><td data-column-label="Select" data-column-priority="0" data-cell-role="select"><a href="${h(url.pathname + url.search)}" ${data.selected?.recordId === row.record.recordId ? 'aria-current="true"' : ''}>${data.selected?.recordId === row.record.recordId ? 'Selected' : 'Select'}</a></td>${columns.map((column, index) => `<td data-column-label="${h(column.label)}" data-column-priority="${column.presentation?.priority ?? index + 1}"${column === primary ? ' data-cell-role="title"' : cardFact(column)}>${h(row.cells[column.columnId] ?? '—')}</td>`).join('')}</tr>`;
                 })
                 .join('')}</tbody></table></div>`
-      }</section>`;
+      }${renderTotalsUnderRows(surface, data, child)}</section>`;
     })
     .join('');
   // TIME-CLOCK §6.3: the record's Time list, after its other lists.

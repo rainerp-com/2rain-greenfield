@@ -143,7 +143,7 @@ export const DOCGEN_RATED_SURFACE_READER = 118;
  * of what its lines took from stock (`lines.kind` taken); a runtime that
  * cannot parse it refuses it. Provisional number.
  */
-export const DOCGEN_TAKEN_SURFACE_READER = 176;
+export const DOCGEN_TAKEN_SURFACE_READER = 178;
 /**
  * HOURS-TO-BILL-1: surface manifest reader rung of a release declaring a bill
  * of clocked time (`lines.kind` time); a runtime that cannot parse it refuses
@@ -154,7 +154,7 @@ export const DOCGEN_TIME_SURFACE_READER = 150;
  * RETURN-CREDIT-1: surface manifest reader rung of a release declaring a
  * `credit` generation; a runtime that cannot parse it refuses it.
  */
-export const DOCGEN_CREDIT_SURFACE_READER = 175;
+export const DOCGEN_CREDIT_SURFACE_READER = 177;
 /** Most credit notes one press drafts: one per invoice concerned. */
 export const DOCGEN_CREDIT_CAP = 25;
 /** Most records one collect press bills (each is one invoice line). */

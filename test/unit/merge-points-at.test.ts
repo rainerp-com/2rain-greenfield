@@ -11,6 +11,7 @@ import test from 'node:test';
 
 import type { DocumentGenerationDeclaration } from '../../packages/canonical-model/src/document-generation.js';
 import { VersionedNormalizedApplicationPackageSchema } from '../../packages/canonical-model/src/schemas.js';
+import type { LineStockBinding } from '../../packages/canonical-model/src/line-stock.js';
 import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/index.js';
 
 type Answers = Readonly<Record<string, readonly string[]>>;
@@ -373,6 +374,29 @@ const BLOCKS: Record<
   'bills time': 'each entry until an issued invoice holds it',
   'bills taken': 'each slip line with goods out until an issued bill holds it',
 };
+
+/** PART-FOR-JOB-1: what "Lines take stock" keeps about a record, by the parts
+ * of its host. A new part leaves this table incomplete: the typecheck fails. */
+const TAKES: Record<keyof LineStockBinding['host'], string> = {
+  entity: 'asked: the record that takes, until its last stage',
+  lineEntity: 'asked: through the record of the line',
+  lines: 'asked: the line goes with its record',
+  item: 'asked: every link to the part, `openReferences`',
+  quantity: 'a figure of the line itself',
+  unit: 'a word of the line itself',
+  location: 'asked: every link to the place, `openReferences`',
+  takeIn: 'stages of the record, no record',
+  reopenMoves: 'moves of the record, no record',
+  beforeApproval: 'whether an approval comes first, no record',
+  limitPerSlip: 'a figure of the design, no record',
+  hold: 'asked: the reservation names the part and its record, while it is live',
+  orderedOn:
+    'asked: the "For" link of an order\'s line, until the order is closed',
+};
+test('every part of a take from stock has an answer', () => {
+  assert.equal(new Set(Object.values(TAKES)).size, Object.keys(TAKES).length);
+});
+
 test('every kind of stock step and of button is thought of', () => {
   assert.equal(new Set(Object.values(BLOCKS)).size, Object.keys(BLOCKS).length);
 });

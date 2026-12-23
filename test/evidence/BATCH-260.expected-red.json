@@ -115,6 +115,60 @@
           "expected": "a fixed amount beside the time is hidden"
         }
       ]
+    },
+    {
+      "name": "batch-260-credit-taken-for-a-cost",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "claim": "Only a supplier's bill brings a cost to a record. Were a supplier's credit asked the same question, the one that undoes a double cost would be refused, and the record would keep 32.00 too much.",
+      "original": "    if (item.direction !== 'payable' || item.side !== 'debit') return null;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/part-for-record-cost.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: what is bought for a record costs it once$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-for-record-cost.test.ts",
+          "name": "PART-FOR-JOB-1: what is bought for a record costs it once",
+          "expected": "would cost Job 1 a second time"
+        }
+      ]
+    },
+    {
+      "name": "batch-260-bill-reviewed-before-costs-twice",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "claim": "The question is asked again under the bill's lock: an item that came to be kept in stock between the review and the yes would else cost the record twice, and nobody would be told.",
+      "original": "    if (twice) return refused(costedTwiceWords(twice));\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/part-for-record-cost.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: what is bought for a record costs it once$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-for-record-cost.test.ts",
+          "name": "PART-FOR-JOB-1: what is bought for a record costs it once",
+          "expected": "a bill reviewed before its item was kept in stock costs the job twice"
+        }
+      ]
+    },
+    {
+      "name": "batch-260-returns-told-without-right",
+      "file": "packages/postgres-provider/src/ordered-for-read.ts",
+      "claim": "What came and what is still to order rests on the returns to the supplier. Who may not read those is told neither figure, and sees the rest.",
+      "original": "        if (!supply.returnsRead)\n",
+      "replacement": "        if (supply.lines.length < 0)\n",
+      "test": {
+        "files": ["test/postgres/part-for-record-sent-back.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: what goes back to the supplier is no longer held for its line, and is short or still to come$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-for-record-sent-back.test.ts",
+          "name": "who may not see the returns",
+          "expected": "who may not see the returns is told what rests on them, or nothing at all"
+        }
+      ]
     }
   ]
 }

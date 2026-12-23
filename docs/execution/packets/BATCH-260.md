@@ -1,8 +1,8 @@
 # BATCH-260 — totals that stay, one door for a move, the stages that are billed
 
-Status: IN PROGRESS (three pieces joined; last gates running)
+Status: IN PROGRESS (three pieces joined and green in the first lane at ac019821d; a second lane joins more and runs the gates again)
 CI tier: pending full
-Branch `packet/BATCH-260` from `origin/packet/BATCH-259` `eb86cf374`, merged again at @@LATER259@@. Integrator lane: no new feature. Critical by content: totals (money), what an approval covers, what is billed, which duplicate may be merged away. No migration, permission, role, grant, change kind, dependency or AI exception. Stops: none.
+Branch `packet/BATCH-260` from `origin/packet/BATCH-259` `eb86cf374`, merged again at `9a92a6bd8`, and at `a5ee243ea` (BUILT) by the second lane. Integrator lane: no new feature. Critical by content: totals (money), what an approval covers, what is billed, which duplicate may be merged away. No migration, permission, role, grant, change kind, dependency or AI exception. Stops: none.
 
 ## Merges, each its own commit
 1. TOTALS-KEPT-1 `41dcffd8d`. 2. ONE-DOOR-1 `d391197d1`. 3. BILL-LINES-STAGE-1 `b0b75501c`. RETURN-CREDIT-1 with BILL-TAKEN-1, INVOICE-WORDS-1, FREIGHT-COST-1, SERVICE-DUE-1 and PART-FOR-JOB-1 have no JOIN NOW line: a later lane goes on from this tip.
@@ -25,13 +25,17 @@ Branch `packet/BATCH-260` from `origin/packet/BATCH-259` `eb86cf374`, merged aga
 - ONE-DOOR-1's record had no line 4.
 
 ## Gates (sandbox PostgreSQL 16, Node 22.22.2, the machine's Chromium)
-@@GATES@@
+The first lane's, on `ac019821d`, before `a5ee243ea` was merged:
+- PostgreSQL and browser: 40 files, all green, among them `totals-kept` 1/0 (582 s on a busy machine, estimate 440), `filtered-aggregates` 6/0, `universal-calculations-2` 13/0, `approved-linked-step` 8/0, `linked-step` 14/0, `x30-approval-block` 30/0, `bill-stages` 18/0, `merge-owed` 5/0, `merge-records` 15/0, `merge-running-time` 12/0, `ready-to-bill` 10/0. The linked-step and approval files ran before the last repairs of the merge of duplicates, which touch no code of theirs.
+- Unit: 352 files, 4,150 passed, 0 failed, `compile-perf-combined` 5/0 among them.
+- Architecture: all 42 files. Red only here: three tests of `dependency-boundaries` and one of `repository-hygiene` need a real `docker ps`; two of `test-lock-observability` say that a lease cannot be recorded. ONE-DOOR-1 found the same six on the untouched base.
+- Clean: typecheck, the production build, eslint and prettier on touched files, `regen-shared --check`, `expected-red validate` (5,744 entries), `git diff --check origin/main...HEAD`.
 
 ## Controls for GitHub: 38 new, 9 re-pointed
 - **New.** TOTALS-KEPT-1 (8), ONE-DOOR-1 (6), BILL-LINES-STAGE-1 (18), BATCH-260 (6).
 - **Re-pointed.** G16-LINKED-READS-S2: `header-write-rederives-lines`, `move-with-patch-rederives-lines`, `header-derived-before-lines`, `re-derived-line-audited`, `approved-change-rederives-lines`. HOLD-WRITERS-1 `hold-writers-linked-move-rederives`; CALCULATIONS-JOINT-1 `joint-linked-move-refreshes-totals`; UNIVERSAL-CALCULATIONS-2 `stored-total-refreshed-by-header-rederive`; LINKED-STEP-S1 `linked-step-approval-refused`.
 - Worth a run because their test grew: G13-FILTERED-AGGREGATES and UNIVERSAL-CALCULATIONS-2, whole.
-- **Run here, red and restored:** @@RUN@@
+- **Run here, red and restored:** the six of BATCH-260, each red for its declared reason. The 32 of the three pieces and the 9 re-pointed ones were not run in this lane.
 
 ## Not verified
 Full CI and hosted times. The controls not named as run here. Issue of a draft with collected records is tested in words only. What each piece's own record lists.
