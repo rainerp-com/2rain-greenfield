@@ -576,7 +576,7 @@ export function openedRecordSentence(source: unknown, operation: Row): string {
     ),
     ...(step.booked && !opens.moves?.length
       ? [
-          `Nobody has the ${label(step.booked)} that came back until an action of the ${opened} record takes it: until then its own actions can make it bookable while the ${opened} record is open.`,
+          `The ${opened} record does not have the ${label(step.booked)} that came back until an action of the ${opened} record takes it: until then, unless another record has it, its own actions can make it bookable while the ${opened} record is open.`,
         ]
       : []),
     ...(lines
