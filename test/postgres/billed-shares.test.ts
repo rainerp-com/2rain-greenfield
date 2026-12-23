@@ -20,6 +20,7 @@ import { billedSharesPanel } from '../../apps/web/src/bill-stage-words.js';
 import { billButtonsOf } from '../../packages/runtime/src/bill-stages.js';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-item.js';
 import { clicksOn } from '../helpers/happened-world.js';
+import { heldAt } from '../helpers/held-at.js';
 import { visibleText } from '../helpers/visible-text.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
@@ -566,24 +567,77 @@ test(
                 /Stairs on Quay is already billed on FN-\d+, so it is not billed here\./u,
                 'a phase billed in shares was billed whole as well',
               );
-              // Two buttons at the same moment: their keys differ, so only the
-              // database stands between them.
+              // Two buttons at the same moment: each has read that nothing is
+              // billed, and only the database stands between them.
+              const { environmentId } = app.runtime.identity;
+              const atOnce = (
+                { id, lines }: Awaited<ReturnType<typeof project>>,
+                other: readonly [readonly string[], string],
+              ) =>
+                heldAt(
+                  pool,
+                  `northstar.openitem.origin:${tenant}:${environmentId}:${lines[0]!}`,
+                  () => [
+                    said(press({ id, lines }, ['40'])),
+                    said(press({ id, lines }, ...other)),
+                  ],
+                );
               const q = await project('Lock', [['Gates', '1000', '100']]);
-              const both = await Promise.all([
-                said(press(q, ['40'])),
-                said(press(q, ['40'], share)),
-              ]);
+              const both = await atOnce(q, [['40'], share]);
               assert.equal(
                 (await kept(q.lines[0]!)).length,
                 1,
-                both.join(' | '),
+                `one share was billed by two buttons: ${both.join(' | ')}`,
               );
-              // And the other way round: whole first, then a share.
+              assert.match(
+                both.find((one) => one !== 'done')!,
+                /Somebody else billed a share of this line at the same moment\. Nothing was billed\./u,
+              );
+              const u = await project('Weigh house', [['Floor', '1000']]);
+              const mixed = await atOnce(u, [
+                [],
+                'custom_project_whole_bill_generate',
+              ]);
+              assert.deepEqual(
+                mixed.filter((one) => one === 'done').length,
+                1,
+                'a line was billed whole and in shares',
+              );
+              assert.match(
+                mixed.find((one) => one !== 'done')!,
+                /already billed another way, in full or by what was taken\./u,
+              );
+              // And one after the other: whole first, then a share.
               const w = await project('Mole', [['Stones', '700']]);
               await press(w, [], 'custom_project_whole_bill_generate');
               assert.match(
                 await said(press(w, ['10'])),
-                /already billed another way/u,
+                /Stones on Mole is already billed on .*, so it is not billed here\./u,
+              );
+              // Another company asks for the same line and is told of none.
+              const seenBy = async (company: string) => {
+                const asking = await pool.connect();
+                try {
+                  await asking.query('BEGIN');
+                  await asking.query(
+                    `SELECT set_config('north_star.tenant_id',$1,true), set_config('north_star.environment_id',$2,true)`,
+                    [tenant, environmentId],
+                  );
+                  return (
+                    await asking.query(
+                      'SELECT 1 FROM platform.open_item_shares_of($1,$2::uuid[])',
+                      [company, [line]],
+                    )
+                  ).rowCount;
+                } finally {
+                  await asking.query('ROLLBACK');
+                  asking.release();
+                }
+              };
+              assert.deepEqual(
+                [await seenBy(COMPANY), await seenBy(randomUUID())],
+                [2, 0],
+                'the bills of one company were told to another',
               );
               // Stored figures never change, not even by hand.
               await assert.rejects(

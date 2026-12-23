@@ -26,6 +26,11 @@
           "file": "test/postgres/billed-charge.test.ts",
           "name": "R4: a void frees the charge: it may change, and is billed once more, once",
           "expected": "succeeded"
+        },
+        {
+          "file": "test/postgres/billed-charge.test.ts",
+          "name": "\"Bill lines\" without a declared lock: a line on an issued invoice is not changed in what was billed and not archived, so it is billed once; after a void it is free",
+          "expected": "."
         }
       ]
     },
