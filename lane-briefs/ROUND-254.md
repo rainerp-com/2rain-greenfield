@@ -443,3 +443,10 @@ Push the fix ALONE first as `fix(HAS-NOW-1): review round 1 code done`. Last com
 3. Two sentences for the owner: an exchange that opens a check without a first move leaves the returned unit held by nobody; "finished" means no action leads on, so a job with "Reopen" keeps its unit until it is archived.
 4. Merge origin/packet/BOOKING-EDGES-1 (adc670d0f or later). Close the open gates and the red runs of the 28 controls; the first lane may still push results: merge them.
 Do not merge 260, 261 or 262. Push the fix ALONE first as `fix(GREEN-TAG-1): review round 4 code done`. Last commit `fix(GREEN-TAG-1): review round 4 done`.
+
+## QUANTITY-1 ROUND 2 (REVISE at 266bead20, one sentence; review: reviews/QUANTITY-1.md on origin/claude/review-QUANTITY-1). Small and quick
+1. **B2.** "After a press or a void, bill what is still out by hand" (`billedMoreThanOutSentence` in `packages/canonical-model/src/taken-billing-words.ts`, asked by `apps/web/src/line-position.ts`) also stands where the only void named is that of a CREDIT NOTE. Followed as written: CN-1 is voided and given again with the quantity 2, then 5 pumps are typed for 25.00 while INV-1 still charges for them: 50.00 instead of 25.00. Say it only for a draft the press empties, or where the note offers to void the BILL itself, and name that bill. Where the way out is a credit, say nothing about billing by hand. "After a press" never for an issued bill.
+2. Tests, red first: the sentence is absent before AND after CN-1 is voided; the draft case keeps it; voiding INV-1 and billing 5 by hand ends at 25.00. One control. FOLLOW every sentence of the note to the end in the generated pages too: after doing what it says, the customer is billed for exactly what is out, never more.
+3. The record: round 1 closed, 11 controls and this one, merged tips. Fresh gates on the final code; the red runs of all this packet's controls.
+4. Do not merge 262 (batch 263 does). Merge packet/BATCH-261's tip.
+If the round-1 lane still pushes, merge it. Push the fix ALONE first as `fix(QUANTITY-1): review round 2 code done`. Last commit `fix(QUANTITY-1): review round 2 done`.
