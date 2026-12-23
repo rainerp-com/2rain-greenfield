@@ -167,6 +167,8 @@ import {
   type TaskJournalGateway,
   reviewPairs,
   stepDraftPages,
+  stepFiguresHtml,
+  stepUndoHtml,
   resolveFormFillTarget as resolveCompositionFillTarget,
 } from './surface-composition.js';
 import {
@@ -259,12 +261,7 @@ import {
 import { plainRefusalSentence } from './plain-refusals.js';
 import { approvalDayWords } from '../../../packages/runtime/src/approval-linked-step.js';
 import { actionKind } from '../../../packages/runtime/src/step-actions.js';
-import {
-  setFieldNames,
-  stepActionLine,
-  stepFiguresHtml,
-  stepUndoHtml,
-} from './step-actions.js';
+import { setFieldNames, stepActionLine } from './step-actions.js';
 import { pressNotes } from './press-notes.js';
 import {
   moveDeclaresLinkedStep,
@@ -6958,7 +6955,9 @@ async function submitSurfaceRuntimeIntentInContext(
               ? {
                   inList: {
                     action: operation.label,
-                    record: targetLabel(ownEntity.entity.targetId).toLowerCase(),
+                    record: targetLabel(
+                      ownEntity.entity.targetId,
+                    ).toLowerCase(),
                     maker: stepNameOf(
                       actionLines.find(({ stepId }) => stepId === line.madeBy)
                         ?.operationId ?? '',

@@ -137,7 +137,9 @@ function madeRefusal(
   const type = typeLabel.toLowerCase();
   const nothing = 'Nothing was done.';
   const again = `then press “${action}” again`;
-  const key = /^(?:openItem(?:Post)?|ledger|tax)\.[A-Za-z]+/u.exec(message)?.[0];
+  const key = /^(?:openItem(?:Post)?|ledger|tax)\.[A-Za-z]+/u.exec(
+    message,
+  )?.[0];
   switch (key) {
     case 'openItemPost.documentDateMissing':
     case 'tax.taxPointMissing':
@@ -212,65 +214,4 @@ export function stepActionLine(
     case 'clockOut':
       return `This will also clock you out of ${target}${line.clockedInAt ? `, where you are clocked in since ${minute(line.clockedInAt)}` : ''}, without a note. To add a note, clock out on the record instead.`;
   }
-}
-
-/**
- * STEPS-2 (b), (c): under the sentences, the table each posting step's own
- * button shows: the same rows, so nothing is left for the person to look up.
- */
-export function stepFiguresHtml(
-  lines: readonly LinkedActionReviewLine[],
-  nameOf: (operationId: string) => string,
-  table: (
-    columns: readonly string[],
-    rows: readonly (readonly string[])[],
-  ) => string,
-): string {
-  return lines
-    .flatMap(({ figures, operationId, stepId }) =>
-      figures?.rows.length
-        ? [
-            `<section data-step-figures="${escapeText(stepId)}"><h2>${escapeText(nameOf(operationId))}: what is posted</h2>${table(figures.columns, figures.rows)}</section>`,
-          ]
-        : [],
-    )
-    .join('');
-}
-const escapeText = (value: string) =>
-  value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
-
-/**
- * STEPS-2: a finished record says how what its action posted is undone: each
- * step by its own button, the last one first, which is the order the engines
- * allow. Nothing undoes a whole list at once. It goes by what the press really
- * posted and what of it still stands (`readStepPostings`), never by the stage.
- */
-export function stepUndoHtml(
-  postings: readonly {
-    readonly action: string;
-    /** In the order they were posted, each named as this person may see it. */
-    readonly posted: readonly {
-      readonly kind: 'taken' | 'issued';
-      readonly type: string;
-      readonly name: string | null;
-    }[];
-  }[],
-): string {
-  if (!postings.length) return '';
-  const told = postings.map(({ action, posted }) => {
-    const undo = posted.toReversed().map(({ kind, type, name }) => {
-      const what = name
-        ? `${type} ${name}`
-        : `${type.toLowerCase()} you cannot see`;
-      return kind === 'issued'
-        ? `Void the ${what}, on its own page, or credit it.`
-        : `Put the parts back that are still out, from the ${what}.`;
-    });
-    return `<p>${escapeText(`“${action}” also posted. No button undoes all of it at once. Undo it step by step, in this order:`)}</p><ol>${undo.map((words) => `<li>${escapeText(words)}</li>`).join('')}</ol>`;
-  });
-  return `<section class="linked-step-runs" data-step-undo aria-label="How to undo it"><h2>How to undo it</h2>${told.join('')}</section>`;
 }

@@ -110,8 +110,7 @@ export async function readStepPostings(
           recordId,
         });
     }
-    if (done.length)
-      postings.push({ operationId: press.action, posted: done });
+    if (done.length) postings.push({ operationId: press.action, posted: done });
   }
   return postings;
 }

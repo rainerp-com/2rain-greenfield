@@ -676,7 +676,6 @@ export function stepFieldProblem(
 }
 
 const DOCGEN = 'northstar.docgen:capability.generate';
-const POSTING = 'northstar.inventory:capability.posting';
 /** `OPEN_ITEM_ISSUE_CAPABILITY`; the open-item model imports this file's users. */
 const ISSUE = 'northstar.openitem:capability.open_item_issue';
 const TIME = 'northstar.time:capability.entries';
@@ -733,14 +732,6 @@ export function linkableAction(
   const states = (ids: readonly string[] | undefined) =>
     ids?.length ? { stateIds: ids } : {};
   switch (operation.effect.capability?.targetId) {
-    case POSTING:
-      // Only a slip's own confirmation, never a receipt, a return or a count.
-      return madeTypes(revision).some(
-        ({ takes, entityId }) =>
-          takes === operationId && (!entityId || entityId === targetEntityId),
-      )
-        ? { kind: 'takeStock', problem: null }
-        : null;
     case ISSUE:
       return issuedType(revision, operationId) === targetEntityId
         ? { kind: 'issueBill', problem: null }
@@ -792,7 +783,13 @@ export function linkableAction(
       };
     }
     default:
-      return null;
+      // Only a slip's own confirmation, never a receipt, a return or a count.
+      return madeTypes(revision).some(
+        ({ takes, entityId }) =>
+          takes === operationId && (!entityId || entityId === targetEntityId),
+      )
+        ? { kind: 'takeStock', problem: null }
+        : null;
   }
 }
 
@@ -902,7 +899,9 @@ export function issuedFacts(
       readonly dueDateFieldId?: string;
       readonly issue?: { readonly operationId?: string };
     }[];
-    readonly openItemPostings?: readonly { readonly openItemEntityId: string }[];
+    readonly openItemPostings?: readonly {
+      readonly openItemEntityId: string;
+    }[];
     readonly documentTaxes?: readonly { readonly entityId: string }[];
     readonly relations?: StepSource['relations'];
   } | null;
@@ -924,7 +923,9 @@ export function issuedFacts(
       !!source?.openItemPostings?.some(
         ({ openItemEntityId }) => openItemEntityId === item.entityId,
       ) ||
-      !!source?.documentTaxes?.some(({ entityId }) => entityId === item.entityId),
+      !!source?.documentTaxes?.some(
+        ({ entityId }) => entityId === item.entityId,
+      ),
   };
 }
 
