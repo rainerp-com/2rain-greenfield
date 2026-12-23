@@ -1,53 +1,63 @@
 Verdict: REVISE
-e5c94825b2a44ccdaf7ef981f9256688d104b32e
+ad7705d3837a4f829f3762acdd86acb8286021dc
 
-Independent review, round 3 (rounds 1 and 2 are kept as `.r1.md` and `.r2.md`). Range: b6f90f6c8, 26bbdc5c7, c6c548481 and e5c94825b, and by meaning what the merge 8de371bf9 did by hand. The two placeholders in the record are not counted. The branch moved to 924abe6fe while I read (BATCH-259 with BOOKED-NUMBER-1; the migration is 0260 now, byte for byte the same). The files of this packet's money are unchanged there, so the defect stands there too.
+Independent review, round 4 (rounds 1 to 3 are kept as `.r1.md`, `.r2.md`, `.r3.md`). Range: the packet's own commits since e5c94825b, and by meaning its joins of BATCH-260 (the hand-made one is f34dde289). The three placeholders in the record are not counted. The branch moved to 3ea51a69c while I read (PART-FOR-JOB-1 and TOTALS-SHOWN-1 joined). The files with this packet's credit, press and merge rules are unchanged there, so the defect stands there too.
 
-The packet's own page, review, void check and press sentences ran on an extracted copy (node 22.22.2) with stored rows replaced by a model of my own: orders billed whole and by slip, one to four bills, part returns, amounts and quantities by hand, fees, several open drafts issued late, in any order or removed, voids, and the sentences followed to their end. About 1.6 million steps. No database, no test suite.
-
-What holds in all of it: the button never credits more goods than came back and never more money than they were billed at. When each draft is issued before the next press, what is drafted and named is exactly what is due (one cent per void apart), in both kinds, and every named amount could be given. One defect remains: two open drafts at once.
+Round 3's defect is cured. One wrong sentence is left. It is one condition; the check of that diff and its test is enough, no new full round is needed.
 
 ## Blocking defect
 
-**With two open drafts of one order line the missing money is not named, or stops being named, and the page says nothing is left to credit.** This is round 2's defect 1 by another road. `return-credit.ts:60` (every open draft has the same time, `'~'`, as the one being proposed; line 103 then lets the newest bill win) and `return-credit-plan.ts:1278` (`undecided` holds back only drafts without a quantity).
-A draft's amount is fixed when it is drafted, but which credit CN-1 lowered is worked out again by the order of ISSUE. When draft 2 is issued before draft 1, CN-1 counts as used by draft 2, and nobody asks any more why draft 1 is low.
-- Billed whole, 10.00 each: CB-1 is 3 for 30.00, CB-2 is 5 for 50.00. CN-1 gives 10.00 back on CB-1 without a quantity.
-- 2 come back. Press: draft 1 is 2 for 10.00 on CB-2 (CN-1 taken off). It waits for somebody to issue it.
-- The other 6 come back. Press: draft 2 is 3 for 20.00 on CB-1, because CN-1 stands there. **Not named** at the press: it says only "earlier credits took back CAD 10.00 more than their goods were billed at. It is taken off."
-- Draft 2 is issued first. Its review says "lowered by 10.00 because CN-1 had already given that back", nothing of the rest. The review of draft 1 says nothing about 2 for 10.00. Press again: 3 for 30.00.
-- End: **70.00 given for goods of 80.00**, and "There is nothing left to credit." The page has "8 are credited for CAD 70.00; they were billed at CAD 80.00", without a reason or a way.
-- By slip, round 2's own figures (7 at 35.00, 3 at 15.00, 5.00 on CB-2; 2 of slip 1 back and drafted, then 3 of slip 2 back and drafted, the second issued first): the press does not name the 5.00. The review of the second draft does, next to "lowered by 5.00 because CN-1 ... Leave CN-1 as it is", which contradicts it. Once both are issued the 5.00 is gone from every page: 20.00 for 25.00, "nothing left to credit". With the amount on the older bill the press names it, but no review does, and it is gone afterwards too (40.00 for 45.00).
-- Reach: button only, no fee, no void: two returns a few days apart and credits that wait to be issued. In 36,000 random histories with several drafts 508 ended too low where nobody followed the sentence; in 21 the rest was no longer named (in full) at the end, in 5 it never had been.
-- Against ruling point 1 of round 2 (named BEFORE the yes, on page and review, in both orders) and claim 5 of the record ("It stays named until it is given, and nothing says 'nothing left to credit'").
-- **Fix, one condition:** in `undecided` also hold the line while an open draft of it is lowered: `c.draft && (c.quantity === null || lowered.some((pair) => pair.lowered === c))`. The press then says "CB-2 has an open draft credit already ... Issue or remove it first". I tried exactly this in my copy: the same histories gave no such case any more, and no new failure. Any other way must fix the order at drafting, not at issue.
-- **Tests:** both figures above on PostgreSQL to the end. The packet's random test must keep drafts open and issue them in any order; today it credits at once, so it cannot see this. One control that takes the condition out.
+**The order page tells a person to void a true price reduction, although the goods that came back are on another bill that still has money left.** `return-credit-plan.ts:1363-1371`: "something is left to credit" is asked of the bill the AMOUNT stands on (`line.lineId === c.invoiceLineId`), not of the bills the GOODS are on.
+- CB-1 is 2 for 10.00, CB-2 is 3 for 15.00, one order line. CN-1 gave 10.00 on CB-1 as a price reduction, without a quantity. 2 of CB-2 come back.
+- The page says: "If it was for these goods, void it and give it again with the quantity 2 on CB-2. If it was only a price reduction, **do the same: nothing else of that line is left to credit**." That is untrue: CB-2 has 15.00 left.
+- Followed to the end: CN-1 void, 2 for 10.00 on CB-2. The customer has **10.00 instead of 20.00**, and the page says only "2 of 2 that came back are on a credit note already".
+- With 9.00 instead of 10.00 on CB-1 the same page gives the right way: "credit the 2 by quantity". The billing press gives the right way for 10.00 too ("Credit 2 of it by quantity ... if that was for these goods, void it first"), so page and press contradict each other. The right way works: 2 for 10.00 by hand is not refused, 20.00 in all.
+- Reach: an amount that used up its whole bill line, a true price reduction, and goods of another bill of that line. Uncommon, but nothing refuses it or names it afterwards.
+- The condition is older than this round (it stands so at 676f06a0e). I missed it in round 3. The new words "on CB-2" make it plain.
+- **Fix:** when the goods are not on the credit's own bill (`own` is undefined), ask the drafted lines: `own ? line.lineId === c.invoiceLineId : drafted.some((d) => d.lineId === line.lineId)`. Tried in my copy: the wrong sentence was shown in 1,483 of 8,000 random states (one amount in three made to fill its bill on purpose), and in none with the fix. The case where the goods' own bill is used up keeps its words.
+- **Tests:** the figures above, by slip, read on the page; the 9.00 case beside it; one control that puts the old condition back.
 
-## The points asked
-1. **Round 2's defects.** (a) Cured for one draft at a time: press, page, review of the draft, before and after, and "given first". Not with two drafts. (b) Cured: `loweredCredits` with dates is the one rule for button, press and page; `usedAmounts` is gone; both cases of round 2 now name the open amount.
-2. **Voids.** I found no dead end. A void waits only for a credit issued later, or for a bill made later, so a chain of three, also with one credit that has a quantity line and an amount line, always ends. When the other credit is used or paid out, its void first asks to take that use back, which exists. With a merged customer the voids work, but "then draft the credit again" is refused ("merged into another one") until the customer is restored; for a customer that is possible.
-3. **SQL.** `open_item_supplied_by_key_prefix` keeps every clause of 0159's body, its only earlier one (tenant and environment, supplier, company, `consume_once`, prefix length, order); same definer, search path, REVOKE and one GRANT. 0259 is byte for byte the 0255 of b6f90f6c8; no migration from 0255 to 0258 restates a function it wraps. The merge rule starts from MERGE-RECORDS-1's body; the parts moved into `gateOf`, `directionOf` and `movementsOf` keep their conditions.
-4. **Rights.** The new sentences carry number and amount only with the right to the invoice and to that credit type; the void's refusal asks the credit's lines too. That a credit exists is still told in the plain words, as was accepted in BILL-TAKEN-1.
-5. **Nothing right was broken.** The four new controls and the two re-pointed ones remove what they name. Every `original` in the files I had (5,766 of 5,768) occurs exactly once; the other two are in documents I did not extract. The merge kept `cautions` AND `earlyNotice`; `CLASSIFIED` 1732 is the right sum here (1720 + 12).
+## The questions
 
-## Not blocking (the first two are cheap in the same round)
-1. **The billing press advises a credit that is refused, after this packet's own advice was followed.** CB-1 7 for 35.00, CB-2 1 for 5.00, 5.00 without a quantity on CB-2. 2 of slip 1 back: 2 for 5.00. The 1 of slip 2 back: "Credit CAD 5.00 on CB-1 as well"; done, 15.00 for 15.00. The next slip of that line cannot be billed: "Credit 1 more of it by quantity, or void the credit first, then the bill." Nothing is left on CB-2, so the first is refused; voiding CN-1 is refused until CN-2 is void. What works: void CN-2, void CN-1, press the credit button, issue. The record admits half of this. `creditable` is known there (`billAdvice`, `taken-billing-words.ts`): with nothing left, name the credits to void, in order.
-2. **"less the ..." can be all of it or more.** 2 at 5.00 come back while CN-1 still has 20.00: "Credit 2 more of it by quantity, less the 20.00 that CN-1 still gave back before". That is less than nothing. When the rest covers the goods, say so.
-3. An amount on ANOTHER bill of the line is not named by the press ("Credit 3 of it by quantity" beside 10.00 open on CB-1). With this packet's box the credit's review names it before the yes; without the box nobody does. As accepted in BILL-TAKEN-1, and in the follow-ups; claim 6 ("nobody is told to credit more beside it") is too wide.
-4. "Void it and give it again with the quantity 2" does not say on which bill. When the goods are of another bill than the credit, giving it again on its old bill credits goods still out (the review says so) or is refused. Name the bill of the goods.
-5. Rarely the named rest contains a fee somebody kept: 1 for 4.00 of 5.00 on CB-3, later "Credit CAD 1.00 on CB-3 as well". Never above what the goods were billed at.
-6. **A merge does not ask for a credit still owed to the customer.** 7 billed and paid at 35.00, 2 come back, the order is closed: the merge says nothing is open, and afterwards the credit cannot be drafted for the old name. The supplier's side (`credit`) and a charge billed too much do block. New since the join, loud afterwards; best cured with batch 260's repair for contracts, for lines billed whole as well.
+1. **One lowered draft at a time: holds.** My own model: one to three bills, whole and by slip, button drafts and drafts by hand, issued in any order, removed, voided, odd cents.
+   - Round 3's failing walk again: 36,000 histories; every one that ended short had the rest named (before: 21 were not).
+   - A stricter model of my own: about 12,000 histories and 219,000 states, given + named = due in each without an open draft, within the cent of a void.
+   - It cannot be stuck: while a line is held there is an open draft, and it is named. Who may not read credits reads "An open draft credit for these goods exists already."
+2. **Ways out: not all.** The defect above. The rest works: about 180 sentences of the kind "Void CN-2 first, then CN-1" were played in the order named, and all ended at the right sum; "Credit N by quantity" is not said where that bill has nothing left; "less X" is never as much as the goods or more.
+3. **Merge of duplicates: right.** It uses the button's own plan. The credit owed stands among the effects before Confirm, and Confirm works it out again, so goods that come back meanwhile are shown first. Amounts only with the invoice right, order names only if the order can be opened. Telling instead of refusing is justified: a refusal could never be cleared for some designs.
+   - To decide, not a defect: who may not read invoices still learns THAT billed goods came back on an order, without a figure. The packet tests this on purpose.
+4. **Join with 260: nothing lost on either side** (by reading). `covered.add(unitId)`; a changed quantity still out counts as moved; `stop` stands after the taken units; `sources()`, `billedNow` and `asDrafted` know slips and compare with what is out now; ticked stages and the total both reach the TAKEN button; `neverCancelled` is in `gateOf` for both kinds; a credit draft counts as a writer for stored totals; ONE-DOOR-1 is untouched.
+5. **Migration, readers, controls: right.** The file is byte for byte the one reviewed before; no migration from 0252 to 0259 changes a function it restates or wraps; no new grant. Readers 174 to 176 stand above everything on that tip. Of 5,827 originals 5,826 occur exactly once (the last is in a document I did not extract). The new controls remove what they name, by reading.
+6. **GENERAL RULE: kept.** The new refusals concern only what is new in this packet (billing what was taken, the credit button, the credit's quantity field). The one check on a total runs for the change being saved only.
 
-## Join notes for BATCH-260 (trial merge with ebfe6a7b2: 14 files conflict)
-**Said in no note yet**
-- **The third reader, silent.** The record says "168 (operation) stays". ONE-DOOR-1's 173 is in the OPERATION family (`LINKED_STEP_APPROVAL_OPERATION_READER`), so a runtime with ONE-DOOR-1 and without this packet would accept a release with `CREDIT_QUANTITY_OPERATION_READER` 168 and not know that a credit's quantity frees goods. All three move to 174 or higher: surface 173 and 174, and operation 168. No conflict tells it, and the registry test compares within one family only, where 168 and 173 are two different numbers. Batch 260's own record says: 174 or higher in both families.
-- **The merge rule for cancelled orders, silent.** In `record-merge-owed.ts` the conflict is in the branch for whole lines; the `taken` branch above it merges clean without batch 260's `neverCancelled`. A cancelled order with goods out would block its customer's merge for ever, though no button bills it. Put `neverCancelled` into `gateOf`, so that both kinds have it, and test it for `taken`.
-- **Migration: done on the branch at 924abe6fe** (0260; BATCH-259 itself holds 0259). 0259 of BOOKED-NUMBER-1 replaces none of these functions. At the join write the schema snapshot again: git merges it without a word.
-**In the notes, checked against this code, still true**
-- `docgen-bill.ts`, `if (stop?.ended)`: `covered.add(lineId)` merges clean and must be `unitId`; there `moved` must also be true when `row.quantity` is not what is out; use the slip's words. In the text conflict keep this side's `pending` by unit, drop `!ready`, and put `if (stop && (pending.length || stop.ended))` AFTER the units are collected, or a cancelled order is billed.
-- `unbilled-lines-read.ts` never conflicts: add the `$taken` prefix in `billedNow`, let `sources()` not take a taken button for clocked time, compare with what is still out.
-- The ticked stages must reach the taken button: `linked-document-draft.ts` calls `lineBillingMember(choices[0], 'Bill what was taken', total)`, and `total` and `states` now fight for the same third argument. Without it every stage is billed.
-- `capability-inserts.ts` keeps `credit: 'generatedTarget'` in the trial merge.
-- `CLASSIFIED`, shards, `package.json`: sums and regenerated files. INVOICE-WORDS-1 carries the old b30e1ad74 and must take this round's end.
+## Not blocking
+1. The page can name a bill with nothing left, and all goods for each amount. CB-1 1, CB-2 2, CB-3 2 at 10.00; CN-1 10.00 on CB-1, CN-2 20.00 on CB-2; 2 of CB-3 and 1 of CB-2 back: "void CN-1 and give it again with the quantity 2 on CB-3 and the quantity 1 on CB-2". CB-2 is refused, loudly.
+2. The billing press does not mention an amount on another bill that is used in part. CB-1 2, CB-2 2, CB-3 4 at 10.00; CN-1 20.00 on CB-3; CN-2 2 for 10.00 on CB-1; 1 of CB-2 back: "Credit 1 of it by quantity", though 10.00 of CN-1 is open. The review of that credit says it before the yes.
+3. If somebody changes the invoice of a draft credit and leaves its lines, the press may say only "Nothing is drafted" without naming the draft (`held` reads the line's invoice, the names come from the header's). By reading; nothing wrong in money.
+4. The comment of `LaterReturns` in `apps/web/src/record-merge.ts` now stands above `CreditOwed`.
+
+## Join notes the record lacks
+**The tip of 260 (84079231a): done at 3ea51a69c.** Migration 0261, readers 176 (operation), 177 and 178 (surface), above both families. I checked the numbers and that the money files are the same, not the other conflicts resolved there. The record still says 0260.
+
+**INVOICE-WORDS-1** (stands on the old b30e1ad74)
+- Git leaves two copies of the migration, `0255_` and the new one. Keep only the new one. Its reader goes above this packet's.
+- Keep both wordings for lines taken off a draft: this packet's "Removed ... taken on <slip>" and its quoted words. Take over this round's sentences and their fix.
+
+**FREIGHT-COST-1.** Its migration is 0260 and its operation reader 174: both clash without a git conflict. From the file list I saw no function in common; compare the SQL bodies.
+
+**SERVICE-DUE-1.** Its operation reader is 179.
+- If this packet joins later, its operation reader 176 must go above 179.
+- Both add to the merge preview (`dueHistory` there, the credits owed here). After the automatic merge, check that Confirm still compares both.
+
+**READ-RIGHT-1.** No conflict of meaning seen. The drafts read by the type's own `_get`; on a booked type that is not enough, so use its shared read rule there. Run the rights tests again.
+
+**STEPS-1 (261), silent**
+- A step accepts every billing button that does not bill time, so "Bill what was taken" becomes a step without anybody deciding it. "Make the slip, then bill what was taken" can never bill that slip: the step makes a Ready slip, which has taken nothing. Refuse it in words when it is designed, or bill only slips confirmed before, with a test.
+- The credit button falls into the refusal about clocked time; the words are untrue for it.
+- The press takes its locks in its own order (button key, then order lines). Inside a step they must follow the steps' one order, and the rights must not be asked on a second connection. Its migration 0260 clashes too.
 
 ## Not verified
-Nothing ran on PostgreSQL or in a browser; locks and deadlocks are read, not raced. The rows in my model come from memory, so the queries themselves were only read. The controls were read, not run red. The model has no tax, no entered units and no serial numbers. The merge's preview for note 6 is from reading. The other pieces of BATCH-259 have reviews of their own.
+- Nothing ran on PostgreSQL or in a browser. No control was run red, no CI result was read. The lane's last gates are open.
+- "Cancel and Bill lines at the same moment" and the whole purchase-to-credit journey are the record's claims only.
+- A live release recorded before this packet was not replayed (question 6 is by reading).
+- The stored rows in my model come from memory, so the queries were only read. No tax, entered units or serial numbers in it.
