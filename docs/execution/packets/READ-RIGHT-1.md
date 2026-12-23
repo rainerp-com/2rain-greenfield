@@ -61,8 +61,8 @@ Left, and why (the list above is changed to the one function):
 
 ## Gates (round 2, on `b98c2059f` of the batch; later batch commits are tests and records only)
 - typecheck, the production build's typecheck, eslint and prettier on touched files, `regen-shared --check`, `expected-red validate` (5800 entries): clean.
-- PostgreSQL 16 through `fake-docker.sh`, Node 22.22.2: `recorded-approver` 1/1 (run again on the final tree: running), `named-approver` 6/6, `staff-approval-draft` 1/1, `approver-reads` 3/3, `by-name-narrows-holders` 1/1, `owner-clicks-approval-form` 1/1 and `owner-clicks-approval-people` 1/1 (Chromium), `staff-review-approval-change` 1/1, `approved-linked-step` 8/8, `approval-composes` 11/11, `customization-equipment-upgrade` 1/1, `x30-approval-block` running.
-- Unit: the 46 files that touch approvals, roles or Customize, 922/922. Compiler suite: all but its two time budgets, which failed beside other runs; run alone: pending.
+- PostgreSQL 16 through `fake-docker.sh`, Node 22.22.2: `recorded-approver` 1/1 (570 s here beside other runs: its shard tag, postgres-275, says 240 s; correct it at the join), `named-approver` 6/6, `staff-approval-draft` 1/1, `approver-reads` 3/3, `by-name-narrows-holders` 1/1, `owner-clicks-approval-form` 1/1 and `owner-clicks-approval-people` 1/1 (Chromium), `staff-review-approval-change` 1/1, `approved-linked-step` 8/8, `approval-composes` 11/11, `customization-equipment-upgrade` 1/1, `x30-approval-block` 30/30.
+- Unit: the 46 files that touch approvals, roles or Customize, 922/922. Compiler suite, `stored-release-reads` and `record-read-query`: green; the compiler's two time budgets failed beside other runs, alone 7/7. One hygiene test fails here for want of a real `docker ps`, as on the batch.
 - Not run again since round 1, whose code did not move: charges, lists, merges, supplier credits, ledger and line fill on PostgreSQL (all green then), agent 109/109, web contracts 92/92, the whole architecture suite (six failures, the same as on the untouched batch).
 
 ## Not verified
