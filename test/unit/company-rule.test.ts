@@ -9,6 +9,7 @@
  * test/evidence/COMPANY-RULES-1.expected-red.json.
  */
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
@@ -20,6 +21,7 @@ import {
   COMPANY_RULE_OPERATION_READER,
   LogicBlockDefinitionSchema,
   mergedSteps,
+  normalizeApplicationPackage,
   postingOperationReaderFloors,
   STEP_CATALOG,
   stepsOfMove,
@@ -30,12 +32,16 @@ import { parseCompiledApplication } from '../../packages/postgres-provider/src/c
 import { openedRecordsProblem } from '../../packages/canonical-model/src/opened-record.js';
 import {
   applyCustomizationPatches,
+  customizationTargets,
   parseCustomizationPatch,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import { draftingSystemPrompt } from '../../packages/customization/src/ai-draft.js';
+import { renderReleaseDiff } from '../../packages/customization/src/render.js';
 import { companyRuleReviewLines } from '../../packages/customization/src/company-rule-review.js';
 import {
   describeDrafterKind,
+  DRAFTER_KIND_NAMES,
   drafterToolSchema,
 } from '../../packages/customization/src/ai-draft-kinds.js';
 import { logicBlockFromForm } from '../../packages/customization/src/logic-block-draft.js';
@@ -50,6 +56,7 @@ import {
   cleaningRuleBlock,
   customerBAuthored,
   hireAuthored,
+  hireBase,
   hireRelease,
   HIRE,
   HIRE_LOADER,
@@ -69,7 +76,9 @@ const id = (local: string) => `northstar.app:${local}`;
 const RAISE = id('operation.custom_hire_extra_charge_generate');
 const pins = JSON.parse(
   readFileSync('test/fixtures/company-rule-pins.json', 'utf8'),
-) as Record<'customerB' | 'customerABefore', unknown> & { base: string };
+) as Record<'customerB' | 'customerABefore' | 'customerBWords', unknown> & {
+  base: string;
+};
 
 /** As the compiler asks: the rule's own refusals first, then every step's. */
 const refusal = (authored: Row): string | undefined => {
@@ -117,6 +126,40 @@ test('customer B and customer A without a rule are byte for byte what they were 
     releaseDigests(hireRelease(hireAuthored())),
     pins.customerABefore,
     'an application without a rule changed',
+  );
+});
+
+test('no word, form or choice changes for customer B: the form’s offers, the assistant’s prompt and schemas, the approver’s text', () => {
+  const normalized = (authored: Row) =>
+    normalizeApplicationPackage({
+      ...authored,
+      package: hireBase().package,
+    } as never) as never;
+  const live = normalized(customerBAuthored());
+  const targets = customizationTargets(live);
+  const digest = (text: string) =>
+    createHash('sha256').update(text).digest('hex');
+  assert.deepEqual(
+    {
+      targets: digest(JSON.stringify(targets)),
+      prompt: digest(draftingSystemPrompt(targets)),
+      schema: digest(
+        JSON.stringify(
+          DRAFTER_KIND_NAMES.map((kind) => drafterToolSchema([kind])),
+        ),
+      ),
+      words: digest(DRAFTER_KIND_NAMES.map(describeDrafterKind).join('\n')),
+      diff: digest(
+        renderReleaseDiff({
+          diff: { changes: [], canonicalDiffDigest: '' } as never,
+          from: normalized(hireBase()),
+          to: live,
+          storage: [],
+        }).text,
+      ),
+    },
+    pins.customerBWords,
+    'customer B reads something else than before company rules',
   );
 });
 

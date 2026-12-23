@@ -101,10 +101,12 @@ test(
           [CLEANING_RULE],
         );
         // The signed-in owner's own pages come from that release.
-        const page = await transport(
-          f,
-          handle,
-        )('/?surface=northstar.app%3Asurface.custom_hire_list');
+        const visit = transport(f, handle);
+        const list = await visit(
+          '/?surface=northstar.app%3Asurface.custom_hire_list',
+        );
+        // The page first chooses the owner's company, then answers.
+        const page = list.location ? await visit(list.location) : list;
         assert.equal(page.status, 200, page.location);
         assert.match(
           page.html,
