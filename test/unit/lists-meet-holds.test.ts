@@ -24,6 +24,8 @@ import {
   draftOpenedRecord,
   type CustomizationTargets,
 } from '../../packages/customization/src/index.js';
+import { draftStepOff } from '../../packages/customization/src/ai-draft.js';
+import { saySteps } from '../../packages/customization/src/booking-rules.js';
 import { stepOf } from '../../packages/postgres-provider/src/record-holds.js';
 import { DOCGEN_BILL } from '../helpers/docgen-fixture.js';
 import { linkedStepBase } from '../helpers/linked-step-fixture.js';
@@ -293,4 +295,66 @@ test('a move between stages that stop bookings promises no stage: the unit may s
     );
   assert.ok(leads('back_in_service'));
   assert.equal(leads('back_in_service')!.toStateId, undefined);
+});
+
+test('the owner’s word on who has the unit goes to the step that moves it, never to a hand-over over the same link', () => {
+  const [entity, link] = [
+    'northstar.app:entity.job',
+    'northstar.app:relation.r',
+  ];
+  const steps: Row[] = [
+    { relationId: link },
+    { relationId: link, operationKind: 'move' },
+  ];
+  saySteps(
+    {
+      stateMachines: [
+        {
+          entity: ref(entity),
+          transitions: [{ label: 'Start', linkedSteps: steps }],
+        },
+      ],
+    },
+    { entity, link, action: 'Start', keeps: true } as never,
+  );
+  assert.deepEqual(
+    steps.map((one) => one.keeps),
+    [undefined, true],
+  );
+});
+
+test('the assistant takes off what was named: a step of the list, or the record an operation opens', () => {
+  const at = { entityId: 'e', label: 'Job', action: 'Close' };
+  const targets = {
+    linkedStepRemovals: [
+      {
+        ...at,
+        targetLabel: 'Job',
+        operationLabel: 'Make docket',
+        operation: 'docket',
+        own: true as const,
+      },
+      {
+        ...at,
+        targetLabel: 'Unit',
+        operationLabel: 'Back',
+        link: 'unit',
+        operation: 'back',
+      },
+    ],
+    openedRecordRemovals: [{ ...at, operation: 'close', opensLabel: 'Check' }],
+  };
+  const off = (more: Row) => {
+    const made: Row = draftStepOff(targets, {
+      kind: 'addLinkedStep',
+      entity: 'e',
+      action: 'Close',
+      remove: true,
+      ...more,
+    });
+    return [made.link, made.operation];
+  };
+  assert.deepEqual(off({ operation: 'docket' }), [undefined, 'docket']);
+  assert.deepEqual(off({ link: 'unit', operation: 'back' }), ['unit', 'back']);
+  assert.deepEqual(off({ operation: 'close' }), [undefined, 'close']);
 });

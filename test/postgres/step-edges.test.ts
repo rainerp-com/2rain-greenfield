@@ -385,6 +385,60 @@ test('E10: a change by another person between the review and the yes is refused,
   );
 });
 
+test('E10b: a change saved while the press already waits for that very record is refused as well', async () => {
+  const { w, tour, call, id, dockets } = await errand('E10b');
+  const before = await dockets();
+  const prepared = await w.review('errand', 'complete', id);
+  assert.ok(prepared.grant, JSON.stringify(prepared.review));
+  const { rows } = await w.admin.query<{ name: string }>(
+    `SELECT table_name AS name FROM information_schema.columns
+      WHERE table_schema='north_star_module' AND column_name LIKE '%hours_done%'`,
+  );
+  assert.equal(rows.length, 1, JSON.stringify(rows));
+  const waiting = async (many: number) => {
+    for (let i = 0; i < 100; i += 1) {
+      const found = await w.count(
+        `SELECT count(DISTINCT a.pid) AS n FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+          WHERE NOT l.granted AND a.datname=current_database()`,
+      );
+      if (found >= many) return;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    throw new Error(`${String(many)} did not wait: this scene proves nothing`);
+  };
+  const other = await w.admin.connect();
+  try {
+    await other.query('BEGIN');
+    await other.query(
+      `SELECT 1 FROM north_star_module."${rows[0]!.name}" WHERE record_id=$1 FOR UPDATE`,
+      [tour],
+    );
+    // Somebody else's save is first in the line, the yes second.
+    const saved = w.press('tour', 'update', tour, {
+      patch: { [edge.field('tour_note')]: 'E10b by somebody else' },
+    });
+    await waiting(1);
+    const pressed = w.confirm('errand', 'complete', prepared);
+    await waiting(2);
+    await other.query('COMMIT');
+    await saved;
+    const { outcome } = await pressed;
+    assert.deepEqual(
+      [
+        outcome,
+        await w.stateOf('errand', id),
+        await w.stateOf('tour_lines', call),
+        await dockets(),
+      ],
+      ['MODULE_LINKED_STEP_REFUSED:stale', 'open', 'planned', before],
+      'a change saved while the press waited was passed over',
+    );
+  } finally {
+    await other.query('ROLLBACK').catch(() => undefined);
+    other.release();
+  }
+});
+
 test('E11: approve the order, then bill its lines, both on the order one link names', async () => {
   const w = await world();
   const order = await w.order('E11', await w.job('J-E11'), ['40', '2.5']);

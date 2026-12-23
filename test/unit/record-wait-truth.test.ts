@@ -225,10 +225,11 @@ function lost(d: Design): string | null {
   return [...come(false)].find((stage) => !still.has(stage)) ?? null;
 }
 /** The design as it works: an action whose own step brings the linked record
- * there does not wait for it. */
+ * there does not wait for it, unless that step may stay undone (STEPS-1). */
 const asItWorks = (d: Design): Design => ({
   ...d,
   own: d.own.map((m) =>
+    !m.goesOn &&
     m.waits?.includes(d.linked.find((one) => one.n === m.step)?.to ?? '')
       ? { ...m, waits: undefined }
       : m,
