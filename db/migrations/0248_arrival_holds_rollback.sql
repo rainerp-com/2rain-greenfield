@@ -39,8 +39,7 @@ DECLARE plan jsonb; part record; kept record; found record; BEGIN
             AND ($6 IS NOT TRUE OR h.%6$I=''Held when it arrived'')',
         found.col->>'held_for_record',found.tab,found.host,found.order_line,found.col->>'state',found.col->>'reason')
         INTO holds,records USING t,e,ARRAY[found.ns||':option.reservation_state_active',found.ns||':option.reservation_state_partially_consumed'],
-          holds,records,kept.moves;
-    END LOOP; END LOOP; END $$;
+          holds,records,kept.moves; END LOOP; END LOOP; END $$;
 
 -- Inside the pointer write, for every activation and rollback. A receipt holds
 -- the pointer FOR SHARE, so one that was first is counted here.
