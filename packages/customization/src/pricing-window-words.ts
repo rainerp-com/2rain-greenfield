@@ -28,7 +28,7 @@ export const priceReachWords = (
   !chargesTime
     ? null
     : window === 'serviceTerm'
-      ? 'Time that began before that day keeps the prices it started with until it ends, and so does time already billed. Time that begins on or after that day gets the new price.'
+      ? 'Time that began before that day keeps the prices it started with until it ends, and so does time already billed under this form of the rule. Time that begins on or after that day gets the new price.'
       : `Time that opened before that day keeps the earlier price until its next pricing period opens: ${
           window === 'month'
             ? 'each month'

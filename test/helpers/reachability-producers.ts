@@ -334,6 +334,7 @@ export const reachabilityProducers = [
     'test/unit/rate-start-lengths.test.ts',
     'test/unit/ready-to-bill.test.ts',
     'test/unit/bill-at-cap-late.test.ts',
+    'test/unit/rate-other-form.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

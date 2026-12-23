@@ -222,7 +222,7 @@
     },
     {
       "name": "rs1-billed-prices-not-kept",
-      "claim": "Generate charges keeps with each drafted time line which prices it was charged at, and the next review reads it (silent harm: the page asks for billed time again at new prices).",
+      "claim": "Generate charges keeps with each drafted time line which prices it was charged at, and the next review reads it (harm: billed time could not be told from time of the rule's other form; since review round 2 that is refused aloud, before it the page asked for billed time again at new prices).",
       "file": "packages/postgres-provider/src/billing-generate.ts",
       "original": "  return pricedAt ? { ...current, pricedAt } : current;",
       "replacement": "  return pricedAt === '' ? { ...current, pricedAt } : current;",
@@ -243,12 +243,44 @@
         {
           "file": "test/postgres/rate-start-corrections.test.ts",
           "name": "more time after the correction is charged at the prices that were billed",
-          "expected": "not charged at the prices of the bill before it"
+          "expected": "billed under an earlier form of this rule"
         },
         {
           "file": "test/postgres/rate-start-corrections.test.ts",
           "name": "lower prices since, and a hand-over days later: still nothing to credit",
-          "expected": "that needs a credit"
+          "expected": "billed under an earlier form of this rule"
+        }
+      ]
+    },
+    {
+      "name": "rs1-other-form-billed-anew",
+      "claim": "A rule rolled back and made again under its own name, as one stretch or as month by month, refuses a record whose time its earlier form billed (silent harm: 210.00 drafted a second time for a week that is already billed).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "  if (otherForm.some((line) => line.issued)) throw formUnknown(plan.id);",
+      "replacement": "  if (otherForm.some((line) => line.issued)) void formUnknown(plan.id);",
+      "test": {
+        "files": ["test/postgres/rate-rule-remade.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rate-rule-remade.test.ts",
+          "name": "made again as one stretch, the same start: refused in words, nothing drafted",
+          "expected": "billed under an earlier form of this rule"
+        },
+        {
+          "file": "test/postgres/rate-rule-remade.test.ts",
+          "name": "made again as one stretch, the start an hour later: refused in words, nothing drafted",
+          "expected": "was priced anew"
+        },
+        {
+          "file": "test/postgres/rate-rule-remade.test.ts",
+          "name": "made again as month by month, the same start: refused in words, nothing drafted",
+          "expected": "billed under an earlier form of this rule"
+        },
+        {
+          "file": "test/postgres/rate-rule-remade.test.ts",
+          "name": "made again as month by month, the start an hour later: refused in words, nothing drafted",
+          "expected": "was priced anew"
         }
       ]
     }
