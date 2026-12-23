@@ -163,9 +163,21 @@ test('a person who may not read price lists sees neither the rate nor what is wo
       text: JSON.stringify(answers),
     };
   };
+  const what = ({
+    shown,
+    withheld,
+    list,
+  }: Awaited<ReturnType<typeof seen>>) => ({
+    shown,
+    withheld,
+    list,
+  });
   const all = { shown: RATES, withheld: [], list: true };
-  const { text: _a, ...asOwner } = await seen(ana);
-  assert.deepEqual(asOwner, all, 'who may read price lists does not see it');
+  assert.deepEqual(
+    what(await seen(ana)),
+    all,
+    'who may read price lists does not see it',
+  );
 
   for (const without of [
     'price_list_read',
@@ -173,13 +185,13 @@ test('a person who may not read price lists sees neither the rate nor what is wo
     'price_list_assignment_read',
   ]) {
     await give({ company: null, without: [without] });
-    const { text, ...clerk } = await seen(ben);
+    const clerk = await seen(ben);
     assert.deepEqual(
-      clerk,
+      what(clerk),
       { shown: [], withheld: RATES, list: true },
       `the rate is shown without ${without}`,
     );
-    assert.doesNotMatch(text, /"85(?:\.0+)?"/u);
+    assert.doesNotMatch(clerk.text, /"85(?:\.0+)?"/u);
   }
   // A write shows it no more than a read, and leaves it as it was.
   const saved = await s.invoke(
@@ -213,6 +225,9 @@ test('a person who may not read price lists sees neither the rate nor what is wo
     'customers can be put in the order of a rate the person may not see',
   );
   await give({ company: null });
-  const { text: _b, ...again } = await seen(ben);
-  assert.deepEqual(again, all, 'the save lost the rate, or it stays hidden');
+  assert.deepEqual(
+    what(await seen(ben)),
+    all,
+    'the save lost the rate, or it stays hidden',
+  );
 });

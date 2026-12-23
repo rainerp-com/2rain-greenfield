@@ -6,8 +6,8 @@
       "name": "batch-259-cost-in-group-titles",
       "file": "packages/runtime/src/semantic-query-gateway.ts",
       "claim": "Wider read: a map group, a timeline fact and a booking label come from a query read beside the one that is asked. For a person who may not read what items cost that query has no cost either; without the question the figure would be the title of the group.",
-      "original": "      (await mayReadItemCosts(this.currentPolicy, view))\n    )\n      return dependent;",
-      "replacement": "      (await mayReadItemCosts(this.currentPolicy, view)) !== null\n    )\n      return dependent;",
+      "original": "    return hidden.size\n      ? dependentQueryWithoutFields(view, queryId, hidden)",
+      "replacement": "    return hidden.size < 0\n      ? dependentQueryWithoutFields(view, queryId, hidden)",
       "test": {
         "files": ["test/unit/report-authorization.test.ts"],
         "namePattern": "a map group titled by an item’s standard cost"
