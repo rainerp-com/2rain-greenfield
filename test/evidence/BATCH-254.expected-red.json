@@ -132,6 +132,42 @@
           "expected": "the page does not say that somebody in the role ended the approval"
         }
       ]
+    },
+    {
+      "name": "b254-page-read-through-go-live",
+      "file": "apps/web/src/app-server.ts",
+      "claim": "A page a go-live interrupts is read again until it can be shown: were it given up after the first failure, a person who opens Customize while a design goes live would be told to try again.",
+      "original": "          Date.now() >= until ||\n",
+      "replacement": "          Date.now() >= until - goLivePatienceMs ||\n",
+      "test": {
+        "files": ["test/unit/app-being-updated.test.ts"],
+        "namePattern": "^opening a page is read again while a go-live is the cause, and only then$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/app-being-updated.test.ts",
+          "name": "opening a page is read again while a go-live is the cause, and only then",
+          "expected": "the page was not read again through the go-live"
+        }
+      ]
+    },
+    {
+      "name": "b254-page-reread-only-for-go-live",
+      "file": "apps/web/src/app-server.ts",
+      "claim": "Only a failure a go-live caused is read again: were every failure, a page that is really broken or refused would be asked for over and over before it says so.",
+      "original": "          !(await goLiveCaused(error, 'page'))\n",
+      "replacement": "          ((await goLiveCaused(error, 'page')) && false)\n",
+      "test": {
+        "files": ["test/unit/app-being-updated.test.ts"],
+        "namePattern": "^opening a page is read again while a go-live is the cause, and only then$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/app-being-updated.test.ts",
+          "name": "opening a page is read again while a go-live is the cause, and only then",
+          "expected": "a page no go-live interrupted was read again"
+        }
+      ]
     }
   ]
 }

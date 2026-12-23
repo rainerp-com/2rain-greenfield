@@ -130,6 +130,7 @@ export const reachabilityProducers = [
     'test/unit/stock-action-meaning.test.ts',
     'test/unit/merge-costs.test.ts',
     'test/unit/merge-owed.test.ts',
+    'test/unit/customize-open.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',
