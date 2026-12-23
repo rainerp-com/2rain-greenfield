@@ -29,3 +29,9 @@ Numbers promised: SERVICE-DUE-1 reader 163, shards 266 to 268; PART-FOR-JOB-1 re
 - Small, with the join: read the eight permissions in one read instead of one after another, if that is simple; else list it. Titles of map groups, timeline facts and booking labels read the query with the cost removed.
 - Run `item-cost-hidden`, `item-cost-hidden-clicks`, `shared-names-owner-built`, `replenishment`, and `owner-clicks-shared-names`, whose later cost steps never ran with this packet. Re-pin the X9 digest of `inventory-definition` if 258 has not.
 - FREIGHT-COST-1: r1 REVISE; its lane joins 258 and MERGE-RECORDS-1 itself. It comes after MERGE-RECORDS-1, never before (four shared functions: the later one must hold both, or the added cents are silently forgotten).
+
+## UNIT-EXCHANGE-1 2976baa94: ACCEPT (round 1; I read what came after it). JOIN NOW, after DAILY-STEP
+- A later commit there only writes the final gate counts: take it when you merge again.
+- Migration 0248 becomes the next free one; operation reader **171** (157 clashes silently). It restates `booking_apply`, `booking_stock_paired`, `booking_stock_matches`, `inventory_custody_movements`, `inventory_document_receipt`, `booking_stock_booked`, `booking_stock_shown`, `booking_owner_live`: rebuild each from the LIVE body of your branch plus its addition; compare with 258's migrations 0248 to 0253.
+- Every reader of `custody` grants asks for the leg. BOOKED-NUMBER-1 comes after it (its own chapter above).
+- EXCHANGE-STAGE-1 (moving the unit that came back to a stage of its own) is a later packet, on the stored holds.
