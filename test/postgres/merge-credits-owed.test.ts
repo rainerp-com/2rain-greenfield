@@ -89,7 +89,7 @@ test('a merge names the credit its customer is still owed', async () => {
       assert.deepEqual(await said(), [], 'nothing came back');
       await sold('Order M', '2');
       const names = (amount: string) => [
-        `Billed goods came back and are not credited yet on Order M${amount}. Credit them first: once A is merged, no credit can be drafted for it until it is restored. Go on only if they were settled another way.`,
+        `Billed goods came back and are not credited yet on Order M${amount}. Credit them first: once A (C-01) is merged, no credit can be drafted for it until it is restored. Go on only if they were settled another way.`,
       ];
       assert.deepEqual(
         await said(),
@@ -127,6 +127,22 @@ test('a merge names the credit its customer is still owed', async () => {
         `${ns}entity.${CREDIT}`,
       ]);
       assert.equal((await b.header(BILL, kept.bill.id)).balance, '0');
+      // It is no refusal: merged, no credit can be drafted for it, as said, and
+      // it can again once it is restored.
+      const merged = await session.visit(page, await shownForm());
+      assert.doesNotMatch(merged.html, /data-merge-(?:refused|blocked)/u);
+      await assert.rejects(
+        w.draftCredit(kept.id),
+        /merged into/u,
+        'the merge says something about later credits that is not true',
+      );
+      await w.done(
+        w.press(`${ns}operation.party_restore`, {
+          recordId: w.customer,
+          expectedRevision: await w.revision(entity, w.customer),
+        }),
+      );
+      assert.equal((await w.preview(kept.id))?.kind, 'preview');
       // Who may not read the bills reads which order, and no figure.
       await w.voided(CREDIT, draft!.id);
       await unseatOwner(f.pool, f.realm, `${ns}permission.${BILL}_lines_read`);
@@ -134,7 +150,7 @@ test('a merge names the credit its customer is still owed', async () => {
       assert.ok(withheld);
       assert.doesNotMatch(
         withheld,
-        /CAD|\d/u,
+        /CAD|\d\.\d/u,
         'an amount was told to a person who may not read the bill',
       );
     },

@@ -686,8 +686,8 @@
       "name": "taken-line-total-listed",
       "file": "packages/customization/src/document-generation-draft.ts",
       "claim": "“Bill lines on an invoice” and the assistant name the line total to compare with when only one other amount fits (a discount billed away in silence).",
-      "original": "      total?.id,\n",
-      "replacement": "      undefined,\n",
+      "original": "      { total: total?.id, states },\n",
+      "replacement": "      { states },\n",
       "test": {
         "files": ["test/unit/taken-billing.test.ts"],
         "namePattern": "^(Customize and the AI drafter offer the same choice for a stock order)$"
@@ -1112,6 +1112,78 @@
           "file": "test/unit/taken-billing.test.ts",
           "name": "the review of a credit asks how many came back, and counts the last cent",
           "expected": "is the last of it"
+        }
+      ]
+    },
+    {
+      "name": "taken-ticked-stages-lost",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "claim": "The stages ticked on the Builder's form hold for the button that bills what was taken; lost, it bills in every stage.",
+      "original": "{ total, states });",
+      "replacement": "{ total });",
+      "test": {
+        "files": ["test/unit/bill-stages.test.ts"],
+        "namePattern": "^a button that bills what was taken keeps the ticked stages and its line total"
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-stages.test.ts",
+          "name": "a button that bills what was taken keeps the ticked stages and its line total",
+          "expected": "the ticked stages did not reach the button that bills what was taken"
+        }
+      ]
+    },
+    {
+      "name": "taken-ticked-stages-lost-on-the-way",
+      "file": "apps/web/src/customize-screen.ts",
+      "claim": "The question which amount is the line total carries the ticked stages on.",
+      "original": "${stageAnswers(stages)}<label>What was agreed",
+      "replacement": "<label>What was agreed",
+      "test": {
+        "files": ["test/unit/bill-stages.test.ts"],
+        "namePattern": "^a button that bills what was taken keeps the ticked stages and its line total"
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-stages.test.ts",
+          "name": "a button that bills what was taken keeps the ticked stages and its line total",
+          "expected": "the question for the line total lost the ticked stages"
+        }
+      ]
+    },
+    {
+      "name": "taken-returned-draft-counts-billed",
+      "file": "packages/postgres-provider/src/unbilled-lines-read.ts",
+      "claim": "Before Cancel, a draft line whose goods came back in part does not count as billed: Issue refuses it.",
+      "original": "      if (!same) moved.add(lineId);",
+      "replacement": "      if (!same) moved.delete(lineId);",
+      "test": {
+        "files": ["test/postgres/taken-stages.test.ts"],
+        "namePattern": "^a cancelled order bills no slip"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-stages.test.ts",
+          "name": "a cancelled order bills no slip, and every place says what is lost",
+          "expected": "a draft that Issue refuses counts as billed"
+        }
+      ]
+    },
+    {
+      "name": "taken-unbilled-slips-untold",
+      "file": "packages/postgres-provider/src/unbilled-lines-read.ts",
+      "claim": "Before Cancel a person reads what slips took and nobody billed, with its amount.",
+      "original": "!held.has(unit.id) && decimalUnits(unit.out) > 0n",
+      "replacement": "held.has(unit.id) && decimalUnits(unit.out) > 0n",
+      "test": {
+        "files": ["test/postgres/taken-stages.test.ts"],
+        "namePattern": "^a cancelled order bills no slip"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-stages.test.ts",
+          "name": "a cancelled order bills no slip, and every place says what is lost",
+          "expected": "what slips took and nobody billed is not named before Cancel"
         }
       ]
     }

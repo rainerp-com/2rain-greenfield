@@ -982,7 +982,11 @@ test('a credit by quantity is advised only where the bill can still give one', (
   // The review's case: 5.00 on CB-2 lowered 2 of CB-1; 1 of CB-2 is back.
   const first = row('CB-1', '7', '3500', ['2', '2', '500'], ['3', null, '500']);
   const second = row('CB-2', '1', '500', ['1', null, '500']);
-  assert.deepEqual(asked('1', second, first), [['2', '1'], ['3']]);
+  assert.deepEqual(
+    asked('1', second, first),
+    [['2', '1'], ['3']],
+    'a credit is advised that is then refused',
+  );
   // 20.00 of 30.00 is still open: more than the 2 at 5.00 were billed at.
   const open = (amount: string) =>
     row('CB-1', '9', '4500', ['1', null, amount], ['2', '2', '0']);
