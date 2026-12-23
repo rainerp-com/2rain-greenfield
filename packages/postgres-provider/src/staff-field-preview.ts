@@ -25,13 +25,13 @@ import {
 } from './staff-refund-draft.js';
 import type { Pool, PoolClient } from 'pg';
 import {
-  canonicalAuthoredProjection,
   parseNormalizedApplicationPackageJson,
   type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
 import {
   applyCustomizationPatches,
   customizableRecordTypes,
+  releaseAuthored,
   draftSettlement,
   draftChargeRecord,
   draftReceiptPayable,
@@ -562,6 +562,11 @@ export function staffFieldPreview(
      * shown on every drafting screen (field, refund and role share it).
      */
     readonly requests?: PostgresCustomizationService['staffReviewRequestLines'];
+    /** CUSTOMIZE-OPEN-1: told once this author's plain opening is worked out. */
+    readonly ready?: (
+      actor: ReturnType<typeof trustedContextForRequestRuntimeView>,
+      releaseId: string,
+    ) => void;
     /** STARTER-INSTALL-1: ready-made apps, as data (composition root). */
     readonly starters?: readonly StarterDefinition[];
   },
@@ -709,9 +714,7 @@ export function staffFieldPreview(
       const entity = pairedBuilderEntity(definition, requested);
       if (!entity) return null;
       const entityLabel = entity.label;
-      const authored = canonicalAuthoredProjection(
-        definition,
-      ) as unknown as Record<string, unknown>;
+      const authored = releaseAuthored(definition);
       const offered = drafts?.starters?.find(
         (one) =>
           `${definition.package.namespace}:entity.${one.on}` ===
@@ -867,6 +870,7 @@ export function staffFieldPreview(
           starterRefusal,
         };
       if (target.label === undefined) {
+        drafts?.ready?.(context, view.release.releaseId);
         const ready = {
           status: 'ready' as const,
           entityLabel,
@@ -1427,10 +1431,7 @@ export async function staffRefundPreview(
   /** DEPOSIT-HOLD-1: also read which records the money may be held for. */
   holds = false,
 ) {
-  const authored = canonicalAuthoredProjection(definition) as unknown as Record<
-    string,
-    unknown
-  >;
+  const authored = releaseAuthored(definition);
   const credits = await readableRefundReferences(queries, view, authored);
   const held =
     holds && credits.length

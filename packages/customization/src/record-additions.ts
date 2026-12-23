@@ -24,6 +24,7 @@ import {
   type CustomizationPatch,
 } from './patch.js';
 import { relationLabels } from './relation-labels.js';
+import { oncePerRelease } from './release-authored.js';
 import { timeEntriesTargets } from './time-clock.js';
 
 /**
@@ -256,6 +257,15 @@ function invoiceChoices(authored: unknown, entityId: string) {
  * company owns. Every reason is the sentence the form shows.
  */
 export function recordAdditionOffers(
+  authored: unknown,
+  entityId: string,
+): RecordAdditionOffers | null {
+  return oncePerRelease(authored, 'additionOffers ' + entityId, () =>
+    additionOffersOf(authored, entityId),
+  );
+}
+
+function additionOffersOf(
   authored: unknown,
   entityId: string,
 ): RecordAdditionOffers | null {

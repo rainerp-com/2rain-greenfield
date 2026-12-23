@@ -46,6 +46,8 @@ import {
 import {
   compileInSandboxWithStepCache,
   createSandboxStepCache,
+  stepCacheHoldsChain,
+  type SandboxStepCache,
   SandboxFailure,
   finalFormulaConflict,
   UPGRADE_CODES_V1,
@@ -428,6 +430,8 @@ export interface CustomizationServiceOptions {
   /** The first-party authored package (`app.authored.json`). */
   readonly firstPartyAuthored: Readonly<Record<string, unknown>>;
   readonly sandbox?: SandboxRunnerOptions;
+  /** Test seam (BATCH-257): a store whose size and content a test reads. */
+  readonly stepCache?: SandboxStepCache;
   /** Verification of a candidate runs the same executors serving does. */
   readonly capabilityOperationExecutorFactories?: readonly PostgresCapabilityOperationExecutorFactory[];
   readonly providerErrorMappings?: readonly ModuleProviderErrorMapping[];
@@ -1498,7 +1502,7 @@ export class PostgresCustomizationService {
    * Per instance (one workspace); every returned step is still checked
    * against its record by the caller.
    */
-  readonly #steps = createSandboxStepCache();
+  readonly #steps: SandboxStepCache;
 
   #runtimeContext: TrustedRequestContext | undefined;
 
@@ -1520,6 +1524,7 @@ export class PostgresCustomizationService {
     this.#tip = parseCompiledApplication(
       options.compiledApplication,
     ).application;
+    this.#steps = options.stepCache ?? createSandboxStepCache();
   }
 
   /** Boot stages a replay against the new base, under the same scope lock as
@@ -3142,6 +3147,29 @@ export class PostgresCustomizationService {
     } finally {
       this.#logicChecks.delete(key);
     }
+  }
+
+  /**
+   * CUSTOMIZE-OPEN-1: what every draft does first (`#draft`): prove that the
+   * live release's own changes reproduce it. Done before a save, its compiled
+   * steps are found again by their inputs (`#steps`). It writes nothing.
+   * BATCH-257: with more live changes than the store holds it does nothing,
+   * or a save would wait for work it then does again.
+   */
+  async readyToDraft(
+    actor: TrustedRequestContext,
+    releaseId: string,
+  ): Promise<void> {
+    if (!isStaffRequest(actor)) return;
+    const context = await this.#context(actor);
+    const active = await this.#active(context);
+    if (
+      active.releaseId !== releaseId ||
+      !stepCacheHoldsChain(this.#steps, active.chain.length)
+    )
+      return;
+    await this.#assertCurrentBase(context, active);
+    await this.#reproduce(context, active);
   }
 
   /** The host supplies the generation from the reviewed, signed-in view.

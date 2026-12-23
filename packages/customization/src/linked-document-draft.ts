@@ -1308,9 +1308,7 @@ export function linkedDocumentStock(
     reference.entity !== lineTableEntityId(link.entity)
   )
     return null;
-  const candidates = lineStockTargets(applied).filter(
-    (t) => t.recordType === link.entity,
-  );
+  const candidates = lineStockTargets(applied, link.entity);
   const selected = candidates[0];
   const location = selected?.locations.filter((l) => l.on === 'header');
   // Both signed forms name the contextual parent as the stock location.

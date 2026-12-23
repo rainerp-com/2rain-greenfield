@@ -6,6 +6,7 @@ import {
   CanonicalModelError,
 } from '@north-star/canonical-model';
 import { z } from 'zod';
+import { oncePerRelease } from './release-authored.js';
 
 /**
  * PARTS-FROM-STOCK slice 1: "Lines take stock" (`declareLineStock`,
@@ -29,6 +30,12 @@ const id = CanonicalIdSchema;
 /** Use the compiler's operand and scope checks before offering valuation.
  * The posting review still checks the operator's live read grants. */
 export function hasStockCostInputs(authored: unknown): boolean {
+  return oncePerRelease(authored, 'stockCostInputs', () =>
+    costInputsOf(authored),
+  );
+}
+
+function costInputsOf(authored: unknown): boolean {
   let revision: VersionedNormalizedApplicationPackage;
   try {
     revision = normalizeApplicationPackage(
