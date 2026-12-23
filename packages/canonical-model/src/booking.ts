@@ -866,7 +866,11 @@ export function bookingDeclarationProblem(
       // imported or corrected by evidence (it has no unit of its own).
       if (
         (b.records !== undefined &&
-          !['pause', 'resume', 'correctActuals'].includes(b.operation)) ||
+          ![
+            'pause',
+            'resume',
+            ...(b.records === 'pauses' ? ['correctActuals'] : []),
+          ].includes(b.operation)) ||
         (b.operation === 'swap' && b.kind !== 'unit') ||
         (b.operation === 'changeQuantity' && b.kind === 'unit') ||
         (b.kind === 'class' &&

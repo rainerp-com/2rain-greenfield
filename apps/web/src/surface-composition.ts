@@ -149,6 +149,7 @@ import {
   shownInterval,
   slotBinding,
   statableMove,
+  type StatableMove,
   attentionState,
   cautionSentence,
   handOverCaution,
@@ -168,11 +169,11 @@ import {
 import {
   END_PAUSE,
   END_PAUSE_CHOICES,
-  isPauseTask,
   openPause,
   pauseMoveLines,
   pauseProblem,
   pauseReviewLines,
+  pauseTaskOf,
   UNTIL_AT,
   UNTIL_OFFSET,
 } from './booking-pauses.js';
@@ -5603,6 +5604,10 @@ async function submitTaskStage(
   );
   let whenProblem = '';
   let untilProblem = '';
+  const pauseTask = pauseTaskOf(
+    current.action,
+    firstStepBooking(view, current.action),
+  );
   /** PAUSE-RENT-1: the pauses this Task is about, as the page read them. */
   const pausesOf = () => {
     const slot = actionBookingSlot(current.action);
@@ -5923,6 +5928,17 @@ async function submitTaskStage(
       else if (outcome.kind === 'problem') whenProblem = outcome.problem;
       if (move.operation === 'swap' && openPause(pausesOf()))
         current.keepsPause = typed(END_PAUSE) === 'no';
+      if (move.operation === 'stop' || move.operation === 'goOn') {
+        const problem =
+          whenProblem === '' &&
+          pauseProblem(
+            move.operation,
+            pausesOf(),
+            { from: statedAt, until: null },
+            bookingZone(current.data),
+          );
+        if (problem) whenProblem = problem.sentence;
+      }
       if (move.operation === 'pause') {
         current.until = { at: typed(UNTIL_AT), offset: typed(UNTIL_OFFSET) };
         const until = resolveWhen(
@@ -5934,11 +5950,10 @@ async function submitTaskStage(
         else if (until.kind === 'problem') untilProblem = until.problem;
         if (!whenProblem && !untilProblem) {
           const problem = pauseProblem(
+            move.operation,
             pausesOf(),
-            statedAt,
-            statedUntil,
+            { from: statedAt, until: statedUntil },
             bookingZone(current.data),
-            Date.now(),
           );
           if (problem?.at === 'from') whenProblem = problem.sentence;
           else if (problem) untilProblem = problem.sentence;
@@ -6446,21 +6461,16 @@ async function submitTaskStage(
               statedAt,
               !current.keepsPause,
               bookingZone(current.data),
-              Date.now(),
             ),
           }),
-        ...(isPauseTask(current.action)
-          ? {
-              downTime: pauseReviewLines(
-                firstStepBooking(view, current.action)?.operation,
-                firstStepBooking(view, current.action)?.records,
-                pausesOf(),
-                { from: statedAt, until: statedUntil },
-                bookingZone(current.data),
-                Date.now(),
-              ),
-            }
-          : {}),
+        ...(pauseTask && {
+          downTime: pauseReviewLines(
+            pauseTask,
+            pausesOf(),
+            { from: statedAt, until: statedUntil },
+            bookingZone(current.data),
+          ),
+        }),
         presentation,
         rows: Object.freeze(includedRows),
         rowInputs: Object.freeze(
@@ -7519,7 +7529,7 @@ function referenceOptions(
 
 /** BOOKING-TIMES-1: one optional time, the zone named under it. */
 function renderWhenInput(
-  operation: 'start' | 'return' | 'swap' | 'pause' | 'resume' | 'until',
+  operation: StatableMove['operation'] | 'until',
   typed: { readonly at: string; readonly offset: string },
   zone: string | null,
   problem: string,
@@ -7531,6 +7541,8 @@ function renderWhenInput(
     swap: 'When they were exchanged',
     pause: 'Since when it did not work',
     resume: 'When it worked again',
+    stop: 'When the charge stops',
+    goOn: 'When the charge goes on',
     until: 'Until when it did not work',
   }[operation];
   const until = operation === 'until';
@@ -7545,7 +7557,7 @@ function renderWhenInput(
   const which = offsets.length
     ? `<label class="field">Which ${h(typed.at.slice(11, 16))}?<select name="${offsetName}" required><option value="">Choose the offset</option>${offsets.map((o) => `<option value="${String(o)}"${typed.offset === String(o) ? ' selected' : ''}>${h(offsetLabel(o))}</option>`).join('')}</select></label>`
     : '';
-  return `<div class="composition-input" data-task-when-input${problem ? ' data-task-when-refused' : ''}><label class="field">${h(label)}<input type="datetime-local" step="60" name="${atName}" value="${h(typed.at)}"${invalid}></label>${problem ? `<small class="field-error" id="${errorId}">${h(problem)}</small>` : ''}${which}<small class="form-hint">${until ? 'Leave this empty if it still does not work.' : `Leave this empty if it happens now.${zone ? ` Times are in ${h(zone)}, the business calendar.` : ''} An earlier time needs a note.`}</small></div>`;
+  return `<div class="composition-input" data-task-when-input${problem ? ' data-task-when-refused' : ''}><label class="field">${h(label)}<input type="datetime-local" step="60" name="${atName}" value="${h(typed.at)}"${invalid}></label>${problem ? `<small class="field-error" id="${errorId}">${h(problem)}</small>` : ''}${which}<small class="form-hint">${until ? 'Leave this empty if it still does not work.' : `${operation === 'stop' ? 'Leave this empty if it stops now; it may be a day still to come.' : 'Leave this empty if it happens now.'}${zone ? ` Times are in ${h(zone)}, the business calendar.` : ''} An earlier time needs a note.`}</small></div>`;
 }
 
 /** T1's control. */

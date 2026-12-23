@@ -16,37 +16,60 @@ const target = (value: unknown) =>
   String((value as Row | undefined)?.targetId ?? value ?? '');
 
 /** Whether a role of this record type records pauses. */
-export function recordsPauses(source: unknown, ownerEntity: string): boolean {
+export function recordsPauses(
+  source: unknown,
+  ownerEntity: string,
+  records?: 'pauses' | 'chargeStops',
+): boolean {
   return rows(source, 'operations').some(
     (op) =>
       op.lifecycle !== 'retired' &&
-      (op.booking as Row | undefined)?.records === 'pauses' &&
+      (op.booking as Row | undefined)?.records !== undefined &&
+      (records === undefined || (op.booking as Row).records === records) &&
       (op.booking as Row).ownerEntity === ownerEntity,
   );
 }
 
-/** The bound price rules of a record type that charge time without reading
- * the use, by ID. */
-export function pausesUnseenBy(
-  source: unknown,
-  ownerEntity: string,
-): readonly string[] {
-  return rows(source, 'billingPlans').flatMap((row) => {
-    const plan = row as unknown as Pick<
-      BillingPlan,
-      'id' | 'components' | 'bindings'
-    >;
+type Bound = Pick<BillingPlan, 'id' | 'components' | 'bindings'>;
+/** The price rules bound to a record type that charge time. */
+const timeRules = (source: unknown, ownerEntity: string) =>
+  rows(source, 'billingPlans').flatMap((row) => {
+    const plan = row as unknown as Bound;
     const { bindings } = plan;
     if (!bindings) return [];
     const evidence = rows(source, 'queries').find(
       (q) => q.queryId === bindings.evidenceQueryId,
     );
-    if (target(evidence?.sourceEntity) !== ownerEntity) return [];
     const time = plan.components.filter((c) => c.kind === 'time');
-    if (!time.length) return [];
-    return !billingEvidenceQuery(bindings.arrearsSource) ||
-      time.some((c) => c.timing?.when === 'advance')
-      ? [plan.id]
+    return target(evidence?.sourceEntity) === ownerEntity && time.length
+      ? [{ id: plan.id, source: bindings.arrearsSource, time }]
       : [];
   });
-}
+
+/** The bound price rules of a record type that charge time without reading
+ * the use, by ID. */
+export const pausesUnseenBy = (
+  source: unknown,
+  ownerEntity: string,
+): readonly string[] =>
+  timeRules(source, ownerEntity)
+    .filter(
+      (rule) =>
+        !billingEvidenceQuery(rule.source) ||
+        rule.time.some((c) => c.timing?.when === 'advance'),
+    )
+    .map(({ id }) => id);
+
+/** Those that charge time after the return, to the agreed end or for a minimum
+ * term. A stop before the return would leave out the days until the return and
+ * charge the days after it: neither what the rule says nor what the stop says. */
+export const stopsUndoneBy = (
+  source: unknown,
+  ownerEntity: string,
+): readonly string[] =>
+  timeRules(source, ownerEntity)
+    .filter((rule) => {
+      const early = billingEvidenceQuery(rule.source)?.earlyReturn;
+      return early?.bill === 'agreedEnd' || early?.minimumTerm !== undefined;
+    })
+    .map(({ id }) => id);

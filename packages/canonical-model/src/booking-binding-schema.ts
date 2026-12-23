@@ -148,8 +148,10 @@ const fulfilment = commitment.extend({
    * record pauses and nothing else: the correction only takes one back, so a
    * role whose units are stock may have it too; an entry may be as late as the
    * role's use may be corrected (`maxCorrectionAgeDays`), and later than its
-   * hand-overs only by who holds the steward permission. */
-  records: z.literal('pauses').optional(),
+   * hand-overs only by who holds the steward permission. `chargeStops`, on its
+   * `pause` and `resume` only: the charge stops although the unit is still
+   * out, now or on a planned day, until its return or until it goes on. */
+  records: z.enum(['pauses', 'chargeStops']).optional(),
 });
 const kit = commitment.extend({
   bindingVersion: z.literal('booking.kit/v1'),
@@ -337,6 +339,8 @@ const bookingPauses = z.object({
   bookingId: z.string(),
   revision: z.number().int().positive(),
   state: z.enum(['inUse', 'returned']),
+  /** The booking engine's own clock, which says whether a stop has begun. */
+  now: z.string(),
   times: z.array(
     z.object({
       id: z.string(),

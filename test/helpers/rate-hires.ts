@@ -30,6 +30,7 @@ import {
   type PriceRuleChoice,
   type TimePriceUnit,
 } from '../../packages/customization/src/index.js';
+import { slotStopMember } from '../../packages/customization/src/booking-slot-stop.js';
 import { slotPauseMember } from '../../packages/customization/src/booking-slot-pause.js';
 import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-item.js';
@@ -71,6 +72,8 @@ export interface HireRule {
   readonly exchange?: true;
   /** PAUSE-RENT-1: it is recorded when the booked one does not work. */
   readonly downTime?: true;
+  /** PAUSE-RENT-1: and its charge can stop before the return. */
+  readonly chargeStop?: true;
   /** FEE-28-1: names of percentages of the time in the same rule. */
   readonly percentages?: readonly string[];
   /** Its price rule goes live in a release of its own, which `remake`
@@ -193,6 +196,14 @@ async function openHires(
             ...(type.downTime
               ? [
                   slotPauseMember(
+                    `${NS}slot.${type.local}_${slotOf(type)}`,
+                    true,
+                  ),
+                ]
+              : []),
+            ...(type.chargeStop
+              ? [
+                  slotStopMember(
                     `${NS}slot.${type.local}_${slotOf(type)}`,
                     true,
                   ),

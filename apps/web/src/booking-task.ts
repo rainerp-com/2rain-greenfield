@@ -481,6 +481,7 @@ export function bookingValue(
     case 'pausedRevision':
     case 'lastPauseId':
     case 'lastPauseRevision':
+    case 'stopState':
       return pauseValue(bookings.pauses?.get(slotId), field);
   }
   const booking = bookings.slots.get(slotId);
@@ -1022,7 +1023,6 @@ export function bookingNotices(
   owner: string,
   /** BOOKING-EDGES-1: reads a value of the page's own record. */
   value: (fieldId: string) => unknown = () => null,
-  now = Date.now(),
 ): readonly { readonly kind: string; readonly sentence: string }[] {
   if (!usesBookingValues(composition)) return [];
   if (!bookings || bookings.status !== 'ready') {
@@ -1031,7 +1031,7 @@ export function bookingNotices(
   }
   // PAUSE-RENT-1: when it did not work, also after it came back.
   const down = [...(bookings.pauses ?? [])].flatMap(([slotId, of]) => {
-    const said = pauseNotice(of, bookings.zone, now);
+    const said = pauseNotice(of, bookings.zone);
     const role = slotBinding(view, slotId)?.roleLabel ?? 'This role';
     return said ? [{ kind: 'downTime', sentence: `${role}: ${said}` }] : [];
   });
@@ -1341,7 +1341,8 @@ export function firstStepBooking(
  * carries the note a late record needs. */
 export interface StatableMove {
   readonly stepId: string;
-  readonly operation: 'start' | 'return' | 'swap' | 'pause' | 'resume';
+  readonly operation:
+    'start' | 'return' | 'swap' | 'pause' | 'resume' | 'stop' | 'goOn';
   readonly noteInputId: string;
 }
 /**
@@ -1374,7 +1375,12 @@ export function statableMove(
     !bound('effectiveAt')
     ? {
         stepId: step.stepId,
-        operation: booking.operation,
+        operation:
+          booking.records !== 'chargeStops'
+            ? booking.operation
+            : booking.operation === 'pause'
+              ? 'stop'
+              : 'goOn',
         noteInputId: note.inputId,
       }
     : null;
@@ -1445,6 +1451,8 @@ export function whenWords(
     swap: 'Exchanged',
     pause: 'Down',
     resume: 'Works again',
+    stop: 'The charge stops',
+    goOn: 'The charge goes on',
   }[operation];
   if (!instant || !zone) return `${verb} at the moment this is confirmed.`;
   return `${verb} ${momentWords(instant, zone)}.`;

@@ -37,6 +37,12 @@ import {
   slotPauseDraft,
   slotPauseRevision,
 } from './booking-slot-pause.js';
+import {
+  applySlotStop,
+  slotStopChoices,
+  slotStopDraft,
+  slotStopRevision,
+} from './booking-slot-stop.js';
 import type { CustomizationPatch, SingleCustomizationPatch } from './patch.js';
 
 /**
@@ -179,7 +185,8 @@ const slotTasksChoices = z.strictObject({
  * or says what stock its Hand over and Return move (null: none).
  * BOOKING-EDGES-1: or which two dates of the owner its Hold starts from.
  * UNIT-EXCHANGE-1: or lets its booked record be exchanged (null: no more).
- * PAUSE-RENT-1: or records when it did not work (null: no more). */
+ * PAUSE-RENT-1: or records when it did not work, or lets its charge stop
+ * before the return (null: no more). */
 export const BookingSlotTasksPatch = z.strictObject({
   kind: z.literal('addBookingSlotTasks'),
   slotId: id,
@@ -190,6 +197,7 @@ export const BookingSlotTasksPatch = z.strictObject({
     slotPeriodChoices,
     slotExchangeChoices,
     slotPauseChoices,
+    slotStopChoices,
   ]),
 });
 type ResourcePatch = z.infer<typeof BookableResourcePatch>;
@@ -230,6 +238,7 @@ export const BookingSlotTasksDraft = z.strictObject({
     ...slotPeriodDraft,
     ...slotExchangeDraft,
     ...slotPauseDraft,
+    ...slotStopDraft,
   ]),
 });
 export const BookingSlotDraft = z.strictObject({
@@ -675,6 +684,7 @@ export const BOOKING_SLOT_REFUSALS = {
   slotPeriod: '{sentence}',
   slotExchange: '{sentence}',
   slotPause: '{sentence}',
+  slotStop: '{sentence}',
   ownerNoPage:
     'The {Owner} page is built in, so it gets no booking buttons; the assistant can still book.',
 } as const;
@@ -1528,6 +1538,23 @@ export function applyBookingSlotTasks(
     return problem
       ? {
           cause: 'slotPause',
+          subject: problem.subject,
+          words: { sentence: problem.sentence },
+        }
+      : null;
+  }
+  if ('chargeStop' in patch.choices) {
+    if (slotStopRevision(patch.slotId, patch.choices) !== patch.revision)
+      return { cause: 'slotTasksRevision', subject: patch.revision, words };
+    const problem = applySlotStop(
+      authored,
+      patch.slotId,
+      patch.choices,
+      c.roleLabel,
+    );
+    return problem
+      ? {
+          cause: 'slotStop',
           subject: problem.subject,
           words: { sentence: problem.sentence },
         }

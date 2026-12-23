@@ -20,6 +20,7 @@ import {
 import {
   pausesUnseenBy,
   recordsPauses,
+  stopsUndoneBy,
 } from '../../canonical-model/src/billing-pauses.js';
 import { serviceUseProvider } from '../../canonical-model/src/service-evidence.js';
 import {
@@ -72,6 +73,12 @@ export function billingBindingProblem(
       pausesUnseenBy(def, billed).includes(p.id)
     )
       return 'a record type that records when its booked record did not work is billed by the time it was out';
+    if (
+      billed !== undefined &&
+      recordsPauses(def, billed, 'chargeStops') &&
+      stopsUndoneBy(def, billed).includes(p.id)
+    )
+      return 'a record type whose charge can stop before the return is not charged for time after it';
     const selectedField = (q: typeof source, fieldId: string) =>
       q?.queryType === 'get' &&
       q.legalEntityScope?.cardinality === 'exactlyOne' &&

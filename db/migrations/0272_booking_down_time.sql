@@ -10,6 +10,43 @@
 -- whole with the lines marked PAUSE-RENT-1. No table, permission, role, table grant or
 -- EXECUTE grant. The brief gives this packet number 0278; the stream has no gaps, so the
 -- file is the next one here and is renumbered at the join.
+-- Second slice: the charge stops before the unit is back, now or on a planned day. It is
+-- the engine's other reason for a pause ('operatorRequested'), so it ends at the return,
+-- and the unit stays out until then. Only such a stop may start later than it is recorded.
+ALTER TABLE platform.booking_use_revisions DROP CONSTRAINT booking_use_revisions_check1,
+  ADD CONSTRAINT booking_use_recorded_time CHECK (isfinite(recorded_at) AND
+    ((effective_start<=recorded_at AND (effective_end IS NULL OR effective_end<=recorded_at)) OR
+     (evidence_kind='pause' AND reason IS NOT DISTINCT FROM 'operatorRequested' AND effective_end IS NULL)));
+
+-- A stated time that may be still to come, for at most a year.
+CREATE FUNCTION north_star_internal.booking_planned_instant(raw text,decision timestamptz,zone_name text,days integer,reason text)
+RETURNS timestamptz LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  IF raw ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]{1,6})?)?(Z|[+-][0-9]{2}:[0-9]{2})$'
+    AND raw::timestamptz>decision AND raw::timestamptz<=decision+interval '366 days' THEN RETURN raw::timestamptz; END IF;
+  RETURN north_star_internal.booking_effective_instant(raw,decision,zone_name,days,reason); END $$;
+
+-- Ends what is open for one reason, never before it began.
+CREATE FUNCTION north_star_internal.booking_close_pause(f platform.booking_commitments,why text,effective timestamptz,decision timestamptz)
+RETURNS void LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE ev platform.booking_use_revisions; BEGIN
+  FOR ev IN SELECT * FROM north_star_internal.booking_current_evidence(f) p
+    WHERE p.evidence_kind='pause' AND p.reason=why AND p.effective_end IS NULL AND NOT p.voided LOOP
+    ev.effective_end:=greatest(effective,ev.effective_start);
+    PERFORM north_star_internal.booking_write_evidence(f,ev,decision); END LOOP; END $$;
+
+-- Whether an issued invoice of this record charges, or leaves out, time after `at_time`.
+CREATE FUNCTION north_star_internal.booking_time_invoiced(f platform.booking_commitments,at_time timestamptz)
+RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT EXISTS (SELECT FROM platform.booking_owner_cursors o
+    JOIN platform.billing_charge_sets s ON (s.tenant_id,s.environment_id,s.service_entity,s.service_record)=(o.tenant_id,o.environment_id,o.entity_id,o.record_id)
+    JOIN platform.billing_charge_lines l ON (l.tenant_id,l.environment_id,l.charge_set_id)=(s.tenant_id,s.environment_id,s.charge_set_id)
+    JOIN platform.open_item_supplied_lines d ON (d.tenant_id,d.environment_id,d.line_id)=(l.tenant_id,l.environment_id,l.line_id)
+    WHERE o.owner_key=f.owner_key AND d.issued_at IS NOT NULL AND d.released_at IS NULL AND l.period_end>at_time)
+$$;
+REVOKE ALL ON FUNCTION north_star_internal.booking_planned_instant(text,timestamptz,text,integer,text),
+  north_star_internal.booking_close_pause(platform.booking_commitments,text,timestamptz,timestamptz),
+  north_star_internal.booking_time_invoiced(platform.booking_commitments,timestamptz) FROM PUBLIC;
+
 CREATE OR REPLACE FUNCTION north_star_internal.booking_fulfil(previous platform.booking_commitments,d platform.booking_resources,
   dest platform.booking_resources,command text,input jsonb,binding jsonb,decision timestamptz,effective timestamptz)
 RETURNS platform.booking_commitments LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
@@ -18,7 +55,9 @@ DECLARE
   ev platform.booking_use_revisions; prev_ev platform.booking_use_revisions; matched platform.booking_use_revisions;
   amount numeric; end_at timestamptz; reason text:=input->>'reason';
   actual_day_limit integer:=(binding->>'maxCorrectionAgeDays')::integer;
-  zone_name text:=f.calendar->>'zone'; BEGIN
+  zone_name text:=f.calendar->>'zone';
+  -- PAUSE-RENT-1: what this operation records, and nothing else.
+  why text:=CASE binding->>'records' WHEN 'pauses' THEN 'serviceInterrupted' WHEN 'chargeStops' THEN 'operatorRequested' END; BEGIN
   f.revision:=f.revision+1;
   IF command IN ('start','return','pause','resume') AND f.fulfilment_mode<>'tracked' THEN RAISE EXCEPTION 'booking.invalidState'; END IF;
   -- PAUSE-RENT-1: a pause that is over may be entered after the return too.
@@ -43,6 +82,10 @@ DECLARE
     IF amount IS NULL OR amount<=0 OR amount>f.out_quantity OR trunc(amount,d.quantity_scale)<>amount THEN RAISE EXCEPTION 'booking.invalidQuantity'; END IF;
     PERFORM north_star_internal.booking_close_evidence(f,ARRAY['use','assignment'],effective,decision);
     IF amount=f.out_quantity THEN
+      -- PAUSE-RENT-1: back before a planned stop began, there is nothing to stop.
+      FOR ev IN SELECT * FROM north_star_internal.booking_current_evidence(f) p WHERE p.evidence_kind='pause'
+        AND p.reason='operatorRequested' AND p.effective_end IS NULL AND NOT p.voided AND p.effective_start>effective LOOP
+        ev.voided:=true; PERFORM north_star_internal.booking_write_evidence(f,ev,decision); END LOOP;
       PERFORM north_star_internal.booking_close_evidence(f,ARRAY['pause'],effective,decision);
       f.state:='returned'; f.out_quantity:=NULL;
       IF decision>lower(f.occupied_interval) AND decision<upper(f.occupied_interval) THEN
@@ -62,13 +105,31 @@ DECLARE
       PERFORM north_star_internal.booking_close_evidence(f,ARRAY['use','assignment'],effective,decision);
       -- PAUSE-RENT-1: the one that did not work leaves, so its pause may end here.
       IF input->'endPause' IS NOT DISTINCT FROM 'true'::jsonb THEN
-        PERFORM north_star_internal.booking_close_evidence(f,ARRAY['pause'],effective,decision); END IF;
+        PERFORM north_star_internal.booking_close_pause(f,'serviceInterrupted',effective,decision); END IF;
       PERFORM north_star_internal.booking_check_handover(dest,f,decision,false);
       PERFORM north_star_internal.booking_check_use(f,dest,NULL,effective,decision,f.out_quantity);
       PERFORM north_star_internal.booking_open_use(f,effective,decision); END IF;
   WHEN 'pause','resume' THEN
-    SELECT * INTO ev FROM north_star_internal.booking_current_evidence(f) WHERE evidence_kind='pause' AND effective_end IS NULL AND NOT voided;
-    IF command='pause' AND input->>'until' IS NOT NULL THEN
+    SELECT * INTO ev FROM north_star_internal.booking_current_evidence(f) WHERE evidence_kind='pause' AND effective_end IS NULL AND NOT voided
+      AND (why IS NULL OR booking_current_evidence.reason=why);
+    IF command='pause' AND why IS NOT NULL AND input->>'pauseReason' IS DISTINCT FROM why THEN RAISE EXCEPTION 'booking.invalidPause'; END IF;
+    IF command='pause' AND why='operatorRequested' THEN
+      IF input->>'until' IS NOT NULL OR (ev.evidence_id IS NOT NULL AND ev.effective_start<=decision) THEN RAISE EXCEPTION 'booking.invalidPause'; END IF;
+      -- One still to come is moved: the old day is taken back with the new one.
+      IF ev.evidence_id IS NOT NULL THEN
+        ev.voided:=true; PERFORM north_star_internal.booking_write_evidence(f,ev,decision); ev:=NULL; END IF;
+      ev.evidence_kind:='pause'; ev.reason:=why; ev.effective_start:=effective;
+      IF effective<=decision THEN PERFORM north_star_internal.booking_close_pause(f,'serviceInterrupted',effective,decision); END IF;
+    ELSIF command='resume' AND why='operatorRequested' THEN
+      IF ev.evidence_id IS NULL THEN RAISE EXCEPTION 'booking.invalidPause'; END IF;
+      IF ev.effective_start>decision THEN ev.voided:=true;
+      ELSE
+        IF effective<ev.effective_start THEN RAISE EXCEPTION 'booking.invalidPause'; END IF;
+        IF north_star_internal.booking_time_invoiced(f,effective) THEN RAISE EXCEPTION 'booking.stopInvoiced'; END IF;
+        -- One that was down when the charge stopped is in use again.
+        PERFORM north_star_internal.booking_close_pause(f,'serviceInterrupted',ev.effective_start,decision);
+        ev.effective_end:=effective; END IF;
+    ELSIF command='pause' AND input->>'until' IS NOT NULL THEN
       -- PAUSE-RENT-1: with its end, beside whatever is recorded; the timeline
       -- check below refuses one that meets another or leaves the time out.
       IF input->>'pauseReason' IS NULL OR input->>'pauseReason' NOT IN ('operatorRequested','serviceInterrupted')
@@ -114,6 +175,7 @@ DECLARE
     -- PAUSE-RENT-1: an operation that corrects pauses only takes one back, also
     -- one that still goes on, and touches nothing else.
     IF binding->>'records' IS NOT DISTINCT FROM 'pauses' AND (ev.evidence_kind<>'pause' OR NOT input ? 'void'
+      OR ev.reason<>'serviceInterrupted'
       OR input ?| ARRAY['start','end','outcome']) THEN RAISE EXCEPTION 'booking.invalidCorrection'; END IF;
     IF input ? 'void' THEN
       IF ev.evidence_kind<>'pause' OR (ev.effective_end IS NULL AND binding->>'records' IS DISTINCT FROM 'pauses') OR input->'void'<>'true'::jsonb THEN RAISE EXCEPTION 'booking.invalidCorrection'; END IF;
@@ -137,7 +199,9 @@ DECLARE
   ELSE RAISE EXCEPTION 'booking.unsupportedBinding'; END CASE;
   IF EXISTS (WITH evidence AS (SELECT * FROM north_star_internal.booking_current_evidence(f) WHERE NOT voided)
     SELECT FROM evidence a JOIN evidence b ON a.evidence_id<b.evidence_id AND a.evidence_kind=b.evidence_kind
-      AND a.evidence_kind IN ('pause','use','assignment') AND tstzrange(a.effective_start,a.effective_end,'[)') && tstzrange(b.effective_start,b.effective_end,'[)')
+      AND a.evidence_kind IN ('pause','use','assignment')
+      -- PAUSE-RENT-1: one that is down when the charge stops: a charge takes their time off once.
+      AND (a.evidence_kind<>'pause' OR a.reason=b.reason) AND tstzrange(a.effective_start,a.effective_end,'[)') && tstzrange(b.effective_start,b.effective_end,'[)')
     UNION ALL SELECT FROM evidence p WHERE p.evidence_kind='pause' AND NOT coalesce(
       (SELECT range_agg(tstzrange(u.effective_start,u.effective_end,'[)')) @> tstzrange(p.effective_start,p.effective_end,'[)')
        FROM evidence u WHERE u.evidence_kind='use'),false))
@@ -399,9 +463,11 @@ DECLARE
         -- PAUSE-RENT-1: down time is often heard of later than a hand-over. It may be
         -- entered as late as this role's use may be corrected; later than its hand-overs,
         -- only by who holds the role's right to correct them.
-        IF command IN ('pause','resume') AND released_binding->>'records' IS NOT DISTINCT FROM 'pauses' THEN
-          effective:=north_star_internal.booking_effective_instant(input->>'effectiveAt',decision,prior_fact.calendar->>'zone',
-            (released_binding->>'maxCorrectionAgeDays')::integer,input->>'reason');
+        IF command IN ('pause','resume') AND released_binding ? 'records' THEN
+          effective:=CASE WHEN command='pause' AND released_binding->>'records'='chargeStops' THEN north_star_internal.booking_planned_instant(input->>'effectiveAt',decision,prior_fact.calendar->>'zone',
+            (released_binding->>'maxCorrectionAgeDays')::integer,input->>'reason')
+            ELSE north_star_internal.booking_effective_instant(input->>'effectiveAt',decision,prior_fact.calendar->>'zone',
+              (released_binding->>'maxCorrectionAgeDays')::integer,input->>'reason') END;
           IF (decision AT TIME ZONE (prior_fact.calendar->>'zone'))::date-(effective AT TIME ZONE (prior_fact.calendar->>'zone'))::date
               >coalesce((prior_fact.binding->>'maxBackdateDays')::integer,0) THEN BEGIN
               PERFORM north_star_internal.booking_require_permission(t,e,principal,owner_company,released_binding->>'stewardPermission',released_binding->>'ownerEntity');
@@ -436,13 +502,13 @@ CREATE FUNCTION north_star_internal.booking_owner_pauses(own platform.booking_ow
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $$
   WITH roles AS (SELECT DISTINCT op#>>'{booking,slotId}' AS slot_id
       FROM jsonb_array_elements(north_star_internal.booking_projection(own.tenant_id,own.environment_id,r,'operationCatalogPayload')->'operations') op
-      WHERE op->>'lifecycle'='active' AND op#>>'{booking,records}'='pauses' AND op#>>'{booking,ownerEntity}'=own.entity_id),
+      WHERE op->>'lifecycle'='active' AND op#>'{booking,records}' IS NOT NULL AND op#>>'{booking,ownerEntity}'=own.entity_id),
     latest AS (SELECT DISTINCT ON (f.slot_id) f.* FROM platform.booking_commitments f JOIN roles USING (slot_id)
       WHERE (f.tenant_id,f.environment_id,f.owner_key)=(own.tenant_id,own.environment_id,own.owner_key) AND f.parent_id IS NULL
         AND f.state IN ('inUse','returned')
       ORDER BY f.slot_id,(f.state='inUse') DESC,lower(f.agreed_interval) DESC,f.booking_id)
   SELECT CASE WHEN EXISTS (SELECT FROM roles) THEN coalesce((SELECT jsonb_agg(jsonb_build_object('slotId',f.slot_id,'bookingId',f.booking_id,
-      'revision',f.revision,'state',f.state,'times',coalesce((SELECT jsonb_agg(jsonb_build_object('id',u.evidence_id,'revision',u.revision,
+      'revision',f.revision,'state',f.state,'now',north_star_internal.booking_now(),'times',coalesce((SELECT jsonb_agg(jsonb_build_object('id',u.evidence_id,'revision',u.revision,
           'start',u.effective_start,'end',u.effective_end,'reason',u.reason) ORDER BY u.effective_start,u.evidence_id)
         FROM platform.booking_commitments b CROSS JOIN LATERAL north_star_internal.booking_current_evidence(b) u
         WHERE (b.tenant_id,b.environment_id,b.booking_id)=(f.tenant_id,f.environment_id,f.booking_id)

@@ -41,12 +41,12 @@ export const slotPauseDraft = [
   }),
 ] as const;
 
-type Row = Record<string, unknown>;
-const rows = (source: unknown, key: string): Row[] => {
+export type Row = Record<string, unknown>;
+export const rows = (source: unknown, key: string): Row[] => {
   const value = (source as Row | null)?.[key];
   return Array.isArray(value) ? (value as Row[]) : [];
 };
-const active = (row: Row | undefined): row is Row =>
+export const active = (row: Row | undefined): row is Row =>
   row !== undefined && row.lifecycle !== 'retired';
 const ns = (value: string) => value.split(':')[0]!;
 const ref = (kind: string, targetId: string) => ({
@@ -54,7 +54,7 @@ const ref = (kind: string, targetId: string) => ({
   targetId,
   schemaVersion: 'v6',
 });
-const bookingOf = (op: Row) => op.booking as Row | undefined;
+export const bookingOf = (op: Row) => op.booking as Row | undefined;
 
 export function slotPauseIds(slotId: string) {
   const at = (verb: string) =>
@@ -65,7 +65,7 @@ export function slotPauseIds(slotId: string) {
     undoOperationId: at('down_undo'),
   };
 }
-const taskOf = (operationId: string) =>
+export const taskOf = (operationId: string) =>
   operationId.replace(':operation.', ':action.');
 export function slotPauseRevision(slotId: string, c: SlotPauseChoices) {
   return (
@@ -78,7 +78,7 @@ export function slotPauseRevision(slotId: string, c: SlotPauseChoices) {
 }
 
 /** Every tracked role of single records, by its Hand over. */
-const handOvers = (source: unknown) =>
+export const handOvers = (source: unknown) =>
   rows(source, 'operations').filter(
     (op) =>
       active(op) &&
@@ -93,14 +93,14 @@ const heldBy = (source: unknown, slotId: string) => {
     ids.includes(String(op.operationId)),
   );
 };
-const labelOf = (source: unknown, entityId: string) =>
+export const labelOf = (source: unknown, entityId: string) =>
   String(
     rows(source, 'entities').find((e) => e.entityId === entityId)?.label ??
       entityId,
   );
-const roleLabel = (start: Row) =>
+export const roleLabel = (start: Row) =>
   String(start.label ?? '').replace(/^Hand over /u, '');
-function ownerPage(source: unknown, ownerEntity: string) {
+export function ownerPage(source: unknown, ownerEntity: string) {
   const local = (ownerEntity.split(':')[1] ?? '').split('.').slice(1).join('.');
   return rows(source, 'surfaces').find(
     (s) =>
@@ -109,7 +109,8 @@ function ownerPage(source: unknown, ownerEntity: string) {
       active(s),
   );
 }
-const actionsOf = (page: Row | undefined) => rows(page?.composition, 'actions');
+export const actionsOf = (page: Row | undefined) =>
+  rows(page?.composition, 'actions');
 
 export const SLOT_PAUSE_SENTENCES = Object.freeze({
   notTracked: (role: string) =>
@@ -260,6 +261,78 @@ export function draftSlotPause(
   return slotPauseMember(t.slotId, record);
 }
 
+/** Writes a role's Tasks about pauses on its owner's page: each has a note and
+ * acts on the booking whose pauses the page shows. */
+export function pauseTasks(
+  authored: Row,
+  page: Row,
+  owner: string,
+  slotId: string,
+) {
+  const composition = recordComposition(authored, page, owner);
+  const actions = composition.actions as Row[];
+  const at = (kind: string, rest: string) =>
+    slotId.replace(':slot.', `:${kind}.`) + '_' + rest;
+  const booked = (field: string) => ({ source: 'booking', slotId, field });
+  const condition = (
+    field: string,
+    operator: string,
+    compare: string | null,
+  ) => ({ value: booked(field), operator, compare });
+  const literal = (value: string | boolean) => ({ source: 'literal', value });
+  const bind = (key: string, value: Row) => ({
+    path: ['arguments', key],
+    value,
+  });
+  const task = (
+    verb: string,
+    operationId: string,
+    words: { readonly label: string; readonly description: string },
+    conditions: readonly Row[],
+    note: { readonly label: string; readonly required: boolean },
+    more: readonly Row[],
+  ) => {
+    const noteId = at('input', verb + '_reason');
+    actions.push({
+      actionId: taskOf(operationId),
+      ...words,
+      conditions,
+      inputs: [
+        {
+          inputId: noteId,
+          label: note.label,
+          orderKey: 1,
+          type: 'text',
+          required: note.required,
+          presentation: { kind: 'multiline' },
+        },
+      ],
+      steps: [
+        {
+          stepId: at('step', verb),
+          operation: ref('operationReference', operationId),
+          bindings: [
+            {
+              path: ['recordId'],
+              value: { source: 'record', field: 'recordId' },
+            },
+            {
+              path: ['expectedRevision'],
+              value: { source: 'record', field: 'revision' },
+            },
+            bind('bookingId', booked('pausedBookingId')),
+            bind('bookingRevision', booked('pausedRevision')),
+            bind('reason', { source: 'input', inputId: noteId }),
+            ...more,
+          ],
+        },
+      ],
+      orderKey: nextOrder(actions as never),
+    });
+  };
+  return { task, condition, booked, bind, literal };
+}
+
 /** Writes or removes one role's down time. Returns the plain sentence of a
  * refusal, with the ID it is about. */
 export function applySlotPause(
@@ -338,71 +411,12 @@ export function applySlotPause(
       permission: ref('permissionReference', String(b.stewardPermission)),
     },
   );
-  const composition = recordComposition(authored, page!, owner);
-  const actions = composition.actions as Row[];
-  const at = (kind: string, rest: string) =>
-    slotId.replace(':slot.', `:${kind}.`) + '_' + rest;
-  const booked = (field: string) => ({ source: 'booking', slotId, field });
-  const condition = (
-    field: string,
-    operator: string,
-    compare: string | null,
-  ) => ({
-    value: booked(field),
-    operator,
-    compare,
-  });
-  const literal = (value: string | boolean) => ({ source: 'literal', value });
-  const bind = (key: string, value: Row) => ({
-    path: ['arguments', key],
-    value,
-  });
-  const task = (
-    verb: string,
-    operationId: string,
-    words: { readonly label: string; readonly description: string },
-    conditions: readonly Row[],
-    note: { readonly label: string; readonly required: boolean },
-    more: readonly Row[],
-  ) => {
-    const noteId = at('input', verb + '_reason');
-    actions.push({
-      actionId: taskOf(operationId),
-      ...words,
-      conditions,
-      inputs: [
-        {
-          inputId: noteId,
-          label: note.label,
-          orderKey: 1,
-          type: 'text',
-          required: note.required,
-          presentation: { kind: 'multiline' },
-        },
-      ],
-      steps: [
-        {
-          stepId: at('step', verb),
-          operation: ref('operationReference', operationId),
-          bindings: [
-            {
-              path: ['recordId'],
-              value: { source: 'record', field: 'recordId' },
-            },
-            {
-              path: ['expectedRevision'],
-              value: { source: 'record', field: 'revision' },
-            },
-            bind('bookingId', booked('pausedBookingId')),
-            bind('bookingRevision', booked('pausedRevision')),
-            bind('reason', { source: 'input', inputId: noteId }),
-            ...more,
-          ],
-        },
-      ],
-      orderKey: nextOrder(actions as never),
-    });
-  };
+  const { task, condition, booked, bind, literal } = pauseTasks(
+    authored,
+    page!,
+    owner,
+    slotId,
+  );
   task(
     'down',
     ids.pauseOperationId,

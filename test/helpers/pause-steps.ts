@@ -16,7 +16,13 @@ export function pauseSteps(
 ) {
   const step = async (
     on: On,
-    verb: 'down' | 'works_again' | 'down_undo' | 'return',
+    verb:
+      | 'down'
+      | 'works_again'
+      | 'down_undo'
+      | 'charge_stop'
+      | 'charge_go_on'
+      | 'return',
     args: Record<string, unknown> = {},
   ) => {
     const {
@@ -47,6 +53,12 @@ export function pauseSteps(
         pauseReason: 'serviceInterrupted',
         effectiveAt,
         ...(until !== undefined && { until }),
+      }),
+    /** Nothing is charged from then on, or from now. */
+    stop: (on: On, effectiveAt?: string) =>
+      step(on, 'charge_stop', {
+        pauseReason: 'operatorRequested',
+        ...(effectiveAt !== undefined && { effectiveAt }),
       }),
     /** The entry made last, taken off again. */
     undo: async (on: On) => {

@@ -921,12 +921,15 @@ const compositionValue = z.discriminatedUnion('source', [
       'end',
       'holdUntil',
       // PAUSE-RENT-1: the pauses of the booking that is out or came back last.
+      // The first five are about when it did not work, not about a stop.
       // `pauseState` is 'none', 'open' or 'returned'; null before a hand-over.
       'pauseState',
       'pausedBookingId',
       'pausedRevision',
       'lastPauseId',
       'lastPauseRevision',
+      // 'none', 'planned', 'stopped' or 'returned'; null before a hand-over.
+      'stopState',
     ]),
   }),
   /**

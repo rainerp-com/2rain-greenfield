@@ -299,6 +299,16 @@ function slotPausePhrase(member: { readonly kind: string }): string | null {
     : 'Records when a booked record did not work, and does not charge it';
 }
 
+/** PAUSE-RENT-1: whether a booking role's charge can stop before the return. */
+function slotStopPhrase(member: { readonly kind: string }): string | null {
+  if (member.kind !== 'addBookingSlotTasks') return null;
+  const choices = (member as { readonly choices?: object }).choices;
+  if (!choices || !('chargeStop' in choices)) return null;
+  return choices.chargeStop === null
+    ? 'No longer lets a charge stop before the return'
+    : 'Lets a charge stop before the booked record is back';
+}
+
 /** LINKED-STEP-MOVE-2 (review N2): a member that takes a step off says so. */
 function linkedStepPhrase(member: { readonly kind: string }): string | null {
   if (member.kind !== 'addLinkedStep') return null;
@@ -335,6 +345,7 @@ export function changeMemberTitle(member: { readonly kind: string }): string {
     slotPeriodPhrase(member) ??
     slotExchangePhrase(member) ??
     slotPausePhrase(member) ??
+    slotStopPhrase(member) ??
     linkedStepPhrase(member) ??
     wordsPhrase(member) ??
     (Object.hasOwn(MEMBER_KINDS, member.kind)

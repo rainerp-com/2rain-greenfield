@@ -40,7 +40,7 @@ export function timeLength(spans: readonly Span[], zone: string): string {
 
 const WHY: Record<PauseReason, string> = {
   serviceInterrupted: 'unit down',
-  operatorRequested: 'rent stopped',
+  operatorRequested: 'charge stopped',
 };
 /** How many times are named one by one; the rest are counted. */
 const NAMED = 2;
@@ -100,6 +100,41 @@ export function overBilledByPauseWords(
 export const creditedBesidePauseWords = (cents: bigint): string =>
   `${money(cents)} of the earlier bills was credited, and no later bill counts a credit. If it was for time that was marked as down, bill ${money(cents)} by hand: the bills settle that time themselves.`;
 
+/** What is left of some spans once others are cut out of them. */
+function without(spans: readonly Span[], cut: readonly Span[]): Span[] {
+  return cut.reduce<Span[]>(
+    (left, [from, to]) =>
+      left.flatMap(([start, end]) =>
+        to <= start || end <= from
+          ? [[start, end] as const]
+          : [
+              ...(start < from ? [[start, from] as const] : []),
+              ...(to < end ? [[to, end] as const] : []),
+            ],
+      ),
+    [...spans],
+  );
+}
+/** One that is down when the charge stops is told once, as the stop: the
+ * calculation takes their time off once too. */
+export const stopsOf = (pauses: readonly NotCharged[]): Span[] =>
+  pauses.flatMap((p) =>
+    p.reason === 'operatorRequested'
+      ? [
+          [
+            Date.parse(p.start),
+            p.end === null ? Infinity : Date.parse(p.end),
+          ] as const,
+        ]
+      : [],
+  );
+export const toldOnce = (
+  p: NotCharged,
+  spans: readonly Span[],
+  stops: readonly Span[],
+): Span[] =>
+  p.reason === 'operatorRequested' ? [...spans] : without(spans, stops);
+
 const within = (p: NotCharged, spans: readonly Span[]): Span[] =>
   spans.flatMap(([from, to]) => {
     const start = Math.max(from, Date.parse(p.start));
@@ -140,12 +175,13 @@ export function pausedChargeWords(
     p.recordedAt !== undefined &&
     Date.parse(p.recordedAt) > known &&
     within(p, billed).length > 0;
+  const stops = stopsOf(pauses);
   const told = (
     of: readonly NotCharged[],
     spansOf: (p: NotCharged) => Span[],
   ) =>
     of.flatMap((p) => {
-      const spans = spansOf(p);
+      const spans = toldOnce(p, spansOf(p), stops);
       return spans.length
         ? [
             {

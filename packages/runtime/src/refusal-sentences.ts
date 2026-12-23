@@ -222,6 +222,12 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
       returnsToEntry: false,
       ofStatedTime: true,
     },
+    'booking.stopInvoiced': {
+      sentence: () =>
+        'Time after that is on an issued invoice already, so the charge cannot start again from then. Choose the day that invoice ends, or later, and bill the days before by hand. Nothing was changed.',
+      returnsToEntry: false,
+      ofStatedTime: true,
+    },
     'booking.staleEvidence': {
       sentence: () =>
         'That entry was changed or taken off since you opened this. Open the record again. Nothing was changed.',

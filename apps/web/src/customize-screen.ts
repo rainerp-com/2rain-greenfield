@@ -137,6 +137,12 @@ import {
   type SlotPauseTarget,
 } from '../../../packages/customization/src/booking-slot-pause.js';
 import {
+  draftSlotStop,
+  slotStopRemovedSentence,
+  slotStopSentence,
+  type SlotStopTarget,
+} from '../../../packages/customization/src/booking-slot-stop.js';
+import {
   SUGGESTED_WORK_LOG_CHOICES,
   workLogIds,
   workLogMessage,
@@ -329,6 +335,7 @@ interface CustomizationTargets {
   readonly bookingSlotPeriods?: ServiceTargets['bookingSlotPeriods'];
   readonly bookingSlotExchange?: ServiceTargets['bookingSlotExchange'];
   readonly bookingSlotDownTime?: ServiceTargets['bookingSlotDownTime'];
+  readonly bookingSlotChargeStop?: ServiceTargets['bookingSlotChargeStop'];
   readonly bookableResources?: ServiceTargets['bookableResources'];
   readonly bookingOwners?: ServiceTargets['bookingOwners'];
   readonly workLogs?: ServiceTargets['workLogs'];
@@ -1597,6 +1604,24 @@ export async function renderCustomizeScreen(
               actor,
             ),
           );
+        if (
+          submission.kind === 'addBookingSlotTasks' &&
+          submission.chargeStopAction
+        )
+          return drafted(
+            await service.draft(
+              draftSlotStop((await loadTargets()).bookingSlotChargeStop ?? [], {
+                action:
+                  submission.chargeStopAction === 'removeChargeStop'
+                    ? 'removeChargeStop'
+                    : 'allowChargeStop',
+                slotId: String(submission.slotId ?? ''),
+              }),
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
         if (submission.kind === 'addBookingSlotTasks') {
           const targets = (await loadTargets()).bookingSlotTasks ?? [];
           return drafted(
@@ -2587,6 +2612,7 @@ function overviewGroups(
         bookingSlotPeriodForms(targets.bookingSlotPeriods ?? []),
         bookingSlotExchangeForms(targets.bookingSlotExchange ?? []),
         bookingSlotPauseForms(targets.bookingSlotDownTime ?? []),
+        bookingSlotStopForms(targets.bookingSlotChargeStop ?? []),
         bookingStatesForms(targets.bookingStates ?? []),
         resourceStatusForms(targets.bookingRules?.blocks ?? []),
         resourcePlanForms(targets.bookingRules?.blocks ?? []),
@@ -4290,6 +4316,10 @@ function describe(patch: PatchSummary): string {
         return choices.downTime
           ? 'Time the booked record did not work can be recorded, and is not charged'
           : 'Time the booked record did not work can no longer be recorded';
+      if (choices && 'chargeStop' in choices)
+        return choices.chargeStop
+          ? 'The charge can stop before the booked record is back'
+          : 'The charge can no longer stop before the booked record is back';
       return choices && 'stock' in choices
         ? choices.stock
           ? 'Hand over and Return move stock'
@@ -7361,6 +7391,31 @@ function bookingSlotExchangeForms(
             slotExchangeSentence(t),
             'Review exchange',
           );
+    })
+    .join('');
+}
+
+/** PAUSE-RENT-1: whether a role's charge can stop before the return. */
+function bookingSlotStopForms(targets: readonly SlotStopTarget[]): string {
+  return targets
+    .map((t) => {
+      const name = `${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}`;
+      if (!t.allowed && t.problem)
+        return `<fieldset class="panel"><legend>Stop the charge before the return: ${name}</legend><p>${escapeHtml(t.problem)}</p></fieldset>`;
+      const [action, legend, words, button] = t.allowed
+        ? ([
+            'removeChargeStop',
+            `No more stop before the return: ${name}`,
+            slotStopRemovedSentence(t),
+            'Review removal',
+          ] as const)
+        : ([
+            'allowChargeStop',
+            `Stop the charge before the return: ${name}`,
+            slotStopSentence(t),
+            'Review stop',
+          ] as const);
+      return `<form method="post"><fieldset class="panel"><legend>${legend}</legend><p>${escapeHtml(words)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}"><input type="hidden" name="chargeStopAction" value="${action}"><button>${button}</button></fieldset></form>`;
     })
     .join('');
 }

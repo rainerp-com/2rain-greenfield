@@ -31,6 +31,10 @@ import {
   slotPauseIds,
   slotPauseSentence,
   slotPauseTargets,
+  draftSlotStop,
+  slotStopIds,
+  slotStopSentence,
+  slotStopTargets,
   type CustomizationPatch,
   type DraftingModel,
   type PriceRuleChoice,
@@ -86,7 +90,15 @@ const choose = (
   ...chain,
   draftSlotPause(slotPauseTargets(apply(chain)), { action, slotId: SLOT }),
 ];
-const rule = (chain: readonly unknown[], by: 'use' | 'dates') => [
+const STOP = slotStopIds(SLOT);
+const allowStop = (
+  chain: readonly unknown[],
+  action: 'allowChargeStop' | 'removeChargeStop' = 'allowChargeStop',
+) => [
+  ...chain,
+  draftSlotStop(slotStopTargets(apply(chain)), { action, slotId: SLOT }),
+];
+const rule = (chain: readonly unknown[], by: 'use' | 'dates' | 'agreedEnd') => [
   ...chain,
   ...members(
     draftPriceRule(
@@ -102,7 +114,10 @@ const rule = (chain: readonly unknown[], by: 'use' | 'dates') => [
         start: `${ns}field.custom_visit_starts_at`,
         end: `${ns}field.custom_visit_ends_at`,
         zone: 'America/Edmonton',
-        ...(by === 'use' && { slot: SLOT, early: 'actualEnd' }),
+        ...(by !== 'dates' && {
+          slot: SLOT,
+          early: by === 'use' ? 'actualEnd' : 'agreedEnd',
+        }),
         invoice: { newLabel: 'Visit invoice', prefix: 'VI' },
       } as PriceRuleChoice,
     ),
@@ -365,4 +380,121 @@ test('the approver reads the same sentence the form shows, and what stops', () =
   assert.ok(said(plain, on).includes(sentence), said(plain, on));
   assert.match(said(on, plain), /Nobody can record any more/u);
   assert.ok(!said(plain, plain).includes('did not work'));
+});
+
+test('the charge can stop before the return: two Tasks, no right, the same bytes elsewhere, and off again', () => {
+  const [before, app] = [apply(tracked), apply(allowStop(tracked))];
+  const start = op(app, `${ns}operation.custom_visit_tool_start`);
+  assert.deepEqual(app.permissions, before.permissions, 'a right was made');
+  for (const [id, operation] of [
+    [STOP.stopOperationId, 'pause'],
+    [STOP.goOnOperationId, 'resume'],
+  ] as const) {
+    assert.deepEqual(op(app, id).booking, {
+      ...start.booking,
+      operation,
+      records: 'chargeStops',
+    });
+    assert.deepEqual(op(app, id).permission, start.permission);
+  }
+  const mine = Object.values(STOP) as string[];
+  assert.deepEqual(
+    (app.operations as Authored[]).filter((o) => !mine.includes(o.operationId)),
+    before.operations,
+  );
+  assert.deepEqual(page(app).slice(0, -2), page(before));
+  assert.ok(release(app));
+  assert.ok(release(apply(allowStop(choose(visits(true))))));
+  const off = apply(allowStop(allowStop(tracked), 'removeChargeStop'));
+  assert.deepEqual(page(off), page(before));
+  assert.ok(release(off));
+  assert.ok(
+    release(
+      apply(allowStop(allowStop(allowStop(tracked), 'removeChargeStop'))),
+    ),
+  );
+});
+
+test('a stop beside a rule that charges to the agreed end is refused, whichever came first; down time beside it is not', () => {
+  const agreed = rule(tracked, 'agreedEnd');
+  assert.ok(release(apply(choose(agreed))));
+  assert.throws(() => allowStop(agreed), /charges a Visit to the agreed end/u);
+  const member = allowStop(tracked).at(-1);
+  const first = attempt([...agreed, member]);
+  assert.match((first as { message: string }).message, /to the agreed end/u);
+  const second = attempt([...tracked, member, ...agreed.slice(tracked.length)]);
+  assert.match(
+    (second as { message: string }).message,
+    /can stop before the return\. This rule charges to the agreed end/u,
+  );
+  const forged = apply(agreed);
+  const plain = apply(allowStop(tracked));
+  for (const id of Object.values(STOP))
+    (forged.operations as Authored[]).push(op(plain, id));
+  assert.throws(() => release(forged), /is not charged for time after it/u);
+  assert.ok(release(apply(allowStop(rule(tracked, 'use')))));
+});
+
+test('the form, the assistant and the approver share the stop', async () => {
+  const app = apply(tracked);
+  const drafted: unknown[] = [];
+  const service = {
+    history: () => Promise.resolve([]),
+    list: () => Promise.resolve([]),
+    release: () => Promise.resolve(app),
+    targets: () => Promise.resolve(targetsOf(app)),
+    draft: (patch: unknown) => {
+      drafted.push(patch);
+      return Promise.resolve({ status: 'refused', code: 'X', message: 'stop' });
+    },
+  } as unknown as CustomizeScreenService;
+  await renderCustomizeScreen(service, 'http://local/?customize', {
+    action: 'draft',
+    kind: 'addBookingSlotTasks',
+    slotId: SLOT,
+    chargeStopAction: 'allowChargeStop',
+  });
+  const answers = [
+    {
+      name: CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+      input: { kinds: ['addBookingSlotTasks'] },
+    },
+    {
+      name: DRAFT_CUSTOMIZATION_TOOL,
+      input: {
+        kind: 'addBookingSlotTasks',
+        bookingSlotTasks: { action: 'allowChargeStop', slotId: SLOT },
+      },
+    },
+  ];
+  const ai = await draftPatchFromRequest(
+    {
+      modelId: 'charge-stop-scripted',
+      next: () =>
+        Promise.resolve({
+          text: '',
+          toolCalls: [{ id: 'call', ...answers.shift()! }],
+        }),
+    },
+    'Stop charging when the customer is done, before we fetch the tool',
+    targetsOf(app),
+  );
+  assert.ok('status' in ai && ai.status === 'parsed', JSON.stringify(ai));
+  const parsed = parseCustomizationPatch(drafted[0]);
+  assert.ok(parsed.status === 'parsed', JSON.stringify(parsed));
+  assert.equal(JSON.stringify(ai.patch), JSON.stringify(parsed.patch));
+  assert.deepEqual(parsed.patch, allowStop(tracked).at(-1));
+  const [target] = slotStopTargets(app);
+  const text = JSON.stringify(
+    renderReleaseDiff({
+      diff: { changes: [] },
+      storage: [],
+      from: normalizeApplicationPackage(app),
+      to: normalizeApplicationPackage(apply(allowStop(tracked))),
+    } as never),
+  );
+  assert.ok(
+    text.includes(JSON.stringify(slotStopSentence(target!)).slice(1, -1)),
+    text,
+  );
 });

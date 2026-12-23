@@ -39,6 +39,10 @@ import {
   slotPauseIds,
   slotPauseRevision,
 } from '../../packages/customization/src/booking-slot-pause.js';
+import {
+  slotStopIds,
+  slotStopRevision,
+} from '../../packages/customization/src/booking-slot-stop.js';
 import { recordComposition } from '../../packages/customization/src/apply/editor.js';
 import {
   BOOKING_SLOT_REFUSALS,
@@ -1033,6 +1037,22 @@ test('every refusal cause has a plain sentence with its ID', () => {
         slotId: s.slotId,
         revision: slotPauseRevision(s.slotId, recorded),
         choices: recorded,
+      },
+    ]),
+    s.slotId,
+  );
+  const stopped = { chargeStop: slotStopIds(s.slotId) };
+  check(
+    'slotStop',
+    apply([
+      ...rentalTypes,
+      r,
+      s,
+      {
+        kind: 'addBookingSlotTasks',
+        slotId: s.slotId,
+        revision: slotStopRevision(s.slotId, stopped),
+        choices: stopped,
       },
     ]),
     s.slotId,
