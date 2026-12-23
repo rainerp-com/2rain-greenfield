@@ -16,6 +16,12 @@ export interface ApprovalLinkedStep {
   readonly operationId: string;
   readonly targetEntityId: string;
   readonly access: 'read' | 'policy' | 'undeclared' | 'unavailable' | 'empty';
+  /** STEPS-1 (d): the action goes on when the linked record refuses this move. */
+  readonly whenRefused?: 'goOn';
+  /** STEPS-1 (c): an engine action: it makes a draft, or runs a clock. */
+  readonly acts?: true;
+  /** STEPS-1 (c): on the approved record itself, not on a linked one. */
+  readonly own?: true;
   /** Only when `read`. */
   readonly targetRecordId?: string;
   /** Its display name under the reader's own read, when it has one. */
@@ -61,6 +67,8 @@ export function approvalStepSentence(
     /** The linked record type's name ("Visit"). */
     readonly target: string;
     readonly state: (stateId: string) => string;
+    /** STEPS-1: one of several: what is done together is said once, after them. */
+    readonly listed?: boolean;
   },
 ): string {
   const operation = operations.find(
@@ -72,6 +80,11 @@ export function approvalStepSentence(
     return `This action also does ${does} on the ${target} it links to. It is linked to none now, so the action stops until it is, and then needs a new approval.`;
   if (step.access !== 'read')
     return `This action also does ${does} on a linked ${target} that ${step.access === 'policy' ? 'you may not read' : step.access === 'undeclared' ? 'nobody can read here' : 'could not be read just now'}. Your approval would cover that too.`;
+  const together = words.listed
+    ? ''
+    : ', in the same confirmation: both are done, or neither';
+  if (step.acts)
+    return `This action also does ${does} on ${step.own ? 'this record itself' : `${target} ${step.name ?? step.targetRecordId}`}${together}. Your approval covers this step, but not its figures: what it drafts is worked out when the action is confirmed, and the person who confirms reads it first.`;
   const effect = operation?.effect;
   const from =
     effect?.kind === 'transitionStateEffect'
@@ -84,5 +97,5 @@ export function approvalStepSentence(
       : step.does === 'lets'
         ? ` After it this record no longer has ${linked}.`
         : ` After it this record ${step.does === 'takes' ? 'has' : 'still has'} ${linked}, and nobody can book it until it is let go.`;
-  return `This action also does ${does} on ${linked}${from}, in the same confirmation: both are done, or neither.${has} Your approval covers this step. A later change of the ${target} does not end your approval; the ${target}'s own checks run when the action is confirmed.`;
+  return `This action also does ${does} on ${linked}${from}${step.whenRefused ? `${words.listed ? ':' : ', in the same confirmation:'} if the ${target}'s own rules refuse it then, the action goes on without it` : together}.${has} Your approval covers this step. A later change of the ${target} does not end your approval; the ${target}'s own checks run when the action is confirmed.`;
 }

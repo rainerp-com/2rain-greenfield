@@ -1,14 +1,26 @@
 import { z } from 'zod';
 
 import {
+  linkableAction,
+  LINKED_STEP_LIMIT,
   linkableBooking,
   linkableMove,
+  stepListProblem,
+  type ListedStepFacts,
 } from '../../canonical-model/src/linked-step.js';
+import { LIST_AND_OPENED_RECORD } from '../../canonical-model/src/opened-record.js';
 import { blockedStatesOf } from '../../canonical-model/src/record-hold.js';
 import { isTenantId } from './apply/shared.js';
 import { approvedStepSentence } from './approved-step-words.js';
 import { OpenedRecordDraft } from './opened-record.js';
 import { relationLabels } from './relation-labels.js';
+import {
+  actionStepSentence,
+  goesOnSentence,
+  stepListSentence,
+  stepPlace,
+} from './step-list-words.js';
+import type { StepActionKind } from '../../canonical-model/src/step-catalog.js';
 
 /**
  * CUSTOMIZE-FORMS-1: the catalog the Customize screen form and the AI
@@ -58,11 +70,26 @@ export interface LinkedStepMove {
    * the form propose that the record keeps it: a closed hire keeps nothing.
    */
   readonly movesLater?: readonly string[];
+  /** STEPS-1: the steps the action does already, in order; a new one is last. */
+  readonly does?: readonly {
+    readonly link?: string;
+    readonly operation: string;
+    readonly words: string;
+    /** An engine action: a move added later still runs before it. */
+    readonly acts?: true;
+    /** The owner said that the action goes on without it. */
+    readonly mayStayUndone?: true;
+    readonly facts: ListedStepFacts;
+  }[];
+  /** GREEN-TAG-1: it opens a record, so it takes no engine action. */
+  readonly opens?: true;
+  /** The stage it leads to, for the rules of a list. */
+  readonly leadsTo?: string;
 }
 
 export interface LinkedStepChoice {
-  /** The single stored link the step follows. */
-  readonly link: string;
+  /** The single stored link the step follows; absent: the record itself. */
+  readonly link?: string;
   readonly linkLabel: string;
   readonly targetEntityId: string;
   readonly targetLabel: string;
@@ -76,6 +103,14 @@ export interface LinkedStepChoice {
    * the owner says whether the record still has the linked one after it.
    */
   readonly asksKeeps?: true;
+  /** STEPS-1 (d): a move, so the owner may let the action go on without it. */
+  readonly mayStayUndone?: true;
+  /** STEPS-1 (c): an engine action of the catalogue. */
+  readonly acts?: StepActionKind;
+  /** The only moves after which its button works, when it needs a stage. */
+  readonly onlyAfter?: readonly string[];
+  /** What the rules of a list ask of it. */
+  readonly facts: ListedStepFacts;
 }
 
 /** A step a move already does, which the owner may take off. */
@@ -85,6 +120,11 @@ export interface LinkedStepRemoval {
   readonly action: string;
   readonly targetLabel: string;
   readonly operationLabel: string;
+  /** STEPS-1: named when the action does more than one step. */
+  readonly link?: string;
+  readonly operation?: string;
+  /** On the record itself, not on one it links to. */
+  readonly own?: true;
 }
 
 export interface LinkedStepTarget {
@@ -104,7 +144,9 @@ export const LinkedStepDraft = z.strictObject({
   /** Only for a step listed with asksKeeps: does the record still have the
    * linked one afterwards (true), or does it pass it on (false)? */
   keeps: z.boolean().optional(),
-  /** Takes the step the move already does off; link and operation left out. */
+  /** The action goes on when the linked record's own rules refuse this move. */
+  whenRefused: z.literal('goOn').optional(),
+  /** Takes a step the move already does off; named when it does several. */
   remove: z.literal(true).optional(),
   /** GREEN-TAG-1: the step (`operation`) opens this listed record. */
   opens: OpenedRecordDraft.optional(),
@@ -120,7 +162,7 @@ export function linkedStepRemovals(source: unknown): LinkedStepRemoval[] {
       const entityId = String(targetOf(machine.entity));
       if (!isTenantId(entityId)) return [];
       return rows(machine, 'transitions').flatMap((t) =>
-        rows(t, 'linkedSteps').map((step) => {
+        rows(t, 'linkedSteps').map((step, _at, all) => {
           const relation = rows(source, 'relations').find(
             (r) => r.relationId === step.relationId,
           );
@@ -131,13 +173,20 @@ export function linkedStepRemovals(source: unknown): LinkedStepRemoval[] {
             targetLabel: labelOf(
               'entities',
               'entityId',
-              targetOf(relation?.targetEntity),
+              targetOf(relation?.targetEntity ?? machine.entity),
             ),
             operationLabel: labelOf(
               'operations',
               'operationId',
               step.operationId,
             ),
+            ...(step.relationId ? {} : { own: true as const }),
+            ...(all.length > 1
+              ? {
+                  ...(step.relationId ? { link: String(step.relationId) } : {}),
+                  operation: String(step.operationId),
+                }
+              : {}),
           };
         }),
       );
@@ -214,6 +263,38 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
             `${String(targetOf(machine.entity))}\u0000${String(targetOf(relation.targetEntity))}`,
           );
       }
+  /** `Send out on the Visit`: a step the action does already. */
+  const stepWords = (step: Row, ownId: string) => {
+    const operation = operations.find(
+      (op) => op.operationId === step.operationId,
+    );
+    const relation = relations.find((r) => r.relationId === step.relationId);
+    return `${String(operation?.label ?? step.operationId)} on the ${label(String(targetOf(relation?.targetEntity) ?? ownId))}`;
+  };
+  const factsOf = (
+    operation: string,
+    on: string,
+    link: string | undefined,
+  ): ListedStepFacts => {
+    const act = linkableAction(
+      source as Parameters<typeof linkableAction>[0],
+      operation,
+      on,
+    );
+    const move = linkableMove(
+      source as Parameters<typeof linkableMove>[0],
+      operation,
+      on,
+    );
+    return {
+      ...(link ? { link } : {}),
+      operation,
+      family: act ? 'action' : move ? 'move' : 'booking',
+      ...(act?.kind ? { acts: act.kind } : {}),
+      ...(act?.stateIds ? { stateIds: act.stateIds } : {}),
+      ...(move?.toStateId ? { leadsTo: move.toStateId } : {}),
+    };
+  };
   const targets: LinkedStepTarget[] = [];
   for (const machine of machines) {
     const entityId = String(targetOf(machine.entity));
@@ -239,7 +320,8 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
       ].sort();
       // Rules 1 (no argument may rewrite the link), 6 and 7, and a move a
       // person confirms.
-      return t.linkedSteps === undefined &&
+      const already = rows(t, 'linkedSteps');
+      return already.length < LINKED_STEP_LIMIT &&
         !rows(t, 'argumentFields').length &&
         !rows(t.approval, 'argumentFields').length &&
         ops.length === 1 &&
@@ -250,81 +332,172 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
               action: String(t.label),
               from: stateLabel(t.fromState),
               to: stateLabel(t.toState),
+              ...(targetOf(t.toState) ? { leadsTo: targetOf(t.toState)! } : {}),
               ...(t.approval === undefined
                 ? {}
                 : { needsApproval: true as const }),
+              ...(ops[0]!.opens ? { opens: true as const } : {}),
               ...(later.length ? { movesLater: later } : {}),
+              ...(already.length
+                ? {
+                    does: already.map((step) => ({
+                      ...(step.relationId
+                        ? { link: String(step.relationId) }
+                        : {}),
+                      operation: String(step.operationId),
+                      words: stepWords(step, entityId),
+                      facts: factsOf(
+                        String(step.operationId),
+                        String(
+                          targetOf(
+                            relations.find(
+                              (r) => r.relationId === step.relationId,
+                            )?.targetEntity,
+                          ) ?? entityId,
+                        ),
+                        step.relationId ? String(step.relationId) : undefined,
+                      ),
+                      ...(step.whenRefused
+                        ? { mayStayUndone: true as const }
+                        : {}),
+                      ...(step.operationKind === 'action'
+                        ? { acts: true as const }
+                        : {}),
+                    })),
+                  }
+                : {}),
             },
           ]
         : [];
     });
     if (!moves.length) continue;
     const own = tree(entityId);
-    const steps = relations.flatMap((relation) => {
-      const target = String(targetOf(relation.targetEntity));
-      if (
-        targetOf(relation.sourceEntity) !== entityId ||
-        relation.ownership !== 'reference' ||
-        relation.cardinality !== 'manyToOne' ||
-        target === entityId ||
-        !companyOwned(target) ||
-        stepsInto.has(`${target}\u0000${entityId}`)
-      )
-        return [];
-      return operations.flatMap((op) => {
-        // LINKED-MOVE-REDO-1: a move of the linked type a person confirms,
-        // with no values or step of its own (`linkableMove`), and
-        // none of the bindings admission refuses (M8) nor a type customers
-        // sign or decide on (M9, M11). Progress (M7) is the compiler's.
-        const move = linkableMove(
-          source as Parameters<typeof linkableMove>[0],
+    /** STEPS-1 (c): the engine actions of one record type, as the catalogue has them. */
+    const actions = (
+      target: string,
+      through?: { readonly link: string; readonly linkLabel: string },
+    ): LinkedStepChoice[] =>
+      operations.flatMap((op) => {
+        const act = linkableAction(
+          source as Parameters<typeof linkableAction>[0],
           String(op.operationId),
           target,
         );
-        if (move) {
-          if (
-            move.problem !== null ||
-            !active(op) ||
-            MOVE_STEP_REFUSED_KEYS.some((key) => key in op) ||
-            decided.has(String(op.operationId)) ||
-            customerLinked.has(target) ||
-            [...own].some((id) => tree(target).has(id))
-          )
-            return [];
-          return [
-            {
-              link: String(relation.relationId),
-              linkLabel: linkLabel(String(relation.relationId)),
-              targetEntityId: target,
-              targetLabel: label(target),
-              operation: String(op.operationId),
-              operationLabel: String(op.label ?? op.operationId),
-              ...(move.needsApproval ? { needsApproval: true as const } : {}),
-              ...(betweenStopped(source, String(op.operationId))
-                ? { asksKeeps: true as const }
-                : {}),
-            },
-          ];
-        }
-        const booking = linkableBooking(op as never);
-        if (!booking || booking.ownerEntity !== target) return [];
-        const theirs = new Set([
-          ...tree(target),
-          ...tree(booking.resourceEntity),
-        ]);
-        if ([...own].some((id) => theirs.has(id))) return [];
+        if (!act?.kind) return [];
+        // Its button may need a stage; on the record itself that is the stage
+        // the move leads to.
+        const onlyAfter =
+          through || !act.stateIds
+            ? undefined
+            : rows(machine, 'transitions')
+                .filter((t) =>
+                  act.stateIds!.includes(String(targetOf(t.toState))),
+                )
+                .map((t) => String(t.label));
+        if (onlyAfter && !moves.some((m) => onlyAfter.includes(m.action)))
+          return [];
         return [
           {
-            link: String(relation.relationId),
-            linkLabel: linkLabel(String(relation.relationId)),
+            ...(through ?? { linkLabel: '' }),
             targetEntityId: target,
             targetLabel: label(target),
             operation: String(op.operationId),
             operationLabel: String(op.label ?? op.operationId),
+            acts: act.kind,
+            facts: factsOf(String(op.operationId), target, through?.link),
+            ...(onlyAfter ? { onlyAfter } : {}),
           },
         ];
       });
-    });
+    const steps: LinkedStepChoice[] = actions(entityId);
+    steps.push(
+      ...relations.flatMap((relation) => {
+        const target = String(targetOf(relation.targetEntity));
+        if (
+          targetOf(relation.sourceEntity) !== entityId ||
+          relation.ownership !== 'reference' ||
+          relation.cardinality !== 'manyToOne' ||
+          target === entityId ||
+          !companyOwned(target) ||
+          stepsInto.has(`${target}\u0000${entityId}`)
+        )
+          return [];
+        const engine = [...own].some((id) => tree(target).has(id))
+          ? []
+          : actions(target, {
+              link: String(relation.relationId),
+              linkLabel: linkLabel(String(relation.relationId)),
+            });
+        return engine.concat(
+          operations.flatMap((op): LinkedStepChoice[] => {
+            // LINKED-MOVE-REDO-1: a move of the linked type a person confirms,
+            // with no values or step of its own (`linkableMove`), and
+            // none of the bindings admission refuses (M8) nor a type customers
+            // sign or decide on (M9, M11). Progress (M7) is the compiler's.
+            const move = linkableMove(
+              source as Parameters<typeof linkableMove>[0],
+              String(op.operationId),
+              target,
+            );
+            if (move) {
+              if (
+                move.problem !== null ||
+                !active(op) ||
+                MOVE_STEP_REFUSED_KEYS.some((key) => key in op) ||
+                decided.has(String(op.operationId)) ||
+                customerLinked.has(target) ||
+                [...own].some((id) => tree(target).has(id))
+              )
+                return [];
+              return [
+                {
+                  link: String(relation.relationId),
+                  linkLabel: linkLabel(String(relation.relationId)),
+                  targetEntityId: target,
+                  targetLabel: label(target),
+                  operation: String(op.operationId),
+                  operationLabel: String(op.label ?? op.operationId),
+                  ...(move.needsApproval
+                    ? { needsApproval: true as const }
+                    : {}),
+                  ...(betweenStopped(source, String(op.operationId))
+                    ? { asksKeeps: true as const }
+                    : {}),
+                  mayStayUndone: true as const,
+                  facts: factsOf(
+                    String(op.operationId),
+                    target,
+                    String(relation.relationId),
+                  ),
+                },
+              ];
+            }
+            const booking = linkableBooking(op as never);
+            if (!booking || booking.ownerEntity !== target) return [];
+            const theirs = new Set([
+              ...tree(target),
+              ...tree(booking.resourceEntity),
+            ]);
+            if ([...own].some((id) => theirs.has(id))) return [];
+            return [
+              {
+                link: String(relation.relationId),
+                linkLabel: linkLabel(String(relation.relationId)),
+                targetEntityId: target,
+                targetLabel: label(target),
+                operation: String(op.operationId),
+                operationLabel: String(op.label ?? op.operationId),
+                facts: factsOf(
+                  String(op.operationId),
+                  target,
+                  String(relation.relationId),
+                ),
+              },
+            ];
+          }),
+        );
+      }),
+    );
     if (steps.length)
       targets.push({ entityId, label: label(entityId), moves, steps });
   }
@@ -509,9 +682,10 @@ export function draftLinkedStep(
   readonly kind: 'addLinkedStep';
   readonly entity: string;
   readonly action: string;
-  readonly link: string;
+  readonly link?: string;
   readonly operation: string;
   readonly keeps?: true;
+  readonly whenRefused?: 'goOn';
 } {
   const choice = LinkedStepDraft.parse(input);
   if (choice.remove)
@@ -531,7 +705,29 @@ export function draftLinkedStep(
   );
   if (!step)
     throw new Error(
-      `Choose one of the listed steps of ${target.label}: ${target.steps.map((s) => `${s.linkLabel}: ${s.operationLabel}`).join(', ')}.`,
+      `Choose one of the listed steps of ${target.label}: ${target.steps.map((s) => (s.link ? `${s.linkLabel}: ${s.operationLabel}` : s.operationLabel)).join(', ')}.`,
+    );
+  if (step.acts && move.opens) throw new Error(LIST_AND_OPENED_RECORD);
+  if (step.onlyAfter && !step.onlyAfter.includes(move.action))
+    throw new Error(
+      `${step.operationLabel} does not work in the stage ${move.action} leads to. It works after ${step.onlyAfter.join(', ')}.`,
+    );
+  if (
+    move.does?.some(
+      (done) => done.link === step.link && done.operation === step.operation,
+    )
+  )
+    throw new Error(
+      `${move.action} already does ${step.operationLabel} on the ${step.targetLabel}. Choose another step, or take that one off first.`,
+    );
+  const list = (move.does ?? []).map(({ facts }) => facts);
+  const at = step.acts ? -1 : list.findIndex((x) => x.family === 'action');
+  list.splice(at < 0 ? list.length : at, 0, step.facts);
+  const problem = stepListProblem(list, move.leadsTo);
+  if (problem) throw new Error(problem);
+  if (choice.whenRefused && !step.mayStayUndone)
+    throw new Error(
+      `${step.operationLabel} either happens or stops the action; only a move of a linked record may stay undone.`,
     );
   if ((choice.keeps !== undefined) !== (step.asksKeeps === true))
     throw new Error(
@@ -543,9 +739,10 @@ export function draftLinkedStep(
     kind: 'addLinkedStep',
     entity: target.entityId,
     action: move.action,
-    link: step.link,
+    ...(step.link ? { link: step.link } : {}),
     operation: step.operation,
     ...(choice.keeps ? { keeps: true as const } : {}),
+    ...(choice.whenRefused ? { whenRefused: choice.whenRefused } : {}),
   };
 }
 
@@ -561,24 +758,53 @@ export function draftLinkedStepRemoval(
   readonly entity: string;
   readonly action: string;
   readonly remove: true;
+  readonly link?: string;
+  readonly operation?: string;
 } {
   const choice = LinkedStepDraft.parse(input);
-  const found = removals.find(
+  const does = removals.filter(
     (r) => r.entityId === choice.entity && sameLabel(r.action, choice.action),
   );
-  if (!found || choice.link !== undefined || choice.operation !== undefined)
+  const found = does.find(
+    (r) => r.link === choice.link && r.operation === choice.operation,
+  );
+  if (!found && does.length > 1)
+    throw new Error(
+      `${does[0]!.action} does ${String(does.length)} steps. Say which one to take off: ${does.map((r) => `${r.operationLabel} on the ${r.targetLabel}`).join(', ')}.`,
+    );
+  if (!found || choice.whenRefused !== undefined)
     throw new Error('Choose a listed move that does a linked step today.');
   return {
     kind: 'addLinkedStep',
     entity: found.entityId,
     action: found.action,
     remove: true,
+    ...(found.operation
+      ? {
+          ...(found.link ? { link: found.link } : {}),
+          operation: found.operation,
+        }
+      : {}),
   };
 }
 
+/** Which record a step is on: the record itself, or one it links to. */
+export const stepOnWords = (
+  removal: Pick<LinkedStepRemoval, 'targetLabel' | 'own'>,
+): string =>
+  removal.own
+    ? `the ${removal.targetLabel} itself`
+    : `the ${removal.targetLabel} it links to`;
+
+/** What the assistant reads of a target: the choices, not their rules. */
+export const listedForAssistant = (target: LinkedStepTarget): string =>
+  JSON.stringify(target, (key, value: unknown) =>
+    key === 'facts' || key === 'leadsTo' ? undefined : value,
+  );
+
 /** The sentence the form shows for taking a step off. */
 export function linkedStepRemovalSentence(removal: LinkedStepRemoval): string {
-  return `${removal.action} on a ${removal.label} no longer also does ${removal.operationLabel} on the ${removal.targetLabel} it links to. Records already moved stay as they are.`;
+  return `${removal.action} on a ${removal.label} no longer also does ${removal.operationLabel} on ${stepOnWords(removal)}. ${removal.operation ? 'Its other steps stay. ' : ''}Records already moved stay as they are.`;
 }
 
 /** The sentence the form and the drafter show for a choice. */
@@ -587,6 +813,32 @@ export function linkedStepSentence(
   move: LinkedStepMove,
   step: LinkedStepChoice,
   keeps = false,
+  whenRefused?: 'goOn',
 ): string {
-  return `When a person moves a ${target.label} by ${move.action} (${move.from} to ${move.to}), the same confirmation also does ${step.operationLabel} on the ${step.targetLabel} its ${step.linkLabel} link names, recorded when they confirm. If the link is empty, the move stops.${step.needsApproval ? ` ${step.operationLabel} needs its own approval: without one that covers the ${step.targetLabel} as it is, neither record moves.` : ''}${move.needsApproval ? ` ${approvedStepSentence(target.label, move.action, step.targetLabel)}` : ''}${step.asksKeeps ? ` ${keepsSentence(target.label, step.targetLabel, keeps)}` : ''}`;
+  const does = move.does ?? [];
+  const added = {
+    words: `${step.operationLabel} on the ${step.targetLabel}`,
+    mayStayUndone: whenRefused !== undefined,
+  };
+  const at = step.acts ? -1 : does.findIndex(({ acts }) => acts);
+  const order = does.map(({ words, mayStayUndone }) => ({
+    words,
+    mayStayUndone: mayStayUndone ?? false,
+  }));
+  order.splice(at < 0 ? order.length : at, 0, added);
+  const list = does.length
+    ? ` ${stepListSentence(target.label, move.action, order)}`
+    : '';
+  if (step.acts)
+    return `${actionStepSentence(
+      target.label,
+      move.action,
+      stepPlace(
+        step.operationLabel,
+        step.targetLabel,
+        step.link ? step.linkLabel : null,
+      ),
+      step.acts,
+    )}${step.link ? ' If the link is empty, the move stops.' : ''}${list}${move.needsApproval ? ` ${approvedStepSentence(target.label, move.action, step.targetLabel)}` : ''}`;
+  return `When a person moves a ${target.label} by ${move.action} (${move.from} to ${move.to}), the same confirmation also does ${step.operationLabel} on the ${step.targetLabel} its ${step.linkLabel} link names, recorded when they confirm. If the link is empty, the move stops.${list}${whenRefused ? ` ${goesOnSentence(target.label, step.targetLabel, step.operationLabel)}` : ''}${step.needsApproval && !whenRefused ? ` ${step.operationLabel} needs its own approval: without one that covers the ${step.targetLabel} as it is, neither record moves.` : ''}${move.needsApproval ? ` ${approvedStepSentence(target.label, move.action, step.targetLabel)}` : ''}${step.asksKeeps ? ` ${keepsSentence(target.label, step.targetLabel, keeps)}` : ''}`;
 }

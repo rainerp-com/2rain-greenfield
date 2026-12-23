@@ -210,8 +210,8 @@
       "name": "be-step-off-drops-the-rule",
       "file": "packages/customization/src/apply/linked-step.ts",
       "claim": "Taking a linked step off never drops the owner's rule on that move: were it dropped, the job would close while its unit is still in repair.",
-      "original": "    delete transition.linkedSteps;\n",
-      "replacement": "    delete transition.linkedSteps;\n    delete transition.conditions;\n",
+      "original": "    else delete transition.linkedSteps;\n",
+      "replacement": "    else delete transition.linkedSteps;\n    delete transition.conditions;\n",
       "test": {
         "files": ["test/unit/booking-edges-order.test.ts"],
         "namePattern": "taking the step off keeps the owner’s rule on that move, and says so"
@@ -616,8 +616,8 @@
       "name": "be-letting-go-writes-nothing",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
       "claim": "A step that lets go ends the stored hold: were it not written, a finished repair would keep its unit.",
-      "original": "  if (now.does !== 'other')\n    await writeHold(",
-      "replacement": "  if (now.does === 'keeps')\n    await writeHold(",
+      "original": "  if (now.does !== 'other') await hold(",
+      "replacement": "  if (now.does === 'keeps') await hold(",
       "test": {
         "files": ["test/postgres/booking-edges-own.test.ts"],
         "namePattern": "a repair that takes its unit from a stopped stage has it until it gives it up, whatever leads back to the first stage"
@@ -904,7 +904,7 @@
       "name": "be-closed-hire-keeps",
       "file": "apps/web/src/customize-screen.ts",
       "claim": "The form proposes that a record keeps a unit only when a later action of it still moves that unit.",
-      "original": "  const goesOn = move.movesLater?.includes(step.link) === true;",
+      "original": "  const goesOn =\n    step.link !== undefined && move.movesLater?.includes(step.link) === true;",
       "replacement": "  const goesOn = true;",
       "test": {
         "files": ["test/unit/booking-edges.test.ts"],

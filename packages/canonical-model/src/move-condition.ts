@@ -276,6 +276,8 @@ export function doneByOwnStep(
   return rows(transition, 'linkedSteps').some((step) => {
     if (
       step.operationKind !== 'move' ||
+      // STEPS-1 (d): a step that may stay undone brings nothing about.
+      step.whenRefused === 'goOn' ||
       step.relationId !== condition.relationId
     )
       return false;

@@ -84,7 +84,7 @@ export function holdLinks(catalog: Catalog): readonly HoldLink[] {
         step.operationKind === 'move'
           ? moves.find((one) => one.operationId === step.operationId)?.effect
           : undefined;
-      if (!effect || links.has(step.relationId)) continue;
+      if (!effect || !step.relationId || links.has(step.relationId)) continue;
       const stopped = blockedStatesOf(
         catalog,
         step.targetEntityId,
@@ -232,7 +232,8 @@ export function finishedLinks(
   );
 }
 
-/** What the linked step of this move does to the record it names. */
+/** What the linked step of this move does to the record it names. A list moves
+ * it over one link once at most; a hand-over before that says nothing here. */
 export function stepOf(
   catalog: Catalog,
   source: Move,
@@ -251,7 +252,8 @@ export function stepOf(
         from: step.fromStateId,
         to: step.toStateId,
         keeps: source.effect.linkedSteps?.find(
-          (one) => one.relationId === relationId,
+          (one) =>
+            one.operationKind === 'move' && one.relationId === relationId,
         )?.keeps,
       },
       source.effect.cancels === true,

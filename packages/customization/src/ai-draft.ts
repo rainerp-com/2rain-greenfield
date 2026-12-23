@@ -25,7 +25,11 @@ import {
   draftBookingSlot,
 } from './booking-slot.js';
 import { draftBookingStates } from './booking-states.js';
-import { draftLinkedStep, draftLinkedStepRemoval } from './linked-step.js';
+import {
+  draftLinkedStep,
+  draftLinkedStepRemoval,
+  listedForAssistant,
+} from './linked-step.js';
 import { draftLineStock } from './line-stock-draft.js';
 import { draftRatePlanBinding } from './billing-binding-draft.js';
 import {
@@ -645,8 +649,8 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       : []),
     ...(targets.linkedSteps?.length
       ? [
-          'Linked step targets (addLinkedStep): a record type, its moves a person confirms (needsApproval: its approval then covers the step too), and the steps on the record a link names (link and operation IDs):',
-          ...targets.linkedSteps.map((o) => JSON.stringify(o)),
+          'Linked step targets (addLinkedStep): a record type, its moves a person confirms (needsApproval: its approval then covers the step too), and the steps on the record a link names (link and operation IDs); does lists the steps the move does already, up to four, and a new one runs last:',
+          ...targets.linkedSteps.map(listedForAssistant),
         ]
       : []),
     ...(targets.openedRecords?.length
@@ -663,7 +667,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       : []),
     ...(targets.linkedStepRemovals?.length
       ? [
-          'Linked steps moves do today (addLinkedStep with remove true takes one off; name entity and action only):',
+          'Linked steps moves do today (addLinkedStep with remove true takes one off; name entity and action, and link and operation where they are listed):',
           ...targets.linkedStepRemovals.map((o) => JSON.stringify(o)),
         ]
       : []),

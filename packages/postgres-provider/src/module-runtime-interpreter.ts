@@ -72,7 +72,10 @@ import {
 import { quantityOutputs } from '../../canonical-model/src/quantity-entry.js';
 import { prepareQuantities, type QuantityGrant } from './quantity-mutation.js';
 import { registeredQueryFromPinnedView } from '../../runtime/src/semantic-query-gateway.js';
-import { issueLegalEntityReadScope } from '../../runtime/src/request-runtime-view.js';
+import {
+  issueLegalEntityReadScope,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
 import {
   readOpenItemDetail,
   companyAccountHorizon,
@@ -192,7 +195,9 @@ import { linkGroupKeySql, linkGroupRoutePredicate } from './link-group.js';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import {
   commitConfirmedSteps,
+  rehearseConfirmedSteps,
   recordWriterAttempt,
+  withConfirmedStepRequest,
   withRecordRead,
   withRecordWriterChildRequest,
   writeTogether,
@@ -488,10 +493,15 @@ import {
   type LogicBlockDefinition,
 } from '@north-star/canonical-model';
 import {
+  LinkedStepRefusalError,
+  checkActionStep,
+  checkReviewedRevisions,
+  moveTargetNow,
   prepareLinkedSteps,
   previewLinkedSteps,
   readLinkedRecord,
   readMoveTarget,
+  readActionTarget,
   runLinkedMove,
   runLinkedSteps,
   type LinkedMoveHooks,
@@ -501,12 +511,26 @@ import {
   type LinkedStepRun,
 } from './linked-step-runner.js';
 import {
+  isReviewedLinkedAction,
   isReviewedLinkedMove,
   stillHeldBy,
 } from '../../canonical-model/src/linked-step.js';
 import { documentSendOf } from '../../runtime/src/document-send-operations.js';
 import { carryFault } from '../../runtime/src/operation-fault.js';
-import type { LinkedMoveTarget } from '../../runtime/src/semantic-operation-gateway.js';
+import { actionKind, stepRequestId } from '../../runtime/src/step-actions.js';
+import { readStepDraft, stepRevision } from './step-draft.js';
+import {
+  billedLineRecords,
+  lockConflict,
+  lockStepKeys,
+  lockStepRecords,
+  stepLockRecords,
+} from './step-locks.js';
+import { undoneStepNotes, undoneStepValue } from './step-notes.js';
+import type {
+  LinkedMoveTarget,
+  StepDraft,
+} from '../../runtime/src/semantic-operation-gateway.js';
 
 const artifactMediaType = 'application/vnd.northstar.canonical+json';
 const identifierPattern = /^[a-z][a-z0-9_]{0,62}$/;
@@ -1236,6 +1260,72 @@ export class PostgresModuleRuntimeInterpreter
     work: () => Promise<T>,
   ): Promise<T> {
     return commitConfirmedSteps(this.pool, context, attemptId, work);
+  }
+
+  /** STEPS-1 (c): the same run, undone at its end, for a review. */
+  rehearseTogether<T>(
+    context: TrustedRequestContext,
+    attemptId: string,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    return rehearseConfirmedSteps(this.pool, context, attemptId, work);
+  }
+
+  /** STEPS-1: one engine action of the list, under a request of its own. */
+  withStepRequest<T>(
+    view: RequestRuntimeView,
+    requestId: string,
+    run: (step: RequestRuntimeView) => Promise<T>,
+  ): Promise<T> {
+    return withConfirmedStepRequest(view, requestId, run);
+  }
+
+  /** STEPS-1: the revision an engine action of the list is asked with. */
+  stepRevision(
+    request: Parameters<
+      NonNullable<SemanticOperationExecutor['stepRevision']>
+    >[0],
+  ): Promise<number | null> {
+    return withRecordWrite(this.pool, request.context, async (client) =>
+      stepRevision(
+        client,
+        await this.#loadPinnedStorageTarget(client, request),
+        request,
+        (run) => withModuleRuntimeRole(client, run),
+      ),
+    );
+  }
+
+  /** STEPS-1 (c): what an engine action of the list drafted, in its transaction. */
+  async readStepDraft(
+    request: Parameters<
+      NonNullable<SemanticOperationExecutor['readStepDraft']>
+    >[0],
+  ): Promise<StepDraft> {
+    const { view, step } = request;
+    const kind = actionKind(
+      step,
+      parsePinnedOperationCatalog(view.projections.operation.payload),
+      (view.projections.surface.payload as { documentGenerations?: unknown })
+        .documentGenerations,
+    );
+    if (!kind) throw new LinkedStepRefusalError('refused', step.stepId);
+    return withRecordWrite(this.pool, request.context, async (client) =>
+      readStepDraft(
+        client,
+        await this.#loadPinnedStorageTarget(client, request),
+        view,
+        {
+          stepId: step.stepId,
+          operationId: step.operationId,
+          kind,
+          requestKey: request.requestKey,
+          press: request.press,
+          result: request.result,
+        },
+        (run) => withModuleRuntimeRole(client, run),
+      ),
+    );
   }
 
   async recordNonAccepted(
@@ -2097,6 +2187,7 @@ export class PostgresModuleRuntimeInterpreter
         request,
         (run) => withModuleRuntimeRole(client, run),
         (target, ...record) => stands(target.definition, ...record),
+        this.#documentNumbers === 'verificationSentinel',
       );
       // ONE-DOOR-1: the same question for the move itself.
       return withOwnApproval(
@@ -2170,6 +2261,17 @@ export class PostgresModuleRuntimeInterpreter
                 ),
               )
             : null;
+          // The one this record has now, also once a booking exchanged it.
+          if (step && linked?.target)
+            linked.target = await moveTargetNow(
+              client,
+              request.view,
+              request.definition as RegisteredTransitionOperationDefinition,
+              step,
+              target,
+              request.recordId,
+              linked.target,
+            );
           // A linked record already where the step takes it is not moved.
           const now =
             linked?.target &&
@@ -2484,8 +2586,17 @@ export class PostgresModuleRuntimeInterpreter
           request,
           linkedDefinition,
           actor,
+          recordWriterAttempt(this.pool, request.context),
         )
       : null;
+    // STEPS-1 (c): the gateway runs the engine actions in the transaction of
+    // the whole list. Without one they would be left out in silence.
+    const ownAttempt = recordWriterAttempt(this.pool, request.context);
+    const unrun = linkedPlan?.steps.find(({ reviewed }) =>
+      isReviewedLinkedAction(reviewed),
+    );
+    if (unrun && !ownAttempt?.whole)
+      throw new LinkedStepRefusalError('refused', unrun.compiled.stepId);
     const receipt = await this.#trust
       .executeIdempotentAcceptedMutation<SemanticRecordDto | null>(
         request.context,
@@ -3202,22 +3313,13 @@ export class PostgresModuleRuntimeInterpreter
           // over, or already handed over by whom and when), so A's history
           // shows it beside the move.
           let linkedCommands: readonly AcceptedMutationCommand[] = [];
+          const linkedRequests = new Map<string, string>();
           const runSteps = async () => {
             if (!linkedDefinition || !linkedPlan) return;
-            const runs = await runLinkedSteps(
-              client,
-              currentStorage,
-              request,
-              linkedDefinition,
-              linkedPlan,
-              movedCompanies.get(request) ?? null,
-              actor,
-              policyVersion,
-              (run) => withModuleRuntimeRole(client, run),
-            );
-            // LINKED-STEP-MOVE (note §3-§7): after any hand-over (§5 order),
-            // each move step runs B's by-hand press body; B's accepted
-            // command becomes its child invocation's evidence (amendment 16).
+            // LINKED-STEP-MOVE (note §3-§7): a move step runs B's by-hand
+            // press body; B's accepted command becomes its child invocation's
+            // evidence (amendment 16). STEPS-1: the steps run in their stored
+            // order, each as its family of the catalogue does.
             const parent = accepted.command;
             const hooks: LinkedMoveHooks = {
               lockedEpoch: () => lockedPolicyVersion(client, request),
@@ -3228,8 +3330,27 @@ export class PostgresModuleRuntimeInterpreter
                   request.context,
                   decide,
                 ),
-              run: (target, recordId, expectedRevision, company) =>
-                this.#runLinkedMove(
+              run: async (
+                target,
+                recordId,
+                expectedRevision,
+                company,
+                stepId,
+              ) => {
+                // STEPS-1: each move of a list is a request of its own, so an
+                // automation hears two of the same action. One step alone
+                // stays under its action's request, as it always was.
+                const own =
+                  linkedPlan.steps.length > 1
+                    ? stepRequestId(request.idempotencyKey, stepId)
+                    : null;
+                const under = (requestId: string) =>
+                  client.query(
+                    "SELECT set_config('north_star.request_id', $1, true)",
+                    [requestId],
+                  );
+                if (own) await under(own);
+                const command = await this.#runLinkedMove(
                   client,
                   currentStorage,
                   request,
@@ -3239,9 +3360,35 @@ export class PostgresModuleRuntimeInterpreter
                   company,
                   policyVersion,
                   parent.correlationId,
-                ),
+                  own,
+                );
+                if (own) {
+                  await under(request.context.requestId);
+                  linkedRequests.set(command.invocationId, own);
+                }
+                return command;
+              },
             };
+            const runs: LinkedStepRun[] = [];
             const moves: LinkedMoveRun[] = [];
+            const underModule = <T>(run: () => Promise<T>) =>
+              withModuleRuntimeRole(client, run);
+            const moved = movedCompanies.get(request) ?? null;
+            // STEPS-1 (c): before any step writes, each record an engine
+            // action will draft from is the one that was reviewed.
+            for (const { compiled, reviewed } of linkedPlan.steps)
+              if (isReviewedLinkedAction(reviewed))
+                await checkActionStep(
+                  client,
+                  currentStorage,
+                  request.view,
+                  linkedDefinition,
+                  parsedInput.recordId,
+                  compiled,
+                  reviewed,
+                  moved,
+                  underModule,
+                );
             for (const prepared of linkedPlan.steps)
               if (isReviewedLinkedMove(prepared.reviewed))
                 moves.push(
@@ -3252,20 +3399,37 @@ export class PostgresModuleRuntimeInterpreter
                     linkedDefinition,
                     prepared.compiled,
                     prepared.reviewed,
-                    movedCompanies.get(request) ?? null,
+                    moved,
                     policyVersion,
                     hooks,
-                    (run) => withModuleRuntimeRole(client, run),
+                    underModule,
                   ),
+                );
+              else if (!isReviewedLinkedAction(prepared.reviewed))
+                runs.push(
+                  ...(await runLinkedSteps(
+                    client,
+                    currentStorage,
+                    request,
+                    linkedDefinition,
+                    { ...linkedPlan, steps: [prepared] },
+                    moved,
+                    actor,
+                    policyVersion,
+                    underModule,
+                  )),
                 );
             linkedCommands = moves.flatMap((move) =>
               move.command ? [move.command] : [],
             );
             accepted = {
               ...accepted,
-              command: withLinkedMoveChanges(
-                withLinkedStepChanges(accepted.command, runs),
-                moves,
+              command: withActionStepChanges(
+                withLinkedMoveChanges(
+                  withLinkedStepChanges(accepted.command, runs),
+                  moves,
+                ),
+                linkedPlan,
               ),
             };
           };
@@ -3303,7 +3467,9 @@ export class PostgresModuleRuntimeInterpreter
             command: accepted.command,
             mutationResult: accepted.mutationResult,
             ...(furtherCommands.length > 0 && { furtherCommands }),
-            ...(linkedCommands.length ? { linkedCommands } : {}),
+            ...(linkedCommands.length
+              ? { linkedCommands, linkedRequests }
+              : {}),
             ...accepted.after.counting(
               async (connection: PoolClient, guardAgain) => {
                 if (!progress) return;
@@ -3374,7 +3540,82 @@ export class PostgresModuleRuntimeInterpreter
                   ],
                 );
               }
-            : undefined),
+            : linkedPlan
+              ? async (client) => {
+                  // STEPS-1 (b): every record the list touches, in one order.
+                  const storage = await this.#loadPinnedStorageTarget(
+                    client,
+                    request,
+                  );
+                  const under = <T>(run: () => Promise<T>) =>
+                    withModuleRuntimeRole(client, run);
+                  // The keys first, as each engine's own button takes them.
+                  const company =
+                    request.recordCompanyId ??
+                    (
+                      await under(() =>
+                        readActionTarget(
+                          client,
+                          storage,
+                          {
+                            stepId: linkedPlan.steps[0]!.compiled.stepId,
+                            targetEntityId:
+                              request.definition.effect.entity.targetId,
+                          },
+                          parsedInput.recordId,
+                        ),
+                      )
+                    )?.company;
+                  if (company)
+                    await lockStepKeys(
+                      client,
+                      storage,
+                      request.view,
+                      request.context,
+                      company,
+                      linkedPlan.steps,
+                      () =>
+                        under(() =>
+                          lockActiveCompany(client, storage, company),
+                        ),
+                    );
+                  const records = await stepLockRecords(
+                    client,
+                    request.view.release.releaseId,
+                    parsePinnedOperationCatalog(
+                      request.view.projections.operation.payload,
+                    ),
+                    {
+                      entityId: request.definition.effect.entity.targetId,
+                      recordId: parsedInput.recordId,
+                    },
+                    linkedPlan.steps,
+                  );
+                  await under(async () => {
+                    await lockStepRecords(client, storage, request.context, [
+                      ...records,
+                      ...(await billedLineRecords(
+                        client,
+                        storage,
+                        request.view,
+                        request.context,
+                        linkedPlan.steps,
+                      )),
+                    ]);
+                    await checkReviewedRevisions(
+                      client,
+                      storage,
+                      linkedPlan.steps,
+                      {
+                        view: request.view,
+                        definition:
+                          request.definition as RegisteredTransitionOperationDefinition,
+                        recordId: parsedInput.recordId,
+                      },
+                    );
+                  });
+                }
+              : undefined),
         async (client) => {
           if (
             creating &&
@@ -3557,12 +3798,23 @@ export class PostgresModuleRuntimeInterpreter
                   client,
                   storage,
                   request.view.projections.operation.payload,
-                  {
-                    operationId: request.definition.operationId,
-                    effectKind: request.definition.effect.kind,
-                    entityId: request.definition.effect.entity.targetId,
-                    recordId: parsedInput.recordId,
-                  },
+                  [
+                    {
+                      operationId: request.definition.operationId,
+                      effectKind: request.definition.effect.kind,
+                      entityId: request.definition.effect.entity.targetId,
+                      recordId: parsedInput.recordId,
+                    },
+                    // STEPS-1: and those the linked records' moves would hold.
+                    ...(linkedPlan?.steps ?? [])
+                      .filter(({ reviewed }) => isReviewedLinkedMove(reviewed))
+                      .map(({ compiled, reviewed }) => ({
+                        operationId: compiled.operationId,
+                        effectKind: 'transitionStateEffect' as const,
+                        entityId: compiled.targetEntityId,
+                        recordId: reviewed.targetRecordId,
+                      })),
+                  ],
                   request.context,
                 ),
               );
@@ -3570,6 +3822,13 @@ export class PostgresModuleRuntimeInterpreter
           : undefined,
       )
       .catch((error: unknown) => {
+        // STEPS-1 (b): another person's press won; a page never shows the
+        // database's own words for that.
+        if (linkedPlan && lockConflict(error))
+          throw new LinkedStepRefusalError(
+            'tryAgain',
+            linkedPlan.steps[0]!.compiled.stepId,
+          );
         // Workflow keeps its own refusal code for the same fence.
         throw error instanceof BusinessWriteFenceError
           ? request.channel === 'WORKFLOW'
@@ -3602,6 +3861,21 @@ export class PostgresModuleRuntimeInterpreter
           receipt.mutationResult,
         ),
       schemaVersion: SEMANTIC_OPERATION_RESULT_VERSION,
+      // STEPS-1 (d): a step left undone is said on the page, and said again to
+      // a repeated request: it is read from what the action stored.
+      ...(linkedPlan?.steps.some(({ compiled }) => compiled.whenRefused)
+        ? await undoneStepNotes(
+            this.pool,
+            request.context,
+            receipt.changeDocumentId,
+            linkedPlan.steps
+              .filter(({ compiled }) => compiled.whenRefused)
+              .map(({ compiled }) => auditFieldId(compiled.stepId)),
+            parsePinnedOperationCatalog(
+              request.view.projections.operation.payload,
+            ),
+          )
+        : {}),
       trust: Object.freeze({
         changeDocumentId: receipt.changeDocumentId,
         domainEventId: receipt.domainEventId,
@@ -3643,6 +3917,8 @@ export class PostgresModuleRuntimeInterpreter
     company: string,
     policyVersion: string,
     correlationId: string,
+    /** STEPS-1: the step's own request in a list of several, else absent. */
+    ownRequest: string | null = null,
   ): Promise<AcceptedMutationCommand> {
     // Fix round 1 item 7: B's own input, and its own digest.
     const input = Object.freeze({ recordId, expectedRevision });
@@ -3650,7 +3926,7 @@ export class PostgresModuleRuntimeInterpreter
       channel: parent.channel,
       context: parent.context,
       definition: target.definition,
-      idempotencyKey: parent.idempotencyKey,
+      idempotencyKey: ownRequest ?? parent.idempotencyKey,
       input,
       inputDigest: digestOperationInput(input),
       parentGuards: parent.parentGuards,
@@ -9150,6 +9426,43 @@ function withLinkedMoveChanges(
               targetRecordId: run.targetRecordId,
               outcome: run.outcome,
               bChangeDocumentId: run.command?.change.changeDocumentId ?? null,
+              // STEPS-1 (d): what did not happen, and why.
+              ...undoneStepValue(run),
+            }),
+            oldState: Object.freeze({ state: 'ABSENT' }),
+          }),
+        ),
+      ]),
+    }),
+  });
+}
+
+/**
+ * STEPS-1 (c): A's change document names each engine action it also started
+ * and the record it acted on; the action's own receipt says what it drafted.
+ */
+function withActionStepChanges(
+  command: AcceptedMutationCommand,
+  plan: LinkedStepPlan,
+): AcceptedMutationCommand {
+  const actions = plan.steps.filter(({ reviewed }) =>
+    isReviewedLinkedAction(reviewed),
+  );
+  if (actions.length === 0) return command;
+  return Object.freeze({
+    ...command,
+    change: Object.freeze({
+      ...command.change,
+      changes: Object.freeze([
+        ...command.change.changes,
+        ...actions.map(({ compiled, reviewed }): BusinessFieldChangeInput =>
+          Object.freeze({
+            classification: 'INTERNAL',
+            fieldId: auditFieldId(compiled.stepId),
+            newState: valueState({
+              targetRecordId: reviewed.targetRecordId,
+              outcome: 'started',
+              operationId: compiled.operationId,
             }),
             oldState: Object.freeze({ state: 'ABSENT' }),
           }),

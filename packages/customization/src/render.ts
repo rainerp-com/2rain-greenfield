@@ -36,11 +36,16 @@ import {
   takenLineTotals,
 } from './priced-bill-copies.js';
 import { emptyStockLinks } from './booking-slot-stock.js';
+import { approvedStepSentences } from './approved-step-words.js';
+import {
+  goesOnSentence,
+  stepListSentences,
+  storedActionSentence,
+} from './step-list-words.js';
 import {
   slotExchangeSentence,
   slotExchangeTargets,
 } from './booking-slot-exchange.js';
-import { approvedStepSentences } from './approved-step-words.js';
 import { relationLabels } from './relation-labels.js';
 import { RETURN_CREDIT_SENTENCE } from './return-credit-draft.js';
 import {
@@ -2111,6 +2116,7 @@ export function renderReleaseDiff(input: {
 
   lines.push(...approvalSentences(from, to));
   lines.push(...linkedStepSentences(from, to));
+  lines.push(...stepListSentences(from, to));
   // GREEN-TAG-1: a step that also opens a record, or no longer does.
   lines.push(...openedRecordLines(from, to));
   lines.push(...editStageSentences(from, to));
@@ -3200,17 +3206,21 @@ function holdWords(
   cancels: boolean,
   a: string,
   target: string,
-): { readonly unless: string; readonly after: string } {
+): { readonly unless: string; readonly stays: string; readonly after: string } {
   const edge = stepEdge(of, step.operationId);
   const does = edge
     ? stepDoes({ ...edge, keeps: step.keeps }, cancels, edge.stopped)
     : 'other';
-  if (does === 'other') return { unless: '', after: '' };
+  if (does === 'other') return { unless: '', stays: '', after: '' };
+  const when =
+    does === 'lets'
+      ? `the ${target} was moved elsewhere or another record still has it`
+      : `the ${a} has the ${target} already and somebody moved it since`;
+  const then = `the ${a} moves, the ${target} stays, and the page says so`;
   return {
-    unless:
-      does === 'lets'
-        ? `, unless the ${target} was moved elsewhere or another record still has it: then the ${a} moves, the ${target} stays, and the page says so`
-        : `, unless the ${a} has the ${target} already and somebody moved it since: then the ${a} moves, the ${target} stays, and the page says so`,
+    unless: `, unless ${when}: then ${then}`,
+    // The same where the step may stay undone, as a sentence of its own.
+    stays: ` Also when ${when}, ${then}.`,
     after: betweenStopped(of, step.operationId)
       ? ` ${keepsSentence(a, target, does === 'keeps')}`
       : '',
@@ -3232,8 +3242,9 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
     stepId: string;
     relationId: string;
     operationId: string;
-    operationKind?: 'move';
+    operationKind?: 'move' | 'action';
     keeps?: true;
+    whenRefused?: 'goOn';
   };
   const stepsOf = (definition: DiffDefinition) => {
     const found = new Map<
@@ -3273,6 +3284,8 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
     const relation = definition.relations?.find(
       (r) => r.relationId === step.relationId,
     );
+    if (step.operationKind === 'action' && !relation)
+      return `“${String(operation?.label ?? step.operationId)}” on the record itself`;
     const target = relation
       ? entityLabel(
           definition,
@@ -3346,6 +3359,15 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
       lines.push(
         `${actionOf(to, { machine, transition })} does another linked step from now on: ${does(to, step)}. It no longer does ${does(from, was.step)}.`,
       );
+    // STEPS-1 (c): an engine action's step, in its own file's words.
+    const acts = storedActionSentence(to, machine, transition, step);
+    if (acts) {
+      lines.push(
+        acts,
+        'A person confirms; no workflow or assistant can do this step on its own.',
+      );
+      continue;
+    }
     const entity = String((machine.entity as Json).targetId);
     const a = entityLabel(to, entity);
     const toState = String(
@@ -3404,7 +3426,7 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
         lower(target),
       );
       lines.push(
-        `When a person moves a ${a} to ${toState}, that same confirmation also moves the ${target} it links to from ${from} to ${toB} (${moveLabel}), with the same checks as pressing ${moveLabel}. If the ${lower(target)} was already ${toB} when the person reviewed, the ${lower(a)} moves and both records say so. If the ${lower(target)} cannot be moved — it is not ${from}, its own checks refuse, or the person may not ${lower(moveLabel)} it — the ${lower(a)} does not move${hold.unless}. Rules on this move see the ${lower(target)} before it is moved.${approved ? ` ${moveLabel} needs its own approval: without one that covers the ${lower(target)} as it is, neither record moves.` : ''}${hold.after}`,
+        `When a person moves a ${a} to ${toState}, that same confirmation also moves the ${target} it links to from ${from} to ${toB} (${moveLabel}), with the same checks as pressing ${moveLabel}. If the ${lower(target)} was already ${toB} when the person reviewed, the ${lower(a)} moves and both records say so. ${step.whenRefused ? `${goesOnSentence(a, target, moveLabel)}${hold.stays}` : `If the ${lower(target)} cannot be moved — it is not ${from}, its own checks refuse, or the person may not ${lower(moveLabel)} it — the ${lower(a)} does not move${hold.unless}.`} Rules on this move see the ${lower(target)} before it is moved.${approved && !step.whenRefused ? ` ${moveLabel} needs its own approval: without one that covers the ${lower(target)} as it is, neither record moves.` : ''}${hold.after}`,
         'A person confirms; no workflow or assistant can do this step on its own.',
       );
       continue;

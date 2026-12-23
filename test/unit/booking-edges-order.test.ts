@@ -814,7 +814,7 @@ const stepAsks = (of: Row, { action, move }: (typeof DONE)[number]) => {
     ? {
         [action]: offer.moves
           .find((m) => m.action === action)!
-          .movesLater?.includes(one.link)
+          .movesLater?.includes(one.link!)
           ? 'yes'
           : 'no',
       }

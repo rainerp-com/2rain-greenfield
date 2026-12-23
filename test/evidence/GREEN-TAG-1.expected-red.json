@@ -240,7 +240,7 @@
       "name": "gt-right-that-would-not-help",
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
       "claim": "A right is named as missing only where it would help: a unit in a stage the first move cannot start from is refused by its stage.",
-      "original": "      const stage = line.outcome === 'wrongState';\n",
+      "original": "      const stage =\n        line.outcome === 'wrongState' && line.whenRefused !== 'goOn';\n",
       "replacement": "      const stage = line.outcome === 'linkEmpty';\n",
       "test": {
         "files": ["test/postgres/returned-unit-assistant.test.ts"],

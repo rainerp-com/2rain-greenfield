@@ -7,6 +7,7 @@ import { hoursNotBillable } from './booking-billing-hours.js';
 import { availablePopups } from '../../../packages/runtime/src/popup-actions.js';
 import type { CompiledPopup } from '../../../packages/canonical-model/src/popup-actions.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import type { StepDraft } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import {
   FORM_FILL_UNAVAILABLE,
   formFillOffered,
@@ -47,6 +48,7 @@ import {
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import {
   declaresLinkedStep,
+  linkedStepWhere,
   evaluateRegisteredOperationPrecondition,
   moveDeclaresLinkedStep,
   parsePinnedOperationCatalog,
@@ -371,6 +373,8 @@ export interface CompositionData {
      * its engine before confirmation (prepareIssueConfirmation), not a move.
      */
     readonly reviewed?: true;
+    /** Which record its steps are on (`linkedStepWhere`). */
+    readonly where?: string;
   }[];
   /**
    * BOOKING-SLOT-UI T3: the owner's live bookings, read once per render when
@@ -1236,8 +1240,9 @@ export async function loadSurfaceComposition(
           move && move.effect.kind === 'transitionStateEffect'
             ? resourceLabel(view, move.effect.entity.targetId)
             : 'record';
-        const step =
-          move && declaresLinkedStep(move) ? move.effect.linkedSteps[0] : null;
+        const steps =
+          move && declaresLinkedStep(move) ? move.effect.linkedSteps : [];
+        const step = steps[0] ?? null;
         const stepOp = step
           ? operationCatalog.find((op) => op.operationId === step.operationId)
           : undefined;
@@ -1257,7 +1262,12 @@ export async function loadSurfaceComposition(
           label: action.label,
           operationId: linked.operation.targetId,
           door: action.steps.length === 1 && bound,
-          sentence: `Open the ${source.toLowerCase()} to ${moveLabel}; it also hands over the ${unit} on the ${target}.`,
+          where: linkedStepWhere(steps),
+          // STEPS-1: a list is not one hand-over; its review names each step.
+          sentence:
+            steps.length > 1
+              ? `Open the ${source.toLowerCase()} to ${moveLabel}; it also does ${String(steps.length)} steps, which you read there first.`
+              : `Open the ${source.toLowerCase()} to ${moveLabel}; it also hands over the ${unit} on the ${target}.`,
         });
       }
     } catch {
@@ -3261,7 +3271,7 @@ export function linkedStepDoorForms(
         return `<p data-linked-step-door-note="${h(door.actionId)}">${h(door.sentence)}</p>`;
       if (door.reviewed)
         return `<form method="post" action="${h(data.url)}" data-review-door="${h(door.actionId)}"><input type="hidden" name="operationId" value="${h(door.operationId)}"><input type="hidden" name="recordId" value="${h(data.record.recordId)}"><input type="hidden" name="expectedRevision" value="${h(String(data.record.revision))}"><p>${h(door.sentence)} You review what it will do before you confirm it.</p><button data-action-id="${h(door.operationId)}">Review ${h(door.label)}</button></form>`;
-      return `<form method="post" action="${h(data.url)}" data-linked-step-door="${h(door.actionId)}"><input type="hidden" name="operationId" value="${h(door.operationId)}"><input type="hidden" name="recordId" value="${h(data.record.recordId)}"><input type="hidden" name="expectedRevision" value="${h(String(data.record.revision))}"><p>${h(door.label)} also does a step on the record it links to; a person reviews and confirms it.</p><button data-action-id="${h(door.operationId)}">Review ${h(door.label)}</button></form>`;
+      return `<form method="post" action="${h(data.url)}" data-linked-step-door="${h(door.actionId)}"><input type="hidden" name="operationId" value="${h(door.operationId)}"><input type="hidden" name="recordId" value="${h(data.record.recordId)}"><input type="hidden" name="expectedRevision" value="${h(String(data.record.revision))}"><p>${h(door.label)} also does ${h(door.where ?? 'a step on the record it links to')}; a person reviews and confirms it.</p><button data-action-id="${h(door.operationId)}">Review ${h(door.label)}</button></form>`;
     })
     .join('');
 }
@@ -8591,3 +8601,138 @@ export const resolveFormFillTarget = async (
       })),
   };
 };
+
+/**
+ * The rehearsal is one transaction, so its reads come one after another; a
+ * page's loader asks several at once.
+ */
+function oneAtATime<T extends object>(gateway: T): T {
+  let last: Promise<unknown> = Promise.resolve();
+  return new Proxy(gateway, {
+    get(target, key) {
+      const member: unknown = Reflect.get(target, key, target);
+      if (typeof member !== 'function') return member;
+      return (...args: unknown[]) => {
+        const next = last.then(
+          () => Reflect.apply(member, target, args) as unknown,
+        );
+        last = next.catch(() => undefined);
+        return next;
+      };
+    },
+  });
+}
+
+/** How many records and lines of a draft the review shows. */
+const DRAFT_RECORDS = 5;
+const DRAFT_LINES = 60;
+
+/**
+ * STEPS-1 (c): the drafts an action also makes, for its confirmation page.
+ * Each is read while the review's rehearsal has it, through the person's own
+ * reads, so a figure they may not see is not shown here either.
+ */
+export function stepDraftPages(
+  view: RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  gateways: Pick<CompositionGateways, 'queryGateway' | 'operationGateway'>,
+  company: string,
+  typeLabel: (entityId: string) => string,
+): {
+  readonly describe: (draft: StepDraft) => Promise<void>;
+  readonly html: () => string;
+  readonly made: ReadonlyMap<string, string>;
+} {
+  const parts: string[] = [];
+  const made = new Map<string, string>();
+  const serial = {
+    queryGateway: oneAtATime(gateways.queryGateway),
+    operationGateway: oneAtATime(gateways.operationGateway),
+  };
+  const page = (entityId: string) =>
+    surfaces.find((surface) => {
+      if (surface.surfaceRole !== 'record' || !surface.composition)
+        return false;
+      try {
+        const { query } = readCompiledSurfaceDataBinding(view, surface);
+        return query.queryType === 'get' && query.sourceEntityId === entityId;
+      } catch {
+        return false;
+      }
+    });
+  const describe = async (draft: StepDraft): Promise<void> => {
+    if (!draft.entityId) return;
+    const label = typeLabel(draft.entityId);
+    made.set(draft.stepId, label);
+    const surface = page(draft.entityId);
+    const hidden = `<p data-step-draft="hidden">You may not read the ${h(label)} it drafts, so its lines are not shown here.</p>`;
+    if (!surface?.composition) {
+      parts.push(hidden);
+      return;
+    }
+    const { composition } = surface;
+    const { query } = readCompiledSurfaceDataBinding(view, surface);
+    for (const recordId of draft.recordIds.slice(0, DRAFT_RECORDS)) {
+      const record = await serial.queryGateway
+        .invoke(view, {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId: query.queryId,
+          arguments: {
+            includeArchived: false,
+            recordId,
+            ...(query.legalEntityScope && {
+              [query.legalEntityScope.operand.parameterId]:
+                query.legalEntityScope.cardinality === 'exactlyOne'
+                  ? company
+                  : [company],
+            }),
+          },
+        })
+        .then((result) => result.records[0] ?? null)
+        .catch(() => null);
+      if (!record) {
+        parts.push(hidden);
+        return;
+      }
+      const lines = composition.children.filter(
+        ({ parent }) =>
+          parent?.ownership === 'parentScopedChild' &&
+          parent.value.source === 'record',
+      );
+      const data = await loadSurfaceComposition(
+        view,
+        {
+          ...surface,
+          composition: { ...composition, actions: [], children: lines },
+        },
+        record,
+        '/',
+        company,
+        serial as never,
+      );
+      for (const child of data.children) {
+        const columns = child.definition.columns;
+        const shown = child.rows.slice(0, DRAFT_LINES);
+        parts.push(
+          `<section data-step-draft="${h(draft.entityId)}"><h2>${h(label)}: ${h(child.definition.label)}</h2>${
+            child.status === 'failed'
+              ? '<p>These lines could not be shown. Open the record and use its own button instead.</p>'
+              : shown.length
+                ? reviewPairs(
+                    columns.map((column) => column.label),
+                    shown.map(({ cells }) =>
+                      columns.map((column) => cells[column.columnId] ?? '—'),
+                    ),
+                  )
+                : '<p>No lines.</p>'
+          }${child.rows.length > DRAFT_LINES ? `<p>And ${String(child.rows.length - DRAFT_LINES)} more lines.</p>` : ''}</section>`,
+        );
+      }
+    }
+    if (draft.recordIds.length > DRAFT_RECORDS)
+      parts.push(
+        `<p>And ${String(draft.recordIds.length - DRAFT_RECORDS)} more of ${h(label)}.</p>`,
+      );
+  };
+  return { describe, html: () => parts.join(''), made };
+}

@@ -48,7 +48,7 @@ import { executeCredit, previewCredit } from './docgen-credit.js';
 import { returnCreditBindings } from './return-credit-plan.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { openFollowUp } from './due-again-read.js';
-import { withTrustedRequestTransaction } from './request-context.js';
+import { withRecordWrite } from './record-writer-transaction.js';
 
 /**
  * X5-DOCGEN slice 1, Raise (docs/design-notes/X5-DOCGEN.md §3 "Record
@@ -268,7 +268,7 @@ function docgenExecutor(
       const source = entityOf(generation.sourceEntityId);
       const recordId = i.recordId;
       // D2: the company is the source's STORED company, never an input.
-      const company = await withTrustedRequestTransaction(
+      const company = await withRecordWrite(
         ctx.pool,
         r.context,
         async (client) =>
@@ -490,7 +490,7 @@ function docgenExecutor(
       // press key. It is looked up BEFORE planning, so a retry of a made
       // press replays it: the plan neither refuses ("nothing new") nor
       // re-plans the lines a made press left.
-      const read = await withTrustedRequestTransaction(
+      const read = await withRecordWrite(
         ctx.pool,
         r.context,
         async (client) => {

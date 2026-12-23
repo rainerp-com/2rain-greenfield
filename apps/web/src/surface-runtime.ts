@@ -179,6 +179,7 @@ import {
   type TaskInputReviewGateway,
   type TaskJournalGateway,
   reviewPairs,
+  stepDraftPages,
   resolveFormFillTarget as resolveCompositionFillTarget,
 } from './surface-composition.js';
 import {
@@ -274,6 +275,8 @@ import {
 } from './ledger-refusals.js';
 import { plainRefusalSentence } from './plain-refusals.js';
 import { pressNotes, pressNotesHtml } from './press-notes.js';
+import { actionKind } from '../../../packages/runtime/src/step-actions.js';
+import { stepActionLine } from './step-actions.js';
 import {
   moveDeclaresLinkedStep,
   parsePinnedOperationCatalog,
@@ -6814,6 +6817,14 @@ async function submitSurfaceRuntimeIntentInContext(
       });
       return surface ? entityLabel(surface) : 'linked record';
     };
+    // STEPS-1 (c): the drafts of the engine actions, read in the rehearsal.
+    const drafts = stepDraftPages(
+      view,
+      selection.surfaces,
+      gateways,
+      company ?? '',
+      targetLabel,
+    );
     try {
       const prepared = await gateways.operationGateway.prepareMoveReview(
         view,
@@ -6822,7 +6833,19 @@ async function submitSurfaceRuntimeIntentInContext(
         submission.recordId ?? '',
         company ?? '',
         moveArguments,
+        drafts.describe,
       );
+      // STEPS-1 (c): the action's own rule refused in the rehearsal: its words.
+      if (prepared.review.stopped) {
+        const words =
+          moveRefusalOf(prepared.review.stopped)?.message ??
+          plainRefusalSentence(prepared.review.stopped);
+        if (!words) throw prepared.review.stopped;
+        return {
+          statusCode: 422,
+          html: `<main role="alert" data-linked-step="refused"><h1>${escapeHtml(operation.label)} unavailable</h1><p>${escapeHtml(words)}</p></main>`,
+        };
+      }
       // Note §4: the line names B (its display name, under the viewer's own
       // read), the unit and who will be recorded.
       const names = await Promise.all(
@@ -6924,10 +6947,63 @@ async function submitSurfaceRuntimeIntentInContext(
           };
         }),
       );
+      // STEPS-1 (c): an engine action's line, in the words of its button.
+      const actionLines = prepared.review.actionLines ?? [];
+      const ownEntity = catalog.find(
+        (op) => op.operationId === operation.operationId,
+      )?.effect;
+      const actionTexts = await Promise.all(
+        actionLines.map(async (line) => {
+          const step = catalog.find(
+            (op) => op.operationId === line.operationId,
+          );
+          const kind = actionKind(
+            {
+              ...line,
+              operationKind: 'action',
+              time: 'confirmation',
+              whenLinkEmpty: 'stop',
+            },
+            catalog,
+            (
+              view.projections.surface.payload as {
+                readonly documentGenerations?: unknown;
+              }
+            ).documentGenerations,
+          );
+          const typeLabel = targetLabel(line.targetEntityId);
+          const own =
+            ownEntity?.kind === 'transitionStateEffect' &&
+            ownEntity.entity.targetId === line.targetEntityId;
+          const name =
+            own || !line.targetRecordId
+              ? null
+              : await recordDisplayName(
+                  view,
+                  selection.surfaces,
+                  gateways,
+                  line.targetEntityId,
+                  line.targetRecordId,
+                  company ?? '',
+                );
+          return stepActionLine(line, {
+            kind: kind ?? 'makeRecord',
+            step: step?.label ?? 'A step',
+            target: own
+              ? `this ${typeLabel.toLowerCase()}`
+              : name
+                ? `${typeLabel} ${name}`
+                : `a ${typeLabel.toLowerCase()} you cannot see`,
+            made: drafts.made.get(line.stepId) ?? null,
+            typeLabel,
+          });
+        }),
+      );
       const summary = linkedStepSummary(
         prepared.review,
         (line) => names[prepared.review.lines.indexOf(line)]!,
         (line) => moveNames[(prepared.review.moveLines ?? []).indexOf(line)]!,
+        (line) => actionTexts[actionLines.indexOf(line)]!,
       );
       const text = `${note ? `${note} ` : ''}${summary.text}`;
       // ONE-DOOR-1: the action itself needs an approval and none covers the
@@ -6965,6 +7041,7 @@ async function submitSurfaceRuntimeIntentInContext(
         { input: prepared.input ?? {}, summary: text, columns: [], rows: [] },
         false,
         await heldWarning(operation.operationId),
+        drafts.html(),
       );
     } catch {
       return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
@@ -11926,6 +12003,8 @@ function renderConfirmationTransition(
   review?: OperationReview,
   changed = false,
   warning?: string,
+  /** STEPS-1 (c): the drafts the action also makes, already rendered. */
+  drafts = '',
 ): SurfaceRuntimeResponse {
   const requestLocation = new URL(requestUrl, 'http://surface-runtime.local');
   const action = `${requestLocation.pathname}${requestLocation.search}`;
@@ -11940,7 +12019,7 @@ function renderConfirmationTransition(
     )
     .join('');
   const reviewHtml = review
-    ? `${changed ? '<p role="alert">The issue details changed. Review the updated figures and confirm again.</p>' : ''}<p>${escapeHtml(review.summary)}</p>${review.rows.length ? reviewPairs(review.columns, review.rows) : ''}`
+    ? `${changed ? '<p role="alert">The issue details changed. Review the updated figures and confirm again.</p>' : ''}<p>${escapeHtml(review.summary)}</p>${review.rows.length ? reviewPairs(review.columns, review.rows) : ''}${drafts}`
     : '';
   return Object.freeze({
     html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${warning ? `<p role="alert" data-held-money>${escapeHtml(warning)}</p>` : ''}${reviewHtml}${!review && operation.capabilityId ? `<section data-predicted-effects="registered-capability"><strong>Predicted effects</strong><p>The registered capability <code>${escapeHtml(operation.capabilityId)}</code> will validate this draft and append its declared business facts. The screen will wait for the committed result.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}"><button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">${review || warning ? 'Back to record' : 'Cancel'}</a></form></main></body></html>`,
@@ -14175,11 +14254,14 @@ export async function linkedStepRunsSection(
       for (const step of (op.effect.linkedSteps ?? []) as readonly {
         operationId: string;
         targetEntityId: string;
-        operationKind?: 'move';
+        operationKind?: 'move' | 'action';
       }[])
         // LINKED-STEP-MOVE: a move step's run is B's own move in B's
         // history (its child invocation), not a line here.
-        if (step.targetEntityId === entityId && step.operationKind !== 'move')
+        if (
+          step.targetEntityId === entityId &&
+          step.operationKind === undefined
+        )
           steps.set(step.operationId, step.targetEntityId);
   if (steps.size === 0) return '';
   const typeLabel = (id: string) => {

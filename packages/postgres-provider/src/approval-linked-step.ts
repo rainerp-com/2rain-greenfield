@@ -20,7 +20,11 @@ import {
   takesAnew,
   type StepDoes,
 } from '../../canonical-model/src/record-hold.js';
-import { moveTargetNow, readLinkedRecord } from './linked-step-runner.js';
+import {
+  moveTargetNow,
+  readLinkedRecord,
+  stepTargetNow,
+} from './linked-step-runner.js';
 import type { BoundStep } from './move-approval.js';
 import { stepOf } from './record-holds.js';
 
@@ -41,6 +45,8 @@ interface StepNow {
   readonly does: StepDoes;
   /** Whether it takes that record anew. */
   readonly takes: boolean;
+  /** Another record than the one the link names, by an exchange. */
+  readonly exchanged?: true;
 }
 
 /**
@@ -76,13 +82,32 @@ async function stepsNow(
           )
         : undefined;
     if (!move) {
-      now.push({ step, source, does: 'other', takes: false });
+      // STEPS-1 (c): an engine action over a link that can have a unit drafts
+      // from the one this record has now; an exchange since asks again.
+      const signed = source?.target;
+      if (signed)
+        source.target = await stepTargetNow(
+          client,
+          view,
+          definition,
+          step,
+          undefined,
+          recordId,
+          signed,
+        );
+      now.push({
+        step,
+        source,
+        does: 'other',
+        takes: false,
+        ...(source?.target !== signed ? { exchanged: true as const } : {}),
+      });
       continue;
     }
     const { does, stopped } = stepOf(
       catalog,
       definition,
-      step.relationId,
+      step.relationId!,
       move.effect,
     );
     if (does !== 'other' && source?.target)
@@ -115,9 +140,11 @@ export async function boundSteps(
 ): Promise<readonly BoundStep[]> {
   if (!approvedSteps(definition).length) return [];
   return (await stepsNow(client, storage, view, definition, recordId)).map(
-    ({ step, source, does }) =>
+    ({ step, source, does, exchanged }) =>
       does === 'other'
-        ? step
+        ? exchanged
+          ? { ...step, about: source?.target ?? null }
+          : step
         : { ...step, does, about: source?.target ?? null },
   );
 }
@@ -150,6 +177,9 @@ export async function approvalLinkedSteps(
     const design = {
       operationId: step.operationId,
       targetEntityId: step.targetEntityId,
+      ...(step.whenRefused ? { whenRefused: step.whenRefused } : {}),
+      ...(step.operationKind === 'action' ? { acts: true as const } : {}),
+      ...(step.relationId === undefined ? { own: true as const } : {}),
     };
     if (!source || source.company !== record.companyId) {
       told.push({ ...design, access: 'unavailable' });

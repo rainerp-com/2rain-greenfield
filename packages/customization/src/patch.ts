@@ -404,7 +404,12 @@ const requireApproval = z
  * LINKED-STEP S1 (note §2): when a person confirms `action` on a record of
  * `entity`, the same confirmation also does `operation` on the record the
  * stored link `link` names. S1: the confirmation moment and *Stop* on an empty
- * link are the only choices. `remove: true` takes the step off.
+ * link are the only choices. STEPS-1: an action does up to four steps, in the
+ * order they were added; `whenRefused: 'goOn'` lets the action go on when the
+ * linked record's own rules refuse the move; an engine action (a slip, a
+ * record, an invoice draft, the person's own clock) may name no link and then
+ * acts on the record itself. `remove: true` takes a step off,
+ * and names it when the action does more than one.
  */
 const addLinkedStep = z
   .strictObject({
@@ -417,6 +422,7 @@ const addLinkedStep = z
     whenLinkEmpty: z.literal('stop').optional(),
     /** BOOKING-EDGES-1: after it, this record still has the linked one. */
     keeps: z.literal(true).optional(),
+    whenRefused: z.literal('goOn').optional(),
     remove: z.literal(true).optional(),
     /** GREEN-TAG-1: the step (`operation`) opens this record instead of
      * doing a step on a linked one; `remove` with `operation` takes it off. */
@@ -425,11 +431,14 @@ const addLinkedStep = z
   .refine(
     (patch) =>
       patch.remove === true
-        ? patch.link === undefined &&
+        ? (patch.link === undefined || patch.operation !== undefined) &&
+          patch.whenRefused === undefined &&
           patch.opens === undefined &&
           patch.keeps === undefined
         : patch.operation !== undefined &&
-          (patch.link === undefined) !== (patch.opens === undefined) &&
+          // STEPS-1: a step without a link is one on the record itself.
+          (patch.link === undefined || patch.opens === undefined) &&
+          (patch.whenRefused === undefined || patch.opens === undefined) &&
           // Only a step on a linked record can leave this one with it.
           (patch.keeps === undefined || patch.link !== undefined),
     {

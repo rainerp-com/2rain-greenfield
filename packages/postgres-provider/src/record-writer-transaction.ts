@@ -252,6 +252,16 @@ async function join<T>(
   }
 }
 
+/** The child's request on the parent's own connection and transaction. */
+async function enterChildRequest(
+  client: PoolClient,
+  parent: TrustedRequestContext,
+  child: TrustedRequestContext,
+): Promise<void> {
+  bindWriterChildSession(parent, child);
+  await setTrustedIdentity(client, child);
+}
+
 /** Keep a distinct outbox/occurrence batch for each row of the same action.
  * Only this host can bind a child request to its parent's transaction. */
 export async function withRecordWriterChildRequest<T>(
@@ -277,8 +287,7 @@ export async function withRecordWriterChildRequest<T>(
     const client = parent.client;
     await client.query('SAVEPOINT record_writer_request');
     try {
-      bindWriterChildSession(parent.context, child.context);
-      await setTrustedIdentity(client, child.context);
+      await enterChildRequest(client, parent.context, child.context);
       const result = await held.run(child, () => run(viewForRow));
       if (child.pending) throw new Error('A row outlived its request');
       await client.query("SELECT set_config('north_star.request_id',$1,true)", [
@@ -290,6 +299,63 @@ export async function withRecordWriterChildRequest<T>(
       await client.query('ROLLBACK TO SAVEPOINT record_writer_request');
       await client.query('RELEASE SAVEPOINT record_writer_request');
       throw error;
+    } finally {
+      child.active = false;
+      await child.pending;
+    }
+  };
+  const pending = work();
+  parent.pending = pending;
+  try {
+    return await pending;
+  } finally {
+    delete parent.pending;
+  }
+}
+
+/**
+ * STEPS-1: one step of a confirmed list (`commitConfirmedSteps`, or its
+ * rehearsal) writes under a request of its own, so two steps that do the same
+ * action are two events for whoever listens. It has no savepoint: a row
+ * written under one carries another transaction number, which the checks of a
+ * bill and of a counted line refuse. A step that fails ends the whole list.
+ */
+export async function withConfirmedStepRequest<T>(
+  view: RequestRuntimeView,
+  requestId: string,
+  run: (child: RequestRuntimeView) => Promise<T>,
+): Promise<T> {
+  assertUuid(requestId, 'requestId');
+  const parent = held.getStore();
+  if (
+    !parent?.active ||
+    parent.pending ||
+    !parent.attempt?.whole ||
+    parent.context !== trustedContextForRequestRuntimeView(view)
+  )
+    throw new Error('A step needs the active transaction of its list');
+  const work = async () => {
+    const stepView = await issueRecordWriterChildView(
+      view,
+      recordWriterHost,
+      requestId,
+    );
+    const { client } = parent;
+    const child: HeldWriter = {
+      pool: parent.pool,
+      client,
+      attempt: parent.attempt!,
+      active: true,
+      context: trustedContextForRequestRuntimeView(stepView),
+    };
+    try {
+      await enterChildRequest(client, parent.context, child.context);
+      const result = await held.run(child, () => run(stepView));
+      if (child.pending) throw new Error('A step outlived its request');
+      await client.query("SELECT set_config('north_star.request_id',$1,true)", [
+        parent.context.requestId,
+      ]);
+      return result;
     } finally {
       child.active = false;
       await child.pending;
@@ -457,6 +523,30 @@ const CONFIRMED_STEPS_LIMITS: WriterAttemptLimits = {
   statementMs: 10_000,
   totalMs: 30_000,
 };
+/** STEPS-1: a review only reads for the person, so it gives way sooner: it
+ * neither waits nor holds the list's locks for as long as a confirmation. */
+const REVIEWED_STEPS_LIMITS: WriterAttemptLimits = {
+  statementMs: 5_000,
+  totalMs: 15_000,
+};
+
+/** STEPS-1 (c): the same run for a review: whole, and undone at its end. */
+export function rehearseConfirmedSteps<T>(
+  pool: Pool,
+  context: TrustedRequestContext,
+  attemptId: string,
+  work: () => Promise<T>,
+): Promise<T> {
+  assertUuid(attemptId, 'attemptId');
+  return runRecordWriterAttempt(
+    'rehearsal',
+    pool,
+    context,
+    attemptId,
+    () => work(),
+    REVIEWED_STEPS_LIMITS,
+  );
+}
 
 /** Several confirmed operations of one person, all or none. */
 export function commitConfirmedSteps<T>(

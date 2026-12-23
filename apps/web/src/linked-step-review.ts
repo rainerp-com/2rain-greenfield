@@ -1,4 +1,5 @@
 import type {
+  LinkedActionReviewLine,
   LinkedMoveReviewLine,
   LinkedStepPreview,
   LinkedStepReviewLine,
@@ -8,6 +9,8 @@ import { parsePinnedOperationCatalog } from '../../../packages/runtime/src/seman
 import { openedRecordSentence } from '../../../packages/runtime/src/opened-record-run.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import { stillHeldBy } from '../../../packages/canonical-model/src/linked-step.js';
+
+import { listWholeness } from '../../../packages/customization/src/step-list-words.js';
 
 /**
  * LINKED-STEP S1 + S2 (note §4, §5, §7, §11): the plain lines a person reads about a
@@ -42,6 +45,12 @@ const targetRef = (names: LinkedStepNames) =>
     ? `${names.target} ${names.targetName}`
     : `a ${names.target.toLowerCase()} you cannot see`;
 const unitRef = (names: LinkedStepNames) => names.unitName ?? 'the unit';
+/** STEPS-1: two links of the record name one record, for the same action. */
+const sameTwice = (target: string) =>
+  `Two links of this record name ${target}, and this action would do the same step on it twice. Change one of the links first.`;
+/** STEPS-1: they name one record that the list has moved by then. */
+export const sameRecord = (target: string) =>
+  `Two links of this record name ${target}: this action would move it, and then do another step that needs it as it was before. Change one of the links first.`;
 const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 export function linkedStepLine(
@@ -90,6 +99,10 @@ export function linkedStepLine(
       return `${cap(targetRef(names))} changed; check and confirm again.`;
     case 'unavailable':
       return `The linked ${names.target.toLowerCase()} can't be found.`;
+    case 'sameTwice':
+      return sameTwice(targetRef(names));
+    case 'sameRecord':
+      return sameRecord(targetRef(names));
     case 'refused':
     case 'wrongState':
     case 'rule':
@@ -162,8 +175,21 @@ export function linkedMoveLine(
   const shared = line.heldBy?.length
     ? ` ${cap(stillHeldBy(names.heldBy ?? [null]))}: ${b} comes back when every one of them has let it go.`
     : '';
+  // STEPS-1 (d): the owner said that the action goes on without this step.
+  const optional = line.whenRefused === 'goOn';
+  if (
+    optional &&
+    (line.outcome === 'wrongState' || line.outcome === 'needsApproval')
+  )
+    return `${cap(b)} will not be moved to ${to} (${step}): ${line.outcome === 'wrongState' ? `it is ${names.state(line.currentStateId)}` : 'it needs an approval first, and none covers it as it is now'}. This action goes on without that step${line.stays === 'byHand' ? ', and this record no longer holds it: somebody who may moves it on by hand' : ''}.`;
   switch (line.outcome) {
+    case 'sameTwice':
+      return sameTwice(b);
+    case 'sameRecord':
+      return sameRecord(b);
     case 'move':
+      if (optional)
+        return `This will also move ${b} from ${from} to ${to} (${step}) if its own checks allow it when you confirm. If they do not, this action goes on without that step and the page says why.${shared}`;
       return `This will also move ${b} from ${from} to ${to} (${step}), with the same checks as pressing ${step}. ${step}'s own checks run when you confirm.${shared}`;
     case 'alreadyMoved':
       return `${cap(b)} was already ${to}. Confirming records that; it is not moved again.${shared}`;
@@ -204,6 +230,7 @@ export function linkedMoveLine(
           : `It is ${names.state(line.currentStateId)} now. Bring it to ${from} first`
       }, or ask whoever manages Customize to take the approval off this action.`;
     case 'rule':
+      if (line.message) return line.message;
       return `${cap(b)} can't be moved to ${to} (${step}).`;
     default:
       return `${cap(b)} can't be moved to ${to} right now; ${step.toLowerCase()} it on the ${names.target.toLowerCase()} to see why.`;
@@ -215,16 +242,47 @@ export function linkedStepSummary(
   review: LinkedStepPreview,
   label: (line: LinkedStepReviewLine) => LinkedStepNames,
   moveLabel?: (line: LinkedMoveReviewLine) => LinkedMoveNames,
+  /** STEPS-1 (c): the sentence of an engine action's line. */
+  actionText?: (line: LinkedActionReviewLine) => string,
 ): { readonly text: string; readonly confirmable: boolean } {
+  const said = [
+    ...review.lines.map((line) => ({
+      stepId: line.stepId,
+      text: linkedStepLine(line, label(line)),
+    })),
+    ...(moveLabel
+      ? (review.moveLines ?? []).map((line) => ({
+          stepId: line.stepId,
+          text: linkedMoveLine(line, moveLabel(line)),
+        }))
+      : []),
+    ...(actionText
+      ? (review.actionLines ?? []).map((line) => ({
+          stepId: line.stepId,
+          text: actionText(line),
+        }))
+      : []),
+  ];
+  const order = review.order ?? [];
+  // STEPS-1: a list reads as numbered steps in the order they run, and what
+  // is done together; one step reads as it did.
+  if (said.length > 1)
+    return {
+      text: [
+        ...said
+          .sort((a, b) => order.indexOf(a.stepId) - order.indexOf(b.stepId))
+          .map(({ text }, at) => `${String(at + 1)}. ${text}`),
+        listWholeness(
+          (review.moveLines ?? []).some(
+            ({ whenRefused, outcome }) =>
+              whenRefused === 'goOn' && outcome !== 'alreadyMoved',
+          ),
+        ),
+      ].join(' '),
+      confirmable: review.linkedSteps !== undefined,
+    };
   return {
-    text: [
-      ...review.lines.map((line) => linkedStepLine(line, label(line))),
-      ...(moveLabel
-        ? (review.moveLines ?? []).map((line) =>
-            linkedMoveLine(line, moveLabel(line)),
-          )
-        : []),
-    ].join(' '),
+    text: said.map(({ text }) => text).join(' '),
     confirmable: review.linkedSteps !== undefined,
   };
 }

@@ -14,6 +14,7 @@ import type {
 } from '@north-star/runtime/request-runtime-view';
 import {
   moveDeclaresLinkedStep,
+  moveLinkedStepWhere,
   requiresIssueReview,
   evaluateRegisteredOperationPrecondition,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
@@ -379,7 +380,7 @@ export async function boardSlots(c: BoardContext, focusRecordId?: string) {
                     ? recordMoves(c, r, doors)
                         .map(
                           (m) =>
-                            `<a data-linked-step-door href="${h(recordHref)}">Open ${h(title)} to ${h(c.moveLabel(m))}; this also does a step on the record it links to</a>`,
+                            `<a data-linked-step-door href="${h(recordHref)}">Open ${h(title)} to ${h(c.moveLabel(m))}; this also does ${h(moveLinkedStepWhere(c.view, m.operationId))}</a>`,
                         )
                         .join('')
                     : '');

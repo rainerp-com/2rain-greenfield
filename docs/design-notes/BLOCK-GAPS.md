@@ -5,7 +5,9 @@ statement names code, a test, or a small design that was applied and compiled on
 (`test/helpers/three-in-one-setup.ts`). Corrected after review round 1. Batch 259 joined UNIT-EXCHANGE-1, EARLY-OUT-1 and
 COST-HIDDEN-1 and corrected seven answers in the matrix. It also joined HAPPENED-1: stock with automations and time with
 automations now work together, and the counts below say so. Batch 261 joined FREIGHT-COST-1: freight and duty on an own
-supplier bill can be added to the goods in stock. Paths: `CU/` = `packages/customization/src/`, `CM/` =
+supplier bill can be added to the goods in stock. ONE-DOOR-1 and STEPS-1 turned four refusals of linked steps (approvals,
+stock by lines, buttons that make or bill a record, clocked time) into pairs that work with a limit; the causes and the
+order in sections 3 to 5 are as they were written. Paths: `CU/` = `packages/customization/src/`, `CM/` =
 `packages/canonical-model/src/`, `CO/` = `packages/compiler/src/`, `PG/` = `packages/postgres-provider/src/`.
 
 ## 0. The answer
@@ -14,9 +16,9 @@ supplier bill can be added to the goods in stock. Paths: `CU/` = `packages/custo
 block on almost any record type they built. But a block is started by its own button, tells almost nobody that
 something happened, and shows its figures on its own page. So each connection was built as a private wire.
 
-- 23 blocks, 253 pairs: **183 work together** (96 of them with a limit), **38 are refused**, **32 do nothing and
+- 23 blocks, 253 pairs: **185 work together** (97 of them with a limit), **36 are refused**, **32 do nothing and
   nobody says so**, none breaks. (22 blocks and 231 pairs before SERVICE-DUE-1 brought the 23rd.)
-- Yes, much less can be taught one by one. 61 of the 70 gaps have **seven** causes. The other nine wait for the
+- Yes, much less can be taught one by one. 59 of the 68 gaps have **seven** causes. The other nine wait for the
   owner (2) or are apart on purpose (7).
 - The three facts that explain most of it:
   1. **An automation can only make a new record** (`PG/workflow-gateway.ts:310`). It cannot move,
@@ -76,19 +78,19 @@ from readings of its own, and the price forms do not offer it: one meter for bot
 | 1 Records and fields|·|t|t|t|T|T|t|t|t|t|t|t|T|T|t|t|t|t|t|T|t|T|t |
 | 2 Links|t|·|t|t|t|S|t|S|t|t|T|t|t|t|T|T|t|R|t|t|S|T|t |
 | 3 Lines|t|t|·|t|T|S|R|t|t|t|t|R|T|T|R|R|R|T|t|t|T|T|R |
-| 4 Stages and actions|t|t|t|·|t|T|t|T|t|t|t|t|R|T|S|t|t|t|t|T|t|T|T |
+| 4 Stages and actions|t|t|t|·|t|T|T|T|t|t|t|t|R|T|S|t|t|t|t|T|t|T|T |
 | 5 Rules|T|t|T|t|·|T|T|t|t|t|S|S|R|T|S|t|t|T|t|T|T|T|R |
 | 6 Approvals|T|S|S|T|T|·|t|R|t|t|R|T|R|T|S|t|t|t|T|t|t|T|T |
-| 7 Linked steps|t|t|R|t|T|t|·|t|R|R|t|R|R|R|T|R|R|T|t|T|T|R|t |
+| 7 Linked steps|t|t|R|T|T|t|·|t|t|R|t|R|R|R|T|t|R|T|t|T|T|R|t |
 | 8 Bookings|t|S|t|T|t|R|t|·|t|R|S|t|T|T|R|S|S|t|S|T|T|T|t |
-| 9 Stock by lines|t|t|t|t|t|t|R|t|·|t|t|S|T|t|t|T|R|t|T|T|t|t|S |
+| 9 Stock by lines|t|t|t|t|t|t|t|t|·|t|t|S|T|t|t|T|R|t|T|T|t|t|S |
 | 10 Counted and matched quantity|t|t|t|t|t|t|R|R|t|·|S|S|T|T|T|R|S|R|S|t|T|T|S |
 | 11 Buttons that make or bill a record|t|T|t|t|S|R|t|S|t|S|·|t|T|T|T|T|T|R|T|T|T|T|T |
 | 12 Price rules|t|t|R|t|S|T|R|t|S|S|t|·|t|T|T|t|t|R|S|T|T|T|S |
 | 13 Money owed, held and credited|T|t|T|R|R|R|R|T|T|T|T|t|·|T|T|T|t|t|R|T|T|t|S |
 | 14 Books and tax|T|t|T|T|T|T|R|T|t|T|T|T|T|·|t|S|R|R|t|T|T|T|S |
 | 15 Costs|t|T|R|S|S|S|T|R|t|T|T|T|T|t|·|T|S|S|S|t|t|T|S |
-| 16 Clocked time and work log|t|T|R|t|t|t|R|S|T|R|T|t|T|S|T|·|S|t|t|S|T|R|S |
+| 16 Clocked time and work log|t|T|R|t|t|t|t|S|T|R|T|t|T|S|T|·|S|t|t|S|T|R|S |
 | 17 Documents, signatures and customer links|t|t|R|t|t|t|R|S|R|S|T|t|t|R|S|S|·|R|R|R|T|t|R |
 | 18 Automations, due dates and conditions|t|R|T|t|T|t|T|t|t|R|R|R|t|R|S|t|R|·|t|R|T|T|t |
 | 19 Calculations and totals|t|t|t|t|t|T|t|S|T|S|T|S|R|t|S|t|R|t|·|t|T|T|R |
@@ -98,7 +100,7 @@ from readings of its own, and the price forms do not offer it: one meter for bot
 | 23 Due again and meters|t|t|R|T|R|T|t|t|S|S|T|S|S|S|S|S|R|t|R|t|T|t|· |
 
 The most connected blocks are Records, Roles and the Assistant. The least connected are
-Documents, signatures and customer links (12), Due again and meters (11), Linked steps (9), Counted and matched quantity (9), Costs (9) gaps.
+Documents, signatures and customer links (12), Due again and meters (11), Counted and matched quantity (9), Costs (9), Bookings (8) gaps.
 
 **None breaks any more.** Linked steps + Bookings did: of two jobs that took the same unit out of service, the first to
 finish freed it for both. Since BOOKING-EDGES-1 who has a unit is stored, and it is free when both let it go
@@ -157,7 +159,7 @@ Each gap names exactly one cause in `CAUSES` (same file); the test holds the two
 | Cause | Gaps | General change | Replaces, and what could be deleted | Cost | Risk |
 |---|---|---|---|---|---|
 | **1. Several doors move a record.** A linked move already runs rules, approval (and uses it up), stock hold, calculation, totals and booking release, through the same function as a press (`#runLinkedMove`). It lacks three things: the posting rule, counting, steps of its own. ONE-DOOR-1 built the one function and lifted the first refusal: an action that needs an approval may do a step. Engines run approval and bookings only. The customer's yes is its own SQL and runs none | 6, and half of paper + automations | **One door**: one function for what follows a move (totals, posting rule, counting, steps), called by the press and the linked move. It extends what exists: the one check before every stage change, `PG/record-state-move.ts`, and its census, `test/architecture/record-state-writers.test.ts` | One refusal at a time: approval + step is done (`CM/linked-step.ts`), then counting, then books. The customer's yes last, after a design read of its own. The live bodies are `contact_decide` in **0203** and `contact_decision_edge` in **0205**; 0127 is history, and starting from it would undo two fixes | Medium | High: it is the kernel's edge. The compile refusal and the run-time refusal are two locks: lift both in one commit or neither. M9 and an engine's edge with a step stay refused |
-| **2. A step starts from its own button only** | 13 | **One catalogue of steps.** Each engine action declares once: the record it acts on, what is reviewed before the yes, its right, its refusals. An action then starts a list of steps, on its own record or a linked one, all or nothing. An automation prepares one and a person confirms it | `linkableBooking`, `linkableMove` and the runner's two branches (`PG/linked-step-runner.ts`, 1,070 lines); most "coming soon" sentences; the special case "this move also hands over" in the assistant | Large | High for money: a step that posts needs the same reviewed figures as its button. Start with steps that make drafts |
+| **2. A step starts from its own button only** | 11 | **One catalogue of steps.** Each engine action declares once: the record it acts on, what is reviewed before the yes, its right, its refusals. An action then starts a list of steps, on its own record or a linked one, all or nothing. An automation prepares one and a person confirms it | `linkableBooking`, `linkableMove` and the runner's two branches (`PG/linked-step-runner.ts`, 1,070 lines); most "coming soon" sentences; the special case "this move also hands over" in the assistant | Large | High for money: a step that posts needs the same reviewed figures as its button. Start with steps that make drafts |
 | **3. Nobody records who has a thing now.** Bookings, reservations, stages of a unit, open clocks and held money each keep their own | 3 | **One shared record**: this record has this thing, from, until, by which step. Taking writes it, giving back ends it, the thing is free when nobody has it | The rule that guesses a hold from stages (never merged, four review rounds); separate checks before Close for bookings and held money | Medium | Medium: locks. The booking and stock engines stay the judges of time and quantity; the record points to them |
 | **4. Quantity has several meanings.** Counting (`0114`), supplied invoice lines (`0082`), closed quantity of a slip (`0231`), credit lines (`0241`), and received and shipped on built-in orders | 7 | **One account of quantity per line**: asked, booked, taken, billed, credited, returned, each with its source and its unit. "Still to bill" is a subtraction, not a table | `PG/line-stock-owed.ts`, `PG/progress-remaining.ts`, `PG/docgen-invoiced-guard.ts`, `PG/received-quantity-projection.ts` (about 1,000 lines) become readers of it; "bill it one way" becomes "never more than taken" | Large | High: double billing. Write beside the old figures and compare before switching |
 | **5. A figure is read on its own page only** | 21 | **One list of facts about a record** that rules, approvals, formulas, papers, filters and conditions may all name: quantity open, booked from and to, hours, cost, signed, billed, held | Kinds of requirement added one at a time to `guardMove` (GREEN-TAG-1 has five: that list is the start of this one); the four readers' private lists of what they can read | Medium | Medium: a hidden figure must stay hidden in a rule's words and on paper. Facts carry their read right |
@@ -167,7 +169,7 @@ Each gap names exactly one cause in `CAUSES` (same file); the test holds the two
 | On purpose | 7 | None (section 7) | - | - | - |
 
 Three things follow from the numbers.
-- **Causes 1, 2 and 6 are one wire seen from three sides** (23 gaps): something happens, a door runs it, a step
+- **Causes 1, 2 and 6 are one wire seen from three sides** (21 gaps): something happens, a door runs it, a step
   starts. The single way asked for in the brief is: an engine says it (6), the owner hangs steps on it (2), every step
   goes through one door (1). Cause 2 alone would add new private wires, because each engine would need its own door.
 - **Cause 5 closes the most gaps (21) and is the least dangerous**: it only reads.

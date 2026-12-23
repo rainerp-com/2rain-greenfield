@@ -8,6 +8,8 @@ import {
 import { lineAnswersOf } from '../../canonical-model/src/move-condition.js';
 import {
   firstMovesOf,
+  hasEngineStep,
+  LIST_AND_OPENED_RECORD,
   openingStep,
   opensOf,
   type OpenedRecordDefinition,
@@ -72,6 +74,8 @@ export interface OpenedRecordTarget {
   readonly header: readonly OpenedRecordFill[];
   readonly lines: readonly OpenedRecordLines[];
   readonly moves: readonly Named[];
+  /** STEPS-1: the action makes a draft or uses the clock; it opens nothing. */
+  readonly engineStep?: true;
 }
 /** A step that opens a record today, which the owner may take off. */
 export interface OpenedRecordRemoval {
@@ -294,6 +298,9 @@ export function openedRecordTargets(source: unknown): OpenedRecordTarget[] {
                   (fill) => !fill.required || fill.from.length > 0,
                 ),
             ),
+            ...(hasEngineStep(source, operation)
+              ? { engineStep: true as const }
+              : {}),
             moves: firstMovesOf(source, entityId).map((move) => ({
               id: move.operationId,
               label: move.label,
@@ -379,6 +386,7 @@ export function draftOpenedRecord(
     throw new Error(
       'Choose a listed step, and a listed record type it can open.',
     );
+  if (target.engineStep) throw new Error(LIST_AND_OPENED_RECORD);
   const listed = (
     fills: readonly OpenedRecordFill[],
     given: readonly { to: string; from: string }[],

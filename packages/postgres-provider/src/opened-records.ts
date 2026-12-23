@@ -520,7 +520,9 @@ export async function aheadOfOpening(
                   (
                     effect as RegisteredTransitionOperationDefinition['effect']
                   ).linkedSteps?.find(
-                    (step) => step.relationId === link.from.relationId,
+                    (step) =>
+                      step.operationKind === 'move' &&
+                      step.relationId === link.from.relationId,
                   )?.operationId,
               ) as RegisteredTransitionOperationDefinition
             ).effect,

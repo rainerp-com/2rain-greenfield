@@ -81,6 +81,12 @@ export type IdempotentBusinessMutation<TMutationResult> = (
    * There is no public writer for them.
    */
   readonly linkedCommands?: readonly AcceptedMutationCommand[];
+  /**
+   * STEPS-1: the request each of them was written under, by its invocation,
+   * when a list has several steps: the same action on two records is then two
+   * events. Absent, the parent's request, as one step always had.
+   */
+  readonly linkedRequests?: ReadonlyMap<string, string>;
 }>;
 
 export class TrustEvidenceError extends Error {
@@ -335,13 +341,17 @@ export class PostgresTrustService {
         validateAcceptedMutation(child);
         // The child's own outbox row seals the occurrences its writer named
         // under its own action (LINKED-STEP-MOVE fix round 1 item 2).
+        const requestId =
+          attempted.linkedRequests?.get(child.invocationId) ??
+          context.requestId;
         await client.query(
-          "SELECT set_config('north_star.creation_action', $1, true)",
-          [child.actionId],
+          `SELECT set_config('north_star.creation_action', $1, true),
+                  set_config('north_star.request_id', $2, true)`,
+          [child.actionId, requestId],
         );
         await persistAcceptedEvidence(
           client,
-          context,
+          { ...context, requestId },
           actorEnvelope,
           child,
           prepareInvocation(child, 'SUCCEEDED'),
@@ -350,6 +360,11 @@ export class PostgresTrustService {
           null,
         );
       }
+      if (attempted.linkedRequests?.size)
+        await client.query(
+          "SELECT set_config('north_star.request_id', $1, true)",
+          [context.requestId],
+        );
       await insertIdempotencyReceipt(client, context, binding, receipt);
       await attempted.afterReceipt?.(client);
       return receipt;

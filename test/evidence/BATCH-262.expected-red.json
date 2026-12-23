@@ -24,8 +24,8 @@
       "name": "batch-262-approval-covers-any-unit",
       "claim": "A yes covers one loader. The mutant binds the design of the step alone; after an exchange the yes for the first loader moves the second.",
       "file": "packages/postgres-provider/src/approval-linked-step.ts",
-      "original": "        ? step\n        : { ...step, does, about: source?.target ?? null },",
-      "replacement": "        ? step\n        : step,",
+      "original": "        : { ...step, does, about: source?.target ?? null },",
+      "replacement": "        : step,",
       "test": {
         "files": ["test/postgres/booking-edges-exchange-return.test.ts"],
         "namePattern": "^(?:an approval after an exchange: the approver reads the loader the rent has, and a yes for the first does not move the second)$"

@@ -268,13 +268,19 @@ test('linked step: every listed combination applies and passes admission; an unl
     { ...fixture, entity: String(fixture.entity) + '_x' },
   ])
     assert.throws(() => draftLinkedStep(offered, wrong));
-  // With the step declared, the move is no longer offered (one step per move).
+  // STEPS-1: with the step declared, the move is still offered, for a further
+  // step; it says what it does already, and the same step is refused again.
   const after = applyCustomizationPatches(base, [...before, step]);
   assert.equal(after.status, 'applied');
-  assert.equal(
-    customizationTargets(after.authored as never).linkedSteps,
-    undefined,
+  const again = customizationTargets(after.authored as never).linkedSteps!;
+  assert.deepEqual(
+    again[0]!.moves[0]!.does?.map(({ link, operation }) => ({
+      link,
+      operation,
+    })),
+    [{ link: fixture.link, operation: fixture.operation }],
   );
+  assert.throws(() => draftLinkedStep(again, fixture), /already does/u);
 });
 
 // ------------------------------------------------------------ line stock

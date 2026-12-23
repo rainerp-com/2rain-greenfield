@@ -81,6 +81,22 @@ export function openingStep(
     : { record: target(machine.entity), booked: null };
 }
 
+const isEngineStep = (step: Json) => step.operationKind === 'action';
+/** STEPS-1: why an action does not do both, for the form and the compiler. */
+export const LIST_AND_OPENED_RECORD =
+  'An action that opens a record cannot also make a draft or use the clock. Take one of them off, or do it from another action.';
+/** Does this move's list have an engine action (a draft, or the clock)? */
+export function hasEngineStep(revision: unknown, operation: unknown): boolean {
+  const moved = target((operation as { effect?: Json }).effect?.transition);
+  return rows(revision, 'stateMachines')
+    .filter(active)
+    .flatMap((machine) => rows(machine, 'transitions'))
+    .some(
+      (t) =>
+        t.transitionId === moved && rows(t, 'linkedSteps').some(isEngineStep),
+    );
+}
+
 /** A person's move of a type out of its first stage, that needs nothing else. */
 export function firstMovesOf(
   revision: unknown,
@@ -101,6 +117,8 @@ export function firstMovesOf(
         opensOf(op) === null &&
         target((op.effect as Json | undefined)?.transition) === t.transitionId,
     );
+    // An engine action makes a draft the person reads first; here nobody would.
+    if (rows(t, 'linkedSteps').some(isEngineStep)) return [];
     return operation
       ? [{ operationId: String(operation.operationId), label: String(t.label) }]
       : [];
@@ -299,7 +317,7 @@ export function openedRecordProblem(
     (!opens.moves.every((move) => possible.has(move)) ||
       new Set(opens.moves).size !== opens.moves.length)
   )
-    return `${String(created.label)} makes a move of its own out of its first stage, one a person confirms, that asks for nothing and opens nothing.`;
+    return `${String(created.label)} makes a move of its own out of its first stage, one a person confirms, that asks for nothing, opens nothing and makes no draft.`;
   return null;
 }
 
@@ -313,6 +331,8 @@ export function openedRecordsProblem(
     const subject = String(operation.operationId);
     const problem = openedRecordProblem(revision, operation);
     if (problem) return { subject, rule: problem };
+    if (hasEngineStep(revision, operation))
+      return { subject, rule: LIST_AND_OPENED_RECORD };
     opening.add(subject);
   }
   if (!opening.size) return null;

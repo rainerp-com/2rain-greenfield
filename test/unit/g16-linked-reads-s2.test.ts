@@ -1069,6 +1069,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/open-accounts.ts',
     'packages/postgres-provider/src/record-merge-state.ts',
     'packages/postgres-provider/src/return-credit-plan.ts',
+    'packages/postgres-provider/src/step-notes.ts',
     'packages/postgres-provider/src/stock-number-trace.ts',
     'packages/postgres-provider/src/supplied-line-words.ts',
     'packages/postgres-provider/src/trust/postgres-trust-service.ts',
@@ -1077,7 +1078,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/workflow-execution.ts',
   ]);
   // LOT-SERIAL-2: which document moved a number: its type and ID, no value.
-  assert.doesNotMatch(readFileSync(files[5]!, 'utf8'), /\bchanges\b/u);
+  assert.doesNotMatch(readFileSync(files[6]!, 'utf8'), /\bchanges\b/u);
   // RETURN-CREDIT-1: when a credit was issued, and whether a line has a first
   // document of its own: its keys and the instant, no value.
   assert.doesNotMatch(readFileSync(files[4]!, 'utf8'), /\bchanges\b/u);
@@ -1086,7 +1087,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
   // leftover check takes from a change document only whether it archives the
   // record (one fixed containment) and the legalEntityId it sets; the raw
   // `changes` column never comes back.
-  const verification = readFileSync(files[8]!, 'utf8');
+  const verification = readFileSync(files[9]!, 'utf8');
   assert.match(
     verification,
     /const ARCHIVES = `'\[\{"fieldId": "archiveStatus", "newState": \{"state": "VALUE", "value": true\}\}\]'::jsonb`;/u,
@@ -1185,6 +1186,20 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
   );
   assert.match(billed, / AND c->>'fieldId'=\$5\n/u);
   assert.match(billed, /auditFieldId\(stateFieldId\)\]/u);
+  // STEPS-1: a repeated request says again which step stayed undone: the one
+  // member its own action stored under that step's ID, chosen by a parameter.
+  const undone = readFileSync(files[4]!, 'utf8');
+  assert.deepEqual(
+    undone.match(/\.changes\b[^\n]*/gu),
+    ['.changes) WITH ORDINALITY c(value, at)'],
+    'the notes of a step read a change document’s values elsewhere',
+  );
+  assert.match(
+    undone,
+    /`SELECT c\.value#>'\{newState,value,undone\}' AS undone\n\s+FROM platform\.trust_business_change_documents d,\n/u,
+    'the notes of a step return more than what stayed undone',
+  );
+  assert.match(undone, / AND c\.value->>'fieldId'=ANY\(\$4::text\[\]\)\n/u);
   const keys = new Set([
     'tenant_id',
     'environment_id',
@@ -1199,7 +1214,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'record_id',
     'execution_principal_id',
   ]);
-  for (const file of files.slice(8)) {
+  for (const file of files.slice(9)) {
     const read = [
       ...readFileSync(file, 'utf8').matchAll(
         /\bchange\.([a-z_]+)\b(?!\s*\()/gu,

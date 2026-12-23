@@ -3592,8 +3592,9 @@ function verificationPlanPayload(
   // LINKED-STEP S1 (P7, A9): every move with a linked step is witnessed:
   // no ordinary grant, and a review on a fresh record with no booking
   // returns no token. It never creates a booking, attests or hands over.
+  // STEPS-1: once per move, however many steps it does.
   for (const [operationId, ends] of [
-    ...compiledLinkedSteps(packageRevision).endpoints,
+    ...new Map(compiledLinkedSteps(packageRevision).endpoints),
   ].sort(([left], [right]) => (left < right ? -1 : 1)))
     addScenario({
       entityId: ends.sourceEntityId,
