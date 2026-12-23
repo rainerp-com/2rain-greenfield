@@ -1,3 +1,4 @@
+import type { ApprovalLinkedStep } from './approval-linked-step.js';
 import type {
   ImmutableJsonValue,
   RequestRuntimeView,
@@ -45,6 +46,8 @@ export interface RecordApprovalRequest {
     readonly fieldLabels: Readonly<Record<string, string>>;
   };
   readonly resolvedDateTimes?: Readonly<Record<string, ImmutableJsonValue>>;
+  /** ONE-DOOR-1: the step the action also does, as this reader may know it. */
+  readonly linkedSteps?: readonly ApprovalLinkedStep[];
   readonly status: 'PENDING' | 'APPROVED' | 'DECLINED' | 'CONSUMED';
   readonly decidedBy: string | null;
   readonly decisionReason: string | null;
@@ -200,8 +203,9 @@ export function withoutHiddenValues(
   request: RecordApprovalRequest,
 ): RecordApprovalRequest {
   if (!request.valuesHidden) return request;
-  const { reviewedLine, resolvedDateTimes, ...rest } = request;
+  const { reviewedLine, resolvedDateTimes, linkedSteps, ...rest } = request;
   void reviewedLine;
+  void linkedSteps;
   void resolvedDateTimes;
   return { ...rest, input: null };
 }
@@ -235,6 +239,7 @@ export interface RecordApprovalGateway {
     | 'stale'
     | 'readRequired'
     | 'readUnavailable'
+    | 'linkedReadRequired'
   >;
 }
 

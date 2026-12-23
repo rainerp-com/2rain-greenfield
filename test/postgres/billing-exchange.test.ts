@@ -1,4 +1,4 @@
-// postgres-suite: postgres-250 (estimate 60 s)
+// postgres-suite: postgres-155 (estimate 75 s)
 /**
  * BOOKED-STOCK-1, part (b): what an exchange of the booked unit bills, both
  * ways it can be recorded today, at 30.00 a day over seven days.
@@ -135,6 +135,58 @@ test(
         assert.deepEqual(
           [await amounts(first), await amounts(second)],
           [['150.00'], ['90.00']],
+        );
+
+        // UNIT-EXCHANGE-1: a hire billed for its first week, then exchanged
+        // twice, back to the first unit. 30.00 a day, fourteen days:
+        //   week 1 (days 1-7)   7 x 30.00 = 210.00, billed and issued first
+        //   week 2 (days 8-14)  7 x 30.00 = 210.00, over two exchanges at noon
+        // Nothing is billed again, nothing is left out: 420.00 in all.
+        const long = await w.service('Exchanged twice', undefined, {
+          starts: -16,
+          ends: -2,
+          midnight: true,
+        });
+        const [unit, other] = [await long.equipment(), await long.equipment()];
+        await clock(-16, -HOUR);
+        const held = await long.book('hold', {
+          resourceId: unit,
+          quantity: '1',
+          interval: {
+            kind: 'time',
+            start: midnight(-16).civil,
+            end: midnight(-2).civil,
+          },
+        });
+        const agreed = await long.book('confirm', {
+          bookingId: held.bookingId,
+          bookingRevision: held.revision,
+        });
+        await clock(-16);
+        const gone = await long.book('start', step(agreed));
+        await clock(-9);
+        assert.equal(await w.generate(long.hire.recordId), 'succeeded');
+        const [week] = await long.lines();
+        assert.equal(week!.amount, '210.00');
+        await w.dateNote(week!.note);
+        assert.equal(await w.issue(week!.note, '210.00'), 'succeeded');
+        await clock(-6, NOON);
+        const once = await long.book('exchange', {
+          ...step(gone),
+          replacementResourceId: other,
+        });
+        await clock(-4, NOON);
+        const twice = await long.book('exchange', {
+          ...step(once),
+          replacementResourceId: unit,
+        });
+        await clock(-2);
+        await long.book('return', step(twice));
+        assert.equal((await long.possession(twice.bookingId)).length, 3);
+        assert.deepEqual(
+          await amounts(long),
+          ['210.00', '210.00'],
+          'an exchange must not bill a week again or leave one out',
         );
       },
     );

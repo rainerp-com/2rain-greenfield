@@ -1,0 +1,160 @@
+/**
+ * DAILY-STEP: work with nobody present commits no write without the audit row of an
+ * accepted write. That is asked at the COMMIT, so it holds only where a COMMIT asks it.
+ * This census fails closed: every source file that ends a transaction, or sends one
+ * statement to a pool on its own, is listed with its count and with either the check or
+ * the reason a run's request never gets there. A new one reds here until it is classified.
+ */
+import assert from 'node:assert/strict';
+import { globSync, readFileSync } from 'node:fs';
+import test from 'node:test';
+
+const PROVIDER = 'packages/postgres-provider/src';
+/** Source without comments. */
+const code = (file: string) =>
+  readFileSync(file, 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//gu, '')
+    .replace(/^\s*\/\/.*$/gmu, '');
+const SOURCES = globSync([
+  'apps/*/src/**/*.{ts,tsx,mts,mjs}',
+  'packages/*/src/**/*.{ts,tsx,mts,mjs}',
+]).sort();
+const census = (pattern: RegExp) =>
+  Object.fromEntries(
+    SOURCES.map(
+      (file) => [file, [...code(file).matchAll(pattern)].length] as const,
+    ).filter(([, count]) => count > 0),
+  );
+type Listed = Readonly<Record<string, readonly [count: number, why: string]>>;
+const counts = (listed: Listed) =>
+  Object.fromEntries(
+    Object.entries(listed).map(([file, [count]]) => [file, count]),
+  );
+
+const COMMITS: Listed = {
+  [`${PROVIDER}/request-context.ts`]: [
+    4,
+    'One asks the check (below). Three end a read snapshot, which is READ ONLY for work with nobody present.',
+  ],
+  [`${PROVIDER}/inventory-posting-service.ts`]: [
+    2,
+    'One asks the check (below). The other ends the exchange of a booked unit: both halves asked it at their end, and nothing is written after them.',
+  ],
+  [`${PROVIDER}/workflow-consumer.ts`]: [
+    1,
+    'The worker login’s own transactions. They set no person, robot or authority; its functions decide.',
+  ],
+  [`${PROVIDER}/workflow-admission.ts`]: [
+    1,
+    'The verifier login, when a release is published.',
+  ],
+  [`${PROVIDER}/hosted-card-service.ts`]: [
+    1,
+    'The card worker’s login: a provider’s notice, no request.',
+  ],
+  [`${PROVIDER}/document-scan-stage.ts`]: [
+    1,
+    'The scanner login, for a file a person uploads over HTTP.',
+  ],
+  [`${PROVIDER}/release-verification-service.ts`]: [
+    1,
+    'The administrative login, when a release is verified.',
+  ],
+  [`${PROVIDER}/module-storage-materializer.ts`]: [
+    14,
+    'The materializer’s logins, when a release is prepared or goes live.',
+  ],
+  [`${PROVIDER}/composed-application-runtime.ts`]: [
+    1,
+    'The administrative login, when an application is installed.',
+  ],
+  [`${PROVIDER}/migrations.ts`]: [1, 'Migrations.'],
+  'apps/api/src/staff-identity.ts': [
+    1,
+    'The identity login: a person signs in or decides.',
+  ],
+  'apps/api/src/staged-scanner-worker.ts': [1, 'The scanner login.'],
+};
+
+const NEEDS_A_PERSON =
+  'The approval login, after the code has refused a request without a confirmation and a person. A run has neither.';
+/** One statement sent to a pool is a transaction of its own. */
+const ALONE: Listed = {
+  [`${PROVIDER}/request-context.ts`]: [
+    1,
+    '`callTrustedDefiner` refuses a run by name.',
+  ],
+  [`${PROVIDER}/booking-capability-executor.ts`]: [
+    3,
+    `${NEEDS_A_PERSON} The second only formats a date. The third is the sweeper’s own.`,
+  ],
+  [`${PROVIDER}/linked-step-runner.ts`]: [1, NEEDS_A_PERSON],
+  [`${PROVIDER}/record-merge.ts`]: [1, NEEDS_A_PERSON],
+  [`${PROVIDER}/open-item-capability-executor.ts`]: [2, NEEDS_A_PERSON],
+  [`${PROVIDER}/custody-capability-executor.ts`]: [1, NEEDS_A_PERSON],
+  [`${PROVIDER}/document-stock-executor.ts`]: [1, NEEDS_A_PERSON],
+  [`${PROVIDER}/ledger-capability-executor.ts`]: [1, NEEDS_A_PERSON],
+  [`${PROVIDER}/document-send.ts`]: [1, NEEDS_A_PERSON],
+  [`${PROVIDER}/record-import-jobs.ts`]: [
+    1,
+    'The scanner login, for a file a person uploads.',
+  ],
+  [`${PROVIDER}/confirmation-grant-store.ts`]: [1, 'The sweeper’s own.'],
+  [`${PROVIDER}/task-journal.ts`]: [1, 'The sweeper’s own.'],
+  [`${PROVIDER}/daily-items.ts`]: [1, 'A question when the host starts.'],
+  [`${PROVIDER}/customization-service.ts`]: [
+    1,
+    'The materializer’s login, when a change is withdrawn.',
+  ],
+  [`${PROVIDER}/label-key-choice.ts`]: [1, 'A read of the catalogue.'],
+  [`${PROVIDER}/active-release-root.ts`]: [2, 'Reads, when a host starts.'],
+  [`${PROVIDER}/composed-application-runtime.ts`]: [
+    10,
+    'The administrative login, when an application is installed.',
+  ],
+  'apps/api/src/staff-main.ts': [3, 'When the host starts.'],
+  'apps/api/src/staff-publisher.ts': [3, 'The publisher’s own login.'],
+  'apps/api/src/staged-scanner-worker.ts': [1, 'The scanner login.'],
+  'apps/api/src/receipt-sealer.ts': [6, 'The sealer’s own login.'],
+  'apps/api/src/staff-protocol.ts': [2, 'A person signs in.'],
+  'apps/api/src/staff-erp-transport.ts': [1, 'A person signs in.'],
+  'apps/api/src/staff-identity.ts': [2, 'A person signs in.'],
+};
+
+test('every transaction that ends itself is listed, with the check or the reason no run gets there', () => {
+  assert.deepEqual(census(/['"`]COMMIT(?: PREPARED)?['"`]/gu), counts(COMMITS));
+  assert.deepEqual(census(/\b\w*[pP]ool\)?\s*\.query\b/gu), counts(ALONE));
+});
+
+test('whoever sets the trusted identity of a request asks the check before COMMIT', () => {
+  assert.deepEqual(census(/\bsetTrustedIdentity\(/gu), {
+    // Its declaration, the request transaction, two in the read snapshot, one that
+    // only verifies a held session.
+    [`${PROVIDER}/request-context.ts`]: 5,
+    [`${PROVIDER}/inventory-posting-service.ts`]: 1,
+    // On the parent's own transaction, whose COMMIT asks.
+    [`${PROVIDER}/record-writer-transaction.ts`]: 1,
+  });
+  const request = code(`${PROVIDER}/request-context.ts`);
+  const posting = code(`${PROVIDER}/inventory-posting-service.ts`);
+  for (const [name, source] of [
+    ['the request transaction', request],
+    ['the stock posting', posting],
+  ] as const) {
+    assert.match(
+      source,
+      /await setTrustedIdentity\(client, context(?:, mode)?\);\s+(?:const )?settleRun = await runWriteCheck\(client, context\);/u,
+      `${name} asks as soon as the identity is set`,
+    );
+    assert.match(
+      source,
+      /if \(settleRun\) await settleRun\(\);(?:(?!await)[\s\S])*committing = true;\s+await client\.query\([^;]*'COMMIT'\);/u,
+      `${name} asks right before COMMIT`,
+    );
+  }
+  assert.match(
+    request,
+    /BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY/u,
+    'the snapshot of anybody without a staff session writes nothing',
+  );
+});

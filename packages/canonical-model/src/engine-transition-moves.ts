@@ -1,6 +1,8 @@
 import { DocumentPostingBinding } from './document-posting-schema.js';
 import { DOCUMENT_POSTING_ENGINES } from './document-posting-engines.js';
 import type { EngineFactMove } from './engine-facts.js';
+import { LINE_STOCK_DRAFT_CAPABILITY } from './line-stock.js';
+import { ENGINE_HAPPENED_TRIGGER_READER } from './workflows.js';
 import {
   isOpenItemCarryIn,
   isOpenItemIssue,
@@ -15,6 +17,12 @@ export interface EngineTransitionMove extends EngineFactMove {
   readonly operationId: string;
   readonly recordTypeId: string;
   readonly fieldId: string;
+  /**
+   * HAPPENED-1: the reader rung a trigger on this record type needs because of
+   * this move, when the move became known after rung 73. A move without one
+   * keeps the floor (and the bytes) it always had.
+   */
+  readonly reader?: number;
 }
 
 type State = keyof OpenItemTypeBinding['states'];
@@ -34,6 +42,37 @@ function itemMoves(
   }));
 }
 
+/**
+ * HAPPENED-1: the moves the slip draft step makes on a slip or a return
+ * ("Ready", and discarding a stale one), read from the moves its operation
+ * declares. Its writer (line-stock-draft.ts, `moveState`) records each one as a
+ * transition and refuses any move not declared here. No other capability's
+ * declared moves are read: a writer that records nothing must stay unknown, or
+ * an automation would wait for an event that never comes.
+ */
+function slipDraftMoves(
+  operationId: string,
+  declared: unknown,
+): EngineTransitionMove[] {
+  if (!Array.isArray(declared)) return [];
+  return (
+    declared as {
+      entityId: string;
+      stateFieldId: string;
+      fromStateId: string;
+      toStateId: string;
+    }[]
+  ).map((move) => ({
+    operationId,
+    recordTypeId: move.entityId,
+    fieldId: move.stateFieldId,
+    from: move.fromStateId,
+    to: move.toStateId,
+    via: 'command',
+    reader: ENGINE_HAPPENED_TRIGGER_READER,
+  }));
+}
+
 /** Moves of each active writer, derived from the same validated catalog binding it executes. */
 export function engineTransitionMoves(
   catalog: unknown,
@@ -44,7 +83,11 @@ export function engineTransitionMoves(
   for (const operation of operations as {
     operationId: string;
     lifecycle?: string;
-    effect?: { kind?: string; capability?: { targetId?: string } };
+    effect?: {
+      kind?: string;
+      capability?: { targetId?: string };
+      moves?: unknown;
+    };
     documentPosting?: unknown;
     openItem?: unknown;
   }[]) {
@@ -54,6 +97,10 @@ export function engineTransitionMoves(
     )
       continue;
     const capability = operation.effect.capability?.targetId;
+    if (capability === LINE_STOCK_DRAFT_CAPABILITY)
+      moves.push(
+        ...slipDraftMoves(operation.operationId, operation.effect.moves),
+      );
     if (operation.documentPosting) {
       const block = DocumentPostingBinding.parse(operation.documentPosting);
       if (

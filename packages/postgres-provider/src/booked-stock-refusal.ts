@@ -1,7 +1,8 @@
 /**
  * BOOKED-STOCK-1: what the database says when stock a booking holds would be
- * moved or reserved (migration 0242). One fixed sentence each, naming no
- * record; the figures go in the details.
+ * moved or reserved (migrations 0242 and 0259). One sentence each, naming no
+ * record; the figures go in the details. `booked-number-refusal.ts` adds which booking
+ * keeps a number, for a person who may read it.
  */
 import {
   InventoryPostingError,
@@ -21,19 +22,43 @@ export const BOOKED_STOCK_REFUSALS: Readonly<Record<string, string>> =
       'A booking of a unit of this item is being changed right now. Nothing was moved. Try again.',
   });
 
+const NUMBER_HELD = 'stock.numberHeldByBooking';
+/** Every message the database raises about booked stock. */
+export const BOOKED_STOCK_MESSAGES: readonly string[] = Object.freeze([
+  ...Object.keys(BOOKED_STOCK_REFUSALS),
+  NUMBER_HELD,
+]);
+
+/**
+ * BOOKED-NUMBER-1: the lot or serial number itself is booked. `held` says by
+ * what ("is booked for Visit 12 from 2026-12-23 09:00") when that may be told.
+ */
+export function bookedNumberSentence(
+  details: Readonly<Record<string, string>>,
+  held = 'is booked, or is out with somebody on a booking',
+): string {
+  const number = details.trackingNumber ?? '';
+  // Beside orders only when bookings alone would still be covered.
+  return Number(details.onHandAfter ?? 0) > Number(details.booked ?? 0)
+    ? `Number ${number} ${held}, and an order reserves some of it, so this much is not free to take. Nothing was moved. Take less or another number, or release the reservation or cancel the booking first, then try again.`
+    : `Number ${number} ${held}, so it is not free to take. Nothing was moved. Take another number, or less of a lot, or return it or cancel its booking first, then try again.`;
+}
+
 /** The refusal in words, or null when the error is not one of these. */
 export function bookedStockRefusal(
   error: unknown,
 ): InventoryPostingError | null {
   const { code, message, detail } = (error ?? {}) as Record<string, unknown>;
+  if (code !== 'P0001') return null;
+  const details =
+    typeof detail === 'string' && detail && message !== undefined
+      ? () => JSON.parse(detail) as Record<string, string>
+      : () => ({});
   const sentence =
-    code === 'P0001' ? BOOKED_STOCK_REFUSALS[String(message)] : undefined;
-  if (!sentence) return null;
-  return new InventoryPostingError(
-    BOOKED_STOCK_CODE,
-    sentence,
-    typeof detail === 'string' && detail
-      ? (JSON.parse(detail) as Record<string, string>)
-      : {},
-  );
+    message === NUMBER_HELD
+      ? bookedNumberSentence(details())
+      : BOOKED_STOCK_REFUSALS[String(message)];
+  return sentence
+    ? new InventoryPostingError(BOOKED_STOCK_CODE, sentence, details())
+    : null;
 }

@@ -5,6 +5,15 @@ import test from 'node:test';
 import { showsBookedStock } from '../../apps/web/src/booked-stock.js';
 import { renderBookedStock } from '../../apps/web/src/component-registry.js';
 import { plainRefusalSentence } from '../../apps/web/src/plain-refusals.js';
+import {
+  bookingsNote,
+  moreNumbers,
+  notFree,
+} from '../../apps/web/src/stock-numbers.js';
+import {
+  renderNumbers,
+  renderOneNumber,
+} from '../../apps/web/src/surface-composition.js';
 import { freeToTake } from '../../packages/canonical-model/src/booked-stock.js';
 import { reservedUnitSentence } from '../../packages/postgres-provider/src/reserved-unit-refusal.js';
 import { translateInventoryPostingError } from '../../packages/postgres-provider/src/inventory-posting-service.js';
@@ -116,4 +125,78 @@ test('only the two stock Lists carry the table', () => {
   assert.ok(showsBookedStock('northstar.app:query.posted_stock_balance_list'));
   assert.ok(!showsBookedStock('northstar.app:query.item_list'));
   assert.ok(!showsBookedStock(undefined));
+});
+
+test('BOOKED-NUMBER-1: a booked number is refused by its own name, a list says one is missing, and a typed one says why', () => {
+  const said = (detail: Record<string, string>) =>
+    plainRefusalSentence(
+      translateInventoryPostingError({
+        code: 'P0001',
+        message: 'stock.numberHeldByBooking',
+        detail: JSON.stringify(detail),
+      }),
+    );
+  assert.equal(
+    said({ trackingNumber: 'D-2', booked: '1', onHandAfter: '0' }),
+    'Number D-2 is booked, or is out with somebody on a booking, so it is not free to take. Nothing was moved. Take another number, or less of a lot, or return it or cancel its booking first, then try again.',
+  );
+  assert.match(
+    said({ trackingNumber: 'P-1', booked: '1', onHandAfter: '4' }) ?? '',
+    /^Number P-1 .*, and an order reserves some of it, so this much is not free to take\. Nothing was moved\./u,
+  );
+  assert.equal(
+    moreNumbers({ rows: [{ number: 'D-1', free: '1' }], total: 1 }),
+    null,
+  );
+  assert.equal(
+    moreNumbers({ rows: [{ number: 'D-1', free: '1' }], total: 3, booked: 2 }),
+    '1 of the 3 numbers here are listed. Type any other one. 2 more are booked and not listed. Type one to see for what.',
+  );
+  const here = {
+    rows: [
+      { number: 'D-2', free: '0', booked: 'is booked for Smith' },
+      { number: 'P-1', free: '9', booked: 'is booked for Smith' },
+      { number: 'D-3', free: '0' },
+    ],
+    total: 1,
+  };
+  assert.equal(
+    notFree([{ number: 'd-2', quantity: '1' }], here),
+    'Number d-2 is booked for Smith, so it cannot be taken here.',
+  );
+  assert.equal(
+    notFree([{ number: 'P-1', quantity: '10' }], here),
+    'Only 9 of P-1 can be taken here. Some of it is booked for Smith.',
+  );
+  assert.equal(
+    notFree([{ number: 'D-3', quantity: '1' }], here),
+    'Number D-3 is here, but it is kept for something else.',
+  );
+});
+
+test('BOOKED-NUMBER-1: where bookings could not be read, every kind of list says so and stays a list', () => {
+  const here = { rows: [{ number: 'D-1', free: '1' }], total: 1 };
+  const unread = { ...here, bookingsUnknown: true } as const;
+  assert.equal(bookingsNote(here), null);
+  const row = { key: 'k', label: 'Numbers', value: '', attributes: '' };
+  for (const mode of ['unit', 'batch'] as const) {
+    const listed = (onHand: Parameters<typeof renderNumbers>[0]['onHand']) =>
+      renderNumbers({ ...row, mode, onHand });
+    assert.doesNotMatch(listed(here), /unchecked/u);
+    assert.match(listed(unread), /k~D-1.*Bookings could not be checked here/su);
+    assert.match(
+      listed({ ...unread, rows: [], total: 0 }),
+      /No number is free here.*Bookings could not be checked here/su,
+    );
+  }
+  assert.doesNotMatch(renderOneNumber('k', here, '', ''), /unchecked/u);
+  // Few numbers stay a choice; many stay a search box.
+  assert.match(
+    renderOneNumber('k', unread, '', ''),
+    /^<select.*D-1.*Bookings could not be checked here/su,
+  );
+  assert.match(
+    renderOneNumber('k', { ...unread, total: 9 }, '', ''),
+    /^<input.*D-1.*Bookings could not be checked here/su,
+  );
 });

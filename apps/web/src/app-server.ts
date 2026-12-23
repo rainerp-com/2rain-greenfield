@@ -48,10 +48,15 @@ import {
 import { RequestRuntimeViewRefusalError } from '@north-star/runtime/request-runtime-view';
 import { trustedContextForRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 import {
+  renderRecordMerge,
+  returnShown,
+  withLandingNotice,
+  withMergedNotice,
   withTaskCookieToken,
   withTimeClockIndicator,
 } from './surface-runtime.js';
 import { OPEN_ACCOUNTS_PARAMETER } from './open-accounts.js';
+import { RECORD_MERGE_PARAMETER } from './record-merge.js';
 import type {
   AuthenticatedRequestRuntimeEntryAdapter,
   RequestRuntimeView,
@@ -86,6 +91,8 @@ import type { StaffTransport } from './staff-names-screen.js';
 import type { DocumentGateway } from '../../../packages/runtime/src/document-gateway.js';
 import { CSRF_REQUEST_HEADER, mountDocumentHttp } from './document-http.js';
 
+import { MAXIMUM_LIFECYCLE_STATES } from '../../../packages/canonical-model/src/line-rows.js';
+import { PLANNED_STAGE_LABELS } from '../../../packages/customization/src/bill-stage-words.js';
 import {
   renderCustomizeScreen,
   renderStaffActivationSettings,
@@ -1501,6 +1508,42 @@ async function handleRequest(
       );
       return;
     }
+    // MERGE-RECORDS-1: choose, preview and confirm; a POST is the confirmation.
+    if (
+      gateways?.recordMerges &&
+      url.searchParams.has(RECORD_MERGE_PARAMETER) &&
+      !submission?.localDemoActAs
+    ) {
+      if (
+        submission &&
+        (!sameOriginRequest(request) ||
+          !submission.mergeToken ||
+          !submission.mergeDigest ||
+          !submission.mergeKey)
+      ) {
+        writeHtml(
+          response,
+          renderApplicationDiagnostic(400, {
+            code: 'UNTRUSTED_CONTEXT_REJECTED',
+          }),
+        );
+        return;
+      }
+      const page = await entry.run({ headers: request.headers }, (view) =>
+        renderRecordMerge(view, url, gateways, submission),
+      );
+      writeHtml(
+        response,
+        withLocalDemoIdentity(
+          page,
+          demoActors,
+          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
+            'buyer',
+          url.pathname + url.search,
+        ),
+      );
+      return;
+    }
     if (
       gateways?.recordApprovals &&
       url.searchParams.has('recordApprovals') &&
@@ -1543,10 +1586,21 @@ async function handleRequest(
                     throw error;
                   })
               : 'invalid';
+          const requests = await approvalGateway.worklist(view);
           return renderRecordApprovals(
             view,
-            await approvalGateway.worklist(view),
+            await nameRecordApprovals(view, gateways, requests),
             outcome,
+            await gateways.recordMerges?.landing(
+              view as never,
+              requests
+                .filter((one) => !one.valuesHidden)
+                .map((one) => ({
+                  entityId: one.recordType,
+                  recordId: one.recordId,
+                  company: one.companyId,
+                })),
+            ),
           );
         },
       );
@@ -1892,7 +1946,7 @@ async function handleRequest(
     };
     // LEARN-1 S2 review item 8: the page's own view, for its tour banner.
     let pageView: RequestRuntimeView | undefined;
-    const result = pageGateways
+    const rendered = pageGateways
       ? submission
         ? taskStep(submission)
           ? await submitTask(submission, false)
@@ -1933,6 +1987,25 @@ async function handleRequest(
           pageView = view;
           return renderSurfaceRuntime(view, url.href);
         });
+    // MERGE-RECORDS-1: an archived record says which record it became.
+    const merges = gateways?.recordMerges;
+    const landing =
+      merges && pageView && request.method === 'GET' && !submission
+        ? returnShown(pageView, url)
+        : null;
+    const result =
+      merges &&
+      request.method === 'GET' &&
+      url.searchParams.get('archived') === 'yes' &&
+      url.searchParams.has('record')
+        ? await entry.run({ headers: request.headers }, (view) =>
+            withMergedNotice(view, rendered, url, merges),
+          )
+        : landing
+          ? await entry.run({ headers: request.headers }, (view) =>
+              withLandingNotice(view, rendered, landing, merges!),
+            )
+          : rendered;
     const page = withLocalDemoIdentity(
       gateways?.timeClock && request.method === 'GET'
         ? await withTimeClockIndicator(
@@ -2082,7 +2155,26 @@ const bookingControls = [
   'previewBookedHome',
   'previewBookedOut',
   'previewBookedLate',
+  'previewBookedExchange',
 ];
+// BILL-LINES-STAGE-1: the ticked stages, each by its label.
+const INVOICE_STAGE_CONTROLS = PLANNED_STAGE_LABELS.map(
+  (_, i) => `previewInvoiceStage${String(i)}`,
+);
+const ADDITION_STAGE_CONTROLS = Array.from(
+  { length: MAXIMUM_LIFECYCLE_STATES },
+  (_, i) => `previewAddBillStage${String(i)}`,
+);
+/** The labels in the order of the boxes; null when one is not a label. */
+function tickedStages(
+  form: Readonly<Record<string, string>>,
+  controls: readonly string[],
+): readonly string[] | null {
+  const ticked = controls.flatMap((name) => form[name] ?? []);
+  return ticked.some((label) => !label.trim() || label.length > 80)
+    ? null
+    : ticked;
+}
 // BUILDER-EXISTING-1: "Add to <record type>".
 const additionControls = [
   'previewAdd',
@@ -2094,6 +2186,7 @@ const additionControls = [
   'previewAddBill',
   'previewAddBillPrefix',
   'previewAddBillFrom',
+  ...ADDITION_STAGE_CONTROLS,
   'previewAddReceipt',
   'previewAddReceiptPrefix',
   'previewAddApplication',
@@ -2130,6 +2223,7 @@ const lineControlNames = [
   'previewInvoice',
   'previewInvoiceAmount',
   'previewInvoicePrefix',
+  ...INVOICE_STAGE_CONTROLS,
   'previewInvoiceReceipt',
   'previewInvoiceReceiptPrefix',
   'previewInvoiceApplication',
@@ -2246,9 +2340,8 @@ function previewCharge(form: Readonly<Record<string, string>>) {
 function previewBooking(form: Readonly<Record<string, string>>) {
   if (!bookingControls.some((key) => Object.hasOwn(form, key)))
     return undefined;
-  const [record, itemLink, homeLink, outLink, late] = bookingControls.map(
-    (key) => form[key]?.trim(),
-  );
+  const [record, itemLink, homeLink, outLink, late, exchange] =
+    bookingControls.map((key) => form[key]?.trim());
   const lateDays = Number(late || 0);
   return record &&
     itemLink &&
@@ -2258,7 +2351,14 @@ function previewBooking(form: Readonly<Record<string, string>>) {
     Number.isInteger(lateDays) &&
     lateDays >= 0 &&
     lateDays <= MAX_BOOKING_BACKDATE_DAYS
-    ? { record, itemLink, homeLink, outLink, ...(lateDays && { lateDays }) }
+    ? {
+        record,
+        itemLink,
+        homeLink,
+        outLink,
+        ...(lateDays && { lateDays }),
+        ...(exchange && { exchange: true as const }),
+      }
     : null;
 }
 
@@ -2340,10 +2440,13 @@ function previewAdditions(
     'previewAddReceiptPrefix',
     'previewAddApplication',
   ]);
+  const stages = tickedStages(form, ADDITION_STAGE_CONTROLS);
   const goods = group(['previewAddGoodsBack', 'previewAddGoodsAgain']);
   const prefixed = /^[A-Z][A-Z0-9]{0,7}$/u;
   if (
     goods === null ||
+    stages === null ||
+    (stages.length > 0 && !bill && !previewOnly) ||
     (goods && (bill || paid || goods.some((name) => name.length > 80))) ||
     !form.previewAdd?.includes(':entity.') ||
     !CanonicalIdSchema.safeParse(form.previewAdd).success ||
@@ -2388,6 +2491,7 @@ function previewAdditions(
           prefix: bill[1]!,
           amount,
           customer,
+          ...(stages.length && { stages }),
           ...(paid && {
             receipt: {
               label: paid[0]!,
@@ -2555,6 +2659,8 @@ function previewColumns(
     prefix: form.previewInvoiceReceiptPrefix,
     applicationLabel: form.previewInvoiceApplication?.trim(),
   };
+  const stages = tickedStages(form, INVOICE_STAGE_CONTROLS);
+  if (!stages) return null;
   const sent = Object.values(receipt).filter((v) => v !== undefined).length;
   if (sent !== 0 && sent !== 3) return null;
   const paid = Object.values(receipt).some((value) => value);
@@ -2568,7 +2674,7 @@ function previewColumns(
     prefix === '' &&
     !paid
   )
-    return { ...fields, invoiceFields: 3 + sent };
+    return { ...fields, invoiceFields: 3 + sent + stages.length };
   const matches = columns.filter((column) => column.label === amountLabel);
   if (
     !label ||
@@ -2592,11 +2698,12 @@ function previewColumns(
     return null;
   return {
     ...fields,
-    invoiceFields: 3 + sent,
+    invoiceFields: 3 + sent + stages.length,
     invoice: {
       label,
       amountLabel,
       prefix,
+      ...(stages.length && { stages }),
       ...(paid && { receipt: receipt as StaffInvoiceReceipt }),
     },
   };
@@ -2845,7 +2952,7 @@ function writeHtml(
       : gzipSync(result.html, { level: 6 }),
   );
 }
-import { assistantCompany } from './surface-runtime.js';
+import { assistantCompany, nameRecordApprovals } from './surface-runtime.js';
 export { assistantCompany, type AssistantCompany } from './surface-runtime.js';
 export type { FormFillEndpoint } from './form-fill.js';
 

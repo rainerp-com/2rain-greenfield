@@ -30,6 +30,11 @@ import { editableStageLabels } from './signed-terms.js';
 import { draftMoveApproval } from './move-approval-draft.js';
 import { NAMED_APPROVER_WAITS } from './render.js';
 import { CONSENT_REVISION_UNREAD } from './signature-consent.js';
+import {
+  slotExchangeMember,
+  slotExchangeSentence,
+} from './booking-slot-exchange.js';
+import { allowsExchange } from './stocked-booking-draft.js';
 import { openDocument } from './linked-document-draft.js';
 import {
   parseCustomizationPatch,
@@ -38,6 +43,7 @@ import {
   type CustomizationPatch,
 } from './patch.js';
 import { catalogDefinition } from './document-generation-draft.js';
+import { EARLY_START_EFFECTS, type EarlyStart } from './early-start-words.js';
 import {
   slotStockMembers,
   stockLinkMembers,
@@ -92,6 +98,8 @@ export interface BookedRecordChoice {
   /** The document the customer signs; it needs the stages, and the action that
    * waits is always this design's own Contract. */
   readonly contract?: ContractChoice;
+  /** UNIT-EXCHANGE-1: the booked one can be exchanged for another. */
+  readonly exchange?: true;
 }
 
 export interface BookedApproval {
@@ -242,6 +250,9 @@ export interface PriceRuleChoice {
   /** With a slot: what an early return bills, to the return or to the agreed
    * end. The binding's own two choices. */
   readonly early?: EarlyReturn;
+  /** EARLY-OUT-1, with a slot: what a hand-over before the agreed start
+   * charges from. Absent is `ask`, what every rule did before the choice. */
+  readonly earlyStart?: EarlyStart;
   readonly invoice:
     | { readonly target: string; readonly roleId?: string }
     | { readonly newLabel: string; readonly prefix: string };
@@ -537,6 +548,8 @@ export function draftBookedRecord(
     ...base,
     ...booking,
     ...(moved ?? []),
+    // After the stock link: an exchange moves what the hand-over moves.
+    ...(choice.exchange ? [slotExchangeMember(slot.slotId, true)] : []),
     ...(choice.stages
       ? stageMembers(before, entity, label, slot, choice.approval)
       : []),
@@ -931,9 +944,12 @@ export function draftPriceRule(
   const base = [...document, planPatch];
   const targets = ratePlanBindingTargets(applied(authored, base).authored);
   // Several prices: the invoice line says which of them made its amount, in
-  // the first plain text field its lines have.
+  // the first plain text field its lines have. So does time charged after an
+  // early hand-over: the line says from when.
+  const earlyStart = (choice.slot && choice.earlyStart) || 'ask';
+  const time = planPatch.ratePlan.components[0]!.kind === 'time';
   const wordsField =
-    planPatch.ratePlan.slots.length > 1
+    planPatch.ratePlan.slots.length > 1 || (time && earlyStart !== 'ask')
       ? targets.invoices.find((i) => i.entityId === invoice.target)
           ?.lineTexts?.[0]?.id
       : undefined;
@@ -954,6 +970,7 @@ export function draftPriceRule(
           kind: 'bookingPossession',
           slotId: choice.slot,
           earlyReturn: { bill: choice.early ?? 'actualEnd' },
+          ...(earlyStart !== 'ask' && { earlyHandOver: earlyStart }),
         }
       : { kind: 'agreedInterval' },
     drafts: {
@@ -1007,6 +1024,7 @@ export function matchesBookedRecord(
   // Its parts by what they are, never by place; the rebuild below then
   // compares the whole change, so nothing found here is trusted.
   const members = parsed.patch.patches;
+  const exchange = members.some((member) => allowsExchange(member));
   const slot = members.find((m) => m.kind === 'declareBookingSlot');
   if (slot?.kind !== 'declareBookingSlot') return false;
   const ownerId = slot.choices.owner.entityId;
@@ -1062,6 +1080,7 @@ export function matchesBookedRecord(
         ...(Object.keys(approval).length && { approval }),
         ...(amounts.length && { amounts }),
         ...(contract && { contract }),
+        ...(exchange && { exchange: true as const }),
       },
       contractConsentRevision(members) ?? undefined,
     ),
@@ -1108,6 +1127,9 @@ export function matchesPriceRule(authored: unknown, patch: unknown): boolean {
         slot: bind.source.slotId,
         ...(bind.source.earlyReturn && {
           early: bind.source.earlyReturn.bill,
+        }),
+        ...(bind.source.earlyHandOver && {
+          earlyStart: bind.source.earlyHandOver,
         }),
       }),
       invoice:
@@ -1175,6 +1197,16 @@ export function bookedRecordSentences(
     ...(choice.contract
       ? contractSentences(label, waiting(choice.contract))
       : []),
+    ...(choice.exchange
+      ? [
+          slotExchangeSentence({
+            role: booked,
+            ownerLabel: label,
+            resourceLabel: booked,
+            ...(choice.stock && { movesStock: true as const }),
+          }),
+        ]
+      : []),
     ...(choice.stock
       ? [
           `Each of the ${booked} is one unit of a stock item. It needs a ${choice.stock.itemLink.trim()}, a ${choice.stock.homeLink.trim()} location and an ${choice.stock.outLink.trim()} location. Hand over moves one from the first place to the second, and Return moves it back. An item followed by lot or serial number moves under the Name of the ${booked}, so give each its own number as its Name. The value of stock does not change.`,
@@ -1222,6 +1254,7 @@ export function priceRuleSentences(
     ...(slot
       ? [
           `If it comes back early: ${EARLY_RETURN_WORDS[choice.early ?? 'actualEnd'].toLowerCase()}.`,
+          EARLY_START_EFFECTS[choice.earlyStart ?? 'ask'],
         ]
       : []),
     `When it is billed: ${PRICE_SCHEDULE_WORDS[choice.schedule].toLowerCase()}. Days are counted in ${choice.zone.trim()}.`,

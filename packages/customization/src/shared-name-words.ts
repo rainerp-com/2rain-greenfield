@@ -52,7 +52,7 @@ export function sharedNamesOpens(
   // that names no mark and hides nothing.
   const pages = companyPagesOfSharedNames(definition, permissionIds);
   const except = pages.length
-    ? `, except on ${quoted(pages)}: the role’s own read permission opens ${pages.length === 1 ? 'that page' : 'those pages'} in its company with every field, costs and prices included, with this box or without it`
+    ? `, except on ${quoted(pages)}: the role’s own read permission opens ${pages.length === 1 ? 'that page' : 'those pages'} in its company with every field, prices included, with this box or without it; an item’s standard cost is shown there only to a person who may read everything “Inventory value” is worked out from`
     : '';
   const also = [
     ...(types.some((type) => items(type.entityId))

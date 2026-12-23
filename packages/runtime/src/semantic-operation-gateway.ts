@@ -1,3 +1,4 @@
+import { readBackWithoutItemCosts } from './item-costs.js';
 import {
   CustodyInput,
   custodyUnavailable,
@@ -108,6 +109,7 @@ import {
 } from './request-runtime-view.js';
 import type { DocumentSendOperationBinding } from '../../canonical-model/src/document-send.js';
 import { documentSendOperations } from './document-send-operations.js';
+import { carryFault } from './operation-fault.js';
 import type { RequestRuntimeView as IssuedRequestRuntimeView } from './request-runtime-view.js';
 import type { SemanticRecordDto } from './semantic-query-gateway.js';
 import { DOCUMENT_ATTACH_CAPABILITY } from '../../canonical-model/src/documents.js';
@@ -725,6 +727,11 @@ export interface LinkedStepPreview {
   readonly moveLines?: readonly LinkedMoveReviewLine[];
   /** Present only when every step can run: the reviewed `linkedSteps`. */
   readonly linkedSteps?: readonly (ReviewedLinkedStep | ReviewedLinkedMove)[];
+  /**
+   * ONE-DOOR-1: the move itself needs an approval and none covers the record
+   * and its step as they are now. No `linkedSteps`, so no token.
+   */
+  readonly needsApproval?: true;
 }
 
 /**
@@ -773,7 +780,8 @@ export interface IssueReviewRequest {
   readonly company: string;
 }
 
-/** UNIT-STOCK-2: a stock-linked Hand over or Return, reviewed before it runs. */
+/** UNIT-STOCK-2: a stock-linked Hand over, Return or Exchange, reviewed before
+ * it runs. */
 export interface UnitStockPreviewRequest {
   readonly view: IssuedRequestRuntimeView;
   readonly context: TrustedRequestContext;
@@ -781,6 +789,8 @@ export interface UnitStockPreviewRequest {
   readonly recordId: string;
   readonly bookingId: string;
   readonly company: string;
+  /** UNIT-EXCHANGE-1: the other unit, chosen for an exchange. */
+  readonly replacementResourceId?: string;
 }
 /** A record the review names, and the released read a person's own grant opens. */
 export interface UnitStockRecord {
@@ -788,18 +798,18 @@ export interface UnitStockRecord {
   readonly queryId: string;
   readonly recordId: string;
 }
-export interface UnitStockPreview {
+export interface UnitStockMove {
   readonly quantity: string;
   readonly unit: string;
   readonly item: UnitStockRecord;
   readonly from: UnitStockRecord;
   readonly to: UnitStockRecord;
+}
+export interface UnitStockPreview extends UnitStockMove {
+  /** UNIT-EXCHANGE-1: the other unit's movement, beside the one coming back. */
+  readonly goesOut?: UnitStockMove;
   /** What the confirmed input carries: another item or place is refused. */
-  readonly arguments: {
-    readonly stockItem: string;
-    readonly stockFrom: string;
-    readonly stockTo: string;
-  };
+  readonly arguments: Readonly<Record<string, string>>;
 }
 
 /**
@@ -1411,6 +1421,7 @@ export class SemanticOperationExecutionFailedError extends Error {
     );
     this.sqlState = fault?.sqlState ?? null;
     this.detail = fault?.message ?? null;
+    if (cause !== undefined) carryFault(cause, this);
   }
 }
 
@@ -1662,6 +1673,7 @@ export class SemanticOperationGateway {
       expectedRevision: review.expectedRevision,
       lines: review.lines,
       moveLines: lines,
+      ...(review.needsApproval ? { needsApproval: true as const } : {}),
     };
   }
 
@@ -2043,7 +2055,7 @@ export class SemanticOperationGateway {
   }
 
   /**
-   * UNIT-STOCK-2: what a Hand over or Return would move, for the person's
+   * UNIT-STOCK-2: what a Hand over, Return or Exchange would move, for the person's
    * review. Null when the operation moves no stock for this booking; refused
    * when the booking is not one that could. Asked
    * only of someone who may press both halves; `invoke` decides again.
@@ -2054,6 +2066,7 @@ export class SemanticOperationGateway {
     recordId: string,
     bookingId: string,
     company: string,
+    replacementResourceId?: string,
   ): Promise<UnitStockPreview | null> {
     assertRequestRuntimeView(view);
     const definition = readPinnedOperationCatalog(view).find(
@@ -2089,6 +2102,7 @@ export class SemanticOperationGateway {
       recordId,
       bookingId,
       company,
+      ...(replacementResourceId !== undefined && { replacementResourceId }),
     });
   }
 
@@ -2295,9 +2309,11 @@ export class SemanticOperationGateway {
     // BATCH-249G: the decisions before this invocation's door share one live
     // read taken after it began, passed to them explicitly; the door ends it
     // (`decisionRead.door()`). A nested invocation never receives it.
-    return withInvocationDecisionRead(view, (decisionRead) =>
+    const result = await withInvocationDecisionRead(view, (decisionRead) =>
       this.#invoke(view, requestInput, invocation, decisionRead),
     );
+    // COST-HIDDEN-1: a stored answer of a retry passes here as well.
+    return readBackWithoutItemCosts(this.currentPolicy, view, result);
   }
 
   /**
@@ -3886,12 +3902,14 @@ export function assertPinnedOperationDefinition(
       (value.effect as { cancels?: unknown }).cancels !== true
     )
       throw invalid('a cancelling move is malformed');
-    // LINKED-STEP S1: a declared step is closed and fully typed; S1 refuses a
-    // step on a move that also needs an approval.
+    // LINKED-STEP S1: a declared step is closed and fully typed. ONE-DOOR-1:
+    // on a move that needs an approval it is part of what is approved; with
+    // values to enter as well it is still refused, as at compile.
     if (
       Object.hasOwn(value.effect, 'linkedSteps') &&
       (!CompiledLinkedSteps.safeParse(value.effect.linkedSteps).success ||
-        Object.hasOwn(value.effect, 'approval'))
+        (isRecord(value.effect.approval) &&
+          Object.hasOwn(value.effect.approval, 'argumentFieldIds')))
     )
       throw invalid('a linked step is malformed');
     // X30-APPROVAL-BLOCK: a declared approval is closed and fully typed; a

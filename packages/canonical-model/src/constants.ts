@@ -235,7 +235,7 @@ export const LIST_FILTER_SURFACE_READER = 94;
 /** TOTALS-SHOWN-1: a List column that shows a total of its record, read per
  * row after paging, or totals standing under a dataset of a record page. An
  * older reader refuses both keys. Provisional: renumbered at merge. */
-export const SHOWN_TOTAL_SURFACE_READER = 175;
+export const SHOWN_TOTAL_SURFACE_READER = 187;
 export const COMPANY_ACCESS_INDEX = 'scopeRecordId/v1' as const;
 
 export const IMMUTABLE_DEFAULTS_V0 = Object.freeze({

@@ -1,4 +1,6 @@
 import {
+  billStagesOf,
+  type BillStage,
   bindOpenItems,
   isOpenItemIssue,
   normalizeApplicationPackage,
@@ -12,6 +14,7 @@ import { z } from 'zod';
 
 import { generationChoiceProblem } from './apply/document-generation.js';
 import { isTenantId } from './apply/shared.js';
+import { chosenStages } from './bill-stage-words.js';
 import {
   DeclareDocumentGenerationSchema,
   type DeclareDocumentGeneration,
@@ -47,6 +50,8 @@ export interface TimeBillingTarget {
   readonly describe: readonly TimeBillingChoice[];
   /** States a new record does not start in: time can be approved in them. */
   readonly states: readonly TimeBillingChoice[];
+  /** BILL-LINES-STAGE-1: every stage it can be billed in; absent without any. */
+  readonly stages?: readonly BillStage[];
   /** Posting roles a line may choose; absent: one account for every line. */
   readonly roles?: readonly TimeBillingChoice[];
   readonly taxed: boolean;
@@ -88,12 +93,14 @@ function member(
   label: string,
   // Parsed below: the member's own schema checks every choice.
   lines: Readonly<Record<string, unknown>>,
+  states?: readonly string[],
 ): DeclareDocumentGeneration {
   return DeclareDocumentGenerationSchema.parse({
     kind: 'declareDocumentGeneration',
     schemaVersion: 'v6',
     label,
     source: mapping.source,
+    ...(states && { gate: { states } }),
     target: {
       kind: 'bill',
       document: mapping.document,
@@ -295,6 +302,7 @@ export function timeBillingTargets(source: unknown): TimeBillingTarget[] {
             );
           }),
       ];
+      const stages = billStagesOf(def, source);
       const machine = def.stateMachines.find(
         (m) => m.entity.targetId === source && active(m),
       );
@@ -349,6 +357,7 @@ export function timeBillingTargets(source: unknown): TimeBillingTarget[] {
             states: (machine?.states ?? [])
               .filter((s) => s.stateId !== machine!.initialState.targetId)
               .map((s) => ({ id: s.stateId, label: s.label ?? s.stateId })),
+            ...(stages.length && { stages }),
             ...(roles && { roles }),
             taxed: operation.tax !== undefined,
           });
@@ -378,6 +387,7 @@ export function draftTimeBilling(
   targets: readonly TimeBillingTarget[],
   label: string,
   input: unknown,
+  whenStates?: readonly string[],
 ): DeclareDocumentGeneration {
   const parsed = TimeBillingDraft.safeParse(input);
   if (!parsed.success)
@@ -407,6 +417,11 @@ export function draftTimeBilling(
     throw new Error(
       `Choose listed states in which time is approved: ${target.states.map((s) => s.label).join(', ')}.`,
     );
+  const stages = chosenStages(target.stages, whenStates);
+  if (stages && choice.approvedStates)
+    throw new Error(
+      'Approved time is billed only in the stages it is approved in. Tick those, or the stages it is billed in, not both.',
+    );
   if (target.roles && !listed(target.roles, choice.roleId ?? ''))
     throw new Error('Choose a listed posting role for the time.');
   if (target.taxed && !choice.taxCode)
@@ -417,15 +432,20 @@ export function draftTimeBilling(
     string,
     string,
   ];
-  return member({ source, document, customer, currency }, label, {
-    rate: JSON.parse(choice.rate) as unknown,
-    rounding: choice.rounding,
-    detail: choice.detail,
-    ...(choice.approvedStates && {
-      approved: { states: choice.approvedStates },
-    }),
-    describe,
-    ...(choice.roleId && { role: { roleId: choice.roleId } }),
-    ...(choice.taxCode && { taxCode: { code: choice.taxCode } }),
-  });
+  return member(
+    { source, document, customer, currency },
+    label,
+    {
+      rate: JSON.parse(choice.rate) as unknown,
+      rounding: choice.rounding,
+      detail: choice.detail,
+      ...(choice.approvedStates && {
+        approved: { states: choice.approvedStates },
+      }),
+      describe,
+      ...(choice.roleId && { role: { roleId: choice.roleId } }),
+      ...(choice.taxCode && { taxCode: { code: choice.taxCode } }),
+    },
+    stages,
+  );
 }
