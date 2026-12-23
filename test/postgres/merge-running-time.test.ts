@@ -468,7 +468,7 @@ for (const [kind, name, next] of [
     );
   });
 
-test('a cancelled contract owes nothing more: its customer and its unit merge away', async () => {
+test('a cancelled quote owes nothing more: its customer merges away', async () => {
   const [old, kept] = [await party('Hazel'), await party('Hazel Ltd')];
   const on = await hire('staged', old, -20, 10);
   assert.equal((await inTheWay(old, kept)).length, 1, 'a quote is open');
