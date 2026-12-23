@@ -33,4 +33,26 @@ Lane 2026-12-23, `packet/STEPS-1` from `packet/ONE-DOOR-1` d391197d1 with `packe
 ## Automations (not built)
 To prepare a draft that a person confirms, an automation needs: a stored request that names the action, the record and its revision; a person to show it to; and the review above, run again when that person opens it. The right is the confirming person's, asked then; the automation needs only the right to read the record and to leave the request. It must not hold a token.
 
+## Listed (follow-ups)
+- Clocking out with a note, and a slip for less than everything owed: the button asks, a step cannot ask yet.
+- Billing clocked time, and collecting other records onto one invoice, as a step.
+- Changing the order of the steps in the form: today by taking them off and adding them again.
+- Showing the approver the figures of a draft step, and binding them.
+- Making a record from a record that the same list moves, through the same link.
 
+## Block pairs (`test/helpers/block-pairs.ts`, `BLOCK-GAPS.md`)
+Now together, each with its limit written down: step and approval, step and stock, step and making a record, step and clocked time. Pairs a step still cannot join keep their answer.
+
+## For the integrator
+- Reader rung 186 and shards 268 and 269 are provisional. `packet/BATCH-259` moved on after the tip merged here.
+- BOOKING-EDGES-1 also adds outcomes to the runner: a step that leaves the record where it is belongs in the catalogue as one more outcome, not beside `notMoved`.
+- `step-actions.test.ts` installs one large world once; splitting it would pay that installation twice.
+@@GATES@@
+## Test it yourself
+1. Customize, "A move on … also does a step on a linked record". Choose the move that starts a visit, then "Start on the Job". Review, then activate.
+2. Choose the same move again, and add "Clock in" on the Job. The card says "after Start", so you can see the order.
+3. Open a planned visit and press its move. The page numbers the steps and says "All of it is done together, or none of it." Confirm: the job is started and you are clocked in on it.
+4. Do the same with a move that makes the slip and drafts the invoice lines. The review shows the slip's lines and the invoice's amounts before you say yes. Afterwards the slip waits in Ready and the invoice is a draft.
+5. Change a line in another window between the review and Confirm. Nothing is done, and the page asks you to look again.
+6. Take one step's permission away from a colleague and let them press the move: nothing happens, and the page says so.
+7. Tick "Go on when the linked record’s own rules refuse the move", and press it while the job is at another stage: the visit goes on, and the page says that the job did not move, and why.
