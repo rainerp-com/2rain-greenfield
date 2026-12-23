@@ -223,6 +223,8 @@ test('SERVICE-DUE-1 clicks', { timeout: 900_000 }, async (t) => {
                 .click();
             await button.click();
             await page.waitForLoadState('load');
+            await page.getByRole('button', { name: /^Confirm /u }).click();
+            await page.waitForLoadState('load');
           }
           await page.goto(`${app.baseUrl}/?due&company=${COMPANY}&show=all`);
           assert.match(

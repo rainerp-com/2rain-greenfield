@@ -8,8 +8,6 @@ import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import test from 'node:test';
 
-import { escapeIdentifier } from 'pg';
-
 import {
   DUE,
   DUE_NS,
@@ -148,37 +146,7 @@ test('what is due again on the pages', { timeout: 900_000 }, async (t) => {
 
       await t.test('ten thousand records in under a second', async () => {
         // Copies of three stored rows, made by the test's own database login.
-        const plan0 = (
-          await w.admin.query<{
-            plan: {
-              entities: {
-                entityId: string;
-                physicalTableName: string;
-                columns: { canonicalFieldId: string; physicalName: string }[];
-              }[];
-              relations: {
-                relationId: string;
-                relationColumn: { physicalName: string };
-              }[];
-            };
-          }>(
-            `SELECT convert_from(blob.canonical_bytes, 'UTF8')::jsonb AS plan
-               FROM platform.active_release_pointers p
-               JOIN platform.tenant_release_projection_links projection USING (tenant_id, environment_id, release_id)
-               JOIN platform.tenant_release_chunk_links chunk USING (tenant_id, environment_id, release_id, projection_instance_id)
-               JOIN platform.release_artifact_blobs blob ON blob.content_hash = chunk.chunk_hash AND blob.artifact_kind = 'projectionChunk'
-              WHERE p.tenant_id = $1 AND projection.projection_family_id = 'northstar.compiler:projection-family.storage-target'`,
-            [w.app.runtime.identity.tenantId],
-          )
-        ).rows[0]!.plan;
-        const table = (id: string) =>
-          `north_star_module.${escapeIdentifier(plan0.entities.find((e) => e.entityId === id)!.physicalTableName)}`;
-        const column = (entity: string, id: string) =>
-          plan0.entities
-            .find((e) => e.entityId === entity)!
-            .columns.find((c) => c.canonicalFieldId === id)?.physicalName ??
-          plan0.relations.find((r) => r.relationId === id)!.relationColumn
-            .physicalName;
+        const { table, column } = await w.tables();
         const copy = async (
           entity: string,
           from: string,

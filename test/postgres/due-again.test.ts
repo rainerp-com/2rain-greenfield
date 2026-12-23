@@ -307,9 +307,17 @@ test(
       await t.test(
         'two people read one meter at once: one is asked why',
         async () => {
-          for (let round = 0; round < 6; round += 1) {
-            const m = await machine(`At once ${String(round)}`);
-            const both = await Promise.allSettled([
+          // The table is held so that nobody can store yet: both have asked what
+          // was read before, or wait to ask, when it is let go.
+          const m = await machine('At once');
+          const { table } = await w.tables();
+          const holder = await w.admin.connect();
+          try {
+            await holder.query('BEGIN');
+            await holder.query(
+              `LOCK TABLE ${table(DUE.reading)} IN SHARE MODE`,
+            );
+            const both = Promise.allSettled([
               read(m, plusDays(today, -9), '200'),
               w.add(
                 'reading',
@@ -318,11 +326,23 @@ test(
                 { actor: 'buyer' },
               ),
             ]);
+            for (let waiting = 0, tries = 0; waiting < 2; tries += 1) {
+              assert.ok(tries < 400, 'two writers never came to wait');
+              await new Promise((done) => setTimeout(done, 25));
+              const { rows } = await w.admin.query<{ n: number }>(
+                'SELECT count(DISTINCT pid)::integer AS n FROM pg_locks WHERE NOT granted',
+              );
+              waiting = rows[0]!.n;
+            }
+            await holder.query('COMMIT');
             assert.deepEqual(
-              both.map((x) => x.status).sort(),
+              (await both).map((x) => x.status).sort(),
               ['fulfilled', 'rejected'],
               'both readings of one meter were stored though one is lower',
             );
+          } finally {
+            await holder.query('ROLLBACK').catch(() => undefined);
+            holder.release();
           }
         },
       );

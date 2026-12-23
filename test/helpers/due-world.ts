@@ -2,8 +2,9 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
-import type pg from 'pg';
+import pg from 'pg';
 
+const { escapeIdentifier } = pg;
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import type {
   DueAnswer,
@@ -27,6 +28,12 @@ export const plusDays = (day: string, n: number) =>
     .toISOString()
     .slice(0, 10);
 
+/** Where the live release stores its records: tables, and columns by ID. */
+export interface DueTables {
+  table(entityId: string): string;
+  column(entityId: string, id: string): string;
+}
+
 export interface DueWorld {
   readonly app: Awaited<ReturnType<typeof startComposedApplication>>;
   readonly world: AgentWorld;
@@ -34,6 +41,7 @@ export interface DueWorld {
   readonly today: string;
   readonly company: string;
   secondCompany(): Promise<string>;
+  tables(): Promise<DueTables>;
   /** Creates one record; the values and links by their short names. */
   add(
     type: string,
@@ -112,6 +120,41 @@ export async function withDueWorld(
           today: (await list()).today,
           due,
           list,
+          tables: async () => {
+            const { rows } = await admin.query<{
+              plan: {
+                entities: {
+                  entityId: string;
+                  physicalTableName: string;
+                  columns: { canonicalFieldId: string; physicalName: string }[];
+                }[];
+                relations: {
+                  relationId: string;
+                  relationColumn: { physicalName: string };
+                }[];
+              };
+            }>(
+              `SELECT convert_from(blob.canonical_bytes, 'UTF8')::jsonb AS plan
+                 FROM platform.active_release_pointers p
+                 JOIN platform.tenant_release_projection_links projection USING (tenant_id, environment_id, release_id)
+                 JOIN platform.tenant_release_chunk_links chunk USING (tenant_id, environment_id, release_id, projection_instance_id)
+                 JOIN platform.release_artifact_blobs blob ON blob.content_hash = chunk.chunk_hash AND blob.artifact_kind = 'projectionChunk'
+                WHERE p.tenant_id = $1 AND projection.projection_family_id = 'northstar.compiler:projection-family.storage-target'`,
+              [app.runtime.identity.tenantId],
+            );
+            const { entities, relations } = rows[0]!.plan;
+            const entity = (id: string) =>
+              entities.find((e) => e.entityId === id)!;
+            return {
+              table: (id) =>
+                `north_star_module.${escapeIdentifier(entity(id).physicalTableName)}`,
+              column: (entityId, id) =>
+                entity(entityId).columns.find((x) => x.canonicalFieldId === id)
+                  ?.physicalName ??
+                relations.find((r) => r.relationId === id)!.relationColumn
+                  .physicalName,
+            };
+          },
           secondCompany: async () => {
             const recordId = randomUUID();
             done(
