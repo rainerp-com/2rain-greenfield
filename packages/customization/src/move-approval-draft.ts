@@ -3,6 +3,7 @@ import {
   normalizeApplicationPackage,
   type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
+import { lineStockApprovalProblem } from '../../canonical-model/src/line-stock.js';
 import { slug } from '../../canonical-model/src/record-field.js';
 import { moveApprovalProblem } from '../../compiler/src/move-approvals.js';
 import { applyCustomizationPatches } from './apply.js';
@@ -304,7 +305,10 @@ export function composeMoveApproval(
       applied.authored as Parameters<typeof normalizeApplicationPackage>[0],
     );
     const problem = moveApprovalProblem(to);
-    return problem ? { message: problem.rule } : { to };
+    if (problem) return { message: problem.rule };
+    // TOTALS-KEPT-1: said here in words, where compile answers with a code.
+    const stock = lineStockApprovalProblem(to, choice.entity);
+    return stock ? { message: stock } : { to };
   };
   const result = attempt(parsed.patch);
   if ('message' in result) {

@@ -45,7 +45,7 @@ import { executeBill, sourceStateFieldId } from './docgen-bill.js';
 import { executeBillTime } from './docgen-time.js';
 import { executeCollect } from './docgen-collect.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
-import { hasOpenFollowUp } from './due-again-read.js';
+import { openFollowUp } from './due-again-read.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 
 /**
@@ -876,7 +876,7 @@ function docgenExecutor(
         ))
           if (
             await withModuleRuntimeRole(client, () =>
-              hasOpenFollowUp(client, storage, due, company, sourceId),
+              openFollowUp(client, storage, due, company, sourceId),
             )
           )
             refused(

@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "packet": "BATCH-259",
+  "entries": [
+    {
+      "name": "batch-259-cost-in-group-titles",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "claim": "Wider read: a map group, a timeline fact and a booking label come from a query read beside the one that is asked. For a person who may not read what items cost that query has no cost either; without the question the figure would be the title of the group.",
+      "original": "      (await mayReadItemCosts(this.currentPolicy, view))\n    )\n      return dependent;",
+      "replacement": "      (await mayReadItemCosts(this.currentPolicy, view)) !== null\n    )\n      return dependent;",
+      "test": {
+        "files": ["test/unit/report-authorization.test.ts"],
+        "namePattern": "a map group titled by an item’s standard cost"
+      },
+      "kills": [
+        {
+          "file": "test/unit/report-authorization.test.ts",
+          "name": "a map group titled by an item’s standard cost is not titled for who may not read it",
+          "expected": "the cost titled the groups"
+        }
+      ]
+    },
+    {
+      "name": "batch-259-run-is-told-costs",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "claim": "Wider read: a refusal to a run names its company only when the owner holds that read and the run was given it. Without that, work with nobody present reads what every item costs with the right to read items alone.",
+      "original": "          ...(allowed ? {} : heldIn(held ? [company] : [])),",
+      "replacement": "          ...(allowed ? {} : heldIn([company])),",
+      "test": {
+        "files": ["test/postgres/daily-step-run.test.ts"],
+        "namePattern": "^(?:the daily run works through the application’s own gateways, in its company, once per record|a record of no company is read as its holder may, and never written)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step-run.test.ts",
+          "name": "a record of no company is read as its holder may, and never written",
+          "expected": "the item with its cost"
+        }
+      ]
+    },
+    {
+      "name": "batch-259-unreachable-is-refused",
+      "file": "packages/runtime/src/operation-fault.ts",
+      "claim": "Work left undone: a database that cannot be found or reached judged nothing. Called a refusal, every record of that evening ends as failed at once and is not tried again.",
+      "original": "ECONN[A-Z]+|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN|ENOTFOUND|EPIPE",
+      "replacement": "ECONN[A-Z]+|EPIPE",
+      "test": {
+        "files": ["test/unit/daily-work.test.ts"],
+        "namePattern": "^a fault of the machinery is tried again; a refusal is said in words, without the record’s text$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/daily-work.test.ts",
+          "name": "a fault of the machinery is tried again; a refusal is said in words, without the record’s text",
+          "expected": "EHOSTUNREACH"
+        }
+      ]
+    },
+    {
+      "name": "batch-259-cancelled-contract-blocks",
+      "file": "packages/postgres-provider/src/record-merge.ts",
+      "claim": "Nothing owed is an answer: a cancelled contract, or a unit back before the agreed start, must not keep its customer from being merged for ever.",
+      "original": "  if (cell?.status === 'refused' && cell.leaves)",
+      "replacement": "  if (cell?.status === 'refused' && cell.leaves === 'credit')",
+      "test": {
+        "files": ["test/unit/merge-owed.test.ts"],
+        "namePattern": "^a refusal that leaves nothing owed is an answer; one that is not known says why$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/merge-owed.test.ts",
+          "name": "a refusal that leaves nothing owed is an answer; one that is not known says why",
+          "expected": "a cancelled contract blocks its customer for ever"
+        }
+      ]
+    },
+    {
+      "name": "batch-259-second-rule-forgotten",
+      "file": "packages/postgres-provider/src/charge-so-far.ts",
+      "claim": "Charge lost: the refusal of one price rule also hides what another rule of the same record may still charge. Without the check the customer is merged away and that charge is never made.",
+      "original": "    rules > 1 ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/merge-owed.test.ts"],
+        "namePattern": "^back before the agreed start: "
+      },
+      "kills": [
+        {
+          "file": "test/unit/merge-owed.test.ts",
+          "name": "back before the agreed start: nothing is owed, unless an invoice stands or another rule may charge",
+          "expected": "what a second price rule may still charge was taken for billed"
+        }
+      ]
+    },
+    {
+      "name": "batch-259-number-that-came-back-still-kept",
+      "file": "db/migrations/0259_booked_unit_number.sql",
+      "claim": "Wrong unit kept: after an exchange a booking keeps the number of the unit that is out now, not of the one that came back. Without it the number in the yard cannot be sold, for a reason that is not true.",
+      "original": "      AND (a.source_entity_id,a.source_record_id)=(h.entity_id,h.record_id)\n      AND NOT EXISTS (SELECT FROM platform.inventory_document_grants b WHERE b.consumed_at IS NOT NULL AND b.reviewed ? 'custody'\n        AND (b.tenant_id,b.environment_id,b.reviewed#>>'{custody,bookingId}',b.reviewed#>>'{custody,phase}',coalesce(b.reviewed#>>'{custody,leg}',''))=\n          (a.tenant_id,a.environment_id,f.booking_id::text,'back',coalesce(a.reviewed#>>'{custody,leg}','')))\n    WHERE h.is_out) o",
+      "replacement": "    WHERE h.is_out) o",
+      "test": {
+        "files": ["test/postgres/booked-number.test.ts"],
+        "namePattern": "^BOOKED-NUMBER-1(?: exchange: .*)?$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-number.test.ts",
+          "name": "BOOKED-NUMBER-1 exchange: the unit that went out keeps its own number, the one that came back is free",
+          "expected": "the unit that went out keeps the number of the one that came back"
+        }
+      ]
+    }
+  ]
+}

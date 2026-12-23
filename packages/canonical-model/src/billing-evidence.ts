@@ -14,6 +14,9 @@ export class BillingReviewRefusal extends Error {
       | 'billing.customerChanged'
       | 'billing.coverageUnknown'
       | 'billing.possessionBeforeStart'
+      | 'billing.returnedBeforeStart'
+      | 'billing.movedAcrossPrices'
+      | 'billing.movedBeforePrices'
       | 'billing.agreedEndDiffersFromBooking'
       | 'billing.oneBookingPerRecord'
       | 'billing.issuedChargesUnmatched'
@@ -157,5 +160,36 @@ export const BillingQuoteEvidenceSchema = z.strictObject({
   // whose pinned prices already billed this service's time. A corrected first
   // charged moment moves the window, never the prices of what was billed.
   pricedAt: time.optional(),
+  // EARLY-OUT-1, only when the plan charges from an early hand-over and there
+  // was one: the start that was agreed. `anchor` is then the hand-over.
+  agreedStart: time.optional(),
 });
 export type BillingQuoteEvidence = z.infer<typeof BillingQuoteEvidenceSchema>;
+
+/** EARLY-OUT-1: a hand-over before the agreed start, as the evidence of a
+ * review carries it, and which of the two the charges count from; null when
+ * it went out at the agreed start or later. */
+export function earlyHandOver(
+  evidence: Pick<
+    BillingQuoteEvidence,
+    'basis' | 'anchor' | 'agreedStart' | 'bands'
+  >,
+): {
+  readonly out: string;
+  readonly agreed: string;
+  readonly from: 'agreedStart' | 'handOver';
+} | null {
+  if (evidence.agreedStart !== undefined)
+    return {
+      out: evidence.anchor,
+      agreed: evidence.agreedStart,
+      from: 'handOver',
+    };
+  if (evidence.basis !== 'actual') return null;
+  const [out] = evidence.bands
+    .flatMap((band) => band.intervals.map((interval) => interval.start))
+    .sort((a, b) => Date.parse(a) - Date.parse(b));
+  return out !== undefined && Date.parse(out) < Date.parse(evidence.anchor)
+    ? { out, agreed: evidence.anchor, from: 'agreedStart' }
+    : null;
+}

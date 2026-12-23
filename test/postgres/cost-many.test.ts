@@ -580,6 +580,71 @@ test(
             partly.words,
             /Left out: Inspections \(they link to this record but do not collect cost\)\./u,
           );
+
+          // MERGE-RECORDS-1: a unit merged away keeps what its finished
+          // records cost, under its own name; the one that stayed gains none.
+          for (const [type, recordId] of [
+            [REQUEST, request.recordId],
+            [VISIT, visit.recordId],
+          ] as const)
+            await invoke(type + '_action_close', {
+              recordId,
+              expectedRevision: (await world.read(type, recordId)).revision,
+            });
+          const stays = (await world.create(UNIT, { name: 'Unit that stays' }))
+            .recordId;
+          const pair = {
+            entityId: NS + 'entity.' + UNIT,
+            duplicateId: unit,
+            keepId: stays,
+          };
+          const costed = await costLines();
+          const finished = [
+            await world.read(REQUEST, request.recordId),
+            await world.read(VISIT, visit.recordId),
+          ];
+          const merges = runtime.recordMerges;
+          const seen = await runtime.entry.run(manager, (view) =>
+            merges.preview(view, pair),
+          );
+          assert.ok(
+            seen.kind === 'preview' && seen.confirmation,
+            JSON.stringify(seen),
+          );
+          const merged = await runtime.entry.run(manager, (view) =>
+            merges.confirm(view, {
+              ...pair,
+              ...seen.confirmation!,
+              requestKey: randomUUID(),
+            }),
+          );
+          assert.equal(merged.kind, 'merged', JSON.stringify(merged));
+          assert.deepEqual(
+            await costLines(),
+            costed,
+            'a merge moved a cost that was already posted',
+          );
+          // Both records still say what they cost, and are as they were.
+          assert.deepEqual(
+            [
+              await cost(REQUEST, request.recordId),
+              await cost(VISIT, visit.recordId),
+            ],
+            [['15.00'], ['2.50']],
+          );
+          assert.deepEqual(
+            [
+              await world.read(REQUEST, request.recordId),
+              await world.read(VISIT, visit.recordId),
+            ],
+            finished,
+            'a merge changed a finished record',
+          );
+          const gained = (await linkedOf(UNIT, stays))?.rows ?? [];
+          assert.ok(
+            gained.every((row) => !/15\.00|2\.50/u.test(row.join(' '))),
+            'the unit that stayed counts what the other one cost',
+          );
         } finally {
           await app.close();
         }

@@ -72,22 +72,36 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 /** One page; the rest is counted, never dropped without a word. */
 export const DUE_PAGE = 200;
 
-/** Whether a follow-up of this record is still to be finished. */
-export async function hasOpenFollowUp(
+/**
+ * The follow-up of this record that is still to be finished, or null. A button
+ * and an automation both ask here, in the transaction that would create one,
+ * and wait for each other on one key: of two at once the second sees the first.
+ */
+export async function openFollowUp(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   rule: BoundDueRule,
   company: string,
   recordId: string,
-): Promise<boolean> {
+): Promise<{ readonly id: string; readonly title: string } | null> {
+  await client.query(
+    `SELECT pg_advisory_xact_lock(hashtextextended(
+       'northstar.due:' || north_star_internal.trusted_tenant_id()::text
+       || '|' || north_star_internal.trusted_environment_id()::text
+       || '|' || $1::text || '|' || $2::text || '|' || $3::text, 0))`,
+    [company, rule.done.relationId, recordId],
+  );
   const at = dueStorage(storage, rule.followUp.entityId);
-  const { rows } = await client.query<{ open: boolean }>(
-    `SELECT EXISTS (SELECT 1 FROM ${at.table} f WHERE ${at.live('f')}
+  const { rows } = await client.query<{ id: string; title: string | null }>(
+    `SELECT f.${at.id}::text AS id, f.${at.column(rule.followUp.titleFieldId)}::text AS title
+       FROM ${at.table} f WHERE ${at.live('f')}
         AND f.${at.column(rule.done.relationId)} = $2::uuid
-        AND f.${at.column(rule.followUp.stateFieldId)} = ANY($3::text[])) AS open`,
+        AND f.${at.column(rule.followUp.stateFieldId)} = ANY($3::text[])
+      ORDER BY f.${at.id} LIMIT 1`,
     [company, recordId, rule.followUp.openStateIds],
   );
-  return rows[0]?.open === true;
+  const [row] = rows;
+  return row ? { id: row.id, title: row.title ?? '' } : null;
 }
 
 /** Parameters: `$1` company, `$2` today, `$3` record, `$4` subjects, `$5` drops. */

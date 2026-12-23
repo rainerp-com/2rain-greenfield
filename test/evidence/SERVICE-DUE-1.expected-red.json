@@ -747,6 +747,67 @@
           "expected": "a first figure was named to somebody who may not read it"
         }
       ]
+    },
+    {
+      "name": "due-merge-keeps-history",
+      "claim": "A duplicate whose readings, finished work or first figure is newer than what the record that stays has is not merged away: the use would be lost and the work read as not due.",
+      "file": "packages/postgres-provider/src/due-merge.ts",
+      "original": "  if (company === null) return [];",
+      "replacement": "  if (company !== null) return [];",
+      "test": {
+        "files": ["test/postgres/due-again-joins.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/due-again-joins.test.ts",
+          "name": "100 on the kept, 500 on the duplicate",
+          "expected": "the 400 hours of the duplicate were lost"
+        },
+        {
+          "file": "test/postgres/due-again-joins.test.ts",
+          "name": "finished work without a reading",
+          "expected": "Yearly check: Check"
+        },
+        {
+          "file": "test/postgres/due-again-joins.test.ts",
+          "name": "a first figure on a plan line",
+          "expected": "Service: Blade 1"
+        }
+      ]
+    },
+    {
+      "name": "due-automation-waits",
+      "claim": "While a follow-up is open an automation makes no second one.",
+      "file": "packages/postgres-provider/src/due-follow-up.ts",
+      "original": "    if (open) return open;",
+      "replacement": "    if (open && entityId === '') return open;",
+      "test": {
+        "files": ["test/postgres/due-again-joins.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/due-again-joins.test.ts",
+          "name": "an automation waits while a follow-up is open",
+          "expected": "two automations made two follow-ups"
+        }
+      ]
+    },
+    {
+      "name": "due-linked-step-own-words",
+      "claim": "A lower reading written by a linked step is refused in the words of the meter, not as a general failure.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "    case 'MODULE_METER_READING_REFUSED':",
+      "replacement": "    case 'MODULE_METER_READING_LOST':",
+      "test": {
+        "files": ["test/postgres/due-again-joins.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/due-again-joins.test.ts",
+          "name": "an approved action whose linked step writes a lower reading does neither",
+          "expected": "the refusal is not in the words of the meter"
+        }
+      ]
     }
   ]
 }

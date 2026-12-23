@@ -54,10 +54,14 @@ export type InventoryPostingErrorCode =
   | 'INVENTORY_DOCUMENT_APPROVAL_REQUIRED'
   | 'INVENTORY_DOCUMENT_COST_CURRENCY'
   | 'INVENTORY_DOCUMENT_COST_ORDER'
+  | 'INVENTORY_MERGE_COST_UNKNOWN'
+  | 'INVENTORY_MERGE_CURRENCY'
+  | 'INVENTORY_MERGE_LINES_INVALID'
   | 'INVENTORY_DOCUMENT_COST_POOL_INVALID'
   | 'INVENTORY_DOCUMENT_FACT_INCOMPLETE'
   | 'INVENTORY_FORWARD_DATE_REFUSED'
   | 'INVENTORY_ITEM_INACTIVE'
+  | 'INVENTORY_ITEM_MERGED'
   | 'INVENTORY_ITEM_UNIT_MISMATCH'
   | 'INVENTORY_LEGAL_ENTITY_INACTIVE'
   | 'INVENTORY_LOCATION_INACTIVE'
@@ -70,6 +74,7 @@ export type InventoryPostingErrorCode =
   | 'INVENTORY_POSTING_STORAGE_INVALID'
   | 'INVENTORY_POSTING_STORAGE_REJECTED'
   | 'INVENTORY_RECORDED_AT_REGRESSION'
+  | 'INVENTORY_RETURN_NOT_CARRIED'
   | 'INVENTORY_STOCK_ACCOUNTING_INCOMPLETE'
   | 'INVENTORY_STOCK_ACCOUNTING_REFUSED'
   | 'INVENTORY_STOCK_ACTION_NOT_ENABLED'
@@ -109,3 +114,13 @@ export class InventoryPostingError extends Error {
  * press the action. */
 export const STOCK_ACTION_NOT_ENABLED_SENTENCE =
   'Stock accounting is not switched on for this action, so nothing was moved or posted. Ask the person who sets up stock accounts to open the company page and use Set up stock accounting.';
+
+/** MERGE-RECORDS-1: names no record, for the same reason, and no way out that
+ * this company would refuse. */
+export const itemMergedSentence = (inBooks: boolean, sendsBack = false) =>
+  'An item on this document was merged into another item, so this document can no longer bring goods in or send them out. Nothing was changed. ' +
+  (inBooks
+    ? sendsBack
+      ? 'This company keeps its stock in the books, which accept no stock adjustment, so these goods cannot be sent back here.'
+      : 'This company keeps its stock in the books, which accept no stock adjustment, so these goods cannot be recorded in stock again here.'
+    : 'Open the old item to see which one stayed, and record these goods on that one with a stock adjustment. What they cost before is not restored.');

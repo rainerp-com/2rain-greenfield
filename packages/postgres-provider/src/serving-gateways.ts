@@ -35,6 +35,7 @@ import {
   TIME_ENTRIES_READ_CAPABILITY,
   WORK_LOG_READ_CAPABILITY,
 } from '@north-star/canonical-model';
+import { namingBookedNumber } from './booked-number-refusal.js';
 import { bookingOwnerUsageReadModel } from './booking-owner-usage.js';
 import { createViewerGateway } from './work-log.js';
 import { createTimeClockGateway, timeEntriesReadModel } from './time-clock.js';
@@ -43,6 +44,8 @@ import {
   type OpenAccountsRelease,
 } from './open-accounts.js';
 import { createDueAgainGateway } from './due-again-read.js';
+import { chargesSoFar } from './charge-so-far.js';
+import { createRecordMergeGateway } from './record-merge.js';
 import { workLogReadModel } from './work-log.js';
 import { progressRemainingReadModel } from './progress-remaining.js';
 import { bookingAvailabilityReadModel } from './booking-availability.js';
@@ -397,6 +400,8 @@ export function composeServingGateways(
           storage: release.projection(PROJECTION_FAMILY_IDS.storageTarget)
             .payload as unknown as StorageTargetPayloadV1,
         }),
+      storageTargetHash: release.projection(PROJECTION_FAMILY_IDS.storageTarget)
+        .contentHash,
       documentFields: documentOptions
         ? new Map(
             parseNormalizedApplicationPackageJson(
@@ -596,6 +601,19 @@ export function composeServingGateways(
     queryGateway,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
   });
+  // MERGE-RECORDS-1: the duplicate's own archive, with where it leads.
+  const recordMerges = createRecordMergeGateway({
+    pool: runtimePool,
+    operationGateway,
+    mediation: operationMediation,
+    queryGateway,
+    release: async (releaseId) => (await servingFor(releaseId)).openItems(),
+    actorIssuer,
+    approvalPool: options.approvalPool,
+    storageHash: async (releaseId) =>
+      (await servingFor(releaseId)).storageTargetHash,
+    charges: chargesSoFar(runtimePool, queryGateway),
+  });
   return {
     companyCivilDays,
     policy,
@@ -603,6 +621,7 @@ export function composeServingGateways(
     viewer,
     openAccounts,
     dueAgain,
+    recordMerges,
     operationGateway,
     queryGateway,
     recordApprovals,
@@ -625,6 +644,7 @@ interface ReleaseServing {
   readonly documentFields: ReadonlyMap<string, DocumentFieldAuthority> | null;
   readonly storage: StorageTargetPayloadV1 | null;
   readonly openItems: () => OpenAccountsRelease;
+  readonly storageTargetHash: string;
   readonly operationGateway: SemanticOperationGateway;
   readonly policy: PostgresCurrentPolicyGateway;
   readonly queryGateway: SemanticQueryGateway;
@@ -868,6 +888,13 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
     return (await this.#gateway(args[0])).previewNamesOnly(...args);
   }
 
+  // COST-HIDDEN-1: the same.
+  override async previewWithheldFields(
+    ...args: Parameters<SemanticQueryGateway['previewWithheldFields']>
+  ): ReturnType<SemanticQueryGateway['previewWithheldFields']> {
+    return (await this.#gateway(args[0])).previewWithheldFields(...args);
+  }
+
   override async previewEligibility(
     ...args: Parameters<SemanticQueryGateway['previewEligibility']>
   ): ReturnType<SemanticQueryGateway['previewEligibility']> {
@@ -968,7 +995,9 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     // The release is routed first, outside the invocation's turn: a sibling
     // read may be loading it, and the turn must not wait on that load.
     const gateway = await this.#gateway(args[0]);
-    return withoutReadSnapshot(() => gateway.invoke(...args));
+    return withoutReadSnapshot(() =>
+      this.#naming(args[0], gateway.invoke(...args)),
+    );
   }
 
   /** CREDIT-PART-1: several confirmed operations, routed as one. */
@@ -976,7 +1005,25 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     ...args: Parameters<SemanticOperationGateway['invokeTogether']>
   ): ReturnType<SemanticOperationGateway['invokeTogether']> {
     const gateway = await this.#gateway(args[0]);
-    return withoutReadSnapshot(() => gateway.invokeTogether(...args));
+    return withoutReadSnapshot(() =>
+      this.#naming(args[0], gateway.invokeTogether(...args)),
+    );
+  }
+
+  /** BOOKED-NUMBER-1: a booked number's refusal says which booking keeps it. */
+  async #naming<T>(view: unknown, pressed: Promise<T>): Promise<T> {
+    try {
+      return await pressed;
+    } catch (error) {
+      const releaseId = viewReleaseId(view);
+      throw releaseId
+        ? await namingBookedNumber(
+            (await routed(this.#route(releaseId))).queryGateway,
+            view as RequestRuntimeView,
+            error,
+          )
+        : error;
+    }
   }
 
   async #gateway(view: unknown): Promise<SemanticOperationGateway> {

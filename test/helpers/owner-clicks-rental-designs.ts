@@ -57,6 +57,10 @@ export const DAILY_RULE_DESIGN: Extract<RentalDesign, { kind: 'form' }> = {
       'If it comes back early (actual time only)',
       'Charge only until it is returned',
     ],
+    [
+      'When it goes out earlier than agreed (actual time only)',
+      'Charge from the agreed start',
+    ],
     ['Time zone', 'America/Edmonton'],
     ['New invoice name', 'Rental invoice'],
     ['New invoice number prefix', 'RI'],
@@ -65,6 +69,7 @@ export const DAILY_RULE_DESIGN: Extract<RentalDesign, { kind: 'form' }> = {
     'Daily rate charges one CAD price per day on each of the Rental orders.',
     'It bills the actual time: each hand-over to its return of Machines.',
     'If it comes back early: charge only until it is returned.',
+    'If it goes out earlier than agreed, it is charged from the agreed start: the time before is not charged.',
     'This sets no price.',
   ],
 };
