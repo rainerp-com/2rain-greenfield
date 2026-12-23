@@ -37,6 +37,7 @@ import {
   openedKinds,
   reviewableWithoutStorage,
   staffReviewAdmits,
+  type OpenedKinds,
 } from './staff-review-kinds.js';
 import { getSystemErrorMap, isDeepStrictEqual } from 'node:util';
 
@@ -4152,7 +4153,7 @@ export class PostgresCustomizationService {
     if (
       !(
         staffReviewAdmits(record, openedKinds(null)) ||
-        staffReviewAdmits(record, await this.#openedForReview(actor))
+        staffReviewAdmits(record, await this.staffOpenedKinds(actor))
       ) ||
       (record.channel !== 'visualBuilder' && !confirmed)
     )
@@ -4239,8 +4240,9 @@ export class PostgresCustomizationService {
       : null;
   }
 
-  /** SIGNIN-KINDS-1: the kinds opened for this customer, through SQL. */
-  async #openedForReview(actor: TrustedRequestContext) {
+  /** SIGNIN-KINDS-1: the kinds opened for this customer beside what the ready
+   * forms send, through SQL; the Customize page (SIGNIN-PAGE-1) reads it too. */
+  async staffOpenedKinds(actor: TrustedRequestContext): Promise<OpenedKinds> {
     const rows = await withTrustedRequestTransaction(
       this.connection.runtimePool,
       actor,
