@@ -942,6 +942,14 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     return withoutReadSnapshot(() => gateway.prepareMoveReview(...args));
   }
 
+  // BOOKING-EDGES-1: what a move warns of, routed the same way.
+  override async previewMoveWarnings(
+    ...args: Parameters<SemanticOperationGateway['previewMoveWarnings']>
+  ): ReturnType<SemanticOperationGateway['previewMoveWarnings']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.previewMoveWarnings(...args));
+  }
+
   // LINKED-STEP S1: the linked record's runs, routed the same way.
   override async readLinkedStepRuns(
     ...args: Parameters<SemanticOperationGateway['readLinkedStepRuns']>
@@ -963,6 +971,12 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
   }
 
   /** UNIT-STOCK-2: a review read, live like an issue's (never a page snapshot). */
+  override async previewExchangeStage(
+    ...args: Parameters<SemanticOperationGateway['previewExchangeStage']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.previewExchangeStage(...args));
+  }
   override async previewUnitStock(
     ...args: Parameters<SemanticOperationGateway['previewUnitStock']>
   ) {

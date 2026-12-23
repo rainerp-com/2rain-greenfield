@@ -27,6 +27,7 @@ import {
   type RegisteredOperationDefinition,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import type { SurfaceList } from '../../canonical-model/src/index.js';
+import { returnedUnitBooking } from '../../canonical-model/src/opened-record.js';
 import { BOOKING_AVAILABILITY_CAPABILITY } from '../../canonical-model/src/booking.js';
 
 export interface QueryCatalogEntry {
@@ -47,8 +48,11 @@ export interface QueryCatalogEntry {
     readonly authority: string;
   }[];
   readonly selections: readonly { readonly fieldId: string }[];
-  /** Present on a Q2 read model; only its capability is read here. */
-  readonly readModel?: { readonly capability: { readonly targetId: string } };
+  /** Present on a Q2 read model; only these are read here. */
+  readonly readModel?: {
+    readonly capability: { readonly targetId: string };
+    readonly resultFields?: Readonly<Record<string, string>>;
+  };
 }
 
 /** A get whose answer is booking availability (BOOKING-2) takes a window. */
@@ -389,8 +393,9 @@ export function operationContract(
       : {}),
     ...(argumentKeys.includes('arguments')
       ? {
-          arguments:
-            'documentSend' in operation && operation.documentSend
+          arguments: returnedUnitBooking(operation)
+            ? 'none: the host reads which unit is out on the record'
+            : 'documentSend' in operation && operation.documentSend
               ? operation.documentSend.action === 'sent'
                 ? 'required: {"sentOn": "YYYY-MM-DD", "way": "email" | "post" | "byHand" | "other", "sentTo": "to whom, in words"}; ask the person for what they did not say'
                 : 'required: {"reason": "why it was not sent after all"}; the host adds which recorded send is taken back and shows it to the person'

@@ -54,6 +54,8 @@ export interface ShownPreview {
 
 const escaped = (value: string) =>
   value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+/** LINE-HOST-1: "Open line" alone in its cell. */
+const ONLY_WAY_IN = 'a.line-open:only-child';
 const exactly = (value: string) =>
   new RegExp('^\\s*' + escaped(value) + '\\s*$', 'u');
 // A field label may carry the required asterisk after its text.
@@ -388,6 +390,22 @@ export function ownerClicks(
       assert.deepEqual(problems, [], 'the browser reported problems ' + where);
     },
     problems: () => [...problems],
+    /**
+     * BOOKING-EDGES-1: a step that must be refused with a sentence. What the
+     * browser reports of it is taken out only when every report is that 422,
+     * and there has to be one.
+     */
+    async refused(run: () => Promise<void>) {
+      const before = problems.length;
+      await run();
+      const reports = problems.splice(before);
+      assert.ok(reports.length > 0, 'the step was not refused');
+      for (const report of reports)
+        assert.match(
+          report,
+          /^answered 422 |^console error: Failed to load resource: the server responded with a status of 422 /u,
+        );
+    },
     /** The ERP requests the page sent since the last call, as method + path. */
     takeRequests() {
       return sent.splice(0);
@@ -1004,7 +1022,15 @@ export function ownerClicks(
         const body = table.locator('tbody tr');
         for (let r = 0; r < (await body.count()); r++)
           rows.push(
-            (await body.nth(r).locator('td, th').allInnerTexts()).map(text),
+            // LINE-HOST-1: the cell that holds only the way to a line is a
+            // control, not a figure; `open('Open line')` presses it.
+            (
+              await body
+                .nth(r)
+                .locator('td, th')
+                .filter({ hasNot: page.locator(ONLY_WAY_IN) })
+                .allInnerTexts()
+            ).map(text),
           );
         all.push({
           caption: text(
@@ -1040,7 +1066,13 @@ export function ownerClicks(
       const body = table.locator('tbody tr');
       for (let r = 0; r < (await body.count()); r++)
         rows.push(
-          (await body.nth(r).locator('td, th').allInnerTexts()).map(text),
+          (
+            await body
+              .nth(r)
+              .locator('td, th')
+              .filter({ hasNot: page.locator(ONLY_WAY_IN) })
+              .allInnerTexts()
+          ).map(text),
         );
       return {
         columns: (await table.locator('thead th').allInnerTexts()).map(text),

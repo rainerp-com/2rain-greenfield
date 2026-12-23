@@ -33,6 +33,7 @@ import {
   draftReceiptPayable,
   draftResourceBlock,
   draftSettlement,
+  draftSlotPeriod,
   draftSlotStock,
   draftTimeBilling,
   lineBillingKey,
@@ -41,6 +42,7 @@ import {
   parseCustomizationPatch,
   pinCompiledPostings,
   preparePatchForRecording,
+  slotPeriodTargets,
   slotStockTargets,
   staffRoleChoices,
   starterChoices,
@@ -62,9 +64,9 @@ import { installableRelease } from './combined-business.js';
 
 type Row = Record<string, unknown>;
 const NS = 'northstar.app';
-const entity = (local: string) => `${NS}:entity.${local}`;
-const relation = (local: string) => `${NS}:relation.${local}`;
-const field = (local: string) => `${NS}:field.${local}`;
+export const entity = (local: string) => `${NS}:entity.${local}`;
+export const relation = (local: string) => `${NS}:relation.${local}`;
+export const field = (local: string) => `${NS}:field.${local}`;
 
 /** The record types people use, by the name shown in the menu. */
 export const TYPES = {
@@ -107,10 +109,8 @@ export const TECHNICIAN_ROLE = {
 } as const;
 export const APPROVER_ROLE = {
   name: 'Rental approver',
-  // The role screen shows three boxes with the words "Rental orders read
-  // (Rental orders)", so the one that opens the record is named by its ID.
   permissions: [
-    'northstar.app:permission.custom_rental_orders_read',
+    'Rental orders read (Rental orders)',
     'legal_entity read',
     'Approve Agree',
   ],
@@ -125,8 +125,11 @@ export interface Step {
   readonly name: string;
   readonly draft: (authored: Row) => unknown;
 }
-const set = (patches: readonly unknown[]) => ({ kind: 'changeSet', patches });
-const normalized = (authored: Row) =>
+export const set = (patches: readonly unknown[]) => ({
+  kind: 'changeSet',
+  patches,
+});
+export const normalized = (authored: Row) =>
   normalizeApplicationPackage(structuredClone(authored) as never);
 
 /** Purchases and sales: the shipped starter, step by step. */
@@ -212,14 +215,14 @@ function creditUse(
   return (drafted as { change: unknown }).change;
 }
 
-const recordType = (label: string, fields: readonly unknown[]) => ({
+export const recordType = (label: string, fields: readonly unknown[]) => ({
   kind: 'addRecordType',
   label,
   companyOwnership: 'entityOwned',
   companyAccessIndex: COMPANY_ACCESS_INDEX,
   fields,
 });
-const link = (
+export const link = (
   from: string,
   label: string,
   target: string,
@@ -468,6 +471,20 @@ const rentalSteps: Step[] = [
     },
   },
   {
+    // BOOKING-EDGES-1 (N3): the hours come from the order's own dates.
+    name: 'Hold takes the hours of the rental order',
+    draft: (authored) => {
+      const targets = slotPeriodTargets(authored);
+      assert.equal(targets.length, 1);
+      return draftSlotPeriod(targets, {
+        action: 'takePeriod',
+        slotId: targets[0]!.slotId,
+        start: field(`${TYPES.rental}_starts_at`),
+        end: field(`${TYPES.rental}_ends_at`),
+      });
+    },
+  },
+  {
     name: 'A unit in repair cannot be booked',
     draft: (authored) => {
       const machine = (authored.stateMachines as Row[]).find(
@@ -542,7 +559,36 @@ const rentalSteps: Step[] = [
   },
 ];
 
-const role = (given: {
+/** BOOKING-EDGES-1 (N8): what is looked at before a unit goes to repair, and
+ * before a job that has one closes. */
+const ruleSteps: Step[] = [
+  {
+    name: 'Sending a booked unit to repair warns',
+    draft: () => ({
+      kind: 'guardMove',
+      entity: entity(TYPES.unit),
+      action: 'Send to repair',
+      requires: { kind: 'notBooked' },
+      otherwise: 'warn',
+    }),
+  },
+  {
+    name: 'A job does not close while its unit is in repair',
+    draft: () => ({
+      kind: 'guardMove',
+      entity: entity(TYPES.job),
+      action: 'Close',
+      requires: {
+        kind: 'linkedIn',
+        link: relation(`${TYPES.job}_fleet_unit`),
+        states: ['Available'],
+        whenEmpty: 'allow',
+      },
+    }),
+  },
+];
+
+export const role = (given: {
   readonly name: string;
   readonly permissions: readonly string[];
 }): Step => ({
@@ -582,6 +628,7 @@ export const STEPS: readonly Step[] = [
   fleetStep,
   ...repairSteps,
   ...rentalSteps,
+  ...ruleSteps,
   role(TECHNICIAN_ROLE),
   role(APPROVER_ROLE),
   role(CLERK_ROLE),
@@ -845,3 +892,6 @@ export function initialOf(
     ),
   };
 }
+/** The names FACTS-1 uses for the same two steps. */
+export const composeCompany = composeSteps;
+export const companyInitial = (company: ThreeInOne) => initialOf(company);

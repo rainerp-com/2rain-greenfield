@@ -70,6 +70,13 @@ export const lineTypes: readonly CustomizationPatch[] = [
     transitions: [{ label: 'Close', from: 'Open', to: 'Closed' }],
   }),
   patch({
+    kind: 'declareLifecycle',
+    entity: TASK_ID,
+    initial: 'To do',
+    states: [{ label: 'To do' }, { label: 'Doing', role: 'inProgress' }],
+    transitions: [{ label: 'Start', from: 'To do', to: 'Doing' }],
+  }),
+  patch({
     kind: 'addRecordType',
     label: 'Tool',
     companyOwnership: 'entityOwned',
@@ -156,6 +163,15 @@ export function lineHostChain(base: Row): CustomizationPatch[] {
       chain,
     ),
     ...lineTotals,
+  );
+  // STEPS-1: an action of the line clocks in the person who presses it.
+  chain.push(
+    patch({
+      kind: 'addLinkedStep',
+      entity: TASK_ID,
+      action: 'Start',
+      operation: at(`operation.${TASK}_clock_in`),
+    }),
   );
   const authored = applied(base, chain) as never;
   const resources = bookableResourceTargets(authored);

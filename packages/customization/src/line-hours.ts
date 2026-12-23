@@ -190,6 +190,9 @@ export const LINE_HOURS_SENTENCES = {
     `People open one line of ${lines} from its ${record} and clock in there.`,
   heard: (lines: string, record: string) =>
     `An automation on ${record} does not hear these clocks. One on ${lines} does.`,
+  /** HAS-NOW-1 will let the record ask its lines too. */
+  notAsked: (lines: string, record: string) =>
+    `A rule that waits until nobody is clocked in on the ${record} does not see people clocked in on its ${lines} yet.`,
   notBilled: (lines: string, record: string) =>
     `Time clocked on ${lines} has no pay rate and cannot be billed yet: they are lines of ${record}, and only time clocked on the ${record} itself can.`,
 } as const;
@@ -217,6 +220,7 @@ export function clockedLineSentences(lines: ClockedLines): readonly string[] {
     LINE_HOURS_SENTENCES.where(lines.label, record),
     lineHoursState(lines),
     LINE_HOURS_SENTENCES.heard(lines.label, record),
+    LINE_HOURS_SENTENCES.notAsked(lines.label, record),
     LINE_HOURS_SENTENCES.notBilled(lines.label, record),
   ];
 }

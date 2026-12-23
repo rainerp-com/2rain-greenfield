@@ -274,6 +274,7 @@ test('Customize offers the total, and the approver reads that the hours are not 
     timeClockEngineFacts(authored).map((fact) => fact.ownerTypeId),
     [TASK_ID],
   );
+  assert.ok(said.includes(LINE_HOURS_SENTENCES.notAsked('Tasks', 'Job')));
   assert.ok(said.includes(LINE_HOURS_SENTENCES.notBilled('Tasks', 'Job')));
   // The assistant is told the same link and fields the form uses.
   const prompt = draftingSystemPrompt(customizationTargets(authored as never));

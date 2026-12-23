@@ -206,8 +206,8 @@
       "name": "lowered-hold-outside-stock-lock",
       "file": "packages/postgres-provider/src/line-stock-hold.ts",
       "claim": "A line that holds less is written under the stock lock every slip takes first, both ways round: without it the two would count one place at once.",
-      "original": "  const cols = holdColumns(target);\n  if (!cols) return;\n  const { rows } = await client.query<{\n    company: string;\n    item: string;\n    location: string;",
-      "replacement": "  const cols = holdColumns(target);\n  if (!cols || by === 'line') return;\n  const { rows } = await client.query<{\n    company: string;\n    item: string;\n    location: string;",
+      "original": "  if (!cols) return [];\n  const { rows } = await client.query<{",
+      "replacement": "  if (!cols || by === 'line') return [];\n  const { rows } = await client.query<{",
       "test": {
         "files": ["test/postgres/part-for-record-races.test.ts"],
         "namePattern": "^PART-FOR-JOB-1: two people at one moment never hold or order one thing twice$"

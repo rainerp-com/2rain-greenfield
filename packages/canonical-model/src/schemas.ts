@@ -34,7 +34,12 @@ import {
 } from './time-clock.js';
 import { VIEWER_VALUE_FIELDS, WorkLogOperationBinding } from './work-log.js';
 import { StockCostBinding } from './stock-cost.js';
-import { LinkedStepDefinition } from './linked-step.js';
+import { LINKED_STEP_LIMIT, LinkedStepDefinition } from './linked-step.js';
+import {
+  MAX_MOVE_CONDITIONS,
+  MoveConditionDefinition,
+} from './move-condition.js';
+import { OpenedRecordDefinition } from './opened-record-schema.js';
 import { DocumentPostingBinding } from './document-posting-schema.js';
 import { SurfaceLayoutSchema } from './layout.js';
 import { z } from 'zod';
@@ -782,15 +787,22 @@ const moveApprovalDefinition = z.strictObject({
 const transitionDefinition = z.strictObject({
   argumentFields: z.array(CanonicalReferenceSchema).min(1).max(32).optional(),
   approval: moveApprovalDefinition.optional(),
+  // BOOKING-EDGES-1: what is looked at before the move, and whether it is
+  // then refused or warned. Absent stays absent: every move keeps its bytes.
+  conditions: z
+    .array(MoveConditionDefinition)
+    .min(1)
+    .max(MAX_MOVE_CONDITIONS)
+    .optional(),
   fromState: CanonicalReferenceSchema,
   kind: z.literal('transitionDefinition'),
   label: LabelSchema,
-  // LINKED-STEP S1: the confirmed move also does one step on the linked
-  // record. Absent stays absent, so every existing transition keeps its bytes.
+  // LINKED-STEP S1, STEPS-1: the confirmed move also does a short list of
+  // steps on linked records. Absent stays absent, so every existing transition keeps its bytes.
   linkedSteps: z
     .array(LinkedStepDefinition.extend({ schemaVersion: nodeVersion }))
     .min(1)
-    .max(1)
+    .max(LINKED_STEP_LIMIT)
     .optional(),
   // MOVE-KIND-1: what the move means, declared by the owner, never read from
   // its label. `cancels`: the record's work will not go ahead. Absent stays
@@ -1056,6 +1068,14 @@ const compositionInput = z.strictObject({
         valueField: compositionReference('fieldReference').optional(),
       }),
     ])
+    .optional(),
+  /**
+   * BOOKING-EDGES-1: an interval input's starting value: two date-and-time
+   * fields of the record, read when the Task opens. The person may change it;
+   * the review and the record's page then compare. Optional v6 key.
+   */
+  periodFrom: z
+    .strictObject({ start: CanonicalIdSchema, end: CanonicalIdSchema })
     .optional(),
   /**
    * Asked once for each row of the Task's declared `rows`, such as the
@@ -3336,6 +3356,8 @@ const normalizedV6OperationDefinition = normalizedV3OperationDefinition.extend({
   workLog: WorkLogOperationBinding.optional(),
   // FREIGHT-COST-1: add a bill's cost to stock, or undo it.
   stockCost: StockCostBinding.optional(),
+  // GREEN-TAG-1: the record this confirmed step also opens.
+  opens: OpenedRecordDefinition.optional(),
   generationTarget: generationTarget.optional(),
 });
 const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
@@ -3357,6 +3379,8 @@ const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
   workLog: WorkLogOperationBinding.optional(),
   // FREIGHT-COST-1: add a bill's cost to stock, or undo it.
   stockCost: StockCostBinding.optional(),
+  // GREEN-TAG-1: the record this confirmed step also opens.
+  opens: OpenedRecordDefinition.optional(),
   generationTarget: generationTarget.optional(),
 });
 // A whole settings record, or one policy field, can require the person's yes.

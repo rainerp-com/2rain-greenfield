@@ -9,6 +9,16 @@ import {
   RETURNED_GOODS_OPERATION_READER,
 } from './open-item-returned-goods.js';
 import {
+  declaresMoveConditions,
+  declaresOwnWorkConditions,
+  declaresRecordFacts,
+  MOVE_CONDITION_OPERATION_READER,
+  OWN_WORK_CONDITION_OPERATION_READER,
+  RECORD_FACT_OPERATION_READER,
+} from './move-condition.js';
+import { OPENED_RECORD_OPERATION_READER } from './opened-record-schema.js';
+import { declaresOpenedRecords } from './opened-record.js';
+import {
   QUANTITY_ENTRY_OPERATION_READER,
   QUANTITY_PRICE_OPERATION_READER,
 } from './quantity-entry-schema.js';
@@ -123,9 +133,13 @@ import {
 } from './line-pricing.js';
 import {
   declaresApprovedLinkedStep,
+  declaresKeptLink,
   declaresLinkedMove,
   declaresLinkedSteps,
+  declaresStepList,
+  LINKED_STEP_LIST_OPERATION_READER,
   LINKED_STEP_APPROVAL_OPERATION_READER,
+  LINKED_STEP_KEEPS_OPERATION_READER,
   LINKED_STEP_MOVE_OPERATION_READER,
   LINKED_STEP_OPERATION_READER,
   LINKED_STEP_RETURN_OPERATION_READER,
@@ -290,6 +304,18 @@ export function postingOperationReaderFloors(
     declared.push(LINE_STOCK_HOLD_OPERATION_READER);
   if (hasLineStockTakeIn(revision))
     declared.push(LINE_STOCK_TAKE_IN_OPERATION_READER);
+  // BOOKING-EDGES-1: a lower runtime would let a refused move through.
+  if (declaresMoveConditions(revision))
+    declared.push(MOVE_CONDITION_OPERATION_READER);
+  // GREEN-TAG-1: a lower runtime would release a record whose lines failed,
+  // or make a step and leave out the record it opens.
+  if (declaresOwnWorkConditions(revision))
+    declared.push(OWN_WORK_CONDITION_OPERATION_READER);
+  // FACTS-1: a lower runtime would close a record whose linked work is open.
+  if (declaresRecordFacts(revision))
+    declared.push(RECORD_FACT_OPERATION_READER);
+  if (declaresOpenedRecords(revision))
+    declared.push(OPENED_RECORD_OPERATION_READER);
   // CANCEL-EFFECTS-1: a runtime below rung 131 would let a cancelling move
   // leave the record's bookings open.
   if (declaresCancellingMoves(revision))
@@ -319,6 +345,12 @@ export function postingOperationReaderFloors(
   // ONE-DOOR-1: a runtime below rung 173 knows no approval that covers a step.
   if (declaresApprovedLinkedStep(revision))
     declared.push(LINKED_STEP_APPROVAL_OPERATION_READER);
+  // BOOKING-EDGES-1: a runtime below rung 187 would let go of a kept record.
+  if (declaresKeptLink(revision))
+    declared.push(LINKED_STEP_KEEPS_OPERATION_READER);
+  // STEPS-1: a runtime below rung 191 reads one step of a list.
+  if (declaresStepList(revision))
+    declared.push(LINKED_STEP_LIST_OPERATION_READER);
   // LINK-SET-LATER S1: a runtime below rung 106 cannot read a set operation.
   if (declaresSetRelation(revision))
     declared.push(SET_RELATION_OPERATION_READER);

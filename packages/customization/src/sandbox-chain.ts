@@ -51,6 +51,7 @@ export function compileChain(
       chain: request.chain.slice(0, length),
       parent,
       ...(request.historical ? { historical: true } : {}),
+      ...(request.recorded ? { recorded: true } : {}),
       ...(request.stepProfiles?.[steps.length]
         ? { compilerSemanticProfileVersion: request.stepProfiles[steps.length] }
         : {}),

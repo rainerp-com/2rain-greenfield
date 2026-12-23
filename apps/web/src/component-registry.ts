@@ -193,7 +193,7 @@ import {
   isRecordLine,
   lineRemovalWords,
   type LineRecord,
-} from './line-record.js';
+} from './surface-composition.js';
 import { randomUUID } from 'node:crypto';
 
 import {

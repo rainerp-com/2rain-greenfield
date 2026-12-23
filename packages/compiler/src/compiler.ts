@@ -211,6 +211,11 @@ import { timeClockDeclarationProblem } from '../../canonical-model/src/time-cloc
 import { workLogDeclarationProblem } from '../../canonical-model/src/work-log.js';
 import { stockCostDeclarationProblem } from '../../canonical-model/src/stock-cost.js';
 import { linkedStepProblem } from './linked-step-admission.js';
+import { guardableMachineIds } from './workflows.js';
+import { openedStagesProblem } from '../../canonical-model/src/opened-stages.js';
+import { pairWaits } from '../../canonical-model/src/record-hold.js';
+import { moveConditionProblem } from '../../canonical-model/src/move-condition.js';
+import { openedRecordsProblem } from '../../canonical-model/src/opened-record.js';
 import {
   compileLiteralFormulaRules,
   FORMULA_RULE_PAYLOAD_VERSION,
@@ -1071,6 +1076,79 @@ function compileApplicationInternal(
             meaningProblem.subject,
           ),
           rule: meaningProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // BOOKING-EDGES-1: a move's condition is one the state writer can decide.
+  const conditionProblem = moveConditionProblem(
+    packageRevision,
+    guardableMachineIds(packageRevision),
+  );
+  if (conditionProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.stateMachines.transitions.conditions',
+            conditionProblem.subject,
+          ),
+          rule: conditionProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // GREEN-TAG-1: a step opens only a record that can be made whole.
+  const openedProblem = openedRecordsProblem(packageRevision);
+  if (openedProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.operations.opens',
+            openedProblem.subject,
+          ),
+          rule: openedProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // GREEN-TAG-1 (review B1): what was settled is never edited afterwards.
+  const openedStages = openedStagesProblem(packageRevision);
+  if (openedStages)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.operations.precondition',
+            openedStages.subject,
+          ),
+          rule: openedStages.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // BOOKING-EDGES-1: no record waits for one that waits for it. A design with
+  // only the older guard rules may be live: Customize refuses a new one, and
+  // the compiler does not stop that company's other changes.
+  const mutualWait = pairWaits(packageRevision).find((one) => !one.older);
+  if (mutualWait)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.stateMachines.transitions',
+            mutualWait.subject,
+          ),
+          rule: mutualWait.rule,
         },
       ],
       maximumDiagnostics,

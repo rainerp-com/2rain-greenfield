@@ -32,9 +32,9 @@ export const TIME_TOTAL_QUERY_READER = 21;
  * LINE-HOST-1: query catalog reader rung. A get carries a total of the time
  * clocked on the record's own LINES (a total of totals over the lines, which
  * only clocked time may be). An older reader does not know that shape and is
- * refused by the floor. Above every family's rung at its base (184).
+ * refused by the floor. Above every family's rung at its base (191).
  */
-export const LINE_TIME_TOTAL_QUERY_READER = 185;
+export const LINE_TIME_TOTAL_QUERY_READER = 192;
 
 /** The compiled `source` of a total over clocked time. */
 export const TIME_TOTAL_SOURCE = 'timeEntries' as const;

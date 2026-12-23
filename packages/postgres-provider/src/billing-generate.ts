@@ -1,3 +1,7 @@
+import {
+  billedPeriodWords,
+  type BilledUse,
+} from '../../canonical-model/src/billed-period.js';
 import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
@@ -2221,6 +2225,7 @@ class ChargesPreviewed extends Error {
   constructor(
     charges: readonly {
       readonly plan: ReturnType<typeof billingPlansIn>[number];
+      readonly reviewed?: { readonly period?: BilledUse | undefined };
       readonly set:
         | { readonly status: 'nothingDue' }
         | {
@@ -2276,15 +2281,23 @@ class ChargesPreviewed extends Error {
           })
         : [],
     );
-    const rows = charges.flatMap(({ plan, set, reasons }) =>
+    const rows = charges.flatMap(({ plan, set, reviewed, reasons }) =>
       set.status === 'draft'
         ? set.lines.map((line) => {
             total += BigInt(line.cents);
             const zone = plan.bindings!.agreedInterval!.zone;
+            // BOOKING-EDGES-1 (N5): time charged by use says when it was out,
+            // beside what was agreed. Words only: the amount is the quote's.
+            const timed =
+              plan.components.find((c) => c.id === line.componentId)?.kind ===
+              'time';
             return [
               plan.id,
-              wallTime(line.periodStart, zone),
-              wallTime(line.periodEnd, zone),
+              ...billedPeriodWords(
+                line,
+                timed ? reviewed?.period : undefined,
+                (instant) => wallTime(instant, zone),
+              ),
               `${line.currency} ${centsText(BigInt(line.cents))}`,
               ...(withdrawn.length ? ['Added'] : []),
               ...(explained ? [reasons.get(reasonKey(line)) ?? ''] : []),

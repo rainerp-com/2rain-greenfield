@@ -247,13 +247,16 @@ function lifecyclePhrase(member: { readonly kind: string }): string | null {
     readonly transitions?: readonly unknown[];
     readonly meanings?: readonly unknown[];
     readonly stock?: unknown;
+    readonly editableIn?: readonly unknown[];
   };
   if ((m.states?.length ?? 0) + (m.transitions?.length ?? 0) > 0) return null;
   if (m.meanings?.length)
     return m.stock === undefined
       ? 'Says what actions mean'
       : 'Says what actions mean and what they do to held stock';
-  return m.stock === undefined ? null : 'Changes what actions do to held stock';
+  if (m.stock === undefined)
+    return m.editableIn ? 'Opens more stages for editing' : null;
+  return 'Changes what actions do to held stock';
 }
 
 /** UNIT-STOCK-2: a booking role's stock setting, or null for its Tasks. */
@@ -264,6 +267,16 @@ function slotStockPhrase(member: { readonly kind: string }): string | null {
   return choices.stock === null
     ? 'Stops moving stock with a booking role'
     : 'Moves stock with a booking role';
+}
+
+/** BOOKING-EDGES-1: which dates a role's Hold starts from; or null. */
+function slotPeriodPhrase(member: { readonly kind: string }): string | null {
+  if (member.kind !== 'addBookingSlotTasks') return null;
+  const choices = (member as { readonly choices?: object }).choices;
+  if (!choices || !('period' in choices)) return null;
+  return choices.period === null
+    ? 'Stops taking the hours of a booking role from the record'
+    : 'Takes the hours of a booking role from the record’s dates';
 }
 
 /** UNIT-EXCHANGE-1: a booking role's exchange, or null for its other choices. */
@@ -278,10 +291,18 @@ function slotExchangePhrase(member: { readonly kind: string }): string | null {
 
 /** LINKED-STEP-MOVE-2 (review N2): a member that takes a step off says so. */
 function linkedStepPhrase(member: { readonly kind: string }): string | null {
-  return member.kind === 'addLinkedStep' &&
-    (member as { readonly remove?: unknown }).remove === true
-    ? 'Takes off a linked step between records'
-    : null;
+  if (member.kind !== 'addLinkedStep') return null;
+  const { remove, opens, operation } = member as {
+    readonly remove?: unknown;
+    readonly opens?: unknown;
+    readonly operation?: unknown;
+  };
+  // GREEN-TAG-1: a step that opens a record of another type.
+  if (opens) return 'Makes a step open a linked record';
+  if (remove !== true) return null;
+  return operation
+    ? 'Stops a step from opening a linked record'
+    : 'Takes off a linked step between records';
 }
 
 /** INVOICE-WORDS-1: words on a live button add no button and bill nothing. */
@@ -301,6 +322,7 @@ export function changeMemberTitle(member: { readonly kind: string }): string {
   const phrase =
     lifecyclePhrase(member) ??
     slotStockPhrase(member) ??
+    slotPeriodPhrase(member) ??
     slotExchangePhrase(member) ??
     linkedStepPhrase(member) ??
     wordsPhrase(member) ??

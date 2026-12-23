@@ -966,6 +966,30 @@ export function validateSurfaceCompositions(
             surface.surfaceId,
             'only reference inputs default from a declared record field',
           );
+        // BOOKING-EDGES-1: an interval starts from two dates the page's own
+        // record read shows.
+        if (input.periodFrom) {
+          const dated = new Set(
+            (
+              (model as { dateTimeFields?: readonly { fieldId: string }[] })
+                .dateTimeFields ?? []
+            ).map((field) => field.fieldId),
+          );
+          const { start, end } = input.periodFrom;
+          if (
+            input.type !== 'interval' ||
+            start === end ||
+            ![start, end].every(
+              (field) =>
+                dated.has(field) &&
+                fieldsFor(surface.dataSource.targetId).has(field),
+            )
+          )
+            fail(
+              surface.surfaceId,
+              'only an interval input starts from two date-and-time fields the record page reads',
+            );
+        }
         if (input.defaultFrom?.source === 'selected') {
           const from = input.defaultFrom;
           const dataset = children.get(

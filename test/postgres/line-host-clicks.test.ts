@@ -1,4 +1,4 @@
-// postgres-suite: postgres-287 (estimate 170 s)
+// postgres-suite: postgres-301 (estimate 180 s)
 /**
  * LINE-HOST-1 by clicking, in a real browser on the running application: a
  * person opens one line from its record, clocks in there, writes what they
@@ -19,7 +19,7 @@ import {
   TASK_PARENT,
   TOOL,
 } from '../helpers/line-host-fixture.js';
-import { task } from '../helpers/three-in-one.js';
+import { move, task } from '../helpers/three-in-one.js';
 import { timeWorld } from '../helpers/time-clock-world.js';
 
 test('Ana opens a task from the job, clocks in there, writes what was done, and the job shows the hours', async () => {
@@ -126,6 +126,18 @@ test('Ana opens a task from the job, clocks in there, writes what was done, and 
 
     await list('Job');
     assert.match(await o.text(), /6\.50/u, 'the list does not show the hours');
+
+    // An action of the line with a step of its own: Start clocks in whoever
+    // presses it, on this line.
+    await o.visit(address);
+    await move(o, 'Start');
+    await o.visit(address);
+    assert.match(
+      await page.locator('body').innerText(),
+      /Clocked in · Paint the frame/u,
+      'the action of the line did not clock the person in on it',
+    );
+    await w.settle();
 
     // A line without any block has the same way in and back.
     await list('Tool');

@@ -1,0 +1,19 @@
+{
+  "packet": "GREEN-TAG-1",
+  "rationale": {
+    "unobserved": "GREEN-TAG-1 adds optional keys that no first-party definition carries; absent stays absent, so every recorded definition keeps its bytes. An operation's opens (the one record a confirmed step also opens: its links, what is copied, which lines, its first moves) is set only by the addLinkedStep member; its execution evidence is test/postgres/returned-unit-rules.test.ts (one record per return, all or nothing, only the failed lines) and test/postgres/returned-unit-check.test.ts and returned-unit-repair.test.ts (the same by clicks). The three further kinds of a transition's conditions (linesIn with whenFieldId and whenNone, partsTaken, clocksStopped) are set only by the guardMove member; the same three files execute them, and test/unit/returned-unit.test.ts proves that form and assistant draft the same members and that what cannot run is refused before publish."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].opens.$presence",
+    "authoredLanguage:$.operations[].opens.header.$presence",
+    "authoredLanguage:$.operations[].opens.lines.$presence",
+    "authoredLanguage:$.operations[].opens.lines.of",
+    "authoredLanguage:$.operations[].opens.lines.through.$presence",
+    "authoredLanguage:$.operations[].opens.lines.where.$presence",
+    "authoredLanguage:$.operations[].opens.links[].to",
+    "authoredLanguage:$.operations[].opens.moves.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].conditions[].whenFieldId.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].conditions[].whenNone",
+    "authoredLanguage:$.stateMachines[].transitions[].conditions[].whenNone.$presence"
+  ]
+}
