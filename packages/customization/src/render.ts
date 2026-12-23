@@ -23,6 +23,7 @@ import {
   otherAmounts,
 } from './priced-bill-copies.js';
 import { emptyStockLinks } from './booking-slot-stock.js';
+import { approvedStepSentences } from './approved-step-words.js';
 import { relationLabels } from './relation-labels.js';
 import { formulaText } from './formula-text.js';
 import type { DerivedValueTerm } from './derived-value.js';
@@ -3075,6 +3076,8 @@ export function approvalSentences(
       lines.push(
         `${name}: it waits for a signature and for an approval. Get the signature first, then ask for the approval: a document made after the approval ends it, and it must be asked for again.`,
       );
+  // ONE-DOOR-1: an approval that now covers a linked step says so.
+  lines.push(...approvedStepSentences(from, to));
   return lines;
 }
 

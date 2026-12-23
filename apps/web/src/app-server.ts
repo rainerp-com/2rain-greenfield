@@ -1545,7 +1545,18 @@ async function handleRequest(
               : 'invalid';
           return renderRecordApprovals(
             view,
-            await approvalGateway.worklist(view),
+            await nameApprovalSteps(
+              await approvalGateway.worklist(view),
+              (entityId, recordId, company) =>
+                recordDisplayName(
+                  view,
+                  readCompiledSurfaceManifest(view).surfaces,
+                  gateways,
+                  entityId,
+                  recordId,
+                  company,
+                ),
+            ),
             outcome,
           );
         },
@@ -2845,6 +2856,9 @@ function writeHtml(
       : gzipSync(result.html, { level: 6 }),
   );
 }
+import { nameApprovalSteps } from './approval-linked-step.js';
+import { recordDisplayName } from './record-display-name.js';
+import { readCompiledSurfaceManifest } from './surface-contract.js';
 import { assistantCompany } from './surface-runtime.js';
 export { assistantCompany, type AssistantCompany } from './surface-runtime.js';
 export type { FormFillEndpoint } from './form-fill.js';

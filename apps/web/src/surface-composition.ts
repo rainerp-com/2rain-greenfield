@@ -218,6 +218,12 @@ import {
   type RecordApprovalGateway,
   type RecordApprovalRequest,
 } from '../../../packages/runtime/src/record-approvals.js';
+import {
+  nameApprovalSteps,
+  recordApprovalSteps,
+  recordApprovalStepRefusal,
+} from './approval-linked-step.js';
+import { recordDisplayName } from './record-display-name.js';
 
 /**
  * NARROW-SCREENS-1, BATCH-254: the rows a person reads before Confirm. A
@@ -1370,6 +1376,18 @@ export async function loadSurfaceComposition(
     : null;
   const approvals = await gateways.recordApprovals
     ?.history(view, { ...record, companyId: scope })
+    .then((requests) =>
+      nameApprovalSteps(requests, (entityId, recordId, company) =>
+        recordDisplayName(
+          view,
+          readCompiledSurfaceManifest(view).surfaces,
+          gateways,
+          entityId,
+          recordId,
+          company,
+        ),
+      ),
+    )
     .catch(() => 'failed' as const);
   if (approvals !== undefined) data.approvals = approvals;
   if (gateways.taskJournal && journalsCanExist(surface)) {
@@ -2844,7 +2862,7 @@ export function renderCompositionChildren(
                     ' data-record-approval-decide',
                   )
                 : '';
-              return `<li><strong>${h(recordApprovalLabel(operations, request))}</strong> <span class="composition-business-status" data-status-role="${decision.role}">${decision.label}</span><dl class="record-fields">${recordApprovalTarget(request)}${recordApprovalFacts(request, fieldLabels)}</dl>${request.decisionReason ? `<div>${h(request.decisionReason)}</div>` : ''}${recordApprovalDecider(request)}${decide}</li>`;
+              return `<li><strong>${h(recordApprovalLabel(operations, request))}</strong> <span class="composition-business-status" data-status-role="${decision.role}">${decision.label}</span><dl class="record-fields">${recordApprovalTarget(request)}${recordApprovalFacts(request, fieldLabels)}</dl>${view && request.status !== 'DECLINED' && request.status !== 'CONSUMED' ? recordApprovalSteps(operations, request, (id) => recordTypeLabel(view, id)) : ''}${request.decisionReason ? `<div>${h(request.decisionReason)}</div>` : ''}${recordApprovalDecider(request)}${decide}</li>`;
             })
             .join('')}</ul></section>`,
     );
@@ -3088,6 +3106,14 @@ function resourceLabel(view: RequestRuntimeView, entityId: string): string {
       surfaceSourceEntityId(view, candidate) === entityId,
   );
   return page ? ownerLabel(page) : 'unit';
+}
+/** The same, for a sentence about any linked record type. */
+export function recordTypeLabel(
+  view: RequestRuntimeView,
+  entityId: string,
+): string {
+  const label = resourceLabel(view, entityId);
+  return label === 'unit' ? 'linked record' : label;
 }
 const bookingZone = (data: CompositionData) =>
   data.bookings?.status === 'ready' ? data.bookings.zone : null;
@@ -7552,9 +7578,10 @@ export function recordApprovalForm(
       ?.approval?.requesterMayDecide ??
     false;
   const replacement = request.status === 'APPROVED';
+  const stepRefusal = recordApprovalStepRefusal(request);
   const buttons = `${
-    request.valuesHidden
-      ? `<p data-approval-read-required>${h(approvalReadSentence(request, requesterMayDecide))}</p>`
+    request.valuesHidden || stepRefusal
+      ? `<p data-approval-read-required>${h(stepRefusal ?? approvalReadSentence(request, requesterMayDecide))}</p>`
       : `<button name="decision" value="APPROVED">${replacement ? 'Replace approval' : 'Approve'}</button>`
   }${replacement ? '' : '<button name="decision" value="DECLINED">Decline</button>'}`;
   return `<form method="post" action="/?recordApprovals"${attribute}><input type="hidden" name="approvalId" value="${h(request.approvalId)}"><label>Reason <textarea name="reason" required maxlength="1000"></textarea></label>${buttons}</form>`;

@@ -725,6 +725,11 @@ export interface LinkedStepPreview {
   readonly moveLines?: readonly LinkedMoveReviewLine[];
   /** Present only when every step can run: the reviewed `linkedSteps`. */
   readonly linkedSteps?: readonly (ReviewedLinkedStep | ReviewedLinkedMove)[];
+  /**
+   * ONE-DOOR-1: the move itself needs an approval and none covers the record
+   * and its step as they are now. No `linkedSteps`, so no token.
+   */
+  readonly needsApproval?: true;
 }
 
 /**
@@ -1662,6 +1667,7 @@ export class SemanticOperationGateway {
       expectedRevision: review.expectedRevision,
       lines: review.lines,
       moveLines: lines,
+      ...(review.needsApproval ? { needsApproval: true as const } : {}),
     };
   }
 
@@ -3886,12 +3892,14 @@ export function assertPinnedOperationDefinition(
       (value.effect as { cancels?: unknown }).cancels !== true
     )
       throw invalid('a cancelling move is malformed');
-    // LINKED-STEP S1: a declared step is closed and fully typed; S1 refuses a
-    // step on a move that also needs an approval.
+    // LINKED-STEP S1: a declared step is closed and fully typed. ONE-DOOR-1:
+    // on a move that needs an approval it is part of what is approved; with
+    // values to enter as well it is still refused, as at compile.
     if (
       Object.hasOwn(value.effect, 'linkedSteps') &&
       (!CompiledLinkedSteps.safeParse(value.effect.linkedSteps).success ||
-        Object.hasOwn(value.effect, 'approval'))
+        (isRecord(value.effect.approval) &&
+          Object.hasOwn(value.effect.approval, 'argumentFieldIds')))
     )
       throw invalid('a linked step is malformed');
     // X30-APPROVAL-BLOCK: a declared approval is closed and fully typed; a

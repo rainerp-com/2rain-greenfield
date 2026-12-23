@@ -276,6 +276,7 @@ import {
   stagedChangeApplication,
   gateChangeApproval,
   requesterNarrowing,
+  withOwnApproval,
 } from './move-approval.js';
 import { assertRecordStateMove } from './record-state-move.js';
 
@@ -1966,36 +1967,50 @@ export class PostgresModuleRuntimeInterpreter
       request.context,
       async (client) => {
         const storage = await this.#loadPinnedStorageTarget(client, request);
-        return previewLinkedSteps(
+        // LINKED-STEP-MOVE-2: the very call the confirm makes, undone at
+        // once, so the review and the confirm cannot disagree about which
+        // decision counts and the review never uses one up.
+        const stands = async (
+          definition: RegisteredTransitionOperationDefinition,
+          recordId: string,
+          expectedRevision: number,
+          company: string | null,
+        ) => {
+          await client.query('SAVEPOINT linked_move_approval');
+          const covered = await withModuleRuntimeRole(client, () =>
+            consumeMoveApproval(
+              client,
+              storage,
+              requiredEntity(storage, definition.effect.entity.targetId),
+              {
+                view: request.view,
+                definition,
+                input: { recordId, expectedRevision },
+              },
+              recordId,
+              company,
+            ),
+          );
+          await client.query('ROLLBACK TO SAVEPOINT linked_move_approval');
+          return covered;
+        };
+        const review = await previewLinkedSteps(
           client,
           storage,
           request,
           (run) => withModuleRuntimeRole(client, run),
-          // LINKED-STEP-MOVE-2: the very call the confirm makes, undone at
-          // once, so the review and the confirm cannot disagree about which
-          // decision counts and the review never uses one up.
-          async (target, recordId, expectedRevision, company) => {
-            await client.query('SAVEPOINT linked_move_approval');
-            const stands = await withModuleRuntimeRole(client, () =>
-              consumeMoveApproval(
-                client,
-                storage,
-                requiredEntity(
-                  storage,
-                  target.definition.effect.entity.targetId,
-                ),
-                {
-                  view: request.view,
-                  definition: target.definition,
-                  input: { recordId, expectedRevision },
-                },
-                recordId,
-                company,
-              ),
-            );
-            await client.query('ROLLBACK TO SAVEPOINT linked_move_approval');
-            return stands;
-          },
+          (target, ...record) => stands(target.definition, ...record),
+        );
+        // ONE-DOOR-1: the same question for the move itself.
+        return withOwnApproval(
+          review,
+          !request.definition.effect.approval ||
+            (await stands(
+              request.definition,
+              request.recordId,
+              review.expectedRevision,
+              request.company,
+            )),
         );
       },
     );

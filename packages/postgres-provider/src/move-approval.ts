@@ -37,6 +37,9 @@ import type {
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import { operationRoleNarrowing } from './current-policy.js';
+import { approvedSteps } from './approval-linked-step.js';
+import type { CompiledLinkedStep } from '../../canonical-model/src/linked-step.js';
+import type { LinkedStepPreview } from '../../runtime/src/semantic-operation-gateway.js';
 
 type StorageEntity = StorageTargetPayloadV1['entities'][number];
 
@@ -222,6 +225,13 @@ export function approvalArgumentsDigest(
   kind: 'move' | 'change',
   input: unknown,
   resolvedDateTimes?: Readonly<Record<string, unknown>>,
+  /**
+   * ONE-DOOR-1 (b): the compiled steps the move also does. They are part of
+   * what is approved; a move without one keeps its bytes. The reviewed
+   * `linkedSteps` input is the presser's own review (the linked record's
+   * revision and outcome), checked by the step itself, so it is not bound.
+   */
+  steps: readonly CompiledLinkedStep[] = [],
 ): string {
   const value =
     input && typeof input === 'object' && !Array.isArray(input)
@@ -229,7 +239,9 @@ export function approvalArgumentsDigest(
           Object.entries(input as Record<string, unknown>).filter(
             ([key]) =>
               kind === 'change' ||
-              (key !== 'recordId' && key !== 'expectedRevision'),
+              (key !== 'recordId' &&
+                key !== 'expectedRevision' &&
+                !(steps.length && key === 'linkedSteps')),
           ),
         )
       : {};
@@ -241,6 +253,7 @@ export function approvalArgumentsDigest(
       ...(resolvedDateTimes && Object.keys(resolvedDateTimes).length
         ? { resolvedDateTimes }
         : {}),
+      ...(steps.length ? { linkedSteps: steps } : {}),
       kind,
       version: ARGUMENTS_VERSION,
     } as never),
@@ -327,7 +340,12 @@ export async function consumeMoveApproval(
       image.company,
       request.definition.operationId,
       request.definition.effect.transition.targetId,
-      approvalArgumentsDigest('move', request.input, request.resolvedDateTimes),
+      approvalArgumentsDigest(
+        'move',
+        request.input,
+        request.resolvedDateTimes,
+        approvedSteps(request.definition),
+      ),
       request.view.release.releaseId,
       request.view.pointer.fence,
       image.digest,
@@ -479,4 +497,19 @@ export async function gateChangeApproval(
   )
     return { outcome };
   throw new Error('a change approval returned no outcome');
+}
+
+/**
+ * ONE-DOOR-1 (b): the review of a move that needs an approval itself. With
+ * none that covers the record and its step as they are, the review says so and
+ * carries no reviewed steps, so no token is made; the confirm asks again.
+ */
+export function withOwnApproval(
+  review: LinkedStepPreview,
+  stands: boolean,
+): LinkedStepPreview {
+  if (stands) return review;
+  const { linkedSteps, ...told } = review;
+  void linkedSteps;
+  return { ...told, needsApproval: true };
 }
