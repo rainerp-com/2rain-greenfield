@@ -250,7 +250,10 @@ test('goods that went back keep their supplier and their part until they are cre
       ]);
       await finish(w, bought);
       const sent = await w.draftReturn(bought, [{ quantity: '2' }]);
-      await w.confirm(sent.id, op.sendBack);
+      const key = randomUUID();
+      const looked = await w.review(sent.id, op.sendBack);
+      const first = await w.post(looked, op.sendBack, key);
+      assert.equal(first.outcome, 'succeeded');
       await w.confirm(await w.draftAgain(sent, bought, '2'), op.takeBack);
       for (const none of await bothOf(p)) assert.deepEqual(none, []);
       const words = mergeEffects(
@@ -264,6 +267,11 @@ test('goods that went back keep their supplier and their part until they are cre
       );
       await merge(PART, p.part, p.other);
       await w.agree('after the merge');
+      // The same press again, its answer lost: what it did, and nothing more.
+      const settled = await w.balances();
+      const retried = await w.post(looked, op.sendBack, key);
+      assert.deepEqual(retried.trust, first.trust);
+      assert.deepEqual(await w.balances(), settled);
       const late = await w.draftReturn(bought, [{ quantity: '1' }]);
       const before = await w.balances();
       await assert.rejects(
