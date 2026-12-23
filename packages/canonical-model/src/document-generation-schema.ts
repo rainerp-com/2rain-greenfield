@@ -215,12 +215,10 @@ export interface DocumentGenerationRelationLines {
   readonly words?: DocumentGenerationLineWords | undefined;
   /**
    * EVERY-LINKED-1: the line is billed in shares of its amount (bill-share.ts):
-   * up to the percent typed on the line, less what its live bills charge.
+   * up to the percent typed at the press, less what its live bills charge.
    */
   readonly share?:
     | {
-        /** A number of the line: bill up to this percent of its amount. */
-        readonly percentFieldId: string;
         /** An amount of the line: money agreed ahead, used in step. */
         readonly depositFieldId?: string | undefined;
         /** A text field of the invoice line: receives percent and amount. */
@@ -501,7 +499,6 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
             words,
             share: z
               .strictObject({
-                percentFieldId: canonicalId,
                 depositFieldId: canonicalId.optional(),
                 describeFieldId: canonicalId,
               })

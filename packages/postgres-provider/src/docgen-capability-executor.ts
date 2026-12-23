@@ -19,6 +19,7 @@ import {
   documentGenerationSchemas,
   type DocumentGenerationDeclaration,
 } from '../../canonical-model/src/document-generation.js';
+import { BILL_SHARES } from '../../canonical-model/src/bill-share.js';
 import { CanonicalIdSchema } from '../../canonical-model/src/schemas.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
@@ -72,6 +73,12 @@ const STALE =
   'Something changed on this record while you were raising it; try again.';
 const UNBOUND_REASON =
   'Raise requires a declared generation and its exact record';
+/** EVERY-LINKED-1: only such a button is told percents. */
+const billsShares = ({ target }: DocumentGenerationDeclaration): boolean =>
+  target.kind === 'bill' &&
+  target.lines.kind === 'relation' &&
+  target.lines.share !== undefined;
+
 const unbound = () =>
   Object.assign(new Error(UNBOUND_REASON), { code: 'DOCGEN_TARGET_INVALID' });
 /** A named refusal in a plain sentence (the press shows it to the person). */
@@ -259,12 +266,16 @@ function docgenExecutor(
         typeof i.recordId !== 'string' ||
         !('expectedRevision' in i) ||
         !Number.isSafeInteger(i.expectedRevision) ||
-        Object.keys(i).length !== 2 ||
+        Object.keys(i).some(
+          (key) => !['recordId', 'expectedRevision', BILL_SHARES].includes(key),
+        ) ||
         q.queryType !== 'get' ||
         q.legalEntityScope?.cardinality !== 'exactlyOne'
       )
         throw unbound();
       const generation = bind(r.definition.operationId, q.sourceEntityId);
+      if (Object.hasOwn(i, BILL_SHARES) && !billsShares(generation))
+        throw unbound();
       const source = entityOf(generation.sourceEntityId);
       const recordId = i.recordId;
       // D2: the company is the source's STORED company, never an input.

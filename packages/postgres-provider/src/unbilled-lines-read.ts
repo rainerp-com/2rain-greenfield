@@ -36,8 +36,8 @@ import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operatio
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { storageOf } from './charge-so-far.js';
 import {
+  billedMinor,
   minorOf,
-  NO_SHARES,
   sharesOf,
   type LineShares,
 } from './billed-shares-read.js';
@@ -455,31 +455,35 @@ export function unbilledLinesRead(
         return false;
     return true;
   };
-  const linesInShares = (
+  /** Null when a bill or credit of these lines may not be read here. */
+  const linesInShares = async (
     view: RequestRuntimeView,
     company: string,
-    button: DocumentGenerationDeclaration,
-    recordId: string,
-  ) =>
-    reading(view, async (client, storage) =>
+    record: RecordKey,
+    lines: readonly { readonly recordId: string }[],
+  ) => {
+    const found = await reading(view, async (client, storage) =>
       sharesOf(
         client,
+        view,
+        storage,
         company,
-        billKeyPrefix(
-          button,
-          button.target as DocumentGenerationBillTarget,
-          recordId,
-        ),
+        lines.map((line) => line.recordId),
         new Set(
-          (
-            await billedNow(client, view, storage, company, {
-              entityId: button.sourceEntityId,
-              recordId,
-            })
-          ).flatMap((row) => (row.on ? [row.line_id] : [])),
+          (await billedNow(client, view, storage, company, record)).flatMap(
+            (row) => (row.on ? [row.line_id] : []),
+          ),
         ),
       ),
     );
+    return (await mayRead(
+      view,
+      company,
+      found.toldFrom.flatMap((id) => [getOf(id), listOf(id)]),
+    ))
+      ? found.bills
+      : null;
+  };
   return {
     /**
      * EVERY-LINKED-1: how much of each line is billed so far, for the page of
@@ -528,7 +532,13 @@ export function unbilledLinesRead(
           relationId,
           recordId,
         );
-        const billed = await linesInShares(view, company, button, recordId);
+        const billed = await linesInShares(
+          view,
+          company,
+          { entityId: sourceEntityId, recordId },
+          lines,
+        );
+        if (!billed) return null;
         const number = docgenLineNumberFieldId(lineEntityId);
         return lines.map((line, index) => {
           const deposit =
@@ -543,6 +553,7 @@ export function unbilledLinesRead(
               /\p{L}/u.test(value),
           )?.[1];
           return {
+            lineId: line.recordId,
             name: name ? String(name) : `Line ${String(index + 1)}`,
             currency:
               'code' in target.currency
@@ -550,7 +561,7 @@ export function unbilledLinesRead(
                 : cell(record, target.currency.fieldId),
             agreedMinor: minorOf(cell(line, amountFieldId)),
             depositMinor: deposit === null ? null : minorOf(deposit),
-            ...(billed.get(line.recordId) ?? NO_SHARES),
+            bills: billed.get(line.recordId) ?? [],
           };
         });
       } catch {
@@ -624,11 +635,12 @@ export function unbilledLinesRead(
         const { amountFieldId, share } =
           target.lines as DocumentGenerationRelationLines;
         if (share) {
-          const billed = await linesInShares(view, company, button, recordId);
+          const billed = await linesInShares(view, company, source, lines);
+          if (!billed) return { status: 'withheld' };
           const left = lines.reduce((sum, line) => {
-            const { issued, drafted } = billed.get(line.recordId) ?? NO_SHARES;
             const open =
-              minorOf(cell(line, amountFieldId)) - issued.minor - drafted.minor;
+              minorOf(cell(line, amountFieldId)) -
+              billedMinor(billed.get(line.recordId));
             return open > 0n ? sum + open : sum;
           }, 0n);
           if (left === 0n) return { status: 'none' };

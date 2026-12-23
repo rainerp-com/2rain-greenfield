@@ -1301,19 +1301,16 @@ function billProblem(
       return `${amount.label} keeps more than 2 decimals; invoices hold cents.`;
     if (bill.lines.share) {
       const { share, lock, copy } = bill.lines;
-      if (lock)
-        return `${lines.label} is billed in shares, so its lines stay open to edit while they are billed.`;
+      if (lock !== 'notIssued')
+        return `${lines.label} is billed in shares, so a line on an issued invoice must be locked: its agreed amount is what every share is a part of.`;
       if ((copy ?? []).some((m) => priceOperands.has(m.to)))
         return `${document.label} works out its own amounts, so a share of a line cannot be billed on it.`;
-      const percent = fieldOn(lines.entityId, share.percentFieldId);
       if (
-        !percent ||
-        percent.fieldType.kind !== 'exactDecimalFieldType' ||
-        percent.fieldType.scale > 4 ||
-        lineAmountCurrency(def, percent) ||
-        percent.fieldId === amount.fieldId
+        lineStockBindings(def).some(
+          ({ binding }) => binding.host.lines === billed.relationId,
+        )
       )
-        return `Choose a number of ${lines.label} with at most 4 decimals for the percent to bill up to.`;
+        return `${lines.label} takes from stock, so it is billed whole or by what was taken, not in shares.`;
       if (share.depositFieldId !== undefined) {
         const deposit = amountIn(share.depositFieldId);
         if (typeof deposit === 'string') return deposit;

@@ -79,13 +79,11 @@ const lineSource = z.discriminatedUnion('kind', [
     copy: map.optional(),
     words: LineWordsSchema.optional(),
     /**
-     * EVERY-LINKED-1: billed in shares of `amount`, up to the `percent` typed
-     * on the line; `deposit` is an amount agreed ahead, used in step;
+     * EVERY-LINKED-1: billed in shares of `amount`, up to the percent typed at
+     * each press; `deposit` is an amount agreed ahead, taken off in step;
      * `describe` a text field of the invoice line that says the share.
      */
-    share: z
-      .strictObject({ percent: id, deposit: id.optional(), describe: id })
-      .optional(),
+    share: z.strictObject({ deposit: id.optional(), describe: id }).optional(),
     /** A7: refuse line edits while billed (`notOnInvoice`) or issued. */
     lock: z.enum(['notOnInvoice', 'notIssued']).optional(),
   }),

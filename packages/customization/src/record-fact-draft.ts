@@ -110,7 +110,7 @@ export function recordFactCondition(
 
 /** EVERY-LINKED-1: said wherever the rule stays, for lines and linked ones. */
 export const staysSentence = (type: string, linked: string): string =>
-  `And it stays so: while a ${type} is in the stage this leads to, or in one it can only come to from there, a ${linked} record that is not can no longer be added, reopened, brought back or linked to it, by anybody. The refusal says that the ${type} is finished, also to a person who may not read it. Take the ${type} back first. A ${type} finished before this rule keeps what it has.`;
+  `And it stays so: while a ${type} is in the stage this leads to, or in one it can only come to from there, a ${linked} record that is not can no longer be added, reopened, brought back or linked to it, by anybody. The refusal says that the ${type} is finished, also to a person who may not read it. Take the ${type} back first. One that was open before can still be corrected and finished.`;
 
 /** The sentence the form, the assistant and the approver read. */
 export function recordFactSentence(

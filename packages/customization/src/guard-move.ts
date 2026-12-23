@@ -1014,6 +1014,27 @@ export function moveConditionLines(from: Source, to: Source): string[] {
           }
     return found;
   };
+  /** EVERY-LINKED-1: an action into the same stage that does not look. */
+  const roundabout = (
+    source: Source,
+    one: { entityId: string; condition: MoveConditionDefinition },
+    key: string,
+  ) => {
+    if (!('stays' in one.condition) || !one.condition.stays) return '';
+    const [, end] = JSON.parse(key) as [string, string];
+    const others = (
+      (activeMachine(source, one.entityId)?.transitions ?? []) as Row[]
+    ).filter(
+      (move) =>
+        ref(move.toState) === end &&
+        !((move.conditions ?? []) as MoveConditionDefinition[]).some(
+          (c) => JSON.stringify(c) === JSON.stringify(one.condition),
+        ),
+    );
+    return others.length
+      ? ` ${others.map((move) => `“${String(move.label)}”`).join(' and ')} on ${entityLabel(source, one.entityId)} leads to the same stage and does not look, so an unfinished one can still stand there.`
+      : '';
+  };
   const before = listed(from);
   const said = (one: { actions: string[]; itself: string[] } | undefined) =>
     JSON.stringify([one?.actions, one?.itself]);
@@ -1035,7 +1056,8 @@ export function moveConditionLines(from: Source, to: Source): string[] {
       ? [MUTUAL_WAIT_UNCHECKED]
       : [];
   const lines = [...listed(to)].flatMap(([key, one]) =>
-    said(before.get(key)) === said(one)
+    said(before.get(key)) === said(one) &&
+    roundabout(from, one, key) === roundabout(to, one, key)
       ? []
       : [
           moveConditionSentence(
@@ -1044,7 +1066,7 @@ export function moveConditionLines(from: Source, to: Source): string[] {
             one.actions,
             one.condition,
             one.itself,
-          ),
+          ) + roundabout(to, one, key),
         ],
   );
   return [...lines, ...unchecked];

@@ -1,0 +1,339 @@
+// postgres-suite: postgres-303 (estimate 170 s)
+/**
+ * EVERY-LINKED-1 on PostgreSQL: a job is closed only when every task that
+ * links to it is done, and it stays so. Also with checks as its own lines, by
+ * every way an open one could come onto a closed job, and at the same moment
+ * in both orders. What was open before the rule is not trapped.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+import pg from 'pg';
+
+import {
+  openCustomizeService,
+  startComposedApplication,
+} from '../../apps/api/src/composition-root.js';
+import { worldOver } from '../agent/agent-world.js';
+import { edgesOver } from '../helpers/booking-edges-world.js';
+import {
+  CHECK,
+  field,
+  JOB,
+  lineRule,
+  NS,
+  rule,
+  step,
+  TASK,
+  types,
+} from '../helpers/record-stays-fixture.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
+
+const FINISHED =
+  /^The Job record this Task record belongs to is finished, and it was finished only because every one on it was Done\. So one that is not cannot be added or reopened there now\. Nothing was changed\./u;
+
+test(
+  'a closed job keeps no open task and no open check, by any way',
+  { timeout: 1_200_000 },
+  async (t) => {
+    await withEphemeralPostgres(
+      'record-stays',
+      async ({ connection }) => {
+        const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
+        const options = { databaseUrl, tenantSlug: 'record-stays' };
+        const app = await startComposedApplication({ ...options, port: 0 });
+        const opened = await openCustomizeService(options);
+        try {
+          const ship = async (change: unknown) => {
+            const drafted = await opened.service.draft(change, 'visualBuilder');
+            assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
+            await opened.service.approve(drafted.patchId);
+            const activated = await opened.service.activate(drafted.patchId);
+            assert.equal(
+              activated.status,
+              'activated',
+              JSON.stringify(activated),
+            );
+          };
+          await ship(types);
+          await ship(step);
+          const world = worldOver(app.runtime, String(connection.database));
+          const revision = async (type: string, id: string) =>
+            (await world.read(type, id)).revision;
+          const job = async (name: string) =>
+            (await world.create(JOB, { name })).recordId;
+          const task = async (name: string, of?: string) =>
+            (await world.create(TASK, { name }, of ? { job: of } : {}))
+              .recordId;
+          const move = async (type: string, id: string, action: string) =>
+            world.invoke(`${type}_action_${action}`, {
+              recordId: id,
+              expectedRevision: await revision(type, id),
+            });
+          const done = async (name: string, of?: string) => {
+            const id = await task(name, of);
+            await move(TASK, id, 'start');
+            await move(TASK, id, 'finish');
+            return id;
+          };
+          const said = (run: Promise<unknown>) =>
+            run.then(
+              () => 'done',
+              (error: unknown) => (error as Error).message,
+            );
+          /** An action with a step of its own is reviewed, then confirmed. */
+          const pages = edgesOver(world as never);
+          const both = async (id: string) =>
+            pages.confirm(
+              TASK,
+              'reopen_both',
+              await pages.review(TASK, id, 'reopen_both'),
+            );
+          const stage = async (type: string, id: string) =>
+            String(
+              (await world.read(type, id)).values[
+                `${NS}:derived_state_field.machine.${type}`
+              ],
+            ).split(`state.${type}_`)[1];
+
+          // Before the rule: this job was closed with an open task on it.
+          const old = await job('Old job');
+          const oldTask = await task('Old task', old);
+          await move(JOB, old, 'close');
+          await ship(lineRule);
+          await ship(rule);
+
+          await t.test(
+            'an open task is named, with how many more; none at all does not block',
+            async () => {
+              const one = await job('Job 1');
+              const names = ['A', 'B', 'C', 'D', 'E'];
+              for (const name of names) await task(`Task ${name}`, one);
+              const answer = await said(move(JOB, one, 'close'));
+              assert.match(
+                answer,
+                /^Close is not possible now\. (?:Task Task [A-E] is Planned, ){2}Task Task [A-E] is Planned, and 2 more\. Every Task record that links to Job 1 must be Done\. Nothing was changed\.$/u,
+              );
+              assert.equal(await stage(JOB, one), 'open');
+              const empty = await job('Job 2');
+              assert.equal(await said(move(JOB, empty, 'close')), 'done');
+            },
+          );
+
+          await t.test(
+            'after it closed: made, reopened, brought back and stepped are refused; a finished one may come',
+            async () => {
+              const one = await job('Job 3');
+              const finished = await done('Task done', one);
+              const away = await task('Task away', one);
+              const at = await revision(TASK, away);
+              await world.invoke(`${TASK}_archive`, {
+                recordId: away,
+                expectedRevision: at,
+              });
+              await move(JOB, one, 'close');
+              assert.match(await said(task('Task late', one)), FINISHED);
+              assert.match(await said(move(TASK, finished, 'redo')), FINISHED);
+              assert.match(
+                await said(
+                  world.invoke(`${TASK}_restore`, {
+                    recordId: away,
+                    expectedRevision: at + 1,
+                  }),
+                ),
+                FINISHED,
+              );
+              assert.equal(await stage(TASK, finished), 'done');
+              // One stage on it is the same: the job came there by closing.
+              await move(JOB, one, 'invoice');
+              assert.match(await said(task('Task later', one)), FINISHED);
+              // A dropped job was never closed, and nobody asked it for more.
+              const dropped = await job('Job 4');
+              await move(JOB, dropped, 'drop');
+              assert.equal(await said(task('Task there', dropped)), 'done');
+            },
+          );
+
+          await t.test(
+            '"Reopen both" takes the job back in the same press; a task open before the rule is not trapped',
+            async () => {
+              const one = await job('Job 5');
+              const finished = await done('Task done', one);
+              await move(JOB, one, 'close');
+              await both(finished);
+              assert.equal(await stage(JOB, one), 'open');
+              assert.equal(await stage(TASK, finished), 'doing');
+
+              const noted = await world.invoke(`${TASK}_update`, {
+                recordId: oldTask,
+                expectedRevision: await revision(TASK, oldTask),
+                patch: { [field(`${TASK}_notes`)]: 'Still to do' },
+              });
+              assert.equal(noted.outcome, 'succeeded');
+              await move(TASK, oldTask, 'start');
+              await move(TASK, oldTask, 'finish');
+              assert.match(await said(move(TASK, oldTask, 'redo')), FINISHED);
+            },
+          );
+
+          await t.test(
+            'a check that is a line of the job: named when open, and not reopened once it is closed',
+            async () => {
+              const one = await job('Job 6');
+              const line = await world.create(
+                CHECK,
+                { line_number: '1', check: 'Brakes' },
+                { parent: one },
+              );
+              assert.match(
+                await said(move(JOB, one, 'close')),
+                /^Close is not possible now\. line 1 \(Brakes\) is To do\. Stage must be Passed\. Nothing was changed\.$/u,
+              );
+              await move(CHECK, line.recordId, 'pass');
+              await move(JOB, one, 'close');
+              assert.match(
+                await said(move(CHECK, line.recordId, 'fail')),
+                /^The Job record this Checks record belongs to is finished, and it was finished only because every one on it was Passed\./u,
+                'a check of a closed job was opened again',
+              );
+              await move(JOB, one, 'take_back');
+              assert.equal(
+                await said(move(CHECK, line.recordId, 'fail')),
+                'done',
+              );
+            },
+          );
+
+          await t.test(
+            'at the same moment, whichever comes first: never a closed job with an open task',
+            async () => {
+              const outcomes = new Set<string>();
+              for (let n = 0; n < 24; n += 1) {
+                const one = await job(`Race ${String(n)}`);
+                const finished = await done(`Race task ${String(n)}`, one);
+                // Each time one of them starts a little later than the other.
+                const after = (ms: number) =>
+                  new Promise((done) => setTimeout(done, ms));
+                const [closed, other] = await Promise.all([
+                  after(n % 4 < 2 ? 0 : 25 * (n % 3)).then(() =>
+                    said(move(JOB, one, 'close')),
+                  ),
+                  after(n % 4 < 2 ? 25 * (n % 3) : 0).then(() =>
+                    n % 2
+                      ? said(task(`New ${String(n)}`, one))
+                      : said(move(TASK, finished, 'redo')),
+                  ),
+                ]);
+                for (const answer of [closed, other])
+                  assert.doesNotMatch(
+                    String(answer),
+                    /deadlock|could not serialize|current transaction/iu,
+                  );
+                const isClosed = (await stage(JOB, one)) === 'closed';
+                const open = [closed, other].filter((x) => x === 'done').length;
+                assert.ok(
+                  !(isClosed && open === 2),
+                  `both went through: ${String(closed)} | ${String(other)}`,
+                );
+                outcomes.add(isClosed ? 'closed' : 'task');
+              }
+              assert.deepEqual([...outcomes].sort(), ['closed', 'task']);
+            },
+          );
+
+          await t.test(
+            'a task made while the job closes waits for it, and is then refused',
+            async () => {
+              const one = await job('Job 7');
+              const holder = new pg.Client({ connectionString: databaseUrl });
+              await holder.connect();
+              try {
+                const { rows } = await holder.query<{ name: string }>(
+                  `SELECT table_name AS name FROM information_schema.columns
+                    WHERE table_schema = 'north_star_module' AND column_name = 'record_id'`,
+                );
+                let table = '';
+                for (const { name } of rows)
+                  if (
+                    (
+                      await holder.query(
+                        `SELECT 1 FROM north_star_module."${name}" WHERE record_id=$1`,
+                        [one],
+                      )
+                    ).rowCount
+                  )
+                    table = `north_star_module."${name}"`;
+                const column = (
+                  await holder.query<{ name: string }>(
+                    `SELECT key AS name FROM ${table} j, jsonb_each_text(to_jsonb(j)) WHERE j.record_id=$1 AND value LIKE '%state.${JOB}_open'`,
+                    [one],
+                  )
+                ).rows[0]!.name;
+                // FIXTURE: Close, stopped between its write and its commit.
+                await holder.query('BEGIN');
+                await holder.query(
+                  `UPDATE ${table} SET "${column}" = '${NS}:state.${JOB}_closed', revision = revision + 1 WHERE record_id=$1`,
+                  [one],
+                );
+                const late = said(task('Task in between', one));
+                const first = await Promise.race([
+                  late,
+                  new Promise((done) => setTimeout(() => done('waits'), 700)),
+                ]);
+                assert.equal(first, 'waits');
+                await holder.query('COMMIT');
+                assert.match(await late, FINISHED);
+              } finally {
+                await holder.end();
+              }
+            },
+          );
+
+          await t.test(
+            'two people save two tasks of one open job at once',
+            async () => {
+              const one = await job('Job 8');
+              assert.deepEqual(
+                await Promise.all(
+                  ['x', 'y', 'z'].map((n) => said(task(`Task ${n}`, one))),
+                ),
+                ['done', 'done', 'done'],
+              );
+              const pair = await job('Job 9');
+              const two = await Promise.all([
+                done('Pair 1', pair),
+                done('Pair 2', pair),
+              ]);
+              await move(JOB, pair, 'close');
+              const answers = await Promise.all(
+                two.map((id) => said(both(id))),
+              );
+              for (const answer of answers)
+                assert.doesNotMatch(answer, /deadlock/iu, answers.join(' | '));
+              assert.equal(await stage(JOB, pair), 'open');
+            },
+          );
+
+          await t.test(
+            'without the rule, after a rollback, a task may come again',
+            async () => {
+              const one = await job(`Job ${randomUUID().slice(0, 4)}`);
+              await move(JOB, one, 'close');
+              assert.match(await said(task('Refused', one)), FINISHED);
+              await opened.service.rollback();
+              assert.equal(await said(task('Allowed', one)), 'done');
+            },
+          );
+        } finally {
+          await opened.close();
+          await app.close();
+        }
+      },
+      LINEAGE_INSTALL_VOLUME,
+    );
+  },
+);

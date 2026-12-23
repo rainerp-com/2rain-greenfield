@@ -2,21 +2,23 @@
 -- percent of its agreed amount, the rest left for later bills. Engine-neutral;
 -- no supplier name is written here. The figures are those of the press that
 -- drafted it and are never changed after (the forward trigger): the percent it
--- bills, the agreed amount it was worked out from, its amount, and its part of
+-- starts from and bills, the agreed amount it was worked out from, its amount, and its part of
 -- a deposit agreed for the line. A released row (withdrawn, or its item void)
 -- counts no more, so its share is free again.
 -- The three functions are 0262's text with the marked additions; their one
--- grant (EXECUTE of the reader, to the same role) is stated again.
+-- grant (EXECUTE of the reader, to the same role) is stated again. The one new
+-- function, open_item_shares_of, reads the same rows for the same role.
 ALTER TABLE platform.open_item_supplied_lines
   ADD COLUMN share_line_id uuid,
+  ADD COLUMN share_from numeric(7,4),
   ADD COLUMN share_percent numeric(7,4),
   ADD COLUMN share_agreed_minor bigint,
   ADD COLUMN share_minor bigint,
   ADD COLUMN share_deposit_agreed_minor bigint,
   ADD COLUMN share_deposit_minor bigint,
   ADD CONSTRAINT open_item_supplied_lines_share CHECK (
-    num_nonnulls(share_line_id, share_percent, share_agreed_minor, share_minor, share_deposit_agreed_minor, share_deposit_minor) = 0
-    OR (num_nonnulls(share_line_id, share_percent, share_agreed_minor, share_minor) = 4
+    num_nonnulls(share_line_id, share_from, share_percent, share_agreed_minor, share_minor, share_deposit_agreed_minor, share_deposit_minor) = 0
+    OR (num_nonnulls(share_line_id, share_from, share_percent, share_agreed_minor, share_minor) = 5
       AND num_nonnulls(share_deposit_agreed_minor, share_deposit_minor) IN (0, 2)
       AND share_percent BETWEEN 0 AND 100 AND share_minor > 0 AND share_minor <= share_agreed_minor
       AND coalesce(share_deposit_minor BETWEEN 0 AND share_deposit_agreed_minor, true)
@@ -32,8 +34,8 @@ LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
      AND NEW.quantity_line_id IS NOT DISTINCT FROM OLD.quantity_line_id
      AND NEW.origin_line_id IS NOT DISTINCT FROM OLD.origin_line_id
      AND NEW.quantity IS NOT DISTINCT FROM OLD.quantity AND NEW.amount_minor IS NOT DISTINCT FROM OLD.amount_minor
-     AND (NEW.share_line_id, NEW.share_percent, NEW.share_agreed_minor, NEW.share_minor, NEW.share_deposit_agreed_minor, NEW.share_deposit_minor)
-       IS NOT DISTINCT FROM (OLD.share_line_id, OLD.share_percent, OLD.share_agreed_minor, OLD.share_minor, OLD.share_deposit_agreed_minor, OLD.share_deposit_minor)
+     AND (NEW.share_line_id, NEW.share_from, NEW.share_percent, NEW.share_agreed_minor, NEW.share_minor, NEW.share_deposit_agreed_minor, NEW.share_deposit_minor)
+       IS NOT DISTINCT FROM (OLD.share_line_id, OLD.share_from, OLD.share_percent, OLD.share_agreed_minor, OLD.share_minor, OLD.share_deposit_agreed_minor, OLD.share_deposit_minor)
      AND (NEW.tenant_id, NEW.environment_id, NEW.legal_entity_id, NEW.item_id, NEW.line_id, NEW.line_revision,
           NEW.counterparty_id, NEW.currency, NEW.supplier, NEW.supply_key, NEW.sources, NEW.use_fences, NEW.invocation_id,
           NEW.supplied_at)
@@ -69,7 +71,7 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
     INSERT INTO platform.open_item_supplied_lines (tenant_id, environment_id, legal_entity_id, item_id, line_id,
         line_revision, counterparty_id, currency, supplier, supply_key, sources, use_fences, invocation_id, earned_through,
         consume_once, header_fence, hold, declaration_digest, quantity_line_id, origin_line_id, quantity, amount_minor,
-        share_line_id, share_percent, share_agreed_minor, share_minor, share_deposit_agreed_minor, share_deposit_minor)
+        share_line_id, share_from, share_percent, share_agreed_minor, share_minor, share_deposit_agreed_minor, share_deposit_minor)
       SELECT tenant, environment, (r->>'legalEntityId')::uuid, (r->>'itemId')::uuid, (r->>'lineId')::uuid,
         (r->>'lineRevision')::bigint, (r->>'counterpartyId')::uuid, r->>'currency', supplier, r->>'supplyKey',
         r->'sources', coalesce(r->'useFences', '[]'::jsonb), invocation,
@@ -79,7 +81,7 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
         coalesce((r->>'consumeOnce')::boolean, false), coalesce(r->'headerFence', '[]'::jsonb),
         CASE WHEN jsonb_typeof(r->'hold') = 'object' THEN r->'hold' END, r->>'declarationDigest',
         (r->>'quantityLineId')::uuid, (r->>'originLineId')::uuid, (r->>'quantity')::numeric, (r->>'amountMinor')::bigint,
-        (r->>'shareLineId')::uuid, (r->>'sharePercent')::numeric, (r->>'shareAgreedMinor')::bigint, (r->>'shareMinor')::bigint,
+        (r->>'shareLineId')::uuid, (r->>'shareFrom')::numeric, (r->>'sharePercent')::numeric, (r->>'shareAgreedMinor')::bigint, (r->>'shareMinor')::bigint,
         (r->>'shareDepositAgreedMinor')::bigint, (r->>'shareDepositMinor')::bigint
       FROM jsonb_array_elements(rows) r;
   EXCEPTION WHEN unique_violation THEN RAISE EXCEPTION 'openItem.supplyDuplicate'; END;
@@ -128,6 +130,16 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
   -- Rule 8: the live shares of a line, drafts and issued bills together, are
   -- never more than 100 %, than the agreed amount or than the agreed deposit
   -- of the share supplied now; at 100 % they are exactly the agreed amount.
+  -- Each share starts where the others end, so two presses that did not see
+  -- each other never both bill "up to 40 %".
+  IF EXISTS (SELECT FROM platform.open_item_supplied_lines n
+      WHERE (n.tenant_id, n.environment_id) = (tenant, environment) AND n.share_line_id IS NOT NULL
+        AND n.line_id IN (SELECT (r->>'lineId')::uuid FROM jsonb_array_elements(rows) r)
+        AND n.share_from <> (SELECT coalesce(sum(c.share_percent), 0) FROM platform.open_item_supplied_lines c
+          WHERE (c.tenant_id, c.environment_id, c.legal_entity_id, c.share_line_id)
+              = (n.tenant_id, n.environment_id, n.legal_entity_id, n.share_line_id)
+            AND c.released_at IS NULL AND c.line_id <> n.line_id)) THEN
+    RAISE EXCEPTION 'openItem.supplyShareMoved'; END IF;
   IF EXISTS (SELECT FROM platform.open_item_supplied_lines n
       CROSS JOIN LATERAL (SELECT sum(c.share_percent) AS percent, sum(c.share_minor) AS minor,
             sum(coalesce(c.share_deposit_minor, 0)) AS deposit
@@ -168,5 +180,19 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
     ORDER BY s.supplied_at, s.line_id
 $$;
 
+-- The live shares of source lines, of every supplier, button and kind of item.
+CREATE FUNCTION platform.open_item_shares_of(company uuid, lines uuid[])
+RETURNS TABLE(line_id uuid, item_id uuid, line_revision bigint, share_line_id uuid, issued boolean, share_percent numeric,
+  share_agreed_minor bigint, share_minor bigint, share_deposit_agreed_minor bigint, share_deposit_minor bigint)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT s.line_id, s.item_id, s.line_revision, s.share_line_id, s.issued_at IS NOT NULL, s.share_percent,
+         s.share_agreed_minor, s.share_minor, s.share_deposit_agreed_minor, s.share_deposit_minor
+    FROM platform.open_item_supplied_lines s
+    WHERE (s.tenant_id, s.environment_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())
+      AND s.legal_entity_id = company AND s.share_line_id = ANY(lines) AND s.released_at IS NULL
+    ORDER BY s.supplied_at, s.line_id
+$$;
+REVOKE ALL ON FUNCTION platform.open_item_shares_of(uuid, uuid[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.open_item_shares_of(uuid, uuid[]) TO north_star_runtime;
 REVOKE ALL ON FUNCTION platform.open_item_supplied_by_key_prefix(text, uuid, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.open_item_supplied_by_key_prefix(text, uuid, text) TO north_star_runtime;

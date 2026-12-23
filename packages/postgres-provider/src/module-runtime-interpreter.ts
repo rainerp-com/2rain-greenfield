@@ -329,7 +329,7 @@ import {
   type RecordHolder,
 } from './record-holds.js';
 import { unmetConditions, type ConditionNames } from './move-conditions.js';
-import { notWhileFinished } from './record-stays.js';
+import { notWhileFinished, outsideBefore } from './record-stays.js';
 import { ownClockOuts } from './record-finish.js';
 import { factCatalogs } from './record-facts.js';
 import { recordFactReads } from '../../canonical-model/src/record-fact.js';
@@ -10075,6 +10075,18 @@ async function executeMutationOnClient(
       : null;
   const orderedFor =
     ordering && (await lockOrderedForLine(client, storage, ordering));
+  // EVERY-LINKED-1: what was open on a finished record already is not trapped.
+  const outside =
+    definition.effect.kind === 'createRecordEffect'
+      ? []
+      : await outsideBefore(
+          client,
+          storage,
+          parsePinnedOperationCatalog(
+            request.view.projections.operation.payload,
+          ),
+          { entityId: entity.entityId, recordId: input.recordId },
+        );
   switch (definition.effect.kind) {
     case 'createRecordEffect':
       await insertRecord(
@@ -10210,6 +10222,7 @@ async function executeMutationOnClient(
       entity.entityId,
       input.recordId,
       definition.operationId,
+      outside,
     );
   if (definition.effect.kind !== 'createRecordEffect')
     await settleHeldLine(client, storage, entity, request, input);
@@ -10649,6 +10662,7 @@ async function requireStays(
   entityId: string,
   recordId: string,
   operationId?: string,
+  before?: Awaited<ReturnType<typeof outsideBefore>>,
 ): Promise<void> {
   const sentence = await notWhileFinished(
     client,
@@ -10656,6 +10670,7 @@ async function requireStays(
     parsePinnedOperationCatalog(catalog),
     { entityId, recordId, operationId },
     recordNames(client, storage, new Map(), new Set()),
+    before,
   );
   if (sentence)
     throw failure('MODULE_TRANSITION_GUARD_REFUSED', sentence, operationId);

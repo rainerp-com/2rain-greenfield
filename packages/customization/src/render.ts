@@ -3996,9 +3996,9 @@ const shareWords = (
   amountFieldId: string,
   named: (id: string) => string,
 ): string =>
-  `A line is billed in shares: up to the ${named(share.percentFieldId)} typed on it, of its ${named(amountFieldId)}, less what its bills charge already, to the cent, half a cent up. So a second press bills nothing more until that percent is raised, and at 100 % the bills are exactly the ${named(amountFieldId)}. More than 100 % is refused, and so is a line whose bills already charge more than it now comes to. Each ${document} line keeps the percent and the amounts it was made from, and says them in ${named(share.describeFieldId)}. To bill a share again, void its ${document}. ` +
+  `A line is billed in shares: at each press a person types up to which percent of its ${named(amountFieldId)} is billed, and the ${document} takes that much, less what the bills of the line charge already, to the cent, half a cent up. So the same press twice bills nothing more, and at 100 % the bills are exactly the ${named(amountFieldId)}. More than 100 % over all buttons and kinds of bill is refused. Each ${document} line keeps the percent and the amounts it was made from, and says them in ${named(share.describeFieldId)}. To bill a share again, void its ${document}; a credit note gives no share back.` +
   (share.depositFieldId
-    ? `The same part of the line's ${named(share.depositFieldId)} is worked out and kept with each bill, and the bill line says it. It does not lower the ${document}, its tax or what it posts: a person applies that much of the customer's payment to the ${document} after it is issued.`
+    ? ` The same part of the line's ${named(share.depositFieldId)} is kept with each bill as the deposit to take off it. It does not lower the ${document}, its tax or what it posts, and nothing is taken off by itself: a person applies that much of the customer's payment to the ${document} after it is issued, as a second step.`
     : '');
 
 /** INVOICE-WORDS-1: what each drafted line says, for the approver. */

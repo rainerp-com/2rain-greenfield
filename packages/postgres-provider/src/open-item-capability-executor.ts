@@ -4560,6 +4560,7 @@ export async function recordSuppliedLines(
       /** EVERY-LINKED-1 (0281): the share of one source line this line bills. */
       readonly share?: {
         readonly shareLineId: string;
+        readonly shareFrom: string;
         readonly sharePercent: string;
         readonly shareAgreedMinor: string;
         readonly shareMinor: string;

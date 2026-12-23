@@ -1,7 +1,4 @@
-import {
-  billedSoFar,
-  shareMoney,
-} from '../../../packages/canonical-model/src/bill-share.js';
+import { billedSoFar } from '../../../packages/canonical-model/src/bill-share.js';
 import type { LineShares } from '../../../packages/postgres-provider/src/billed-shares-read.js';
 import { escapeHtml } from './html.js';
 import {
@@ -433,8 +430,20 @@ export async function billedSharesPanel(
       target.lines.kind === 'relation' &&
       target.lines.share !== undefined,
   );
-  const panels: string[] = [];
+  const panels = new Map<string, string>();
   for (const button of buttons) {
+    // Every bill of a line is told once, whichever button made it.
+    const of = (button.target as { lines: object }).lines as {
+      relationId: string;
+      amountFieldId: string;
+      share: { depositFieldId?: string };
+    };
+    const told = JSON.stringify([
+      of.relationId,
+      of.amountFieldId,
+      of.share.depositFieldId,
+    ]);
+    if (panels.has(told)) continue;
     const lines = await gateway
       ?.shares?.(view, company, button, record.recordId)
       .catch(() => null);
@@ -444,13 +453,18 @@ export async function billedSharesPanel(
         ? `<ul>${lines
             .map(
               (line) =>
-                `<li><strong>${escapeHtml(line.name)}</strong>, agreed ${escapeHtml(`${line.currency ? `${line.currency} ` : ''}${shareMoney(line.agreedMinor)}`)}. ${escapeHtml(billedSoFar(line.currency, line.agreedMinor, line.issued, line.depositMinor, line.drafted))}</li>`,
+                `<li><strong>${escapeHtml(line.name)}</strong> ${billedSoFar(
+                  line,
+                )
+                  .map((one) => `<p>${escapeHtml(one)}</p>`)
+                  .join('')}</li>`,
             )
             .join('')}</ul>`
         : '<p>There is no line yet.</p>';
-    panels.push(
-      `<section class="panel" aria-label="Billed so far"><h2>Billed so far by ${escapeHtml(button.label)}</h2>${body}</section>`,
+    panels.set(
+      told,
+      `<section class="panel" aria-label="Billed so far"><h2>Billed so far</h2>${body}</section>`,
     );
   }
-  return panels.join('');
+  return [...panels.values()].join('');
 }

@@ -6,7 +6,6 @@ import {
 import {
   documentGenerationsOf,
   type DocumentGenerationTakenLines,
-  DOCGEN_CAPABILITY,
 } from '../../canonical-model/src/document-generation.js';
 import type { LineStockBinding } from '../../canonical-model/src/line-stock.js';
 import { HELD_MONEY_ROLE } from '../../canonical-model/src/open-item.js';
@@ -310,25 +309,13 @@ function unbilledLines(
           live(line, 'b') +
           ' AND coalesce(round(b.' +
           quoted(amount) +
-          ' * 100), 0) <> coalesce((SELECT sum(s.share_minor) FROM platform.open_item_supplied_by_key_prefix(' +
-          bind(DOCGEN_CAPABILITY) +
-          ', ' +
+          ' * 100), 0) <> coalesce((SELECT sum(s.share_minor) FROM platform.open_item_shares_of(' +
           alias +
           '.' +
           quoted(entity.legalEntity!.column) +
-          ', ' +
-          bind(
-            JSON.stringify([
-              generation.sourceEntityId,
-              lines.relationId,
-              target.documentEntityId,
-            ]).slice(0, -1) + ',"',
-          ) +
-          ' || ' +
-          idOf(entity, alias) +
-          "::text || '\",') s WHERE NOT s.released AND s.issued AND s.sources#>>'{0,recordId}' = " +
+          ', ARRAY[' +
           idOf(line, 'b') +
-          '::text), 0)))',
+          ']) s WHERE s.issued), 0)))',
       ];
     return [
       '(' +

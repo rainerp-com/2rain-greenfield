@@ -17,110 +17,30 @@ import {
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
 import { billedSharesPanel } from '../../apps/web/src/bill-stage-words.js';
+import { billButtonsOf } from '../../packages/runtime/src/bill-stages.js';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-item.js';
 import { visibleText } from '../helpers/visible-text.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
-import { DOCGEN_BILL, docgenBillTypes } from '../helpers/docgen-fixture.js';
+import {
+  CLIENT,
+  NS,
+  PARENT,
+  PHASES,
+  PROJECT,
+  SHARE,
+  shares,
+  types,
+} from '../helpers/billed-shares-fixture.js';
+import { DOCGEN_BILL } from '../helpers/docgen-fixture.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 
-const NS = 'northstar.app:';
+const f = DOCGEN_BILL.field;
 const b = DOCGEN_BILL;
-const f = b.field;
-const PROJECT = `${NS}entity.custom_project`;
-const PHASES = `${NS}entity.custom_project_lines`;
-const PARENT = `${NS}relation.custom_project_lines_parent`;
-const CLIENT = `${NS}relation.custom_project_client`;
 const BILL = 'custom_project_invoice_generate';
-const stored = { kind: 'stored', fieldLabel: 'Currency' };
 const asManager = { headers: { cookie: 'northstar-demo-actor=manager' } };
-
-const types = () => {
-  const invoice = docgenBillTypes().patches.filter(
-    (patch) =>
-      !JSON.stringify(patch).includes('work_order') &&
-      (patch as { label?: string }).label !== 'Work order',
-  );
-  // Two more kinds of bill, for buttons that do not see the first one's.
-  const another = (label: string) =>
-    JSON.parse(
-      JSON.stringify(
-        invoice.filter(
-          (patch) =>
-            (patch as { label?: string }).label !== 'Client' ||
-            (patch as { kind: string }).kind !== 'addRecordType',
-        ),
-      )
-        .replaceAll('custom_invoice', `custom_${label.toLowerCase()}_bill`)
-        .replaceAll('"Invoice"', `"${label} bill"`)
-        .replaceAll('"FN"', `"${label.slice(0, 2).toUpperCase()}"`),
-    ) as object[];
-  return {
-    kind: 'changeSet',
-    patches: [
-      ...invoice,
-      ...another('Share'),
-      ...another('Whole'),
-      {
-        kind: 'addRecordType',
-        label: 'Project',
-        companyOwnership: 'entityOwned',
-        fields: [
-          { label: 'Name', type: 'text', required: true },
-          { label: 'Currency', type: 'currency', required: true },
-        ],
-      },
-      {
-        kind: 'addLink',
-        entity: PROJECT,
-        label: 'Client',
-        target: b.client,
-        required: true,
-      },
-      {
-        kind: 'addLineTable',
-        entity: PROJECT,
-        label: 'Phases',
-        fields: [
-          { label: 'Phase', type: 'text' },
-          { label: 'Agreed', type: 'money', currency: stored },
-          { label: 'Bill up to percent', type: 'decimal', scale: 4 },
-          { label: 'Deposit', type: 'money', currency: stored },
-        ],
-      },
-    ],
-  };
-};
-const SHARE = {
-  percent: f('project_lines_bill_up_to_percent'),
-  deposit: f('project_lines_deposit'),
-  describe: f('invoice_lines_item'),
-};
-const button = (
-  share: object | undefined,
-  label = 'Bill phases',
-  document: string = b.invoice,
-) => ({
-  kind: 'declareDocumentGeneration',
-  schemaVersion: 'v6',
-  label,
-  source: PROJECT,
-  target: {
-    kind: 'bill',
-    document,
-    counterparty: CLIENT,
-    currency: { fieldId: f('project_currency') },
-    lines: {
-      kind: 'relation',
-      relation: PARENT,
-      amount: f('project_lines_agreed'),
-      ...(share && { share }),
-    },
-    earned: { kind: 'pressDay' },
-  },
-});
 
 interface Plan {
   entities: {
@@ -157,22 +77,7 @@ test(
             );
           };
           await ship(types());
-          await ship({
-            kind: 'changeSet',
-            patches: [
-              button(SHARE),
-              button(
-                { ...SHARE, describe: f('share_bill_lines_item') },
-                'Share phases',
-                `${NS}entity.custom_share_bill`,
-              ),
-              button(
-                undefined,
-                'Whole phases',
-                `${NS}entity.custom_whole_bill`,
-              ),
-            ],
-          });
+          await ship(shares());
           const world = worldOver(app.runtime, String(connection.database));
           const { tenantId: tenant } = app.runtime.identity;
           const plan = (
@@ -226,7 +131,6 @@ test(
           type Phase = readonly [
             name: string,
             agreed: string,
-            upTo: string | null,
             deposit?: string,
           ];
           const project = async (name: string, phases: readonly Phase[]) => {
@@ -239,7 +143,7 @@ test(
               relations: { [CLIENT]: client },
             });
             const lines: string[] = [];
-            for (const [phase, agreed, upTo, deposit] of phases)
+            for (const [phase, agreed, deposit] of phases)
               lines.push(
                 await made('custom_project_lines_create', {
                   legalEntityId: COMPANY,
@@ -247,7 +151,6 @@ test(
                     [f('project_lines_line_number')]: String(lines.length + 1),
                     [f('project_lines_phase')]: phase,
                     [f('project_lines_agreed')]: agreed,
-                    ...(upTo !== null && { [SHARE.percent]: upTo }),
                     ...(deposit && { [SHARE.deposit]: deposit }),
                   },
                   relations: { [PARENT]: id },
@@ -263,13 +166,23 @@ test(
             } as never);
             assert.equal(result.outcome, 'succeeded');
           };
-          const upTo = (line: string, percent: string) =>
-            edit(line, { [SHARE.percent]: percent });
-          const press = async (id: string, operation = BILL) =>
+          /** Up to which percent each line is billed; none: the bare press. */
+          const press = async (
+            { id, lines }: { id: string; lines: readonly string[] },
+            upTo: readonly (string | null)[] = [],
+            operation = BILL,
+          ) =>
             (
               await world.invoke(operation, {
                 recordId: id,
                 expectedRevision: await revision(PROJECT, id),
+                ...(upTo.length && {
+                  shares: upTo.flatMap((percent, k) =>
+                    percent === null
+                      ? []
+                      : [{ lineId: lines[k]!, upTo: percent }],
+                  ),
+                }),
               })
             ).capabilityResult as {
               documentId: string | null;
@@ -281,6 +194,23 @@ test(
             run.then(
               () => 'done',
               (error: unknown) => (error as Error).message,
+            );
+          const outcomeOf = (run: Promise<{ outcome: string }>) =>
+            run.then(
+              ({ outcome }) => outcome,
+              (error: unknown) => (error as Error).message,
+            );
+          /** What the Close and Issue pages say is not billed yet. */
+          const left = (id: string) =>
+            app.runtime.entry.run(asManager, (view) =>
+              app.runtime.unbilledLines.lines(
+                view,
+                COMPANY,
+                billButtonsOf(view, PROJECT).find(
+                  (one) => one.label === 'Bill phases',
+                )!,
+                id,
+              ),
             );
           const bill = async (invoice: string) =>
             (
@@ -312,20 +242,21 @@ test(
               },
             });
             assert.equal(patched.outcome, 'succeeded');
-            const result = await world.invoke('custom_invoice_action_issue', {
-              recordId: invoice,
-              expectedRevision: await revision(b.invoice, invoice),
-              arguments: {
-                total,
-                lineSetDigest: openItemLineSetDigest(
-                  (await bill(invoice)).map((l) => ({
-                    recordId: l.id,
-                    revision: l.revision,
-                  })),
-                ),
-              },
-            });
-            assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+            return outcomeOf(
+              world.invoke('custom_invoice_action_issue', {
+                recordId: invoice,
+                expectedRevision: await revision(b.invoice, invoice),
+                arguments: {
+                  total,
+                  lineSetDigest: openItemLineSetDigest(
+                    (await bill(invoice)).map((l) => ({
+                      recordId: l.id,
+                      revision: l.revision,
+                    })),
+                  ),
+                },
+              }),
+            );
           };
           const cancel = async (invoice: string) => {
             const result = await world.invoke('custom_invoice_action_void', {
@@ -339,13 +270,19 @@ test(
           const kept = async (line: string) =>
             (
               await pool.query<Record<string, string>>(
-                `SELECT trim_scale(share_percent)::text AS percent, share_agreed_minor::text AS agreed, share_minor::text AS amount,
+                `SELECT trim_scale(share_from)::text AS start, trim_scale(share_percent)::text AS percent, share_agreed_minor::text AS agreed, share_minor::text AS amount,
                         share_deposit_minor::text AS deposit
                    FROM platform.open_item_supplied_lines
                   WHERE share_line_id = $1 AND released_at IS NULL ORDER BY supplied_at`,
                 [line],
               )
-            ).rows.map((r) => [r.percent, r.agreed, r.amount, r.deposit]);
+            ).rows.map((r) => [
+              r.start,
+              r.percent,
+              r.agreed,
+              r.amount,
+              r.deposit,
+            ]);
           /** The record page's own panel, for whoever is signed in. */
           const page = async (id: string) =>
             visibleText(
@@ -362,215 +299,220 @@ test(
           await t.test(
             'the first press bills 40 %, the second the rest, and each bill keeps its figures',
             async () => {
-              const p = await project('Hall', [
-                ['Frame', '10000', '40', '2000'],
-              ]);
+              const p = await project('Hall', [['Frame', '10000', '2000']]);
               const line = p.lines[0]!;
               assert.match(
                 await page(p.id),
-                /Frame, agreed CAD 10,000\.00\. Billed so far 0 %, CAD 0\.00\. At most 100 % more, CAD 10,000\.00\./u,
+                /Frame\s*Billed so far 0 %, CAD 0\.00 of CAD 10,000\.00\. At most 100 % more, CAD 10,000\.00, is still to bill\./u,
               );
-              const first = (await press(p.id)).documentId!;
+              assert.match(
+                await said(press(p)),
+                /Say up to which percent each line is billed; nothing was billed\./u,
+                'a press without a percent billed something',
+              );
+              const first = (await press(p, ['40'])).documentId!;
               const says =
-                'Frame: 40 % of 10,000.00 (0 % to 40 %); from the deposit 800.00';
+                'Frame: 40 % of 10,000.00 (0 % to 40 %); deposit to take off this bill 800.00';
               assert.deepEqual(await billed(first), [[says, '4000.00']]);
               assert.deepEqual(await kept(line), [
-                ['40', '1000000', '400000', '80000'],
+                ['0', '40', '1000000', '400000', '80000'],
               ]);
               assert.match(
-                await said(press(p.id)),
+                await said(press(p, ['40'])),
                 /Nothing new to bill on Hall\./u,
                 'the same press twice billed the share twice',
               );
-              await issue(first, '4000');
+              assert.equal(await issue(first, '4000'), 'succeeded');
               assert.match(
-                await said(press(p.id)),
+                await said(press(p, ['40'])),
                 /Nothing new to bill on Hall\./u,
                 'an issued share was billed again',
               );
+              const shown = await page(p.id);
               assert.match(
-                await page(p.id),
-                /Billed so far 40 %, CAD 4,000\.00\. At most 60 % more, CAD 6,000\.00\. Of the deposit CAD 800\.00 of CAD 2,000\.00 is used by these bills\./u,
+                shown,
+                /Billed so far 40 %, CAD 4,000\.00 of CAD 10,000\.00\. At most 60 % more, CAD 6,000\.00, is still to bill\./u,
               );
-              await upTo(line, '100.5');
               assert.match(
-                await said(press(p.id)),
+                shown,
+                /Deposit agreed CAD 2,000\.00: CAD 800\.00 of it belongs to these bills\.\s*FN-000001: deposit to take off this bill CAD 800\.00; money really applied to it so far CAD 0\.00\./u,
+              );
+              // What is left stays visible where a person closes or issues.
+              assert.deepEqual(await left(p.id), {
+                status: 'open',
+                amount: 'CAD 6000.00',
+              });
+              assert.match(
+                await said(press(p, ['100.5'])),
                 /cannot be billed above 100 %\. Billed so far: 40 % \(4,000\.00\), so at most 60 % more\./u,
               );
-              await upTo(line, '100');
-              const last = (await press(p.id)).documentId!;
+              assert.match(
+                await said(press(p, ['30'])),
+                /is billed up to 40 % \(4,000\.00\) already, which is more than you typed\./u,
+              );
+              // The line an issued bill stands on stays as it was agreed.
+              for (const patch of [
+                { [f('project_lines_agreed')]: '5000' },
+                { [SHARE.deposit]: '0' },
+              ])
+                assert.match(
+                  await said(edit(line, patch)),
+                  /This line is on an issued invoice; void that invoice before changing it\./u,
+                );
+              const last = (await press(p, ['100'])).documentId!;
               assert.notEqual(last, first);
               assert.deepEqual(await billed(last), [
                 [
-                  'Frame: 60 % of 10,000.00 (40 % to 100 %); from the deposit 1,200.00',
+                  'Frame: 60 % of 10,000.00 (40 % to 100 %); deposit to take off this bill 1,200.00',
                   '6000.00',
                 ],
               ]);
               assert.match(
                 await page(p.id),
-                /Billed so far 100 %, CAD 10,000\.00 \(60 %, CAD 6,000\.00 of it on a draft\)\. Nothing is left to bill\./u,
+                /Billed so far 100 %, CAD 10,000\.00 of CAD 10,000\.00, CAD 6,000\.00 of it on a draft\. Nothing is left to bill\./u,
               );
-              await issue(last, '6000');
-              // The line changes; what was billed does not.
-              await edit(line, {
-                [f('project_lines_agreed')]: '12000',
-                [SHARE.deposit]: '2400',
-              });
-              assert.deepEqual(
-                await kept(line),
-                [
-                  ['40', '1000000', '400000', '80000'],
-                  ['60', '1000000', '600000', '120000'],
-                ],
-                'the figures of a bill changed after it was made',
-              );
-              assert.deepEqual(await billed(first), [[says, '4000.00']]);
-              const more = (await press(p.id)).documentId!;
-              assert.deepEqual(await billed(more), [
-                [
-                  'Frame: 0 % of 12,000.00 (100 % to 100 %); from the deposit 400.00',
-                  '2000.00',
-                ],
+              assert.equal(await issue(last, '6000'), 'succeeded');
+              assert.deepEqual(await left(p.id), { status: 'none' });
+              assert.deepEqual(await kept(line), [
+                ['0', '40', '1000000', '400000', '80000'],
+                ['40', '60', '1000000', '600000', '120000'],
               ]);
+              assert.deepEqual(await billed(first), [[says, '4000.00']]);
             },
           );
 
           await t.test(
-            'a void gives its percent, amount and deposit back, and only those',
+            'a void gives its percent, amount and deposit back, and only those, in any order',
             async () => {
-              const p = await project('Shed', [
-                ['Walls', '10000', '40', '2000'],
-              ]);
+              const p = await project('Shed', [['Walls', '10000', '2000']]);
               const line = p.lines[0]!;
-              const first = (await press(p.id)).documentId!;
-              await issue(first, '4000');
-              await upTo(line, '100');
-              const second = (await press(p.id)).documentId!;
-              await issue(second, '6000');
-              await cancel(first);
-              assert.deepEqual(await kept(line), [
-                ['60', '1000000', '600000', '120000'],
-              ]);
+              const bills: string[] = [];
+              for (const [upTo, total] of [
+                ['40', '4000'],
+                ['70', '3000'],
+                ['100', '3000'],
+              ] as const) {
+                const { documentId } = await press(p, [upTo]);
+                assert.equal(await issue(documentId!, total), 'succeeded');
+                bills.push(documentId!);
+              }
+              await cancel(bills[1]!);
               assert.match(
                 await page(p.id),
-                /Billed so far 60 %, CAD 6,000\.00\. At most 40 % more, CAD 4,000\.00\. Of the deposit CAD 1,200\.00 of CAD 2,000\.00/u,
+                /Billed so far 70 %, CAD 7,000\.00 of CAD 10,000\.00\. At most 30 % more, CAD 3,000\.00/u,
               );
-              const again = (await press(p.id)).documentId!;
+              await cancel(bills[0]!);
+              const again = (await press(p, ['100'])).documentId!;
               assert.deepEqual(
                 (await bill(again)).map((l) => l.amount),
-                ['4000.00'],
+                ['7000.00'],
                 'a void freed too much or nothing',
               );
-              assert.deepEqual((await kept(line)).at(-1), [
-                '40',
-                '1000000',
-                '400000',
-                '80000',
+              assert.deepEqual(await kept(line), [
+                ['70', '30', '1000000', '300000', '60000'],
+                ['30', '70', '1000000', '700000', '140000'],
               ]);
             },
           );
 
           await t.test(
-            'a draft share is drafted again as the line says now, also after an earlier bill is void',
+            'between the press and Issue: another percent, another agreed amount, an amount typed over by hand',
             async () => {
-              const p = await project('Barn', [
-                ['Roof', '10000', '40', '2000'],
-              ]);
+              const p = await project('Barn', [['Roof', '10000', '2000']]);
               const line = p.lines[0]!;
-              const draft = (await press(p.id)).documentId!;
-              await upTo(line, '55.5');
-              const same = await press(p.id);
-              assert.equal(same.documentId, draft);
+              const draft = (await press(p, ['40'])).documentId!;
+              const more = await press(p, ['55.5']);
+              assert.equal(more.documentId, draft);
               assert.deepEqual(
                 (await bill(draft)).map((l) => l.amount),
                 ['5550.00'],
               );
-              await issue(draft, '5550');
-              await upTo(line, '100');
-              const rest = (await press(p.id)).documentId!;
-              assert.deepEqual(
-                (await bill(rest)).map((l) => l.amount),
-                ['4450.00'],
+              await edit(line, { [f('project_lines_agreed')]: '8000' });
+              assert.match(
+                await issue(draft, '5550'),
+                /lineSourceChanged/u,
+                'a share of an amount that is no longer agreed was issued',
               );
-              await cancel(draft);
-              const whole = await press(p.id);
-              assert.equal(whole.documentId, rest);
+              // The bare press keeps the percent the draft was made with.
+              await press(p);
               assert.deepEqual(await kept(line), [
-                ['100', '1000000', '1000000', '200000'],
+                ['0', '55.5', '800000', '444000', '111000'],
               ]);
+              const [one] = await bill(draft);
+              const typedOver = await world.invoke(
+                'custom_invoice_lines_update',
+                {
+                  recordId: one!.id,
+                  expectedRevision: one!.revision,
+                  patch: { [f('invoice_lines_amount')]: '100' },
+                },
+              );
+              assert.equal(typedOver.outcome, 'succeeded');
+              assert.notEqual(
+                await issue(draft, '100'),
+                'succeeded',
+                'a bill of 100.00 was issued with a claim of 4,440.00',
+              );
             },
           );
 
           await t.test(
             'cents: thirds of 100.00 and of a deposit of 10.00 come out whole',
             async () => {
-              const p = await project('Fence', [['Posts', '100', null, '10']]);
-              const line = p.lines[0]!;
-              assert.match(
-                await said(press(p.id)),
-                /Posts on Fence says no percent to bill up to and was not billed\./u,
-              );
+              const p = await project('Fence', [['Posts', '100', '10']]);
               const amounts: string[] = [];
               for (const percent of ['33.3333', '66.6667', '100']) {
-                await upTo(line, percent);
-                const { documentId } = await press(p.id);
+                const { documentId } = await press(p, [percent]);
                 const [one] = await bill(documentId!);
                 amounts.push(one!.amount);
-                await issue(documentId!, one!.amount.replace(/\.?0+$/u, ''));
+                assert.equal(
+                  await issue(documentId!, one!.amount.replace(/\.?0+$/u, '')),
+                  'succeeded',
+                );
               }
               assert.deepEqual(amounts, ['33.33', '33.34', '33.33']);
               assert.deepEqual(
-                (await kept(line)).map(([, , , deposit]) => deposit),
+                (await kept(p.lines[0]!)).map((row) => row.at(-1)),
                 ['333', '334', '333'],
               );
             },
           );
 
           await t.test(
-            'less than is billed is refused in words, and nothing is drafted',
+            'one line now, the other later; a deposit above its amount is refused',
             async () => {
               const p = await project('Dock', [
-                ['Piles', '1000', '50', '100'],
-                ['Deck', '500', '50'],
+                ['Piles', '1000', '100'],
+                ['Deck', '500'],
+                ['Lights', '50', '60'],
               ]);
-              const { documentId } = await press(p.id);
+              const { documentId } = await press(p, ['50', null, null]);
+              assert.deepEqual(
+                (await bill(documentId!)).map((l) => l.amount),
+                ['500.00'],
+              );
+              const both = await press(p, [null, '20', null]);
+              assert.equal(both.documentId, documentId);
               assert.deepEqual(
                 (await bill(documentId!)).map((l) => l.amount).sort(),
-                ['250.00', '500.00'],
+                ['100.00', '500.00'],
               );
-              await issue(documentId!, '750');
-              const line = p.lines[0]!;
-              await upTo(line, '30');
               assert.match(
-                await said(press(p.id)),
-                /Piles on Dock is billed up to 50 % \(500\.00\) already, which is more than it now says\. Void a bill of it, or raise the percent\./u,
+                await said(press(p, [null, null, '10'])),
+                /Lights on Dock has a deposit that is not an amount from 0\.00 to its agreed amount/u,
               );
-              await edit(line, {
-                [SHARE.percent]: '60',
-                [f('project_lines_agreed')]: '800',
+              assert.deepEqual(await left(p.id), {
+                status: 'open',
+                amount: 'CAD 950.00',
               });
-              assert.match(
-                await said(press(p.id)),
-                /now comes to less than its bills charge already \(50 % \(500\.00\)\)/u,
-                'a contract cut below its bills was billed',
-              );
-              await edit(line, {
-                [f('project_lines_agreed')]: '1000',
-                [SHARE.deposit]: '50',
-              });
-              assert.match(
-                await said(press(p.id)),
-                /agreed deposit that is now less than its bills used already \(50\.00\)/u,
-              );
-              assert.equal((await kept(line)).length, 1);
             },
           );
 
           await t.test('two people bill the same share at once', async () => {
-            const p = await project('Pier', [['Rails', '10000', '40', '2000']]);
+            const p = await project('Pier', [['Rails', '10000', '2000']]);
             const both = await Promise.all([
-              said(press(p.id)),
-              said(press(p.id)),
+              said(press(p, ['40'])),
+              said(press(p, ['40'])),
             ]);
             assert.equal(
               both.filter((one) => one === 'done').length,
@@ -578,31 +520,52 @@ test(
               both.join(' | '),
             );
             assert.deepEqual(await kept(p.lines[0]!), [
-              ['40', '1000000', '400000', '80000'],
+              ['0', '40', '1000000', '400000', '80000'],
             ]);
           });
 
           await t.test(
-            'another button that cannot see these bills is refused by the database',
+            'another button and another kind of bill: one line is never billed above 100 %',
             async () => {
-              const p = await project('Quay', [
-                ['Stairs', '1000', '60', '100'],
-              ]);
+              const p = await project('Quay', [['Stairs', '1000', '100']]);
               const line = p.lines[0]!;
-              await issue((await press(p.id)).documentId!, '600');
+              const share = 'custom_project_share_bill_generate';
+              const first = (await press(p, ['60'])).documentId!;
+              assert.equal(await issue(first, '600'), 'succeeded');
               assert.match(
-                await said(press(p.id, 'custom_project_share_bill_generate')),
-                /Together the bills of this line would charge more than is agreed for it\./u,
-                'two buttons billed 120 % of one phase',
+                await said(press(p, ['60'], share)),
+                /Nothing new to bill on Quay\./u,
+                'two buttons billed one share twice',
               );
+              assert.equal((await press(p, ['100'], share)).drafted, 1);
+              assert.deepEqual(await kept(line), [
+                ['0', '60', '100000', '60000', '6000'],
+                ['60', '40', '100000', '40000', '4000'],
+              ]);
               assert.match(
-                await said(press(p.id, 'custom_project_whole_bill_generate')),
+                await said(press(p, [], 'custom_project_whole_bill_generate')),
                 /This line is already billed another way, in full or by what was taken\./u,
                 'a phase billed in shares was billed whole as well',
               );
-              assert.deepEqual(await kept(line), [
-                ['60', '100000', '60000', '6000'],
+              // Two buttons at the same moment: their keys differ, so only the
+              // database stands between them.
+              const q = await project('Lock', [['Gates', '1000', '100']]);
+              const both = await Promise.all([
+                said(press(q, ['40'])),
+                said(press(q, ['40'], share)),
               ]);
+              assert.equal(
+                (await kept(q.lines[0]!)).length,
+                1,
+                both.join(' | '),
+              );
+              // And the other way round: whole first, then a share.
+              const w = await project('Mole', [['Stones', '700']]);
+              await press(w, [], 'custom_project_whole_bill_generate');
+              assert.match(
+                await said(press(w, ['10'])),
+                /already billed another way/u,
+              );
               // Stored figures never change, not even by hand.
               await assert.rejects(
                 pool.query(
@@ -610,6 +573,57 @@ test(
                   [line],
                 ),
                 /openItem\.suppliedImmutable/u,
+              );
+            },
+          );
+
+          await t.test(
+            'who may not read the bills is told no figure',
+            async () => {
+              const p = await project('Ramp', [['Slab', '900']]);
+              await press(p, ['10']);
+              const set = (value: string) =>
+                pool.query(
+                  `UPDATE platform.current_policy_permission_grants SET revoked_at=${value} WHERE permission_id=$1`,
+                  [`${NS}permission.custom_invoice_lines_read`],
+                );
+              await set('now()');
+              try {
+                assert.match(
+                  await page(p.id),
+                  /^Billed so far\s*Not shown to you\.$/u,
+                );
+                assert.deepEqual(await left(p.id), { status: 'withheld' });
+              } finally {
+                await set('NULL');
+              }
+            },
+          );
+
+          await t.test(
+            'back to the design that bills whole lines, and forward again: never above 10,000.00',
+            async () => {
+              const p = await project('Weir', [['Sill', '10000', '2000']]);
+              const line = p.lines[0]!;
+              const issued = (await press(p, ['40'])).documentId!;
+              assert.equal(await issue(issued, '4000'), 'succeeded');
+              await press(p, ['70']);
+              assert.equal(
+                (await opened.service.rollback()).status,
+                'rolledBack',
+              );
+              // The design before has no such button at all.
+              assert.notEqual(await said(press(p)), 'done');
+              assert.deepEqual(
+                (await kept(line)).map((row) => row[3]),
+                ['400000', '300000'],
+              );
+              await ship(shares());
+              const rest = (await press(p, ['100'])).documentId!;
+              assert.equal(await issue(rest, '6000'), 'succeeded');
+              assert.deepEqual(
+                (await kept(line)).map((row) => row[3]),
+                ['400000', '600000'],
               );
             },
           );

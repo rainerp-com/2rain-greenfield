@@ -516,7 +516,6 @@ function billDeclaration(
       ...wordsDeclaration(bill.lines.words),
       ...(bill.lines.share && {
         share: {
-          percentFieldId: bill.lines.share.percent,
           ...(bill.lines.share.deposit && {
             depositFieldId: bill.lines.share.deposit,
           }),

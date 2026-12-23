@@ -48,7 +48,9 @@ import {
 import type { PostgresCapabilityOperationExecutorContext } from './capability-operation-executor-factory.js';
 import { decimalUnits } from '../../canonical-model/src/line-stock.js';
 import {
+  BILL_SHARES,
   billedShares,
+  typedPercent,
   nextShare,
   percentText,
   sameShare,
@@ -229,6 +231,31 @@ export const briefName = (name: string): string =>
   [...name].length > 60 ? `${[...name].slice(0, 59).join('')}…` : name;
 
 const STALE = 'Something changed while you were billing; try again.';
+const SAY_UP_TO =
+  'Say up to which percent each line is billed; nothing was billed.';
+
+/** EVERY-LINKED-1: the percents a person typed, by line; undefined for none. */
+function typedShares(input: unknown): ReadonlyMap<string, bigint> | undefined {
+  if (!Object.hasOwn(input as object, BILL_SHARES)) return undefined;
+  const list = (input as Record<string, unknown>)[BILL_SHARES];
+  if (!Array.isArray(list) || !list.length) return refused(SAY_UP_TO);
+  const typed = new Map<string, bigint>();
+  for (const entry of list as readonly unknown[]) {
+    const { lineId, upTo } = (entry ?? {}) as Record<string, unknown>;
+    const percent =
+      typeof lineId === 'string' && typeof upTo === 'string'
+        ? typedPercent(upTo)
+        : { problem: 'Each percent names its line.' };
+    if ('problem' in percent) return refused(percent.problem);
+    if (
+      typed.has(lineId as string) ||
+      Object.keys(entry as object).length !== 2
+    )
+      return refused('Each line is named once, with its percent.');
+    typed.set(lineId as string, percent.upTo);
+  }
+  return typed;
+}
 
 /**
  * The source type's lifecycle state field, as its moves write it (a
@@ -283,7 +310,8 @@ function billKey(
   sourceId: string,
   lineId: string,
   slipLineId?: string,
-  share?: NextShare,
+  /** The bill line of a share. */
+  share?: string,
 ): string {
   if (slipLineId !== undefined)
     return `${billKeyPrefix(decl, bill, sourceId)}${JSON.stringify(lineId)},${JSON.stringify(slipLineId)}]`;
@@ -293,8 +321,9 @@ function billKey(
     bill.documentEntityId,
     sourceId,
     lineId,
-    // One key for each place a share starts at: the database refuses a second.
-    ...(share ? [`from:${percentText(share.from)}`] : []),
+    // A share is told apart by its own bill line, last: readers take the
+    // record from the part before the line.
+    ...(share !== undefined ? [`share:${share}`] : []),
   ]);
 }
 
@@ -444,6 +473,7 @@ export async function executeBill(
   const item = issue.item;
   const document = entityOf(item.entityId);
   const share = bill.lines.kind === 'relation' ? bill.lines.share : undefined;
+  const typed = share && typedShares(r.input);
   const describeFieldId =
     bill.lines.kind === 'taken'
       ? bill.lines.describeFieldId
@@ -556,7 +586,6 @@ export async function executeBill(
     ),
     ...(share
       ? [
-          ['upTo', column(lineEntity, share.percentFieldId)] as const,
           ...(share.depositFieldId
             ? [['deposit', column(lineEntity, share.depositFieldId)] as const]
             : []),
@@ -1083,19 +1112,49 @@ export async function executeBill(
         ];
       };
       /**
-       * EVERY-LINKED-1: what the next bill of a line takes, over its issued
-       * bills; the one share still on a draft is drafted again with it.
+       * EVERY-LINKED-1: what the next bill of a line takes, over every live
+       * share of it but this button's own draft, which is drafted again. A
+       * line with no percent typed keeps the one its draft was made with.
        */
       const shares = new Map<string, ShareAnswer>();
-      const issuedShares = (lineId: string) =>
-        billedShares(
-          supplied.filter(
-            (row) => row.issued && row.sources[0]?.recordId === lineId,
-          ),
-        );
+      const ownDrafts = new Set(
+        supplied.flatMap((row) => (row.issued ? [] : [row.line_id])),
+      );
+      const standing = share
+        ? (
+            await client.query<
+              StoredShare & { line_id: string; share_line_id: string }
+            >(
+              `SELECT line_id::text, share_line_id::text, share_percent::text, share_agreed_minor::text,
+                      share_minor::text, share_deposit_agreed_minor::text, share_deposit_minor::text
+                 FROM platform.open_item_shares_of($1,$2::uuid[])`,
+              [company, read.lines.map((line) => line.record_id)],
+            )
+          ).rows.filter((row) => !ownDrafts.has(row.line_id))
+        : [];
+      const billedOf = (lineId: string) =>
+        billedShares(standing.filter((row) => row.share_line_id === lineId));
+      if (typed && [...typed.keys()].some((id) => !liveLines.has(id)))
+        refused(STALE);
       if (share)
         for (const line of read.lines) {
           const agreedMinor = cents(line.cells.amount ?? null);
+          const billed = billedOf(line.record_id);
+          const drafted = billedShares(
+            supplied.filter(
+              (row) =>
+                !row.issued && row.sources[0]?.recordId === line.record_id,
+            ),
+          );
+          const upTo =
+            typed?.get(line.record_id) ??
+            (drafted.percent || drafted.minor
+              ? billed.percent + drafted.percent
+              : undefined);
+          if (upTo === undefined) {
+            shares.set(line.record_id, { kind: 'none' });
+            continue;
+          }
           // A blank, zero, negative or broken amount is told as ever, below.
           if (agreedMinor == null || agreedMinor <= 0n) continue;
           const depositMinor = cents(line.cells.deposit ?? null);
@@ -1103,14 +1162,7 @@ export async function executeBill(
             line.record_id,
             depositMinor === undefined
               ? { kind: 'refused', why: 'depositInvalid' }
-              : nextShare(
-                  {
-                    agreedMinor,
-                    upTo: line.cells.upTo ?? null,
-                    depositMinor,
-                  },
-                  issuedShares(line.record_id),
-                ),
+              : nextShare({ agreedMinor, upTo, depositMinor }, billed),
           );
         }
       const withdraw: string[] = [];
@@ -1458,22 +1510,16 @@ export async function executeBill(
             refusals.push(
               cannotBill(
                 line,
-                shareRefusal(part.why, issuedShares(line.record_id)),
+                shareRefusal(part.why, billedOf(line.record_id)),
               ),
             );
             continue;
           }
           if (part?.kind === 'none') {
-            const done = issuedShares(line.record_id).percent;
-            if (done === 0n)
+            if (stale.get(line.record_id)?.shown)
               unbilled.push({
                 unitId: line.record_id,
-                words: `${nameOf(line)} says no percent to bill up to and was not billed`,
-              });
-            else if (stale.get(line.record_id)?.shown)
-              unbilled.push({
-                unitId: line.record_id,
-                words: `${nameOf(line)} is billed up to ${percentText(done)} % already`,
+                words: `${nameOf(line)} is billed up to ${percentText(billedOf(line.record_id).percent)} % already`,
               });
             continue;
           }
@@ -1804,6 +1850,9 @@ export async function executeBill(
             ...(taken ? notes : []),
             refusals.at(-1)!,
           );
+        // EVERY-LINKED-1: nothing typed is never read as everything.
+        if (share && !typed && !refusals.length)
+          refuseWith(ofRecord(SAY_UP_TO, SAY_UP_TO));
         // N6: every live line is zero or blank.
         if (!taken && skipped && skipped === read.lines.length)
           refuseWith(
@@ -1967,7 +2016,7 @@ export async function executeBill(
               sourceId,
               line.sourceLine,
               line.taken?.id,
-              line.share,
+              line.share && line.lineId,
             ),
             sources: [
               {
@@ -1996,6 +2045,7 @@ export async function executeBill(
             ...(line.share && {
               share: {
                 shareLineId: line.sourceLine,
+                shareFrom: percentText(line.share.from),
                 sharePercent: percentText(line.share.percent),
                 shareAgreedMinor: String(line.share.agreedMinor),
                 shareMinor: String(line.share.minor),

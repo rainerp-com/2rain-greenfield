@@ -42,6 +42,8 @@ import {
   type CompiledTotalledRelation,
   type CompiledHeaderDependent,
 } from '../../canonical-model/src/line-totals.js';
+import { BILL_SHARES } from '../../canonical-model/src/bill-share.js';
+import { DOCGEN_CAPABILITY } from '../../canonical-model/src/document-generation.js';
 import { DocumentPostingBinding } from '../../canonical-model/src/document-posting.js';
 import {
   LINE_STOCK_DRAFT_CAPABILITY,
@@ -4775,6 +4777,13 @@ function assertClosedOperationArguments(
   // name what to take per line. Its executor checks every entry.
   if ('lineStock' in definition && definition.lineStock)
     admitted.add(LINE_STOCK_QUANTITIES);
+  // EVERY-LINKED-1: a Bill button may be told up to which percent each line is
+  // billed. Its executor refuses the key where lines are not billed in shares.
+  if (
+    definition.effect.kind === 'registeredCapabilityEffect' &&
+    definition.effect.capability.targetId === DOCGEN_CAPABILITY
+  )
+    admitted.add(BILL_SHARES);
   // RETURN-PART-2: the Put back draft of a design whose return has lines of
   // its own, found by the permission it shares with that design's Take.
   if (

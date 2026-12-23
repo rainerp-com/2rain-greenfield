@@ -814,9 +814,8 @@ export interface LineBillingTarget {
   readonly description: string;
   /** BILL-TAKEN-1: `amount` is the price of one unit, billed for what the
    * lines took from stock; `describe` is the bill line's text field. */
-  /** EVERY-LINKED-1: billed in shares, up to the percent typed on a line. */
+  /** EVERY-LINKED-1: billed in shares, up to a percent typed at each press. */
   readonly share?: {
-    readonly percent: string;
     readonly deposit?: string;
     readonly describe: string;
   };
@@ -870,7 +869,7 @@ export function lineBillingMember(
             amount: t.amount,
             ...(t.copy && { copy: t.copy }),
             ...(words && !t.share && { words }),
-            ...(t.share && { share: t.share }),
+            ...(t.share && { share: t.share, lock: 'notIssued' as const }),
           },
       earned: { kind: t.taken ? 'taken' : 'pressDay' },
     },
@@ -1088,23 +1087,25 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
           )
             result.push(choice);
           if (!taken && !copy.length && !discounts.length && says)
-            for (const share of shareChoices(
-              def,
-              String(table.entityId),
-              String(amount.fieldId),
-              rows(table.reportSource, 'amounts').flatMap((one) =>
+            for (const deposit of [
+              undefined,
+              ...rows(table.reportSource, 'amounts').flatMap((one) =>
+                one.fieldId !== entry.fieldId &&
                 JSON.stringify(one.currency) === JSON.stringify(entry.currency)
                   ? [String(one.fieldId)]
                   : [],
               ),
-              says,
-            )) {
+            ]) {
+              const share = {
+                ...(deposit !== undefined && { deposit }),
+                describe: says,
+              };
               const plain = { ...choice };
               delete (plain as { words?: unknown }).words;
               const offered: LineBillingTarget = {
                 ...plain,
                 share,
-                description: `${choice.description} · in shares, up to the line’s ${nameOf(share.percent)}${share.deposit ? `, using ${nameOf(share.deposit)} in step` : ''}`,
+                description: `${choice.description} · in shares, up to a percent typed each time${deposit === undefined ? '' : `, with ${nameOf(deposit)} as a deposit to take off in step`}`,
               };
               if (
                 generationChoiceProblem(
@@ -1132,38 +1133,6 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
   return result.filter((item) => !ambiguous.has(key(item.description)));
 }
 
-/** Its label tells the owner's percent from every other number of a line. */
-const PERCENT_LABEL = /%|\bpercent(?:age)?\b/iu;
-/**
- * EVERY-LINKED-1: the ways one amount of a line can be billed in shares: each
- * number its owner calls a percent, with no deposit and with each other amount
- * in the same currency.
- */
-function shareChoices(
-  def: VersionedNormalizedApplicationPackage,
-  lineEntityId: string,
-  amountFieldId: string,
-  amounts: readonly string[],
-  describe: string,
-): NonNullable<LineBillingTarget['share']>[] {
-  return rows(def, 'fields').flatMap((f) => {
-    const type = f.fieldType as Row | undefined;
-    return active(f) &&
-      targetOf(f.entity) === lineEntityId &&
-      type?.kind === 'exactDecimalFieldType' &&
-      Number(type.scale) <= 4 &&
-      PERCENT_LABEL.test(String(f.label))
-      ? [undefined, ...amounts.filter((id) => id !== amountFieldId)].map(
-          (deposit) => ({
-            percent: String(f.fieldId),
-            ...(deposit !== undefined && { deposit }),
-            describe,
-          }),
-        )
-      : [];
-  });
-}
-
 // Submit a stable reference to the entire mapping, not its position in a
 // possibly changed list. A stale or fabricated choice never drafts.
 export const lineBillingKey = (t: LineBillingTarget) =>
@@ -1178,9 +1147,7 @@ export const lineBillingKey = (t: LineBillingTarget) =>
     ...(t.taken
       ? ['taken', t.taken.describe ?? '', t.taken.totals.map((x) => x.id)]
       : []),
-    ...(t.share
-      ? ['share', t.share.percent, t.share.deposit ?? '', t.share.describe]
-      : []),
+    ...(t.share ? ['share', t.share.deposit ?? '', t.share.describe] : []),
     ...(t.copy ? [t.copy] : []),
     ...(t.discounts?.length
       ? [t.discounts.map((d) => [d.into, d.preselected ?? null])]
