@@ -160,3 +160,13 @@ When all five are joined: push at once as `merge(BATCH-261): all five pieces joi
 - **Silent and wrong:** ONE-DOOR-1's `approvalLinkedSteps` reads the signed link: after an exchange the approver sees loader 1 and the approved End moves loader 2. It uses `unitNow` and names what `stepDoes` answers; a test through an exchange.
 - `fulfillment-lifecycle.ts` gets `holdsNothing` (writers' census). STEPS-1: `record_hold_takes`, `stagePutBy`, `stepOf`, `typeOf` read ALL steps. GREEN-TAG-1 opens its record about `unitNow`. FACTS-1 asks `unitNow` with `taking` false.
 - Its word "recorded" (round 9) also covers FACTS-1's walk and STEPS-1's list refusals in 262: they are asked of the change being saved only, so they need not be frozen the day they go live. Then their records say so instead of "may only be loosened".
+
+## BOOKING-EDGES-1 adc670d0f, or its branch's tip when only its record, tests or controls moved: ACCEPT (round 9). JOIN NOW, first of 262
+Migrations 0263 and 0264. Join notes: rounds 8 and 9 in reviews/BOOKING-EDGES-1.md on origin/claude/review-BOOKING-EDGES-1. From round 9:
+- **`apply.ts` merges with 261 WITHOUT a conflict and leaves a lock-out:** BILL-TAKEN-1's `unnamedTakenTotal` is asked of recorded changes too. Put `!recorded &&` in front of it here, with a test through the service (saved, live, then an unrelated change saved on top).
+- **FACTS-1 a300525d5 carries the OLD text in `apply.ts`** (asks `mutualWaitProblem` and `openedStagesProblem` of recorded changes) and conflicts there and in `record-hold.ts`: take the text of BOOKING-EDGES-1 and GREEN-TAG-1; FACTS-1's side would bring the lock-out back.
+- Every new question about a change being saved stands behind `!recorded` or compares with the live release after the compile (READ-RIGHT-1's way). A refusal in the compiler always hits recorded changes.
+- `recorded` is the LAST positional parameter of `applyCustomizationPatches` and `#compile`: a boolean another branch adds before it shifts it without a type error.
+- The stored roots are the same under 261 and HAS-NOW-1: if they turn red, find the cause, do not write the file anew.
+- Shards 270 and 271 clash with files of 260 and 261 (near 980 s): give the three `booking-edges-recorded-*` files and `booking-edges-exchange-return` numbers of their own; the script packs, look at the sums.
+GREEN-TAG-1 (56a293e74) is being reviewed: its JOIN NOW line follows; then FACTS-1 a300525d5 and STEPS-1 f3ceabec9 (both accepted, STEPS-1's last round is being read).
