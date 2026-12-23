@@ -5,7 +5,7 @@
 -- 2. The archive guard, for a merge only, also refuses what the application's
 --    record types cannot show: a colleague's sign-in linked to the record, a
 --    running clock on it, a customer sign-in, a connected system that keeps it,
---    and prices agreed for it; and, of finished records that name it, clocked time that can still
+--    prices agreed for it and an asset of it still in the books; and, of finished records that name it, clocked time that can still
 --    be billed and a supplier's credit still expected. An ordinary archive is judged exactly as before.
 -- No table, role, permission, table grant or EXECUTE grant.
 
@@ -102,4 +102,7 @@ DECLARE names jsonb:=nullif(current_setting('north_star.merging_names',true),'')
     THEN RAISE EXCEPTION 'merge.connection'; END IF;
   IF EXISTS (SELECT FROM platform.billing_list_assignments b WHERE (b.tenant_id,b.environment_id,b.customer_id)=
       (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),record::text))
-    THEN RAISE EXCEPTION 'merge.agreedPrices'; END IF; END $$;
+    THEN RAISE EXCEPTION 'merge.agreedPrices'; END IF;
+  IF EXISTS (SELECT FROM platform.fixed_assets f WHERE (f.tenant_id,f.environment_id,f.entity_id,f.record_id)=
+      (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),entity,record) AND f.disposed_on IS NULL)
+    THEN RAISE EXCEPTION 'merge.fixedAsset'; END IF; END $$;

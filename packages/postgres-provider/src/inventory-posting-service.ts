@@ -23,6 +23,7 @@ import {
 } from '../../compiler/src/document-stock-dependencies.js';
 import {
   approvalRequired,
+  landed,
   readDocumentStock,
   stale,
   transitionDocumentStock,
@@ -1961,6 +1962,7 @@ export class PostgresInventoryPostingService {
           documentImage.effectiveAt !== r.image.effectiveAt
         )
           return stale();
+        documentImage = landed(documentImage, r.image.leads ?? new Map());
         await resetModuleRole(client);
       }
       if (isUnitTransfer(posting)) {

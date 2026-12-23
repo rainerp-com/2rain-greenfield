@@ -301,6 +301,7 @@ test('a receipt of a part merged away is not sent back on; what the refusal says
   assert.deepEqual(seen.laterReturns, {
     land: false,
     refused: true,
+    sendBack: false,
     inBooks: false,
   });
   assert.ok(

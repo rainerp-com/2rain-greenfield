@@ -339,7 +339,7 @@ test('goods that come back under a merged part go on to the one that stayed, at 
   const seen = await ready(pair);
   assert.deepEqual(
     seen.laterReturns,
-    { land: true, refused: true, inBooks: false },
+    { land: true, refused: true, sendBack: false, inBooks: false },
     'the preview says nothing true of later returns',
   );
   assert.equal((await confirm(pair, seen)).kind, 'merged');

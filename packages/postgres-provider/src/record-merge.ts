@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from 'pg';
 
 import { canonicalizeAndHash } from '@north-star/canonical-model';
+import type { ChargeSoFar } from '../../canonical-model/src/billing-running-charge.js';
 import { RUNNING_CHARGE_PAGE_LIMIT } from '../../canonical-model/src/surface-list.js';
 import type { V6NormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
@@ -101,6 +102,7 @@ export type MergeGuard =
   | 'contactAccount'
   | 'connection'
   | 'agreedPrices'
+  | 'fixedAsset'
   | 'stockRight'
   | 'stockReviewed'
   | 'chargesUnread'
@@ -274,6 +276,7 @@ const GUARDS: Readonly<Record<string, MergeGuard>> = {
   'merge.contactAccount': 'contactAccount',
   'merge.connection': 'connection',
   'merge.agreedPrices': 'agreedPrices',
+  'merge.fixedAsset': 'fixedAsset',
 };
 
 /** The archive's own database guard, asked without archiving. */
@@ -366,6 +369,26 @@ async function liveOn(
       )
       .map(({ r, why }) => ({ ...holders.get(r)!, why: [{ kind: why }] }));
   }
+}
+
+/** What the billing engine's answer for a finished record leaves open. */
+export function chargeReasons(
+  cell: ChargeSoFar | undefined,
+): readonly OpenReason[] {
+  // A record it cannot answer for is not finished.
+  if (cell?.status !== 'charge') return [{ kind: 'unknown' }];
+  return [
+    ...(/^0+(?:\.0+)?$/u.test(cell.unbilled)
+      ? []
+      : [{ kind: 'unbilled' as const }]),
+    // Nothing due YET is not billed: time still runs.
+    ...(cell.running
+      ? [{ kind: 'runs' as const, day: cell.running.nextBill }]
+      : // Its time ended: only a credit can take that off now.
+        cell.overBilled
+        ? [{ kind: 'overBilled' as const }]
+        : []),
+  ];
 }
 
 interface MergePlan {
@@ -750,22 +773,7 @@ export function createRecordMergeGateway(options: {
         continue;
       }
       for (const one of page) {
-        const cell = answer.cells[one.recordId];
-        const why: OpenReason[] =
-          cell?.status !== 'charge'
-            ? [{ kind: 'unknown' }]
-            : [
-                ...(/^0+(?:\.0+)?$/u.test(cell.unbilled)
-                  ? []
-                  : [{ kind: 'unbilled' as const }]),
-                // Nothing due YET is not billed: time still runs.
-                ...(cell.running
-                  ? [{ kind: 'runs' as const, day: cell.running.nextBill }]
-                  : // Its time ended: only a credit can take that off now.
-                    cell.overBilled
-                    ? [{ kind: 'overBilled' as const }]
-                    : []),
-              ];
+        const why = chargeReasons(answer.cells[one.recordId]);
         if (why.length) open.push({ ...one.holder, why });
       }
     }

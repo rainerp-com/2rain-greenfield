@@ -201,6 +201,8 @@ export const RECORD_MERGE_GUARDS: Readonly<Record<string, string>> = {
     'A connected system keeps this record up to date. Disconnect it there first.',
   agreedPrices:
     'It has prices agreed for it, and agreed prices cannot move to another record.',
+  fixedAsset:
+    'It is a fixed asset that is still in the books, and its cost cannot move to another record. Dispose of it there first.',
   stockUnit:
     'The two items are kept in different units, so one cannot stand in for the other.',
   stockNumbered:
