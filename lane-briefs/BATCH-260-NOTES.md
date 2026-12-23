@@ -170,3 +170,27 @@ Migrations 0263 and 0264. Join notes: rounds 8 and 9 in reviews/BOOKING-EDGES-1.
 - The stored roots are the same under 261 and HAS-NOW-1: if they turn red, find the cause, do not write the file anew.
 - Shards 270 and 271 clash with files of 260 and 261 (near 980 s): give the three `booking-edges-recorded-*` files and `booking-edges-exchange-return` numbers of their own; the script packs, look at the sums.
 GREEN-TAG-1 (56a293e74) is being reviewed: its JOIN NOW line follows; then FACTS-1 a300525d5 and STEPS-1 f3ceabec9 (both accepted, STEPS-1's last round is being read).
+
+## STEPS-1 f3ceabec9: ACCEPT (last round read). JOIN NOW for 262, but LAST: after GREEN-TAG-1 and FACTS-1 are in
+Round 3 on top of reviews/STEPS-1.md (origin/claude/review-STEPS-1). New for the join:
+- BOOKING-EDGES-1's `runLinkedMove` still passes the reviewed revision: keep STEPS-1's `b.revision` with the ONE comparison at the start. Controls `linked-changed-record` and `step-edges-changed-by-another` must both be red after the join.
+- After an exchange the review stores the NEW unit as `targetRecordId`: the same one is locked, compared and moved.
+- `stepListProblem` runs in the compiler, so "recorded" does not reach it by itself: ask it of the change being saved only (as FACTS-1's walk), or keep "may only be loosened" in the record and say why.
+- One test where the other person's change is saved WHILE the press waits for the lock (E10 saves it before).
+- List in its record: a linked move that needs its own approval, after a step that raised that record's revision, offers a yes and then says "needs approval".
+
+## STEPS-2, traps (from the review of STEPS-1; binding for STEPS-2's lane)
+1. `stepRevision` recognises only `{recordId, expectedRevision}`: with a reviewed total added, a repeated press says "unavailable" about a bill that WAS issued, and the person issues again. Fix it first; red first: the same request twice after a lost answer.
+2. The stock engine commits by itself (`inventory-posting-service.ts` ~1917-1937): use its `joined` way in, else stock is gone though the list is refused.
+3. The slip is read on another connection (`inventory-posting-capability-executor.ts` ~260, 882, 922): read on the held one.
+4. Lock order: all stock identities in one plan before the action's request key; Issue's customer key and number in `lockStepKeys`.
+5. The rehearsal of Issue leaves an approval row (`approvalPool` is another connection): solve it as 0260 did for bookings, or say so plainly.
+6. A review holds stock, the customer's key and the number series up to 15 s: measure Issue by hand beside open reviews; if it hurts, review without the number.
+7. The stock engine sets `lock_timeout` 15 s for the rest of the transaction: set it back after the step.
+8. Bind the figures: total, tax, due date, accounts, period for a bill; part, place, quantity, number for stock.
+9. "Bill, then issue it" names a record the list itself makes: no link, no reviewed revision, another ID in the rehearsal. Pass it on inside the list, by step.
+10. "Set a field, then hand over / return / an approved move" meets STEPS-1's two rare refusals: cure them or refuse those orders in words when saved. "Today" is fixed at the review, in the company's day.
+11. No savepoint around a posting step: it is never "only when it can".
+12. Issue with a deposit or credit applied at once already refuses inside a list: keep it, and say it in the design and the review.
+13. Mail, files, events only through outbox rows of the same transaction.
+14. Each posting step under its own request, or two postings of one action share one event.
