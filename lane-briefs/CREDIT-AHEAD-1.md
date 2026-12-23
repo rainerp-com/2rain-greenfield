@@ -11,3 +11,10 @@ NEVER in this public repository: a name, a file or a number of any other product
 STOP AND ASK (push `docs(CREDIT-AHEAD-1): STOP, a question`): a new or wider right, a new ledger account, tax, anything that posts or sends without a person's yes.
 NUMBERS: migration 0291 only if needed; reader 200 only if needed. New PostgreSQL files: pack-postgres-shards, then regen-shared.
 Push early and often. Push the code alone as `fix(CREDIT-AHEAD-1): code final`; the review starts there. Then gates, controls red, record (at most 80 lines). No PR, never main, never force.
+
+## Rulings on the design read (21:20Z)
+One question went to the owner: does an invoice for time billed ahead count as income on the day it is made (a), is it spread (b), or does nothing change (c)? NOT answered. Until it is, build for (c): change nothing in when an invoice can be issued or when income counts.
+- FIRST the test the reader misses: an invoice for time ahead, issued before its time has passed, refused as today.
+- Then everything that is right under all three answers: changes 1 to 8 of claude/review-CREDIT-AHEAD-1. It serves a return entered late, and any issued invoice whose time was not used. For an invoice still a draft, the page says that Generate makes it smaller and nothing is credited.
+- Change 3: days between the agreed start and a late hand-over stay charged, as today; never given back by accident.
+- The record says plainly what works only after answer (a). You join LAST of the three (FEE-28-1, PAUSE-RENT-1, you) and own the one answer to "does a credit count as billed".
