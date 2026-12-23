@@ -53,7 +53,12 @@ interface State {
   readonly pins: NonNullable<BillingQuoteEvidence['termPins']>;
   readonly periodStart: string;
 }
-type Unit = { readonly out: number; readonly back: number };
+type Unit = {
+  readonly out: number;
+  readonly back: number;
+  readonly quantity?: string;
+  readonly pause?: readonly [number, number];
+};
 function press(
   asOf: number,
   units: readonly Unit[],
@@ -82,7 +87,7 @@ function press(
     basis: 'actual',
     bands: units.map((unit, k) => ({
       id: `b${String(k)}`,
-      quantity: '1',
+      quantity: unit.quantity ?? '1',
       intervals: [
         {
           id: `leg${String(k)}`,
@@ -92,7 +97,19 @@ function press(
         },
       ],
     })),
-    pauses: [],
+    pauses: units.flatMap((unit, k) =>
+      unit.pause
+        ? [
+            {
+              id: `p${String(k)}`,
+              revision: '1',
+              bandId: `b${String(k)}`,
+              start: iso(unit.pause[0]),
+              end: iso(unit.pause[1]),
+            },
+          ]
+        : [],
+    ),
     usage: [],
     tables: [
       {
@@ -197,6 +214,28 @@ test('two things out for different times: every fee is of its own time', () => {
   assert.equal(bill.lines.length, 6);
 });
 
+test('a pause holds the time and its fees back together; two of a kind pay for two', () => {
+  const day = (from: number, to: number) =>
+    [start + from * DAY, start + to * DAY] as const;
+  const paused = [{ out: start, back: Infinity, pause: day(4, 7) }];
+  assert.equal(press(start + 18 * DAY, paused).review.status, 'notDue');
+  assert.deepEqual(press(start + 18 * DAY + HOUR, paused).cents, FULL);
+  // Entered late: 14 days are owed, 800.00, of the 1,000.00 billed.
+  const bill = press(start + 18 * DAY, out());
+  const late = press(
+    start + 20 * DAY,
+    [{ out: start, back: start + 20 * DAY, pause: day(4, 10) }],
+    bill.state,
+  );
+  assert.ok('overBilled' in late.review);
+  assert.deepEqual(late.review.overBilled, { cents: '22800', goesOn: false });
+  assert.deepEqual(
+    press(start + 18 * DAY, [{ out: start, back: Infinity, quantity: '2' }])
+      .cents,
+    { time_rates: 200000, waiver: 24000, eco_fee: 4000 },
+  );
+});
+
 test('rounding: any split of a hire adds up to the fee on the whole, half a cent up', () => {
   const values = {
     day: '33.33',
@@ -234,8 +273,23 @@ test('rounding: any split of a hire adds up to the fee on the whole, half a cent
   }
 });
 
+test('the rounding of the worked example: 40.00 and then 40.01 of 333.37 twice', () => {
+  const values = { ...PRICES, day: '50', week: '100', fourWeek: '333.37' };
+  const first = press(start + 28 * DAY, out(), undefined, values);
+  assert.deepEqual([first.cents.time_rates, first.cents.waiver], [33337, 4000]);
+  const second = press(start + 56 * DAY, out(), first.state, values);
+  assert.deepEqual(
+    [second.cents.time_rates, second.cents.waiver],
+    [33337, 4001],
+  );
+});
+
 test('refused in words: a fee on a fee, a minimum, a maximum, a part of the lines, metered use beside it', () => {
-  const [time, waiver, eco] = authored.components as readonly object[];
+  const [time, waiver, eco] = authored.components as readonly object[] as [
+    object,
+    object,
+    object,
+  ];
   const why = (
     components: readonly object[],
     slots: object = authored.slots,
@@ -341,7 +395,7 @@ test('a rule without percentages keeps its bytes and its reader; one with them t
   );
   assert.throws(
     () => pricePlan({ ...CHOICE, schedule: 'days28', percentages: ['Waiver'] }),
-    /goes with one time to bill: at least every 28 days/u,
+    /only for prices that are billed at least every 28 days/u,
   );
 });
 

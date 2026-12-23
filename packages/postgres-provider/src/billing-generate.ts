@@ -1135,7 +1135,10 @@ function chargeReasons(
       ),
     };
     const words = percentages.has(line.componentId)
-      ? percentageChargeWords(line, quote.lines, billed)
+      ? // As for time: only a line that charges something says why.
+        line.differenceCents === '0'
+        ? null
+        : percentageChargeWords(line, quote.lines, billed)
       : timeChargeWords(
           plan,
           windows.filter(

@@ -54,6 +54,8 @@ import {
 import {
   EACH_PERIOD_WORDS,
   PRICE_LENGTH_WORDS,
+  PERCENTAGES_REMADE_WORDS,
+  PERCENTAGES_WORDS,
   PRICE_REACHED_WORDS,
   PRICING_WINDOW_WORDS,
 } from './pricing-window-words.js';
@@ -730,8 +732,6 @@ export const usualPriceSchedule = (
 
 /** FEE-28-1: the most percentages the form takes beside a rule's prices. */
 export const MOST_PERCENTAGES = 3;
-export const PERCENTAGES_WORDS =
-  'Each is charged on the time this rule charges, on the same invoice, and on nothing else on it. It is worked out on all the time since the start, rounded to the cent, less what is billed of it already. The percentages are entered with the prices.';
 const percentageSlot = (id: string) => `${id}_percent`;
 /** The component IDs of a rule's percentages, in the order chosen. */
 function percentageIds(
@@ -741,17 +741,18 @@ function percentageIds(
   if (!names.length) return [];
   if (choice.schedule !== 'days28Reached')
     return sentence(
-      `A percentage beside the prices goes with one time to bill: ${PRICE_SCHEDULE_WORDS.days28Reached.toLowerCase()}. Choose that, or leave the percentages out.`,
+      `This form takes percentages only for prices that are billed ${PRICE_SCHEDULE_WORDS.days28Reached.toLowerCase()}. Choose that, or leave the percentages out.`,
     );
   if (names.length > MOST_PERCENTAGES)
     return sentence(
       `Name at most ${String(MOST_PERCENTAGES)} percentages in one price rule.`,
     );
-  const ids = names.map((name) => slug(named(name, 'every percentage')));
-  if (ids.some((id) => id.length > 40 || !/^[a-z][a-z0-9_]*$/u.test(id)))
+  // Its name on the invoice is read back from its ID, so nothing may be lost.
+  if (names.some((name) => !/^ *[A-Za-z][A-Za-z0-9 ]{0,39}$/u.test(name)))
     return sentence(
-      'Name each percentage in at most 40 letters, digits and spaces, starting with a letter.',
+      'Name each percentage in at most 40 letters from A to Z, digits and spaces, starting with a letter, such as Waiver.',
     );
+  const ids = names.map((name) => slug(name.trim()));
   if (new Set([slug(choice.name.trim()), ...ids]).size !== ids.length + 1)
     return sentence(
       'Give the price rule and each of its percentages different names.',
@@ -1330,6 +1331,7 @@ export function priceRuleSentences(
     ...(choice.percentages?.length
       ? [
           `Beside the time it charges ${choice.percentages.length === 1 ? 'a percentage' : 'percentages'} of it: ${percentageIds(choice).map(bindingWords).join(', ')}. ${PERCENTAGES_WORDS}`,
+          PERCENTAGES_REMADE_WORDS,
         ]
       : []),
     fee

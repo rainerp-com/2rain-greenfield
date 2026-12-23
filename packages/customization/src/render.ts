@@ -167,6 +167,7 @@ import type {
 import type { ReleaseDiffEnvelope } from '@north-star/compiler';
 import { EARLY_START_EFFECTS } from './early-start-words.js';
 import {
+  PERCENTAGES_REMADE_WORDS,
   PRICE_REACHED_WORDS,
   PRICING_WINDOW_WORDS,
 } from './pricing-window-words.js';
@@ -643,7 +644,7 @@ export function renderReleaseDiff(input: {
                 ? ` Minimum term ${c.minimumTerm.count} ${c.minimumTerm.period} from the agreed start.`
                 : '');
       } else if (c.kind === 'percentage') {
-        terms = `Charge “${c.rate}” percent of component “${c.base.componentId}” at its ${c.base.stage} amount, before tax.${hasBillingPriceReached(plan) ? ' It is billed on the same invoice as that charge: worked out on all of it since the start, rounded to the cent, less what is billed already.' : ''}`;
+        terms = `Charge “${c.rate}” percent of component “${c.base.componentId}” at its ${c.base.stage} amount, before tax.${hasBillingPriceReached(plan) ? ` It is billed on the same invoice as that charge: worked out on all of it since the start, rounded to the cent, less what is billed already.${sameIncome(plan, c) ? ' It counts as the same income as that charge.' : ''} ${PERCENTAGES_REMADE_WORDS}` : ''}`;
       } else {
         const basis = c.allowanceBasis;
         const allowance =
@@ -2612,6 +2613,17 @@ function humanKind(kind: string): string {
  * adds, the invoice fields it makes optional, who can use the actions (the
  * staff roles holding all permissions) and that a person confirms each.
  */
+/** FEE-28-1: whether a percentage is posted to the income its base is. */
+function sameIncome(
+  plan: BillingPlan,
+  { id, base }: { id: string; base: { componentId: string } },
+): boolean {
+  const drafts = plan.bindings?.drafts;
+  const role = (componentId: string) =>
+    drafts?.lines?.find((entry) => entry.componentId === componentId)?.roleId;
+  return drafts !== undefined && role(id) === role(base.componentId);
+}
+
 function billingBindingSentence(
   from: DiffDefinition,
   to: DiffDefinition,

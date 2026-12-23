@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "packet": "FEE-28-1",
+  "entries": [
+    {
+      "name": "fee28-percentage-billed-again",
+      "claim": "A percentage of the time is billed once (silent harm: the same 120.00 again at every press).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "      allocated = prior?.allocatedCents ?? '0',",
+      "replacement": "      allocated = c.kind === 'percentage' ? '0' : (prior?.allocatedCents ?? '0'),",
+      "test": {
+        "files": [
+          "test/unit/reached-percentages.test.ts"
+        ]
+      },
+      "kills": []
+    },
+    {
+      "name": "fee28-first-thing-only",
+      "claim": "Every time amount of the invoice carries its percentages (silent harm: the second thing out is billed without its fee).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "    for (const base of rated.filter(\n      (r) => r.componentId === c.base.componentId,\n    )) {",
+      "replacement": "    for (const base of rated\n      .filter((r) => r.componentId === c.base.componentId)\n      .slice(0, 1)) {",
+      "test": {
+        "files": [
+          "test/unit/reached-percentages.test.ts"
+        ]
+      },
+      "kills": []
+    },
+    {
+      "name": "fee28-percentage-on-invoiced-time",
+      "claim": "A rule made again with a percentage never charges it on time invoiced without it (silent harm: 168.00 of fee beside 400.00 of time).",
+      "file": "packages/canonical-model/src/billing-charge-set.ts",
+      "original": "            !!line.fence.reached !== reached ||\n            (line.fence.percentages ?? []).join() !== percentages)",
+      "replacement": "            !!line.fence.reached !== reached ||\n            (line.fence.percentages ?? []).join() === '-')",
+      "test": {
+        "files": [
+          "test/unit/reached-percentages.test.ts",
+          "test/postgres/reached-percentages-remade.test.ts"
+        ]
+      },
+      "kills": []
+    },
+    {
+      "name": "fee28-older-reader-admits",
+      "claim": "A program that cannot bill percentages beside a reached price refuses the release by its reader (silent harm: a release activated that should be refused).",
+      "file": "packages/canonical-model/src/billing.ts",
+      "original": "      list.some((plan) => reachedPercentages(plan).length > 0)",
+      "replacement": "      list.some((plan) => reachedPercentages(plan).length > 99)",
+      "test": {
+        "files": [
+          "test/unit/reached-percentages.test.ts"
+        ]
+      },
+      "kills": []
+    },
+    {
+      "name": "fee28-tax-code-of-the-time",
+      "claim": "A percentage without a tax code of its own is refused, never taxed as its time (silent harm: tax charged that nobody chose).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "            : (stored.get(code.fieldId) ?? null),",
+      "replacement": "            : (stored.get(code.fieldId) ??\n              declared.flatMap((e) =>\n                e.taxCode && 'code' in e.taxCode ? [e.taxCode.code] : [],\n              )[0] ??\n              null),",
+      "test": {
+        "files": [
+          "test/postgres/billing-supply-tax.test.ts"
+        ]
+      },
+      "kills": []
+    }
+  ]
+}
