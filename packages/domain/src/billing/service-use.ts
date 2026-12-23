@@ -11,6 +11,7 @@ import {
   days,
   possessionBeforeStart,
   reading,
+  returnedBeforeStart,
 } from '../../../canonical-model/src/billing-refusals.js';
 import { decimal } from './fraction.js';
 
@@ -23,6 +24,8 @@ export interface ServiceUseInput {
     readonly companyId: string;
   };
   readonly earlyReturn?: BillingEvidenceQuery['earlyReturn'];
+  /** EARLY-OUT-1: what a hand-over before the record's start charges from. */
+  readonly earlyHandOver?: BillingEvidenceQuery['earlyHandOver'];
   /** Generate only (fix round 2 R3): the start the record's issued charges
    * were worked out from, when any are issued; a refusal names it. */
   readonly issuedFrom?: string;
@@ -41,6 +44,60 @@ export const committedIntervalId = (bandId: string) =>
  * engagement to bill (review D2: filtered by legs, not by state). */
 const usedEngagements = engagementsWithUse;
 
+/** EARLY-OUT-1: the one place that says where a service starts. It is the
+ * record's agreed start, or, for a plan that charges from the hand-over, an
+ * earlier hand-over. Everything else counts from it: the billing periods, the
+ * pricing windows, a minimum term, fees, and the days a charge is for. */
+export function serviceUseStart(
+  { snapshot, subjectId, earlyHandOver }: ServiceUseInput,
+  agreedStart: string,
+): string {
+  if (earlyHandOver !== 'handOver') return agreedStart;
+  // Several engagements are refused below, by name.
+  const [engagement, ...more] = usedEngagements(snapshot, subjectId);
+  if (!engagement || more.length) return agreedStart;
+  return new Date(
+    Math.min(
+      Date.parse(agreedStart),
+      ...engagement.legs.map((l) => Date.parse(l.start)),
+    ),
+  ).toISOString();
+}
+
+/** Under `agreedStart` a use that ended before the start leaves nothing to
+ * charge, which is said and never passed over. Asked once the service end is
+ * known: a hold to the agreed end or a minimum term still bills. */
+export function refuseReturnedBeforeStart(
+  { snapshot, subjectId, earlyHandOver, issuedFrom }: ServiceUseInput,
+  evidence: Pick<BillingQuoteEvidence, 'anchor' | 'zone' | 'serviceEnd'>,
+) {
+  const [engagement] = usedEngagements(snapshot, subjectId);
+  if (
+    earlyHandOver !== 'agreedStart' ||
+    !engagement ||
+    evidence.serviceEnd === null ||
+    Date.parse(evidence.serviceEnd) > Date.parse(evidence.anchor)
+  )
+    return;
+  const at = (instants: readonly number[], pick: typeof Math.min) =>
+    new Date(pick(...instants)).toISOString();
+  throw returnedBeforeStart(
+    evidence.zone,
+    {
+      out: at(
+        engagement.legs.map((l) => Date.parse(l.start)),
+        Math.min,
+      ),
+      back: at(
+        engagement.legs.map((l) => Date.parse(l.end ?? evidence.serviceEnd!)),
+        Math.max,
+      ),
+    },
+    evidence.anchor,
+    issuedFrom !== undefined,
+  );
+}
+
 /** Review D1/D2: possession this review cannot bill truthfully is refused by
  * name, before the service end or any coverage is derived, so the quote and
  * Generate refuse with the same code. Never a clamp: the clamp at the anchor
@@ -52,13 +109,22 @@ const usedEngagements = engagementsWithUse;
  *   freely and the hand-over is checked against the booking only). Use is
  *   read with no lower bound (R2), so possession wholly before is seen. With
  *   charges issued (Generate's `issuedFrom`), the way out is that start (R3).
+ *   A plan that states `earlyHandOver` (EARLY-OUT-1) is not refused: from the
+ *   agreed start the time before it is not charged, and the invoice line says
+ *   so; from the hand-over the anchor has moved there (`serviceUseStart`).
  * - Under earlyReturn agreedEnd, a record end that is not the booking's end,
  *   only where it changes the amount (R4): every leg returned, before the
  *   later of the two ends. While the unit is out, or after a late return,
  *   the service ends at the return whichever end is used.
  * The hold window is never required to equal the record's dates. */
 export function serviceUseRefusal(
-  { snapshot, subjectId, earlyReturn, issuedFrom }: ServiceUseInput,
+  {
+    snapshot,
+    subjectId,
+    earlyReturn,
+    earlyHandOver,
+    issuedFrom,
+  }: ServiceUseInput,
   evidence: Pick<BillingQuoteEvidence, 'anchor' | 'zone' | 'serviceEnd'>,
 ) {
   const engagements = usedEngagements(snapshot, subjectId);
@@ -75,7 +141,11 @@ export function serviceUseRefusal(
   }
   const engagement = engagements[0];
   if (!engagement) return;
-  const first = Math.min(...engagement.legs.map((l) => Date.parse(l.start)));
+  const out = Math.min(...engagement.legs.map((l) => Date.parse(l.start)));
+  const first =
+    earlyHandOver === 'agreedStart'
+      ? Math.max(out, Date.parse(evidence.anchor))
+      : out;
   if (first < Date.parse(evidence.anchor))
     throw possessionBeforeStart(
       evidence.zone,

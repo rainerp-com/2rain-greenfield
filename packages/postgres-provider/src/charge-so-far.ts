@@ -53,7 +53,7 @@ import {
   type StoredCoverage,
 } from './billing-generate.js';
 import { billingPageFacts } from './billing-page-facts.js';
-import { billingPlansIn } from './billing-quote.js';
+import { billingPlansIn, upcomingCharge } from './billing-quote.js';
 import { readPageRows } from './charge-page.js';
 import {
   joinOrOpenReadSnapshot,
@@ -177,7 +177,37 @@ function ruleReads(
 const refusedCell = (
   reason: string,
   kind?: 'later' | 'stopped',
-): ChargeSoFar => ({ status: 'refused', reason, ...(kind && { kind }) });
+  leaves?: 'nothing' | 'credit',
+): ChargeSoFar => ({
+  status: 'refused',
+  reason,
+  ...(kind && { kind }),
+  ...(leaves && { leaves }),
+});
+
+/**
+ * MERGE-RECORDS-1: a refusal that is an answer. In a stage no charge is made in
+ * nothing more is owed; nor for a unit that was back before the agreed start
+ * under a rule that charges from it, except that invoices issued for it have to
+ * be credited. With a second price rule the refusal covers that rule's charge
+ * too, which may be owed, so nothing is known then.
+ */
+export function leftOpen(
+  error: unknown,
+  rules: number,
+  charges: readonly Pick<StoredCharge, 'issued' | 'released'>[],
+): 'nothing' | 'credit' | undefined {
+  if (isChargeStopped(error)) return 'nothing';
+  if (
+    rules > 1 ||
+    !(error instanceof BillingReviewRefusal) ||
+    error.code !== 'billing.returnedBeforeStart'
+  )
+    return undefined;
+  return charges.some((charge) => charge.issued && !charge.released)
+    ? 'credit'
+    : 'nothing';
+}
 
 /** A row's reason, in words a person can read; never an internal message. */
 export function reasonOf(error: unknown, rule: string | null): string {
@@ -336,6 +366,9 @@ export function chargesSoFar(
       readonly due?: boolean;
       /** What is not billed, also in a stage that is never billed. */
       readonly anyStage?: boolean;
+      /** MERGE-RECORDS-1: these records are finished. A refusal also says what
+       * it leaves open, where that is known. */
+      readonly finished?: boolean;
     },
   ): Promise<ChargesSoFar> {
     const { company, records } = input;
@@ -549,6 +582,7 @@ export function chargesSoFar(
               r.plan.schedule.kind === 'onServiceEnd' &&
               !r.due?.cycle &&
               r.coverage.chargeSets.length === 0,
+            upcoming: upcomingCharge(r.plan, r.reviewed.evidence, r.next),
           })),
         );
         const fact = facts?.get(recordId);
@@ -594,6 +628,7 @@ export function chargesSoFar(
               : isChargeStopped(error)
                 ? 'stopped'
                 : undefined,
+          input.finished ? leftOpen(error, group.length, charges) : undefined,
         );
       } finally {
         row.done();
