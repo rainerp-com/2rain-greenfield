@@ -1251,6 +1251,40 @@
           "expected": "the page did not say the owner's rule"
         }
       ]
+    },
+    {
+      "name": "be-recorded-list-asked",
+      "file": "packages/customization/src/apply.ts",
+      "claim": "A list recorded before it asked who has the resource is not asked now: the company can still change its application.",
+      "original": "      !recorded &&\n      checkLinksOnLastChange &&\n",
+      "replacement": "      checkLinksOnLastChange &&\n",
+      "test": {
+        "files": ["test/postgres/booking-edges-recorded-list.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-recorded-list.test.ts",
+          "name": "a list recorded before it asked who has the loader stops no later change, review or upgrade; a new one still asks",
+          "expected": "the company is locked out of Customize"
+        }
+      ]
+    },
+    {
+      "name": "be-recorded-wait-asked",
+      "file": "packages/customization/src/apply.ts",
+      "claim": "Two recorded rules that wait for each other are not refused now: the company can still change its application.",
+      "original": "    const waits = recorded ? [] : mutualWaits(authored);\n",
+      "replacement": "    const waits = mutualWaits(authored);\n",
+      "test": {
+        "files": ["test/postgres/booking-edges-recorded-rules.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-recorded-rules.test.ts",
+          "name": "two recorded rules that wait for each other stop no later change, review or upgrade; a new second one is refused",
+          "expected": "the company is locked out of Customize"
+        }
+      ]
     }
   ]
 }
