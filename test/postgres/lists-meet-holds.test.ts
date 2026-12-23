@@ -100,31 +100,49 @@ function changes(): Patch[] {
       { label: 'Ready', type: 'text' },
       { label: 'Last serviced', type: 'date' },
     ],
-    ['Available', 'Out', 'Sold'],
+    ['Available', 'Out', 'Sold', 'Set aside'],
     [
       ['Hand out', 'Available', 'Out'],
       ['Take back', 'Out', 'Available'],
       ['Sell', 'Available', 'Sold'],
+      ['Set aside', 'Out', 'Set aside'],
     ],
   );
   type(
     'Services',
     SERVICE,
-    [{ label: 'Done on', type: 'date' }],
+    [
+      { label: 'Done on', type: 'date' },
+      { label: 'Read on', type: 'date' },
+      { label: 'Hours', type: 'decimal', scale: 1 },
+      { label: 'Why lower', type: 'text' },
+    ],
     ['Planned', 'Done'],
     [['Finish', 'Planned', 'Done']],
   );
   type(
     'Rents',
     RENT,
-    [],
-    ['Agreed', 'On hire', 'Closed', 'Settled', 'Written off', 'Called off'],
+    [
+      { label: 'Read on', type: 'date' },
+      { label: 'Hours', type: 'decimal', scale: 1 },
+    ],
+    [
+      'Agreed',
+      'On hire',
+      'Closed',
+      'Settled',
+      'Written off',
+      'Called off',
+      'Given up',
+    ],
     [
       ['Start', 'Agreed', 'On hire'],
       ['Close', 'On hire', 'Closed'],
       ['Settle', 'On hire', 'Settled'],
       ['Write off', 'On hire', 'Written off'],
       ['Call off', 'On hire', 'Called off', true],
+      ['Give up', 'On hire', 'Given up', true],
     ],
   );
   const link = (from: string, label: string, to: string) => ({
@@ -167,6 +185,15 @@ function changes(): Patch[] {
     link(RENT, 'Paper', PAPER),
     link(SERVICE, 'Rent', RENT),
     link(SERVICE, 'Loader', LOADER),
+    {
+      kind: 'addMeterReading',
+      entity: entity(SERVICE),
+      meter: 'Hours',
+      link: `${NS}:relation.${SERVICE}_loader`,
+      dayField: field(`${SERVICE}_read_on`),
+      readingField: field(`${SERVICE}_hours`),
+      reasonField: field(`${SERVICE}_why_lower`),
+    },
     needs('counted', 'take_back', RULE),
     needs('ready', 'hand_out', 'Get the loader ready first.'),
     {
@@ -241,7 +268,10 @@ function changes(): Patch[] {
         action: 'declare',
         resourceEntity: entity(LOADER),
         fieldId: `${NS}:derived_state_field.machine.${LOADER}`,
-        values: [`${NS}:state.${LOADER}_out`],
+        values: [
+          `${NS}:state.${LOADER}_out`,
+          `${NS}:state.${LOADER}_set_aside`,
+        ],
       },
     }),
   );
@@ -268,13 +298,14 @@ function changes(): Patch[] {
     step('Settle', op(`${LOADER}_action_take_back`)),
     step('Settle', make),
     // A list of two steps on an action that also opens a record.
-    {
+    ...['Call off', 'Give up'].map((action) => ({
       kind: 'addLinkedStep',
       entity: entity(RENT),
-      action: 'Call off',
+      action,
       link: `${NS}:relation.${RENT}_paper`,
       operation: op(`${PAPER}_action_pass`),
-    },
+    })),
+    step('Give up', op(`${LOADER}_action_set_aside`)),
     step('Write off', op(`${LOADER}_action_take_back`)),
     {
       kind: 'addLinkedStep',
@@ -296,7 +327,10 @@ function changes(): Patch[] {
       record: opens.opens.id,
       link: opens.links[0]!.id,
       copies: [
-        { to: field(`${SERVICE}_name`), from: field(`${RENT}_name`) },
+        ...['name', 'read_on', 'hours'].map((name) => ({
+          to: field(`${SERVICE}_${name}`),
+          from: field(`${RENT}_${name}`),
+        })),
         {
           to: `${NS}:relation.${SERVICE}_loader`,
           from: `${NS}:relation.${RENT}_loader`,
@@ -520,4 +554,71 @@ test('a cancelled rent lets its loader go, also when the only step of its list i
   await w.confirm(RENT, 'call_off', await w.review(RENT, rent.id, 'call_off'));
   assert.equal(await w.state(PAPER, paper), 'passed');
   assert.deepEqual(await has(w, unit), [], 'a cancelled rent keeps its loader');
+});
+
+test('a cancelled rent whose second step is about a loader that another rent has too can be confirmed', async () => {
+  const w = await shared();
+  const paper = (await w.world.create(PAPER, { name: 'Paper H' }, {})).recordId;
+  const unit = await loader(w, 'Loader H');
+  const rent = await booked(w, RENT, 'Rent H', unit, false, { paper });
+  assert.deepEqual(await rent.act('start'), [unit, 'move']);
+  const other = (
+    await w.world.create(RENT, { name: 'Other H' }, { loader: unit })
+  ).recordId;
+  await w.confirm(RENT, 'start', await w.review(RENT, other, 'start'));
+  assert.deepEqual((await has(w, unit)).sort(), [rent.id, other].sort());
+  await rent.cancel();
+  const reviewed = await w.review(RENT, rent.id, 'give_up');
+  assert.deepEqual(outcomes(reviewed), [
+    [paper, 'move'],
+    [unit, 'stillHeld'],
+  ]);
+  const why = await w.confirm(RENT, 'give_up', reviewed).then(
+    () => null,
+    (error: { details?: { reason?: string } }) => error.details?.reason ?? '?',
+  );
+  assert.equal(why, null, 'the first step let go of what the second is about');
+  assert.deepEqual(await has(w, unit), [other]);
+  assert.equal(await w.state(LOADER, unit), 'out');
+});
+
+test('a lower reading in the record a step opens refuses the whole step, and says that it was not recorded', async () => {
+  const w = await shared();
+  const paper = (await w.world.create(PAPER, { name: 'Paper I' }, {})).recordId;
+  const unit = await loader(w, 'Loader I');
+  const { recordId: last } = await w.world.create(
+    SERVICE,
+    {
+      name: 'Last I',
+      read_on: '2026-01-05',
+      hours: '100',
+      done_on: '2026-01-05',
+    },
+    { loader: unit },
+  );
+  await w.move(SERVICE, last, 'finish');
+  const rent = await booked(w, RENT, 'Rent I', unit, false, { paper });
+  await w.world.invoke(`${RENT}_update`, {
+    recordId: rent.id,
+    expectedRevision: (await w.world.read(RENT, rent.id)).revision,
+    patch: {
+      [field(`${RENT}_read_on`)]: '2026-01-06',
+      [field(`${RENT}_hours`)]: '50',
+    },
+  });
+  assert.deepEqual(await rent.act('start'), [unit, 'move']);
+  await assert.rejects(
+    w
+      .review(RENT, rent.id, 'write_off')
+      .then((reviewed) => w.confirm(RENT, 'write_off', reviewed)),
+    (error: Error) => {
+      assert.match(
+        error.message,
+        /^Write off was not recorded, because it also opens a Services record and that was refused\. .*Hours.* Nothing was changed\.$/u,
+      );
+      return true;
+    },
+  );
+  assert.equal(await w.state(RENT, rent.id), 'on_hire');
+  assert.equal(await services(w, 'Rent I'), 0);
 });

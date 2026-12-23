@@ -659,6 +659,7 @@ export function refusalForMoveCode(
     case 'LINE_STOCK_SLIP_WAITING':
     case 'LINE_STOCK_HOLD_REFUSED':
     case 'LINE_STOCK_DRAFT_REFUSED':
+    case 'INVENTORY_STOCK_BOOKED': // BOOKED-STOCK-1: stock its move would hold is a booked unit's.
     case 'MODULE_MOVE_BOOKINGS_OPEN': // CANCEL-EFFECTS-1: an open booking blocks B's move; says why.
       return 'rule';
     // LINKED-STEP-MOVE-2: no standing decision covers B as it is now.
@@ -1503,20 +1504,27 @@ export async function runLinkedMove(
     if (decision === 'deny') throw refuse('permission');
     if (decision === 'epoch') throw refuse('tryAgain');
   }
+  // One that is cancelled lets go of all it has, whatever its steps are about:
+  // once, at the last move of its list, so that every step before still finds
+  // the one this record has, as the review did.
+  const letsGoOfAll =
+    definition.effect.cancels === true &&
+    definition.effect.linkedSteps?.findLast(
+      (one) => one.operationKind === 'move',
+    )?.stepId === step.stepId;
   const hold = (what: 'took' | 'letGo') =>
     writeHold(
       client,
       request.view.release.releaseId,
       what,
       { entityId: definition.effect.entity.targetId, recordId },
-      definition.effect.cancels === true ? null : step.relationId!,
+      letsGoOfAll ? null : step.relationId!,
       definition.operationId,
     );
   // STEPS-1 (d): the step stays undone. The right was asked above all the
   // same: a missing right refuses everything. A record that lets go lets go
   // also then: it goes on, and would have B for ever.
-  // One that is cancelled lets go of all it has, whatever its step is about.
-  const lets = now.does === 'lets' || definition.effect.cancels === true;
+  const lets = now.does === 'lets' || letsGoOfAll;
   const stays = async (reason: LinkedStepRefusal, message?: string) => {
     if (lets) await hold('letGo');
     return undone(reason, message);

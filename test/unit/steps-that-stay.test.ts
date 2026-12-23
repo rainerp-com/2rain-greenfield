@@ -5,6 +5,7 @@
  * found wherever the step on the unit stands in the list.
  */
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
@@ -13,7 +14,16 @@ import {
   ReviewedLinkedStep,
 } from '../../packages/canonical-model/src/linked-step.js';
 import { mutualWaits } from '../../packages/canonical-model/src/record-hold.js';
-import { prepareLinkedSteps } from '../../packages/postgres-provider/src/linked-step-runner.js';
+import {
+  prepareLinkedSteps,
+  refusalForMoveCode,
+} from '../../packages/postgres-provider/src/linked-step-runner.js';
+import {
+  partRefusal,
+  WORDED,
+} from '../../packages/runtime/src/opened-record-run.js';
+import { plainRefusalSentence } from '../../apps/web/src/plain-refusals.js';
+import { moveRefusalOf } from '../../apps/web/src/validation-refusal.js';
 
 type Row = Record<string, unknown>;
 const uuid = (n: number) =>
@@ -206,4 +216,62 @@ test('two records that wait for each other for good are refused wherever the ste
   // A wait that can end is nobody’s dead end.
   for (const finish of [[back], [back, order], [order, back]])
     assert.equal(problem(finish, 'Checked'), 'accepted');
+});
+
+/** Codes a linked move cannot be refused with, and why. */
+const NEVER_A_STEP = {
+  MODULE_POSTING_RULE_REFUSED: 'a step past a posting rule is no design',
+  MODULE_POSTED_VALUE_FROZEN: 'a step changes no field',
+  MODULE_NAMED_RECORD_MERGED: 'a step names no record',
+  MODULE_MERGE_STOCK_MOVED: 'a step restores nothing',
+  ORDERED_FOR_EXTRA: 'a step writes no line',
+} as const;
+/** Known to the page by a sentence of its catalogue, not by the message. */
+const BY_CATALOGUE = [
+  'LINE_STOCK_SLIP_WAITING',
+  'LINE_STOCK_HOLD_REFUSED',
+  'LINE_STOCK_DRAFT_REFUSED',
+];
+
+test('every refusal that carries a sentence is known to the opened record, to the linked step and to the page', () => {
+  // Every code the engine is written with, asked one by one.
+  const at = 'packages/postgres-provider/src/';
+  const codes = new Set(
+    readdirSync(at)
+      .filter((file) => file.endsWith('.ts'))
+      .flatMap((file) => [
+        ...readFileSync(at + file, 'utf8').matchAll(
+          /'((?:MODULE|LINE_STOCK|INVENTORY|ORDERED)_[A-Z_]+)'/gu,
+        ),
+      ])
+      .map((found) => found[1]!),
+  );
+  const said = 'The stock is short.';
+  const refusal = (code: string) =>
+    Object.assign(new Error(said), {
+      name: 'ModuleRuntimeInterpreterError',
+      code,
+    });
+  const page = [...codes].filter(
+    (code) =>
+      plainRefusalSentence(refusal(code)) === said ||
+      moveRefusalOf(refusal(code))?.message === said,
+  );
+  const step = [...codes].filter((code) => refusalForMoveCode(code) === 'rule');
+  assert.ok(page.length >= 8 && step.length >= 6, `${page} | ${step}`);
+  for (const code of new Set([...page, ...step])) {
+    assert.ok(WORDED.has(code), `an opened record does not know ${code}`);
+    assert.equal(
+      partRefusal('Return', 'Unit checks', 'add', refusal(code))?.message,
+      `Return was not recorded, because it also opens a Unit checks record and that was refused. ${said} Nothing was changed.`,
+    );
+    assert.ok(
+      refusalForMoveCode(code) !== null || code in NEVER_A_STEP,
+      `a linked step does not know ${code}`,
+    );
+    assert.ok(
+      page.includes(code) || BY_CATALOGUE.includes(code),
+      `the page does not know ${code}`,
+    );
+  }
 });
