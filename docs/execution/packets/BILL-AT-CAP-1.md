@@ -30,7 +30,7 @@ The price counts from the hand-over, bills from the agreed start: a period ends 
 
 ## Claims
 1. PostgreSQL, through the page's Generate: 15 days 3 hours nothing, 15 days 4 hours one line of 1,000.00 for 4 May to 1 June; back on day 20 nothing more, on day 30 200.00; two units; an extension; two people at once; issued on day 15, voided, billed once more.
-2. Random hires (1 hour to 120 days, 0 to 40 days late, eight price sets, both clock changes, pauses, corrections), against the test's own price search: the bills add up to the price of the whole hire; none is more than the time so far costs; none certain waits past the next press. About 1,100 a run; 3,559 more over three other seeds.
+2. Random hires (1 hour to 120 days, 0 to 40 days late, eight price sets, both clock changes, pauses, corrections), against the test's own price search: the bills add up to the price of the whole hire; none is more than the time so far costs; none certain waits past the next press. About 1,100 a run; 4,567 more at a9f2c57a6 and 3,559 more on round 2's code, three other seeds each.
    With drafts, voids, corrections while the first bill is a draft, an agreed end charged or not, and standstills of months, at every press: no error, nothing billed above what is owed, nothing ended left waiting, too much said to the cent. 1,000 hires a run (9,238 presses, 407 of them billed too much); 5,901 more (54,255 presses) over three other seeds.
 3. The form, preview, approver, drafter, "charged so far", Generate review, list and invoice line use the same words.
 4. The list: two picked and one refused by name; pressed twice, once billed; two periods on one invoice; a voided invoice or removed draft held until "Bill this again"; a changed draft untouched; no press without the right to generate, for another company's record, or on half of a record that fails. Hold, touched draft and amount are asked again under the lock.
@@ -52,8 +52,8 @@ The price counts from the hand-over, bills from the agreed start: a period ends 
 4. GENERATE-POOL-1: the press's `untilNothingIsDue` must read through `readsOnHeldConnection`, and so must `refuseStoppedCharge`.
 5. BILLING-FOLLOWUPS-1: `refuseChargedBefore` sees all periods in `drafting`; take `owed` out of `owedThrough`'s evidence.
 6. RATE-START-1: joined; its refusal comes first in `reviewChargeBinding`, so the list has it too.
-7. BOOKED-STAGES-1: `refuseChargeStage` is one entry of `CHARGE_STOPS`, reading through `onClient`; its sentence now reaches the list.
-8. EARLY-OUT-1: `startService` before `reachedPeriod`; its moved periods must come from `reachedPeriods`.
+7. BOOKED-STAGES-1: `refuseChargeStage` is one entry of `CHARGE_STOPS`, reading through `onClient`; its sentence now reaches the list. It needs a flag for the warning's own read, or every Cancel names it (BATCH-258-NOTES).
+8. EARLY-OUT-1: `startService` before `reachedPeriod`; its moved periods must come from `reachedPeriods`, and a corrected hand-over leaves the checkpoint where it is.
 9. BILL-TAKEN-1: keep both sides; name a mixed draft's total beside the time's. 10. MARK-SENT-1: nothing to change.
 11. CREDIT-PART-1: take a credit already given off `overBilledOf`'s amount and count it in the allocations, then drop the "After a credit" sentence.
 12. Daily run: `billingPageFacts` and `pressedOnList`; a record with `overBilled` needs a person.
@@ -63,6 +63,7 @@ All 21. Red and restored in the sandbox on this round's code: `bc1` to `bc7`, `b
 
 ## Gates
 Sandbox, Node 22.22.2, PostgreSQL 16, Chromium already there. No workflow was dispatched.
+- **Round 1, all at a9f2c57a6** (before round 2): 24 PostgreSQL files, 168 passed, 0 failed, database at most 121 MB; 453 unit tests around billing; typecheck, production build, eslint, prettier, `regen-shared --check` green.
 GATES_HERE
 
 ## Decisions
