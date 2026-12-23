@@ -573,7 +573,8 @@ export function orderedForRead(
           const lineId = text(line.values[on.relation]);
           const typed = line.values[order.quantity];
           const quantity =
-            typeof typed === 'string' && /^\d{1,18}(?:\.\d{1,18})?$/u.test(typed)
+            typeof typed === 'string' &&
+            /^\d{1,18}(?:\.\d{1,18})?$/u.test(typed)
               ? unitsDecimal(decimalUnits(typed))
               : null;
           return lineId !== null && (line.removed || quantity !== null)

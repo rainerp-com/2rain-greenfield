@@ -55,6 +55,7 @@ import {
   type FulfillmentBinding,
 } from './fulfillment.js';
 import {
+  freeAtIdentities,
   reservedAtIdentity,
   writeReservationCoverage,
 } from './fulfillment-lifecycle.js';
@@ -722,7 +723,6 @@ async function freeAt(
   company: string,
   item: string,
   location: string,
-  lock = true,
 ): Promise<bigint> {
   const balance = cols.binding.balance;
   const onHand = await client.query<{ quantity: string }>(
@@ -742,7 +742,6 @@ async function freeAt(
     company,
     item,
     location,
-    lock,
   );
   return fulfillmentQuantity(onHand.rows[0]!.quantity) - reserved;
 }
@@ -847,7 +846,11 @@ export async function lineStockHoldIdentities(
     write.effectKind !== 'createRecordEffect' &&
     holdsArrivalsFor(catalog, write.entityId)
   )
-    return lockHeldLine(client, target, catalog, write, scope);
+    return lockHeld(client, target, 'line', write.recordId, scope);
+  // An edit of the record itself, which calculates its lines again: one lock
+  // for all they hold, before the record's row, as a receipt and a slip do.
+  if (write.effectKind === 'updateRecordEffect')
+    return lockHeld(client, target, 'record', write.recordId, scope);
   if (write.effectKind !== 'transitionStateEffect') return;
   const placing = holdingBindings(catalog).filter(
     ({ binding, approvedMoves }) =>
@@ -879,20 +882,20 @@ export async function lineStockHoldIdentities(
 }
 
 /**
- * PART-FOR-JOB-1: the stock identity locks of one line's live holds, the locks
- * every writer of a hold and every slip takes first. Taken before the request
+ * PART-FOR-JOB-1: the stock identity locks of the live holds of one line, or
+ * of every line of one record: the locks every writer of a hold and every slip takes first. Taken before the request
  * key on the common path, and again (re-entrant) once the line was written,
  * for a hold that came in between.
  */
-async function lockHeldLine(
+async function lockHeld(
   client: PoolClient,
   target: StorageTargetPayloadV1,
-  catalog: unknown,
-  write: Pick<HoldWrite, 'entityId' | 'recordId'>,
+  by: 'line' | 'record',
+  id: string,
   scope: Scope,
 ): Promise<void> {
   const cols = holdColumns(target);
-  if (!cols || !holdsArrivalsFor(catalog, write.entityId)) return;
+  if (!cols) return;
   const { rows } = await client.query<{
     company: string;
     item: string;
@@ -901,10 +904,10 @@ async function lockHeldLine(
     `SELECT DISTINCT ${cols.company}::text AS company, ${cols.item} AS item,
             ${cols.location} AS location
        FROM ${cols.table}
-      WHERE tenant_id = $1 AND environment_id = $2 AND ${cols.line} = $3
+      WHERE tenant_id = $1 AND environment_id = $2 AND ${cols[by]} = $3
         AND ${cols.orderLine} IS NULL AND ${cols.state} = $4
         AND archived_at IS NULL`,
-    [scope.tenantId, scope.environmentId, write.recordId, cols.active],
+    [scope.tenantId, scope.environmentId, id, cols.active],
   );
   if (rows.length)
     await acquireStockIdentityLocks(
@@ -1640,18 +1643,14 @@ export async function freeOnShelves(
 ): Promise<Map<string, string>> {
   const cols = holdColumns(target);
   if (!cols) throw new Error('line-stock hold storage is missing');
-  const free = new Map<string, string>();
-  for (const { item, location } of shelves) {
-    const key = lineStockHoldIdentityKey(item, location);
-    if (!free.has(key))
-      free.set(
-        key,
-        fulfillmentDecimal(
-          await freeAt(client, cols, scope, company, item, location, false),
-        ),
-      );
-  }
-  return free;
+  return new Map(
+    (await freeAtIdentities(client, cols.binding, scope, company, shelves)).map(
+      ({ item, location, free }) => [
+        lineStockHoldIdentityKey(item, location),
+        free,
+      ],
+    ),
+  );
 }
 
 /** What the reservation's own Release may do with a record's hold. */
@@ -1716,13 +1715,7 @@ export async function settleArrivedHolds(
 ): Promise<void> {
   const cols = holdColumns(target);
   if (!cols) return;
-  await lockHeldLine(
-    client,
-    target,
-    catalog,
-    { entityId, recordId: lineId },
-    scope,
-  );
+  await lockHeld(client, target, 'line', lineId, scope);
   const storage = new LineStockStorage(target);
   for (const { operationId: take, binding } of holdingBindings(catalog)) {
     if (

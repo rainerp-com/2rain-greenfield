@@ -1157,17 +1157,104 @@ export function reservedAtIdentity(
   legalEntityId: string,
   itemId: string,
   locationId: string,
-  /** PART-FOR-JOB-1: a page only looks; every write locks what it counts. */
-  lock = true,
 ): Promise<bigint> {
-  return reservedQuantity(
-    client,
-    binding,
-    { context: scope },
-    legalEntityId,
-    { itemId, locationId },
-    lock,
+  return reservedQuantity(client, binding, { context: scope }, legalEntityId, {
+    itemId,
+    locationId,
+  });
+}
+
+/**
+ * PART-FOR-JOB-1: what stands at each of these items and places and is held by
+ * no live reservation, for a page: one read however many there are, without
+ * locks. The states and the remaining quantity are the ones `reservedQuantity`
+ * and `reservationRemaining` count for a write; a test compares the two.
+ */
+export async function freeAtIdentities(
+  client: PoolClient,
+  binding: FulfillmentBinding,
+  scope: ScopedRequest['context'],
+  legalEntityId: string,
+  identities: readonly { readonly item: string; readonly location: string }[],
+): Promise<
+  readonly {
+    readonly item: string;
+    readonly location: string;
+    readonly free: string;
+  }[]
+> {
+  if (!identities.length) return [];
+  const { balance, movement, reservation, shipmentLine } = binding;
+  const { rows } = await client.query<{
+    item: string;
+    location: string;
+    free: string;
+    broken: boolean;
+  }>(
+    `WITH wanted AS (
+       SELECT DISTINCT item, location
+         FROM unnest($4::text[], $5::text[]) AS w(item, location)
+     ), live AS (
+       SELECT r.record_id, w.item, w.location,
+              r.${q(fulfillmentColumn(reservation, 'reservation_quantity'))} AS quantity
+         FROM wanted w JOIN ${fulfillmentTable(reservation)} r
+           ON r.${q(fulfillmentColumn(reservation, 'reservation_item_id'))}=w.item
+          AND r.${q(fulfillmentColumn(reservation, 'reservation_location_id'))}=w.location
+        WHERE r.tenant_id=$1 AND r.environment_id=$2
+          AND r.${q(reservation.legalEntity!.column)}=$3
+          AND r.${q(fulfillmentColumn(reservation, 'reservation_state'))}=ANY($6::text[])
+          AND r.archived_at IS NULL
+     ), consumed AS (
+       SELECT l.record_id,
+              sum(-m.${q(fulfillmentColumn(movement, 'inventory_movement_quantity_delta'))}) AS quantity
+         FROM live l
+         JOIN ${fulfillmentTable(shipmentLine)} sl
+           ON sl.${q(fulfillmentRelation(binding, shipmentLine, 'shipment_line_reservation'))}=l.record_id
+          AND sl.tenant_id=$1 AND sl.environment_id=$2
+          AND sl.${q(shipmentLine.legalEntity!.column)}=$3
+         JOIN ${fulfillmentTable(movement)} m
+           ON m.${q(fulfillmentColumn(movement, 'inventory_movement_source_line'))}=sl.record_id::text
+          AND m.tenant_id=$1 AND m.environment_id=$2
+          AND m.${q(movement.legalEntity!.column)}=$3
+        WHERE m.${q(fulfillmentColumn(movement, 'inventory_movement_source_type'))}='shipment'
+          AND m.archived_at IS NULL
+        GROUP BY 1
+     ), held AS (
+       SELECT l.item, l.location,
+              sum(l.quantity-coalesce(c.quantity,0)) AS quantity,
+              bool_or(l.quantity<coalesce(c.quantity,0)) AS broken
+         FROM live l LEFT JOIN consumed c USING (record_id) GROUP BY 1,2
+     ), stands AS (
+       SELECT w.item, w.location,
+              sum(b.${q(fulfillmentColumn(balance, 'posted_stock_balance_posted_quantity'))}) AS quantity
+         FROM wanted w JOIN ${fulfillmentTable(balance)} b
+           ON b.${q(fulfillmentColumn(balance, 'posted_stock_balance_item_id'))}=w.item
+          AND b.${q(fulfillmentColumn(balance, 'posted_stock_balance_location_id'))}=w.location
+        WHERE b.tenant_id=$1 AND b.environment_id=$2
+          AND b.${q(balance.legalEntity!.column)}=$3 AND b.archived_at IS NULL
+        GROUP BY 1,2
+     )
+     SELECT w.item, w.location, coalesce(h.broken,false) AS broken,
+            trim_scale(coalesce(s.quantity,0)-coalesce(h.quantity,0))::text AS free
+       FROM wanted w LEFT JOIN stands s USING (item,location)
+       LEFT JOIN held h USING (item,location)`,
+    [
+      scope.tenantId,
+      scope.environmentId,
+      legalEntityId,
+      identities.map(({ item }) => item),
+      identities.map(({ location }) => location),
+      ['active', 'partially_consumed', 'consumed'].map((state) =>
+        fulfillmentOption(reservation, 'reservation_state', state),
+      ),
+    ],
   );
+  if (rows.some(({ broken }) => broken))
+    throw fulfillmentError(
+      'FULFILLMENT_RESERVATION_STATE_CONFLICT',
+      'Reservation history reconstructs a negative remaining quantity',
+    );
+  return rows;
 }
 
 /** CUSTOM-RESERVATION-SOURCE-1: the one coverage writer, for a hold too. */
@@ -1199,7 +1286,6 @@ async function reservedQuantity(
   filter:
     | { itemId: string; locationId: string; number?: string }
     | { orderLineId: string },
-  lock = true,
 ): Promise<bigint> {
   const states = ['active', 'partially_consumed', 'consumed'].map((state) =>
     fulfillmentOption(binding.reservation, 'reservation_state', state),
@@ -1226,7 +1312,7 @@ async function reservedQuantity(
         AND ${q(binding.reservation.legalEntity!.column)}=$3
         AND ${q(fulfillmentColumn(binding.reservation, 'reservation_state'))}=ANY($4::text[])
         AND archived_at IS NULL ${predicate}
-      ORDER BY record_id ${lock ? 'FOR NO KEY UPDATE' : ''}`,
+      ORDER BY record_id FOR NO KEY UPDATE`,
     values,
   );
   let total = 0n;

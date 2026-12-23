@@ -691,7 +691,8 @@ test('PART-FOR-JOB-1: a form is asked about by the order as it will be saved, an
       return Math.max(0, Number(f.ordered) - Number(was?.received ?? 0));
     };
     // First what stays as it was, then every line that brings more.
-    for (const f of form) if (f.ordered === null || !more(f)) pieces += comes(f);
+    for (const f of form)
+      if (f.ordered === null || !more(f)) pieces += comes(f);
     const expected: number[][] = [];
     form.forEach((f, index) => {
       if (f.ordered === null || !f.fits || !more(f)) return;
@@ -702,8 +703,7 @@ test('PART-FOR-JOB-1: a form is asked about by the order as it will be saved, an
         if (held + pieces > needed) over += 1;
       }
       // Nothing covers the line yet: ordering more is the person's choice.
-      if (over > 0 && (before > 0 || held > 0))
-        expected.push([index, over]);
+      if (over > 0 && (before > 0 || held > 0)) expected.push([index, over]);
     });
     const found = save(line, form);
     const what = JSON.stringify({ needed, held, orders, form });
@@ -795,7 +795,10 @@ test('PART-FOR-JOB-1: a line that is not kept in stock is never called free stoc
     asked,
     'Job 1, line 1 · Welding: still needs 3, with 5 already coming on PO-7, this order. 3 of the 3 on this line would be more than it needs; this item is not kept in stock.',
   );
-  assert.doesNotMatch(ORDERED_FOR_EXTRA_SENTENCE, /free stock|Nothing was saved/u);
+  assert.doesNotMatch(
+    ORDERED_FOR_EXTRA_SENTENCE,
+    /free stock|Nothing was saved/u,
+  );
   assert.equal(
     partlySavedWords(['Order details', 'Line 1'], ['Line 2'], 'Save draft'),
     'Saved: Order details, Line 1. Not saved: Line 2. To order all the same, press “Save draft” again; or lower or remove the line first.',

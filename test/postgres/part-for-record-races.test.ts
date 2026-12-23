@@ -17,6 +17,7 @@ import {
   field,
   JOB,
   ORDER,
+  withCalculatedLines,
   withOrderingFor,
 } from '../helpers/part-for-record-designs.js';
 import { partForRecordWorld } from '../helpers/part-for-record-world.js';
@@ -34,7 +35,7 @@ test(
   'PART-FOR-JOB-1: two people at one moment never hold or order one thing twice',
   { timeout: 900_000 },
   async (t) => {
-    const authored = withOrderingFor();
+    const authored = withCalculatedLines(withOrderingFor());
     await withEphemeralPostgres(
       'part-for-record-races',
       async ({ connection, pool }) => {
@@ -169,6 +170,40 @@ test(
             assert.deepEqual(ended, ['succeeded', 'succeeded']);
             assert.equal(await onHand(belt), 3);
             assert.equal(await w.heldFor(a.lines[0]!), 2);
+          });
+
+          await t.test('a record is edited beside its receipt', async () => {
+            const hub = await w.item('HUB');
+            const a = await w.job('Edited', [[hub, '3']], true);
+            const o = await w.order('Order Edited', [
+              { item: hub, quantity: '3', for: a.lines[0]! },
+            ]);
+            const truck = (quantity: string) =>
+              w.arrival(`Truck Edited ${quantity}`, o.recordId, [
+                { item: hub, quantity, origin: o.lines[0]!, cost: '3' },
+              ]);
+            await w.receive(await truck('2'));
+            const last = await truck('1');
+            const { revision } = await w.world.read(JOB, a.recordId);
+            // The edit calculates the lines again; it stops at them, with the
+            // record's row and, first of all, the stock its lines hold.
+            const { queued, ended } = await inOrder(
+              w.table(entity(`${JOB}_lines`)).name,
+              () =>
+                w.world.invoke(`${JOB}_update`, {
+                  recordId: a.recordId,
+                  expectedRevision: revision,
+                  patch: { [field(`${JOB}_sets`)]: '2' },
+                }),
+              () => w.tryReceive(last),
+            );
+            assert.ok(
+              queued.includes('advisory'),
+              `the receipt has the stock and waits for the record, which the edit has: ${queued.join()}`,
+            );
+            assert.deepEqual(ended, ['succeeded', 'succeeded']);
+            assert.equal(await onHand(hub), 3);
+            assert.equal(await w.heldFor(a.lines[0]!), 3);
           });
 
           await t.test('two order lines for one line', async () => {

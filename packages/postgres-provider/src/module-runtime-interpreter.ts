@@ -3283,12 +3283,21 @@ export class PostgresModuleRuntimeInterpreter
         },
         // CUSTOM-RESERVATION-SOURCE-1 (F2): a hold move takes the stock
         // identity locks of the record's lines before the request key.
-        // PART-FOR-JOB-1: so does a write of a line that holds what arrived.
+        // PART-FOR-JOB-1: so does a write of a line that holds what arrived,
+        // and an edit of a record that calculates such lines again.
         request.definition.effect.kind === 'transitionStateEffect' ||
           (request.definition.effect.kind !== 'createRecordEffect' &&
             holdsArrivalsFor(
               request.view.projections.operation.payload,
               request.definition.effect.entity.targetId,
+            )) ||
+          (request.definition.effect.kind === 'updateRecordEffect' &&
+            request.definition.inputContract?.headerDependents?.some(
+              ({ lineEntityId }) =>
+                holdsArrivalsFor(
+                  request.view.projections.operation.payload,
+                  lineEntityId,
+                ),
             ))
           ? async (client) => {
               const storage = await this.#loadPinnedStorageTarget(

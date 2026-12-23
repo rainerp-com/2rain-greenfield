@@ -30,6 +30,11 @@ import {
   switchStockTracking,
 } from '../helpers/stock-tracking-owner.js';
 import { withReadSnapshot } from '../../packages/postgres-provider/src/request-context.js';
+import {
+  freeOnShelves,
+  lineStockHoldIdentityKey,
+} from '../../packages/postgres-provider/src/line-stock-hold.js';
+import { moduleRead } from '../../packages/postgres-provider/src/stock-numbers-read.js';
 import { orderedForRead } from '../../packages/postgres-provider/src/ordered-for-read.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 
@@ -311,7 +316,11 @@ test(
             );
             const nothing = { extras: [], keys: [] };
             assert.deepEqual(await beyond('3'), nothing);
-            assert.deepEqual(await beyond('5'), nothing, 'nothing covers it yet');
+            assert.deepEqual(
+              await beyond('5'),
+              nothing,
+              'nothing covers it yet',
+            );
             const first = await w.order('PO-7', [
               { item: gasket, quantity: '3', for: j.lines[0]! },
             ]);
@@ -373,6 +382,154 @@ test(
               (await page(j.recordId)).lines[0]!.letGo.map((h) => h.quantity),
               ['3'],
             );
+          });
+
+          await t.test('a line that is not kept in stock', async () => {
+            const weld = await w.item('WELD', {
+              inventory_policy: `northstar.app:option.item_inventory_policy_non_stocked`,
+            });
+            const j = await w.job('Job 30', [[weld, '3']]);
+            const values = (quantity: string) => ({
+              [relation(FOR_JOB)]: j.lines[0]!,
+              [relation(`${ORDER}_lines_product`)]: weld,
+              [field(`${ORDER}_lines_unit`)]: 'EA',
+              [field(`${ORDER}_lines_requested`)]: quantity,
+            });
+            const beyond = (quantity: string) =>
+              as((view) =>
+                orderedFor.beyond(
+                  view,
+                  COMPANY,
+                  entity(ORDER),
+                  { [relation(`${ORDER}_location`)]: w.main },
+                  [{ lineId: null, values: values(quantity) }],
+                ),
+              );
+            const words = async () =>
+              supplyWords(await page(j.recordId))?.notes ?? null;
+            const says = async (order: { recordId: string }) =>
+              (await purposes(order.recordId)).map(([, , said]) => said);
+            // Nobody said yet that it is bought: it can be own work.
+            assert.deepEqual(await row(j.recordId), [['3', '0', '0']]);
+            assert.equal(await words(), null);
+            assert.deepEqual(
+              await beyond('3'),
+              { extras: [], keys: [] },
+              'a line that nothing covers is called covered',
+            );
+            // The write itself (the line's own form, the assistant) agrees.
+            const first = await w.order('PO-30', [
+              { item: weld, quantity: '3', for: j.lines[0]! },
+            ]);
+            assert.deepEqual(await row(j.recordId), [['3', '0', '0']]);
+            assert.deepEqual(await words(), [
+              'Line 1 · Sample WELD is not kept in stock, so nothing is held. 3 EA on order: what comes is received for this line.',
+            ]);
+            assert.deepEqual(await says(first), [
+              { kind: 'notStocked', needs: '3', coming: '3' },
+            ]);
+            // A second order: asked by name on the form, refused by the write.
+            const asked = await beyond('3');
+            assert.deepEqual(extraSentences(asked.extras), [
+              'Job 30, line 1 · Sample WELD: still needs 3, with 3 already coming on PO-30. 3 of the 3 on this order would be more than it needs; this item is not kept in stock.',
+            ]);
+            const draft = await w.order('PO-31', [], true);
+            const save = () =>
+              w.orderLine(draft.recordId, 1, weld, '3', j.lines[0]!);
+            await assert.rejects(save, /covered already.*This line was not/u);
+            await save();
+            assert.deepEqual(await says(draft), [
+              { kind: 'notStocked', needs: '3', coming: '6' },
+            ]);
+            assert.deepEqual(await words(), [
+              'Line 1 · Sample WELD is not kept in stock, so nothing is held. 6 EA on order: what comes is received for this line. It still needs 3 EA, so more is ordered than it needs.',
+            ]);
+            // It arrives: nothing is held, and the line has it.
+            await w.receive(
+              await w.arrival('Truck 30', first.recordId, [
+                {
+                  item: weld,
+                  quantity: '2',
+                  origin: first.lines[0]!,
+                  cost: '9',
+                },
+              ]),
+            );
+            assert.equal(await w.heldFor(j.lines[0]!), 0);
+            assert.deepEqual(await row(j.recordId), [['1', '0', '0']]);
+            await w.move(ORDER, first.recordId, 'close');
+            await w.setNeeded(j.lines[0]!, '6').catch(async () => {
+              await w.move(JOB, j.recordId, 'reopen');
+              await w.setNeeded(j.lines[0]!, '6');
+            });
+            // 6 needed, 2 came, 3 on the draft.
+            assert.deepEqual(await row(j.recordId), [['4', '0', '1']]);
+            assert.deepEqual(
+              (await offer(j.recordId))?.lines.map((l) => l.quantity),
+              ['1'],
+            );
+          });
+
+          await t.test('a page of shelves is read at once', async () => {
+            const [tenantId, environmentId] = w.scope as [string, string];
+            const shelves = [pump, seal].flatMap((item) =>
+              [w.main, w.supplier].map((location) => ({ item, location })),
+            );
+            const free = await withReadSnapshot(reader, () =>
+              w.runtime.entry.run(w.manager, (view) =>
+                moduleRead(reader, view, (client) =>
+                  freeOnShelves(
+                    client,
+                    w.storage,
+                    { tenantId, environmentId },
+                    COMPANY,
+                    [...shelves, ...shelves],
+                  ),
+                ),
+              ),
+            );
+            const live = await w.holds();
+            const balance = w.table(entity('posted_stock_balance'));
+            const c = (name: string) =>
+              balance.column(field(`posted_stock_balance_${name}`));
+            const { rows } = await pool.query<{
+              item: string;
+              location: string;
+              n: string;
+            }>(
+              `SELECT ${c('item_id')} AS item, ${c('location_id')} AS location,
+                      ${c('posted_quantity')}::text AS n FROM ${balance.name}`,
+            );
+            const lineItems = w.table(entity(`${JOB}_lines`));
+            const items = new Map(
+              (
+                await pool.query<{ id: string; item: string }>(
+                  `SELECT record_id::text AS id, ${lineItems.link(relation(`${JOB}_lines_product`))}::text AS item FROM ${lineItems.name}`,
+                )
+              ).rows.map((r) => [r.id, r.item]),
+            );
+            assert.equal(free.size, shelves.length);
+            for (const { item, location } of shelves) {
+              const sum = (list: readonly [boolean, string][]) =>
+                list.reduce((n, [mine, q]) => (mine ? n + Number(q) : n), 0);
+              const expected =
+                sum(
+                  rows.map((r) => [
+                    r.item === item && r.location === location,
+                    r.n,
+                  ]),
+                ) -
+                sum(
+                  live.map((h) => [
+                    items.get(h.line) === item && h.location === location,
+                    h.quantity,
+                  ]),
+                );
+              assert.equal(
+                Number(free.get(lineStockHoldIdentityKey(item, location))),
+                expected,
+              );
+            }
           });
 
           await t.test('only what still fits counts for a line', async () => {

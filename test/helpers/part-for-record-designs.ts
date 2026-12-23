@@ -121,6 +121,42 @@ export function withOrders(authored: unknown): Json {
   });
 }
 
+/** A number on the job that every one of its lines is calculated from. */
+export function withCalculatedLines(authored: Json): Json {
+  const lines = entity(`${JOB}_lines`);
+  return [
+    {
+      kind: 'addField',
+      entity: entity(JOB),
+      field: { label: 'Sets', type: 'decimal', scale: 2 },
+    },
+    {
+      kind: 'addField',
+      entity: lines,
+      field: { label: 'In all', type: 'decimal', scale: 2 },
+    },
+    {
+      kind: 'addDerivedValue',
+      schemaVersion: 'v6',
+      entity: lines,
+      value: {
+        kind: 'derived',
+        fieldId: field(`${JOB}_lines_in_all`),
+        expression: {
+          kind: 'arithmetic',
+          operator: 'multiply',
+          left: { kind: 'field', fieldId: field(`${JOB}_lines_needed`) },
+          right: {
+            kind: 'path',
+            relationIds: [relation(`${JOB}_lines_parent`)],
+            fieldId: field(`${JOB}_sets`),
+          },
+        },
+      },
+    },
+  ].reduce<Json>((release, patch) => changed(release, patch), authored);
+}
+
 /** The box ticked: an order can be made for a job. */
 export function orderingChange(base: Json, record = JOB) {
   const change = draftRecordAdditions(base, entity(record), {

@@ -233,10 +233,7 @@ export function offerNotice(offer: OrderOffer): string {
 export function extraSentences(extras: readonly ExtraOrdered[]): string[] {
   return extras.map((extra) => {
     const what = `${extra.record}, line ${String(extra.lineNumber)}${extra.item ? ` · ${extra.item}` : ''}`;
-    const on = [
-      ...extra.orders,
-      ...(extra.onThisOrder ? ['this order'] : []),
-    ];
+    const on = [...extra.orders, ...(extra.onThisOrder ? ['this order'] : [])];
     const covered = [
       ...(extra.held === '0' ? [] : [`${extra.held} here and held for it`]),
       ...(extra.others === '0'
