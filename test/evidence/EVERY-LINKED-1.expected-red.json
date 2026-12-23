@@ -139,7 +139,7 @@
         {
           "file": "test/postgres/billed-shares.test.ts",
           "name": "who may not read the bills is told no figure",
-          "expected": "Billed so far"
+          "expected": "a figure was told to somebody who may not read the bills"
         }
       ]
     },

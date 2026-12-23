@@ -383,7 +383,11 @@ test(
                   await page(p.id),
                   /^Billed so far\s*Not shown to you\.$/u,
                 );
-                assert.deepEqual(await left(p.id), { status: 'withheld' });
+                assert.deepEqual(
+                  await left(p.id),
+                  { status: 'withheld' },
+                  'a figure was told to somebody who may not read the bills',
+                );
               } finally {
                 await set('NULL');
               }
