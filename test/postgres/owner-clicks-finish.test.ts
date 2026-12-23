@@ -168,7 +168,7 @@ test('an owner finishes a frame into stock at what its job cost, by clicking', a
         await o.fill('Currency', 'CAD');
         await o.choose('Location', 'North', 'North depot');
         await o.choose('Customer', 'Customer', 'Customer A');
-        await o.choose('Makes', 'Frame', 'Frame');
+        await o.choose('Makes', 'Fra', 'Frame');
         await o.fill('How many', '1');
         await o.fill('Line 1 description', 'Seals');
         await o.fill('Line 1 quantity', '4');
