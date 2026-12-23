@@ -112,7 +112,7 @@ test('BILL-TAKEN-1: a credited quantity is billable again only when it is sent a
         assert.ok(
           quoted === kept('Kits for the hall', 'Kits for the yard') ||
             quoted === kept('Kits for the yard', 'Kits for the hall'),
-          goods.notes.join(),
+          `words typed about other goods stay unsaid: ${goods.notes.join()}`,
         );
         await type('70.00', 'Kits for the hall');
         await type('30.00', 'Kits for the yard');
