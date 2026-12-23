@@ -44,10 +44,12 @@ One lane of the two on this branch, Node 22.22.2, sandbox PostgreSQL 16 through 
 - PostgreSQL, 0 failed, on `6a8c7b592`: `page-budget`, `step-posting`, `step-posting-words`, `returned-unit-exchange-over`. On `03a2bc500` or its parents (the later change moves one question out of the gateway's methods): `returned-unit-exchange`, `returned-unit-check`, `booking-edges-exchange`, `price-difference-account`, `owner-clicks-merge-customer`, `standing-authority`.
 - Integration: `surface-data-binding`, `semantic-gateways`. Unit: every file ran; one red was real, `customization` (every public method of a gateway is routed): the page-budget cure had added one. Cured. `compile-perf` alone: green. The production build stands.
 - Architecture on `03a2bc500`: 420 passed, 6 failed, the same six as STEPS-2's sandbox (four need a real Docker, two a lease that cannot be written).
+- **The other lane**, on the tree with all five pieces, 0 failed: 91 PostgreSQL and browser files, 495 tests, the last 56 files on `8abbdcf73` (with STEPS-2 97b53a8ae and batch 261): every `step-*`, `has-now*`, `line-host*`, `line-account*`, `holds-*` and `unit-exchange*` file, most of `booking-edges-*`, `returned-unit-*`, `part-for-record-*` and `unit-stock-*`, merges, credits, time and labour cost, `three-in-one-service` and `-together`. `three-in-one-together` first lost its browser to the sandbox's memory and is green alone. All 29 integration files; the production build; both schema snapshots made anew, no difference.
+- **On GitHub, second full run 51454478342 at `044fefa81`: 339 jobs green, none red.** It is the code of this record; what came after it here is text.
 
 ## Controls for GitHub (82 new, 33 whose text or place moved)
 New: BATCH-263 10, QUANTITY-1 12, HAS-NOW-1 19, HOLDS-HOME-1 7, LINE-HOST-1 12, STEPS-2 22. Moved: BOM-5 3, CANCEL-EFFECTS-1 2, CUSTOM-RESERVATION-SOURCE-1 2, FACTS-1 1, HAPPENED-1 1, PART-FOR-JOB-1 1, RESOURCE-ALLOCATION-1 1, STEPS-1 2, TIME-CLOCK-1 18, TIME-TOTALS-1 1, UNIT-STOCK-1 1. `expected-red validate`: 6,273 entries name live text, none of 262 is gone.
-- **Red and restored here:** `batch-263-end-sent-twice`, `batch-263-names-a-button-not-allowed` and `step-stock-commits-alone` (both first red for another reason than declared; declaration corrected), `batch-263-undo-asked-of-every-record`, `step-post-without-approval`.
+- **Red and restored here:** `batch-263-end-sent-twice`, `batch-263-names-a-button-not-allowed` and `step-stock-commits-alone` (both first red for another reason than declared; declaration corrected), `batch-263-undo-asked-of-every-record`, `step-post-without-approval`. Also, by the other lane, all red for the declared reason: `batch-263-job-stands-now`, `-own-clock-stops-itself`, `-opened-check-lets-go`, `-line-clock-unseen`, `-line-clock-beside-close`, `-hours-read-inside-a-write`, `-made-step-read-in-approval`, `step-post-by-machine`, `step-refusal-has-a-way`, `line-host-step-clock-reads-no-total`, `last-piece-held-twice`, `lowered-hold-outside-stock-lock`, `hold-identity-locks`, `facts-people-counted-for-a-stranger`, `time-totals-single-snapshot`, `time-entry-company-is-record-company`, `hn-clock-nobody-can-stop`, `hn-forgotten-clock-locks`, `hn-engine-moves-unread`, `hn-two-ends-name-each-other`, `hn-own-step-gives-it-back`.
 
 ## Listed
 - **STEPS-TWO-ENTRIES-1, for the owner:** a company that keeps its stock in the books cannot take parts at their cost AND issue the invoice in one press. It is refused whole and in words, nothing wrong is posted; it works where parts are only counted. LEDGER-ENTRIES-1 is to lift it.
@@ -58,7 +60,7 @@ New: BATCH-263 10, QUANTITY-1 12, HAS-NOW-1 19, HOLDS-HOME-1 7, LINE-HOST-1 12, 
 - Join review's small point 2: some 30 unit files hand Customize the design as written, not as compiled; not quick, open.
 
 ## Not verified
-- The controls not named above. The second full run. A real signed-in customer company; every browser walk but those named.
+- The controls not named above. A real signed-in customer company; every browser walk but those named.
 - What each piece's own record lists.
 
 ## For the owner, two sentences each
