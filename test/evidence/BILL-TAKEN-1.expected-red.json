@@ -887,6 +887,26 @@
       "kills": [
         {
           "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "7 billed, 2 back, 2 credited: the other 3 are billed, the 2 only when sent again",
+          "expected": "1998 EA was credited"
+        },
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "the whole amount without a quantity, and a price reduction, are settled as the sentence says",
+          "expected": "1998 EA was credited"
+        },
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "credits voided one after the other never leave more billed than was taken",
+          "expected": "Only 0 of what an invoice line was billed for"
+        },
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "goods credited but not back are named, and the last third takes the last cent",
+          "expected": "goods that are out and billed nowhere are not named"
+        },
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
           "name": "a credit never frees more than the bill line was billed for",
           "expected": "crediting 2 freed all 3 that came back"
         },
@@ -910,7 +930,12 @@
         {
           "file": "test/postgres/bill-taken-credits.test.ts",
           "name": "a credit without a quantity frees nothing, and says how it is settled",
-          "expected": "a credit without a quantity freed goods to bill"
+          "expected": "asks for more credit beside one without a quantity"
+        },
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "the whole amount without a quantity, and a price reduction, are settled as the sentence says",
+          "expected": "asks for a credit of which nothing is left"
         }
       ]
     },
