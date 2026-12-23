@@ -358,17 +358,27 @@ async function openHires(
       ]);
     };
     await startClock(new Date());
-    /** The later rules rolled back and made again under their names. The clock
-     * is no table of a release, so it is put away meanwhile. */
-    const remake = async (types: readonly HireRule[]) => {
+    /** The clock is no table of a release, so it is put away meanwhile. */
+    const releasing = async (run: () => Promise<void>) => {
       const { rows } = await pool.query<{ instant: Date }>(
         'SELECT instant FROM public.booking_test_clock',
       );
       await pool.query('DROP TABLE public.booking_test_clock');
-      assert.equal((await opened.service.rollback()).status, 'rolledBack');
-      await ship(drafts(types).second);
+      await run();
       await startClock(rows[0]!.instant);
     };
+    const rollBack = async () =>
+      assert.equal((await opened.service.rollback()).status, 'rolledBack');
+    /** The later rules rolled back and made again under their names. */
+    const remake = (types: readonly HireRule[]) =>
+      releasing(async () => {
+        await rollBack();
+        await ship(drafts(types).second);
+      });
+    /** REPEAT-BILL-1: one more change live, and the last one taken back. */
+    const change = (patches: readonly CustomizationPatch[]) =>
+      releasing(() => ship(patches));
+    const rollback = () => releasing(rollBack);
     await pool.query(
       'CREATE OR REPLACE FUNCTION north_star_internal.booking_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT instant FROM public.booking_test_clock $$',
     );
@@ -818,6 +828,8 @@ async function openHires(
       tables,
       billed,
       remake,
+      change,
+      rollback,
       close,
     };
   } catch (error) {

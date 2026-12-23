@@ -63,8 +63,8 @@ export type ChargeSoFar =
  */
 export interface DueNow {
   readonly customerId: string;
-  /** How often each of its price rules was charged: it moves with every
-   * Generate, so the same cause is never named twice. */
+  /** What its charges are worked out from, as one digest: each rule with its
+   * version, how often it was charged and voided, and the use it bills by. */
   readonly coverage: string;
   /** Since when the oldest part is due; null when nothing is. */
   readonly since: string | null;

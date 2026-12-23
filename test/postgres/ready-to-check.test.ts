@@ -87,10 +87,13 @@ test(
           });
           return { status: answer.status, html: await answer.text() };
         };
-        const state = async (invoice: string) =>
-          (await world.read(HIRE_INVOICE, invoice)).values[
-            `${NS}field.${HIRE_INVOICE}_state`
-          ];
+        /** Whether it stands in the books: only an issued one has a number. */
+        const issued = async (invoice: string) =>
+          Boolean(
+            (await world.read(HIRE_INVOICE, invoice)).values[
+              `${NS}field.${HIRE_INVOICE}_number`
+            ],
+          );
         const journals = async () =>
           Number(
             (
@@ -143,7 +146,7 @@ test(
                 said,
                 /Prepared by the system on .* for price rule “Unit rates”, in the name of Owner\./u,
               );
-              assert.match(words(html), /All rows here: CAD 750\.00/u);
+              assert.match(words(html), /All rows here: CAD 1,000\.00/u);
               assert.match(
                 words(html),
                 /in the name of Owner, with that person’s rights/u,
@@ -166,9 +169,12 @@ test(
               assert.match(said, /Issue 2 invoices/u);
               assert.match(said, /CAD 2 CAD 500\.00/u);
               assert.equal((said.match(/Total CAD 250/gu) ?? []).length, 2);
-              assert.equal(await state(a.invoice), 'draft');
+              assert.equal(await issued(a.invoice), false);
               assert.equal(await journals(), 0, 'issued before the yes');
-              const form = controls(shown.html, 'checkKey');
+              const form = {
+                ...controls(shown.html, 'checkKey'),
+                checkPress: 'issue',
+              };
               // One of them changes between the look and the yes.
               await books.date(b.invoice, '2026-01-31');
               const done = await post(form);
@@ -181,11 +187,15 @@ test(
                 outcome,
                 /Standard customer : not issued\. (?:It changed since|The review)/u,
               );
-              assert.equal(await state(a.invoice), 'open');
+              assert.equal(await issued(a.invoice), true);
               assert.equal(
-                await state(b.invoice),
-                'draft',
+                await issued(b.invoice),
+                false,
                 'an invoice is issued with figures nobody saw',
+              );
+              assert.match(
+                outcome,
+                /Issued: 1, CAD 250\.00\. You had checked 2, CAD 500\.00\./u,
               );
               assert.equal(await journals(), 1);
               // The same press again, and a second person with the same page.
@@ -202,10 +212,73 @@ test(
                 [0, 1].map(() => post({ checkPress: 'review', ...tick(c) })),
               );
               await Promise.all(
-                pages.map((page) => post(controls(page.html, 'checkKey'))),
+                pages.map((page) =>
+                  post({
+                    ...controls(page.html, 'checkKey'),
+                    checkPress: 'issue',
+                  }),
+                ),
               );
-              assert.equal(await state(c.invoice), 'open');
+              assert.equal(await issued(c.invoice), true);
               assert.equal(await journals(), 2, 'an invoice is issued twice');
+            },
+          );
+
+          await t.test(
+            'a person prepares what is due: one draft for each period, once, whoever presses again',
+            async () => {
+              const on = await hire(UNITS, '2026-01-01T00:00', 181);
+              await on.elapsed(since('2026-04-01'));
+              const page = await get();
+              assert.match(words(page), /Prepare what is due/u);
+              const press = {
+                checkPress: 'prepare',
+                checkKey: /name="checkKey" value="([^"]+)"/u.exec(page)![1]!,
+              };
+              const [first] = await Promise.all([post(press), post(press)]);
+              assert.equal(first.status, 200, words(first.html).slice(-900));
+              const lines = await p.standing(on.recordId);
+              assert.deepEqual(
+                lines.map((l) => [l.from, l.to, l.cents, l.run]),
+                [
+                  ['2026-01-01', '2026-02-01', '25000', false],
+                  ['2026-02-01', '2026-03-01', '25000', false],
+                  ['2026-03-01', '2026-04-01', '25000', false],
+                ],
+                'a press prepares a period twice, or not at all',
+              );
+              assert.equal(new Set(lines.map((l) => l.invoice)).size, 3);
+              assert.match(
+                words(await get()),
+                /when .* pressed “Prepare what is due”/u,
+              );
+              // The first is given a day the books refuse: the later ones wait.
+              const dated = await post({
+                checkPress: 'date',
+                checkDate: '2026-01-15',
+                ...tick(lines[0]!),
+              });
+              assert.match(words(dated.html), /dated 2026-01-15/u);
+              const shown = await post({
+                checkPress: 'review',
+                ...tick(...lines),
+              });
+              assert.match(words(shown.html), /Dated 2026-01-15\./u);
+              const before = await journals();
+              const done = words(
+                (
+                  await post({
+                    ...controls(shown.html, 'checkKey'),
+                    checkPress: 'issue',
+                  })
+                ).html,
+              );
+              assert.match(done, /has not been earned by the date/u);
+              assert.match(
+                done,
+                /An earlier period of the same record was not issued/u,
+              );
+              assert.equal(await journals(), before);
             },
           );
 

@@ -1,11 +1,16 @@
 import type {
+  DuePage,
+  DueRecord,
   PreparedBillsPage,
   PreparedCharge,
   PreparedDraft,
 } from '../../../packages/postgres-provider/src/prepared-bills.js';
 import { centsAmount } from '../../../packages/canonical-model/src/billing-running-charge.js';
 import { reading } from '../../../packages/canonical-model/src/billing-refusals.js';
-import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
+import type {
+  ImmutableJsonValue,
+  RequestRuntimeView,
+} from '../../../packages/runtime/src/request-runtime-view.js';
 import { moneyText } from './list-declaration.js';
 
 /**
@@ -18,10 +23,34 @@ import { moneyText } from './list-declaration.js';
 export const READY_TO_CHECK = 'check';
 export const TICK = 'check_';
 export const YES = 'issue_';
+/** How long one press of "Prepare what is due" goes on before it says how far
+ * it came; a second press goes on from there. */
+export const PREPARE_MS = 15_000;
 /** The most one review issues together. */
 export const MOST_TOGETHER = 25;
 
 export interface PreparedBillsGateway {
+  due(
+    view: RequestRuntimeView,
+    generate: string,
+    company: string,
+    after: string | null,
+  ): Promise<DuePage>;
+  input(
+    view: RequestRuntimeView,
+    generate: string,
+    company: string,
+    due: DueRecord,
+  ): Promise<
+    { readonly input: ImmutableJsonValue } | { readonly nothing: string }
+  >;
+  pressed<T>(
+    generate: () => Promise<T>,
+  ): Promise<{ readonly done: T } | { readonly refused: string }>;
+  customerType(
+    view: RequestRuntimeView,
+    relationId: string,
+  ): Promise<string | undefined>;
   generatesFor(view: RequestRuntimeView, entityId: string): readonly string[];
   read(
     view: RequestRuntimeView,
@@ -60,14 +89,15 @@ export function whyNow(draft: PreparedDraft): string {
   const day = reading(draft.zone);
   const said = new Set(
     draft.charges
-      .filter((charge) => charge.byRun)
-      .map((charge) =>
-        Date.parse(charge.to) <= Date.parse(charge.draftedAt)
-          ? `Its period ended on ${day(charge.to)}.`
-          : charge.earnedThrough !== null &&
-              Date.parse(charge.earnedThrough) < Date.parse(charge.to) - DAY
-            ? `The price of its whole period was reached on ${day(charge.draftedAt)}.`
-            : `Its period began on ${day(charge.from)} and is billed at its start.`,
+      .filter((charge) => charge.prepared)
+      .map(({ from, to, earnedThrough, draftedAt }) =>
+        // Earned well before its period ends: the price of all of it was reached.
+        earnedThrough !== null &&
+        Date.parse(earnedThrough) < Date.parse(to) - 2 * DAY
+          ? `The price of its whole period was reached on ${day(`${earnedThrough}T12:00:00Z`)}.`
+          : Date.parse(to) <= Date.parse(draftedAt)
+            ? `Its period ended on ${day(to)}.`
+            : `Its period began on ${day(from)} and is billed at its start.`,
       ),
   );
   return [...said].join(' ');
@@ -78,10 +108,19 @@ const DAY = 86_400_000;
  * whose name. */
 export function madeByWords(draft: PreparedDraft): string {
   const rules = [
-    ...new Set(draft.charges.filter((c) => c.byRun).map((c) => c.rule)),
+    ...new Set(draft.charges.filter((c) => c.prepared).map((c) => c.rule)),
   ];
-  const others = draft.charges.some((charge) => !charge.byRun);
-  return `Prepared by the system on ${reading(draft.zone)(draft.draftedAt)} for ${rules.length === 1 ? 'price rule' : 'price rules'} ${rules.map((rule) => `“${rule}”`).join(' and ')}, in the name of ${draft.holder ?? 'a person without a staff name'}.${others ? ' A person added charges to it.' : ''}`;
+  const on = reading(draft.zone)(draft.draftedAt);
+  const which = `${rules.length === 1 ? 'price rule' : 'price rules'} ${rules.map((rule) => `“${rule}”`).join(' and ')}`;
+  const who = draft.person ?? 'a person without a staff name';
+  return (
+    (draft.byRun
+      ? `Prepared by the system on ${on} for ${which}, in the name of ${who}.`
+      : `Prepared by the system on ${on} for ${which}, when ${who} pressed “Prepare what is due”.`) +
+    (draft.charges.some((charge) => !charge.prepared)
+      ? ' A person added charges to it.'
+      : '')
+  );
 }
 
 /** Why it cannot be ticked yet, or null: the books take a charge only once its
@@ -92,6 +131,6 @@ export function notYet(draft: PreparedDraft, today: string): string | null {
     .sort()
     .at(-1);
   return last !== undefined && last > today
-    ? `It can be issued from ${last} on, when its period has been earned.`
+    ? `The books take it only once its period has been earned: it can be issued from ${last} on, dated that day or later.`
     : null;
 }

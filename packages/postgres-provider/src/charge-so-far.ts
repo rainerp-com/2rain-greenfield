@@ -26,6 +26,7 @@ import {
   type ChargeSoFar,
   type ChargesSoFar,
 } from '../../canonical-model/src/billing-running-charge.js';
+import { canonicalizeAndHash } from '../../canonical-model/src/canonicalize.js';
 import { RUNNING_CHARGE_PAGE_LIMIT } from '../../canonical-model/src/surface-list.js';
 import {
   trustedContextForRequestRuntimeView,
@@ -603,7 +604,15 @@ export function chargesSoFar(
             })),
             zone: group[0]!.b.agreedInterval!.zone,
             customerId: first.customerId,
-            coverage: reviews.map((r) => r.coverage.revision).join('.'),
+            coverage: canonicalizeAndHash(
+              reviews.map((r) => [
+                r.plan.id,
+                r.plan.version,
+                r.coverage.revision,
+                r.coverage.lines.filter((line) => line.released).length,
+                r.current.cursor,
+              ]),
+            ).contentHash.slice(0, 16),
             since:
               billed.flatMap((period) => dueSince(period) ?? []).sort()[0] ??
               null,

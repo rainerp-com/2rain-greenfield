@@ -52,6 +52,7 @@ import {
 import {
   billingRefusalWords,
   NOT_BEGUN,
+  pressedOnList,
   receivableIssue,
 } from './billing-generate.js';
 import { billingPlansIn } from './billing-quote.js';
@@ -73,6 +74,8 @@ import {
   PostgresStandingAuthorities,
   type StandingAuthorityEntry,
 } from './standing-authority.js';
+
+export type { DuePage, DueRecord } from '../../runtime/src/daily-work.js';
 
 export const PREPARED_BILLS_KIND = 'billing.prepare';
 
@@ -261,10 +264,10 @@ export function preparedBillsWork(
 }
 
 /**
- * Why a record is on the day's list, or null. One held after a void and one whose
- * draft a person changed are left to a person ("Ready to bill" shows them); so is
- * one in a stage that is not billed. One whose charge cannot be worked out is
- * listed, so that its step fails in words and a person reads them.
+ * Why a record is on the day's list, or null. One in a stage that is not billed,
+ * or whose time has not begun, is not. One held after a void, one whose draft a
+ * person changed and one whose charge cannot be worked out are listed: their step
+ * is refused in words, and a person reads them on "Ready to check".
  */
 function whyListed(
   revision: number,
@@ -275,9 +278,7 @@ function whyListed(
     return charge.kind === 'stopped' || charge.reason.includes(NOT_BEGUN)
       ? null
       : `revision ${String(revision)}, cannot be worked out`;
-  return isDue(charge) && !charge.due?.hold && !charge.due?.touched
-    ? causeOf(revision, charge)
-    : null;
+  return isDue(charge) ? causeOf(revision, charge) : null;
 }
 
 /** Everything one daily run may ask and do, and no more: the reads its price
@@ -427,13 +428,15 @@ export interface PreparedCharge {
   /** The last day it is earned by: an invoice dated before it is refused. */
   readonly earnedThrough: string | null;
   readonly draftedAt: string;
-  readonly byRun: boolean;
+  /** Prepared, by the run or by "Prepare what is due"; else a person's own. */
+  readonly prepared: boolean;
 }
 export interface PreparedDraft {
   readonly documentId: string;
   readonly charges: readonly PreparedCharge[];
-  /** For whom the run that drafted it acted. */
-  readonly holder: string | null;
+  /** For whom the run that prepared it acted, or who pressed. */
+  readonly person: string | null;
+  readonly byRun: boolean;
   readonly draftedAt: string;
   /** The zone its price rule counts its days in. */
   readonly zone: string;
@@ -475,7 +478,44 @@ export const NOT_SIGNED =
 export const PREPARED_PAGE = 25;
 
 export function preparedBills(pool: Pool, queryGateway: SemanticQueryGateway) {
+  const work = preparedBillsWork(pool, chargesSoFar(pool, queryGateway));
+  const question = (
+    view: RequestRuntimeView,
+    generateOperationId: string,
+    companyId: string,
+  ) => ({ view, companyId, day: '', payload: { generateOperationId } });
   return {
+    /** The next records something is due on, for a person who prepares them now:
+     * the run's own reader, under that person's own rights. */
+    due: (
+      view: RequestRuntimeView,
+      generate: string,
+      company: string,
+      after: string | null,
+    ) =>
+      work.due.read({
+        ...question(view, generate, company),
+        after,
+        limit: RUNNING_CHARGE_PAGE_LIMIT,
+      }),
+    /** One record's input for Generate charges, or why there is none. */
+    input: (
+      view: RequestRuntimeView,
+      generate: string,
+      company: string,
+      due: DueRecord,
+    ) => work.step.prepare({ ...question(view, generate, company), ...due }),
+    pressed: <T>(generate: () => Promise<T>) =>
+      pressedOnList({ again: false, prepare: true }, generate),
+    /** The record type an invoice type is addressed to, by its ID. */
+    async customerType(
+      view: RequestRuntimeView,
+      relationId: string,
+    ): Promise<string | undefined> {
+      return (await storageOf(pool, view)).relations.find(
+        (relation) => relation.relationId === relationId,
+      )?.targetEntityId;
+    },
     /** The Generate charges whose drafts of this invoice type are prepared. */
     generatesFor(
       view: RequestRuntimeView,
@@ -551,9 +591,10 @@ export function preparedBills(pool: Pool, queryGateway: SemanticQueryGateway) {
             total: Number(rows[0]?.total ?? 0),
             drafts: [...drafts].map(([documentId, lines]) => ({
               documentId,
-              holder: lines.find((line) => line.by_run)?.holder ?? null,
+              person: lines.find((line) => line.prepared)?.person ?? null,
+              byRun: lines.some((line) => line.by_run),
               draftedAt: lines
-                .filter((line) => line.by_run)
+                .filter((line) => line.prepared)
                 .map((line) => line.drafted_at.toISOString())
                 .sort()[0]!,
               zone: rules[0]!.bindings!.agreedInterval!.zone,
@@ -568,7 +609,7 @@ export function preparedBills(pool: Pool, queryGateway: SemanticQueryGateway) {
                 currency: line.currency,
                 earnedThrough: line.earned,
                 draftedAt: line.drafted_at.toISOString(),
-                byRun: line.by_run,
+                prepared: line.prepared,
               })),
             })),
             runs: runs.schedules.map((schedule) => ({
@@ -680,8 +721,9 @@ interface LineRow {
   readonly currency: string;
   readonly earned: string | null;
   readonly drafted_at: Date;
+  readonly prepared: boolean;
   readonly by_run: boolean;
-  readonly holder: string | null;
+  readonly person: string | null;
 }
 interface ScheduleRow {
   readonly state: 'active' | 'paused' | 'ended' | 'suspended';

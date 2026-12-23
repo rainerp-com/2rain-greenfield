@@ -258,6 +258,7 @@ import {
   moneyWords,
   notYet,
   periodWords,
+  PREPARE_MS,
   READY_TO_CHECK,
   TICK,
   totalsOf,
@@ -5503,8 +5504,29 @@ async function checkRoute(
         [issue.operationId],
         company,
       )) === 'eligible',
-    /** The invoice's customer by name, as this person may read it. */
-    customerOf: async (documentId: string): Promise<string> => {
+    dateField: item.posting?.documentDateFieldId,
+    /** The change of the invoice's own fields, for its date. */
+    update: parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    ).find(
+      (op) =>
+        op.lifecycle === 'active' &&
+        op.effect.kind === 'updateRecordEffect' &&
+        op.effect.entity.targetId === entityId,
+    ),
+    /** The Generate charges this person may press here. */
+    mayPrepare: await Promise.all(
+      generates.map(
+        async (generate) =>
+          (await gateways.operationGateway.previewTaskEligibility(
+            view,
+            [generate],
+            company,
+          )) === 'eligible',
+      ),
+    ).then((may) => generates.filter((_, k) => may[k])),
+    /** The invoice as this person may read it: its customer by name, its date. */
+    invoiceOf: async (documentId: string) => {
       const { records } = await gateways.queryGateway.invoke(view, {
         schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
         queryId: read.queryId,
@@ -5514,11 +5536,33 @@ async function checkRoute(
           relationTargets: [item.counterpartyRelationId],
         },
       });
-      return (
-        records.find((record) => record.recordId === documentId)
-          ?.relationLabels?.[item.counterpartyRelationId]?.label ??
-        NAME_NOT_SHOWN
-      );
+      const record = records.find((r) => r.recordId === documentId);
+      const party =
+        record?.relationLabels?.[item.counterpartyRelationId]?.recordId;
+      const type =
+        party &&
+        (await gateways.preparedBills!.customerType(
+          view,
+          item.counterpartyRelationId,
+        ));
+      const day =
+        item.posting && record?.values[item.posting.documentDateFieldId];
+      return {
+        customer:
+          (party &&
+            type &&
+            (await recordDisplayName(
+              view,
+              surfaces,
+              gateways,
+              type,
+              party,
+              company,
+            ))) ||
+          `Customer: ${NAME_NOT_SHOWN}`,
+        day: typeof day === 'string' ? day.slice(0, 10) : null,
+        revision: record?.revision,
+      };
     },
   };
 }
@@ -5531,6 +5575,8 @@ async function readyToCheck(
   url: URL,
   workspaceContext: WorkspaceContextBar | null,
   outcomes: readonly CheckedInvoice[] = [],
+  /** What was done, in one line, and where "Prepare what is due" goes on. */
+  done: { readonly words?: string; readonly goOn?: string } = {},
 ): Promise<SurfaceRuntimeResponse> {
   const { selected, surfaces, navigation } = selection;
   const route = await checkRoute(view, gateways, selection, binding, url);
@@ -5595,7 +5641,7 @@ async function readyToCheck(
       names.push(
         linked(pageOf(entityId, recordId), await nameOf(entityId, recordId)),
       );
-    const customer = await route.customerOf(documentId);
+    const { customer, day } = await route.invoiceOf(documentId);
     const later = notYet(draft, today);
     const tick = route.mayIssue && !route.alone && !later;
     if (tick) ticks += 1;
@@ -5622,13 +5668,14 @@ async function readyToCheck(
               whyNow(draft),
               ...(draft.changed
                 ? [
-                    'A person changed it since; the review shows its figures as they are now.',
+                    'A person changed it since: the review shows its figures as they are now, and nothing more is prepared for its record until it is issued.',
                   ]
                 : []),
               ...(later ? [later] : []),
             ].join(' '),
           ),
         ) +
+        readyCell('Dated', escapeHtml(day ?? 'No date yet')) +
         readyCell('Prepared', escapeHtml(madeByWords(draft))) +
         '</tr>',
     );
@@ -5652,6 +5699,7 @@ async function readyToCheck(
     'Period',
     'Amount before tax',
     'Why now',
+    'Dated',
     'Prepared',
   ];
   const all = drafts.flatMap(({ draft }) => draft.charges);
@@ -5660,16 +5708,22 @@ async function readyToCheck(
   const about = running.length ? running : runs.slice(0, 1);
   return shell(
     `<header class="surface-heading"><div><h1>Ready to check: ${escapeHtml(selected.label)}</h1></div></header>` +
-      checkedHtml('What was issued', outcomes) +
+      checkedHtml('What was done', outcomes, done.words) +
       (rows.length
         ? section(
             'Draft invoices to check',
-            `${route.alone ? '<p>Issuing one of these also uses a credit, so open each one to issue it.</p>' : ''}<form method="post"><input type="hidden" name="checkPress" value="review">${readyTable([...(route.mayIssue && !route.alone ? ['Issue'] : []), ...heads], rows)}<p>All rows here: ${escapeHtml(totalWords(all))}, before tax. Nothing is issued or sent until you have read the figures on the next page and confirmed them.</p>${ticks ? '<button type="submit">Check the ticked invoices</button>' : ''}</form>`,
+            `${route.alone ? '<p>Issuing one of these also uses a credit, so open each one to issue it.</p>' : ''}<form method="post">${readyTable([...(route.mayIssue && !route.alone ? ['Issue'] : []), ...heads], rows)}<p>All rows here: ${escapeHtml(totalWords(all))}, before tax. Nothing is issued or sent until you have read the figures on the next page and confirmed them.</p>${ticks ? `<p>At most ${String(MOST_TOGETHER)} at a time.</p><button type="submit" name="checkPress" value="review">Check the ticked invoices</button>${route.update && route.dateField ? '<p><label>Another invoice date for the ticked ones<input type="date" name="checkDate"></label> <button type="submit" class="secondary-action" name="checkPress" value="date">Give them this date</button></p>' : ''}` : ''}</form>`,
           )
         : section(
             'Draft invoices to check',
             '<p>No prepared draft is waiting.</p>',
           )) +
+      (route.mayPrepare.length
+        ? section(
+            'Prepare now',
+            `<form method="post"><input type="hidden" name="checkKey" value="${randomUUID()}">${done.goOn ? `<input type="hidden" name="checkAfter" value="${escapeHtml(done.goOn)}">` : ''}<p>Makes the draft invoice of every period that is due and not billed yet, one for each period. Nothing is issued or sent.</p><button type="submit" name="checkPress" value="prepare">${done.goOn ? 'Go on with the next records' : 'Prepare what is due'}</button></form>`,
+          )
+        : '') +
       `<p>${[
         ...(page > 1
           ? [
@@ -5685,7 +5739,7 @@ async function readyToCheck(
       (left.length
         ? section(
             'Could not be prepared',
-            `<p>Nothing was drafted for these. The daily run tries them again. One held after a void, or whose draft a person changed, stands under “Ready to bill” of its own list.</p>${readyTable(['Record', 'Why', 'Tried on'], left)}`,
+            `<p>Nothing was drafted for these. The daily run tries them again.</p>${readyTable(['Record', 'Why', 'Tried on'], left)}`,
           )
         : '') +
       section(
@@ -5694,18 +5748,22 @@ async function readyToCheck(
           ? about
               .map(
                 (run) =>
-                  `<p>It prepares these drafts in the name of ${escapeHtml(run.holder ?? 'a person without a staff name')}, with that person’s rights in this company.</p>${run.stopped ? `<p role="alert"><strong>It does not run now.</strong> ${escapeHtml(run.stopped)}</p>` : ''}${run.days.length ? `<ul>${run.days.map(({ day, words }) => `<li>${escapeHtml(day)}: ${escapeHtml(words)}</li>`).join('')}</ul>` : ''}`,
+                  `<p>It prepares these drafts in the name of ${escapeHtml(run.holder ?? 'a person without a staff name')}, with that person’s rights in this company, once a day. What is due after its hour is prepared the next day.</p>${run.stopped ? `<p role="alert"><strong>It does not run now.</strong> ${escapeHtml(run.stopped)}</p>` : ''}${run.days.length ? `<ul>${run.days.map(({ day, words }) => `<li>${escapeHtml(day)}: ${escapeHtml(words)}</li>`).join('')}</ul>` : ''}`,
               )
               .join('')
-          : '<p>No owner has switched it on yet, so nothing is prepared by itself.</p>',
+          : '<p>No owner has switched it on yet, so nothing is prepared by itself. Press “Prepare what is due”.</p>',
       ) +
       `<p><a href="${escapeHtml(list)}">Back to ${escapeHtml(selected.label)}</a></p>`,
   );
 }
 const PREPARED_ON_A_PAGE = 25;
-const checkedHtml = (title: string, outcomes: readonly CheckedInvoice[]) =>
-  outcomes.length
-    ? `<section class="panel" role="status" aria-label="${title}"><h2>${title}</h2><ul>${outcomes.map(({ customer, said }) => `<li><strong>${escapeHtml(customer)}</strong>: ${escapeHtml(said)}</li>`).join('')}</ul></section>`
+const checkedHtml = (
+  title: string,
+  outcomes: readonly CheckedInvoice[],
+  first?: string,
+) =>
+  outcomes.length || first
+    ? `<section class="panel" role="status" aria-label="${title}"><h2>${title}</h2>${first ? `<p>${escapeHtml(first)}</p>` : ''}<ul>${outcomes.map(({ customer, said }) => `<li><strong>${escapeHtml(customer)}</strong>: ${escapeHtml(said)}</li>`).join('')}</ul></section>`
     : '';
 /** The record type one Generate charges bills. */
 function billedTypeOf(
@@ -5762,28 +5820,37 @@ async function submitReadyToCheck(
   submission: SurfaceRuntimeSubmission,
 ): Promise<SurfaceRuntimeResponse> {
   const route = await checkRoute(view, gateways, selection, binding, url);
-  const { checkPress, checkKey } = submission;
+  const { checkPress, checkKey, checkAfter, checkDate } = submission;
   const confirm = checkPress === 'issue';
   const prefix = confirm ? YES : TICK;
-  const picked = Object.entries(submission).filter(([key]) =>
+  const named = Object.entries(submission).filter(([key]) =>
     key.startsWith(prefix),
   );
+  const own: readonly string[] =
+    checkPress === 'prepare'
+      ? ['checkKey', 'checkAfter']
+      : confirm
+        ? ['checkKey']
+        : ['checkDate'];
   if (
     !route ||
-    route.alone ||
-    (!confirm && checkPress !== 'review') ||
-    (confirm && (!checkKey || !UUID_PATTERN.test(checkKey))) ||
-    picked.some(([key]) => !UUID_PATTERN.test(key.slice(prefix.length))) ||
+    !['prepare', 'date', 'review', 'issue'].includes(checkPress ?? '') ||
+    ((confirm || checkPress === 'prepare') &&
+      (!checkKey || !UUID_PATTERN.test(checkKey))) ||
+    (checkAfter !== undefined && !UUID_PATTERN.test(checkAfter)) ||
+    named.some(([key]) => !UUID_PATTERN.test(key.slice(prefix.length))) ||
     Object.keys(submission).some(
       (key) =>
-        key !== 'checkPress' && key !== 'checkKey' && !key.startsWith(prefix),
-    )
+        key !== 'checkPress' && !own.includes(key) && !key.startsWith(prefix),
+    ) ||
+    (checkPress === 'prepare' && named.length)
   )
     return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
-  if (!route.mayIssue)
-    return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
   const { issue, company } = route;
-  const again = (outcomes: readonly CheckedInvoice[]) =>
+  const again = (
+    outcomes: readonly CheckedInvoice[],
+    done?: Parameters<typeof readyToCheck>[7],
+  ) =>
     readyToCheck(
       view,
       gateways,
@@ -5792,12 +5859,28 @@ async function submitReadyToCheck(
       url,
       workspaceContext,
       outcomes,
+      done,
     );
-  if (!picked.length)
+  if (checkPress === 'prepare') {
+    if (!route.mayPrepare.length)
+      return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
+    return prepareWhatIsDue(
+      view,
+      gateways,
+      selection.surfaces,
+      route,
+      checkKey!,
+      checkAfter ?? null,
+      again,
+    );
+  }
+  if (!route.mayIssue || route.alone)
+    return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
+  if (!named.length)
     return again([
       { customer: 'No invoice', said: 'Tick the invoices to issue first.' },
     ]);
-  if (picked.length > MOST_TOGETHER)
+  if (named.length > MOST_TOGETHER)
     return again([
       {
         customer: 'Too many',
@@ -5805,12 +5888,109 @@ async function submitReadyToCheck(
       },
     ]);
   const customerOf = (documentId: string) =>
-    route.customerOf(documentId).catch(() => 'An invoice');
-  if (confirm) {
+    route.invoiceOf(documentId).then(
+      ({ customer }) => customer,
+      () => 'An invoice',
+    );
+  // Of one record the oldest period goes first.
+  const asked = Number(url.searchParams.get('page') ?? '1');
+  const drafts = new Map<
+    string,
+    { readonly records: readonly string[]; readonly from: string }
+  >();
+  for (const generate of route.generates)
+    for (const { documentId, charges } of (
+      await route.gateway.read(
+        view,
+        generate,
+        company,
+        Number.isSafeInteger(asked) && asked > 0 ? asked : 1,
+      )
+    )?.drafts ?? [])
+      drafts.set(documentId, {
+        records: [...new Set(charges.map((c) => c.recordId))],
+        from: charges.map((c) => c.from).sort()[0]!,
+      });
+  const orderOf = ([key]: readonly [string, string]) =>
+    drafts.get(key.slice(prefix.length))?.from ?? '';
+  const picked = [...named].sort((x, y) => {
+    const [a, b] = [orderOf(x), orderOf(y)];
+    return a < b ? -1 : a > b ? 1 : 0;
+  });
+  if (checkPress === 'date') {
+    const { update, dateField } = route;
+    if (!update || !dateField)
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
+    if (!checkDate || !/^\d{4}-\d{2}-\d{2}$/u.test(checkDate))
+      return again([
+        { customer: 'No date', said: 'Give the date of the invoices first.' },
+      ]);
     const outcomes: CheckedInvoice[] = [];
-    for (const [key, grant] of picked) {
+    for (const [key] of picked) {
       const recordId = key.slice(prefix.length);
       const customer = await customerOf(recordId);
+      try {
+        const { revision } = await route.invoiceOf(recordId);
+        const input = {
+          recordId,
+          expectedRevision: revision!,
+          patch: { [dateField]: checkDate },
+        };
+        const { outcome } = await gateways.operationGateway.invoke(
+          view,
+          semanticOperationRequestFor(
+            update,
+            input,
+            update.confirmation === 'humanRequired'
+              ? gateways.operationMediation.issueOrdinaryGrant(
+                  view,
+                  update.operationId,
+                  input,
+                )
+              : null,
+            randomUUID(),
+          ),
+          gateways.operationMediation.issueInvocation(view, 'UI'),
+        );
+        outcomes.push({
+          customer,
+          said:
+            outcome === 'succeeded'
+              ? `dated ${checkDate}.`
+              : 'not dated. You may not change it.',
+        });
+      } catch {
+        outcomes.push({
+          customer,
+          said: 'not dated. Open the invoice and set its date there.',
+        });
+      }
+    }
+    return again(outcomes);
+  }
+  if (confirm) {
+    const outcomes: CheckedInvoice[] = [];
+    const issued: { currency: string; cents: string }[] = [];
+    const reviewed: { currency: string; cents: string }[] = [];
+    const stopped = new Set<string>();
+    for (const [key, posted] of picked) {
+      const recordId = key.slice(prefix.length);
+      const customer = await customerOf(recordId);
+      // The amount beside the yes is only for the words of the result.
+      const [grant = '', currency = '', cents = ''] = posted.split(' ');
+      const amount = { currency, cents: /^\d+$/u.test(cents) ? cents : '0' };
+      reviewed.push(amount);
+      const records = drafts.get(recordId)?.records ?? [];
+      const refusedFor = (why: string) => {
+        records.forEach((record) => stopped.add(record));
+        outcomes.push({ customer, said: `not issued. ${why}` });
+      };
+      if (records.some((record) => stopped.has(record))) {
+        refusedFor(
+          'An earlier period of the same record was not issued, so this one waits for it.',
+        );
+        continue;
+      }
       try {
         await gateways.operationMediation.resolveConfirmationGrant(view, grant);
         const input = gateways.operationMediation.reviewedInput(
@@ -5829,31 +6009,29 @@ async function submitReadyToCheck(
           ),
           gateways.operationMediation.issueInvocation(view, 'UI'),
         );
-        const number =
-          outcome === 'succeeded'
-            ? await issuedNumber(
-                view,
-                gateways,
-                binding.query.sourceEntityId,
-                recordId,
-                company,
-              )
-            : null;
+        if (outcome !== 'succeeded') {
+          refusedFor('You may not issue it.');
+          continue;
+        }
+        const number = await issuedNumber(
+          view,
+          gateways,
+          binding.query.sourceEntityId,
+          recordId,
+          company,
+        );
+        issued.push(amount);
         outcomes.push({
           customer,
-          said:
-            outcome === 'succeeded'
-              ? `issued${number ? ` as ${number}` : ''}. It was not sent.`
-              : 'not issued. You may not issue it.',
+          said: `issued${number ? ` as ${number}` : ''}. It was not sent.`,
         });
       } catch (error) {
-        outcomes.push({
-          customer,
-          said: `not issued. ${issueRefusalWords(error)}`,
-        });
+        refusedFor(issueRefusalWords(error));
       }
     }
-    return again(outcomes);
+    return again(outcomes, {
+      words: `Issued: ${issued.length ? `${String(issued.length)}, ${totalWords(issued)}` : 'none'}. You had checked ${String(reviewed.length)}, ${totalWords(reviewed)}.`,
+    });
   }
   const reviews: string[] = [];
   const grants: string[] = [];
@@ -5861,7 +6039,9 @@ async function submitReadyToCheck(
   const refused: CheckedInvoice[] = [];
   for (const [key] of picked) {
     const recordId = key.slice(prefix.length);
-    const customer = await customerOf(recordId);
+    const { customer, day } = await route
+      .invoiceOf(recordId)
+      .catch(() => ({ customer: 'An invoice', day: null }));
     try {
       const { review, grant } =
         await gateways.operationGateway.prepareIssueConfirmation(
@@ -5880,10 +6060,10 @@ async function submitReadyToCheck(
         cents: `${exact[1]!}${(exact[2] ?? '').padEnd(2, '0')}`,
       });
       grants.push(
-        `<input type="hidden" name="${YES}${recordId}" value="${escapeHtml(grant)}">`,
+        `<input type="hidden" name="${YES}${recordId}" value="${escapeHtml(`${grant} ${currency} ${amounts.at(-1)!.cents}`)}">`,
       );
       reviews.push(
-        `<section aria-label="${escapeHtml(customer)}"><h2>${escapeHtml(customer)}: ${escapeHtml(moneyWords(currency, BigInt(amounts.at(-1)!.cents)))}</h2><p>${escapeHtml(review.summary)}</p>${review.rows.length ? reviewPairs(review.columns, review.rows) : ''}</section>`,
+        `<section aria-label="${escapeHtml(customer)}"><h2>${escapeHtml(customer)}: ${escapeHtml(moneyWords(currency, BigInt(amounts.at(-1)!.cents)))}</h2><p>${escapeHtml(`Dated ${day ?? 'nothing yet'}. ${review.summary}`)}</p>${review.rows.length ? reviewPairs(review.columns, review.rows) : ''}</section>`,
       );
     } catch (error) {
       refused.push({
@@ -5896,7 +6076,7 @@ async function submitReadyToCheck(
   const back = `${url.pathname}${url.search}`;
   return {
     statusCode: 200,
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${String(grants.length)} invoices · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(selection.selected))}</p><h1>Issue ${String(grants.length)} ${grants.length === 1 ? 'invoice' : 'invoices'}</h1><p>Check every one, then confirm once. Each is issued by itself; they are not sent.</p>${readyTable(
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${String(grants.length)} invoices · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(selection.selected))}</p><h1>Issue ${String(grants.length)} ${grants.length === 1 ? 'invoice' : 'invoices'}</h1><p>Check every one, then confirm once. Each is issued by itself, with its own entry in the books, the oldest first. They are not sent. To give one another date, go back to the list.</p>${readyTable(
       ['Currency', 'Invoices', 'Total'],
       totalsOf(amounts).map(
         ([currency, cents]) =>
@@ -5904,6 +6084,100 @@ async function submitReadyToCheck(
       ),
     )}${checkedHtml('Left out', refused)}${reviews.join('')}<form method="post" action="${escapeHtml(back)}"><input type="hidden" name="checkPress" value="issue"><input type="hidden" name="checkKey" value="${randomUUID()}">${grants.join('')}<button class="primary-action" type="submit">Issue ${grants.length === 1 ? 'this invoice' : `these ${String(grants.length)} invoices`}</button><a class="secondary-action" href="${escapeHtml(back)}">Back to the list</a></form></main></body></html>`,
   };
+}
+
+/**
+ * "Prepare what is due": what the daily run does, pressed by a person and under
+ * that person's own rights. It goes through the records in the order of their IDs
+ * for a bounded time and says how far it came. The same press twice drafts nothing
+ * twice: each record's Generate looks at what is charged already, under its lock.
+ */
+async function prepareWhatIsDue(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  route: NonNullable<Awaited<ReturnType<typeof checkRoute>>>,
+  key: string,
+  from: string | null,
+  again: (
+    outcomes: readonly CheckedInvoice[],
+    done?: Parameters<typeof readyToCheck>[7],
+  ) => Promise<SurfaceRuntimeResponse>,
+): Promise<SurfaceRuntimeResponse> {
+  const { gateway, company } = route;
+  const outcomes: CheckedInvoice[] = [];
+  const catalog = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  const started = performance.now();
+  let prepared = 0;
+  for (const generate of route.mayPrepare) {
+    const operation = catalog.find((op) => op.operationId === generate)!;
+    const entityId = billedTypeOf(view, generate);
+    // Only one Generate goes on from a place; the others begin again, which
+    // drafts nothing twice.
+    let after = route.mayPrepare.length === 1 ? from : null;
+    for (;;) {
+      const page = await gateway.due(view, generate, company, after);
+      for (const due of page.due) {
+        const name =
+          (entityId &&
+            (await recordDisplayName(
+              view,
+              surfaces,
+              gateways,
+              entityId,
+              due.recordId,
+              company,
+            ))) ||
+          'A record without a name';
+        const ready = await gateway.input(view, generate, company, due);
+        if ('nothing' in ready) continue;
+        const pressed = await gateway.pressed(() =>
+          gateways.operationGateway.invoke(
+            view,
+            semanticOperationRequestFor(
+              operation,
+              ready.input as Record<
+                string,
+                RuntimeViewContract.ImmutableJsonValue
+              >,
+              gateways.operationMediation.issueOrdinaryGrant(
+                view,
+                generate,
+                ready.input,
+              ),
+              pressKey(key, due.recordId),
+            ),
+            gateways.operationMediation.issueInvocation(view, 'UI', company),
+          ),
+        );
+        if ('refused' in pressed)
+          outcomes.push({
+            customer: name,
+            said: `not prepared. ${pressed.refused}`,
+          });
+        else if (pressed.done.outcome === 'succeeded') prepared += 1;
+        else
+          outcomes.push({
+            customer: name,
+            said: 'not prepared. You may not generate its charges.',
+          });
+      }
+      after = page.next;
+      if (after === null) break;
+      if (performance.now() - started >= PREPARE_MS)
+        return again(outcomes, {
+          words: `Drafts were prepared for ${String(prepared)} ${prepared === 1 ? 'record' : 'records'} so far. There are more records to look at: go on below.`,
+          goOn: after,
+        });
+    }
+  }
+  return again(outcomes, {
+    words: prepared
+      ? `Drafts were prepared for ${String(prepared)} ${prepared === 1 ? 'record' : 'records'}. Check them below.`
+      : 'Nothing was due that is not billed already.',
+  });
 }
 
 /** RUNNING-CHARGE-2: the same figure on the record's own page. */

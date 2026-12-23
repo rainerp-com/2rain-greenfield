@@ -1343,7 +1343,10 @@ export type DraftedPeriod = Omit<ReviewedBinding, 'set'> & {
 export interface ListPress {
   readonly again: boolean;
   /** As the list showed it, "1000.00". */
-  readonly amount: string;
+  readonly amount?: string;
+  /** REPEAT-BILL-1, "Prepare what is due": as the daily run does it, one invoice
+   * for each period. */
+  readonly prepare?: true;
 }
 const listPress = new AsyncLocalStorage<ListPress>();
 
@@ -1725,7 +1728,9 @@ function generateExecutor(
             refused('billing.sourceChanged');
           // BILL-AT-CAP-1: a press on a list drafts every period due, together.
           const press = previews.has(r) ? undefined : listPress.getStore();
-          if (press || run) {
+          // REPEAT-BILL-1: prepared, by the run or by a person for all that is due.
+          const each = run || press?.prepare === true;
+          if (press || each) {
             const fact = (
               await billingPageFacts(
                 client,
@@ -1754,7 +1759,7 @@ function generateExecutor(
           for (const charge of charges)
             planned.push({
               charge,
-              periods: !(press || run)
+              periods: !(press || each)
                 ? charge.set.status === 'draft'
                   ? [{ ...charge, set: charge.set }]
                   : []
@@ -1778,6 +1783,12 @@ function generateExecutor(
                     )
                   ).periods,
             });
+          if (each)
+            for (const [k, { charge, periods }] of planned.entries())
+              planned[k] = {
+                charge,
+                periods: preparedPeriods(charge, periods),
+              };
           const drafting = planned.flatMap(({ periods }) => periods);
           // Review B1: no day an earlier rule billed is billed again, at
           // whatever kind of price: asked of every period this would draft.
@@ -1806,12 +1817,12 @@ function generateExecutor(
                 0n,
               ),
             );
-            if (amount !== press.amount)
+            if (press.amount !== undefined && amount !== press.amount)
               refused(
                 `The amount is ${currency} ${amount} now, not ${currency} ${press.amount}. Look at it again.`,
               );
           }
-          if (run)
+          if (each)
             await refuseAnothersDraft(
               client,
               r,
@@ -1964,9 +1975,9 @@ function generateExecutor(
                   }),
               );
             const withdraw = supplies.flatMap(({ set }) => set.withdraw);
-            // A person's press puts everything onto one invoice; a run makes
-            // one for each period, the oldest first.
-            const invoices = run
+            // A person's press puts everything onto one invoice; what is
+            // prepared is one for each period, the oldest first.
+            const invoices = each
               ? invoicePerPeriod(supplies, new Set(candidates.keys()))
               : [
                   {
@@ -1975,7 +1986,7 @@ function generateExecutor(
                     withdraw,
                   },
                 ];
-            const documentDate = run
+            const documentDate = each
               ? await companyDayOf(
                   client,
                   company,
@@ -2169,6 +2180,12 @@ function generateExecutor(
                 value: documentId,
               },
             }),
+            ...(each && {
+              prepared: {
+                classification: 'INTERNAL' as const,
+                value: 'whenDue',
+              },
+            }),
           };
           return {
             mutationResult: {
@@ -2281,6 +2298,76 @@ function generateExecutor(
   return executor;
 }
 
+/**
+ * REPEAT-BILL-1: the periods that may be prepared with nobody looking, up to the
+ * first that is a person's to decide. What was invoiced is never changed: a new
+ * quantity or a correction of invoiced days stops here, in words. A price list
+ * published since the last period was billed reaches a running record only when a
+ * person generates its charges on the record, or gives its customer a price.
+ */
+export function preparedPeriods(
+  { coverage, current, plan, quantity }: ReviewedBinding,
+  periods: readonly DraftedPeriod[],
+): readonly DraftedPeriod[] {
+  const invoiced = liveCoverage(coverage, current).live.filter(
+    (line) => line.issued,
+  );
+  const byQuantity = new Set(
+    plan.components.flatMap((c) =>
+      c.kind === 'time' || (c.kind === 'fixed' && c.perQuantity) ? [c.id] : [],
+    ),
+  );
+  const stop = (period: DraftedPeriod): string | null => {
+    if (
+      invoiced.some(
+        (line) =>
+          byQuantity.has(line.componentId) &&
+          line.fence.quantity !== undefined &&
+          line.fence.quantity !== quantity,
+      )
+    )
+      return `The quantity changed after a period was invoiced, and what was invoiced is not changed by itself. ${ON_THE_RECORD}`;
+    if (period.set.supplements.length)
+      return `Something changed about days that are invoiced already, and what was invoiced is not changed by itself. ${ON_THE_RECORD}`;
+    return newPriceList(period)
+      ? 'Another price list applies now than the one this running record was billed by. Open the record and generate its charges there to go on by the new list, or give its customer a price of its own.'
+      : null;
+  };
+  const first = periods.findIndex((period) => stop(period) !== null);
+  if (first === 0) refused(stop(periods[0]!)!);
+  return first < 0 ? periods : periods.slice(0, first);
+}
+const ON_THE_RECORD =
+  'Open the record, look at its invoices and generate its charges there.';
+
+/** Whether a period opens under another base price or price list than the one
+ * before it was billed by. A price of the customer's own was said for them. */
+function newPriceList({
+  coverage,
+  due,
+  reviewed,
+}: Pick<DraftedPeriod, 'coverage' | 'due' | 'reviewed'>): boolean {
+  const pins = [...coverage.termPins].sort((a, b) =>
+    a.opening < b.opening ? -1 : 1,
+  );
+  let last = pins.at(-1);
+  if (!last) return false;
+  const known = new Set(pins.map((pin) => pin.opening));
+  for (const pin of due?.quote.terms ?? []) {
+    if (known.has(pin.opening) || pin.opening < last.opening) continue;
+    const table = reviewed.evidence.tables.find(
+      ({ version }) => version === pin.version,
+    );
+    if (
+      pin.tableDigest !== last.tableDigest &&
+      table?.selector.kind !== 'customer'
+    )
+      return true;
+    last = pin;
+  }
+  return false;
+}
+
 type WordsSaid = SaidByButton extends ReadonlyMap<string, infer W> ? W : never;
 
 interface PeriodSupply {
@@ -2294,11 +2381,11 @@ interface PeriodSupply {
 }
 
 /**
- * REPEAT-BILL-1: what a run drafts, as one invoice for each period: every rule
+ * REPEAT-BILL-1: what is prepared, as one invoice for each period: every rule
  * of the record whose period ends at the same moment goes onto the same one,
  * oldest first. A draft whose lines are taken off is used again for the same
- * charge of the same period, else for the next period that has none, so that a
- * correction renews the drafts that stand and leaves no second one beside them.
+ * charge of the same period only: it carries that period's date. Its header is
+ * not written, so a renewal never reads as a person's change.
  */
 export function invoicePerPeriod<Supply extends PeriodSupply>(
   supplies: readonly Supply[],
@@ -2343,12 +2430,6 @@ export function invoicePerPeriod<Supply extends PeriodSupply>(
             of.some(({ lines }) => lines.some((now) => samePeriod(now, line))),
         )?.documentId,
       ),
-    }))
-    .map((invoice) => ({
-      ...invoice,
-      documentIds: invoice.documentIds.length
-        ? invoice.documentIds
-        : taken([...free][0]),
     }));
   const none = supplies.filter(({ lines }) => !lines.length);
   const all = none.length
@@ -2378,16 +2459,16 @@ const samePeriod = (
   a.componentId === b.componentId &&
   Date.parse(a.periodEnd) === Date.parse(b.periodEnd);
 
-/** The day a run's drafts are dated: the company's own, at the review. */
+/** The day prepared drafts are dated: the company's own, at the review. */
 async function companyDayOf(client: PoolClient, company: string, at: string) {
   const { rows } = await client.query<{ day: string }>(
-    'SELECT platform.billing_run_day($1,$2)::text AS day',
+    'SELECT platform.billing_draft_day($1,$2)::text AS day',
     [company, at],
   );
   return rows[0]!.day;
 }
 
-/** REPEAT-BILL-1: a run renews only what a run drafted. A draft a person made
+/** REPEAT-BILL-1: only what was prepared is renewed. A draft a person generated
  * is theirs, also when the record changed under it. */
 async function refuseAnothersDraft(
   client: PoolClient,
@@ -2400,11 +2481,11 @@ async function refuseAnothersDraft(
   withdraw: readonly string[],
 ) {
   if (!withdraw.length) return;
-  const { rows } = await client.query<{ line: string; by_run: boolean }>(
-    'SELECT line, by_run FROM platform.billing_prepared_lines($1,$2,$3,$4,100,0)',
+  const { rows } = await client.query<{ line: string; prepared: boolean }>(
+    'SELECT line, prepared FROM platform.billing_prepared_lines($1,$2,$3,$4,100,0)',
     [r.view.release.releaseId, company, r.definition.operationId, recordId],
   );
-  const ours = new Set(rows.flatMap((row) => (row.by_run ? [row.line] : [])));
+  const ours = new Set(rows.flatMap((row) => (row.prepared ? [row.line] : [])));
   if (withdraw.some((line) => !ours.has(line)))
     refused(
       'Nothing was drafted. A person made the draft invoice that stands, and the record changed since. Open the record and generate its charges there.',

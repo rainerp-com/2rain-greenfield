@@ -6,9 +6,11 @@
 --      the holder's live rights, cut to the signed list and to the one company, while
 --      its work is leased. An entry that names an operation answers only for that
 --      operation, so publishing a price is never answered here.
+--      The read of a record's own bookings asks the same rule. Entering a price refuses
+--      a run by name.
 --   2. `prepared` is left out of the plan a price is published for: the same prices
 --      stand whoever presses Generate charges.
---   3. Three reads: the day a run's draft is dated, the drafts a run made, and what a
+--   3. Three reads: the day a prepared draft is dated, the drafts a run made, and what a
 --      run could not do. The last two ask the reader's own rights, in one company.
 
 CREATE OR REPLACE FUNCTION north_star_internal.billing_has_grant(company uuid,permission text,resource text) RETURNS boolean
@@ -48,11 +50,104 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   FROM projection
 $$;
 
--- The company's own day at one instant, for the run that is at work there.
-CREATE FUNCTION platform.billing_run_day(company uuid, at timestamptz) RETURNS date
+-- 0068's text, with the refusal of a run in front.
+CREATE OR REPLACE FUNCTION platform.billing_publish(action text, request_key uuid, canonical_body text,canonical_plan text) RETURNS void
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  t uuid := north_star_internal.trusted_tenant_id();
+  e uuid := north_star_internal.trusted_environment_id();
+  actor uuid := nullif(current_setting('north_star.principal_id',true),'')::uuid;
+  plan jsonb; operation jsonb; entity jsonb; proposal_column text; matches boolean;
+  publication record; body jsonb := canonical_body::jsonb; hash text := north_star_internal.billing_digest(canonical_body); BEGIN
+  -- REPEAT-BILL-1: a price is a person's to enter. A run is refused by name, before
+  -- its rights are asked at all.
+  IF nullif(current_setting('north_star.standing_authority_id',true),'') IS NOT NULL
+    OR platform.is_standing_robot(t, actor) THEN RAISE EXCEPTION 'standing.needsAPerson'; END IF;
+  SELECT r.release_id,r.invocation_id,r.recorded_at,r.mutation_result->>'planDigest' AS plan,
+    (i.metadata->'companyId'->>'value')::uuid AS company, v.event_type,c.record_type,c.record_id,c.revision
+    INTO STRICT publication FROM platform.semantic_operation_receipts r
+    JOIN platform.trust_action_invocations i USING (tenant_id,environment_id,invocation_id,action_id,release_id)
+    JOIN platform.trust_business_change_documents c ON (c.tenant_id,c.environment_id,c.invocation_id,c.change_document_id)=(r.tenant_id,r.environment_id,r.invocation_id,r.change_document_id)
+    JOIN platform.trust_domain_events v ON (v.tenant_id,v.environment_id,v.invocation_id,v.domain_event_id)=(r.tenant_id,r.environment_id,r.invocation_id,r.domain_event_id)
+    JOIN platform.trust_outbox o ON (o.tenant_id,o.environment_id,o.invocation_id,o.outbox_id)=(r.tenant_id,r.environment_id,r.invocation_id,r.outbox_id)
+    WHERE (r.tenant_id,r.environment_id,r.principal_id,r.action_id,r.idempotency_key)=(t,e,actor,action,request_key)
+      AND r.xmin=pg_current_xact_id()::xid AND i.execution_principal_id=actor AND i.policy_decision='ALLOW'
+      AND i.metadata->'tableDigest'->>'value'=hash AND r.mutation_result->>'recordId'=c.record_id;
+  SELECT value INTO STRICT plan FROM jsonb_array_elements(north_star_internal.billing_projection(publication.release_id,'surface-manifest')->'billingPlans')
+    WHERE value=canonical_plan::jsonb AND publication.plan=north_star_internal.billing_digest(canonical_plan)
+      AND value->'bindings'->>(CASE WHEN publication.event_type='northstar.billing:event.list_assigned' THEN 'assignmentOperationId'
+        WHEN body->'selector'->>'kind'='base' THEN 'publishOperationId' ELSE 'overrideOperationId' END)=action;
+  SELECT value INTO STRICT operation FROM jsonb_array_elements(north_star_internal.billing_projection(publication.release_id,'operation-catalog')->'operations')
+    WHERE value->>'operationId'=action AND value->>'readBackQueryId'=plan->'bindings'->>'termsQueryId'
+      AND value->'effect'->'capability'->>'targetId'='northstar.billing:capability.terms';
+  IF NOT north_star_internal.billing_has_grant(publication.company,operation->>'permissionId',publication.record_type)
+    THEN RAISE insufficient_privilege; END IF;
+  SELECT value INTO STRICT entity FROM jsonb_array_elements(north_star_internal.billing_projection(publication.release_id,'storage-target')->'entities')
+    WHERE value->>'entityId'=publication.record_type;
+  SELECT value->>'physicalName' INTO STRICT proposal_column FROM jsonb_array_elements(entity->'columns')
+    WHERE value->>'canonicalFieldId'=plan->'bindings'->>'termsFieldId';
+  EXECUTE format('SELECT %I::jsonb=$1 FROM north_star_module.%I WHERE (tenant_id,environment_id,record_id,revision,%I)=($2,$3,$4,$5,$6)
+    AND archived_at IS NULL FOR SHARE',proposal_column,entity->>'physicalTableName',entity->'legalEntity'->>'column')
+    INTO matches USING body,t,e,publication.record_id::uuid,publication.revision,publication.company;
+  IF matches IS DISTINCT FROM true THEN RAISE EXCEPTION 'BILLING_TERMS_INVALID'; END IF;
+  IF publication.event_type='northstar.billing:event.list_assigned' AND body->>'schemaVersion'='northstar.billing-list-assignment/v1' THEN
+    INSERT INTO platform.billing_list_assignments
+      (tenant_id,environment_id,company_id,plan_digest,customer_id,list_id,revision_id,effective_from,content_digest,body,release_id,actor_id,published_at,invocation_id)
+      VALUES(t,e,publication.company,publication.plan,body->>'customerId',body->>'listId',body->>'revision',(body->>'effectiveFrom')::timestamptz,
+        hash,body,publication.release_id,actor,publication.recorded_at,publication.invocation_id);
+  ELSIF publication.event_type='northstar.billing:event.rate_table_published' AND body->>'schemaVersion'='northstar.billing-rate-table/v1'
+     AND body->>'planDigest'=publication.plan THEN
+    INSERT INTO platform.billing_rate_tables
+      (tenant_id,environment_id,company_id,plan_digest,version_id,selector,effective_from,content_digest,body,release_id,actor_id,published_at,invocation_id)
+      VALUES(t,e,publication.company,publication.plan,body->>'version',body->'selector',(body->>'effectiveFrom')::timestamptz,
+        hash,body,publication.release_id,actor,publication.recorded_at,publication.invocation_id);
+  ELSE RAISE EXCEPTION 'BILLING_TERMS_INVALID'; END IF; END $$;
+
+-- 0059's text: the read of one record's own bookings, which time billed from hand-over
+-- to return is worked out from, answers a run by the same rule. The writes of a booking
+-- ask `booking_require_permission`, which knows no run and stays as it is.
+CREATE OR REPLACE FUNCTION north_star_internal.booking_usage_owner(r uuid,fence_number bigint,qid text,id uuid)
+RETURNS platform.booking_owner_cursors LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
+  principal uuid:=nullif(current_setting('north_star.principal_id',true),'')::uuid;
+  catalog jsonb; usage_query jsonb; owner_query jsonb; owner_row platform.booking_owner_cursors; company uuid; BEGIN
+  IF principal IS NULL OR NOT EXISTS (SELECT FROM platform.active_release_pointers
+    WHERE (tenant_id,environment_id,release_id,fence)=(t,e,r,fence_number)) THEN RAISE EXCEPTION 'booking.staleRelease'; END IF;
+  SELECT convert_from(b.canonical_bytes,'UTF8')::jsonb INTO STRICT catalog
+    FROM platform.tenant_release_chunk_links c JOIN platform.tenant_release_projection_links p USING (tenant_id,environment_id,release_id,projection_instance_id)
+    JOIN platform.release_artifact_blobs b ON b.content_hash=c.chunk_hash AND b.artifact_kind='projectionChunk'
+    WHERE (c.tenant_id,c.environment_id,c.release_id)=(t,e,r) AND p.projection_family_id='northstar.compiler:projection-family.query-catalog'
+      AND convert_from(b.canonical_bytes,'UTF8')::jsonb->>'kind'='queryCatalogPayload';
+  SELECT value INTO STRICT usage_query FROM jsonb_array_elements(catalog->'queries') WHERE value->>'queryId'=qid AND value->>'lifecycle'='active'
+    AND value->>'queryType'='get' AND value->>'tier'='q2' AND value->'readModel'->'capability'->>'targetId'='northstar.booking:capability.owner_usage'
+    AND value->'readModel'->>'binding'='northstar.booking:protocol.owner_usage_v1';
+  SELECT value INTO STRICT owner_query FROM jsonb_array_elements(catalog->'queries') WHERE
+    value->>'queryId'=usage_query#>>'{readModel,queries,owner,targetId}' AND value->>'lifecycle'='active' AND value->>'queryType'='get'
+    AND value->>'tier'='q0' AND value->>'sourceEntityId'=usage_query->>'sourceEntityId' AND NOT (value ? 'readModel')
+    AND value->>'permissionId'<>usage_query->>'permissionId';
+  company:=north_star_internal.booking_endpoint(t,e,north_star_internal.booking_projection(t,e,r,'storageTargetPayload'),owner_query->>'sourceEntityId',id,false);
+  IF nullif(current_setting('north_star.standing_authority_id',true),'') IS NOT NULL THEN
+    IF NOT north_star_internal.billing_has_grant(company,owner_query->>'permissionId',owner_query->>'sourceEntityId')
+      OR NOT north_star_internal.billing_has_grant(company,usage_query->>'permissionId',owner_query->>'sourceEntityId')
+      THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END IF;
+  ELSE
+    PERFORM north_star_internal.booking_require_permission(t,e,principal,company,owner_query->>'permissionId',owner_query->>'sourceEntityId');
+    PERFORM north_star_internal.booking_require_permission(t,e,principal,company,usage_query->>'permissionId',owner_query->>'sourceEntityId'); END IF;
+  SELECT * INTO owner_row FROM platform.booking_owner_cursors WHERE (tenant_id,environment_id,entity_id,record_id)=(t,e,owner_query->>'sourceEntityId',id);
+  IF FOUND THEN
+    IF owner_row.company_id IS DISTINCT FROM company THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END IF;
+  ELSE
+    owner_row.tenant_id:=t; owner_row.environment_id:=e; owner_row.entity_id:=owner_query->>'sourceEntityId';
+    owner_row.company_id:=company; owner_row.record_id:=id; owner_row.cursor_value:=0; END IF;
+  RETURN owner_row;
+EXCEPTION WHEN no_data_found OR too_many_rows THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END $$;
+
+-- The company's own day at one instant, for whoever drafts there.
+CREATE FUNCTION platform.billing_draft_day(company uuid, at timestamptz) RETURNS date
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE day date; BEGIN
-  IF (north_star_internal.standing_open_here(false)).company_id IS DISTINCT FROM company THEN RAISE insufficient_privilege; END IF;
+  IF NOT north_star_internal.billing_has_grant(company,'northstar.runtime:permission.legal-entity-read-scope','northstar.runtime:scope.legal-entity') THEN RAISE insufficient_privilege; END IF;
   SELECT north_star_internal.business_day_of(v.time_zone, v.business_day_boundary, at) INTO day
     FROM north_star_internal.business_calendar_at(north_star_internal.trusted_tenant_id(),
       north_star_internal.trusted_environment_id(), company, at) v;
@@ -72,12 +167,13 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
 $$;
 
 -- The charges that stand on the drafts of some Generate charges, oldest draft first;
--- `by_run` tells what a run drafted from what a person did. With a record: every
--- draft of that record. Without: only drafts a run made a line of, a page at a time.
+-- `prepared` tells what was drafted one invoice for each period, by a run (`by_run`)
+-- or by "Prepare what is due", from what a person generated. With a record: every draft
+-- of that record. Without: only drafts with a prepared line, a page at a time.
 CREATE FUNCTION platform.billing_prepared_lines(released uuid, company uuid, generate text, record uuid, lim integer, skip integer)
 RETURNS TABLE (document uuid, total bigint, service_entity text, service_record uuid, plan text, component text, line uuid,
   period_start timestamptz, period_end timestamptz, cents bigint, currency text, earned text,
-  drafted_at timestamptz, by_run boolean, holder text)
+  drafted_at timestamptz, prepared boolean, by_run boolean, person text)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 #variable_conflict use_column
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
@@ -86,7 +182,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   RETURN QUERY WITH standing AS (
     SELECT s.item_id, s.line_id, s.earned_through, cs.service_entity, cs.service_record, cs.plan_id, l.component_id,
         l.period_start, l.period_end, l.cents, l.currency, cs.created_at,
-        i.execution_principal_kind = 'AUTOMATION' AND i.delegation_id IS NOT NULL AS run, i.initiating_human_id
+        i.execution_principal_kind = 'AUTOMATION' AND i.delegation_id IS NOT NULL AS run,
+        i.metadata->'prepared'->>'value' IS NOT NULL AS ready, i.initiating_human_id
       FROM platform.open_item_supplied_lines s
       JOIN platform.billing_charge_lines l USING (tenant_id, environment_id, line_id)
       JOIN platform.billing_charge_sets cs USING (tenant_id, environment_id, charge_set_id)
@@ -96,12 +193,12 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
        AND (record IS NULL OR cs.service_record = record)
   ), documents AS (
     SELECT item_id, min(created_at) AS made, count(*) OVER () AS total FROM standing
-     GROUP BY item_id HAVING record IS NOT NULL OR bool_or(run)
+     GROUP BY item_id HAVING record IS NOT NULL OR bool_or(ready)
      ORDER BY min(created_at), item_id LIMIT lim OFFSET skip
   )
   SELECT x.item_id, d.total, x.service_entity, x.service_record, x.plan_id, x.component_id, x.line_id, x.period_start, x.period_end,
-      x.cents, x.currency::text, x.earned_through::text, x.created_at, x.run,
-      CASE WHEN x.run THEN (SELECT a.display_name FROM platform.staff_accounts a
+      x.cents, x.currency::text, x.earned_through::text, x.created_at, x.ready, x.run,
+      CASE WHEN x.ready THEN (SELECT a.display_name FROM platform.staff_accounts a
         WHERE (a.tenant_id, a.environment_id, a.principal_id) = (t, e, x.initiating_human_id)) END
     FROM documents d JOIN standing x USING (item_id) ORDER BY d.made, d.item_id, x.period_start, x.component_id; END $$;
 
@@ -140,9 +237,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         ORDER BY last.finished_at DESC LIMIT 50) f)); END $$;
 
 REVOKE ALL ON FUNCTION north_star_internal.prepared_bills_readable(uuid,uuid,text),
-  platform.billing_run_day(uuid,timestamptz),
+  platform.billing_draft_day(uuid,timestamptz),
   platform.billing_prepared_lines(uuid,uuid,text,uuid,integer,integer),
   platform.billing_prepare_runs(uuid,uuid,text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION platform.billing_run_day(uuid,timestamptz),
+GRANT EXECUTE ON FUNCTION platform.billing_draft_day(uuid,timestamptz),
   platform.billing_prepared_lines(uuid,uuid,text,uuid,integer,integer),
   platform.billing_prepare_runs(uuid,uuid,text) TO north_star_runtime;

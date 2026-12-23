@@ -21,7 +21,6 @@ import {
   HOUR,
   UNITS,
   withHires,
-  words,
 } from '../helpers/rate-hires.js';
 
 const NS = 'northstar.app:';
@@ -70,8 +69,8 @@ test(
           const cents = async (record: string) =>
             (await p.standing(record)).map((l) => [l.from, l.to, l.cents]);
           const month = (k: number) => [MONTHS[k], MONTHS[k + 1], '25000'];
-          /** 250.00 a month from 1 January to 30 June. */
-          const agreement = () => hire(UNITS, '2026-01-01T00:00', 181);
+          /** 250.00 a month from 1 January to the end of June (the clocks move). */
+          const agreement = () => hire(UNITS, '2026-01-01T00:00', 181 - 1 / 24);
 
           await t.test(
             '250.00 a month from January to June: six drafts, each on the 1st, dated that day, never twice',
@@ -135,9 +134,11 @@ test(
               await on.elapsed(15 * DAY + 4 * HOUR);
               await p.run(hires.scheduleId);
               await p.run(hires.scheduleId);
-              assert.deepEqual(await cents(on.recordId), [
-                ['2026-05-04', '2026-06-01', '100000'],
-              ]);
+              assert.deepEqual(
+                await cents(on.recordId),
+                [['2026-05-04', '2026-06-01', '100000']],
+                JSON.stringify(await p.itemsOf(hires.scheduleId)),
+              );
             },
           );
 
@@ -166,4 +167,3 @@ test(
     );
   },
 );
-void words;

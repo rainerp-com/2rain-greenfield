@@ -66,7 +66,7 @@ test(
             (await p.standing(record)).map((l) => [l.from, l.to, l.cents]);
           const JAN = ['2026-01-01', '2026-02-01', '25000'];
           const FEB = ['2026-02-01', '2026-03-01', '25000'];
-          const agreement = () => hire(UNITS, '2026-01-01T00:00', 181);
+          const agreement = () => hire(UNITS, '2026-01-01T00:00', 181 - 1 / 24);
           const lastOf = async (record: string, schedule = scheduleId) =>
             (await p.itemsOf(schedule, record)).at(-1);
 
@@ -219,6 +219,7 @@ test(
               await p.list(scheduleId, '2026-12-20');
               const tried: string[] = [];
               await p.drain(async (view, request) => {
+                if (tried.length) return p.act(view, request);
                 for (const operationId of [
                   `${NS}operation.${HIRE_INVOICE}_action_issue`,
                   `${NS}operation.${HIRE_INVOICE}_action_void`,
