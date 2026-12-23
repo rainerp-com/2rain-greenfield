@@ -1,7 +1,8 @@
 # CUSTOMIZE-OPEN-1 — the Customize page opens fast, first time after a go-live included
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-Branch `packet/CUSTOMIZE-OPEN-1` from `packet/BATCH-254` `27350d567`. No migration, permission, grant, limit or dependency changed; no Critical path; no AI exception.
+CI tier: pending full
+Branch `packet/CUSTOMIZE-OPEN-1` from `packet/BATCH-254` `27350d567`; merged again at `66bd5ac12`, which already holds the urgent fix. No migration, permission, grant, limit or dependency changed; no Critical path; no AI exception.
 
 ## Start (what exists, what is missing, the slice)
 - Exists: the parse of a release's definition is remembered per exact bytes, the last eight (`normalize.ts`); the drafting service keeps compiled steps by the digest of their inputs (`sandbox-step-cache.ts`).
@@ -38,7 +39,10 @@ Save draft inside the service, third design: 8.2 s before (2.7 live changes agai
 Memory: 10 releases with 10 owner-built types: 239 MB of heap with the parses alone (as before), 257 MB with everything kept.
 
 ## Gates (sandbox PostgreSQL 16, Node 22.22.2)
-@GATES
+- PostgreSQL, on `481444e86`: `owner-clicks-distribution` 1/1 (clicked, six designs), `starter-install` pass, `staff-refund-draft` 2/2, `staff-approval-draft` 1/1, `staff-supplier-confirm-negatives` 1/1, `customize-release-switch` pass. On `779fc4567`: `staff-approval-draft`, `staff-supplier-confirm-negatives` 1/1 each. After the last merge: `staff-approval-draft` 1/1.
+- Unit core 3160/3160 (1046, 974, 1140; `language-conformance-ledger` was killed for memory beside four suites and passed alone, 24/24); `compile-perf-combined` 5/5; `customize-open` 10/10 and `draft-head-start` 3/3 (new). With every projection forced frozen, 296/296 drafting tests pass, so no drafting code writes to the shared one.
+- Architecture 387/394: six reds are the matrix and lease tests that need a real docker or a non-root user, and fail the same on `27350d567`; `preflight` ran out of its time beside the unit suites and passed alone, 11/11.
+- `tsc` and the production build 0 errors; eslint and prettier clean on touched files; boundaries pass; `regen-shared --check` current; `git diff --check` prints nothing. `check-records.sh` reports older packets only (report mode).
 
 ## Controls (`CUSTOMIZE-OPEN-1.expected-red.json`, all red and restored in the sandbox)
 `builder-refuses-closed-type`, `go-live-seen-at-once`, `rollback-seen-at-once`, `second-company-own-offers`.
@@ -60,3 +64,7 @@ Memory: 10 releases with 10 owner-built types: 239 MB of heap with the parses al
 - No preparing of the page on an ordinary page: the first opening after a go-live already takes 0.4 s, and it would cost every author's record page.
 - The head start costs one isolated compile (about 3 s of one core) per live release, also when the author then saves nothing.
 - Edits in other lanes' files, minimal: `staff-approval-draft.ts`, `staff-design-draft.ts`, `staff-refund-draft.ts`, `record-additions.ts`, `booked-record-draft.ts` (one call each).
+
+```record-claim
+{"schemaVersion": "northstar.record-claim/v1", "packet": "CUSTOMIZE-OPEN-1", "base": "66bd5ac12b91ff683418b872f9ea4610e9f4d7a7", "head": "20e65d9ea1f480ef27d3ad0688096c264749fc5e", "changedPaths": ["apps/api/src/draft-head-start.ts", "apps/api/src/pilot-composition-root.ts", "apps/api/src/staff-drafting.ts", "package.json", "packages/canonical-model/src/index.ts", "packages/canonical-model/src/normalize.ts", "packages/customization/src/booked-record-draft.ts", "packages/customization/src/document-generation-draft.ts", "packages/customization/src/index.ts", "packages/customization/src/line-stock-draft.ts", "packages/customization/src/line-stock.ts", "packages/customization/src/linked-document-draft.ts", "packages/customization/src/record-additions.ts", "packages/customization/src/release-authored.ts", "packages/postgres-provider/src/customization-service.ts", "packages/postgres-provider/src/staff-approval-draft.ts", "packages/postgres-provider/src/staff-design-draft.ts", "packages/postgres-provider/src/staff-field-preview.ts", "packages/postgres-provider/src/staff-refund-draft.ts", "scripts/dev/customize-open-timing.ts", "test/architecture/repository-hygiene.test.ts", "test/evidence/CUSTOMIZE-OPEN-1.expected-red.json", "test/helpers/reachability-producers.ts", "test/unit/customize-open.test.ts", "test/unit/draft-head-start.test.ts"], "symbols": [{"path": "packages/customization/src/targets.ts", "name": "customizableRecordTypes"}, {"path": "packages/customization/src/release-authored.ts", "name": "releaseAuthored"}, {"path": "packages/customization/src/release-authored.ts", "name": "oncePerRelease"}, {"path": "apps/api/src/draft-head-start.ts", "name": "draftHeadStart"}]}
+```
