@@ -1041,6 +1041,29 @@ test('the approver reads the rule, its steps in order, what it reads, where it d
       'Takes off company rule “Cleaning rule” (cleaning-rule): “Returned” no longer asks for its steps. Records it already moved or made stay as they are.',
     ],
   );
+  // A workflow that presses the action is named: a person must read the steps
+  // from now on. Where the action had steps of its own that was so before.
+  const workflow = {
+    workflows: [
+      {
+        workflowId: 'close-hires',
+        grants: { operations: [RETURNED_OP], queries: [] },
+      },
+    ],
+  };
+  const refusedWorkflow = (from: Row) =>
+    companyRuleReviewLines(
+      { ...from, ...workflow } as never,
+      {
+        ...from,
+        ...workflow,
+        logicBlocks: hireAuthored([cleaningRule()]).logicBlocks,
+      } as never,
+    ).filter((line) => line.includes('close-hires'));
+  assert.deepEqual(refusedWorkflow(hireAuthored()), [
+    'From now on “Returned” is refused to the workflow “close-hires”, because a person must read the steps.',
+  ]);
+  assert.deepEqual(refusedWorkflow(customerBAuthored()), []);
   // Nothing about rules is said of an application that has none.
   assert.deepEqual(
     companyRuleReviewLines(
