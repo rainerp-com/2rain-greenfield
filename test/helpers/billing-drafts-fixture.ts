@@ -265,6 +265,9 @@ export interface BillingDraftsOptions {
     /** BOOKED-STOCK-1: the role's exchange (the engine's `swap`), which no
      * Customize member makes yet, as a hand-built release has it. */
     readonly exchange?: boolean;
+    /** PAUSE-RENT-1: the role's pause, resume and correction (the engine's
+     * own), as a hand-built release has them. */
+    readonly pause?: boolean;
     /** BILLING-MANY-1: a second tracked role on the agreement, Attachment. */
     readonly attachment?: boolean;
     /** LINKED-STEP-S2: a Pickup linked to its agreement, whose Complete also
@@ -386,6 +389,33 @@ function addExchangeOperation(authored: Authored) {
     label: 'Exchange equipment',
     booking: { ...start.booking, operation: 'swap' },
   });
+}
+
+/** PAUSE-RENT-1: the engine's pause, resume and correction, cloned from the
+ * role's hand-over. A test release only: no product design makes them. */
+function addPauseOperations(authored: Authored) {
+  const operations = authored.operations as Authored[];
+  const start = operations.find(
+    (o) => o.operationId === operation('agreement_equipment_start'),
+  );
+  assert.ok(start, 'missing the hand-over');
+  for (const [verb, engine] of [
+    ['pause', 'pause'],
+    ['resume', 'resume'],
+    ['correct_actuals', 'correctActuals'],
+  ] as const)
+    operations.push({
+      ...start,
+      operationId: operation('agreement_equipment_' + verb),
+      label: verb + ' equipment',
+      ...(engine === 'correctActuals' && {
+        permission: ref(
+          'permissionReference',
+          start.booking.stewardPermission as string,
+        ),
+      }),
+      booking: { ...start.booking, operation: engine },
+    });
 }
 
 /** The hand-built kit Hold and recordExisting, cloned from the members' own
@@ -544,6 +574,8 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
       addHandBuiltOperations(bound.authored as Authored);
     if (options.possession?.exchange)
       addExchangeOperation(bound.authored as Authored);
+    if (options.possession?.pause)
+      addPauseOperations(bound.authored as Authored);
     return withPostingMap(bound.authored as Authored, bindings, options);
   }
   bindPlan(authored, bindings, WEEKLY_PLAN, 'agreement', headerInterval);
