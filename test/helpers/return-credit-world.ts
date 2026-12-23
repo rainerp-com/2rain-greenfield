@@ -11,7 +11,10 @@ import { randomUUID } from 'node:crypto';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { draftRecordAdditions } from '../../packages/customization/src/index.js';
 import { deriveLineStockIds } from '../../packages/customization/src/line-stock.js';
-import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
+import type {
+  ImmutableJsonValue,
+  RequestRuntimeView,
+} from '../../packages/runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
   requiresIssueReview,
@@ -34,10 +37,28 @@ const BILL_LINES = `${ns}operation.${ORDER}_customer_bill_generate`;
 /** The design, installed as the company's own application. */
 export const returnCreditInitial = (
   order: NonNullable<Parameters<typeof billInitialWith>[0]['order']> = {},
+  /** The bill is added to the order afterwards, by "Add to". */
+  billLater = false,
 ) =>
   billInitialWith(
     {
       order: { stock: 'demandAndTake', partReturns: true, ...order },
+      ...(billLater && {
+        bill: [
+          {
+            name: 'Customer bill',
+            draft: (authored: unknown) =>
+              draftRecordAdditions(authored, `${ns}entity.${ORDER}`, {
+                invoice: {
+                  label: 'Customer bill',
+                  prefix: 'CB',
+                  amount: `${ns}field.${LINES}_charge`,
+                  customer: `${ns}relation.${ORDER}_customer`,
+                },
+              }),
+          },
+        ],
+      }),
       after: [
         {
           name: 'A credit for what came back',
@@ -52,6 +73,34 @@ export const returnCreditInitial = (
     'typedCredit',
   );
 
+type Gateway = Awaited<ReturnType<typeof staffDocumentGateway>>;
+/** Who presses, and in which company. */
+export interface MovesOver {
+  readonly operationGateway: Pick<
+    Gateway['operationGateway'],
+    'invoke' | 'prepareIssueConfirmation' | 'previewTaskStep'
+  >;
+  readonly operationMediation: Gateway['operationMediation'];
+  readonly run: <T>(
+    press: (view: RequestRuntimeView) => Promise<T>,
+  ) => Promise<T>;
+  readonly pool: BrowserStaffFixture['pool'];
+  readonly company: string;
+  readonly locationId: string;
+  readonly customer: string;
+  /** The day the invoices are dated. */
+  readonly day: string;
+  readonly create: (
+    type: string,
+    values: Record<string, string>,
+    relations?: Record<string, string>,
+  ) => Promise<string>;
+  readonly issue: (type: string, id: string) => Promise<unknown>;
+  /** An order with no stock plan has no Open step. */
+  readonly opens: boolean;
+}
+
+/** The signed-in owner's company, with books started and two customers. */
 export async function returnCreditBench(
   f: BrowserStaffFixture,
   session: Awaited<ReturnType<typeof planningSession>>,
@@ -64,9 +113,28 @@ export async function benchOver(
   session: Awaited<ReturnType<typeof planningSession>>,
   c: Awaited<ReturnType<typeof creditBench>>,
 ) {
-  const { b, customer } = c;
   const g = await staffDocumentGateway(f, session.handle);
-  const scope = [f.realm.tenantId, f.realm.environmentId, f.company];
+  const { b, customer } = c;
+  return {
+    ...c,
+    ...returnCreditMoves({
+      operationGateway: g.operationGateway,
+      operationMediation: g.operationMediation,
+      run: (press) => g.entry.run({}, press),
+      pool: f.pool,
+      company: f.company,
+      locationId: f.locationId,
+      customer,
+      day: b.terms.document_date,
+      create: b.create,
+      issue: b.issue,
+      opens: true,
+    }),
+  };
+}
+
+export function returnCreditMoves(g: MovesOver) {
+  const { company, customer } = g;
   const table = (entity: string) =>
     `north_star_module.${physicalNameFor('table', entity)}`;
   const link = (local: string) =>
@@ -76,7 +144,7 @@ export async function benchOver(
   const rows = async <T extends Record<string, unknown>>(
     sql: string,
     values: readonly unknown[] = [],
-  ) => (await f.pool.query<T>(sql, [...values])).rows;
+  ) => (await g.pool.query<T>(sql, [...values])).rows;
 
   /** Any released operation, confirmed as a person confirms it. */
   const press = (
@@ -84,7 +152,7 @@ export async function benchOver(
     input: Record<string, unknown>,
     idempotencyKey: string = randomUUID(),
   ) =>
-    g.entry.run({}, (view) =>
+    g.run((view) =>
       g.operationGateway.invoke(
         view,
         {
@@ -114,15 +182,15 @@ export async function benchOver(
   };
   /** A reviewed stock posting: read, then confirmed. */
   const post = async (operationId: string, recordId: string) => {
-    const { review, grant } = await g.entry.run({}, (view) =>
+    const { review, grant } = await g.run((view) =>
       g.operationGateway.prepareIssueConfirmation(
         view,
         operationId,
         recordId,
-        f.company,
+        company,
       ),
     );
-    const answer = await g.entry.run({}, (view) =>
+    const answer = await g.run((view) =>
       g.operationGateway.invoke(
         view,
         {
@@ -138,7 +206,12 @@ export async function benchOver(
     assert.equal(answer.outcome, 'succeeded', JSON.stringify(answer));
   };
 
-  const item = async (sku: string, quantity: string) => {
+  /** A stocked item with `quantity` on hand; with `serials`, one of each. */
+  const item = async (
+    sku: string,
+    quantity: string,
+    serials?: readonly string[],
+  ) => {
     const id = randomUUID();
     await done(
       press(`${ns}operation.item_create`, {
@@ -148,6 +221,9 @@ export async function benchOver(
           [`${ns}field.item_name`]: 'Item ' + sku,
           [`${ns}field.item_base_unit`]: 'EA',
           [`${ns}field.item_inventory_policy`]: `${ns}option.item_inventory_policy_stocked`,
+          ...(serials && {
+            [`${ns}field.item_tracking`]: `${ns}option.item_tracking_unit`,
+          }),
         },
         relations: {},
       }),
@@ -158,7 +234,7 @@ export async function benchOver(
     await done(
       press(`${ns}operation.${own}_create`, {
         recordId: opening,
-        legalEntityId: f.company,
+        legalEntityId: company,
         values: Object.fromEntries(
           Object.entries({
             actor_id: 'fixture',
@@ -175,26 +251,26 @@ export async function benchOver(
         relations: {},
       }),
     );
-    await done(
-      press(`${ns}operation.${own}_line_create`, {
-        recordId: randomUUID(),
-        legalEntityId: f.company,
-        values: Object.fromEntries(
-          Object.entries({
-            item_id: id,
-            to_location_id: f.locationId,
-            line_number: '1',
-            quantity,
-            unit_id: 'EA',
-          }).map(([key, value]) => [`${ns}field.${own}_line_${key}`, value]),
-        ),
-        relations: { [`${ns}relation.${own}_line_transaction`]: opening },
-      }),
-    );
+    for (const [at, serial] of (serials ?? [undefined]).entries())
+      await done(
+        press(`${ns}operation.${own}_line_create`, {
+          recordId: randomUUID(),
+          legalEntityId: company,
+          values: Object.fromEntries(
+            Object.entries({
+              item_id: id,
+              to_location_id: g.locationId,
+              line_number: String(at + 1),
+              quantity: serial === undefined ? quantity : '1',
+              unit_id: 'EA',
+              ...(serial !== undefined && { tracking_number: serial }),
+            }).map(([key, value]) => [`${ns}field.${own}_line_${key}`, value]),
+          ),
+          relations: { [`${ns}relation.${own}_line_transaction`]: opening },
+        }),
+      );
     const posting = `${ns}operation.${own}_post`;
-    if (
-      await g.entry.run({}, async (view) => requiresIssueReview(view, posting))
-    )
+    if (await g.run(async (view) => requiresIssueReview(view, posting)))
       await post(posting, opening);
     else await done(press(posting, { recordId: opening, expectedRevision: 1 }));
     return id;
@@ -209,28 +285,34 @@ export async function benchOver(
       )[0]!.revision,
     );
 
-  /** An open order; each line is [item, quantity, amount]. */
+  /** An open order; each line is [item, quantity, amount], and the unit the
+   * quantity is entered in where the design asks for one. */
   const order = async (
     name: string,
-    ...lines: readonly (readonly [string, string, string])[]
+    ...lines: readonly (readonly [string, string, string, string?])[]
   ) => {
-    const id = await b.create(
+    const id = await g.create(
       ORDER,
       { name, currency: 'CAD' },
-      { customer, location: f.locationId },
+      { customer, location: g.locationId },
     );
     const lineIds: string[] = [];
-    for (const [at, [product, quantity, charge]] of lines.entries()) {
+    for (const [at, [product, quantity, charge, unit]] of lines.entries()) {
       const recordId = randomUUID();
       lineIds.push(recordId);
       await done(
         press(`${ns}operation.${LINES}_create`, {
           recordId,
-          legalEntityId: f.company,
+          legalEntityId: company,
           values: {
             [`${ns}field.${LINES}_line_number`]: String(at + 1),
             [`${ns}field.${LINES}_description`]: 'Goods',
-            [`${ns}field.${LINES}_requested`]: quantity,
+            ...(unit === undefined
+              ? { [`${ns}field.${LINES}_requested`]: quantity }
+              : {
+                  [`${ns}field.${LINES}_entered_quantity`]: quantity,
+                  [`${ns}field.${LINES}_entered_unit`]: unit,
+                }),
             [`${ns}field.${LINES}_charge`]: charge,
           },
           relations: {
@@ -240,12 +322,13 @@ export async function benchOver(
         }),
       );
     }
-    await done(
-      press(`${ns}operation.${ORDER}_action_open`, {
-        recordId: id,
-        expectedRevision: await revision(`${ns}entity.${ORDER}`, id),
-      }),
-    );
+    if (g.opens)
+      await done(
+        press(`${ns}operation.${ORDER}_action_open`, {
+          recordId: id,
+          expectedRevision: await revision(`${ns}entity.${ORDER}`, id),
+        }),
+      );
     return { id, lines: lineIds };
   };
   const waiting = async (entity: string, host: string) =>
@@ -272,7 +355,23 @@ export async function benchOver(
         WHERE ${link(`custom_${STOCK.stem}_slip_lines_parent`)}=$1 ORDER BY 1`,
       [slip],
     );
-  /** Parts of a slip come back, by the order's line; confirmed. */
+  /** Parts of a slip come back, by the slip's lines; confirmed. */
+  const backLines = async (
+    host: string,
+    slip: string,
+    parts: readonly (readonly [slipLine: string, quantity: string])[],
+    sendAgain = false,
+  ) => {
+    await done(
+      press(STOCK.putBackOperationId, {
+        recordId: slip,
+        quantities: parts.map(([lineId, quantity]) => ({ lineId, quantity })),
+        sendAgain,
+      }),
+    );
+    await post(STOCK.returnOperationId, await waiting(BACK, host));
+  };
+  /** The same, by the order's lines. */
   const back = async (
     host: string,
     slip: string,
@@ -280,17 +379,15 @@ export async function benchOver(
     sendAgain = false,
   ) => {
     const own = await slipLines(slip);
-    await done(
-      press(STOCK.putBackOperationId, {
-        recordId: slip,
-        quantities: parts.map(([line, quantity]) => ({
-          lineId: own.find((one) => one.host === line)!.id,
-          quantity,
-        })),
-        sendAgain,
-      }),
+    await backLines(
+      host,
+      slip,
+      parts.map(([line, quantity]) => [
+        own.find((one) => one.host === line)!.id,
+        quantity,
+      ]),
+      sendAgain,
     );
-    await post(STOCK.returnOperationId, await waiting(BACK, host));
   };
   /** "Bill lines", dated and issued; the invoice and its lines. */
   const billed = async (host: string, issue = true) => {
@@ -319,11 +416,11 @@ export async function benchOver(
           recordId: made.id,
           expectedRevision: Number(made.revision),
           patch: {
-            [`${ns}field.${BILL}_document_date`]: b.terms.document_date,
+            [`${ns}field.${BILL}_document_date`]: g.day,
           },
         }),
       );
-      await b.issue(BILL, made.id);
+      await g.issue(BILL, made.id);
     }
     const lines = await rows<{ id: string; amount: string }>(
       `SELECT record_id::text AS id, trim_scale(${column(`${BILL}_lines_amount`)})::text AS amount
@@ -351,11 +448,11 @@ export async function benchOver(
   /** What the Task's review shows before Confirm. */
   const preview = async (host: string) => {
     const expectedRevision = await revision(`${ns}entity.${ORDER}`, host);
-    return g.entry.run({}, (view) =>
+    return g.run((view) =>
       g.operationGateway.previewTaskStep(view, PRESS, {
         recordId: host,
         expectedRevision,
-        company: f.company,
+        company: company,
       }),
     );
   };
@@ -444,9 +541,6 @@ export async function benchOver(
     changeCredit,
     discard,
     restore,
-    ...c,
-    g,
-    scope,
     table,
     link,
     column,
@@ -460,6 +554,7 @@ export async function benchOver(
     ship,
     slipLines,
     back,
+    backLines,
     billed,
     draftCredit,
     notesOf,

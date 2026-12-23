@@ -56,6 +56,8 @@ export function billInitial(...types: readonly BillType[]) {
 export function billInitialWith(
   choice: {
     readonly order?: Partial<Parameters<typeof draftLinkedDocument>[4]>;
+    /** Made after the order, before the payment and credit types. */
+    readonly bill?: readonly BillStep[];
     readonly after?: readonly BillStep[];
   },
   ...types: readonly BillType[]
@@ -108,15 +110,18 @@ export function billInitialWith(
                 target: ns + 'entity.party',
               },
               columns: [{ label: 'Charge', format: 'money' }],
-              invoice: {
-                label: 'Customer bill',
-                prefix: 'CB',
-                amountLabel: 'Charge',
-              },
+              ...(!choice.bill && {
+                invoice: {
+                  label: 'Customer bill',
+                  prefix: 'CB',
+                  amountLabel: 'Charge',
+                },
+              }),
               ...choice.order,
             },
           ),
       },
+      ...(choice.bill ?? []),
       ...types.map((type) => offered[type]),
       ...(choice.after ?? []),
     ]),
