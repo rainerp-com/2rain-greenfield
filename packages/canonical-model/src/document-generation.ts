@@ -10,6 +10,7 @@ import type {
   DocumentGenerationLookup,
   DocumentGenerationBillTarget,
   DocumentGenerationCollectTarget,
+  DocumentGenerationCreditTarget,
   DocumentGenerationDeclaration,
   DocumentGenerationMapping,
   DocumentGenerationRelationLines,
@@ -30,6 +31,7 @@ import {
 } from './line-pricing.js';
 import { derivedOperandIds, termHeaderReads } from './line-totals.js';
 import { pricedBillProblem, pricedOperandIds } from './priced-supply.js';
+import type { LineStockBinding } from './line-stock.js';
 import { withoutTrailing } from './linear-text.js';
 import type { DerivedTerm } from './line-totals-schema.js';
 import {
@@ -117,6 +119,13 @@ export const DOCGEN_RATED_SURFACE_READER = 118;
  * it.
  */
 export const DOCGEN_TIME_SURFACE_READER = 150;
+/**
+ * RETURN-CREDIT-1: surface manifest reader rung of a release declaring a
+ * `credit` generation; a runtime that cannot parse it refuses it.
+ */
+export const DOCGEN_CREDIT_SURFACE_READER = 157;
+/** Most credit notes one press drafts: one per invoice concerned. */
+export const DOCGEN_CREDIT_CAP = 25;
 /** Most records one collect press bills (each is one invoice line). */
 export const DOCGEN_COLLECT_CAP = 200;
 
@@ -128,6 +137,7 @@ export {
   COLLECT_LOOKUP_CAP,
   type DocumentGenerationBillTarget,
   type DocumentGenerationCollectTarget,
+  type DocumentGenerationCreditTarget,
   type DocumentGenerationDeclaration,
   type DocumentGenerationMapping,
   type DocumentGenerationRelationLines,
@@ -786,6 +796,10 @@ export function documentGenerationProblem(
     builtInSource,
   );
   if (typeof source === 'string') return source;
+  if (decl.target.kind === 'credit') {
+    const problem = creditProblem(v6, decl, decl.target, source);
+    return problem ?? operationProblem(def, decl, source);
+  }
   if (builtInSource && decl.target.kind === 'bill')
     return `${source.label} cannot bill onto an invoice from a button; choose a record to create.`;
   if (decl.target.kind === 'bill') {
@@ -1351,6 +1365,145 @@ function billProblem(
   if (twins.length > 0)
     return `${lines.label} already bills onto ${document.label} through ${twins[0]!.label}; give its lines a choice for the posting role instead.`;
   return null;
+}
+
+/** What one credit button reads and writes, resolved from the declarations. */
+export interface ReturnCreditTerms {
+  readonly credit: OpenItemTypeBinding & {
+    readonly credits: NonNullable<OpenItemTypeBinding['credits']>;
+    readonly lines: NonNullable<OpenItemTypeBinding['lines']>;
+  };
+  readonly stock: LineStockBinding;
+}
+
+/**
+ * RETURN-CREDIT-1: the credit note type and the Take one `credit` target
+ * joins, or the sentence that says why it cannot. `bills` answers whether a
+ * button of the record bills those lines onto the invoice the credit names.
+ */
+export function returnCreditTerms(
+  items: Iterable<OpenItemTypeBinding>,
+  take: LineStockBinding | undefined,
+  target: Pick<DocumentGenerationCreditTarget, 'documentEntityId'>,
+  sourceEntityId: string,
+  generations: readonly Pick<
+    DocumentGenerationDeclaration,
+    'sourceEntityId' | 'target'
+  >[],
+): ReturnCreditTerms | string {
+  if (!take || take.host.entity !== sourceEntityId || !take.return.sendAgain)
+    return 'Choose a record whose lines take stock and can come back in part.';
+  const credit = [...items].find((i) => i.entityId === target.documentEntityId);
+  if (!credit?.credits || !credit.lines || credit.scale < 2)
+    return 'Choose a credit note whose lines each name the invoice line they take back.';
+  const invoice = credit.credits.invoice.entityId;
+  if (
+    !generations.some(
+      (g) =>
+        g.sourceEntityId === sourceEntityId &&
+        g.target.kind === 'bill' &&
+        g.target.lines.kind === 'relation' &&
+        g.target.lines.relationId === take.host.lines &&
+        g.target.documentEntityId === invoice,
+    )
+  )
+    return 'These lines are not billed by a button onto the invoice this credit takes back.';
+  return { credit: credit as ReturnCreditTerms['credit'], stock: take };
+}
+
+function creditProblem(
+  def: Def,
+  decl: DocumentGenerationDeclaration,
+  target: DocumentGenerationCreditTarget,
+  source: DocumentGenerationHolder,
+): string | null {
+  const bound = bindOpenItems(def);
+  const take = def.operations.find(
+    (o) => o.operationId === target.takeOperationId && isActive(o),
+  ) as { readonly lineStock?: LineStockBinding } | undefined;
+  const terms = returnCreditTerms(
+    bound.status === 'bound'
+      ? [...bound.binding.operations.values()].flatMap((b) =>
+          isOpenItemIssue(b) ? [b.item] : [],
+        )
+      : [],
+    take?.lineStock,
+    target,
+    source.entityId,
+    documentGenerationsOf(def),
+  );
+  if (typeof terms === 'string') return terms;
+  const { credit, stock } = terms;
+  const label = (id: string) =>
+    def.entities.find((e) => e.entityId === id)?.label ?? id;
+  const document = { entityId: credit.entityId, label: label(credit.entityId) };
+  const lines = {
+    entityId: credit.lines.entityId,
+    label: label(credit.lines.entityId),
+  };
+  const calculated = serverWritten(def);
+  const typed = (fieldId: string, kind: Field['fieldType']['kind']) =>
+    def.fields.find(
+      (f) =>
+        f.fieldId === fieldId &&
+        f.entity.targetId === lines.entityId &&
+        f.fieldType.kind === kind &&
+        isActive(f) &&
+        !calculated.has(fieldId),
+    );
+  const ordered = def.fields.find((f) => f.fieldId === stock.host.quantity);
+  const decimals = (field: Field) =>
+    'scale' in field.fieldType ? field.fieldType.scale : 0;
+  const quantity = typed(target.quantityFieldId, 'exactDecimalFieldType');
+  if (
+    !quantity ||
+    quantity.presence === 'required' ||
+    quantity.fieldId === credit.lines.amountFieldId ||
+    amountCurrency(def, quantity) ||
+    !ordered ||
+    decimals(quantity) < decimals(ordered)
+  )
+    return `Choose an optional number of ${lines.label} for how many came back, with the decimals of the ordered quantity.`;
+  if (
+    target.describeFieldId !== undefined &&
+    !typed(target.describeFieldId, 'textFieldType')
+  )
+    return `Choose a text of ${lines.label} that says what came back.`;
+  // The press fills these; a person fills nothing before the draft exists.
+  for (const [holder, filled] of [
+    [
+      document,
+      [
+        credit.currencyFieldId,
+        `${credit.entityId.replace(':entity.', ':field.')}_name`,
+        credit.counterpartyRelationId,
+        credit.credits.invoiceRelationId,
+      ],
+    ],
+    [
+      lines,
+      [
+        credit.lines.amountFieldId,
+        credit.lines.relationId,
+        credit.credits.lineRelationId,
+        docgenLineNumberFieldId(lines.entityId),
+        ...(target.describeFieldId ? [target.describeFieldId] : []),
+      ],
+    ],
+  ] as const) {
+    const problem = unfilledProblem(def, holder, new Set(filled), new Set());
+    if (problem) return problem;
+  }
+  const twin = documentGenerationsOf(def).find(
+    (g) =>
+      g.operationId !== decl.operationId &&
+      g.target.kind === 'credit' &&
+      g.target.takeOperationId === target.takeOperationId &&
+      g.target.documentEntityId === target.documentEntityId,
+  );
+  return twin
+    ? `${twin.label} already drafts a ${document.label} for what came back.`
+    : null;
 }
 
 /**

@@ -23,6 +23,7 @@ import {
 } from './priced-bill-copies.js';
 import { emptyStockLinks } from './booking-slot-stock.js';
 import { relationLabels } from './relation-labels.js';
+import { RETURN_CREDIT_SENTENCE } from './return-credit-draft.js';
 import { formulaText } from './formula-text.js';
 import type { DerivedValueTerm } from './derived-value.js';
 import {
@@ -3592,6 +3593,13 @@ function documentGenerationSentence(
     ? ` (when it is ${stateNames(generation.gateStateIds)})`
     : '';
   const target = generation.target;
+  // RETURN-CREDIT-1: the author and the approver read the same words.
+  if (target.kind === 'credit')
+    return (
+      `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate} makes a draft ${entity(target.documentEntityId)}. ${RETURN_CREDIT_SENTENCE} ` +
+      `Each line stores how many came back in ${named(target.quantityFieldId)}. With several invoices for one line it takes the newest first. An open draft is named, never doubled. ` +
+      'Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the invoice and its lines. A person confirms each press, also when the assistant proposes it.'
+    );
   // BILLABLE-SOURCES-1: the collect button, one sentence per record type.
   if (target.kind === 'collect') {
     const document = entity(generation.sourceEntityId);

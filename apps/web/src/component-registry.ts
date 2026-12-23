@@ -76,6 +76,10 @@ import {
   takesStaffStock,
 } from '../../../packages/canonical-model/src/record-members.js';
 import {
+  RETURN_CREDIT_LABEL,
+  RETURN_CREDIT_SENTENCE,
+} from '../../../packages/customization/src/return-credit-draft.js';
+import {
   RECOMMENDED_TIME_CLOCK_RULES,
   timeClockRulesSentence,
 } from '../../../packages/customization/src/time-clock.js';
@@ -2722,6 +2726,10 @@ function recordAdditionTerms(
           ? `<p>${escapeHtml(PUT_BACK_ACCOUNTS_CAUTION)}</p>`
           : '')
       : '') +
+    (additions.returnCredit
+      ? `<p><strong>${escapeHtml(RETURN_CREDIT_LABEL)}.</strong> ${escapeHtml(RETURN_CREDIT_SENTENCE)}</p>` +
+        `<p>It works for goods of ${type} that came back before this goes live too. Credits entered by hand are counted; read the draft before you issue it.</p>`
+      : '') +
     (invoice && picked
       ? customerInvoiceTerms({
           invoice: invoice.label,
@@ -2752,9 +2760,16 @@ function recordAdditionForm(
     timeEntries: time,
     recordCost: cost,
     partReturns: parts,
+    returnCredit: credit,
     invoice: bill,
   } = offers;
-  const boxes = [time, cost, bill, ...(parts ? [parts] : [])];
+  const boxes = [
+    time,
+    cost,
+    bill,
+    ...(parts ? [parts] : []),
+    ...(credit ? [credit] : []),
+  ];
   const box = (
     offer: RecordAdditionOffers['timeEntries'],
     name: string,
@@ -2778,6 +2793,9 @@ function recordAdditionForm(
     ...(time.state === 'present' ? ['clocked time'] : []),
     ...(cost.state === 'present' ? ['the cost of taken stock'] : []),
     ...(parts?.state === 'present' ? ['returns of part of a slip'] : []),
+    ...(credit?.state === 'present'
+      ? ['a drafted credit for billed goods that came back']
+      : []),
     ...(bill.state === 'present' ? ['billing of its lines'] : []),
   ];
   return (
@@ -2806,6 +2824,14 @@ function recordAdditionForm(
           'previewAddPartReturns',
           'Part of a slip can come back',
           given?.partReturns === true,
+        )
+      : '') +
+    (credit
+      ? box(
+          credit,
+          'previewAddReturnCredit',
+          'Offer a filled-in credit draft when billed goods came back',
+          given?.returnCredit === true,
         )
       : '') +
     (bill.state === 'offered'
@@ -2860,6 +2886,7 @@ function recordAdditionControls(additions: RecordAdditions): string {
     previewAddTime: additions.timeEntries && 'yes',
     previewAddCost: additions.recordCost && 'yes',
     previewAddPartReturns: additions.partReturns && 'yes',
+    previewAddReturnCredit: additions.returnCredit && 'yes',
     previewAddBill: invoice?.label,
     previewAddBillPrefix: invoice?.prefix,
     previewAddBillFrom: invoice && `${invoice.amount}|${invoice.customer}`,

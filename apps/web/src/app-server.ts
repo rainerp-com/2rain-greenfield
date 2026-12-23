@@ -2089,6 +2089,7 @@ const additionControls = [
   'previewAddTime',
   'previewAddCost',
   'previewAddPartReturns',
+  'previewAddReturnCredit',
   'previewAddBill',
   'previewAddBillPrefix',
   'previewAddBillFrom',
@@ -2343,9 +2344,12 @@ function previewAdditions(
     !form.previewAdd?.includes(':entity.') ||
     !CanonicalIdSchema.safeParse(form.previewAdd).success ||
     !form.previewLabel ||
-    ['previewAddTime', 'previewAddCost', 'previewAddPartReturns'].some(
-      (box) => form[box] !== undefined && form[box] !== 'yes',
-    ) ||
+    [
+      'previewAddTime',
+      'previewAddCost',
+      'previewAddPartReturns',
+      'previewAddReturnCredit',
+    ].some((box) => form[box] !== undefined && form[box] !== 'yes') ||
     bill === null ||
     paid === null ||
     (paid && !bill)
@@ -2372,6 +2376,7 @@ function previewAdditions(
     ...(form.previewAddTime && { timeEntries: true as const }),
     ...(form.previewAddCost && { recordCost: true as const }),
     ...(form.previewAddPartReturns && { partReturns: true as const }),
+    ...(form.previewAddReturnCredit && { returnCredit: true as const }),
     ...(bill &&
       amount &&
       customer && {

@@ -39,7 +39,26 @@ export interface DocumentGenerationDeclaration {
   readonly target:
     | DocumentGenerationCreateTarget
     | DocumentGenerationBillTarget
-    | DocumentGenerationCollectTarget;
+    | DocumentGenerationCollectTarget
+    | DocumentGenerationCreditTarget;
+}
+
+/**
+ * RETURN-CREDIT-1: pressed on a record whose lines take stock, part of which
+ * can come back, and are billed by a button. Drafts one credit note per
+ * invoice concerned, one line per billed line, for what came back and is not
+ * credited yet, at the price the line was billed at. It issues nothing.
+ */
+export interface DocumentGenerationCreditTarget {
+  readonly kind: 'credit';
+  /** A credit note type whose lines each name the invoice line they take back. */
+  readonly documentEntityId: string;
+  /** The operation that takes the record's lines from stock. */
+  readonly takeOperationId: string;
+  /** A number of the credit's line: how many came back, in the stock unit. */
+  readonly quantityFieldId: string;
+  /** A text of the credit's line that says what came back. */
+  readonly describeFieldId?: string | undefined;
 }
 
 /**
@@ -437,6 +456,13 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
         ]),
         fenceFieldIds: z.array(canonicalId).min(1).max(4).optional(),
         holdStateIds: z.array(canonicalId).min(1).max(12).optional(),
+      }),
+      z.strictObject({
+        kind: z.literal('credit'),
+        documentEntityId: canonicalId,
+        takeOperationId: canonicalId,
+        quantityFieldId: canonicalId,
+        describeFieldId: canonicalId.optional(),
       }),
       z.strictObject({
         kind: z.literal('collect'),

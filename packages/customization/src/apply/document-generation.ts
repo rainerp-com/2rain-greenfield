@@ -82,7 +82,7 @@ function buildGeneration(
   const made =
     target.kind === 'create'
       ? target.entity
-      : target.kind === 'bill'
+      : target.kind === 'bill' || target.kind === 'credit'
         ? target.document
         : patch.source;
   const entities = rows(authored, 'entities');
@@ -244,6 +244,21 @@ function buildGeneration(
     for (const f of rows(work, 'fields'))
       if (f.fieldId === lineNumberId && f.presence === 'required')
         f.presence = 'optional';
+  } else if (target.kind === 'credit') {
+    declaration = {
+      schemaVersion: 'v6',
+      operationId: ids.operationId,
+      label: patch.label,
+      sourceEntityId: patch.source,
+      ...(patch.gate && { gateStateIds: patch.gate.states }),
+      target: {
+        kind: 'credit',
+        documentEntityId: target.document,
+        takeOperationId: target.take,
+        quantityFieldId: target.quantity,
+        ...(target.describe && { describeFieldId: target.describe }),
+      },
+    };
   } else {
     const bill = billDeclaration(work, patch, target);
     if (typeof bill === 'string') return invalid(bill);
@@ -309,7 +324,9 @@ function buildGeneration(
           ? target.lines.kind === 'time'
             ? `Bill the time clocked on this ${sourceLabel} that is not billed yet, onto a draft ${String(created.label)}.`
             : `Bill this ${sourceLabel}'s lines onto an ${String(created.label)}.`
-          : `Add every open billable record for this ${sourceLabel}'s customer and period, one line each.`,
+          : target.kind === 'credit'
+            ? `Draft a ${String(created.label)} for billed goods of this ${sourceLabel} that came back. A person reads it and issues it.`
+            : `Add every open billable record for this ${sourceLabel}'s customer and period, one line each.`,
     orderKey: nextOrder(actions),
     conditions: [],
     inputs: [],

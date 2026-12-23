@@ -68,6 +68,10 @@ import {
   recordCreations,
   recordTransitions,
 } from './record-creation-occurrences.js';
+import {
+  returnCreditBindings,
+  returnedQuantityProblem,
+} from './return-credit-plan.js';
 import { serviceUseFence } from './service-use-fence.js';
 import {
   isStaffRequest,
@@ -1875,6 +1879,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         });
         if (!draft) return undefined;
         const owner = String(draft.row[unquote(item.company)]);
+        await this.#assertReturnedQuantity(
+          client,
+          request,
+          binding.item,
+          owner,
+          recordId,
+        );
         const currency = String(
           draft.row[unquote(item.column(binding.item.currencyFieldId))],
         );
@@ -2236,6 +2247,31 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       });
   }
 
+  /** RETURN-CREDIT-1: a credit that says how many came back, at its review
+   * and again at Issue, where the invoice is locked (`returnedQuantityProblem`). */
+  async #assertReturnedQuantity(
+    client: PoolClient,
+    request: Pick<IssueReviewRequest, 'context' | 'view'>,
+    item: OpenItemTypeBinding,
+    company: string,
+    creditId: string,
+  ): Promise<void> {
+    if (!item.credits) return;
+    for (const binding of returnCreditBindings(request.view.projections)) {
+      if (binding.credit.entityId !== item.entityId) continue;
+      const problem = await returnedQuantityProblem({
+        client,
+        storage: this.context.projection(PROJECTION_FAMILY_IDS.storageTarget)
+          .payload as StorageTargetPayloadV1,
+        context: request.context,
+        binding,
+        company,
+        creditId,
+      });
+      if (problem) return refused(problem);
+    }
+  }
+
   /**
    * CREDIT-PART-1: before a line credit is issued, the customer, then the
    * credit and its invoice in record order, as apply locks them. Two credits
@@ -2568,6 +2604,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const tax = binding.tax;
     const stateColumn = item.column(binding.item.stateFieldId);
     await this.#lockCreditedInvoice(client, request, prepared, binding.item);
+    // RETURN-CREDIT-1: never two credits for the same goods that came back.
+    await this.#assertReturnedQuantity(
+      client,
+      request,
+      binding.item,
+      prepared.company,
+      prepared.recordId,
+    );
     // Header lock first; a line writer takes the header FOR SHARE before its
     // line (the parent guard), so the line set is frozen from here on, and
     // no line is ever locked after a header.

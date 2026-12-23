@@ -200,6 +200,16 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
       holdStates: z.array(id).max(12).optional(),
       gatherFrom: z.union([z.literal('self'), id]).optional(),
     }),
+    // RETURN-CREDIT-1: pressed on a record whose lines take stock (`take`)
+    // and are billed; drafts a credit note for what came back. `quantity`
+    // and `describe` are a number and a text of the credit note's lines.
+    z.strictObject({
+      kind: z.literal('credit'),
+      document: id,
+      take: id,
+      quantity: id,
+      describe: id.optional(),
+    }),
     // BILLABLE-SOURCES-1: pressed on a draft invoice (`source`), collects
     // the open billable records of up to 8 types for its customer, currency
     // and period, one line per record, each billed once.
@@ -232,7 +242,7 @@ export function generationStem(patch: DeclareDocumentGeneration): string {
   const to =
     patch.target.kind === 'create'
       ? patch.target.entity
-      : patch.target.kind === 'bill'
+      : patch.target.kind === 'bill' || patch.target.kind === 'credit'
         ? patch.target.document
         : undefined;
   const stem = (
