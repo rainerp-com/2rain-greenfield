@@ -11,6 +11,10 @@
  * WITH the invoice, for a fee that is not due yet. Its old days must not be
  * hidden by a review that finds nothing due.
  *
+ * RATE-START-1 (review B3), the third test: a rule rolled back and made again
+ * under its own name, its time priced as one stretch instead of month by
+ * month or the other way round, never prices billed time anew.
+ *
  * Service orders and invoices are a test case only (rule 17).
  */
 import assert from 'node:assert/strict';
@@ -261,6 +265,7 @@ async function openRollbackWorld({ connection, pool }: EphemeralPostgres) {
       planId: string,
       binding = '',
       values: Json = { daily: '30' },
+      version = 'a',
     ) => {
       const applied = customization.applyCustomizationPatches(
         JSON.parse(
@@ -281,11 +286,11 @@ async function openRollbackWorld({ connection, pool }: EphemeralPostgres) {
       const publisher = await order('Price holder', {
         [field(`service_order${binding}_billing_proposal`)]: JSON.stringify({
           schemaVersion: 'northstar.billing-rate-table/v1',
-          version: 'a',
+          version,
           currency: 'CAD',
           selector: { kind: 'base' },
           planDigest: compileRatePlan(plan).digest,
-          effectiveFrom: '2020-01-01T00:00:00.000Z',
+          effectiveFrom: `${version === 'a' ? '2020' : '2021'}-01-01T00:00:00.000Z`,
           values,
         }),
       });
@@ -296,8 +301,26 @@ async function openRollbackWorld({ connection, pool }: EphemeralPostgres) {
         }),
       );
     };
-    /** Issue the client's one invoice at 210.00, dated yesterday. */
-    const issue = async (client: string) => {
+    /** The agreed start of a service order, an hour later. */
+    const startLater = async (recordId: string) => {
+      const start = civil(-10, true) as { readonly civil: string };
+      succeeded(
+        await world.invoke('custom_service_order_update', {
+          recordId,
+          expectedRevision: await revisionOf(ORDER, recordId),
+          patch: {
+            [field('service_order_starts_at')]: {
+              ...start,
+              civil: new Date(Date.parse(`${start.civil}:00.000Z`) + 3_600_000)
+                .toISOString()
+                .slice(0, 16),
+            },
+          } as never,
+        }),
+      );
+    };
+    /** Issue the client's one invoice, dated yesterday. */
+    const issue = async (client: string, total = '210.00') => {
       const lines = await linesOf(client);
       const invoice = lines[0]!.invoice;
       succeeded(
@@ -317,7 +340,7 @@ async function openRollbackWorld({ connection, pool }: EphemeralPostgres) {
             recordId: invoice,
             expectedRevision: await revisionOf(INVOICE, invoice),
             arguments: {
-              total: '210.00',
+              total,
               lineSetDigest: openItemLineSetDigest(
                 lines.map(({ recordId, revision }) => ({
                   recordId,
@@ -360,6 +383,7 @@ async function openRollbackWorld({ connection, pool }: EphemeralPostgres) {
       linesOf,
       generate,
       publish,
+      startLater,
       issue,
       voidAndBillAgain,
     };
@@ -625,6 +649,132 @@ test(
           );
         } finally {
           await close();
+        }
+      },
+      LINEAGE_INSTALL_VOLUME,
+    );
+  },
+);
+
+/** A rule with a day and a week price: one stretch, or month by month. */
+const dayAndWeek = (version: string, stretch: boolean): Json[] => {
+  const [add, bind] = weekly(WEEK, version, { kind: 'onServiceEnd' });
+  const plan = add!.ratePlan as Json & { components: Json[] };
+  return [
+    {
+      ...add,
+      ratePlan: {
+        ...plan,
+        ...(stretch && { pricingWindow: 'serviceTerm' }),
+        slots: ['daily', 'weekly'].map((id) => ({
+          kind: 'money',
+          id,
+          currency: 'CAD',
+          scale: 2,
+        })),
+        components: [
+          { ...plan.components[0], rates: { day: 'daily', week: 'weekly' } },
+        ],
+      },
+    },
+    bind!,
+    ...cleaning('service-cleaning', '1'),
+  ];
+};
+
+test(
+  'RATE-START-1 B3: a rule rolled back and made again under its own name, its time priced another way: billed time is never priced anew',
+  { timeout: 1_200_000 },
+  async (t) => {
+    await withEphemeralPostgres(
+      'billing-rule-remade',
+      async (postgres) => {
+        const world = await openRollbackWorld(postgres);
+        const { opened, order, linesOf, generate, issue } = world;
+        /** The rule goes live again in the other form, at these prices. */
+        const remake = async (
+          version: string,
+          stretch: boolean,
+          values: Json,
+          table?: string,
+        ) => {
+          assert.equal((await opened.service.rollback()).status, 'rolledBack');
+          const rule = dayAndWeek(version, stretch);
+          await world.ship(changeSet(rule));
+          await world.publish(
+            [...example.patches.slice(0, -1), ...rule],
+            WEEK,
+            '',
+            values,
+            table,
+          );
+        };
+        const billed = async (name: string, total: string) => {
+          const on = await order(name);
+          assert.equal(await generate(on.recordId), 'succeeded');
+          const amounts = (await linesOf(on.client)).map((l) => l.amount);
+          assert.deepEqual(amounts, [total]);
+          return on;
+        };
+        try {
+          // The week costs 210.00, then 420.00, then 630.00.
+          await remake('1', false, { daily: '40', weekly: '210' });
+          for (const [step, form, was, now] of [
+            [1, 'one stretch', '210.00', '420.00'],
+            [2, 'month by month', '420.00', '630.00'],
+          ] as const) {
+            const same = await billed(`Same start ${String(step)}`, was);
+            const later = await billed(`Later start ${String(step)}`, was);
+            const drafted = await billed(`Draft only ${String(step)}`, was);
+            const invoices = [
+              await issue(same.client, was),
+              await issue(later.client, was),
+            ];
+            await (step === 1
+              ? remake('2', true, { daily: '80', weekly: '420' })
+              : remake('3', false, { daily: '120', weekly: '630' }, 'b'));
+            await world.startLater(later.recordId);
+
+            for (const [k, on] of [same, later].entries())
+              await t.test(
+                `made again as ${form}, ${k ? 'the start an hour later' : 'the same start'}: refused in words, nothing drafted`,
+                async () => {
+                  const pressed = await generate(on.recordId);
+                  assert.deepEqual(
+                    (await linesOf(on.client)).map((l) => l.amount),
+                    [was],
+                    'time billed under an earlier form of the rule was priced anew',
+                  );
+                  assert.match(
+                    pressed,
+                    /billing\.coverageUnknown: Nothing was drafted\. .*billed under an earlier form of this rule .*Void that invoice, then generate the charges again, or bill the rest by hand\./u,
+                  );
+                },
+              );
+            await t.test(
+              `made again as ${form}: a draft never issued is made again at the new prices`,
+              async () => {
+                assert.equal(await generate(drafted.recordId), 'succeeded');
+                assert.equal(await generate(drafted.recordId), 'succeeded');
+                assert.deepEqual(
+                  (await linesOf(drafted.client)).map((l) => l.amount),
+                  [now],
+                );
+              },
+            );
+            await t.test(
+              `made again as ${form}: voided, the time bills once at the new prices`,
+              async () => {
+                for (const [k, on] of [same, later].entries())
+                  assert.deepEqual(
+                    await world.voidAndBillAgain(on, invoices[k]!),
+                    [now],
+                  );
+              },
+            );
+          }
+        } finally {
+          await world.close();
         }
       },
       LINEAGE_INSTALL_VOLUME,

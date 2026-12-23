@@ -251,6 +251,39 @@
           "expected": "that needs a credit"
         }
       ]
+    },
+    {
+      "name": "rs1-other-form-billed-anew",
+      "claim": "A rule rolled back and made again under its own name, as one stretch or as month by month, refuses a record whose time its earlier form billed (silent harm: 210.00 drafted a second time for a week that is already billed).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "  if (otherForm.some((line) => line.issued)) throw formUnknown(plan.id);",
+      "replacement": "  if (otherForm.some((line) => line.issued)) void formUnknown(plan.id);",
+      "test": {
+        "files": ["test/postgres/billing-binding-rollback.test.ts"],
+        "namePattern": "^RATE-START-1 B3"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-binding-rollback.test.ts",
+          "name": "made again as one stretch, the same start: refused in words, nothing drafted",
+          "expected": "billed under an earlier form of this rule"
+        },
+        {
+          "file": "test/postgres/billing-binding-rollback.test.ts",
+          "name": "made again as one stretch, the start an hour later: refused in words, nothing drafted",
+          "expected": "was priced anew"
+        },
+        {
+          "file": "test/postgres/billing-binding-rollback.test.ts",
+          "name": "made again as month by month, the same start: refused in words, nothing drafted",
+          "expected": "billed under an earlier form of this rule"
+        },
+        {
+          "file": "test/postgres/billing-binding-rollback.test.ts",
+          "name": "made again as month by month, the start an hour later: refused in words, nothing drafted",
+          "expected": "was priced anew"
+        }
+      ]
     }
   ]
 }

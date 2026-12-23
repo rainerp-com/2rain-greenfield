@@ -17,10 +17,12 @@ import {
   coverageEvidence,
   type BillingCoverageLine,
   liveCoverage,
+  otherFormLines,
   reusableDraft,
   sameFence,
   unaccountedLines,
   unknownCoveragePlans,
+  usablePins,
   type BillingCoverage,
   type BillingSourceFence,
 } from '../../canonical-model/src/billing-charge-set.js';
@@ -121,6 +123,14 @@ const versionUnknown = (planId: string) =>
     'billing.coverageUnknown',
     'Live coverage under a component the bound plan version does not have',
     `Nothing was drafted. This record was already billed under an earlier version of rate plan “${planId}”, for a charge its present version does not have, so billing it again could charge the same thing twice. Void the invoice that carries those charges (issue it first if it is still a draft), then generate charges again.`,
+  );
+
+/** Issued time of a rule made again under its own name in the other form. */
+const formUnknown = (planId: string) =>
+  new BillingReviewRefusal(
+    'billing.coverageUnknown',
+    'Issued time under another form of the rule',
+    `Nothing was drafted. The time of this record was billed under an earlier form of this rule (“${planId}”), which priced it another way, so generating it now would price the same time again. Void that invoice, then generate the charges again, or bill the rest by hand.`,
   );
 
 /** Why a binding cannot be drafted, for the refusals named only by a key. */
@@ -483,6 +493,11 @@ export async function reviewChargeBinding(
   // be billed again by the plan that replaced it.
   const unknown = unknownCoveragePlans(stored.livePlans, draftedPlans);
   if (unknown.length) throw coverageUnknown(unknown);
+  // RATE-START-1 B3: before any price is looked up, so the refusal is this one
+  // and not a price that is missing under the earlier form.
+  const otherForm = otherFormLines(stored.lines, plan);
+  if (otherForm.some((line) => line.issued)) throw formUnknown(plan.id);
+  const redraft = new Set(otherForm.map((line) => line.lineId));
   const states = await o.onClient((client) =>
     suppliedLineStates(
       client,
@@ -562,7 +577,7 @@ export async function reviewChargeBinding(
     ]),
   );
   const roleDeclared = item.posting?.counterRole.lineRoleFieldId !== undefined;
-  const coverage: BillingCoverage = {
+  const kept: BillingCoverage = {
     revision: Number(held.revision),
     termPins: held.term_pins,
     pinsCustomerId: held.pins_customer,
@@ -588,10 +603,11 @@ export async function reviewChargeBinding(
         // stored role or tax code differing from what the current plan
         // supplies is stale too (design read amendment 2a): the next
         // Generate re-drafts it, so one draft never carries a
-        // component under two roles.
+        // component under two roles. So is one of the rule's earlier form.
         edited:
           !line.issued &&
-          (!now ||
+          (redraft.has(line.lineId) ||
+            !now ||
             now.archived ||
             now.documentArchived ||
             !now.documentDraft ||
@@ -603,6 +619,10 @@ export async function reviewChargeBinding(
         fence: line.fence,
       };
     }),
+  };
+  const coverage: BillingCoverage = {
+    ...kept,
+    termPins: usablePins(kept, current, first.evidence.tables),
   };
   // Before any "nothing due": BATCH-251L B1.
   if (unaccountedLines(liveCoverage(coverage, current).live, plan).length)

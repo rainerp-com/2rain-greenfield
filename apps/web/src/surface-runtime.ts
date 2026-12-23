@@ -8671,7 +8671,7 @@ async function ratePricePanel(
     );
   }
   return (
-    '<section class="panel" aria-label="Prices"><h2>Prices</h2><p>These prices are used for every record of this type in this company, not only this one. A customer can have their own price or a price list instead. A published price is never changed. Publish a new one to follow it.</p><p>“Applies from” is compared with the day the billed time opens, not with each day in it. Under its prices each rule says when a new one reaches time that is already charged. A once-only price goes by the start or end it is charged at.</p>' +
+    '<section class="panel" aria-label="Prices"><h2>Prices</h2><p>These prices are used for every record of this type in this company, not only this one. A customer can have their own price or a price list instead. A published price is never changed. Publish a new one to follow it.</p><p>“Applies from” is compared with the day the billed time opens, not with each day in it. Once a rule has a price, it says below when a new one reaches time that is already charged. A once-only price goes by the start or end it is charged at.</p>' +
     sections.join('') +
     '</section>'
   );
