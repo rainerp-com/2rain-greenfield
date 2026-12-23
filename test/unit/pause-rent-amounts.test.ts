@@ -11,6 +11,7 @@ import {
   pausedChargeWords,
   timeLength,
 } from '../../packages/customization/src/pause-words.js';
+import { refuseUnreadPauses } from '../../packages/postgres-provider/src/billing-generate.js';
 import { LONG, press, pressAll } from '../helpers/bill-at-cap.js';
 import {
   at,
@@ -213,4 +214,47 @@ test('a day is a day of the wall clock, also when the clocks change', () => {
   assert.equal(to - from, 25 * HOUR);
   assert.equal(timeLength([[from, to]], ZONE), '1 day');
   assert.equal(notChargedWords([], ZONE), '');
+});
+
+test('hours a meter counts: a pause without a reading at both its ends is refused, never left off the bill', () => {
+  // 7 days, 100 h to 180 h, down days 2 to 4: without readings at day 2 and at
+  // day 4 the calculation has no hours for the period at all.
+  const pending = [{ start: iso(d(0)), end: iso(d(7)) }];
+  const refused = (
+    readings: readonly number[],
+    pauses: readonly (readonly [number, number | null])[] = [[d(2), d(4)]],
+    of = pending,
+  ) => {
+    try {
+      refuseUnreadPauses(
+        { components: [{ kind: 'meter', streamId: 'hours' }] } as never,
+        {
+          zone: ZONE,
+          pauses: pauses.map(([from, to]) => pause(from, to)),
+          meterReadings: readings.map((at) => ({
+            streamId: 'hours',
+            at: iso(at),
+          })),
+        } as never,
+        of,
+      );
+      return null;
+    } catch (error) {
+      return (error as { sentence?: string }).sentence ?? String(error);
+    }
+  };
+  assert.match(
+    refused([d(0), d(7)]) ?? '',
+    /a reading is needed at 6 May, 09:00 and 8 May, 09:00\. Enter them on this record/u,
+  );
+  assert.match(refused([d(0), d(2), d(7)]) ?? '', /8 May, 09:00/u);
+  assert.equal(refused([d(0), d(2), d(4), d(7)]), null);
+  // One that goes on needs the reading at its start; one of another period,
+  // or a period whose hours are known, asks for nothing.
+  assert.match(
+    refused([d(0)], [[d(2), null]]) ?? '',
+    /needed at 6 May, 09:00\. Enter it on this record/u,
+  );
+  assert.equal(refused([d(0), d(7)], [[d(8), d(9)]]), null);
+  assert.equal(refused([d(0), d(7)], [[d(2), d(4)]], []), null);
 });

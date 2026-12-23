@@ -43,6 +43,7 @@ import {
   type BillingCoverage,
   type BillingSourceFence,
 } from '../../canonical-model/src/billing-charge-set.js';
+import { pauseNeedsReadings } from '../../canonical-model/src/billing-refusals.js';
 import {
   coverSpans,
   runDays,
@@ -105,7 +106,11 @@ import {
   withTrustedRequestTransaction,
 } from './request-context.js';
 import { planPriceUnits } from '../../customization/src/booked-record-draft.js';
-import { pausedChargeWords } from '../../customization/src/pause-words.js';
+import {
+  creditedBesidePauseWords,
+  overBilledByPauseWords,
+  pausedChargeWords,
+} from '../../customization/src/pause-words.js';
 import { earlyChargeWords } from '../../customization/src/early-start-words.js';
 import {
   nextDueWords,
@@ -969,6 +974,7 @@ export async function reviewChargeBinding(
     if (outcome.status === 'pendingReadings')
       refused('billing.pendingReadings');
     const due = outcome.status === 'due' ? outcome : undefined;
+    refuseUnreadPauses(plan, reviewed.evidence, due?.quote.pendingReadings);
     // Too much is billed so far: it is said, and nothing more is billed here.
     const overBilled = 'overBilled' in outcome ? outcome.overBilled : undefined;
     const credited = (of: (line: BillingCoverageLine) => boolean) =>
@@ -1009,8 +1015,19 @@ export async function reviewChargeBinding(
     const closed =
       !overBilled &&
       !settled &&
+      !('waits' in outcome) &&
       !!due?.cycle &&
       Date.parse(due.cycle.end) > Date.parse(prior.periodStart);
+    // PAUSE-RENT-1: later time costs already what too much was billed before.
+    const waits = 'waits' in outcome;
+    // One place says what a credit beside down time means: the bills give the
+    // time back, or charge it again, by themselves, and count no credit. Only
+    // what the bills still charge too much at the end is the credit's to give.
+    const standing = reviewed.notCharged ? await credited(() => true) : 0n;
+    const twice =
+      standing -
+      (overBilled && !overBilled.goesOn ? BigInt(overBilled.cents) : 0n);
+    const paused = !!reviewed.notCharged?.pauses.length;
     const set = chargeSetOf(
       due?.quote.lines ?? [],
       closed,
@@ -1021,7 +1038,7 @@ export async function reviewChargeBinding(
         // Not known: the line then covers every day of its total.
         owed: (o.days && reviewed.owed) || (() => null),
       },
-      settled || overBilled !== undefined,
+      settled || waits || overBilled !== undefined,
     );
     if (set.status === 'refused') refused('billing.negativeDifference');
     return {
@@ -1057,7 +1074,13 @@ export async function reviewChargeBinding(
       presses,
       reviewStatus: outcome.status,
       next: 'next' in outcome ? outcome.next : undefined,
-      overBilled: tooMuch ? overBilledWords(tooMuch) : undefined,
+      overBilled: tooMuch
+        ? paused
+          ? overBilledByPauseWords(tooMuch)
+          : overBilledWords(tooMuch)
+        : undefined,
+      /** PAUSE-RENT-1: a credit beside down time, which no bill counts. */
+      creditedBeside: twice > 0n ? creditedBesidePauseWords(twice) : undefined,
     };
   };
   await o.admit?.();
@@ -1155,6 +1178,40 @@ function chargeReasons(
   }
   return reasons;
 }
+/**
+ * PAUSE-RENT-1: hours a meter counts are told apart by a pause only where a
+ * reading stands at its start and at its end. Without them the calculation
+ * leaves the hours of the whole period out, which nobody would see on the bill,
+ * so nothing is billed until the readings are there.
+ */
+export function refuseUnreadPauses(
+  plan: ChargePlan,
+  { pauses, meterReadings = [], zone }: BillingQuoteEvidence,
+  pending: readonly { readonly start: string; readonly end: string }[] = [],
+) {
+  const at = Date.parse;
+  const unread = pauses.filter(
+    (pause) =>
+      pending.some(
+        (period) =>
+          at(pause.start) < at(period.end) &&
+          (pause.end === null || at(period.start) < at(pause.end)),
+      ) &&
+      plan.components.some(
+        (c) =>
+          c.kind === 'meter' &&
+          [pause.start, pause.end].some(
+            (edge) =>
+              edge !== null &&
+              !meterReadings.some(
+                (r) => r.streamId === c.streamId && at(r.at) === at(edge),
+              ),
+          ),
+      ),
+  );
+  if (unread.length) throw pauseNeedsReadings(zone, unread);
+}
+
 /**
  * PAUSE-RENT-1: what each drafted time line says of time that is not charged,
  * from the facts the review was rated on. A line that settles a pause entered
@@ -2326,6 +2383,7 @@ class ChargesPreviewed extends Error {
       readonly reasons: ReadonlyMap<string, string>;
       readonly next: Parameters<typeof nextDueWords>[1] | undefined;
       readonly overBilled: string | undefined;
+      readonly creditedBeside: string | undefined;
       readonly storedLines: StoredCoverage['lines'];
       readonly states: Awaited<ReturnType<typeof suppliedLineStates>>;
     }[],
@@ -2402,8 +2460,9 @@ class ChargesPreviewed extends Error {
           : '') +
         charges
           .map(
-            ({ plan, next, overBilled }) =>
+            ({ plan, next, overBilled, creditedBeside }) =>
               (overBilled ? ` ${overBilled}` : '') +
+              (creditedBeside ? ` ${creditedBeside}` : '') +
               (next ? ` ${nextDueWords(plan, next)}` : ''),
           )
           .join(''),

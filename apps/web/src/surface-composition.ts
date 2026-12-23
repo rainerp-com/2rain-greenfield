@@ -166,7 +166,11 @@ import {
   type ExchangeNote,
 } from './booking-exchanges.js';
 import {
+  END_PAUSE,
+  END_PAUSE_CHOICES,
   isPauseTask,
+  openPause,
+  pauseMoveLines,
   pauseProblem,
   pauseReviewLines,
   UNTIL_AT,
@@ -3913,6 +3917,8 @@ interface TaskSession {
       /** PAUSE-RENT-1: until when it did not work, when that was stated. */
       readonly until?: string;
     };
+    /** PAUSE-RENT-1: the exchange ends the down time of the one that leaves. */
+    readonly endPause?: true;
     /** PAUSE-RENT-1: what an entry of down time does, as it was shown. */
     readonly downTime?: readonly string[];
     /** The rows the plan includes, in order, with their canonical values. */
@@ -3931,6 +3937,8 @@ interface TaskSession {
   when?: { readonly at: string; readonly offset: string };
   /** PAUSE-RENT-1: the same for until when it did not work. */
   until?: { readonly at: string; readonly offset: string };
+  /** PAUSE-RENT-1: whether an exchange leaves the down time open. */
+  keepsPause?: boolean;
   receipt: string | null;
   /** PRICED-SUPPLY-1: what the Task's presses returned as they committed. */
   presses?: ImmutableJsonValue[];
@@ -5597,9 +5605,7 @@ async function submitTaskStage(
   let untilProblem = '';
   /** PAUSE-RENT-1: the pauses this Task is about, as the page read them. */
   const pausesOf = () => {
-    const slot = isPauseTask(current.action)
-      ? actionBookingSlot(current.action)
-      : null;
+    const slot = actionBookingSlot(current.action);
     return slot && current.data.bookings?.status === 'ready'
       ? current.data.bookings.pauses?.get(slot)
       : undefined;
@@ -5915,6 +5921,8 @@ async function submitTaskStage(
       );
       if (outcome.kind === 'value') statedAt = outcome.instant;
       else if (outcome.kind === 'problem') whenProblem = outcome.problem;
+      if (move.operation === 'swap' && openPause(pausesOf()))
+        current.keepsPause = typed(END_PAUSE) === 'no';
       if (move.operation === 'pause') {
         current.until = { at: typed(UNTIL_AT), offset: typed(UNTIL_OFFSET) };
         const until = resolveWhen(
@@ -6427,6 +6435,20 @@ async function submitTaskStage(
               },
             }
           : {}),
+        ...(move?.operation === 'swap' &&
+          openPause(pausesOf()) &&
+          !current.keepsPause && { endPause: true as const }),
+        ...((move?.operation === 'swap' || move?.operation === 'return') &&
+          pausesOf() && {
+            downTime: pauseMoveLines(
+              move.operation,
+              pausesOf(),
+              statedAt,
+              !current.keepsPause,
+              bookingZone(current.data),
+              Date.now(),
+            ),
+          }),
         ...(isPauseTask(current.action)
           ? {
               downTime: pauseReviewLines(
@@ -6628,6 +6650,11 @@ async function submitTaskStage(
         object.arguments = {
           ...(object.arguments as Record<string, ImmutableJsonValue>),
           effectiveAt: statedAt,
+        };
+      if (current.prepared?.endPause && move?.stepId === step.stepId)
+        object.arguments = {
+          ...(object.arguments as Record<string, ImmutableJsonValue>),
+          endPause: true,
         };
       const until = current.prepared?.when?.until;
       if (until && move?.stepId === step.stepId)
@@ -7388,6 +7415,11 @@ async function submitTaskStage(
           whenProblem,
           focus(whenProblem),
         ),
+        ...(move.operation === 'swap' && openPause(pausesOf())
+          ? [
+              `<div class="composition-input"><label class="field">Marked as down<select name="${END_PAUSE}">${END_PAUSE_CHOICES.map(([value, label]) => `<option value="${value}"${(value === 'no') === Boolean(current.keepsPause) ? ' selected' : ''}>${h(label)}</option>`).join('')}</select></label></div>`,
+            ]
+          : []),
         ...(move.operation === 'pause'
           ? [
               renderWhenInput(

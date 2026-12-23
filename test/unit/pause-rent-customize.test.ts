@@ -12,6 +12,7 @@ import {
   renderCustomizeScreen,
   type CustomizeScreenService,
 } from '../../apps/web/src/customize-screen.js';
+import { pausesUnseenBy } from '../../packages/canonical-model/src/billing-pauses.js';
 import { BOOKING_PAUSE_OPERATION_READER } from '../../packages/canonical-model/src/booking.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { OPERATION_READER_MAXIMUM } from '../../packages/canonical-model/src/reader-rungs.js';
@@ -243,6 +244,15 @@ test('a rule that charges the agreed dates and down time are refused together, w
   for (const id of Object.values(IDS))
     (forged.operations as Authored[]).push(op(plain, id));
   assert.throws(() => release(forged), /billed by the time it was out/u);
+});
+
+test('time billed in advance never sees a pause either: refused by the same check', () => {
+  const app = apply(rule(tracked, 'use'));
+  assert.deepEqual(pausesUnseenBy(app, `${ns}entity.custom_visit`), []);
+  const plan = (app.billingPlans as Authored[]).find((p) => p.id === 'Daily')!;
+  for (const c of plan.components as Authored[])
+    if (c.kind === 'time') c.timing = { when: 'advance' };
+  assert.deepEqual(pausesUnseenBy(app, `${ns}entity.custom_visit`), ['Daily']);
 });
 
 test('what cannot be recorded is refused in words', () => {

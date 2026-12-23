@@ -164,18 +164,52 @@ export function pauseReviewLines(
   return [];
 }
 
-/** An exchange of one that is marked as down: the mark is the booking's. */
-export const exchangeWhileDown = (
+/** The answer an exchange asks for while the one that leaves is down. */
+export const END_PAUSE = 'bookingEndPause';
+export const END_PAUSE_CHOICES = [
+  ['yes', 'The other one works: charge the time from the exchange on'],
+  ['no', 'It does not work yet: go on without charging'],
+] as const;
+
+/** What an exchange or a return does to down time, before the yes. */
+export function pauseMoveLines(
+  operation: 'swap' | 'return',
   of: BookingPauses | undefined,
+  at: string | null,
+  endPause: boolean,
   zone: string | null,
-): readonly string[] => {
+  now: number,
+): readonly string[] {
   const open = openPause(of);
-  return open
-    ? [
-        `This booking is marked as down since ${zoned(open.start, zone)}. The exchange does not end that: record “works again” when the other one is in use, or its time is not charged.`,
-      ]
-    : [];
-};
+  if (operation === 'swap')
+    return open
+      ? [
+          `Marked as down since ${zoned(open.start, zone)}. ${
+            endPause
+              ? 'That ends with the exchange: time is charged from then on.'
+              : 'It stays so: time is not charged until “works again” is recorded or the return.'
+          }`,
+        ]
+      : [];
+  if (!of?.times.length) return [];
+  const back = at ? Date.parse(at) : now;
+  const told = of.times.map((time) => ({
+    spans: [
+      [
+        Date.parse(time.start),
+        Math.max(
+          Date.parse(time.start),
+          time.end === null ? back : Date.parse(time.end),
+        ),
+      ] as const,
+    ],
+    open: false,
+    reason: reasonOf(time),
+  }));
+  return [
+    `${notChargedWords(told, place(zone))}${open ? ' It was never marked as working again; this return ends it. If it worked sooner, record “works again” first.' : ''}`,
+  ];
+}
 
 /** Whether a Task records when something did not work, by its first step. */
 export const isPauseTask = (action: Action): boolean =>

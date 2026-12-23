@@ -60,6 +60,9 @@ DECLARE
       f.occupied_interval:=tstzrange(decision,upper(f.occupied_interval),'[)'); END IF;
     IF f.state='inUse' THEN
       PERFORM north_star_internal.booking_close_evidence(f,ARRAY['use','assignment'],effective,decision);
+      -- PAUSE-RENT-1: the one that did not work leaves, so its pause may end here.
+      IF input->'endPause' IS NOT DISTINCT FROM 'true'::jsonb THEN
+        PERFORM north_star_internal.booking_close_evidence(f,ARRAY['pause'],effective,decision); END IF;
       PERFORM north_star_internal.booking_check_handover(dest,f,decision,false);
       PERFORM north_star_internal.booking_check_use(f,dest,NULL,effective,decision,f.out_quantity);
       PERFORM north_star_internal.booking_open_use(f,effective,decision); END IF;

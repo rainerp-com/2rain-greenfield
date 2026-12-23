@@ -13,11 +13,7 @@
  * - T6: plain sentences for booking refusals; marked rows return the Task to
  *   its entry step keeping the inputs.
  */
-import {
-  exchangeWhileDown,
-  pauseNotice,
-  pauseValue,
-} from './booking-pauses.js';
+import { pauseNotice, pauseValue } from './booking-pauses.js';
 import { stateLabelFromId } from './linked-step-review.js';
 import {
   offsetLabel,
@@ -785,13 +781,8 @@ export async function exchangeReview(
   });
   const operationId = action.steps[0]?.operation.targetId;
   if ('refusal' in words || !operationId) return words;
-  // PAUSE-RENT-1: a booking that is marked as down stays so.
-  const down = out
-    ? exchangeWhileDown(bookings.pauses?.get(slotId), bookings.zone)
-    : [];
   const stage = await stageOf(operationId, booking.bookingId, other);
-  if (!stage)
-    return down.length ? { ...words, lines: [...words.lines, ...down] } : words;
+  if (!stage) return words;
   const said = exchangeStageWords(
     stage,
     bookings.titles.get(booking.bookingId) ?? 'The first one',
@@ -803,7 +794,7 @@ export async function exchangeReview(
   return 'refusal' in said
     ? said
     : {
-        lines: [...words.lines, ...down, said.line],
+        lines: [...words.lines, said.line],
         ...(stage.warnings ? { warnings: stage.warnings } : {}),
       };
 }

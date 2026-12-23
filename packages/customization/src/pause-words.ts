@@ -79,6 +79,24 @@ export function notChargedWords(told: readonly Told[], zone: string): string {
     .join(' ');
 }
 
+const money = (cents: bigint) => {
+  const digits = cents.toString().padStart(3, '0');
+  return `${digits.slice(0, -2).replace(/\B(?=(?:\d{3})+$)/gu, ',')}.${digits.slice(-2)}`;
+};
+/** More is billed than the time costs because of time that is not charged. While
+ * the time goes on the next bills give it back, so nobody has to credit it. */
+export const overBilledByPauseWords = (over: {
+  readonly cents: string;
+  readonly goesOn: boolean;
+}): string =>
+  over.goesOn
+    ? `Billed ${money(BigInt(over.cents))} more than the time costs so far, because some of it is not charged. The next bills are smaller by it: do not credit it.`
+    : `Billed ${money(BigInt(over.cents))} more than the time costs, because some of it is not charged. No later bill can take it off, so credit it.`;
+/** Time given back by a credit, and then billed or given back by the bills once
+ * more: the bills never count a credit, so the amount is named for a person. */
+export const creditedBesidePauseWords = (cents: bigint): string =>
+  `${money(cents)} of the earlier bills was credited, and no later bill counts a credit. If it was for time that was marked as down, bill ${money(cents)} by hand: the bills settle that time themselves.`;
+
 const within = (p: NotCharged, spans: readonly Span[]): Span[] =>
   spans.flatMap(([from, to]) => {
     const start = Math.max(from, Date.parse(p.start));

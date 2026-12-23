@@ -405,7 +405,8 @@ export function reviewArrearsCharges(
   if (options?.billedFrom && evidence.termPins)
     evidence.termPins = [...movedTermPins(plan, evidence, options.billedFrom)];
   const said = wordsFor(evidence, use, options?.billedFrom !== undefined);
-  if (!hasBillingPriceReached(plan))
+  const paused = isPaused(use);
+  if (!hasBillingPriceReached(plan) && !paused)
     return reviewCharges(plan, evidence, use, options, said);
   // Before the review, which moves the evidence to the period it rates.
   const now = structuredClone(evidence);
@@ -415,7 +416,12 @@ export function reviewArrearsCharges(
   if (review.status === 'due' && !takesBack(review.quote)) return review;
   const overBilled = overBilledOf(plan, now, use, said);
   // Nothing is billed until the time costs more, whenever that may be.
-  return overBilled ? { ...review, next: undefined, overBilled } : review;
+  if (overBilled) return { ...review, next: undefined, overBilled };
+  // PAUSE-RENT-1: the time after the bills costs by now what they charge too
+  // much for the time before: nothing to give back, and nothing to refuse.
+  return paused && review.status === 'due'
+    ? { ...review, waits: true as const }
+    : review;
 }
 
 /** More is billed than the time until the review costs. */
@@ -575,6 +581,27 @@ function reviewCharges(
     evidence.periodStart = cycle.start;
     quote = rate(cycle.end);
   }
+  // PAUSE-RENT-1: the same for down time entered after a bill: later periods
+  // take off what the earlier ones cost less. A period that still has another
+  // charge to make is billed first.
+  while (
+    !early &&
+    cycle &&
+    isPaused(use) &&
+    takesBack(quote) &&
+    !addsToBills(quote)
+  ) {
+    const from = instant(cycle.end);
+    const end = evidence.serviceEnd && instant(evidence.serviceEnd);
+    const later = scheduled(plan, evidence)(
+      Math.min(instant(evidence.asOf), end || Infinity),
+      end || null,
+    ).find((o) => o.closed && o.start >= from);
+    if (!later) break;
+    cycle = { start: iso(later.start), end: iso(later.end) };
+    evidence.periodStart = cycle.start;
+    quote = rate(cycle.end);
+  }
   if (options) leaveOwed(options, plan, evidence);
   const quoteDigest = digest({
     cycle,
@@ -681,6 +708,13 @@ function startService(
 const isIdle = (use: ServiceUseInput | undefined) =>
   use !== undefined &&
   engagementsWithUse(use.snapshot, use.subjectId).length === 0;
+
+/** PAUSE-RENT-1: a pause stands on the use that is billed. */
+const isPaused = (use: ServiceUseInput | undefined) =>
+  use !== undefined &&
+  engagementsWithUse(use.snapshot, use.subjectId).some(
+    ({ pauses }) => pauses.length > 0,
+  );
 
 const addsToBills = (quote: ReturnType<typeof quoteBillingCycle>) =>
   quote.lines.some((line) => BigInt(line.differenceCents) > 0n);

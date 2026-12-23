@@ -246,7 +246,7 @@ test(
         );
 
         // Over after its one week: 5 x 30 = 150 against 210 issued. Nothing is
-        // drafted, and the person is told that a credit is owed.
+        // drafted; that a credit is owed is said (pause-rent-credit).
         const over = await out('Over', -10, -3);
         await clock(-3);
         const closed = await over.book('return', step(over.booking));
@@ -255,10 +255,7 @@ test(
           effectiveAt: await instant(-8),
           until: await instant(-6),
         });
-        assert.match(
-          await w.generate(over.hire.recordId),
-          /negativeDifference/u,
-        );
+        assert.equal(await w.generate(over.hire.recordId), 'succeeded');
         assert.deepEqual(
           (await over.lines()).map((l) => l.amount),
           ['210.00'],
