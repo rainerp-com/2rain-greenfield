@@ -12,6 +12,7 @@ import pg from 'pg';
 import { stockNumberTraceRead } from '../../packages/postgres-provider/src/stock-number-trace.js';
 import { SemanticQueryPolicyDeniedError } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
+import { onPoolOfOne } from '../helpers/pool-of-one.js';
 import {
   trackedStockWorld,
   trackingRefusal,
@@ -71,7 +72,9 @@ test('LOT-SERIAL-2 trade', { timeout: 600_000 }, async (t) => {
           [`receive_lines_numbers@${paints}`]: 'P-7 = 12\nP-8 = 8',
         });
         assert.match(words(run.review), /P-7/u);
-        const done = await run.confirm();
+        const done = await onPoolOfOne('receiving serials and lots', () =>
+          run.confirm(),
+        );
         assert.deepEqual(
           await w.stock(drill),
           { 'D-1': '1', 'D-2': '1', 'D-3': '1', 'D-4': '1', 'D-5': '1' },
@@ -184,7 +187,9 @@ test('LOT-SERIAL-2 trade', { timeout: 600_000 }, async (t) => {
           [`ship_lines_numbers@${soldPaint}~P-8`]: '2',
           [`ship_lines_quantity@${soldPlain}`]: '4',
         });
-        const done = await run.confirm();
+        const done = await onPoolOfOne('shipping serials and a lot', () =>
+          run.confirm(),
+        );
         assert.deepEqual(
           await w.stock(drill),
           { 'D-3': '1', 'D-4': '1' },
