@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 Lane 2026-12-23, `packet/STEPS-2` from `packet/STEPS-1` f3ceabec9 with `packet/BATCH-260` 22f2e7c9f merged. Tier: Critical (money, stock, books). No permission, grant, change kind, AI exception, dependency or migration. Operation reader 191 and PostgreSQL shards 276 to 281 are provisional.
-Round 1 (REVISE at d48884b07, `reviews/STEPS-2.md` on `origin/claude/review-STEPS-2`): B1, B2, S1 to S5 closed below; S6 to S8 listed.
+Round 1 (REVISE at d48884b07, `reviews/STEPS-2.md` on `origin/claude/review-STEPS-2`): B1, B2, S1 to S5 closed below; S6 to S8 listed. Round 2: ACCEPT at 8e3663f05; its small points 1 to 3 (words) done.
 
 ## OPEN, for the owner and the orchestrator: STEPS-TWO-ENTRIES-1
 **Where a company keeps its stock in the books, one press cannot take the parts at cost AND issue the invoice.** The journal takes one entry in a transaction (`ledger.oneEntryPerTransaction`; ADR-0093, the order of locks, "Corrected 2026-11-26"), and a list is one transaction. Found in round 1 by the first test with costed stock; the review's reading did not meet it. Nothing wrong is posted: the review of the action refuses each time. Customize warns the owner and the approver of the change, and the page says why and what to do (L1). It works for parts counted by quantity only, and for a company without stock in its books. The cure is in the posting kernel (every lock before the counter for the whole transaction, then the one-entry check), which this packet may not touch.
@@ -18,7 +18,7 @@ Round 1 (REVISE at d48884b07, `reviews/STEPS-2.md` on `origin/claude/review-STEP
 3. The yes binds what was read: total, tax, accounts, parts, customer, document date, due date, the company's day and the whole posted record. One moved since: nothing happens, and the page names what changed (P3, B2, W1).
 4. For whom, dated when and due when is told before the yes, "No due date" when blank, an earlier month and a passed due date in words (W1, W2). The approver reads the same, and the invoice's lines, only with the right to read them (W6).
 5. An approval covers the figures and holds for the company's day it was asked; asker and approver read that. A date moved since is asked again (A3, W6).
-6. Each refusal of Issue in a list says what to do, and each sentence was followed until the job was Done: no date (W3, W7), closed period (B3), inactive account and missing tax account (B7), nothing new to bill (W4), nothing to take (W8), two entries (L1).
+6. Each refusal of Issue in a list says what to do, and each sentence was followed until the job was Done: no date (W3, W7), closed period (B3), inactive account and missing tax account (B7), nothing new to bill (W4), nothing to take and nothing to charge (W8), two entries (L1).
 7. A list that issues without dating the invoice is saved with a warning, and the form offers the date step, ticked.
 8. "How to undo it" goes by the press's own request and what still stands of it: a job finished another way claims nothing, a void invoice and returned parts are left out (W5).
 9. No step sets an amount, a quantity, a currency, a tax code, an account, a unit or a number the application gives. This check is of steps no live design can hold yet (rung 191), so nothing that is live becomes refused.
@@ -61,7 +61,9 @@ Node 22.22.2, sandbox PostgreSQL 16 through `fake-docker.sh`, the machine's Chro
 - Typecheck, eslint and prettier on touched files, `regen-shared --check`, `expected-red validate` (5,843 entries): clean.
 - Controls, all 22 of this packet run red and restored. Eleven older: `step-field-own-change-written-over`, `-linked-change-written-over`, `-repeated-press`, `-older-runtime`, `-never-an-amount`; `step-post-figures-moved`, `-without-approval`, `-approval-figures`, `-figures-told`, `-older-runtime`, `-by-machine`. Eleven new: `step-issue-dates-told`, `step-issue-approver-told`, `step-issue-lines-right`, `step-approve-reads-figures`, `step-undo-still-stands`, `step-number-series-first`, `step-undated-issue-warned`, `step-never-a-currency`, `step-refusal-has-a-way`, `step-stock-commits-alone`, `step-same-request-twice`. And two of STEPS-1 that follow renamed lines: `step-actions-same-request-once`, `step-edges-engine-keys-first`.
 
-## Not verified
+## Not verified / limits
+- **STEPS-TWO-ENTRIES-1** (top of this record). Example: a job with one part at cost 12 and an invoice of CAD 21, stock kept in the books: Finish is refused each time and nothing is posted.
+- An approver reads the first 60 lines of an invoice, then "And N more lines".
 - No live model call, no GitHub run. Only Finish was clicked in a browser (B6); the approval and the Customize form are posted from the rendered page.
 - Refusals not met on a database, only in the unit test: a date after today, a date before the books start, a line without a tax code.
 - The customer's name changed between review and press (bound; unit test only). A connection lost between commit and answer, slips with serial numbers, kits.
