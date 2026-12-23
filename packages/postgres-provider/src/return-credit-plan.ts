@@ -30,8 +30,9 @@ import {
 } from '../../canonical-model/src/line-stock.js';
 import {
   creditWithoutQuantityWords,
+  loweredCredits,
   returnedCredits,
-  type BilledLine,
+  type LoweredCredit,
   type LineCreditTaken,
 } from '../../canonical-model/src/return-credit.js';
 import { CanonicalIdSchema } from '../../canonical-model/src/schemas.js';
@@ -65,6 +66,8 @@ export interface ReturnCreditBinding extends ReturnCreditTerms {
   readonly billedQuantityFieldId: string | undefined;
   /** What each credit type of the invoice stores as "came back". */
   readonly quantityOf: ReadonlyMap<string, string>;
+  /** The operations that issue a credit of each type. */
+  readonly issues: ReadonlyMap<string, readonly string[]>;
   /** Every item type and every way one is used on another. */
   readonly items: ReadonlyMap<string, OpenItemTypeBinding>;
   readonly uses: readonly CreditUse[];
@@ -119,12 +122,18 @@ function readBindings(
   const catalog = projections.operation.payload;
   const operations = parsePinnedOperationCatalog(catalog);
   const items = new Map<string, OpenItemTypeBinding>();
+  const issues = new Map<string, string[]>();
   const uses = new Map<string, CreditUse>();
   for (const op of operations) {
     const binding = 'openItem' in op ? op.openItem : undefined;
     if (!binding) continue;
-    if (isOpenItemIssue(binding))
+    if (isOpenItemIssue(binding)) {
       items.set(binding.item.entityId, binding.item);
+      issues.set(binding.item.entityId, [
+        ...(issues.get(binding.item.entityId) ?? []),
+        op.operationId,
+      ]);
+    }
     const apply =
       isOpenItemIssueApply(binding) || isOpenItemTargetIssue(binding)
         ? binding.apply
@@ -196,6 +205,7 @@ function readBindings(
           g.target.quantityFieldId,
         ]),
       ),
+      issues,
       items,
       uses: [...uses.values()],
       catalog,
@@ -211,6 +221,7 @@ interface StoredCredit extends LineCreditTaken {
   readonly draft: boolean;
   /** Its number once it is issued. */
   readonly number: string;
+  readonly issued: string;
 }
 
 export interface CreditDraftLine {
@@ -236,7 +247,7 @@ export interface ReturnCreditPlan {
   /** Something of a line is back, credited or not. */
   readonly anythingBack: boolean;
   /** Goods came back that no credit names, and money was given back without
-   * saying for what: then nothing is said to be settled. */
+   * saying for what, or a draft is open: then nothing is said to be settled. */
   readonly unstated: boolean;
   readonly drafts: readonly CreditDraft[];
   /** Every invoice the sentences and drafts are about. */
@@ -328,14 +339,14 @@ const liveOf = (item: OpenItemTypeBinding) => [
 
 /**
  * The credits of these invoice lines, issued and drafted, of every credit
- * type of the invoice. `own` is a credit being issued, left out.
+ * type of the invoice. `own` is left out.
  */
 async function lineCredits(
   r: Reading,
   invoiceLineIds: readonly string[],
   own?: string,
-): Promise<readonly StoredCredit[]> {
-  const found: StoredCredit[] = [];
+): Promise<readonly Omit<StoredCredit, 'issued'>[]> {
+  const found: Omit<StoredCredit, 'issued'>[] = [];
   for (const creditor of r.binding.credit.credits.creditors) {
     const item = r.binding.items.get(creditor.entityId);
     if (!item) throw new Error('credit for returns: unknown credit type');
@@ -386,6 +397,43 @@ async function lineCredits(
     }
   }
   return found;
+}
+
+/** The same, with when each was issued: by its own change document (0097's
+ * index), read as the ERP login, never as the module role. */
+async function datedCredits(
+  r: Reading,
+  invoiceLineIds: readonly string[],
+  own?: string,
+): Promise<readonly StoredCredit[]> {
+  const found = await withModuleRuntimeRole(r.client, () =>
+    lineCredits(r, invoiceLineIds, own),
+  );
+  const issued = found.filter((c) => !c.draft);
+  const at = new Map<string, string>();
+  if (issued.length) {
+    const { rows } = await r.client.query<{ id: string; at: string }>(
+      `SELECT d.record_id AS id,
+              to_char(min(d.recorded_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') AS at
+         FROM platform.trust_business_change_documents d
+        WHERE (d.tenant_id, d.environment_id) = ($1, $2)
+          AND d.record_type = ANY($3::text[]) AND d.record_id = ANY($4::text[])
+          AND d.action_id = ANY($5::text[])
+        GROUP BY d.record_id`,
+      [
+        ...r.scope,
+        [...new Set(issued.map((c) => c.entityId))],
+        [...new Set(issued.map((c) => c.recordId))],
+        [
+          ...new Set(
+            issued.flatMap((c) => r.binding.issues.get(c.entityId) ?? []),
+          ),
+        ],
+      ],
+    );
+    for (const row of rows) at.set(row.id, row.at);
+  }
+  return found.map((c) => ({ ...c, issued: at.get(c.recordId) ?? '' }));
 }
 /** A stored decimal arrives at its column's scale; its value is kept. */
 const plain = (value: string) =>
@@ -861,9 +909,17 @@ async function draftNames(
   return list(names);
 }
 
+interface DraftCredit {
+  readonly entityId: string;
+  readonly recordId: string;
+}
+
 /** Drafts that name the invoice already, whichever lines they have so far. */
-async function openDrafts(r: Reading, invoiceId: string) {
-  const found: { entityId: string; recordId: string }[] = [];
+async function openDrafts(
+  r: Reading,
+  invoiceId: string,
+): Promise<readonly DraftCredit[]> {
+  const found: DraftCredit[] = [];
   for (const creditor of r.binding.credit.credits.creditors) {
     const draft = r.binding.items.get(creditor.entityId)!.states.draft;
     for (const row of await r.rows(
@@ -876,6 +932,63 @@ async function openDrafts(r: Reading, invoiceId: string) {
       found.push({ entityId: creditor.entityId, recordId: row.id! });
   }
   return found;
+}
+
+const above0 = (value: bigint) => (value > 0n ? value : 0n);
+
+/** The lines of invoices that are issued and not void. */
+const liveLines = (
+  r: Reading,
+  billed: Awaited<ReturnType<typeof billedOn>>,
+) => {
+  const live = new Set(
+    billed.invoices
+      .filter(
+        (i) =>
+          !i.archived &&
+          r.binding.credit.credits.invoice.live.includes(i.state),
+      )
+      .map((i) => i.id),
+  );
+  return billed.lines.filter((line) => live.has(line.invoiceId));
+};
+
+/** "CN-2 was lowered by 36.00 because CN-1 had already given that back." */
+async function loweredWords(
+  r: Reading,
+  { lowered, by, cents: amount }: LoweredCredit<StoredCredit>,
+): Promise<string> {
+  const which = lowered.draft
+    ? `The open draft ${await draftNames(r, [lowered])}`
+    : lowered.number;
+  return `${which} was lowered by ${centsText(amount)} because ${by.number} had already given that back.`;
+}
+
+/** What each amount without a quantity still has that lowered no credit yet;
+ * `used` when some of it did. */
+function unusedAmounts(
+  credits: readonly StoredCredit[],
+  lowered: readonly LoweredCredit<StoredCredit>[],
+) {
+  return credits
+    .filter((c) => c.quantity === null && !c.draft)
+    .sort((a, b) => a.issued.localeCompare(b.issued))
+    .map((credit) => {
+      const used = lowered
+        .filter((pair) => pair.by === credit)
+        .reduce((sum, pair) => sum + pair.cents, 0n);
+      return { credit, left: credit.cents - used, used: used > 0n };
+    });
+}
+
+async function lockRow(r: Reading, entityId: string, id: string) {
+  const entity = r.storage.entity(entityId);
+  await r.client.query(
+    `SELECT 1 FROM ${r.storage.table(entity)}
+      WHERE tenant_id=$1 AND environment_id=$2 AND ${r.storage.company(entity)}=$3::uuid
+        AND ${r.storage.id(entity)}=$4::uuid FOR NO KEY UPDATE`,
+    [...r.scope, r.company, id],
+  );
 }
 
 export interface PlanRequest {
@@ -906,22 +1019,13 @@ export async function planReturnCredit(
         op.effect.entity.targetId === stock.host.entity,
     )?.effect as { stateFieldId?: string } | undefined
   )?.stateFieldId;
-  const lock = async (entityId: string, id: string) => {
-    const entity = r.storage.entity(entityId);
-    await client.query(
-      `SELECT 1 FROM ${r.storage.table(entity)}
-        WHERE tenant_id=$1 AND environment_id=$2 AND ${r.storage.company(entity)}=$3::uuid
-          AND ${r.storage.id(entity)}=$4::uuid FOR NO KEY UPDATE`,
-      [...r.scope, company, id],
-    );
-  };
   const [head, back] = await withModuleRuntimeRole(client, async () => {
     // The record first (a return being confirmed holds it), then the
     // invoices in record order (an Issue of a credit holds its invoice).
     if (request.lock) {
-      await lock(stock.host.entity, recordId);
+      await lockRow(r, stock.host.entity, recordId);
       for (const id of [...request.lock].sort())
-        await lock(invoice.entityId, id);
+        await lockRow(r, invoice.entityId, id);
     }
     const [row] = await r.rows(
       stock.host.entity,
@@ -947,6 +1051,12 @@ export async function planReturnCredit(
     r,
     back.map((line) => line.lineId),
   );
+  const numberOf = new Map(billed.invoices.map((i) => [i.id, i]));
+  const live = liveLines(r, billed);
+  const credits = await datedCredits(
+    r,
+    live.map((line) => line.lineId),
+  );
   return withModuleRuntimeRole(client, async () => {
     const about = [invoice.entityId, invoice.lines.entityId];
     const ofInvoice = (text: string, plainly: string): PressSentence => ({
@@ -954,24 +1064,29 @@ export async function planReturnCredit(
       plain: plainly,
       about,
     });
-    const notes: PressSentence[] = [];
-    const numberOf = new Map(billed.invoices.map((i) => [i.id, i]));
-    const live = billed.lines.filter((line) => {
-      const on = numberOf.get(line.invoiceId);
-      return on && !on.archived && invoice.live.includes(on.state);
+    /** A sentence that tells about credits: only for who may read those too. */
+    const ofCredits = (
+      text: string,
+      plainly: string,
+      of: readonly { readonly entityId: string }[],
+    ): PressSentence => ({
+      text,
+      plain: plainly,
+      about: [...new Set([...about, ...of.map((c) => c.entityId)])],
     });
+    const notes: PressSentence[] = [];
     const onDraft = billed.lines.filter((line) => {
       const on = numberOf.get(line.invoiceId);
       return on && !on.archived && on.state === billed.draftState;
     });
-    const credits = await lineCredits(
-      r,
-      live.map((line) => line.lineId),
-    );
-    const blocked = new Map<string, string>();
+    const blocked = new Map<
+      string,
+      { readonly names: string; readonly drafts: readonly DraftCredit[] }
+    >();
     for (const id of new Set(live.map((line) => line.invoiceId))) {
       const drafts = await openDrafts(r, id);
-      if (drafts.length) blocked.set(id, await draftNames(r, drafts));
+      if (drafts.length)
+        blocked.set(id, { names: await draftNames(r, drafts), drafts });
     }
     const lines = new Map<string, CreditDraftLine[]>();
     let again = false;
@@ -984,7 +1099,7 @@ export async function planReturnCredit(
           (b) => b.invoiceId === i.id && b.hostLineId === line.lineId,
         ),
       );
-      const asked = on.map((b): BilledLine => ({
+      const asked = on.map((b) => ({
         ...b,
         credits: credits.filter((c) => c.invoiceLineId === b.lineId),
       }));
@@ -1022,13 +1137,42 @@ export async function planReturnCredit(
       const counted = unitsDecimal(
         worked.credited < line.returned ? worked.credited : line.returned,
       );
+      const mine = asked.flatMap((b) => b.credits);
       if (worked.credited > 0n)
         notes.push(
-          ofInvoice(
+          ofCredits(
             `${name}: ${counted} of ${unitsDecimal(line.returned)} that came back ${are(counted)} on a credit note already.`,
             'Some of what came back is on a credit note already.',
+            mine,
           ),
         );
+      const currency = numberOf.get(on[0]?.invoiceId ?? '')?.currency ?? '';
+      // An amount that lowered a credit already is used: its way out is gone,
+      // and voiding it now would take the same money off twice.
+      const lowered = loweredCredits(asked);
+      const said = new Set<string>();
+      for (const pair of lowered) {
+        const words = await loweredWords(r, pair);
+        if (said.has(words)) continue;
+        said.add(words);
+        notes.push(
+          ofCredits(
+            words,
+            'A credit note was lowered because an earlier one had already given some of it back.',
+            [pair.lowered, pair.by],
+          ),
+        );
+      }
+      if (worked.credited > 0n && worked.taken < worked.worth) {
+        const count = unitsDecimal(worked.credited);
+        notes.push(
+          ofCredits(
+            `${name}: ${count} ${are(count)} credited for ${currency} ${centsText(worked.taken)}; ${count === '1' ? 'it was' : 'they were'} billed at ${currency} ${centsText(worked.worth)}.`,
+            'Some of what came back is credited for less than it was billed at.',
+            mine,
+          ),
+        );
+      }
       const parts = worked.due.length ? await partsBack(r, line.lineId) : [];
       if (new Set(on.map((b) => b.invoiceId)).size > 1 && worked.due.length)
         notes.push(
@@ -1037,41 +1181,78 @@ export async function planReturnCredit(
             'A line is on several invoices. The newest is credited first.',
           ),
         );
+      // An open draft of an amount would be taken off here and may still be
+      // removed: nothing of the line is drafted beside it, on any invoice.
+      const undecided = mine.filter((c) => c.draft && c.quantity === null);
+      if (undecided.length && worked.due.length) {
+        for (const c of undecided)
+          held.add(live.find((b) => b.lineId === c.invoiceLineId)!.invoiceId);
+        continue;
+      }
+      const drafted = worked.due.filter((due) => !blocked.has(due.invoiceId));
+      for (const due of worked.due)
+        if (blocked.has(due.invoiceId)) held.add(due.invoiceId);
+      if (drafted.length && worked.open > 0n) {
+        open ||= drafted.some((due) => due.cents < due.full);
+        const amounts = unusedAmounts(mine, lowered);
+        let left = drafted.reduce(
+          (sum, due) => sum + above0(due.full - due.cents),
+          0n,
+        );
+        const makes = drafted.some((due) => due.cents > 0n);
+        for (const { credit: c, left: unused, used } of amounts) {
+          const taken = unused < left ? unused : left;
+          if (taken <= 0n) continue;
+          left -= taken;
+          // Goods of its own invoice, or as many as that one can still name.
+          const own = drafted.find((due) => due.lineId === c.invoiceLineId);
+          const quantity =
+            own?.quantity ??
+            drafted.reduce((sum, due) => sum + due.quantity, 0n);
+          const amount = `${currency} ${centsText(taken)} of ${c.number}`;
+          notes.push(
+            ofCredits(
+              [
+                ...(used
+                  ? []
+                  : [
+                      creditWithoutQuantityWords({
+                        number: c.number,
+                        amount: centsText(c.cents),
+                        quantity: unitsDecimal(quantity),
+                      }),
+                    ]),
+                makes
+                  ? `${amount} is taken off the draft.${used ? '' : ` Either void ${c.number} first, or issue the draft and leave ${c.number} as it is.`}`
+                  : `${amount} is taken off, and then nothing is left to give back for ${unitsDecimal(quantity)}.`,
+              ].join(' '),
+              'A credit note that you may not read took back an amount of a line without saying how many came back. Ask someone who may read credit notes.',
+              [c],
+            ),
+          );
+        }
+        if (left > 0n)
+          notes.push(
+            ofCredits(
+              `${name}: earlier credits took back ${currency} ${centsText(left)} more than their goods were billed at. It is taken off.`,
+              'An earlier credit is taken off.',
+              mine,
+            ),
+          );
+      }
       // Counted from the first return on, across the line's invoices.
       let before = worked.credited;
       for (const due of worked.due) {
         const at = before;
         before += due.quantity;
-        if (blocked.has(due.invoiceId)) {
-          held.add(due.invoiceId);
-          continue;
-        }
-        const number = numberOf.get(due.invoiceId)!;
-        // Money given back whose goods nobody stated: taken off once, and said.
-        const unstated = credits.filter(
-          (c) =>
-            c.invoiceLineId === due.lineId && c.quantity === null && !c.draft,
-        );
-        open ||= unstated.length > 0;
-        for (const c of unstated)
-          notes.push({
-            text: creditWithoutQuantityWords({
-              number: c.number,
-              amount: centsText(c.cents),
-              quantity: unitsDecimal(due.quantity),
-            }),
-            plain:
-              'A credit note that you may not read took back an amount of a line without saying how many came back. Ask someone who may read credit notes.',
-            about: [...about, c.entityId],
-          });
-        if (due.cents < due.full && !unstated.length)
+        if (blocked.has(due.invoiceId) || due.cents <= 0n) continue;
+        if (due.cents > due.full)
           notes.push(
             ofInvoice(
-              `${name}: ${number.currency} ${centsText(due.full - due.cents)} of ${number.currency} ${centsText(due.full)} was credited on ${number.number} before and is taken off.`,
-              'An earlier credit is taken off.',
+              `${name}: ${unitsDecimal(due.quantity)} on ${numberOf.get(due.invoiceId)!.number} ${are(unitsDecimal(due.quantity))} drafted for ${currency} ${centsText(due.cents)}, above the ${currency} ${centsText(due.full)} billed for ${unitsDecimal(due.quantity) === '1' ? 'it' : 'them'}, because another invoice of the line has no more left to credit.`,
+              'One invoice is credited for more because another has no more left to credit.',
             ),
           );
-        if (due.cents <= 0n) continue;
         if (line.sentAgain > 0n) again = true;
         lines.set(due.invoiceId, [
           ...(lines.get(due.invoiceId) ?? []),
@@ -1084,7 +1265,7 @@ export async function planReturnCredit(
         ]);
       }
     }
-    for (const [id, names] of blocked)
+    for (const [id, { names, drafts: found }] of blocked)
       if (
         held.has(id) ||
         credits.some(
@@ -1096,9 +1277,10 @@ export async function planReturnCredit(
         )
       )
         notes.push(
-          ofInvoice(
+          ofCredits(
             `${numberOf.get(id)!.number} has an open draft credit already: ${names}. Issue or remove it first; no second one is made.`,
             'An open draft credit for these goods exists already.',
+            found,
           ),
         );
     const drafts: CreditDraft[] = [];
@@ -1138,10 +1320,12 @@ export async function planReturnCredit(
           'Goods that are sent again are not billed again by themselves.',
         ),
       );
-    if (drafts.length) notes.push(...(await typedCredits(r, drafts)));
+    // Said to a person; the reading under the locks only compares the drafts.
+    if (drafts.length && !request.lock)
+      notes.push(...(await typedCredits(r, drafts)));
     return {
       ...nothing,
-      unstated: open,
+      unstated: open || held.size > 0,
       drafts,
       invoices: billed.invoices.flatMap((i) => {
         const line = billed.lines.find((l) => l.invoiceId === i.id);
@@ -1152,20 +1336,15 @@ export async function planReturnCredit(
   });
 }
 
-/**
- * At Issue, under the locks of the credit and its invoice: a credit that says
- * how many came back never says more than came back and is not on another
- * credit note. Null when it does not; else what is left, in words.
- */
-export async function returnedQuantityProblem(
-  request: Omit<PlanRequest, 'recordId' | 'lock'> & {
-    readonly creditId: string;
-  },
-): Promise<string | null> {
-  const { client, storage, context, binding, company, creditId } = request;
-  const r = new Reading(client, storage, binding, context, company);
-  const { stock, credit, generation } = binding;
-  const own = await withModuleRuntimeRole(client, () =>
+type CreditRequest = Omit<PlanRequest, 'recordId' | 'lock'> & {
+  readonly creditId: string;
+};
+
+/** The lines of one credit that are not archived, and the record's lines that
+ * their invoice lines bill. */
+async function ownLines(r: Reading, creditId: string) {
+  const { stock, credit, generation } = r.binding;
+  const lines = await withModuleRuntimeRole(r.client, () =>
     r.rows(
       credit.lines.entityId,
       {
@@ -1173,64 +1352,231 @@ export async function returnedQuantityProblem(
         quantity: generation.target.quantityFieldId,
       },
       (at) =>
-        `${at(credit.lines.relationId)} = $4::uuid AND archived_at IS NULL AND ${at(generation.target.quantityFieldId)} IS NOT NULL`,
+        `${at(credit.lines.relationId)} = $4::uuid AND archived_at IS NULL`,
       [creditId],
     ),
   );
-  if (!own.length) return null;
-  // The record's lines these invoice lines bill.
-  const sources = (
-    await client.query<{ line: string; host: string }>(
-      `SELECT DISTINCT s.line_id::text AS line, x->>'recordId' AS host
-         FROM platform.open_item_supplied_state($1::uuid[]) s
-        CROSS JOIN LATERAL jsonb_array_elements(s.sources) x
-        WHERE NOT s.released AND x->>'entityId' = $2`,
-      [own.map((line) => line.invoice_line), stock.host.lineEntity],
-    )
-  ).rows;
-  const hosts = [...new Set(sources.map((s) => s.host))];
-  if (!hosts.length) return null;
-  const records = await withModuleRuntimeRole(client, () =>
+  const { rows } = await r.client.query<{ host: string }>(
+    `SELECT DISTINCT x->>'recordId' AS host
+       FROM platform.open_item_supplied_state($1::uuid[]) s
+      CROSS JOIN LATERAL jsonb_array_elements(s.sources) x
+      WHERE NOT s.released AND x->>'entityId' = $2 ORDER BY 1`,
+    [lines.map((line) => line.invoice_line), stock.host.lineEntity],
+  );
+  return { lines, hosts: rows.map((row) => row.host) };
+}
+
+/**
+ * The lines the button made. It writes them together with the credit; a line
+ * that a person or an import adds is an operation of its own and has its own
+ * first change document.
+ */
+async function madeByButton(
+  r: Reading,
+  lineIds: readonly string[],
+): Promise<ReadonlySet<string>> {
+  const { rows } = await r.client.query<{ id: string }>(
+    `SELECT l.id FROM unnest($4::text[]) l(id)
+      WHERE NOT EXISTS (
+        SELECT FROM platform.trust_business_change_documents d
+         WHERE (d.tenant_id, d.environment_id, d.record_type, d.record_id, d.revision)
+             = ($1::uuid, $2::uuid, $3, l.id, 1))`,
+    [...r.scope, r.binding.credit.lines.entityId, lineIds],
+  );
+  return new Set(rows.map((row) => row.id));
+}
+
+/** The record each of these lines stands on. */
+const recordsOf = async (r: Reading, hosts: readonly string[]) =>
+  withModuleRuntimeRole(r.client, () =>
     r.rows(
-      stock.host.lineEntity,
-      { header: stock.host.lines },
+      r.binding.stock.host.lineEntity,
+      { header: r.binding.stock.host.lines },
       () => 'record_id = ANY($4::uuid[])',
       [hosts],
     ),
   );
+
+/** What the review of a credit says beside its lines, or why it is refused. */
+export type ReturnedQuantity =
+  | { readonly problem: string }
+  | { readonly problem: null; readonly notes: readonly PressSentence[] };
+
+/**
+ * At the review of a credit and again at its Issue, under the locks of the
+ * credit and its invoice. A line the button drafted never says more than came
+ * back and is not on another credit note. A person may credit goods that are
+ * still with the customer (lost, broken, "keep it"): that is said, not
+ * refused. Nobody credits more than was billed.
+ */
+export async function returnedQuantity(
+  request: CreditRequest,
+): Promise<ReturnedQuantity> {
+  const { client, storage, context, binding, company, creditId } = request;
+  const r = new Reading(client, storage, binding, context, company);
+  const { invoice } = binding.credit.credits;
+  const { lines: own, hosts } = await ownLines(r, creditId);
+  const stated = own.filter((line) => line.quantity !== null);
+  if (stated.some((line) => decimalUnits(plain(line.quantity!)) < 0n))
+    return { problem: 'The quantity that came back cannot be below zero.' };
+  if (!hosts.length) return { problem: null, notes: [] };
+  const button = await madeByButton(
+    r,
+    stated.map((line) => line.id!),
+  );
+  const records = await recordsOf(r, hosts);
   const billed = await billedOn(r, hosts);
+  const live = liveLines(r, billed);
+  const credits = await datedCredits(
+    r,
+    live.map((line) => line.lineId),
+  );
   return withModuleRuntimeRole(client, async () => {
+    const notes: PressSentence[] = [];
     for (const recordId of new Set(records.map((row) => row.header!))) {
       const back = new Map(
         (await backOf(r, recordId)).map((line) => [line.lineId, line]),
       );
       for (const { id: host } of records.filter((x) => x.header === recordId)) {
-        const mine = billed.lines.filter((l) => l.hostLineId === host);
+        const mine = live.filter((l) => l.hostLineId === host);
         const ids = new Set(mine.map((l) => l.lineId));
-        const says = own
-          .filter((line) => ids.has(line.invoice_line!))
-          .reduce((sum, line) => sum + decimalUnits(plain(line.quantity!)), 0n);
-        if (says <= 0n) continue;
-        const line = back.get(host!);
-        const returned = line?.returned ?? 0n;
-        const issued = (await lineCredits(r, [...ids], creditId)).filter(
-          (c) => !c.draft,
+        const said = (of: typeof stated) =>
+          of
+            .filter((line) => ids.has(line.invoice_line!))
+            .reduce(
+              (sum, line) => sum + decimalUnits(plain(line.quantity!)),
+              0n,
+            );
+        const says = said(stated);
+        const others = credits.filter(
+          (c) => ids.has(c.invoiceLineId) && !c.draft,
         );
-        const worked = returnedCredits(
-          { returned, out: 0n },
-          mine.map((l) => ({
-            ...l,
-            credits: issued.filter((c) => c.invoiceLineId === l.lineId),
-          })),
+        const before = others.reduce((sum, c) => sum + (c.quantity ?? 0n), 0n);
+        const left = above0((back.get(host!)?.returned ?? 0n) - before);
+        const drafted = said(stated.filter((line) => button.has(line.id!)));
+        if (drafted > left) {
+          const count = unitsDecimal(left);
+          return {
+            problem: `This draft says that ${unitsDecimal(drafted)} of a line came back, and only ${count} came back and ${are(count)} not on another credit note. Lower the quantity and the amount, or empty the quantity if this credit is not for goods that came back, or remove this draft.`,
+          };
+        }
+        for (const line of mine) {
+          if (line.quantity === null) continue;
+          const taken = others
+            .filter((c) => c.invoiceLineId === line.lineId)
+            .reduce((sum, c) => sum + (c.quantity ?? 0n), 0n);
+          const room = above0(line.quantity - taken);
+          const here = stated
+            .filter((x) => x.invoice_line === line.lineId)
+            .reduce((sum, x) => sum + decimalUnits(plain(x.quantity!)), 0n);
+          if (here > room)
+            return {
+              problem: `This credit takes back ${unitsDecimal(here)} of a line, and only ${unitsDecimal(room)} of it ${are(unitsDecimal(room))} billed and not credited yet. Lower the quantity and the amount, or empty the quantity if this credit is only a price reduction.`,
+            };
+        }
+        if (says > left) {
+          const out = unitsDecimal(says - left);
+          const text = `This credit takes back ${unitsDecimal(says)} of a line, and ${out} of them ${are(out)} still with the customer. If they come back later, nothing more is credited for them.`;
+          notes.push({ text, plain: text, about: [] });
+        }
+        // The credit being issued is read as it stands: a draft, the last.
+        const asked = mine.map((l) => ({
+          ...l,
+          credits: credits.filter(
+            (c) =>
+              c.invoiceLineId === l.lineId &&
+              (!c.draft || c.recordId === creditId),
+          ),
+        }));
+        const lowered = loweredCredits(asked);
+        const about = [invoice.entityId];
+        for (const { by, cents: amount } of lowered.filter(
+          (pair) => pair.lowered.recordId === creditId,
+        ))
+          notes.push({
+            text: `This credit was lowered by ${centsText(amount)} because ${by.number} had already given that back. Leave ${by.number} as it is once this one is issued.`,
+            plain:
+              'This credit was lowered because an earlier one that you may not read had already given some of it back.',
+            about: [...about, by.entityId],
+          });
+        // An amount on ANOTHER invoice of the line is not on this review's
+        // own list of earlier credits, so it is named here.
+        const invoices = new Set(
+          mine
+            .filter((l) => own.some((x) => x.invoice_line === l.lineId))
+            .map((l) => l.invoiceId),
         );
-        const credited =
-          worked.status === 'known'
-            ? worked.credited
-            : issued.reduce((sum, c) => sum + (c.quantity ?? 0n), 0n);
-        const left = returned > credited ? returned - credited : 0n;
-        if (says > left)
-          return `This credit says that ${unitsDecimal(says)} of a line came back, and only ${unitsDecimal(left)} came back and ${are(unitsDecimal(left))} not on another credit note. Lower the quantity and the amount, or empty the quantity if this credit is not for goods that came back.`;
+        for (const { credit: c, left: unused } of unusedAmounts(
+          asked.flatMap((l) => l.credits),
+          lowered,
+        )) {
+          const on = mine.find((l) => l.lineId === c.invoiceLineId)!;
+          if (says <= 0n || unused <= 0n || invoices.has(on.invoiceId))
+            continue;
+          notes.push({
+            text: `${c.number} gave back ${centsText(c.cents)} of the same line on another invoice, without saying for how many. ${centsText(unused)} of it is not taken off this credit.`,
+            plain:
+              'Another credit note that you may not read gave back an amount of the same line on another invoice.',
+            about: [...about, c.entityId],
+          });
+        }
       }
+    }
+    return { problem: null, notes };
+  });
+}
+
+/**
+ * Whether an issued credit may be voided, in words when not: an amount without
+ * a quantity that lowered another live credit, or an open draft, stays until
+ * that one is gone, or the customer would be given back less than the goods
+ * were billed at. The record is locked first, as a press locks it, so a draft
+ * made at the same moment is seen or sees the void.
+ */
+export async function lockCreditedRecords(
+  request: CreditRequest,
+): Promise<void> {
+  const { client, storage, context, binding, company, creditId } = request;
+  const r = new Reading(client, storage, binding, context, company);
+  const { lines, hosts } = await ownLines(r, creditId);
+  if (!hosts.length || lines.every((line) => line.quantity !== null)) return;
+  const records = await recordsOf(r, hosts);
+  await withModuleRuntimeRole(client, async () => {
+    for (const id of [...new Set(records.map((x) => x.header!))].sort())
+      await lockRow(r, binding.stock.host.entity, id);
+  });
+}
+
+export async function creditVoidProblem(
+  request: CreditRequest,
+): Promise<string | null> {
+  const { client, storage, context, binding, company, creditId } = request;
+  const r = new Reading(client, storage, binding, context, company);
+  const { lines, hosts } = await ownLines(r, creditId);
+  if (!hosts.length || lines.every((line) => line.quantity !== null))
+    return null;
+  const live = liveLines(r, await billedOn(r, hosts));
+  const credits = await datedCredits(
+    r,
+    live.map((line) => line.lineId),
+  );
+  return withModuleRuntimeRole(client, async () => {
+    for (const host of hosts) {
+      const pair = loweredCredits(
+        live
+          .filter((l) => l.hostLineId === host)
+          .map((l) => ({
+            ...l,
+            credits: credits.filter((c) => c.invoiceLineId === l.lineId),
+          })),
+      ).find(({ by }) => by.recordId === creditId);
+      if (!pair) continue;
+      const { lowered, by } = pair;
+      return `${await loweredWords(r, pair)} ${
+        lowered.draft
+          ? `Remove that draft first, then void ${by.number}, and then draft the credit again.`
+          : `Void ${lowered.number} first, then ${by.number}, and then draft the credit again.`
+      }`;
     }
     return null;
   });

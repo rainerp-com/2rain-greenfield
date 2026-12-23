@@ -69,8 +69,15 @@ import {
   recordTransitions,
 } from './record-creation-occurrences.js';
 import {
+  readableRecordTypes,
+  sayFor,
+  type PressSentence,
+} from '../../runtime/src/press-notes.js';
+import {
+  creditVoidProblem,
+  lockCreditedRecords,
   returnCreditBindings,
-  returnedQuantityProblem,
+  returnedQuantity,
 } from './return-credit-plan.js';
 import { serviceUseFence } from './service-use-fence.js';
 import {
@@ -1848,6 +1855,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           unused: readonly UnusedCredit[];
         }
       | undefined;
+    let goods: readonly PressSentence[] = [];
     const review = withTrustedRequestTransaction(
       this.context.pool,
       context,
@@ -1879,7 +1887,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         });
         if (!draft) return undefined;
         const owner = String(draft.row[unquote(item.company)]);
-        await this.#assertReturnedQuantity(
+        goods = await this.#returnedQuantity(
           client,
           request,
           binding.item,
@@ -2148,7 +2156,19 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       const { currency, used, unused } = counted;
       return {
         ...reviewed,
-        summary: `${reviewed.summary} ${await this.#creditWarnings(request, currency, used, unused)}`,
+        summary: [
+          reviewed.summary,
+          ...sayFor(
+            goods,
+            await readableRecordTypes(
+              view,
+              this.context.queryGateway,
+              company,
+              goods.flatMap(({ about }) => about),
+            ),
+          ).map(({ text }) => text),
+          await this.#creditWarnings(request, currency, used, unused),
+        ].join(' '),
         ...(unused.length ? { otherCreditNamed: true as const } : {}),
       };
     } catch (error) {
@@ -2247,29 +2267,55 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       });
   }
 
-  /** RETURN-CREDIT-1: a credit that says how many came back, at its review
-   * and again at Issue, where the invoice is locked (`returnedQuantityProblem`). */
-  async #assertReturnedQuantity(
+  /** RETURN-CREDIT-1: `run` for each button that drafts this credit type. */
+  async #returnCredits<T>(
     client: PoolClient,
     request: Pick<IssueReviewRequest, 'context' | 'view'>,
     item: OpenItemTypeBinding,
     company: string,
     creditId: string,
-  ): Promise<void> {
-    if (!item.credits) return;
-    for (const binding of returnCreditBindings(request.view.projections)) {
-      if (binding.credit.entityId !== item.entityId) continue;
-      const problem = await returnedQuantityProblem({
-        client,
-        storage: this.context.projection(PROJECTION_FAMILY_IDS.storageTarget)
-          .payload as StorageTargetPayloadV1,
-        context: request.context,
-        binding,
-        company,
-        creditId,
-      });
-      if (problem) return refused(problem);
-    }
+    run: (asked: Parameters<typeof returnedQuantity>[0]) => Promise<T>,
+  ): Promise<readonly T[]> {
+    if (!item.credits) return [];
+    const answers: T[] = [];
+    for (const binding of returnCreditBindings(request.view.projections))
+      if (binding.credit.entityId === item.entityId)
+        answers.push(
+          await run({
+            client,
+            storage: this.context.projection(
+              PROJECTION_FAMILY_IDS.storageTarget,
+            ).payload as StorageTargetPayloadV1,
+            context: request.context,
+            binding,
+            company,
+            creditId,
+          }),
+        );
+    return answers;
+  }
+
+  /** What a credit by quantity says about goods, at its review and again at
+   * Issue, where the invoice is locked; refused when it no longer holds. */
+  async #returnedQuantity(
+    client: PoolClient,
+    request: Pick<IssueReviewRequest, 'context' | 'view'>,
+    item: OpenItemTypeBinding,
+    company: string,
+    creditId: string,
+  ): Promise<readonly PressSentence[]> {
+    const notes: PressSentence[] = [];
+    for (const answer of await this.#returnCredits(
+      client,
+      request,
+      item,
+      company,
+      creditId,
+      returnedQuantity,
+    ))
+      if (answer.problem !== null) return refused(answer.problem);
+      else notes.push(...answer.notes);
+    return notes;
   }
 
   /**
@@ -2605,7 +2651,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const stateColumn = item.column(binding.item.stateFieldId);
     await this.#lockCreditedInvoice(client, request, prepared, binding.item);
     // RETURN-CREDIT-1: never two credits for the same goods that came back.
-    await this.#assertReturnedQuantity(
+    await this.#returnedQuantity(
       client,
       request,
       binding.item,
@@ -3155,6 +3201,26 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
   ): Promise<Applied> {
     const item = this.#storage.item(binding.item);
     const { scale, states } = binding.item;
+    // RETURN-CREDIT-1: the records whose goods it credits, as a press that
+    // drafts a credit for them locks them; then the customer, as an Issue
+    // does. What stands on this credit is read under both.
+    const credited = [
+      client,
+      request,
+      binding.item,
+      prepared.company,
+      prepared.recordId,
+    ] as const;
+    if ((await this.#returnCredits(...credited, lockCreditedRecords)).length) {
+      await withModuleRuntimeRole(client, () =>
+        this.#counterparty(client, request, item, prepared),
+      );
+      for (const problem of await this.#returnCredits(
+        ...credited,
+        creditVoidProblem,
+      ))
+        if (problem !== null) return refused(problem);
+    }
     // A voided item's supplied lines are released (their supplier bills that
     // coverage again on current evidence, BILLING-1 s3b), as the serving
     // role: a refusal below rolls this back with the void.

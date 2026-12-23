@@ -141,6 +141,9 @@ test('several invoices: the newest first, each up to what it billed', () => {
     credited: 0n,
     unbilled: ONE,
     outAgain: 0n,
+    worth: 0n,
+    taken: 0n,
+    open: 0n,
   });
 });
 
