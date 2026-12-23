@@ -207,18 +207,21 @@ test('the undo of a unit out at cost and an issued invoice, in one press', async
           [s.company, through],
         );
       await close('2099-12-31');
-      await refused('closed', /ledger\.closedBooks: 2099-12-31/u, () =>
-        s.byHand.void(undo.invoice),
-      );
-      let reached = false;
-      await s.undoBoth(await s.reviewAgain(undo), {
-        between: () => {
-          reached = true;
-          return Promise.resolve();
-        },
-      });
-      assert.equal(reached, false, 'closed, and the undo went on');
-      await close(null);
+      try {
+        await refused('closed', /ledger\.closedBooks: 2099-12-31/u, () =>
+          s.byHand.void(undo.invoice),
+        );
+        let reached = false;
+        await s.undoBoth(await s.reviewAgain(undo), {
+          between: () => {
+            reached = true;
+            return Promise.resolve();
+          },
+        });
+        assert.equal(reached, false, 'closed, and the undo went on');
+      } finally {
+        await close(null);
+      }
       const fresh = await s.reviewAgain(undo);
       assert.equal(await s.undoBoth(fresh), 'done');
       const held = await all();

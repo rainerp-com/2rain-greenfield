@@ -1,36 +1,43 @@
 # LEDGER-ENTRIES-2 — one press that takes back a press with two entries
 
-Status: DESIGN (ready to read)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Lane 2026-12-23, `packet/LEDGER-ENTRIES-2` from `packet/LEDGER-ENTRIES-1` 31f9ebb60. Tier: Critical (the posting kernel). Migration 0273, no reader. No right, account, tax, screen or Customize choice. Used by at least two trades: a rental company that takes back "unit lost, billed", a repair shop that takes back "parts taken, job invoiced".
+Lane 2026-12-23, `packet/LEDGER-ENTRIES-2` from `packet/LEDGER-ENTRIES-1`. Tier: Critical (the posting kernel). Migration 0273, no reader. No account, tax, screen or Customize choice. One EXECUTE for the runtime login, on `platform.ledger_plan_mirrors`: it takes locks and gives no right. Used by at least two trades: a rental company that takes back "unit lost and billed", a repair shop that takes back "parts taken and job invoiced".
 
-## Searched first
-No branch, record or migration has it. 0272 refuses every mirror in a plan (`original IS NULL`); without a plan the marker refuses the second mirror. `ledger_intercompany_reverse` is its own pair over two companies and stays as it is.
-
-## What is built
-`platform.ledger_plan_mirrors(release, company, invoices[], slips[], items[])`, and one door in `entry-plan.ts`, `planJournalMirrors`. The caller names the DOCUMENTS (invoice records, stock transactions of the slips); the database finds the one entry of each and stores those IDs in the plan. No caller can name an entry that is not theirs. It counts entries, as 0272: fewer than two is no plan, and the single undo runs under today's guard.
+## What it does
+A unit left at 9,400.00 and an invoice of 11,300.00 was issued in one press. One later press voids the invoice, which keeps its number, and puts the unit back at 9,400.00: two opposite entries, dated the day of that press, or nothing. The door is `planJournalMirrors` in `entry-plan.ts`; its header says what to lock first and what to call after. Nobody calls it yet. `test/helpers/mirror-undo-world.ts` is the whole press and can be copied.
 
 ## Locks, all before the first entry
-| step | what | how | who wants it otherwise |
-|---|---|---|---|
-| caller 1 | stock identity keys of what comes back | waits | every stock movement |
-| caller 2 | the customer's key | waits | payment, credit, Void by hand |
-| caller 3 | records in the one order of 0056 (`lockStepRecords`): the pressed record, the invoice, the slip, its put-back, the record the slip was for | waits | everybody |
-| plan 1 | customer's key; invoice row; its supplied lines; its recognition rows | asks, never waits | Void by hand takes the supplied lines BEFORE the key: waiting here would be a circle |
-| plan 2 | number series of the invoice; the original entries by ID | waits, 4 s | Issue; another undo |
-| plan 3 | items by ID (the slip's, and `items[]`: the part a merged one leads to) | waits, 4 s | slips, freight |
-| plan 4 | the stock period row; the books row | waits, 4 s | all posting, Close |
-"Asks" means: held already, or free and then held, or somebody else has it: 55P03, which is "try again" today. So a caller that forgot 2 or 3 is safe, only less patient. Void draws no number; the series is taken because the brief lists it, and costs nothing: whoever has it waits for the books anyway.
+| step | what | how |
+|---|---|---|
+| caller | stock identity keys; the customer's key; the records in the one order of 0056 | waits |
+| door 1 | invoice row; customer's key; its supplied lines; its recognition rows; the place; the stock keys | asks: held, or free, or "try again" at once |
+| door 2 | number series; the original entries by ID; items by ID, with the part a merged one leads to; the stock period; the books | waits, at most four seconds |
+Void by hand takes the supplied lines before the customer's key, so door 1 may not wait. Behind the counter a void also takes the keys of its asset source (0212) and bank receipt (0199), as alone: whoever has them waits for no books row. Void takes no number and no key of an order line (0262); the series is held because the brief lists it. The lock on an original protects no figure (entries never change); it makes two undos of one entry follow each other.
 
-## The tripwire
-A plan that names mirrors accepts only: `openItem.void` of the invoice whose entry it names; `stock.shipmentMirror` whose every movement is a return of a movement of the slip whose entry it names, items in the plan. Each named entry once: a stored mirror of it refuses a second one. Everything else in that transaction, a new invoice too, is `ledger.oneEntryPerTransaction`. A plan without mirrors reads word for word as in 0272. Not covered, refused as today: a credit note, a receipt, a supplier's bill, a part return, a carry-in, a slip whose entry came from the release of a held one.
-At commit, each named entry must have its undo (a void's entry; a put-back's stored outcome, which may be "held" as by hand): both or neither, also when a caller forgets one.
+## Claims
+1. Every figure of the example, both orders of the two undos (U1, U2). The same press twice, two people at once: each entry is mirrored once (U2, U6).
+2. A plan of undos accepts those it names, of their own document, and no other entry; a plan of new entries and one of undos refuse each other (K5).
+3. Two POSTED undos of one day, or nothing (U0, U4). An inactive stock account or a closed today refuses the press before anything is written (U5, U9); confirmed alone the put-back is held, as before.
+4. A payment, a credit, a void in between: the words of the single undo (U5, U8).
+5. A slip whose entry was held and later released is undone like any other; still held, it is refused by its own put-back (U11).
+6. Each lock class: K1, K2, K6. After its plan the undo waits for nobody (K3). Beside a payment, a credit, a void, a void of a credit, Issue, a slip and a transfer nothing is half done and the database ends nobody (R1 to R7).
+7. Without the door everything is as it was: two undos are refused (U3), and each alone writes the same lines (U7).
 
-## Unchanged
-Accounts, amounts and lines of a mirror (the writer derives them), its day (the void: today, or the invoice's day when later; the put-back: the day on the put-back), its digest, balance and closed-period check; the two single undos; everybody who does not call the door.
+## Decisions
+- The caller names documents, not entries; the database finds the entry of each. Entries are counted: with fewer than two there is no plan and nothing is held.
+- A document undone already is no reason for the plan to speak: its operation refuses it. The very put-back that was confirmed by hand answers "done" when it is pressed again, as today; then the press voids the invoice and nothing is mirrored twice (U8).
+- 0273 replaces only the check function; `ledger_write_entry`, `ledger_plan_entries` and the two undos are not restated. Five controls of LEDGER-ENTRIES-1 follow that function into 0273.
+- `mirrorRefusalSentence` holds the sentences for what the plan refuses; the caller shows them.
 
-## Tests
-Kernel file: circles, order, tripwire, commit check. Journey file, real engines in one transaction: 9,400.00 and 11,300.00 with every figure; pressed twice; two people; a payment, a credit, a closed period between; racing Issue, a slip, a transfer. An older release beside it. Digests of releases before and after.
+## Listed
+- An undo that comes after another movement of the same item must be given the moment of the press again and be reviewed again (`INVENTORY_DOCUMENT_COST_ORDER`), as the put-back alone (R6).
+- Not planned, refused as before: a credit note, a receipt, a supplier's bill, a part return, a carry-in, more than one company.
+- A press exactly at midnight whose two entries fall on two days is refused and can be pressed again.
+- A list of steps does not reach the door: it has no step that voids or puts back.
 
-## Questions
-None that stop the work. One company; the door is called by nobody yet.
+## Gates
+@@GATES@@
+
+## Test it yourself
+There is no button yet. `node --import tsx --test test/postgres/mirror-undo.test.ts` runs the example with every figure in about three minutes.

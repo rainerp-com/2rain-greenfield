@@ -134,7 +134,7 @@
         {
           "file": "test/postgres/mirror-undo.test.ts",
           "name": "U9: the account of the cost is not active: the put-back could only be held, so the whole press is refused before anything is written; alone it is still held",
-          "expected": "ledger\\.mirrorAccountInactive"
+          "expected": "half an undo"
         }
       ]
     },
@@ -230,6 +230,16 @@
           "file": "test/postgres/mirror-undo-locks.test.ts",
           "name": "K1.3: the caller did not lock the lines the invoice was supplied with, as Void by hand holds them before the customer’s key, and somebody has it: “try again” at once, nothing is undone",
           "expected": "the lines the invoice was supplied with"
+        },
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "K3: once it has its plan the undo waits for nobody, whatever row another person can still take",
+          "expected": "it waits"
+        },
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "R3: beside Void of this invoice by hand, the undo first: who comes too late is refused in words, nothing half done, and the database ended nobody",
+          "expected": "1 !== 0"
         }
       ]
     },
@@ -346,12 +356,17 @@
         {
           "file": "test/postgres/mirror-undo-locks.test.ts",
           "name": "K2.3: beside freight or a slip, which has the unit’s own row: he goes on to the books, then both entries are mirrored",
-          "expected": "never waited|deadlock|55P03|done"
+          "expected": "40P01"
         },
         {
           "file": "test/postgres/mirror-undo-locks.test.ts",
           "name": "K6: what the plan holds until the end, and how firmly: nobody can post beside it, and who only reads the place can go on",
           "expected": "the item can be shared"
+        },
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "K3: once it has its plan the undo waits for nobody, whatever row another person can still take",
+          "expected": "it waits"
         }
       ]
     },
@@ -385,12 +400,17 @@
         {
           "file": "test/postgres/mirror-undo-locks.test.ts",
           "name": "K2.4: beside a slip of another part, which has the stock period: he goes on to the books, then both entries are mirrored",
-          "expected": "never waited|deadlock|55P03|done"
+          "expected": "40P01"
         },
         {
           "file": "test/postgres/mirror-undo-locks.test.ts",
           "name": "K6: what the plan holds until the end, and how firmly: nobody can post beside it, and who only reads the place can go on",
           "expected": "the stock period can be shared"
+        },
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "K3: once it has its plan the undo waits for nobody, whatever row another person can still take",
+          "expected": "it waits"
         }
       ]
     },
