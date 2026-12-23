@@ -461,3 +461,12 @@ If the round-1 lane still pushes, merge it. Push the fix ALONE first as `fix(HAS
 
 ## QUANTITY-1: ACCEPTED at 4978985df (reviews/QUANTITY-1.md on origin/claude/review-QUANTITY-1). For its lane, to finish
 Fresh gates on the final code, the red runs of all 12 controls, a true record (rounds 1 and 2 closed, 12 controls, what is merged). Small, only if quick and with its own test: where voiding INV-1 also takes ANOTHER line off whose item changed and whose goods are out, say that line is to be billed by hand too; else list it. List the press's old words after an item change ("3 EA of 10 EA", "Filter"). Last commit `fix(QUANTITY-1): review round 2 done`.
+
+## LINE-HOST-1 ROUND 1 (REVISE at 777385ff4, words only; review: reviews/LINE-HOST-1.md on origin/claude/review-LINE-HOST-1)
+1. **B1a. A promise that can never be kept.** `packages/customization/src/line-hours.ts` offers "Hours of its lines" for lines the server writes itself (customer invoices, supplier bills, credit notes, both slips), where that total is always refused. Know it by `directlyWrittenEntityIds`, say that these hours cannot be added up on the record, offer nothing.
+2. **B1b. "The Job shows the hours of these lines together" when nothing shows them.** `shown` is true only when the total stands on a page or in a list (`totalPlaces`); otherwise say so and point to the form that places a total. Also when clock and totals go live in one release.
+3. S1: the stored fields belong in `taken` (a typed field "Actual hours" makes the offer always fail). S2: the forms "Time entries", "Work log" and "Add a total" show the RECORD's name beside "Lines". S3: lines that count progress are not offered a clock, or are refused in plain words, with the test the brief asked for. S4: the offer uses the line maximum the other total over the same lines has. S5: removing a line that carries hours says so to the person removing it. S7: one test that an automation on the line type starts on a clock.
+4. S6 and S8: do them if small, else list them in plain words.
+5. For each sentence an owner or approver reads: a test that the thing it promises works when done.
+6. Part (d), the join with 262 and HAS-NOW-1 are batch 263's: write down what it needs (J1 to J8 of the review) and do NOT merge 262. Finish gates, controls, record.
+If the first lane still pushes, merge it. Push the fix ALONE first as `fix(LINE-HOST-1): review round 1 code done`. Last commit `fix(LINE-HOST-1): review round 1 done`.
