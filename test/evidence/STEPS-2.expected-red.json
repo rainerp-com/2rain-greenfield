@@ -354,7 +354,7 @@
     },
     {
       "name": "step-stock-commits-alone",
-      "claim": "The stock engine joins the transaction of the list. The mutant lets it commit by itself; the parts are gone although the last step was refused.",
+      "claim": "The stock engine joins the transaction of the list and never commits it. The mutant lets it commit by itself: already in the review the database refuses that (0105, a rehearsal can never commit), so no list that takes a slip can be confirmed any more.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
       "original": "      if (joined) return;\n      committing = true;",
       "replacement": "      if (joined?.after) return;\n      committing = true;",
@@ -364,8 +364,28 @@
       "kills": [
         {
           "file": "test/postgres/step-posting.test.ts",
+          "name": "P1: the review shows the slip and the invoice as their own buttons do and leaves nothing; one yes does all of it, and the same request again does nothing more",
+          "expected": "PostgreSQL rejected inventory posting"
+        },
+        {
+          "file": "test/postgres/step-posting.test.ts",
+          "name": "P2: two people finish two jobs over the last parts: one gets them, the other is told, and nothing of theirs stays",
+          "expected": "linkedStep\\.stale"
+        },
+        {
+          "file": "test/postgres/step-posting.test.ts",
+          "name": "P3: the price changes between the review and the press: nothing happens, and the refusal says of which step",
+          "expected": "another amount than the person read was issued"
+        },
+        {
+          "file": "test/postgres/step-posting.test.ts",
+          "name": "P5: an automation and the assistant cannot press it, not even with the yes of a person: nothing is posted",
+          "expected": "assert\\.ok\\(prepared\\.grant\\)"
+        },
+        {
+          "file": "test/postgres/step-posting.test.ts",
           "name": "P4: without the right to issue nothing is taken or drafted, the review says so, and no number is lost",
-          "expected": "the parts are gone although the invoice was refused"
+          "expected": "assert\\.ok\\(prepared\\.grant\\)"
         }
       ]
     },
