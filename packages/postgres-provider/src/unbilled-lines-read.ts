@@ -513,9 +513,8 @@ export function unbilledLinesRead(
           !(await mayRead(view, company, [
             getOf(sourceEntityId),
             listOf(lineEntityId),
-            getOf(target.documentEntityId),
             // What a bill charges is told by its lines.
-            listOf(billLines.entityId),
+            ...[getOf(target.documentEntityId), listOf(billLines.entityId)],
           ]))
         )
           return null;

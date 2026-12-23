@@ -30,7 +30,7 @@
         {
           "file": "test/postgres/billed-charge.test.ts",
           "name": "\"Bill lines\" without a declared lock: a line on an issued invoice is not changed in what was billed and not archived, so it is billed once; after a void it is free",
-          "expected": "."
+          "expected": "a billed line was archived, typed again and billed twice"
         }
       ]
     },

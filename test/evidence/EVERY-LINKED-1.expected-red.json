@@ -15,12 +15,12 @@
         {
           "file": "test/unit/bill-share.test.ts",
           "name": "an amount below what is billed never gives a negative step",
-          "expected": "."
+          "expected": "overbilled"
         },
         {
           "file": "test/unit/bill-share.test.ts",
           "name": "any order of bills and voids: never above the agreed amount, exact at 100 %",
-          "expected": "."
+          "expected": "the bills are not that percent of the agreed amount"
         }
       ]
     },
@@ -37,7 +37,7 @@
         {
           "file": "test/unit/bill-share.test.ts",
           "name": "an amount below what is billed never gives a negative step",
-          "expected": "."
+          "expected": "depositInvalid"
         }
       ]
     },
@@ -54,7 +54,7 @@
         {
           "file": "test/unit/bill-share.test.ts",
           "name": "Customize lists it, the approver reads it, the binder refuses what it cannot keep",
-          "expected": "."
+          "expected": "a runtime that knows no shares could serve this release"
         }
       ]
     },
@@ -156,7 +156,7 @@
         {
           "file": "test/postgres/billed-shares.test.ts",
           "name": "the first press bills 40 %, the second the rest, and each bill keeps its figures",
-          "expected": "."
+          "expected": "what is not billed yet went out of sight"
         }
       ]
     },

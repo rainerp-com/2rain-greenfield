@@ -340,10 +340,11 @@ test(
                 /Deposit agreed CAD 2,000\.00: CAD 800\.00 of it belongs to these bills\.\s*FN-000001: deposit to take off this bill CAD 800\.00; money really applied to it so far CAD 0\.00\./u,
               );
               // What is left stays visible where a person closes or issues.
-              assert.deepEqual(await left(p.id), {
-                status: 'open',
-                amount: 'CAD 6000.00',
-              });
+              assert.deepEqual(
+                await left(p.id),
+                { status: 'open', amount: 'CAD 6000.00' },
+                'what is not billed yet went out of sight',
+              );
               assert.match(
                 await said(press(p, ['100.5'])),
                 /cannot be billed above 100 %\. Billed so far: 40 % \(4,000\.00\), so at most 60 % more\./u,

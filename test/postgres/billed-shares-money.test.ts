@@ -103,7 +103,7 @@ test('a share, its deposit really applied and a part of it credited: the page an
       await assert.rejects(
         c.voided(BILL, first),
         (error: Error) => {
-          assert.match(error.message, /openItem\.voidRefused/u);
+          assert.match(error.message, /openItem\.notOpen/u);
           return true;
         },
         'a bill with a payment on it was voided',

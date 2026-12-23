@@ -1568,11 +1568,10 @@ export async function executeBill(
               });
             continue;
           }
-          const whole = unit
+          const all = unit
             ? takenCents(unit, line.cells.price ?? null)
-            : part
-              ? part.minor
-              : cents(line.cells.amount ?? null);
+            : cents(line.cells.amount ?? null);
+          const whole = part ? part.minor : all;
           if (whole === 'noPrice') {
             refusals.push(cannotBill(line, 'has no price to bill.'));
             continue;
