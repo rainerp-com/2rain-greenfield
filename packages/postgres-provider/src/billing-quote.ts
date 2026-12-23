@@ -54,14 +54,7 @@ import {
   withIssuedStart,
   withWayToEdit,
 } from '../../canonical-model/src/billing-refusals.js';
-import {
-  quoteBillingCycle,
-  quoteBillingService,
-} from '../../domain/src/billing/quote.js';
-import {
-  serviceUseCoverage,
-  type ServiceUseInput,
-} from '../../domain/src/billing/service-use.js';
+import { quoteBillingService } from '../../domain/src/billing/quote.js';
 import {
   canonicalize,
   canonicalizeAndHash,
@@ -1098,7 +1091,7 @@ async function plannedPrice(
       'This record has no agreed end yet, so no price can be worked out for it.',
     );
   const evidence = evidenceAt(billed ?? undefined, until);
-  let use: ServiceUseInput | undefined;
+  let use: Parameters<typeof reviewArrearsCharges>[2];
   if (source && booked) {
     const { snapshot, owner } = await readServiceUse(
       reads,
@@ -1165,29 +1158,16 @@ async function plannedPrice(
         companyId: evidence.companyId,
       },
     };
-    // The review itself: where the service starts and ends under this rule.
-    reviewArrearsCharges(plan, evidence, use, {
-      ...(billed?.billedFrom && { billedFrom: billed.billedFrom }),
-    });
-  } else if (hasBillingTiming(plan)) evidence.agreedEnd = evidence.serviceEnd;
-  const end = evidence.serviceEnd ?? until;
-  const { lines } = quoteBillingCycle(
-    plan,
-    {
-      ...evidence,
-      periodStart: evidence.anchor,
-      ...(use && serviceUseCoverage(use, plan.serviceUnit, end, end)),
-      // A minimum term can end after the unit is back.
-      asOf: Date.parse(end) > Date.parse(evidence.asOf) ? end : evidence.asOf,
-    },
-    end,
-    false,
-  );
-  return {
-    cents: String(
-      lines.reduce((sum, line) => sum + BigInt(line.entitlementCents), 0n),
-    ),
-  };
+  }
+  // The review itself: where the service starts and ends under this rule, and
+  // the calculation that bills it.
+  const whole: { readonly until: string; cents?: string } = { until };
+  reviewArrearsCharges(plan, evidence, use, {
+    whole,
+    ...(billed?.billedFrom && { billedFrom: billed.billedFrom }),
+  });
+  if (whole.cents === undefined) throw new Error('Unbound billing quote');
+  return { cents: whole.cents };
 }
 
 async function readServiceUseArrearsCycle(

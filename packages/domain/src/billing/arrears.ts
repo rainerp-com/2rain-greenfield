@@ -360,6 +360,10 @@ export function reviewArrearsCharges(
      * service now starts at another moment. */
     readonly billedFrom?: readonly BilledStart[] | undefined;
     owed?: OwedThrough | undefined;
+    /** HIRE-CORRECT-1: only what the whole service costs, ending as it is
+     * planned now: `until` where neither it nor a rule says otherwise. The
+     * amount is left here, and nothing is due. */
+    readonly whole?: { readonly until: string; cents?: string } | undefined;
   },
 ) {
   // The protocol shape is enforced where it is consumed, so any provider's
@@ -401,6 +405,10 @@ export function reviewArrearsCharges(
   }
   if (options?.billedFrom && evidence.termPins)
     evidence.termPins = [...movedTermPins(plan, evidence, options.billedFrom)];
+  if (options?.whole) {
+    options.whole.cents = wholePrice(plan, evidence, use, options.whole.until);
+    return { status: 'notDue' as const };
+  }
   const said = wordsFor(evidence, use, options?.billedFrom !== undefined);
   if (!hasBillingPriceReached(plan))
     return reviewCharges(plan, evidence, use, options, said);
@@ -413,6 +421,32 @@ export function reviewArrearsCharges(
   const overBilled = overBilledOf(plan, now, use, said);
   // Nothing is billed until the time costs more, whenever that may be.
   return overBilled ? { ...review, next: undefined, overBilled } : review;
+}
+
+/** HIRE-CORRECT-1: the whole service in one quote, by the calculation that
+ * bills it. */
+function wholePrice(
+  plan: BillingPlan,
+  evidence: BillingQuoteEvidence,
+  use: ServiceUseInput | undefined,
+  until: string,
+): string {
+  const end = evidence.serviceEnd ?? until;
+  const { lines } = quoteBillingCycle(
+    plan,
+    {
+      ...evidence,
+      periodStart: evidence.anchor,
+      ...(use && serviceUseCoverage(use, plan.serviceUnit, end, end)),
+      // A minimum term can end after it is back.
+      asOf: Date.parse(end) > Date.parse(evidence.asOf) ? end : evidence.asOf,
+    },
+    end,
+    false,
+  );
+  return String(
+    lines.reduce((sum, line) => sum + BigInt(line.entitlementCents), 0n),
+  );
 }
 
 /** More is billed than the time until the review costs. */

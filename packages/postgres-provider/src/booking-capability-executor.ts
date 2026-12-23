@@ -1304,11 +1304,22 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     if (!corrected) return undefined;
     const answer = await this.#ownerBookings(request, booking, recordId, [
       company,
-    ]);
-    return {
-      stock: answer.stock?.find((s) => s.bookingId === bookingId),
-      recorded: answer.corrections?.find((c) => c.slotId === booking.slotId),
-    };
+    ]).catch((error: unknown) => {
+      // Whoever may hand over but not see the bookings goes on as before; if
+      // something was put right before, the database refuses what is not enough.
+      if (
+        error instanceof SemanticQueryPolicyDeniedError &&
+        booking.operation !== 'correctActuals'
+      )
+        return undefined;
+      throw error;
+    });
+    return (
+      answer && {
+        stock: answer.stock?.find((s) => s.bookingId === bookingId),
+        recorded: answer.corrections?.find((c) => c.slotId === booking.slotId),
+      }
+    );
   }
 
   #lastLeg(
