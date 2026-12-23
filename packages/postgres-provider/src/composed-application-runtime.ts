@@ -635,7 +635,7 @@ export async function createComposedApplicationRuntime(
       ),
       ratePrices: ratePrices(runtimePool),
       chargesSoFar: chargesSoFar(runtimePool, queryGateway),
-      documentSends: documentSendReader(runtimePool),
+      documentSends: documentSendReader(runtimePool, queryGateway),
       recordInvoiced: recordInvoicedRead(
         queryGateway,
         storedInvoiceLinks(runtimePool),

@@ -157,7 +157,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 -- taken over from an old system at cut-over (0155, mode create), so its
 -- sending is not recorded here; one adopted was issued here and does wait.
 -- Every list, and anything that sends later, asks this function. IDs only;
--- the caller keeps its own company scope and its own rights.
+-- the caller keeps its own company scope and its own rights. It says nothing of
+-- the state: a caller also asks for issued and not voided. A document may be
+-- listed twice (sent and carried in).
 CREATE FUNCTION north_star_internal.open_items_not_waiting(entity text,records uuid[] DEFAULT NULL)
 RETURNS TABLE (record_id uuid,why text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$

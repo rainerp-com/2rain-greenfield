@@ -1,4 +1,4 @@
-// postgres-suite: postgres-commercial
+// postgres-suite: postgres-252 (estimate 80 s)
 /**
  * MARK-SENT-1 on PostgreSQL, over a fee note and a receipt a person built in
  * Customize (test cases only): who sent an issued document, how, to whom and
@@ -17,6 +17,8 @@ import {
   DOCUMENT_SEND_REFUSALS,
   DOCUMENT_SEND_SUFFIX,
   documentSendNamed,
+  type DocumentSend,
+  type ShownDocumentSend,
 } from '../../packages/canonical-model/src/document-send.js';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/index.js';
 import { OperationsAgentSession } from '../../packages/operations-agent/src/session.js';
@@ -55,6 +57,10 @@ const FACT = {
   way: 'email',
   sentTo: 'Accounts, Harbour',
 };
+
+/** The manager may see every customer, so each send says to whom. */
+const named = (send: DocumentSend) =>
+  documentSendNamed(send as ShownDocumentSend);
 
 const outcome = (promise: Promise<{ outcome: string }>) =>
   promise.then(
@@ -192,7 +198,7 @@ test(
           const takeBack = async (
             recordId: string,
             reason: string,
-            named?: ImmutableJsonValue,
+            other?: ImmutableJsonValue,
           ) => {
             const now = await standing(recordId);
             return outcome(
@@ -201,8 +207,7 @@ test(
                 expectedRevision: (await read(recordId)).revision,
                 arguments: {
                   reason,
-                  ...((named ??
-                    (now ? documentSendNamed(now) : NOBODY)) as object),
+                  ...((other ?? (now ? named(now) : NOBODY)) as object),
                 },
               }),
             );
@@ -398,7 +403,7 @@ test(
                 await mark(id, { ...FACT, sentTo: 'the wrong address' }),
                 'succeeded',
               );
-              const first = documentSendNamed((await standing(id))!);
+              const first = named((await standing(id))!);
               // Ann reads send 1 and stops at the confirm page.
               const review = await page(recordPath(id), {
                 sendAction: 'review',
@@ -438,13 +443,13 @@ test(
                 /This was already changed by somebody else\./u,
               );
               // Directly, for send 1 and for send 2 under other words.
-              for (const named of [
+              for (const wrong of [
                 first,
                 { ...first, sendNo: 2 },
                 { ...first, sendNo: 2, way: 'post', sentTo: 'Somebody' },
               ])
                 assert.match(
-                  await takeBack(id, 'Wrong address', named),
+                  await takeBack(id, 'Wrong address', wrong),
                   /openItem\.sendChanged/u,
                 );
               assert.deepEqual(await now(), stands);
@@ -989,6 +994,140 @@ test(
               } finally {
                 await browser.close();
               }
+            },
+          );
+
+          await t.test(
+            'whoever sees "not shown to you" for the customer does not see to whom',
+            async () => {
+              const id = await issued('Withheld');
+              const to = 'Harbour Clinic, Ms Okafor';
+              assert.equal(
+                await mark(id, { ...FACT, sentTo: 'Harbour, first try' }),
+                'succeeded',
+              );
+              assert.equal(await takeBack(id, 'It bounced'), 'succeeded');
+              assert.equal(
+                await mark(id, { ...FACT, sentTo: to }),
+                'succeeded',
+              );
+              const list = `/?${new URLSearchParams({ surface: `${NS}surface.custom_fee_note_list`, [LIST_SCOPE]: COMPANY, view: 'all' }).toString()}`;
+              const whole = await page(recordPath(id));
+              assert.ok(whole.html.includes(to));
+              assert.ok(whole.html.includes('Harbour, first try'));
+              const undo = {
+                sendAction: 'review',
+                sendKind: 'notSent',
+                expectedRevision: String((await read(id)).revision),
+                sendNo: '2',
+                reason: 'x',
+              };
+              const member = (company: string | null) =>
+                pool.query(
+                  `UPDATE platform.current_policy_memberships SET legal_entity_id = $4
+                WHERE (tenant_id, environment_id, principal_id) = ($1,$2,$3) AND revoked_at IS NULL`,
+                  [...scope, company],
+                );
+              // A role in one company may issue the note; its customer is a
+              // record every company shares, so the name is withheld.
+              await member(COMPANY);
+              try {
+                const record = await page(recordPath(id));
+                const rows = await page(list);
+                const file = await page(`${list}&export=csv`);
+                const review = await page(recordPath(id), undo);
+                const shown: string[] = [];
+                const agent = new OperationsAgentSession({
+                  runtime,
+                  companyId: COMPANY,
+                  personHeaders: { cookie: 'northstar-demo-actor=manager' },
+                  immediateEdits: [],
+                  approve: (card) => {
+                    shown.push(JSON.stringify(card));
+                    return Promise.resolve(true);
+                  },
+                });
+                const asked = await agent.call('erp_query', {
+                  queryId: 'custom_fee_note_get',
+                  arguments: { recordId: id },
+                });
+                const planned = await agent.call('erp_plan', {
+                  intents: [
+                    {
+                      operationId: NOT_SENT,
+                      target: id,
+                      arguments: { reason: 'x' },
+                    },
+                  ],
+                });
+                assert.equal(record.status, 200);
+                assert.match(record.html, /not shown to you/u);
+                assert.match(rows.html, /2026-06-03, by email/u);
+                for (const [at, said] of Object.entries({
+                  page: record.html,
+                  list: rows.html,
+                  export: file.html,
+                  'confirm page': review.html,
+                  assistant: JSON.stringify([asked, planned, shown]),
+                }))
+                  assert.ok(
+                    !/Okafor|Harbour/u.test(said),
+                    'to whom it was sent is told where the customer is withheld: ' +
+                      at,
+                  );
+                assert.match(
+                  record.html,
+                  /Sent on 2026-06-03, by email, to \(not shown to you\)\. Recorded by /u,
+                );
+                // The undo is refused in words, never shown by halves.
+                const sentence =
+                  DOCUMENT_SEND_REFUSALS['openItem.sendNotShown']!;
+                assert.ok(record.html.includes(sentence));
+                assert.ok(!record.html.includes('Review not sent after all'));
+                assert.equal(review.status, 422);
+                assert.ok(review.html.includes(sentence));
+                assert.ok(JSON.stringify(planned).includes(sentence));
+                assert.deepEqual(shown, []);
+              } finally {
+                await member(null);
+              }
+              assert.equal((await facts(id)).at(-1)!.reason, null);
+            },
+          );
+
+          await t.test(
+            'a person with a staff name is named, and so is who took it back',
+            async () => {
+              await pool.query(
+                `INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status)
+              VALUES ($1,$2,$3::uuid,sha256(convert_to($3::uuid::text,'UTF8')),'Ann Whitfield','local','active')`,
+                scope,
+              );
+              const id = await issued('Named');
+              assert.equal(await mark(id), 'succeeded');
+              assert.match(
+                (await page(recordPath(id))).html,
+                /to Accounts, Harbour\. Recorded by Ann Whitfield on /u,
+              );
+              const review = await page(recordPath(id), {
+                sendAction: 'review',
+                sendKind: 'notSent',
+                expectedRevision: String((await read(id)).revision),
+                sendNo: '1',
+                reason: 'Wrong month',
+              });
+              assert.match(
+                review.html,
+                /Sent by email on 2026-06-03 to Accounts, Harbour, recorded by Ann Whitfield/u,
+              );
+              assert.equal(
+                (await page(recordPath(id), hidden(review.html))).status,
+                303,
+              );
+              assert.match(
+                (await page(recordPath(id))).html,
+                /recorded by Ann Whitfield on [\d-]+(?: \(UTC\))?\. Taken back by Ann Whitfield on [\d-]+(?: \(UTC\))?: Wrong month/u,
+              );
             },
           );
           assert.ok(DOCUMENT_SEND_REFUSALS['openItem.sendDraft']);

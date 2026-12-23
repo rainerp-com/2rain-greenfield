@@ -19,10 +19,16 @@ import {
   isOpenItemTargetIssue,
   type OpenItemTypeBinding,
 } from '../../canonical-model/src/open-item.js';
+import { sharedNameFieldIds } from '../../canonical-model/src/shared-names.js';
+import type { RequestRuntimeView } from './request-runtime-view.js';
 import type {
   RegisteredCapabilityOperationDefinition,
   RegisteredOperationDefinition,
 } from './semantic-operation-gateway.js';
+import {
+  registeredQueryFromPinnedView,
+  type SemanticQueryGateway,
+} from './semantic-query-gateway.js';
 
 /** The type an operation is the own Issue of; a combined extra one is not. */
 function issuedItem(
@@ -46,6 +52,57 @@ const isSentByUs = (item: OpenItemTypeBinding) =>
     ? item.sending === 'marked'
     : item.direction === 'receivable' && !isHeldMoney(item);
 
+/** The record type a link of the document leads to, as its create names it. */
+function linkedType(
+  operations: readonly RegisteredOperationDefinition[],
+  relationId: string,
+): string | null {
+  for (const { inputContract } of operations)
+    for (const relation of inputContract?.relationInputs ?? [])
+      if (relation.relationId === relationId && relation.targetEntityId)
+        return relation.targetEntityId;
+  return null;
+}
+
+/**
+ * BATCH-257 ruling: "to whom" is a customer's name in free words, so it is
+ * shown only to somebody for whom the document's customer has a name (whole,
+ * or by SHARED-NAMES-1's mark). Nothing decides again after this, so what
+ * cannot be answered is a no.
+ */
+export async function mayReadAddressee(
+  view: RequestRuntimeView,
+  queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
+  send: DocumentSendOperationBinding,
+  companies: readonly string[],
+): Promise<boolean> {
+  const party = send.counterpartyEntityId;
+  if (!party) return false;
+  const queryId = `${party.replace(':entity.', ':query.')}_get`;
+  const definition = registeredQueryFromPinnedView(view, queryId);
+  if (!definition) return false;
+  const names = sharedNameFieldIds(party);
+  const shown = definition.selections
+    .map(({ fieldId }) => fieldId)
+    .filter((fieldId) => names.has(fieldId));
+  // A record every company shares is asked about without a company: naming one
+  // would let a one-company role read as if it held every company.
+  for (const company of definition.legalEntityScope ? companies : [null])
+    if (
+      (await queries
+        .previewEligibility(
+          view,
+          queryId,
+          company,
+          'query',
+          ...(shown.length ? [shown] : []),
+        )
+        .catch(() => 'ineligible' as const)) !== 'eligible'
+    )
+      return false;
+  return true;
+}
+
 export function documentSendOperations(
   operations: readonly RegisteredOperationDefinition[],
 ): readonly RegisteredCapabilityOperationDefinition[] {
@@ -59,12 +116,17 @@ export function documentSendOperations(
     )
       return [];
     const { schemaVersion } = issue.effect;
+    const counterpartyEntityId = linkedType(
+      operations,
+      item.counterpartyRelationId,
+    );
     const derived = (action: DocumentSendAction) => {
       const documentSend: DocumentSendOperationBinding = Object.freeze({
         bindingVersion: DOCUMENT_SEND_BINDING_VERSION,
         action,
         issueOperationId: issue.operationId,
         entityId: item.entityId,
+        counterpartyEntityId,
         stateFieldId: item.stateFieldId,
         documentDateFieldId: item.posting?.documentDateFieldId ?? null,
         states: Object.freeze({

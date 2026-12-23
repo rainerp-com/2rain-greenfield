@@ -380,8 +380,28 @@ test('an owner alone builds, prices and bills a booked record by clicking', asyn
         await o.press('Confirm mark as sent');
         assert.ok(
           (await o.text()).includes(
-            `Sent on ${today}, by email, to Customer A, accounts. Recorded by `,
+            `Sent on ${today}, by email, to Customer A, accounts. Recorded by Pilot owner on `,
           ),
+        );
+        // BATCH-257: taken back by the same named person, then sent again.
+        await o.reveal('Not sent after all');
+        await o.fill('Why it was not sent', 'It came back');
+        await o.press('Review not sent after all');
+        assert.deepEqual((await o.preview()).rows, [
+          [
+            `Sent by email on ${today} to Customer A, accounts, recorded by Pilot owner`,
+            'It came back',
+          ],
+        ]);
+        await o.press('Confirm not sent after all');
+        assert.match(await o.text(), /Not sent yet\./u);
+        await o.fill('Sent on', today);
+        await o.fill('How it was sent', 'Post');
+        await o.fill('Sent to', 'Customer A, accounts');
+        await o.press('Mark as sent');
+        await o.press('Confirm mark as sent');
+        assert.ok(
+          (await o.text()).includes(`Sent on ${today}, by post, to Customer A`),
         );
         await o.sidebar('Rental invoice');
         assert.match(await o.text(), /Issued, not sent \(0\)/u);

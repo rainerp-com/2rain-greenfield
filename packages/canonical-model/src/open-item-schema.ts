@@ -68,7 +68,8 @@ export interface OpenItemDeclaration {
     | undefined;
   /**
    * MARK-SENT-1 (opt-in): whether people record that this document was sent.
-   * Absent, a document for a customer is marked and a supplier's is not.
+   * Absent, a document for a customer is marked; a supplier's, and money held
+   * for a record, is not.
    */
   readonly sending?: 'marked' | 'notMarked' | undefined;
 }

@@ -271,7 +271,7 @@ export async function createPilotApplication(options: {
         // RUNNING-CHARGE-2: what each billed record has been charged so far.
         chargesSoFar: chargesSoFar(pool, queryGateway),
         // MARK-SENT-1: who sent an issued document, how, to whom and when.
-        documentSends: documentSendReader(pool),
+        documentSends: documentSendReader(pool, queryGateway),
         // STAFF-APPROVAL-MERGE-1 (review M2): Withdraw on the status line.
         ...(options.drafting && {
           withdrawReview: staffReviewWithdraw(

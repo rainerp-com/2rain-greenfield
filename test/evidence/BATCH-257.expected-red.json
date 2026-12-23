@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "packet": "BATCH-257",
+  "entries": [
+    {
+      "name": "batch-257-addressee-told-without-the-name",
+      "file": "packages/postgres-provider/src/document-send.ts",
+      "claim": "Crossed boundary: to whom a document was sent names its customer in free words, so it is told to nobody for whom that customer reads \"not shown to you\", on the page, the list, the export and to the assistant.",
+      "original": "            sentTo: shown ? row.sent_to : null,",
+      "replacement": "            sentTo: row.sent_to,",
+      "test": {
+        "files": ["test/postgres/document-sends.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-sends.test.ts",
+          "name": "whoever sees \"not shown to you\" for the customer does not see to whom",
+          "expected": "to whom it was sent is told where the customer is withheld: page"
+        }
+      ]
+    },
+    {
+      "name": "batch-257-shared-customer-asked-in-one-company",
+      "file": "packages/runtime/src/document-send-operations.ts",
+      "claim": "Wider reading: a customer every company shares is asked about without a company, or a role held in one company would read the name as if it held them all.",
+      "original": "  for (const company of definition.legalEntityScope ? companies : [null])",
+      "replacement": "  for (const company of companies)",
+      "test": {
+        "files": ["test/postgres/shared-names.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shared-names.test.ts",
+          "name": "without the mark every shared read is refused",
+          "expected": "to whom a document was sent is told to somebody without the customer’s name"
+        }
+      ]
+    }
+  ]
+}

@@ -31,6 +31,11 @@ import {
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import {
+  documentSendOf,
+  mayReadAddressee,
+} from '../../runtime/src/document-send-operations.js';
+import {
+  parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_RESULT_VERSION,
   type RegisteredCapabilityOperationAuthorization as Authorization,
   type RegisteredCapabilityOperationAuthorizationRequest as Preparation,
@@ -41,6 +46,7 @@ import {
 import {
   SEMANTIC_QUERY_REQUEST_VERSION,
   SemanticQueryPolicyDeniedError,
+  type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
 import type {
   PostgresCapabilityOperationExecutorContext,
@@ -371,6 +377,8 @@ export const DOCUMENT_SEND_FACTORY: PostgresCapabilityOperationExecutorFactory =
 /**
  * What was recorded for these documents, newest first. The caller read each
  * one under the viewer's own rights; its company is matched again in SQL.
+ * Here, for every caller at once, "to whom" is left out for a person who may
+ * not see the document's customer.
  */
 export type DocumentSendReader = (
   view: RequestRuntimeView,
@@ -379,9 +387,18 @@ export type DocumentSendReader = (
   recordIds: readonly string[],
 ) => Promise<ReadonlyMap<string, DocumentSending>>;
 
-export function documentSendReader(pool: Pool): DocumentSendReader {
-  return (view, entityId, companies, recordIds) =>
-    withTrustedRequestRead(
+export function documentSendReader(
+  pool: Pool,
+  queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
+): DocumentSendReader {
+  return async (view, entityId, companies, recordIds) => {
+    const send = documentSendOf(
+      parsePinnedOperationCatalog(view.projections.operation.payload),
+      entityId,
+    )?.documentSend;
+    const shown =
+      !!send && (await mayReadAddressee(view, queries, send, companies));
+    return withTrustedRequestRead(
       pool,
       trustedContextForRequestRuntimeView(view),
       async (client) => {
@@ -416,7 +433,7 @@ export function documentSendReader(pool: Pool): DocumentSendReader {
             sendNo: row.send_no,
             sentOn: row.sent_on,
             way: row.way,
-            sentTo: row.sent_to,
+            sentTo: shown ? row.sent_to : null,
             recordedBy: row.recorded_by,
             recordedOn: row.recorded_on,
             withdrawn:
@@ -432,4 +449,5 @@ export function documentSendReader(pool: Pool): DocumentSendReader {
         return found;
       },
     );
+  };
 }

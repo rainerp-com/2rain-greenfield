@@ -34,8 +34,10 @@ import {
   DOCUMENT_SEND_REFUSALS,
   DOCUMENT_SEND_TO_MAXIMUM,
   DOCUMENT_SEND_WAYS,
+  sendIsShown,
   type DocumentSendAction,
   type DocumentSending,
+  type ShownDocumentSend,
 } from '../../../packages/canonical-model/src/document-send.js';
 import { personFacingRefusal } from '../../../packages/runtime/src/refusal-sentences.js';
 import {
@@ -50,6 +52,7 @@ import {
   sendingState,
   sendReview,
   sentTexts,
+  sentTo,
   standingSend,
   takeBack,
   type DocumentSendGateway,
@@ -4096,7 +4099,7 @@ export function documentSendPanel(input: {
   const hidden = (action: DocumentSendAction) =>
     `<input type="hidden" name="sendAction" value="review"><input type="hidden" name="sendKind" value="${action}"><input type="hidden" name="expectedRevision" value="${String(input.revision)}">`;
   const fact = now
-    ? `<p data-sent-fact>Sent on ${escapeHtml(now.sentOn)}, ${escapeHtml(howSent(now))}, to ${escapeHtml(now.sentTo)}. Recorded by ${escapeHtml(recordedBy(now.recordedBy))} on ${escapeHtml(now.recordedOn)}.</p>`
+    ? `<p data-sent-fact>Sent on ${escapeHtml(now.sentOn)}, ${escapeHtml(howSent(now))}, to ${escapeHtml(sentTo(now))}. Recorded by ${escapeHtml(recordedBy(now.recordedBy))} on ${escapeHtml(now.recordedOn)}.</p>`
     : state === 'issued'
       ? sending.carriedIn
         ? `<p data-carried-in>${CARRIED_IN_SENDING}. If you send it again, you can record that here.</p>`
@@ -4126,15 +4129,17 @@ export function documentSendPanel(input: {
         : '<p>Only somebody who may issue this document can record that it was sent.</p>'
       : '';
   const undo =
-    now && input.may.notSent
-      ? `<details><summary>${DOCUMENT_SEND_LABEL.notSent}</summary><form method="post" action="${escapeHtml(input.path)}">${hidden('notSent')}<input type="hidden" name="sendNo" value="${String(now.sendNo)}"><div class="form-fields"><label><span>Why it was not sent</span><input name="reason" maxlength="${String(DOCUMENT_SEND_REASON_MAXIMUM)}" autocomplete="off" required></label></div><button type="submit">Review ${DOCUMENT_SEND_LABEL.notSent.toLowerCase()}</button></form></details>`
-      : '';
+    now && input.may.notSent && !sendIsShown(now)
+      ? `<p data-undo-withheld>${escapeHtml(DOCUMENT_SEND_REFUSALS['openItem.sendNotShown']!)}</p>`
+      : now && input.may.notSent
+        ? `<details><summary>${DOCUMENT_SEND_LABEL.notSent}</summary><form method="post" action="${escapeHtml(input.path)}">${hidden('notSent')}<input type="hidden" name="sendNo" value="${String(now.sendNo)}"><div class="form-fields"><label><span>Why it was not sent</span><input name="reason" maxlength="${String(DOCUMENT_SEND_REASON_MAXIMUM)}" autocomplete="off" required></label></div><button type="submit">Review ${DOCUMENT_SEND_LABEL.notSent.toLowerCase()}</button></form></details>`
+        : '';
   const earlier = sends.filter((send) => send.withdrawn !== null);
   const history = earlier.length
     ? `<details><summary>Recorded earlier and taken back</summary><ul>${earlier
         .map(
           (send) =>
-            `<li>${escapeHtml(`Sent on ${send.sentOn}, ${howSent(send)}, to ${send.sentTo}, recorded by ${recordedBy(send.recordedBy)} on ${send.recordedOn}. Taken back by ${recordedBy(send.withdrawn!.recordedBy)} on ${send.withdrawn!.recordedOn}: ${send.withdrawn!.reason}`)}</li>`,
+            `<li>${escapeHtml(`Sent on ${send.sentOn}, ${howSent(send)}, to ${sentTo(send)}, recorded by ${recordedBy(send.recordedBy)} on ${send.recordedOn}. Taken back by ${recordedBy(send.withdrawn!.recordedBy)} on ${send.withdrawn!.recordedOn}: ${send.withdrawn!.reason}`)}</li>`,
         )
         .join('')}</ul></details>`
     : '';
@@ -4320,7 +4325,7 @@ async function submitDocumentSend(
       );
     // The database decides again behind the document's lock; saying it here
     // spares the person a confirmation that could only be refused.
-    let standing = null;
+    let standing: ShownDocumentSend | null = null;
     if (action === 'sent') {
       const { sentOn } = form.arguments;
       const dated = documentDay(operation.documentSend, record);
@@ -4338,9 +4343,12 @@ async function submitDocumentSend(
         [company],
         [recordId],
       );
-      standing = standingSend(sendings?.get(recordId)?.sends ?? []);
-      if (!standing)
+      const stands = standingSend(sendings?.get(recordId)?.sends ?? []);
+      if (!stands)
         return refusedPage(DOCUMENT_SEND_REFUSALS['openItem.sendNone']!);
+      if (!sendIsShown(stands))
+        return refusedPage(DOCUMENT_SEND_REFUSALS['openItem.sendNotShown']!);
+      standing = stands;
       form = takeBack(form, standing);
       if (!form)
         return refusedPage(DOCUMENT_SEND_REFUSALS['openItem.sendChanged']!);

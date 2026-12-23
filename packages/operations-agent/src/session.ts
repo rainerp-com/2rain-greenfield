@@ -11,6 +11,7 @@ import { templateCreateSurface } from '../../runtime/src/record-template-library
 import {
   DOCUMENT_SEND_REFUSALS,
   documentSendNamed,
+  sendIsShown,
 } from '../../canonical-model/src/document-send.js';
 import { personFacingRefusal } from '../../runtime/src/refusal-sentences.js';
 import {
@@ -2436,6 +2437,10 @@ export class OperationsAgentSession {
       ?.sends.find((send) => send.withdrawn === null);
     if (!standing)
       throw new ToolInputError(DOCUMENT_SEND_REFUSALS['openItem.sendNone']!);
+    if (!sendIsShown(standing))
+      throw new ToolInputError(
+        DOCUMENT_SEND_REFUSALS['openItem.sendNotShown']!,
+      );
     return {
       ...step,
       arguments: { reason: args.reason, ...documentSendNamed(standing) },

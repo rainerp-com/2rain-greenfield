@@ -79,7 +79,8 @@ export const DeclareOpenItemSchema = z.strictObject({
   /**
    * MARK-SENT-1: "notMarked" leaves "Mark as sent" and the "Issued, not sent"
    * filter out of this document; "marked" gives them to a supplier's one.
-   * Absent: a customer's document has them, a supplier's does not.
+   * Absent: a customer's document has them; a supplier's, and money held for a
+   * record, does not.
    */
   sending: z.enum(['marked', 'notMarked']).optional(),
 });

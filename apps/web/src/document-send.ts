@@ -10,6 +10,7 @@ import {
   documentSendNamed,
   isDocumentSendWay,
   type DocumentSend,
+  type ShownDocumentSend,
   type DocumentSendAction,
   type DocumentSendOperationBinding,
   type DocumentSending,
@@ -21,6 +22,7 @@ import { parsePinnedOperationCatalog } from '../../../packages/runtime/src/seman
 import type { SemanticRecordDto } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import type { DeclaredListState } from './list-declaration.js';
 import { escapeHtml } from './html.js';
+import { NAME_NOT_SHOWN } from './withheld-names.js';
 
 /** What was recorded for documents the page has already read. */
 export type DocumentSendGateway = (
@@ -61,8 +63,11 @@ export const howSent = (send: DocumentSend) =>
       : `by ${DOCUMENT_SEND_WAYS[send.way].toLowerCase()}`;
 export const recordedBy = (name: string | null) =>
   name || 'a person without a staff name';
+/** To whom, or that this person may not see it. */
+export const sentTo = (send: DocumentSend) =>
+  send.sentTo === null ? `(${NAME_NOT_SHOWN})` : send.sentTo;
 /** The send a person takes back, as they read it before confirming. */
-export const takenBackWords = (send: DocumentSend) =>
+export const takenBackWords = (send: ShownDocumentSend) =>
   `Sent ${howSent(send)} on ${send.sentOn} to ${send.sentTo}, recorded by ${recordedBy(send.recordedBy)}`;
 
 export type SendingState = 'draft' | 'issued' | 'void' | 'unknown';
@@ -100,7 +105,7 @@ export interface SendForm {
 /** The undo of exactly this send, for review; null: it no longer stands. */
 export function takeBack(
   form: SendForm,
-  standing: DocumentSend,
+  standing: ShownDocumentSend,
 ): SendForm | null {
   return form.arguments.sendNo === standing.sendNo
     ? {
@@ -163,7 +168,7 @@ export function readSendForm(
 /** What the person reads before confirming. */
 export function sendReview(
   form: SendForm,
-  standing: DocumentSend | null,
+  standing: ShownDocumentSend | null,
 ): { readonly columns: readonly string[]; readonly row: readonly string[] } {
   const { sentOn, way, sentTo, reason } = form.arguments;
   return form.action === 'sent'

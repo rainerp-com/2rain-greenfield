@@ -40,6 +40,8 @@ export interface DocumentSendOperationBinding {
   /** The Issue whose permission this uses. */
   readonly issueOperationId: string;
   readonly entityId: string;
+  /** Whom the document is for; null: this release does not say. */
+  readonly counterpartyEntityId: string | null;
   readonly stateFieldId: string;
   /** The document's own date, where its posting rule names one. */
   readonly documentDateFieldId: string | null;
@@ -89,7 +91,7 @@ export const DocumentNotSentArguments = z.strictObject({
   recordedBy: z.string().max(1000),
 });
 /** What an undo of this send carries, beside its reason. */
-export const documentSendNamed = (send: DocumentSend) => ({
+export const documentSendNamed = (send: ShownDocumentSend) => ({
   sendNo: send.sendNo,
   sentOn: send.sentOn,
   way: send.way,
@@ -102,7 +104,8 @@ export interface DocumentSend {
   readonly sendNo: number;
   readonly sentOn: string;
   readonly way: DocumentSendWay;
-  readonly sentTo: string;
+  /** Null: not for this person, who may not see the document's customer. */
+  readonly sentTo: string | null;
   readonly recordedBy: string | null;
   /** The company's own day, or the UTC day and then it says so. */
   readonly recordedOn: string;
@@ -112,6 +115,11 @@ export interface DocumentSend {
     readonly recordedOn: string;
   } | null;
 }
+
+/** A send whose addressee the person may see: only that one is taken back. */
+export type ShownDocumentSend = DocumentSend & { readonly sentTo: string };
+export const sendIsShown = (send: DocumentSend): send is ShownDocumentSend =>
+  send.sentTo !== null;
 
 /** What is known about sending one document. */
 export interface DocumentSending {
@@ -133,6 +141,8 @@ export const DOCUMENT_SEND_REFUSALS: Readonly<Record<string, string>> =
     'openItem.sendNone': 'This document is not marked as sent.',
     'openItem.sendChanged':
       'This was already changed by somebody else. Open the document again to see what is recorded now.',
+    'openItem.sendNotShown':
+      'To whom this document was sent is not shown to you, so you cannot take it back. Ask somebody who may see its customer.',
     'openItem.sendFuture':
       'The day it was sent cannot be later than today in this company.',
     'openItem.sendBeforeDocument':

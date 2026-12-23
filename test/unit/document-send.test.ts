@@ -157,6 +157,13 @@ test('the page says what is known, offers only what is allowed, and escapes name
   assert.match(sent, /name="sendNo" value="1"/u);
   assert.match(sent, /by hand, to &lt;b&gt;Ann&lt;\/b&gt;\./u);
   assert.ok(!sent.includes('>Mark as sent</button>'));
+  // BATCH-257: the customer's name is withheld from this person.
+  const hidden = panel({
+    sending: { sends: [{ ...SEND, sentTo: null }], carriedIn: false },
+  });
+  assert.match(hidden, /by hand, to \(not shown to you\)\./u);
+  assert.match(hidden, /so you cannot take it back/u);
+  assert.ok(!hidden.includes('<form'));
   const print = { href: '/?print=document', label: 'Print' };
   assert.match(panel({ print }), /href="\/\?print=document">Print<\/a>/u);
   const after = panel({ state: 'void', sending: marked });
