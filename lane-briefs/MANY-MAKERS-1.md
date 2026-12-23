@@ -16,3 +16,12 @@ Push early and often. Push the code alone as `fix(MANY-MAKERS-1): code final`; t
 Migration numbers: take the next free number after the ones on your base, without a gap; the join renumbers. The design read is on claude/review-MANY-MAKERS-1 (line 1 says REVISE only because the script knows no other word: it is GO). Every numbered change there is to be built, plus:
 - You join BEFORE EVERY-LINKED-1: keep `docgen-bill.ts` changes small and push your code final early.
 - Change 3 is wrong money that is possible TODAY: refuse it in the database for every new bill, whatever change made the buttons, in words that name the other bill; old bills stay as they are, and one read lists the ones that already stand twice.
+
+## Ruling after code review round 1 (ACCEPT at b6f8fcf4b, 22:00Z)
+Accepted. Full text: claude/review-MANY-MAKERS-1. In this same round, before the record; only the changed lines are read again:
+1. The two controls that can not go red (`mm-stage-left-meanwhile`, `mm-other-company-made`): mutate what really protects, expect a real sentence, not "x"; add the test for a job made by hand in between; add controls for restore, the same press sent again, and all or none.
+2. A button that copied no lines, rolled back and declared again WITH lines, must not raise a second record from a source: refuse as today. Test.
+3. A line that already stands on two drafts from before the upgrade: Issue refuses the second one, in words that name the first. If that takes more than a few lines, say so in the record and have the read `open_item_billed_twice` name such drafts too.
+4. Over 500 linked records: refuse in words, never leave some out in silence.
+5. The read of every line ever billed: look only at the lines of this press (by their ids, with an index), and put the figure with 50,000 billed lines in the record.
+Then gates, controls red, record; push `docs(MANY-MAKERS-1): record BUILT`. EVERY-LINKED-1 builds on you.
