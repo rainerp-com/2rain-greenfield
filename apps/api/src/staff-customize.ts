@@ -103,9 +103,7 @@ export interface OpenReviewKinds {
  * so no kind may be a member of a set here. SIGNIN-KINDS-1 replaces the body
  * of this function with its table and nothing else on the page changes.
  */
-export function openReviewKinds(
-  _person?: TrustedRequestContext,
-): Promise<OpenReviewKinds> {
+export function openReviewKinds(): Promise<OpenReviewKinds> {
   const alone = (channel: string) =>
     (STAFF_REVIEWABLE[channel] ?? []).filter((kind) => kind !== 'changeSet');
   return Promise.resolve({
