@@ -313,6 +313,7 @@ test('a clock left running on a closed job is said on the job and in the personâ
   const { w, record, close } = await jobWith('T1', 0);
   const { job } = w.TYPES;
   const t = await timeWorld('record-facts-time', undefined, w.world);
+  await t.link(t.ana);
   await t.clockIn(t.ana, job, record);
   const marks = async () =>
     (await t.entries('manager', job, record)).map((entry) => entry.marks);
@@ -330,4 +331,6 @@ test('a clock left running on a closed job is said on the job and in the personâ
     mine?.rows.filter((row) => row.recordId === record).map((row) => row.marks),
     [['Still running on a finished record']],
   );
+  // The last test: it closes the world with its own connections.
+  await t.close();
 });
