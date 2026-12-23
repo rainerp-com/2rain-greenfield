@@ -239,6 +239,7 @@ import type {
 import {
   invoiceKey,
   alsoControl,
+  EACH_PERIOD_CONTROL,
   staffDesignControls,
   type StaffDesignOffers,
   type StaffDesignScreen,
@@ -255,6 +256,7 @@ import {
   type PriceRuleTarget,
 } from '../../../packages/customization/src/booked-record-draft.js';
 import {
+  EACH_PERIOD_WORDS,
   PRICE_LENGTH_WORDS,
   PRICING_WINDOW_WORDS,
 } from '../../../packages/customization/src/pricing-window-words.js';
@@ -2519,10 +2521,12 @@ function priceRuleForm(
       PRICE_UNITS.map((unit) => [unit, PRICE_UNIT_WORDS[unit]]),
       values.designUnit ?? 'day',
     )}</select></label>` +
-    `<fieldset><legend>More time prices in this rule (optional)</legend><p>With several, the cheapest combination is charged: a month price is used for three weeks when it costs less than three week prices. With a month price: ${escapeHtml(PRICING_WINDOW_WORDS.month)} Without one: ${escapeHtml(PRICING_WINDOW_WORDS.fourWeek)} ${escapeHtml(PRICE_LENGTH_WORDS)}</p>${TIME_PRICE_UNITS.map(
+    `<fieldset><legend>More time prices in this rule (optional)</legend><p>With several, the cheapest combination is charged: a month price is used for three weeks when it costs less than three week prices. ${escapeHtml(PRICING_WINDOW_WORDS.serviceTerm)} ${escapeHtml(PRICE_LENGTH_WORDS)}</p>${TIME_PRICE_UNITS.map(
       (unit) =>
         `<label><input type="checkbox" name="${alsoControl(unit)}" value="1"${values[alsoControl(unit)] ? ' checked' : ''}>Also ${escapeHtml(PRICE_UNIT_WORDS[unit])}</label>`,
-    ).join('')}</fieldset>` +
+    ).join(
+      '',
+    )}<p>Or month by month. With a month price: ${escapeHtml(PRICING_WINDOW_WORDS.month)} Without one: ${escapeHtml(PRICING_WINDOW_WORDS.fourWeek)} ${escapeHtml(EACH_PERIOD_WORDS)}</p><label><input type="checkbox" name="${EACH_PERIOD_CONTROL}" value="1"${values[EACH_PERIOD_CONTROL] ? ' checked' : ''}>Price each month on its own instead</label></fieldset>` +
     `<label>Price currency<select name="designCurrency">${designOptions(
       PRICE_CURRENCIES.map((code) => [code, code]),
       values.designCurrency,

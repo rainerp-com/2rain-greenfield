@@ -18,11 +18,13 @@ import {
   coverageEvidence,
   type BillingCoverageLine,
   liveCoverage,
+  otherFormLines,
   reusableDraft,
   sameFence,
   unaccountedLines,
   unknownCoveragePlans,
   type BillingChargeLine,
+  usablePins,
   type BillingCoverage,
   type BillingSourceFence,
 } from '../../canonical-model/src/billing-charge-set.js';
@@ -283,6 +285,14 @@ export function withVoidingSaid(sentence: string): string {
   ].find((besides) => sentence.length + besides.length <= 600);
   return sentence + (said ?? '');
 }
+
+/** Issued time of a rule made again under its own name in the other form. */
+const formUnknown = (planId: string) =>
+  new BillingReviewRefusal(
+    'billing.coverageUnknown',
+    'Issued time under another form of the rule',
+    `Nothing was drafted. The time of this record was billed under an earlier form of this rule (“${planId}”), which priced it another way, so generating it now would price the same time again. ${voidingWords('that charge', 'none')}, then generate the charges again at the prices of the rule as it is now. Or put the earlier billing rules back, or bill the rest by hand.`,
+  );
 
 /** Why a binding cannot be drafted, for the refusals named only by a key. */
 export const REASONS: Readonly<Record<string, string>> = {
@@ -650,6 +660,11 @@ export async function reviewChargeBinding(
     tenantScope,
   } = o;
   const item = issued.item;
+  // RATE-START-1 B3: before any price is looked up, so the refusal is this one
+  // and not a price that is missing under the earlier form.
+  const otherForm = otherFormLines(stored.lines, plan);
+  if (otherForm.some((line) => line.issued)) throw formUnknown(plan.id);
+  const redraft = new Set(otherForm.map((line) => line.lineId));
   const states = await o.onClient((client) =>
     suppliedLineStates(
       client,
@@ -729,7 +744,7 @@ export async function reviewChargeBinding(
     ]),
   );
   const roleDeclared = item.posting?.counterRole.lineRoleFieldId !== undefined;
-  const coverage: BillingCoverage = {
+  const kept: BillingCoverage = {
     revision: Number(held.revision),
     termPins: held.term_pins,
     pinsCustomerId: held.pins_customer,
@@ -756,10 +771,11 @@ export async function reviewChargeBinding(
         // stored role or tax code differing from what the current plan
         // supplies is stale too (design read amendment 2a): the next
         // Generate re-drafts it, so one draft never carries a
-        // component under two roles.
+        // component under two roles. So is one of the rule's earlier form.
         edited:
           !line.issued &&
-          (!now ||
+          (redraft.has(line.lineId) ||
+            !now ||
             now.archived ||
             now.documentArchived ||
             !now.documentDraft ||
@@ -771,6 +787,10 @@ export async function reviewChargeBinding(
         fence: line.fence,
       };
     }),
+  };
+  const coverage: BillingCoverage = {
+    ...kept,
+    termPins: usablePins(kept, current, first.evidence.tables),
   };
   // Before any "nothing due": BATCH-251L B1.
   if (unaccountedLines(liveCoverage(coverage, current).live, plan).length)
@@ -900,6 +920,19 @@ const reasonKey = (line: {
   readonly occurrence: string;
 }) => JSON.stringify([line.componentId, line.occurrence]);
 
+/** The fence a drafted line keeps: time of a continuous window also keeps the
+ * opening of the prices it was charged at. */
+function lineFence(
+  { plan, due, current }: Pick<ReviewedBinding, 'plan' | 'due' | 'current'>,
+  componentId: string,
+): BillingSourceFence {
+  const pricedAt =
+    plan.components.find((c) => c.id === componentId)?.kind === 'time'
+      ? due?.quote.pricedAt
+      : undefined;
+  return pricedAt ? { ...current, pricedAt } : current;
+}
+
 type ReviewedBinding = Omit<
   Awaited<ReturnType<typeof reviewChargeBinding>>,
   'against'
@@ -931,7 +964,7 @@ function mergedPins({
  * Generate would write nothing, so nothing more is due. Never stored.
  */
 export function coverageAfter(review: ReviewedBinding): BillingCoverage | null {
-  const { coverage, set, closed, due, current, customerId } = review;
+  const { coverage, set, closed, due, customerId } = review;
   if (set.status !== 'draft') return null;
   const chargeSetId = `next:${String(coverage.chargeSets.length)}`;
   const withdrawn = new Set(set.withdraw);
@@ -959,7 +992,7 @@ export function coverageAfter(review: ReviewedBinding): BillingCoverage | null {
         cents: line.cents,
         issued: false,
         released: false,
-        fence: current,
+        fence: lineFence(review, line.componentId),
       })),
     ],
   };
@@ -1499,7 +1532,10 @@ function generateExecutor(
                     cents: line.cents,
                     currency: line.currency,
                     taxClassification: line.taxClassification,
-                    fence: { ...current, quantity },
+                    fence: {
+                      ...lineFence({ plan, due, current }, line.componentId),
+                      quantity,
+                    },
                   })),
                 };
               },

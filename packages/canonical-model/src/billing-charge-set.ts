@@ -58,6 +58,10 @@ export interface BillingSourceFence {
   /** For a billed line: its parent (G1 note b: the record ID AND revision). */
   readonly parent?:
     { readonly recordId: string; readonly revision: number } | undefined;
+  /** RATE-START-1: on a drafted time line of a continuous window, the opening
+   * of the pinned prices it was charged at. Kept with the line, never
+   * compared: a line does not go stale by it. */
+  readonly pricedAt?: string | undefined;
 }
 
 export interface BillingCoverageLine {
@@ -175,6 +179,13 @@ export function coverageEvidence(
     )
       periodStart = set.cycleEnd;
   }
+  // Time already billed keeps its prices when the first charged moment is
+  // corrected (ADR-0083: under the original rates). An issued line decides; a
+  // draft that is still current was charged at the same prices.
+  const pricedAt = (
+    live.find((l) => l.issued && l.fence.pricedAt) ??
+    live.find((l) => l.fence.pricedAt)
+  )?.fence.pricedAt;
   const cents = new Map<string, bigint>();
   for (const line of live) {
     const k = key(line.componentId, line.occurrence);
@@ -198,11 +209,13 @@ export function coverageEvidence(
     stale: stale.map((line) => line.lineId).sort(),
     termPins,
     customerId,
+    ...(pricedAt && { pricedAt }),
   });
   return {
     periodStart,
     allocations,
     termPins,
+    pricedAt,
     stale: stale.map((line) => line.lineId).sort(),
     revision: coverage.revision,
     digest: stateDigest,
@@ -754,4 +767,57 @@ export function chargedBefore<Charge extends RecordCharge>(
         by: [before.by],
       }
     : null;
+}
+
+/**
+ * RATE-START-1 (review B3): the unreleased time lines drafted while this plan
+ * ID priced its time in the other form. A line of one continuous window keeps
+ * `pricedAt`, a line of any other window never does, so a rule rolled back and
+ * made again under its own name is seen here although its plan and component
+ * IDs are the same. Its prices are other prices: an issued line refuses, a
+ * draft line is drafted again.
+ */
+export function otherFormLines<
+  L extends Pick<BillingCoverageLine, 'componentId' | 'released' | 'fence'>,
+>(
+  lines: readonly L[],
+  plan: {
+    readonly pricingWindow?: string | undefined;
+    readonly components: readonly {
+      readonly id: string;
+      readonly kind: string;
+    }[];
+  },
+): L[] {
+  const time = new Set(
+    plan.components.filter((c) => c.kind === 'time').map((c) => c.id),
+  );
+  return lines.filter(
+    (line) =>
+      !line.released &&
+      (plan.pricingWindow === 'serviceTerm'
+        ? time.has(line.componentId) && !line.fence.pricedAt
+        : !!line.fence.pricedAt),
+  );
+}
+
+/**
+ * The pins a review may still use. While a line is live, all of them: they
+ * are its prices. With none live, only those of prices this rule has: a pin
+ * from before the rule was made again names a price list it cannot read, and
+ * would refuse the time for good after its invoice was voided.
+ */
+export function usablePins(
+  coverage: BillingCoverage,
+  current: BillingSourceFence,
+  tables: BillingQuoteEvidence['tables'],
+): BillingCoverage['termPins'] {
+  if (liveCoverage(coverage, current).live.length) return coverage.termPins;
+  const known = new Set(
+    tables.map(({ publishedAt, ...table }) => {
+      void publishedAt; // a pin digests the price list without it
+      return digest(table);
+    }),
+  );
+  return coverage.termPins.filter((pin) => known.has(pin.tableDigest));
 }

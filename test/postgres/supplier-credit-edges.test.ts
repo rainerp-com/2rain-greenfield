@@ -132,13 +132,10 @@ test('SUPPLIER-CREDIT-1: used goods, waiting goods, repeats and closed days', as
           [w.scope.t, w.scope.e, costRight],
         );
         assert.ok(lost.rowCount);
+        const told: string[] = [];
         try {
           for (const [entity, id] of pages(sent))
-            assert.equal(
-              await w.waiting(entity, id),
-              null,
-              'a person without the cost right was told: ' + entity,
-            );
+            if ((await w.waiting(entity, id)) !== null) told.push(entity);
           assert.equal(await w.offTheBill(lot.lines[0]!), null);
         } finally {
           await w.pool.query(
@@ -150,6 +147,11 @@ test('SUPPLIER-CREDIT-1: used goods, waiting goods, repeats and closed days', as
         await w.confirm(await w.draftAgain(sent, lot, '1'), op.takeBack);
         for (const [entity, id] of pages(sent))
           assert.equal(await w.waiting(entity, id), null, entity);
+        assert.deepEqual(
+          told,
+          [],
+          'a person without the cost right was told what waits',
+        );
       },
     );
 

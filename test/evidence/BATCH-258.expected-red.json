@@ -9,9 +9,7 @@
       "original": "    WHERE v#>>'{block,effect}'='sendBack' AND north_star_internal.inventory_valued_route(v->>'operationId',c,r) IS NOT NULL;",
       "replacement": "    WHERE v#>>'{block,effect}'='sendBack';",
       "test": {
-        "files": [
-          "test/postgres/supplier-credit-edges.test.ts"
-        ],
+        "files": ["test/postgres/supplier-credit-edges.test.ts"],
         "namePattern": "SUPPLIER-CREDIT-1: used goods, waiting goods, repeats and closed days"
       },
       "kills": [
@@ -29,21 +27,19 @@
       "original": "    ...(issue !== block\n      ? movementNumber(storage)",
       "replacement": "    ...(block.effect === 'return'\n      ? movementNumber(storage)",
       "test": {
-        "files": [
-          "test/postgres/supplier-credit-numbers.test.ts"
-        ],
+        "files": ["test/postgres/supplier-credit-numbers.test.ts"],
         "namePattern": "BATCH-258: goods back to the supplier, by number, and beside a booking and a customer return"
       },
       "kills": [
         {
           "file": "test/postgres/supplier-credit-numbers.test.ts",
           "name": "a serial billed, sent back, taken in again and sent back once more keeps its number",
-          "expected": "S-1"
+          "expected": "INVENTORY_TRACKING_NUMBER_REQUIRED"
         },
         {
           "file": "test/postgres/supplier-credit-numbers.test.ts",
           "name": "a lot goes back in parts, each under its number",
-          "expected": "S-1"
+          "expected": "INVENTORY_TRACKING_NUMBER_REQUIRED"
         }
       ]
     }

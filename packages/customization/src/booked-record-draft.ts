@@ -23,6 +23,7 @@ import {
 } from './patch.js';
 import { catalogDefinition } from './document-generation-draft.js';
 import {
+  EACH_PERIOD_WORDS,
   PRICE_LENGTH_WORDS,
   PRICING_WINDOW_WORDS,
 } from './pricing-window-words.js';
@@ -129,6 +130,10 @@ export interface PriceRuleChoice {
   /** RATE-CARD-1: more time prices beside `unit`, itself a time price. The
    * billing engine charges the cheapest combination of all of them. */
   readonly also?: readonly TimePriceUnit[];
+  /** RATE-START-1: price each month (without a month price, each 4 weeks) from
+   * the agreed start on its own, not the whole time as one stretch. Read only
+   * for several time prices. */
+  readonly eachPeriod?: boolean;
   readonly schedule: PriceSchedule;
   readonly currency: PriceCurrency;
   readonly customer: string;
@@ -390,15 +395,27 @@ export function priceRuleUnits(
 
 const pricesFourWeeks = (units: readonly PriceUnit[]) =>
   units.length > 1 && !units.includes('month');
+/** The pricing window a rule states: none for one price and for month by
+ * month, which is what a plan that states none has. */
+const windowOf = (
+  units: readonly PriceUnit[],
+  eachPeriod: boolean | undefined,
+) =>
+  units.length > 1 && !eachPeriod
+    ? 'serviceTerm'
+    : pricesFourWeeks(units)
+      ? 'fourWeek'
+      : undefined;
 
 /** The rate plan of a rule: one component, one money slot for each price.
  * Several time prices state no way to combine them, which is the engine's
- * cheapest combination. Without a month price among them the engine prices
- * 4 weeks at a time, which no week is cut by, instead of a calendar month. */
+ * cheapest combination, over the whole time as one stretch (`serviceTerm`).
+ * Month by month instead, a set without a month price is priced 4 weeks at a
+ * time, which no week is cut by. */
 export function pricePlan(
   choice: Pick<
     PriceRuleChoice,
-    'name' | 'unit' | 'also' | 'schedule' | 'currency'
+    'name' | 'unit' | 'also' | 'eachPeriod' | 'schedule' | 'currency'
   >,
 ) {
   const name = choice.name.trim();
@@ -406,6 +423,7 @@ export function pricePlan(
   // One price keeps the slot name, and so the bytes, it always had.
   const slotOf = (unit: PriceUnit) => (units.length === 1 ? 'price' : unit);
   const fee = choice.unit === 'atStart' || choice.unit === 'atEnd';
+  const pricingWindow = windowOf(units, choice.eachPeriod);
   return {
     schemaVersion: 'v6',
     id: name,
@@ -413,7 +431,7 @@ export function pricePlan(
     currency: choice.currency,
     // The unit a booking of a named record counts.
     serviceUnit: 'each',
-    ...(pricesFourWeeks(units) && { pricingWindow: 'fourWeek' as const }),
+    ...(pricingWindow && { pricingWindow }),
     schedule: SCHEDULES[choice.schedule],
     slots: units.map((unit) => ({
       kind: 'money',
@@ -725,7 +743,10 @@ export function matchesPriceRule(authored: unknown, patch: unknown): boolean {
       record: bind.billedType,
       name: plan.ratePlan.id,
       unit,
-      ...(also.length && { also: also as TimePriceUnit[] }),
+      ...(also.length && {
+        also: also as TimePriceUnit[],
+        eachPeriod: plan.ratePlan.pricingWindow !== 'serviceTerm',
+      }),
       schedule,
       currency: plan.ratePlan.currency,
       customer: bind.roles.customer,
@@ -794,7 +815,8 @@ export function priceRuleSentences(
       : [
           `${choice.name.trim()} holds ${String(units.length)} ${choice.currency} prices for the time of each of the ${record}: ${units.slice(0, -1).join(', ')} and ${units.at(-1)!}.`,
           'The cheapest combination of them is charged, so a longer price is used as soon as it costs less than the shorter ones. A started hour, day, week or month counts as a whole one.',
-          PRICING_WINDOW_WORDS[pricesFourWeeks(prices) ? 'fourWeek' : 'month'],
+          PRICING_WINDOW_WORDS[windowOf(prices, choice.eachPeriod) ?? 'month'],
+          ...(choice.eachPeriod ? [EACH_PERIOD_WORDS] : []),
           PRICE_LENGTH_WORDS,
         ]),
     fee
