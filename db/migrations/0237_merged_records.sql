@@ -13,8 +13,37 @@ CREATE INDEX trust_change_documents_merged ON platform.trust_business_change_doc
 
 -- 0088 whole, plus the merge's own refusals, named.
 CREATE OR REPLACE FUNCTION north_star_internal.require_record_archivable(entity text,record uuid) RETURNS void
-LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE names jsonb:=nullif(current_setting('north_star.merging_names',true),'')::jsonb; busy jsonb; BEGIN
   PERFORM north_star_internal.booking_require_isolation();
+  -- Which of the finished records that name the duplicate, or of their lines, still has a unit out,
+  -- a booking, a running clock or a live customer link: a stage never says that. All in one answer.
+  IF names IS NOT NULL THEN
+    WITH n AS MATERIALIZED (SELECT DISTINCT x.e,x.r FROM jsonb_to_recordset(names) x(e text,r uuid)), live AS (
+      SELECT f.state,o.entity_id AS e,o.record_id AS r FROM platform.booking_commitments f
+        JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key)
+        WHERE f.tenant_id=north_star_internal.trusted_tenant_id() AND f.environment_id=north_star_internal.trusted_environment_id()
+          AND f.state IN ('hold','confirmed','inUse')
+      UNION ALL SELECT f.state,d.entity_id,d.record_id FROM platform.booking_commitments f
+        JOIN platform.booking_resources d ON (d.tenant_id,d.environment_id)=(f.tenant_id,f.environment_id)
+          AND d.resource_key IN (f.resource_key,f.assigned_unit_key)
+        WHERE f.tenant_id=north_star_internal.trusted_tenant_id() AND f.environment_id=north_star_internal.trusted_environment_id()
+          AND f.state IN ('hold','confirmed','inUse')
+    ), hits AS (
+      SELECT n.e,n.r,CASE WHEN live.state='inUse' THEN 1 ELSE 2 END AS rank FROM n JOIN live USING (e,r)
+      UNION ALL SELECT n.e,n.r,3 FROM n JOIN platform.time_entry_heads h ON (h.entity_id,h.record_id)=(n.e,n.r)
+        WHERE (h.tenant_id,h.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
+          AND h.ended_at IS NULL
+      -- As contact_open_link_count (0140): a link of an older release no longer opens.
+      UNION ALL SELECT n.e,n.r,4 FROM n JOIN platform.contact_grants g ON (g.entity_id,g.record_id)=(n.e,n.r)
+        JOIN platform.active_release_pointers p USING (tenant_id,environment_id,release_id,fence)
+        JOIN platform.contact_realms m USING (tenant_id,environment_id,restore_generation)
+        JOIN platform.contact_accounts a USING (tenant_id,environment_id,company_id,account_id,generation)
+        WHERE (g.tenant_id,g.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
+          AND g.revoked_at IS NULL AND g.expires_at>clock_timestamp()
+    ) SELECT jsonb_agg(jsonb_build_object('r',h.r,'why',(ARRAY['out','booked','clock','link'])[h.rank]))
+      INTO busy FROM (SELECT DISTINCT hits.r,hits.rank FROM hits) h;
+    IF busy IS NOT NULL THEN RAISE EXCEPTION 'merge.namedLive' USING DETAIL=busy::text; END IF; END IF;
   IF EXISTS (SELECT FROM platform.booking_commitments f JOIN platform.booking_resources d USING (tenant_id,environment_id,resource_key)
     JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key)
     WHERE f.tenant_id=north_star_internal.trusted_tenant_id() AND f.environment_id=north_star_internal.trusted_environment_id()

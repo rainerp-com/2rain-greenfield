@@ -24,7 +24,12 @@ export interface MergeBlockerGroup {
   readonly typeLabel: string;
   readonly entityId: string;
   readonly count: number;
-  readonly shown: readonly MergeSide[];
+  readonly shown: readonly (MergeSide & {
+    readonly why?: readonly {
+      readonly kind: string;
+      readonly day?: string | null;
+    }[];
+  })[];
 }
 /** What moves with the duplicate. */
 export interface MergeStockPreview {
@@ -184,8 +189,38 @@ export const RECORD_MERGE_GUARDS: Readonly<Record<string, string>> = {
     'The stock of the two items was bought in different currencies, and this company keeps stock in its books.',
   chargesUnread:
     'It is on finished records that are charged by time, and you may not see whether all of that time was billed. Ask somebody who may see their prices and invoices to merge it.',
+  stockReviewed:
+    'It has stock, and in this design stock moved by hand has a review of its own that a merge cannot show. Use up or move its stock first.',
   stockRight: 'It has stock, and you do not have the right to post stock.',
 };
+
+/** "12 January 2027" of a civil day. */
+const longDay = (day: string) =>
+  new Intl.DateTimeFormat('en-GB', {
+    dateStyle: 'long',
+    timeZone: 'UTC',
+  }).format(new Date(day + 'T00:00:00Z'));
+
+/** Why a record that is finished by its stage still stands in the way. */
+export function mergeReason(
+  why: readonly { readonly kind: string; readonly day?: string | null }[],
+): string {
+  return why
+    .map(({ kind, day }) =>
+      kind === 'runs'
+        ? day
+          ? `its time still runs, and it is billed again on ${longDay(day)}`
+          : 'its time still runs, and it is billed when it ends'
+        : ({
+            unbilled: 'something on it is not billed yet',
+            out: 'what it booked is still out',
+            booked: 'it has a booking that is held or confirmed',
+            clock: 'somebody is clocked in on it',
+            link: 'a customer link for it is still open',
+          }[kind] ?? 'whether all of it was billed could not be worked out'),
+    )
+    .join('; ');
+}
 
 /** "2026-12-22" of a stored instant. */
 export const mergeDay = (at: string) => at.slice(0, 10);

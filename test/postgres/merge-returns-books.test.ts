@@ -1,0 +1,347 @@
+// postgres-suite: postgres-223 (estimate 130 s)
+/**
+ * MERGE-RECORDS-1, review round 3, on PostgreSQL in a company whose stock is
+ * in the books: goods that went out as a part that was merged away since come
+ * back. They land on the old part exactly as every return does, and in the
+ * same transaction go on to the part that stayed, with exactly what they cost.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test, { after, before } from 'node:test';
+
+import type {
+  MergePair,
+  RecordMergeAnswer,
+} from '../../packages/postgres-provider/src/record-merge.js';
+import { COMPANY } from '../agent/agent-world.js';
+import { withStockDocuments } from '../helpers/document-stock-world.js';
+import { partReturns } from '../helpers/part-return-world.js';
+import { stockReceipts } from '../helpers/stock-books-fixture.js';
+
+type World = Parameters<Parameters<typeof withStockDocuments>[1]>[0];
+const ITEM = 'northstar.app:entity.item';
+
+let w: World;
+let p: Awaited<ReturnType<typeof partReturns>>;
+let release = () => {};
+let closed: Promise<void> = Promise.resolve();
+before(
+  async () => {
+    await new Promise<void>((ready, failed) => {
+      closed = withStockDocuments(
+        'part',
+        async (world) => {
+          w = world;
+          p = await partReturns(w, true);
+          ready();
+          await new Promise<void>((done) => {
+            release = done;
+          });
+        },
+        true,
+        'enrol',
+      );
+      closed.catch(failed);
+    });
+  },
+  { timeout: 300_000 },
+);
+after(async () => {
+  release();
+  await closed;
+});
+
+const revision = async (entityId: string, recordId: string) =>
+  Number(
+    (
+      await w.pool.query<{ revision: string }>(
+        `SELECT revision::text FROM ${w.table(entityId)} WHERE record_id=$1`,
+        [recordId],
+      )
+    ).rows[0]!.revision,
+  );
+/** Received, billed by the supplier, paid, and the order closed. */
+const buy = async (
+  item: string,
+  costs: readonly (readonly [string, string])[],
+) => {
+  const { order } = await p.receive(item, costs);
+  const total = String(costs.reduce((sum, [q]) => sum + Number(q), 0));
+  const post = async (
+    kind: string,
+    values: Record<string, string | null>,
+    relations: Record<string, string>,
+  ) => {
+    const draft = await w.world.create('vendor_' + kind, values, relations);
+    const posted = await w.world.invoke('vendor_' + kind + '_post', {
+      recordId: draft.recordId,
+      expectedRevision: draft.revision,
+    });
+    assert.equal(posted.outcome, 'succeeded');
+    return draft.recordId;
+  };
+  const at = new Date().toISOString();
+  const bill = await post(
+    'bill',
+    {
+      state: w.ns + 'option.vendor_bill_state_draft',
+      bill_date: at,
+      supplier_total: total,
+    },
+    { order },
+  );
+  await post(
+    'payment',
+    {
+      state: w.ns + 'option.vendor_payment_state_draft',
+      payment_date: at,
+      amount: total,
+      method: w.ns + 'option.vendor_payment_method_cheque',
+    },
+    { bill },
+  );
+  const done = await w.world.invoke('purchase_order_close', {
+    recordId: order,
+    expectedRevision: await revision(w.ns + 'entity.purchase_order', order),
+  });
+  assert.equal(done.outcome, 'succeeded');
+};
+
+const pairOf = (duplicateId: string, keepId: string): MergePair => ({
+  entityId: ITEM,
+  duplicateId,
+  keepId,
+});
+const preview = (pair: MergePair) =>
+  w.runtime.entry.run(w.manager, (view) =>
+    w.runtime.recordMerges.preview(view, pair),
+  );
+const confirm = async (pair: MergePair) => {
+  const seen = await preview(pair);
+  assert.ok(seen.kind === 'preview' && seen.confirmation, JSON.stringify(seen));
+  return w.runtime.entry.run(w.manager, (view) =>
+    w.runtime.recordMerges.confirm(view, {
+      ...pair,
+      ...seen.confirmation!,
+      requestKey: randomUUID(),
+    }),
+  );
+};
+const merge = async (duplicateId: string, keepId: string) => {
+  const answer = await confirm(pairOf(duplicateId, keepId));
+  assert.equal(answer.kind, 'merged', JSON.stringify(answer));
+};
+const onHand = async (item: string) => {
+  const { rows } = await w.pool.query<{ quantity: string; minor: string }>(
+    `SELECT trim_scale(coalesce(sum(m.quantity_delta),0))::text AS quantity,coalesce(sum(k.minor_delta),0)::text AS minor
+       FROM platform.inventory_movement_facts m
+       LEFT JOIN platform.inventory_cost_components k USING (tenant_id,environment_id,company_id,movement_id)
+      WHERE m.item_id=$1`,
+    [item],
+  );
+  return [rows[0]!.quantity, rows[0]!.minor];
+};
+const facts = async (item: string) =>
+  (
+    await w.pool.query<{ effect: string; quantity: string; minor: string }>(
+      `SELECT m.effect,trim_scale(m.quantity_delta)::text AS quantity,k.minor_delta::text AS minor
+         FROM platform.inventory_movement_facts m
+         JOIN platform.inventory_cost_components k USING (tenant_id,environment_id,company_id,movement_id)
+        WHERE m.item_id=$1 ORDER BY m.effective_at,m.recorded_at,m.effect DESC`,
+      [item],
+    )
+  ).rows.map((r) => [r.effect, r.quantity, r.minor]);
+
+test('a part and then the rest come back under the old part and go on to the one that stayed, to the cent', async () => {
+  const [old, kept] = [await p.newItem(), await p.newItem()];
+  // 10 for 13.34: three of them are 4.00, and 4.00 / 3 is not whole cents.
+  await buy(old, [['10', '1.3335']]);
+  await buy(kept, [['5', '8']]);
+  const slip = await p.take(old, '3');
+  await p.take(old, '7');
+  await merge(old, kept);
+  const before = await p.agrees('after the merge');
+
+  const back = await p.putBack(slip, '1');
+  assert.deepEqual(
+    [await onHand(old), await onHand(kept)],
+    [
+      ['0', '0'],
+      ['6', String(4000 + 133)],
+    ],
+    'what came back is not on the part that stayed at what it cost',
+  );
+  // The return itself is today's: cost of sales gets back its own cents.
+  assert.deepEqual(
+    (await p.journal(back.id)).map((l) => [l.account, l.side, l.amount]),
+    [
+      ['cost', 'C', '133'],
+      ['asset', 'D', '133'],
+    ],
+  );
+  const after = await p.agrees('after goods came back under a merged part');
+  assert.equal(BigInt(after.asset_minor!) - BigInt(before.asset_minor!), 133n);
+
+  await p.putBack(slip);
+  assert.deepEqual(await facts(old), [
+    ['receipt', '10', '1334'],
+    ['issue', '-3', '-400'],
+    ['issue', '-7', '-934'],
+    ['return', '1', '133'],
+    ['mergeOut', '-1', '-133'],
+    ['return', '2', '267'],
+    ['mergeOut', '-2', '-267'],
+  ]);
+  assert.deepEqual((await facts(kept)).slice(1), [
+    ['mergeIn', '1', '133'],
+    ['mergeIn', '2', '267'],
+  ]);
+  assert.deepEqual(await onHand(old), ['0', '0']);
+  await p.agrees('after everything is back');
+  // What came back is ordinary stock of the part that stayed.
+  await p.take(kept, '8');
+  assert.deepEqual(await onHand(kept), ['0', '0']);
+  await p.agrees('after all of it left again');
+});
+
+test('the person reads where the goods come in before they confirm', async () => {
+  const [old, kept] = [await p.newItem(), await p.newItem()];
+  await buy(old, [['2', '5']]);
+  const slip = await p.take(old, '2');
+  const [oldName, keptName] = await Promise.all(
+    [old, kept].map(async (id) =>
+      String((await w.world.read('item', id)).values[w.ns + 'field.item_name']),
+    ),
+  );
+  const plain = await p.reviewBack(slip, []);
+  assert.doesNotMatch(plain.review.summary, /merged into/u);
+  await merge(old, kept);
+  const { review } = await p.reviewBack(slip, []);
+  assert.ok(
+    review.summary.includes(
+      `${oldName!} comes in as ${keptName!}, the item it was merged into.`,
+    ),
+    review.summary,
+  );
+});
+
+test('goods of a part without stock at the merge still go on, along a chain, and then nothing is restored', async () => {
+  const [first, second, third] = [
+    await p.newItem(),
+    await p.newItem(),
+    await p.newItem(),
+  ];
+  await buy(first, [['3', '5']]);
+  const slip = await p.take(first, '3');
+  await merge(first, second);
+  await merge(second, third);
+  await p.putBack(slip, '1');
+  assert.deepEqual(
+    [await onHand(first), await onHand(second), await onHand(third)],
+    [
+      ['0', '0'],
+      ['0', '0'],
+      ['1', '500'],
+    ],
+  );
+  await p.agrees('after a return along a chain');
+  await assert.rejects(
+    w.world.invoke('item_restore', {
+      recordId: first,
+      expectedRevision: await revision(ITEM, first),
+    }),
+    /its stock moved to the record that stayed/u,
+    'a part whose goods went on was restored',
+  );
+});
+
+test('two people who bring the same goods back at once bring them once', async () => {
+  const [old, kept] = [await p.newItem(), await p.newItem()];
+  await buy(old, [['4', '5']]);
+  const slip = await p.take(old, '4');
+  await merge(old, kept);
+  const lines = [{ line: slip.line, quantity: '3' }];
+  const reviews = [
+    await p.reviewBack(slip, lines),
+    await p.reviewBack(slip, lines),
+  ];
+  const key = randomUUID();
+  const race = await Promise.allSettled(
+    reviews.map((r, at) => p.confirm(r, at ? randomUUID() : key)),
+  );
+  assert.deepEqual(race.map((r) => r.status).sort(), ['fulfilled', 'rejected']);
+  // The same press again answers with what it did, and carries nothing twice.
+  if (race[0]!.status === 'fulfilled') await p.confirm(reviews[0]!, key);
+  assert.deepEqual(
+    [await onHand(old), await onHand(kept)],
+    [
+      ['0', '0'],
+      ['3', '1500'],
+    ],
+  );
+});
+
+test('a return and a merge of the part it leads to, at once, never strand the goods', async () => {
+  const [old, kept, last] = [
+    await p.newItem(),
+    await p.newItem(),
+    await p.newItem(),
+  ];
+  await buy(old, [['2', '5']]);
+  const slip = await p.take(old, '2');
+  await merge(old, kept);
+  const reviewed = await p.reviewBack(slip, []);
+  const seen = await preview(pairOf(kept, last));
+  assert.ok(seen.kind === 'preview' && seen.confirmation);
+  const [returned, merged] = await Promise.allSettled([
+    p.confirm(reviewed),
+    w.runtime.entry.run(w.manager, (view) =>
+      w.runtime.recordMerges.confirm(view, {
+        ...pairOf(kept, last),
+        ...seen.confirmation!,
+        requestKey: randomUUID(),
+      }),
+    ),
+  ]);
+  const done =
+    merged.status === 'fulfilled' &&
+    (merged.value as RecordMergeAnswer).kind === 'merged';
+  assert.ok(returned.status === 'fulfilled' || done, 'neither of them posted');
+  const total = async () => {
+    const held = [await onHand(old), await onHand(kept), await onHand(last)];
+    assert.deepEqual(held[0], ['0', '0']);
+    if (done) assert.deepEqual(held[1], ['0', '0']);
+    return held.reduce((sum, [quantity]) => sum + Number(quantity), 0);
+  };
+  assert.equal(await total(), returned.status === 'fulfilled' ? 2 : 0);
+  if (returned.status === 'rejected') {
+    await p.putBack(slip);
+    assert.equal(await total(), 2);
+  }
+  await p.agrees('after a return beside a merge');
+});
+
+test('goods bought in another currency than the part that stayed are refused in words, and nothing moves', async () => {
+  const [old, kept] = [await p.newItem(), await p.newItem()];
+  await buy(old, [['2', '5']]);
+  const slip = await p.take(old, '2');
+  await merge(old, kept);
+  const { rows } = await w.pool.query<{ id: string }>(
+    `SELECT record_id::text AS id FROM ${w.table(w.ns + 'entity.party')}`,
+  );
+  const usd = await stockReceipts({ ...w, item: kept }, rows[0]!.id).receive(
+    [{ quantity: '1', unitCost: '4', currency: 'USD' }],
+    COMPANY,
+  );
+  assert.equal(usd.result.outcome, 'succeeded');
+  const books = await p.reconcile();
+  await assert.rejects(
+    p.putBack(slip, '1'),
+    /could not be taken in there: the two items were bought in different currencies/u,
+  );
+  assert.deepEqual(
+    [await onHand(old), await onHand(kept), await p.reconcile()],
+    [['0', '0'], ['1', '400'], books],
+    'a refused return left something behind',
+  );
+});

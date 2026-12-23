@@ -6,6 +6,9 @@
 -- one. A company with stock accounting gets one decision of zero value and no journal.
 -- The grant is the reviewed document grant under its own marker, `merge`; the right is
 -- the existing one to post stock by hand, asked by the posting in its transaction.
+-- Goods that come back later under the old part land there exactly as before, at their own
+-- frozen cost, and in the same transaction a second such posting, marked `merge.carry`, takes
+-- them on to the part that stays. No rule of a return is touched.
 -- No table, role, permission, table grant or EXECUTE grant.
 
 DO $$ DECLARE c text; BEGIN
@@ -24,6 +27,16 @@ ALTER TABLE platform.inventory_movement_facts
     OR (effect IN ('adjustment','count','correction','transferIn','transferOut') AND disposition='quantityOnly'
       AND cost_object_record_id IS NULL AND (quantity_delta<>0 OR effect IN ('count','correction'))));
 
+-- 0221 whole, but for what is carried on: a part merged away can have goods come back more than
+-- once. Each return carries them on once, for each part it names.
+DROP INDEX platform.inventory_document_terminal_source;
+CREATE UNIQUE INDEX inventory_document_terminal_source ON platform.inventory_document_grants
+  (tenant_id,environment_id,company_id,source_entity_id,source_record_id)
+  WHERE consumed_at IS NOT NULL AND NOT reviewed ? 'custody' AND (reviewed#>>'{merge,carry}') IS NULL;
+CREATE UNIQUE INDEX inventory_carry_terminal_source ON platform.inventory_document_grants
+  (tenant_id,environment_id,company_id,source_entity_id,source_record_id,(reviewed#>>'{merge,carry}'))
+  WHERE consumed_at IS NOT NULL AND (reviewed#>>'{merge,carry}') IS NOT NULL;
+
 -- Is `incoming` the exact opposite of `outgoing`: the same coverage, currencies and unit
 -- costs, every quantity, value and minor unit with its sign turned?
 CREATE FUNCTION north_star_internal.inventory_cost_opposite(outgoing jsonb,incoming jsonb) RETURNS boolean
@@ -39,6 +52,24 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
         AND (o#>>'{coveredQuantityDelta,n}')::numeric=-(i#>>'{coveredQuantityDelta,n}')::numeric
         AND (o#>>'{valueDelta,n}')::numeric=-(i#>>'{valueDelta,n}')::numeric))
 $$;
+
+-- Where a merged record leads: the live end of the chain its archives name, each record still
+-- archived at the very revision that wrote "merged into"; null when it is not merged away.
+CREATE FUNCTION north_star_internal.inventory_merged_into(t uuid,e uuid,plan jsonb,entity text,record uuid) RETURNS uuid
+LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
+DECLARE tab text; here uuid:=record; leads uuid; archived timestamptz; rev bigint; seen uuid[]:=ARRAY[record]; BEGIN
+  SELECT ent->>'physicalTableName' INTO STRICT tab FROM jsonb_array_elements(plan->'entities') ent WHERE ent->>'entityId'=entity;
+  LOOP
+    EXECUTE format('SELECT archived_at,revision FROM north_star_module.%I WHERE (tenant_id,environment_id,record_id)=($1,$2,$3)',tab)
+      INTO archived,rev USING t,e,here;
+    IF rev IS NULL THEN RETURN NULL; END IF;
+    IF archived IS NULL THEN RETURN nullif(here,record); END IF;
+    SELECT (c#>>'{newState,value}')::uuid INTO leads FROM platform.trust_business_change_documents d
+      CROSS JOIN LATERAL jsonb_array_elements(d.changes) c
+      WHERE (d.tenant_id,d.environment_id,d.record_type,d.record_id,d.revision)=(t,e,entity,here::text,rev)
+        AND d.changes @> '[{"fieldId":"mergedInto"}]'::jsonb AND c->>'fieldId'='mergedInto';
+    IF leads IS NULL OR leads=ANY(seen) THEN RETURN NULL; END IF;
+    here:=leads; seen:=seen||leads; END LOOP; END $$;
 
 -- The reviewed lines against the facts AND the stored stock rows: at every location one
 -- line out of the duplicate and one into the live part that stays, the same unit and
@@ -78,31 +109,41 @@ DECLARE keep uuid:=(a.reviewed#>>'{merge,into}')::uuid; lines jsonb:=a.reviewed-
       AND m.%I=''documentStock'' AND m.%I::text=$6 AND m.%I::text=l->>''id'' AND m.%I=$7
       AND (m.%I::text,m.%I::text,m.%I,m.%I)=(l->>''itemId'',l->>''locationId'',l->>''unitId'',(l->>''quantity'')::numeric)
       AND (x.item_id::text,x.location_id::text,x.base_unit_id,x.quantity_delta)=(l->>''itemId'',l->>''locationId'',l->>''unitId'',(l->>''quantity'')::numeric)
-      AND x.source_line_entity_id=$8 AND m.%I=x.recorded_at AND m.%I=x.effective_at AND x.effective_at=x.recorded_at',
+      AND x.source_line_entity_id=$8 AND m.%I=x.recorded_at AND m.%I=x.effective_at
+      -- Now; what is carried on never before the return it follows, which may state a later hour.
+      AND (x.effective_at=x.recorded_at OR ($9 AND x.effective_at>x.recorded_at))',
     movement->>'physicalTableName',cols->>'sourceType',cols->>'sourceId',cols->>'sourceLine',cols->>'sourceRevision',
     cols->>'itemId',cols->>'locationId',cols->>'unitId',cols->>'quantityDelta',cols->>'recordedAt',
     movement#>>'{factStorage,businessPeriod,effectiveAtColumn}')
-    INTO matched USING facts,lines,a.tenant_id,a.environment_id,a.company_id,tx::text,a.source_revision,a.source_entity_id;
+    INTO matched USING facts,lines,a.tenant_id,a.environment_id,a.company_id,tx::text,a.source_revision,a.source_entity_id,
+      coalesce(a.reviewed->'merge' ? 'carry',false);
   EXECUTE format('SELECT count(*) FROM north_star_module.%I WHERE (tenant_id,environment_id,legal_entity_id)=($1,$2,$3)
       AND %I=''documentStock'' AND %I::text=$4 AND archived_at IS NULL',movement->>'physicalTableName',cols->>'sourceType',cols->>'sourceId')
     INTO stored USING a.tenant_id,a.environment_id,a.company_id,tx::text;
   RETURN matched=stored AND matched=jsonb_array_length(facts); END $$;
 
--- Asked once, when the grant is consumed: nothing is left on the duplicate in this company,
--- and the part that stays is live. Nothing is posted under the duplicate afterwards (the kernel refuses).
+-- Asked once, when the grant is consumed: nothing is left on the duplicate at any place of this
+-- company, and the part that stays is live. What is carried on after a return leaves a duplicate that
+-- is merged away already, at the revision its archive wrote, into the live end of its chain.
 CREATE FUNCTION north_star_internal.inventory_merge_whole(a platform.inventory_document_grants) RETURNS boolean
 LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
 DECLARE plan jsonb:=north_star_internal.inventory_stock_plan(a.tenant_id,a.environment_id,a.release_id); movement jsonb; cols jsonb;
-  remaining numeric; live boolean; BEGIN
+  remaining boolean; live boolean; BEGIN
   SELECT ent INTO STRICT movement FROM jsonb_array_elements(plan->'entities') ent WHERE ent->>'entityId'=plan#>>'{documentStock,members,movementEntity}';
   cols:=movement#>'{factStorage,fieldColumns}';
-  EXECUTE format('SELECT coalesce(sum(%I),0) FROM north_star_module.%I WHERE (tenant_id,environment_id,legal_entity_id)=($1,$2,$3) AND %I::uuid=$4',
-    cols->>'quantityDelta',movement->>'physicalTableName',cols->>'itemId')
+  EXECUTE format('SELECT EXISTS (SELECT FROM north_star_module.%I WHERE (tenant_id,environment_id,legal_entity_id)=($1,$2,$3) AND %I::uuid=$4
+      GROUP BY %I HAVING sum(%I)<>0)',movement->>'physicalTableName',cols->>'itemId',cols->>'locationId',cols->>'quantityDelta')
     INTO remaining USING a.tenant_id,a.environment_id,a.company_id,a.source_record_id;
   EXECUTE format('SELECT EXISTS (SELECT FROM north_star_module.%I WHERE (tenant_id,environment_id,record_id)=($1,$2,$3) AND archived_at IS NULL)',
     (SELECT ent->>'physicalTableName' FROM jsonb_array_elements(plan->'entities') ent WHERE ent->>'entityId'=a.source_entity_id))
     INTO live USING a.tenant_id,a.environment_id,(a.reviewed#>>'{merge,into}')::uuid;
-  RETURN remaining=0 AND live; END $$;
+  IF a.reviewed->'merge' ? 'carry' AND (NOT EXISTS (SELECT FROM platform.trust_business_change_documents d
+      WHERE (d.tenant_id,d.environment_id,d.record_type,d.record_id,d.revision)=
+        (a.tenant_id,a.environment_id,a.source_entity_id,a.source_record_id::text,a.source_revision)
+        AND d.changes @> '[{"fieldId":"mergedInto"}]'::jsonb)
+    OR north_star_internal.inventory_merged_into(a.tenant_id,a.environment_id,plan,a.source_entity_id,a.source_record_id)
+      IS DISTINCT FROM (a.reviewed#>>'{merge,into}')::uuid) THEN RETURN false; END IF;
+  RETURN NOT remaining AND live; END $$;
 
 -- A company with stock accounting: both sides fully valued in one currency, funded by booked
 -- stock, on an open day, and the duplicate's own book at exactly zero afterwards.
@@ -138,6 +179,7 @@ DECLARE t uuid:=a.tenant_id; e uuid:=a.environment_id; c uuid:=a.company_id; tx 
     VALUES(t,e,c,tx,'zeroValue',cur,0,ids); END $$;
 
 REVOKE ALL ON FUNCTION north_star_internal.inventory_cost_opposite(jsonb,jsonb),
+  north_star_internal.inventory_merged_into(uuid,uuid,jsonb,text,uuid),
   north_star_internal.inventory_merge_movements(platform.inventory_document_grants,jsonb,uuid,jsonb),
   north_star_internal.inventory_merge_whole(platform.inventory_document_grants),
   north_star_internal.stock_book_merge(platform.inventory_document_grants) FROM PUBLIC;
@@ -347,7 +389,8 @@ AS $function$
 $function$;
 
 -- 0221 whole: a merge's posting leaves the duplicate's row alone; its transition is the
--- archive of the same transaction, which must name the same target and this posting.
+-- archive of the same transaction, which must name the same target and this posting. What is
+-- carried on after a return has its archive behind it (inventory_merge_whole asked for it).
 CREATE OR REPLACE FUNCTION north_star_internal.inventory_document_receipt()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -364,7 +407,8 @@ AS $function$ BEGIN
     AND i.channel=NEW.channel AND NEW.human_id=coalesce(i.approving_human_id,
       CASE WHEN i.execution_principal_kind='HUMAN' THEN i.execution_principal_id END)
     AND d.record_type=NEW.source_entity_id AND d.record_id=NEW.source_record_id::text AND d.revision=NEW.source_revision+CASE WHEN NEW.reviewed ?| ARRAY['custody','merge'] THEN 0 ELSE 1 END
-    AND CASE WHEN NEW.reviewed ? 'merge' THEN EXISTS (SELECT FROM platform.trust_business_change_documents z WHERE
+    AND CASE WHEN NEW.reviewed->'merge' ? 'carry' THEN true
+      WHEN NEW.reviewed ? 'merge' THEN EXISTS (SELECT FROM platform.trust_business_change_documents z WHERE
         (z.tenant_id,z.environment_id,z.record_type,z.record_id,z.revision,z.writer_xid)=
           (NEW.tenant_id,NEW.environment_id,NEW.source_entity_id,NEW.source_record_id::text,NEW.source_revision+1,pg_current_xact_id())
         AND z.changes @> jsonb_build_array(

@@ -198,7 +198,7 @@ const facts = async (item: string) =>
       `SELECT m.effect,trim_scale(m.quantity_delta)::text AS quantity,k.minor_delta::text AS minor
          FROM platform.inventory_movement_facts m
          JOIN platform.inventory_cost_components k USING (tenant_id,environment_id,company_id,movement_id)
-        WHERE m.item_id=$1 ORDER BY m.recorded_at,m.effect`,
+        WHERE m.item_id=$1 ORDER BY m.recorded_at,m.effect DESC`,
       [item],
     )
   ).rows.map((r) => [r.effect, r.quantity, r.minor]);
@@ -320,7 +320,7 @@ test('goods received and not billed yet keep the part where it is', async () => 
   assert.equal((await confirm(pair, await ready(pair))).kind, 'merged');
 });
 
-test('stock never comes back under a part that was merged away', async () => {
+test('goods that come back under a merged part go on to the one that stayed, at what they cost', async () => {
   const [old, kept] = [await newItem('MS-4C-OLD'), await newItem('MS-4C')];
   await receive(old, ['1.335']);
   const issue = await w.draft('3', undefined, false, old);
@@ -346,20 +346,27 @@ test('stock never comes back under a part that was merged away', async () => {
     ['mergeOut', '-8', '-1068'],
   ]);
   assert.deepEqual(await facts(kept), [['mergeIn', '8', '1068']]);
-  const books = [await facts(old), await facts(kept)];
   const reviewed = await w.review(
     await w.createReturn(issue.id, undefined, [
       { line: issue.line, quantity: '2' },
     ]),
     putBack,
   );
-  await assert.rejects(
-    w.post(reviewed, randomUUID(), reviewed.grant, putBack),
-    /was merged into another item, so nothing can come in or go out under it/u,
+  await w.post(reviewed, randomUUID(), reviewed.grant, putBack);
+  // The last part of the 4.01 is the rest of it: 2.67.
+  assert.deepEqual(
+    [await onHand(old), await onHand(kept)],
+    ['0', '10'],
     'two pieces came back to a part nobody can use, merge or restore',
   );
-  assert.deepEqual([await onHand(old), await onHand(kept)], ['0', '8']);
-  assert.deepEqual([await facts(old), await facts(kept)], books);
+  assert.deepEqual((await facts(old)).slice(3), [
+    ['return', '2', '267'],
+    ['mergeOut', '-2', '-267'],
+  ]);
+  assert.deepEqual(await facts(kept), [
+    ['mergeIn', '8', '1068'],
+    ['mergeIn', '2', '267'],
+  ]);
 });
 
 const guardsOf = async (pair: MergePair) => {

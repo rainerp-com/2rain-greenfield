@@ -27,6 +27,7 @@ import {
 import {
   mergeDay,
   mergeEffects,
+  mergeReason,
   RECORD_MERGE_GUARDS,
   RECORD_MERGE_REFUSALS,
   recordMergeHref,
@@ -8308,8 +8309,10 @@ export function recordMergeBody(
       const groups = answer.blockers
         .map((group) => {
           const more = group.count - group.shown.length;
-          const names = group.shown.map((one) =>
-            mergeSideHtml(one, link, group.entityId),
+          const names = group.shown.map(
+            (one) =>
+              mergeSideHtml(one, link, group.entityId) +
+              (one.why?.length ? ` (${escapeHtml(mergeReason(one.why))})` : ''),
           );
           if (more > 0)
             names.push(

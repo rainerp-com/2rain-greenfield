@@ -25,6 +25,35 @@ export interface OpenReference {
   readonly entityId: string;
   readonly recordId: string;
   readonly company: string | null;
+  /** What is open on a record that its own stage calls finished. */
+  readonly why?: readonly OpenReason[];
+}
+
+/**
+ * Review round 3: why a finished record still blocks. `runs`: its time is
+ * still charged, next on `day` (null: when it ends). `unbilled`: something is
+ * due now. `out` and `booked`: the booking engine holds a live booking.
+ */
+export interface OpenReason {
+  readonly kind:
+    'runs' | 'unbilled' | 'out' | 'booked' | 'clock' | 'link' | 'unknown';
+  readonly day?: string | null;
+}
+
+/** Each record once, with every reason found for it. */
+export function eachOnce(
+  open: readonly OpenReference[],
+): readonly OpenReference[] {
+  const found = new Map<string, OpenReference>();
+  for (const one of open) {
+    const key = one.entityId + '/' + one.recordId;
+    const known = found.get(key);
+    const why = [...(known?.why ?? [])];
+    for (const reason of one.why ?? [])
+      if (!why.some((w) => w.kind === reason.kind)) why.push(reason);
+    found.set(key, { ...one, ...(why.length && { why }) });
+  }
+  return [...found.values()];
 }
 
 export type { MergeRelease };
@@ -313,11 +342,15 @@ export async function judgeOwn(
   readonly open: boolean;
   /** Its own id first, then its lines', archived ones included. */
   readonly ids: readonly string[];
+  /** The record and its live lines, as `finishedFamilies` gives others. */
+  readonly family: readonly FamilyRow[];
   readonly lines: readonly OwnLines[];
 }> {
   const { storage } = release;
   const ids = [recordId];
   const lines: OwnLines[] = [];
+  const family: FamilyRow[] = [];
+  let holder: OpenReference | undefined;
   const judge = async (
     type: MergeEntity,
     column: string,
@@ -334,11 +367,17 @@ export async function judgeOwn(
     ];
     const { rows } = await client.query<{
       id: string;
+      revision: number;
+      company: string | null;
       live: boolean;
       open: boolean;
     }>(
       [
         'SELECT o.' + quoted(type.recordIdentity.column) + '::text AS id,',
+        'o.' + quoted(type.optimisticRevision.column) + '::int AS revision,',
+        (type.legalEntity
+          ? 'o.' + quoted(type.legalEntity.column) + '::text'
+          : 'NULL::text') + ' AS company,',
         'o.' + quoted(type.archive.archivedAtColumn) + ' IS NULL AS live,',
         '(' + (terms.join(' OR ') || 'false') + ') AS open',
         'FROM ' + tableOf(type) + ' o',
@@ -346,6 +385,20 @@ export async function judgeOwn(
       ].join(' '),
       values,
     );
+    for (const row of rows) {
+      holder ??= {
+        entityId: type.entityId,
+        recordId: row.id,
+        company: row.company,
+      };
+      if (row.live)
+        family.push({
+          entityId: type.entityId,
+          recordId: row.id,
+          revision: row.revision,
+          holder,
+        });
+    }
     return rows;
   };
   let open = (
@@ -376,7 +429,7 @@ export async function judgeOwn(
     }
   };
   await walk(entity.entityId, [recordId]);
-  return { open, ids, lines };
+  return { open, ids, family, lines };
 }
 
 /**
@@ -416,43 +469,117 @@ export async function openReferences(
   return [...found.values()];
 }
 
-export interface FinishedReference extends OpenReference {
+/** A record or one of its lines, under the document a person opens. */
+export interface FamilyRow {
+  readonly entityId: string;
+  readonly recordId: string;
   readonly revision: number;
+  readonly holder: OpenReference;
 }
 
-/** The finished records of the types `wanted` that name one of `ids`. */
-export async function finishedReferences(
+/** Finished records of one type that one look reads; more are not known to
+ * have nothing open. */
+const FINISHED = 20_000;
+
+/**
+ * The finished records that name one of `ids`, each with its live lines: a
+ * booking, a clock, a customer link or a price rule may be on either. `more`
+ * is a record beyond those one look reads.
+ */
+export async function finishedFamilies(
   client: PoolClient,
   release: MergeRelease,
   entity: MergeEntity,
   ids: readonly string[],
-  wanted: (entityId: string) => boolean,
-  limit: number,
-): Promise<readonly FinishedReference[]> {
-  const found = new Map<string, FinishedReference>();
-  for (const source of release.storage.entities) {
+): Promise<{
+  readonly rows: readonly FamilyRow[];
+  readonly more: readonly OpenReference[];
+}> {
+  const { storage } = release;
+  const holders = new Map<string, Map<string, FamilyRow>>();
+  const more: OpenReference[] = [];
+  for (const source of storage.entities) {
     const statement = openReferenceSql(
       release,
       source,
       entity.entityId,
       ids,
-      limit,
+      FINISHED + 1,
       true,
     );
-    if (!statement || !wanted(statement.holder)) continue;
+    if (!statement) continue;
     const { rows } = await client.query<{
       id: string;
       company: string | null;
       revision: number;
     }>(statement.text, statement.values);
-    for (const row of rows)
-      if (!ids.includes(row.id))
-        found.set(statement.holder + '/' + row.id, {
+    const found = holders.get(statement.holder) ?? new Map<string, FamilyRow>();
+    holders.set(statement.holder, found);
+    for (const [index, row] of rows.entries()) {
+      if (ids.includes(row.id)) continue;
+      const holder = {
+        entityId: statement.holder,
+        recordId: row.id,
+        company: row.company,
+      };
+      if (index === FINISHED)
+        more.push({ ...holder, why: [{ kind: 'unknown' }] });
+      else
+        found.set(row.id, {
           entityId: statement.holder,
           recordId: row.id,
-          company: row.company,
           revision: row.revision,
+          holder,
         });
+    }
   }
-  return [...found.values()];
+  const rows: FamilyRow[] = [];
+  const walk = async (
+    type: string,
+    parents: ReadonlyMap<string, FamilyRow>,
+    depth: number,
+  ) => {
+    if (!parents.size) return;
+    rows.push(...parents.values());
+    if (depth === 5) return;
+    for (const child of childrenOf(storage, type)) {
+      if (
+        child.entity.lifecycle !== 'active' ||
+        writtenByTheProduct(release, child.entity)
+      )
+        continue;
+      const { rows: lines } = await client.query<{
+        id: string;
+        parent: string;
+        revision: number;
+      }>(
+        [
+          'SELECT ' + quoted(child.entity.recordIdentity.column),
+          '::text AS id,' + quoted(child.column) + '::text AS parent,',
+          quoted(child.entity.optimisticRevision.column) + '::int AS revision',
+          'FROM ' + tableOf(child.entity),
+          'WHERE ' + quoted(child.column) + '=ANY($1::uuid[])',
+          'AND ' + quoted(child.entity.archive.archivedAtColumn) + ' IS NULL',
+        ].join(' '),
+        [[...parents.keys()]],
+      );
+      await walk(
+        child.entity.entityId,
+        new Map(
+          lines.map((line) => [
+            line.id,
+            {
+              entityId: child.entity.entityId,
+              recordId: line.id,
+              revision: line.revision,
+              holder: parents.get(line.parent)!.holder,
+            },
+          ]),
+        ),
+        depth + 1,
+      );
+    }
+  };
+  for (const [type, found] of holders) await walk(type, found, 1);
+  return { rows, more };
 }

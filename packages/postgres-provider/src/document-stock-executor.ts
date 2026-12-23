@@ -1,3 +1,4 @@
+import { mergedInto } from './record-merge-state.js';
 import { readStockCosts } from './document-stock-cost-inputs.js';
 import { display, fraction } from './inventory-valuation.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
@@ -39,6 +40,9 @@ import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
 
 const object = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
+/** A summary, then one more sentence when there is one. */
+const withSentence = (text: string, more: string) =>
+  more ? (text.endsWith('.') ? text : text + '.') + more : text;
 const uuid = (v: unknown): v is string =>
   typeof v === 'string' &&
   /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/iu.test(v);
@@ -296,6 +300,35 @@ export class DocumentStockExecutor {
         image.lines.map((l) => l.costId),
       ),
     ]);
+    // MERGE-RECORDS-1: goods of an item that was merged away since come in as
+    // the one that stayed; the person reads which before they confirm.
+    const carriedSummary = async () => {
+      if (!image.original) return '';
+      const leads = await withTrustedRequestTransaction(
+        this.service.pool,
+        request.context,
+        (client) =>
+          mergedInto(
+            client,
+            this.storage,
+            binding.item.target.entityId,
+            [...new Set(image.lines.map((l) => l.itemId))],
+            (read) => withModuleRuntimeRole(client, read),
+          ),
+      );
+      if (!leads.size) return '';
+      const kept = await label(binding.item, [...leads.values()]);
+      const name = (id: string) =>
+        kept.get(id) === UNOPENABLE_RECORD
+          ? 'an item that you cannot open'
+          : kept.get(id)!;
+      return [...leads]
+        .map(
+          ([from, to]) =>
+            ` ${items.get(from)!} comes in as ${name(to)}, the item it was merged into.`,
+        )
+        .join('');
+    };
     // RETURN-PART-1: "Restore 2 of 7 and reverse 10.00 of the original cost of
     // sales": the person confirms the part and its own cents.
     const partSummary = () => {
@@ -352,7 +385,10 @@ export class DocumentStockExecutor {
           : image.original
             ? `Return ${image.part ? '' : 'all '}stock from issue ${original ?? UNOPENABLE_RECORD} effective ${image.effectiveAt}`
             : 'Issue stock effective ' + image.effectiveAt) +
-        (image.part ? partSummary() : journalSummary()),
+        withSentence(
+          image.part ? partSummary() : journalSummary(),
+          await carriedSummary(),
+        ),
       columns: [
         'Item',
         'Location',
@@ -535,6 +571,8 @@ export class DocumentStockExecutor {
         storageTargetContentHash: this.storageHash,
       },
       { currentInstant: this.service.currentInstant },
+      undefined,
+      this.service.approvalPool,
     );
     const post = (image: DocumentStockImage) =>
       kernel.postDocumentIssue(context, actor, {

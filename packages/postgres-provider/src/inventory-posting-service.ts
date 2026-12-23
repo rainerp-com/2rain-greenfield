@@ -55,6 +55,8 @@ import {
 } from './line-stock-hold.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { mergedAway } from './record-merge-lock.js';
+import { MERGED_CARRY, mergedInto } from './record-merge-state.js';
+import { planCarry } from './record-merge-carry.js';
 import {
   InventoryPostingError,
   type InventoryPostingErrorCode,
@@ -1065,7 +1067,15 @@ export interface MergeStockRequest extends PostingAdmission {
     readonly digest: string;
     readonly costs: Readonly<Record<string, FrozenCost>>;
   }>;
-  readonly archive: (client: PoolClient) => Promise<void>;
+  /** The archive of the same transaction. Absent when `carry` is given. */
+  readonly archive?: (client: PoolClient) => Promise<void>;
+  /** Goods that came back under a part merged away earlier, carried on in the
+   * return's own transaction, never before the return itself. */
+  readonly carry?: {
+    readonly transactionId: string;
+    readonly effectiveAt: string;
+    readonly recordedAt: string;
+  };
 }
 type MergePosting = {
   readonly postingRole: 'adjustment';
@@ -1172,6 +1182,8 @@ export class PostgresInventoryPostingService {
     private readonly registration: InventoryPostingRegistrationV1,
     private readonly recordedAtAuthority: InventoryRecordedAtAuthority,
     private readonly mintUuid: () => string = randomUUID,
+    /** Attests what is carried on after a return (`#carryOn`). */
+    private readonly issuer?: Pool,
   ) {
     this.#binding = resolvePostingStorage(
       registration.storageTarget,
@@ -1337,8 +1349,12 @@ export class PostgresInventoryPostingService {
       !request.lines.length
     )
       return unavailable();
+    return this.#post(context, actor, request, this.#mergePosting(request));
+  }
+
+  #mergePosting(request: MergeStockRequest): MergePosting {
     const authored = this.#familyFor(authoredTransactionFamilyId);
-    return this.#post(context, actor, request, {
+    return {
       postingRole: 'adjustment',
       merge: request,
       // The movement and transaction kinds of a stock adjustment; the kernel
@@ -1377,7 +1393,7 @@ export class PostgresInventoryPostingService {
         stockDimensionSetVersion: 'v1',
         transactionId: request.transactionId,
       },
-    });
+    };
   }
 
   async postAdjustment(
@@ -1697,6 +1713,8 @@ export class PostgresInventoryPostingService {
     admission: PostingAdmission,
     received: ParsedPosting,
     approval?: LegacyStockApproval,
+    /** The open transaction of the return this posting follows. */
+    within?: PoolClient,
   ): Promise<InventoryPostingResultV1 & { booking?: CustodyBookingResult }> {
     assertTrustedRequestContext(context);
     assertTrustedActorEnvelope(actorEnvelope);
@@ -1717,11 +1735,13 @@ export class PostgresInventoryPostingService {
     const identities = movements.map((movement) =>
       stockIdentity(context, parsed.legalEntityId, movement),
     );
-    const client = await this.pool.connect();
+    const client = within ?? (await this.pool.connect());
     let transactionOpen = false;
     try {
-      await client.query('BEGIN');
-      transactionOpen = true;
+      if (!within) {
+        await client.query('BEGIN');
+        transactionOpen = true;
+      }
       // The baseline for the observed write set. Taken INSIDE the transaction
       // because these counters are not reset at transaction boundaries and the
       // pool hands out reused connections; see `moduleWriteCounters`.
@@ -1740,7 +1760,25 @@ export class PostgresInventoryPostingService {
       // Fulfillment takes these same locks before serializing stock on replay.
       await assertRuntimeLogin(client);
       await setTrustedIdentity(client, context);
-      await acquireStockIdentityLocks(client, identities);
+      // MERGE-RECORDS-1: goods that come back under a part merged away go on
+      // to the one that stayed, whose stock is locked here with the rest.
+      const leads = within
+        ? new Map<string, string>()
+        : await this.#whereReturnsLead(client, movements);
+      await acquireStockIdentityLocks(client, [
+        ...identities,
+        ...movements.flatMap((movement) => {
+          const itemId = leads.get(movement.itemId);
+          return itemId
+            ? [
+                stockIdentity(context, parsed.legalEntityId, {
+                  ...movement,
+                  itemId,
+                }),
+              ]
+            : [];
+        }),
+      ]);
       await acquirePostingRequestKeyLock(
         client,
         context,
@@ -1985,9 +2023,12 @@ export class PostgresInventoryPostingService {
         isUnitTransfer(posting) &&
         posting.unit.subject.effectiveAt === null
           ? await bookedInstant(client, booking.domainEventId)
-          : canonicalInstant(
-              this.recordedAtAuthority.currentInstant(),
-              'recordedAt authority',
+          : latest(
+              canonicalInstant(
+                this.recordedAtAuthority.currentInstant(),
+                'recordedAt authority',
+              ),
+              isMerge(posting) ? posting.merge.carry?.recordedAt : undefined,
             );
       if (isUnitTransfer(posting) && posting.unit.subject.effectiveAt === null)
         posting = {
@@ -1997,7 +2038,10 @@ export class PostgresInventoryPostingService {
       if (isMerge(posting))
         posting = {
           ...posting,
-          command: { ...posting.command, effectiveAt: recordedAt },
+          command: {
+            ...posting.command,
+            effectiveAt: latest(recordedAt, posting.merge.carry?.effectiveAt),
+          },
         };
       parsed = posting.command;
       const { effectiveAt } = parsed;
@@ -2203,6 +2247,9 @@ export class PostgresInventoryPostingService {
         ordered,
         posting.postingRole === 'return' ||
           (isUnitTransfer(posting) && posting.unit.subject.phase === 'back'),
+        isMerge(posting) && posting.merge.carry
+          ? new Map([[posting.merge.duplicateId, '']])
+          : leads,
       );
       if (
         isDocumentPosting(posting) &&
@@ -2833,11 +2880,20 @@ export class PostgresInventoryPostingService {
         result,
         action,
       );
-      if (isMerge(posting)) await posting.merge.archive(client);
+      if (isMerge(posting)) await posting.merge.archive?.(client);
+      if (within) return result;
+      if (leads.size)
+        await this.#carryOn(client, context, actorEnvelope, admission, {
+          posting,
+          ordered,
+          leads,
+        });
       await client.query('COMMIT');
       transactionOpen = false;
       return booking ? { ...result, booking } : result;
     } catch (error) {
+      // The return's own transaction answers, and rolls both back.
+      if (within) throw error;
       if (transactionOpen) {
         try {
           await client.query('ROLLBACK');
@@ -2899,15 +2955,155 @@ export class PostgresInventoryPostingService {
           )
         : refusal;
     } finally {
-      try {
-        await client.query('RESET ROLE');
-        await client.query('RESET ALL');
-      } finally {
-        client.release();
-      }
+      if (!within)
+        try {
+          await client.query('RESET ROLE');
+          await client.query('RESET ALL');
+        } finally {
+          client.release();
+        }
+    }
+  }
+
+  /** The part each returned item was merged into, along chains. Read before
+   * any lock, and judged again once the item rows are locked. */
+  async #whereReturnsLead(
+    client: PoolClient,
+    movements: readonly PlannedMovement[],
+  ): Promise<ReadonlyMap<string, string>> {
+    const items = movements
+      .filter((m) => m.reversalOfMovementId !== null && m.quantityScaled > 0n)
+      .map((m) => m.itemId);
+    if (!items.length) return new Map();
+    return mergedInto(
+      client,
+      this.registration.storageTarget,
+      this.#binding.item.entityId,
+      [...new Set(items)],
+      async (read) => {
+        await assumeModuleRole(client);
+        const result = await read();
+        await resetModuleRole(client);
+        return result;
+      },
+    );
+  }
+
+  /**
+   * MERGE-RECORDS-1: the return above landed on the old part exactly as it
+   * always does. Here, in the same transaction, a merge's own pair takes those
+   * goods and exactly what they cost on to the part that stayed. The kernel
+   * and the database judge it as any merge; the old part is at zero again.
+   */
+  async #carryOn(
+    client: PoolClient,
+    context: TrustedRequestContext,
+    actorEnvelope: TrustedActorEnvelope,
+    admission: PostingAdmission,
+    back: {
+      readonly leads: ReadonlyMap<string, string>;
+      readonly posting: ParsedPosting;
+      readonly ordered: readonly PlannedMovement[];
+    },
+  ): Promise<void> {
+    const { command } = back.posting;
+    const human =
+      actorEnvelope.actor.approvingHumanId ??
+      (actorEnvelope.actor.executionPrincipal.kind === 'HUMAN'
+        ? context.principalId
+        : null);
+    if (!human || !this.issuer) return approvalRequired();
+    const kernel = new PostgresInventoryPostingService(
+      this.pool,
+      { ...this.registration, capabilityId: INVENTORY_POSTING_CAPABILITY_ID },
+      this.recordedAtAuthority,
+      this.mintUuid,
+    );
+    // Again under the item's own lock: a part restored since keeps its goods.
+    const leads = await this.#whereReturnsLead(client, back.ordered);
+    for (const [duplicateId, keepId] of leads) {
+      if (back.leads.get(duplicateId) !== keepId) return stale();
+      await assumeModuleRole(client);
+      const plan = await planCarry(client, context, {
+        storage: this.registration.storageTarget,
+        releaseId: this.registration.releaseId,
+        entityId: this.#binding.item.entityId,
+        company: command.legalEntityId,
+        transactionId: command.transactionId,
+        operationId: isDocumentPosting(back.posting)
+          ? back.posting.request.operationId
+          : null,
+        duplicateId,
+        keepId,
+        movements: back.ordered,
+      });
+      await resetModuleRole(client);
+      const grantId = this.mintUuid();
+      await this.issuer.query(
+        'SELECT platform.inventory_attest_document($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb)',
+        [
+          grantId,
+          context.tenantId,
+          context.environmentId,
+          context.principalId,
+          human,
+          this.registration.releaseId,
+          admission.fence,
+          INVENTORY_POSTING_CAPABILITY_ID,
+          command.legalEntityId,
+          this.#binding.item.entityId,
+          duplicateId,
+          plan.revision,
+          plan.digest,
+          command.channel,
+          JSON.stringify(plan.reviewed),
+        ],
+      );
+      const request: MergeStockRequest = {
+        pointerId: admission.pointerId,
+        fence: admission.fence,
+        entityId: this.#binding.item.entityId,
+        duplicateId,
+        revision: plan.revision,
+        company: command.legalEntityId,
+        transactionId: plan.transactionId,
+        lines: plan.lines,
+        narrative: 'Came back under a part that was merged into this one',
+        digest: plan.digest,
+        costDigest: plan.costDigest,
+        // Its own action beside the return's, as a transaction seals each
+        // action's records once: the kernel's own name, which no role holds.
+        operationId: INVENTORY_POSTING_CAPABILITY_ID,
+        grantId,
+        humanId: human,
+        releaseId: this.registration.releaseId,
+        channel: command.channel,
+        idempotencyKey: plan.requestKey,
+        authorization: command.authorization,
+        reads: plan.reads,
+        costs: plan.costs,
+        carry: {
+          transactionId: command.transactionId,
+          effectiveAt: back.ordered[0]!.effectiveAt,
+          recordedAt: new Date(
+            Date.parse(back.ordered[0]!.recordedAt) + 1,
+          ).toISOString(),
+        },
+      };
+      await kernel.#post(
+        context,
+        actorEnvelope,
+        admission,
+        kernel.#mergePosting(request),
+        undefined,
+        client,
+      );
     }
   }
 }
+/** The later of two canonical instants. */
+const latest = (instant: string, other: string | undefined) =>
+  other !== undefined && other > instant ? other : instant;
 
 /** The person's own live grants on every record type the posting reads. */
 async function requireDocumentReads(
@@ -5034,6 +5230,8 @@ async function assertPostingMasters(
   legalEntityId: string,
   movements: readonly PlannedMovement[],
   storedReturn: boolean,
+  /** Parts merged away whose goods go on in this transaction. */
+  carried: ReadonlyMap<string, string>,
 ): Promise<void> {
   const itemIds = [
     ...new Set(movements.map((movement) => movement.itemId)),
@@ -5055,8 +5253,9 @@ async function assertPostingMasters(
   );
   // MERGE-RECORDS-1: stock never comes back under an item that was merged
   // away: it could not be issued, counted, merged or restored there.
+  // Goods that come back are carried on to the part that stayed.
   const archivedItems = items.rows
-    .filter((item) => item.archived)
+    .filter((item) => item.archived && !carried.has(item.itemId))
     .map((item) => item.itemId);
   if (
     archivedItems.length &&
@@ -5070,7 +5269,9 @@ async function assertPostingMasters(
     throw postingError('INVENTORY_ITEM_MERGED', ITEM_MERGED_SENTENCE);
   const checkedItems = new Map(
     items.rows
-      .filter((item) => storedReturn || !item.archived)
+      .filter(
+        (item) => storedReturn || !item.archived || carried.has(item.itemId),
+      )
       .map((item) => [item.itemId.toLowerCase(), item.baseUnit]),
   );
   const legal = await client.query<{ status: string }>(
@@ -5137,6 +5338,8 @@ function enforceReasonAndApproval(
   posting: ParsedPosting,
 ): void {
   if (isDocumentPosting(posting) || isUnitTransfer(posting)) return; // Declared stock operations spend their own reviewed grant.
+  // What is carried on follows a return that was admitted by its own rules.
+  if (isMerge(posting) && posting.merge.carry) return;
   const { command } = posting;
   const postingRole =
     isReceiptPosting(posting) || posting.postingRole === 'shipment'
@@ -7832,7 +8035,7 @@ function mergeFacts(
       m.sourceType !== 'documentStock' ||
       m.sourceId !== command.transactionId ||
       m.sourceRevision !== merge.revision ||
-      m.effectiveAt !== m.recordedAt ||
+      m.effectiveAt !== command.effectiveAt ||
       m.postingRole !== 'adjustment' ||
       m.reversalOfMovementId !== undefined
     )
@@ -11189,6 +11392,9 @@ async function persistAcceptedEvidence(
       isDocumentPosting(posting) ? posting.binding.block.state.to : 'posted',
     ),
     businessChange('recordedAt', null, result.recordedAt),
+    ...(isMerge(posting) && posting.merge.carry
+      ? [businessChange(MERGED_CARRY, null, posting.merge.carry.transactionId)]
+      : []),
     businessChange(
       'quantityDelta',
       null,

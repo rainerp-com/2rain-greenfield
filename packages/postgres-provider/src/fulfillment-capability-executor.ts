@@ -143,6 +143,8 @@ class FulfillmentCapabilityExecutor implements RegisteredCapabilityOperationExec
         storageTargetContentHash: storageContentHash,
       },
       { currentInstant: context.currentInstant },
+      undefined,
+      context.approvalPool,
     );
   }
 

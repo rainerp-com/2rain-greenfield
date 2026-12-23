@@ -32,6 +32,7 @@ import {
   MERGED_INTO,
   MERGED_STOCK,
   activeMerge,
+  carriedOn,
   finalTargets,
   readMergeDocuments,
   standingMerges,
@@ -10217,12 +10218,15 @@ async function requireNoMergedStock(
   const documents = await asTrustedRuntimeLogin(client, () =>
     readMergeDocuments(client, entity.entityId, recordId),
   );
-  const [merged] = await standingMerges(
-    client,
-    entity,
-    documents.filter((document) => document.stockTransactionId !== null),
-  );
-  if (merged)
+  const [merged] = await standingMerges(client, entity, documents);
+  if (
+    merged &&
+    (merged.stockTransactionId !== null ||
+      // Goods that came back since went on to the record that stayed.
+      (await asTrustedRuntimeLogin(client, () =>
+        carriedOn(client, entity.entityId, recordId, merged.revision),
+      )))
+  )
     throw failure(
       'MODULE_MERGE_STOCK_MOVED',
       'This record was merged and its stock moved to the record that stayed, so it cannot be restored.',

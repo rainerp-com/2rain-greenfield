@@ -14,6 +14,8 @@ import {
   type ChargeSoFar,
   type ChargesSoFar,
 } from '../../canonical-model/src/billing-running-charge.js';
+import { upcomingCharge } from '../../domain/src/billing/arrears.js';
+import { compileRatePlan } from '../../domain/src/billing/terms.js';
 import { RUNNING_CHARGE_PAGE_LIMIT } from '../../canonical-model/src/surface-list.js';
 import {
   trustedContextForRequestRuntimeView,
@@ -415,6 +417,10 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
               r.plan.schedule.kind === 'onServiceEnd' &&
               !r.due?.cycle &&
               r.coverage.chargeSets.length === 0,
+            upcoming: upcomingCharge(
+              compileRatePlan(r.plan).plan,
+              r.reviewed.evidence,
+            ),
           })),
         );
       } catch (error) {

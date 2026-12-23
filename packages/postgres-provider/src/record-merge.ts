@@ -12,6 +12,7 @@ import {
   SEMANTIC_OPERATION_POLICY_EVALUATOR_VERSION,
   SEMANTIC_OPERATION_REQUEST_VERSION,
   parsePinnedOperationCatalog,
+  requiresIssueReview,
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
@@ -39,11 +40,13 @@ import { ALIKE_GROUPS, readAlikeGroups } from './record-merge-alike.js';
 import { receivesWithoutBills } from './record-merge-owed.js';
 import { lockForMerge } from './record-merge-lock.js';
 import {
-  finishedReferences,
+  eachOnce,
+  finishedFamilies,
   judgeOwn,
   openReferences,
+  type FamilyRow,
   type MergeRelease,
-  type FinishedReference,
+  type OpenReason,
   type OpenReference,
   type OwnLines,
 } from './record-merge-references.js';
@@ -54,8 +57,8 @@ import {
   type MergeDocument,
   type MergeEntity,
 } from './record-merge-state.js';
+import { mergePairs } from './record-merge-carry.js';
 import {
-  mergePairs,
   readMergeStock,
   type MergeStockGuard,
   type MergeStockPlan,
@@ -79,7 +82,10 @@ export interface MergeBlockerGroup {
   readonly entityId: string;
   readonly count: number;
   /** Records of this type the person may open, the first few. */
-  readonly shown: readonly MergeSide[];
+  readonly shown: readonly (MergeSide & {
+    /** What is open on a record that its own stage calls finished. */
+    readonly why?: readonly OpenReason[];
+  })[];
 }
 /** What the database itself refuses, in a closed set of codes. */
 export type MergeGuard =
@@ -90,6 +96,7 @@ export type MergeGuard =
   | 'connection'
   | 'agreedPrices'
   | 'stockRight'
+  | 'stockReviewed'
   | 'chargesUnread'
   | MergeStockGuard;
 export type MergeRefusal =
@@ -249,10 +256,9 @@ async function databaseGuard(
   client: PoolClient,
   entityId: string,
   recordId: string,
-  merging = true,
 ): Promise<readonly MergeGuard[]> {
   await client.query("SELECT set_config('north_star.merging_record',$1,true)", [
-    merging ? recordId : '',
+    recordId,
   ]);
   await client.query('SAVEPOINT merge_guard');
   try {
@@ -271,6 +277,47 @@ async function databaseGuard(
   }
 }
 
+/**
+ * What the booking engine, the clock and the customer links still hold on
+ * records that are finished by their stage, asked in one statement of the
+ * same database guard the archive runs through.
+ */
+async function liveOn(
+  client: PoolClient,
+  rows: readonly FamilyRow[],
+): Promise<readonly OpenReference[]> {
+  if (!rows.length) return [];
+  const name = (value: string) =>
+    client.query("SELECT set_config('north_star.merging_names',$1,true)", [
+      value,
+    ]);
+  await client.query('SAVEPOINT merge_names');
+  try {
+    await name(
+      JSON.stringify(rows.map((r) => ({ e: r.entityId, r: r.recordId }))),
+    );
+    // No record of its own: only the names are asked.
+    await client.query(
+      "SELECT north_star_internal.require_record_archivable('','00000000-0000-0000-0000-000000000000')",
+    );
+    await name('');
+    await client.query('RELEASE SAVEPOINT merge_names');
+    return [];
+  } catch (error) {
+    if (!(error instanceof Error) || error.message !== 'merge.namedLive')
+      throw error;
+    await client.query('ROLLBACK TO SAVEPOINT merge_names');
+    await client.query('RELEASE SAVEPOINT merge_names');
+    const holders = new Map(rows.map((r) => [r.recordId, r.holder]));
+    return (
+      JSON.parse((error as Error & { detail: string }).detail) as {
+        readonly r: string;
+        readonly why: OpenReason['kind'];
+      }[]
+    ).map(({ r, why }) => ({ ...holders.get(r)!, why: [{ kind: why }] }));
+  }
+}
+
 interface MergePlan {
   readonly refusal: MergeRefusal | null;
   readonly company: string | null;
@@ -280,8 +327,9 @@ interface MergePlan {
   readonly guards: readonly MergeGuard[];
   readonly stock: MergeStockPlan | null;
   readonly laterReturns: boolean;
-  /** Its own id, then its lines'. */
-  readonly ids: readonly string[];
+  /** The duplicate and every finished record that names it, with their
+   * lines: what a price rule may still charge. */
+  readonly finished: readonly FamilyRow[];
   readonly lines: readonly OwnLines[];
 }
 
@@ -320,7 +368,11 @@ async function readPlan(
   const judged = refusal === null;
   const own = judged
     ? await judgeOwn(client, release, entity, pair.duplicateId)
-    : { open: false, ids: [], lines: [] };
+    : { open: false, ids: [], family: [], lines: [] };
+  const named = judged
+    ? await finishedFamilies(client, release, entity, own.ids)
+    : { rows: [], more: [] };
+  const finished = [...own.family, ...named.rows];
   const stock = judged
     ? await readMergeStock(
         client,
@@ -348,6 +400,13 @@ async function readPlan(
               ]
             : []),
           ...(await openReferences(client, release, entity, own.ids)),
+          ...named.more,
+          // A booking or a clock on the duplicate itself is the guard's.
+          ...(await liveOn(client, finished)).filter(
+            (one) =>
+              one.recordId !== pair.duplicateId ||
+              one.why?.some((why) => why.kind === 'link'),
+          ),
           ...stock!.open,
         ]
       : [],
@@ -359,7 +418,7 @@ async function readPlan(
       : [],
     stock: stock?.plan ?? null,
     laterReturns: stock?.laterReturns ?? false,
-    ids: own.ids,
+    finished,
     lines: own.lines,
   };
 }
@@ -598,13 +657,12 @@ export function createRecordMergeGateway(options: {
 
   /**
    * Records in their last stage that a price rule bills by time: whether all
-   * of it is on an invoice is the billing engine's own answer, read as this
-   * person. A record it cannot answer for is not finished.
+   * of it is on an invoice, and whether time alone can still add to it, is the
+   * billing engine's own answer, read as this person. A record it cannot
+   * answer for is not finished.
    */
   const unbilledTime = async (
     view: RequestRuntimeView,
-    release: MergeRelease,
-    entity: MergeEntity,
     pair: MergePair,
     plan: MergePlan,
   ): Promise<{
@@ -613,49 +671,34 @@ export function createRecordMergeGateway(options: {
   }> => {
     const quoteOf = (entityId: string) =>
       options.charges.quoteFor(view, entityId);
-    const finished = await read(view, (client) =>
-      withModuleRuntimeRole(client, () =>
-        finishedReferences(
-          client,
-          release,
-          entity,
-          plan.ids,
-          (entityId) => quoteOf(entityId) !== null,
-          CHARGED_RECORDS + 1,
-        ),
-      ),
+    // The duplicate's own stage already says that it is open.
+    const own = plan.open.some(
+      (one) => one.recordId === pair.duplicateId && !one.why,
     );
-    const own = plan.open.some((one) => one.recordId === pair.duplicateId);
-    const asked: FinishedReference[] = [
-      ...(!own && quoteOf(pair.entityId) !== null
-        ? [
-            {
-              entityId: pair.entityId,
-              recordId: pair.duplicateId,
-              company: plan.company,
-              revision: Number(plan.duplicate!.revision),
-            },
-          ]
-        : []),
-      ...finished,
-    ];
+    const asked = plan.finished.filter(
+      (row) =>
+        quoteOf(row.entityId) !== null &&
+        !(own && row.holder.recordId === pair.duplicateId),
+    );
     // More than can be worked out in one look are not known to be billed.
-    const open: OpenReference[] = asked.slice(CHARGED_RECORDS);
+    const open: OpenReference[] = asked
+      .slice(CHARGED_RECORDS)
+      .map(({ holder }) => ({ ...holder, why: [{ kind: 'unknown' }] }));
     let unread = false;
-    const pages = new Map<string, FinishedReference[][]>();
+    const pages = new Map<string, FamilyRow[][]>();
     for (const one of asked.slice(0, CHARGED_RECORDS)) {
-      const key = one.entityId + ' ' + (one.company ?? '');
+      const key = one.entityId + ' ' + (one.holder.company ?? '');
       const list = pages.get(key) ?? [[]];
       if (list.at(-1)!.length === RUNNING_CHARGE_PAGE_LIMIT) list.push([]);
       list.at(-1)!.push(one);
       pages.set(key, list);
     }
     for (const page of [...pages.values()].flat()) {
-      const { entityId, company } = page[0]!;
+      const { entityId, holder } = page[0]!;
       const answer = await options.charges.read(view, {
         quoteQueryId: quoteOf(entityId)!,
         records: page,
-        company,
+        company: holder.company,
       });
       if (answer.status === 'withheld') {
         unread = true;
@@ -663,26 +706,23 @@ export function createRecordMergeGateway(options: {
       }
       for (const one of page) {
         const cell = answer.cells[one.recordId];
-        if (
-          cell?.status === 'charge' &&
-          /^0+(?:\.0+)?$/u.test(cell.unbilled) &&
-          !(cell.atEnd !== null && (await stillOut(view, one)))
-        )
-          continue;
-        open.push(one);
+        const why: OpenReason[] =
+          cell?.status !== 'charge'
+            ? [{ kind: 'unknown' }]
+            : [
+                ...(/^0+(?:\.0+)?$/u.test(cell.unbilled)
+                  ? []
+                  : [{ kind: 'unbilled' as const }]),
+                // Nothing due YET is not billed: time still runs.
+                ...(cell.running
+                  ? [{ kind: 'runs' as const, day: cell.running.nextBill }]
+                  : []),
+              ];
+        if (why.length) open.push({ ...one.holder, why });
       }
     }
     return { open, guards: unread ? ['chargesUnread'] : [] };
   };
-  /** A rule billed when the time ends has nothing due before that end. */
-  const stillOut = (view: RequestRuntimeView, one: OpenReference) =>
-    read(view, (client) =>
-      withModuleRuntimeRole(client, async () =>
-        (
-          await databaseGuard(client, one.entityId, one.recordId, false)
-        ).includes('booking'),
-      ),
-    );
 
   const preview = async (
     view: RequestRuntimeView,
@@ -740,9 +780,11 @@ export function createRecordMergeGateway(options: {
           stock.company,
         )) !== 'eligible')
         ? [...plan.guards, 'stockRight']
-        : plan.guards;
-    const time = await unbilledTime(view, release, type.entity, pair, plan);
-    const open = [...plan.open, ...time.open];
+        : right && requiresIssueReview(view, right.operation.operationId)
+          ? [...plan.guards, 'stockReviewed']
+          : plan.guards;
+    const time = await unbilledTime(view, pair, plan);
+    const open = eachOnce([...plan.open, ...time.open]);
     const blocked = open.length > 0 || guards.length + time.guards.length > 0;
     const typeLabels = new Map<string, string>(
       (release.definition as V6NormalizedApplicationPackage).entities.map(
@@ -808,7 +850,7 @@ export function createRecordMergeGateway(options: {
     const definition = release.definition as V6NormalizedApplicationPackage;
     const groups: MergeBlockerGroup[] = [];
     for (const [entityId, records] of byType) {
-      const shown: MergeSide[] = [];
+      const shown: MergeBlockerGroup['shown'][number][] = [];
       for (const one of records.slice(0, SHOWN)) {
         const label = (
           await readRecordLabels(
@@ -823,7 +865,11 @@ export function createRecordMergeGateway(options: {
           )
         ).get(one.recordId)!;
         if (label !== UNOPENABLE_RECORD)
-          shown.push({ recordId: one.recordId, label });
+          shown.push({
+            recordId: one.recordId,
+            label,
+            ...(one.why && { why: one.why }),
+          });
       }
       groups.push({
         entityId,

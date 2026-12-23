@@ -159,6 +159,51 @@ export function dueAdvanceCycles(
   );
 }
 
+/** MERGE-RECORDS-1: may time that is still to pass bring a charge under this
+ * plan? Null once the service has ended by the review instant: all it owes is
+ * due by then. Otherwise the civil day of the next bill, or no day when that
+ * waits for an end nobody knows yet. `evidence` is what the review left, so
+ * its service end is the one actual use set; cycles are the review's own. */
+export function upcomingCharge(
+  plan: Pick<BillingPlan, 'schedule' | 'components'>,
+  evidence: Pick<
+    BillingQuoteEvidence,
+    'zone' | 'anchor' | 'asOf' | 'serviceEnd'
+  >,
+): { readonly day: string | null } | null {
+  const asOf = instant(evidence.asOf);
+  const anchor = instant(evidence.anchor);
+  const end =
+    evidence.serviceEnd === null ? null : instant(evidence.serviceEnd);
+  if (end !== null && end <= asOf) return null;
+  const calendar = new BillingCalendar(anchor, evidence.zone);
+  // The first instant after now at which a cycle of this cadence turns.
+  const turns = (cadence: BillingPlan['schedule'], advance: boolean) => {
+    if (cadence.kind === 'onServiceEnd') return end;
+    if (advance && anchor > asOf) return anchor;
+    const next = occurrences(
+      calendar,
+      cadence,
+      Math.max(asOf, anchor) + 1,
+      null,
+    ).at(-1)!.fullEnd;
+    return end === null ? next : Math.min(next, end);
+  };
+  const next = [
+    turns(plan.schedule, plan.components.some(isAdvanceTime)),
+    ...plan.components.flatMap((c) =>
+      isAdvanceFee(c) ? [turns(c.occurrence.cadence, true)] : [],
+    ),
+  ].filter((at) => at !== null);
+  return {
+    day: next.length
+      ? new Intl.DateTimeFormat('en-CA', { timeZone: evidence.zone }).format(
+          Math.min(...next),
+        )
+      : null,
+  };
+}
+
 /** With service-use evidence, actual use first sets the service end, the
  * due cycle follows, then the engagement supplies the actual coverage. An
  * advance fee is due for each opened cycle even before any cycle closes. */

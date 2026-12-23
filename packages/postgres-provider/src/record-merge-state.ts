@@ -13,6 +13,10 @@ export const MERGED_INTO = 'mergedInto';
 /** The stock posting of the same transaction, when stock moved with it. */
 export const MERGED_STOCK = 'mergedStock';
 
+/** On a posting that carried returned goods on from a part merged away: the
+ * return it followed. Its document names the part at its archived revision. */
+export const MERGED_CARRY = 'mergedCarry';
+
 export type MergeEntity = StorageTargetPayloadV1['entities'][number];
 
 /**
@@ -139,4 +143,40 @@ export function finalTargets(
       return [source, target];
     }),
   );
+}
+
+/** Where each of `ids` that is merged away leads. Called as the runtime login,
+ * which alone reads the archive documents; `asModule` reads the records. */
+export async function mergedInto(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entityId: string,
+  ids: readonly string[],
+  asModule: <T>(read: () => Promise<T>) => Promise<T>,
+): Promise<ReadonlyMap<string, string>> {
+  const entity = storage.entities.find((e) => e.entityId === entityId);
+  if (!entity || !(await readMergedRecords(client, ids)).length)
+    return new Map();
+  const documents = await readMergeDocuments(client, entityId);
+  const targets = finalTargets(
+    await asModule(() => standingMerges(client, entity, documents)),
+  );
+  return new Map([...targets].filter(([source]) => ids.includes(source)));
+}
+
+/** Did goods that came back under this record go on to the one it was merged
+ * into? Read as the runtime login; the record is archived at `revision`. */
+export async function carriedOn(
+  client: PoolClient,
+  entityId: string,
+  recordId: string,
+  revision: string,
+): Promise<boolean> {
+  const { rowCount } = await client.query(
+    `SELECT 1 FROM platform.trust_business_change_documents d
+      WHERE (d.record_type,d.record_id,d.revision)=($1,$2,$3)
+        AND d.changes @> $4::jsonb LIMIT 1`,
+    [entityId, recordId, revision, JSON.stringify([{ fieldId: MERGED_CARRY }])],
+  );
+  return !!rowCount;
 }

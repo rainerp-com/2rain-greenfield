@@ -1,6 +1,5 @@
 import type { PoolClient } from 'pg';
 
-import { canonicalizeAndHash } from '@north-star/canonical-model';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import { orderStockFieldId } from '../../canonical-model/src/order-action.js';
 import { readMergeCosts } from './document-stock-cost-inputs.js';
@@ -13,10 +12,18 @@ import {
   fraction,
   neg,
   zero,
-  type CostMovement,
   type Fraction,
 } from './inventory-valuation.js';
 import { uuidV5 } from './linked-step-runner.js';
+import {
+  costedActions,
+  mergeLineDigest,
+  mergeLines,
+  mergePairs,
+  proposedAt,
+  type MergeCostDependencies,
+  type MergeStockLine,
+} from './record-merge-carry.js';
 import {
   openReferenceSql,
   type MergeRelease,
@@ -39,16 +46,6 @@ export type MergeStockGuard =
   | 'stockValue'
   | 'stockCurrency';
 
-export interface MergeStockLine {
-  readonly id: string;
-  readonly transactionLineId: string;
-  readonly itemId: string;
-  readonly locationId: string;
-  readonly unitId: string;
-  /** Signed, exact. */
-  readonly quantity: string;
-}
-
 export interface MergeStockPlan {
   readonly company: string;
   readonly transactionId: string;
@@ -66,7 +63,6 @@ export interface MergeStockPlan {
   readonly values: readonly string[];
   readonly uncosted: string;
 }
-export type MergeCostDependencies = Parameters<typeof readMergeCosts>[3];
 
 export interface MergeStockReading {
   readonly guards: readonly MergeStockGuard[];
@@ -194,42 +190,6 @@ const GUARD_OF: Readonly<Record<string, MergeStockGuard>> = {
   INVENTORY_STOCK_ACTION_NOT_ENABLED: 'stockCost',
 };
 
-/** The reviewed movements of a plan, at one instant, for the cost book. */
-const proposedAt = (
-  transactionId: string,
-  lines: readonly MergeStockLine[],
-  instant: string,
-): CostMovement[] =>
-  lines.map((line) => ({
-    id: line.id,
-    item: line.itemId,
-    unit: line.unitId,
-    quantity: line.quantity,
-    effectiveAt: instant,
-    recordedAt: instant,
-    sourceType: 'documentStock',
-    sourceId: transactionId,
-    sourceLine: line.id,
-    role: 'adjustment',
-    reversal: null,
-  }));
-
-/** The line that enters, to the line it left: the same location. */
-export function mergePairs(
-  lines: readonly MergeStockLine[],
-): ReadonlyMap<string, string> {
-  const out = new Map(
-    lines
-      .filter((l) => l.quantity.startsWith('-'))
-      .map((l) => [l.locationId, l.id]),
-  );
-  return new Map(
-    lines
-      .filter((l) => !l.quantity.startsWith('-'))
-      .map((l) => [l.id, out.get(l.locationId)!]),
-  );
-}
-
 /** The value the lines out of the duplicate give up, by currency. */
 function valuesOf(
   lines: readonly MergeStockLine[],
@@ -341,31 +301,19 @@ export async function readMergeStock(
       }))
     : [];
   const transactionId = uuidV5(pair.duplicateId, 'merge|' + company);
-  const lines = held.flatMap((h) => {
-    const line = (side: 'out' | 'in', itemId: string): MergeStockLine => {
-      const name = [pair.keepId, company, h.location, side].join('|');
-      return {
-        id: uuidV5(pair.duplicateId, 'line|' + name),
-        transactionLineId: uuidV5(pair.duplicateId, 'companion|' + name),
-        itemId,
-        locationId: h.location,
-        unitId: h.unit,
-        quantity:
-          (side === 'out' ? '-' : '') + display(exact(h.quantity), 18, true),
-      };
-    };
-    return [line('out', pair.duplicateId), line('in', pair.keepId)];
-  });
-  const now = new Date().toISOString();
-  const actions = (release.storage.documentStock?.operations ?? []).filter(
-    (op) => op.block.costing === 'movingAverage',
+  const lines = mergeLines(
+    pair.duplicateId,
+    [pair.keepId, company],
+    pair,
+    held.map((h) => ({ ...h, quantity: exact(h.quantity) })),
   );
-  for (const action of actions) {
-    const { rows } = await client.query<{ readable: boolean }>(
-      'SELECT north_star_internal.inventory_book_history($1,$2,$3) IS NOT NULL AS readable',
-      [action.operationId, company, releaseId],
-    );
-    if (!rows[0]?.readable) continue;
+  const now = new Date().toISOString();
+  for (const action of await costedActions(
+    client,
+    release.storage,
+    company,
+    releaseId,
+  )) {
     try {
       const priced = await readMergeCosts(
         client,
@@ -386,13 +334,7 @@ export async function readMergeStock(
           transactionId,
           unitId: held[0]!.unit,
           lines,
-          digest: canonicalizeAndHash({
-            schema: 'northstar.record-merge-stock/v1',
-            company,
-            duplicateId: pair.duplicateId,
-            keepId: pair.keepId,
-            lines,
-          }).contentHash,
+          digest: mergeLineDigest(company, pair, lines),
           costDigest: priced.digest,
           figuresDigest: priced.figuresDigest,
           stockJournal: priced.stockJournal,
