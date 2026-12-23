@@ -214,7 +214,11 @@ test('an action also makes drafts and runs the person’s own clock', async (t) 
             );
             assert.match(shown.html, /120\.00/u);
             assert.match(shown.html, /30\.50/u);
-            assert.deepEqual(await s.billed(), [], 'the review drafted a bill');
+            assert.deepEqual(
+              await s.billed('S6'),
+              [],
+              'the review drafted a bill',
+            );
             const prepared = await s.review(FINISH, id);
             const key = randomUUID();
             for (const time of ['first', 'second'])
@@ -223,15 +227,15 @@ test('an action also makes drafts and runs the person’s own clock', async (t) 
                 'done',
                 time,
               );
-            assert.deepEqual(await s.billed(), [
+            assert.deepEqual(await s.billed('S6'), [
               {
                 amount: '120',
-                part: 'Part 1',
+                part: 'S6 1',
                 state: 'northstar.app:state.custom_invoice_draft',
               },
               {
                 amount: '30.5',
-                part: 'Part 2',
+                part: 'S6 2',
                 state: 'northstar.app:state.custom_invoice_draft',
               },
             ]);

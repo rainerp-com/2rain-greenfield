@@ -174,15 +174,27 @@ export async function stepActionsWorld(
      VALUES ($1,$2,$3,$4,'Ana','ana@example.test','active') ON CONFLICT DO NOTHING`,
     [tenantId, environmentId, principalId, randomBytes(32)],
   );
-  const seededParty = (
-    await pool.query<{ record_id: string }>(
-      `SELECT record_id::text FROM ${w.table(ent('party').replace('custom_', ''))} LIMIT 1`,
-    )
-  ).rows[0]!.record_id;
+  const worker = randomUUID();
+  await w.world.invoke('party_create', {
+    recordId: worker,
+    values: {
+      'northstar.app:field.party_name': 'Ana, worker',
+      'northstar.app:field.party_number': `W-${worker.slice(0, 8)}`,
+    },
+    relations: {},
+  });
+  await w.world.invoke('party_role_create', {
+    recordId: randomUUID(),
+    values: {
+      'northstar.app:field.party_role_kind': 'northstar.app:option.worker',
+      'northstar.app:field.party_role_status': 'northstar.app:option.active',
+    },
+    relations: { 'northstar.app:relation.party_role_party': worker },
+  });
   await pool.query(
     `INSERT INTO platform.staff_record_links(tenant_id,environment_id,principal_id,entity_id,record_id,linked_by)
      VALUES($1,$2,$3,'northstar.app:entity.party',$4,$3)`,
-    [tenantId, environmentId, principalId, seededParty],
+    [tenantId, environmentId, principalId, worker],
   );
 
   const review = (operationId: string, recordId: string): Promise<Prepared> =>
@@ -277,7 +289,7 @@ export async function stepActionsWorld(
         legalEntityId: COMPANY,
         values: {
           [b.field('work_order_lines_line_number')]: String(index + 1),
-          [b.field('work_order_lines_part')]: `Part ${String(index + 1)}`,
+          [b.field('work_order_lines_part')]: `${name} ${String(index + 1)}`,
           [b.field('work_order_lines_amount')]: amount,
           [b.field('work_order_lines_done_on')]: new Date()
             .toISOString()
@@ -287,8 +299,8 @@ export async function stepActionsWorld(
       });
     return recordId;
   };
-  /** Every invoice line there is, its amount and its invoice's stage. */
-  const billed = async () =>
+  /** The invoice lines of one work order, and their invoice's stage. */
+  const billed = async (name: string) =>
     (
       await pool.query<{ amount: string; state: string; part: string }>(
         `SELECT trim_scale(l.${w.column(b.invoiceLines, b.field('invoice_lines_amount'))})::text AS amount,
@@ -296,7 +308,9 @@ export async function stepActionsWorld(
                 i.${w.column(b.invoice, 'northstar.app:derived_state_field.machine.custom_invoice')} AS state
            FROM ${w.table(b.invoiceLines)} l JOIN ${w.table(b.invoice)} i
              ON i.record_id=l.${w.relation(b.invoiceLinesParent)}
-          WHERE l.archived_at IS NULL ORDER BY 1`,
+          WHERE l.archived_at IS NULL
+            AND l.${w.column(b.invoiceLines, b.field('invoice_lines_item'))} LIKE $1 ORDER BY 1`,
+        [`${name} %`],
       )
     ).rows;
   /** The confirmation page a person gets when they press an action. */
@@ -345,6 +359,5 @@ export async function stepActionsWorld(
     workOrder,
     billed,
     page,
-    seededParty,
   };
 }
