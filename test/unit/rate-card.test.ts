@@ -33,6 +33,7 @@ import {
   type TimePriceUnit,
 } from '../../packages/customization/src/index.js';
 import {
+  CALENDAR_MONTH_WORDS,
   EACH_PERIOD_WORDS,
   PRICE_LENGTH_WORDS,
   PRICING_WINDOW_WORDS,
@@ -712,6 +713,52 @@ test('the approver and the assistant read the same words about the pricing windo
         PRICING_WINDOW_WORDS[window],
       ),
     );
+});
+
+test('billing by calendar month is offered, and form, preview, approver and assistant say the same', () => {
+  for (const also of [[], ['day', 'week']] as const) {
+    const choice = rule({ unit: 'month', also, schedule: 'calendarMonth' });
+    const drafted = stored(
+      first.authored,
+      draftPriceRule(first.authored, choice),
+    );
+    assert.deepEqual(pricePlan(choice).schedule, {
+      kind: 'calendarMonth',
+      boundaryMinutes: 0,
+    });
+    const preview = priceRuleSentences(first.authored, choice).join('\n');
+    assert.match(preview, /billed: every calendar month, on its first day\./u);
+    const { text } = renderReleaseDiff({
+      diff: { changes: [] },
+      storage: [],
+      from: normalizeApplicationPackage(first.authored),
+      to: normalizeApplicationPackage(drafted.authored),
+    } as never);
+    for (const [who, said] of [
+      ['preview', preview],
+      ['approver', text],
+      ['assistant', DRAFTER_KINDS.addRatePlanVersion.guidance],
+    ] as const)
+      assert.ok(
+        said.includes(CALENDAR_MONTH_WORDS),
+        `the ${who} does not read how a calendar month is billed`,
+      );
+    const posted = { kind: 'priceRule' as const, ...choice };
+    if (also.length)
+      assert.deepEqual(
+        staffDesignChoice({
+          previewBase: 'a'.repeat(64),
+          ...Object.fromEntries(staffDesignControls(posted)),
+        }),
+        posted,
+      );
+  }
+  // A rule billed another way reads none of it.
+  assert.ok(
+    !priceRuleSentences(first.authored, rule({ schedule: 'month' }))
+      .join('\n')
+      .includes(CALENDAR_MONTH_WORDS),
+  );
 });
 
 test('the posted ticks round-trip, and only a tick is one', () => {

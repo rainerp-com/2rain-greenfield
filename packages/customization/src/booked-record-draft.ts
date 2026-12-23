@@ -50,6 +50,7 @@ import {
   type StockLinkNames,
 } from './stocked-booking-draft.js';
 import {
+  CALENDAR_MONTH_WORDS,
   EACH_PERIOD_WORDS,
   PRICE_LENGTH_WORDS,
   PRICE_REACHED_WORDS,
@@ -190,6 +191,7 @@ export const PRICE_SCHEDULES = [
   'days7',
   'days28',
   'month',
+  'calendarMonth',
 ] as const;
 export type PriceSchedule = (typeof PRICE_SCHEDULES)[number];
 export const isPriceSchedule = (value: unknown): value is PriceSchedule =>
@@ -201,6 +203,7 @@ export const PRICE_SCHEDULE_WORDS: Record<PriceSchedule, string> = {
   days7: 'Every 7 days from the start',
   days28: 'Every 28 days from the start',
   month: 'Every month from the start',
+  calendarMonth: 'Every calendar month, on its first day',
 };
 const SCHEDULES = {
   end: { kind: 'onServiceEnd' },
@@ -208,6 +211,8 @@ const SCHEDULES = {
   days7: { kind: 'fixedDays', days: 7 },
   days28: { kind: 'fixedDays', days: 28 },
   month: { kind: 'anniversary', months: 1 },
+  // FORM-GAPS-1: cut at midnight, in the rule's own time zone.
+  calendarMonth: { kind: 'calendarMonth', boundaryMinutes: 0 },
 } as const satisfies Record<PriceSchedule, object>;
 
 export const EARLY_RETURNS = ['actualEnd', 'agreedEnd'] as const;
@@ -1259,6 +1264,9 @@ export function priceRuleSentences(
       : []),
     `When it is billed: ${PRICE_SCHEDULE_WORDS[choice.schedule].toLowerCase()}. Days are counted in ${choice.zone.trim()}.`,
     ...(choice.schedule === 'days28Reached' ? [PRICE_REACHED_WORDS] : []),
+    ...(choice.schedule === 'calendarMonth' && !fee
+      ? [CALENDAR_MONTH_WORDS]
+      : []),
     'newLabel' in choice.invoice
       ? `Create ${invoice} with number prefix ${choice.invoice.prefix}. Issuing it debits receivables and credits revenue.`
       : `Its charges go onto a draft ${invoice}.`,

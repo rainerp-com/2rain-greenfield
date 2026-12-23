@@ -25,7 +25,8 @@ export const SETS: readonly Prices[] = [
   { hour: 25, week: 400 },
   FOUR,
 ];
-type Schedule = 'end' | 'days7' | 'days28' | 'days28Reached' | 'month';
+type Schedule =
+  'end' | 'days7' | 'days28' | 'days28Reached' | 'month' | 'calendarMonth';
 
 const compiled = new Map<string, ReturnType<typeof compileRatePlan>>();
 export function planFor(

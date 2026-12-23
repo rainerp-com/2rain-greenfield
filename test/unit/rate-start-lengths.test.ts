@@ -83,7 +83,12 @@ test('billed every 7 days, every 28 days, monthly or at once: the same total', (
         );
         const use = { prices, agreed, out, back: out + days * DAY + n * HOUR };
         const whole = total(use);
-        for (const schedule of ['days7', 'days28', 'month'] as const) {
+        for (const schedule of [
+          'days7',
+          'days28',
+          'month',
+          'calendarMonth',
+        ] as const) {
           const pieces = inPieces({ ...use, schedule });
           bills += pieces.length;
           assert.equal(

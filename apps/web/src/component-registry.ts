@@ -329,6 +329,7 @@ import {
   type PriceRuleTarget,
 } from '../../../packages/customization/src/booked-record-draft.js';
 import {
+  CALENDAR_MONTH_WORDS,
   EACH_PERIOD_WORDS,
   PRICE_LENGTH_WORDS,
   PRICE_REACHED_WORDS,
@@ -2752,7 +2753,7 @@ function priceRuleForm(
         ),
       ],
       values.designSchedule,
-    )}</select></label><p>${escapeHtml(PRICE_REACHED_WORDS)}</p>` +
+    )}</select></label><p>${escapeHtml(PRICE_REACHED_WORDS)}</p><p>${escapeHtml(CALENDAR_MONTH_WORDS)}</p>` +
     pick('Who pays', 'designCustomer', rule.customers) +
     pick('Record currency', 'designCurrencyField', rule.currencies) +
     pick(
