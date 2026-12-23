@@ -375,10 +375,11 @@ export function composeHires(
   };
   for (const type of types) if (!type.later) bindAhead(type);
   const first = members;
+  const before = authored;
   members = [];
   for (const rule of later) add(draftPriceRule(authored, rule));
   for (const type of types) if (type.later) bindAhead(type);
-  return { first, second: members, authored };
+  return { first, second: members, before, authored };
 }
 type Database = Parameters<Parameters<typeof withEphemeralPostgres>[1]>[0];
 /** The application with these rules live; `types[0]` brings the invoice.
@@ -436,14 +437,25 @@ async function openHires(
     await startClock(new Date());
     /** The later rules rolled back and made again under their names. The clock
      * is no table of a release, so it is put away meanwhile. */
-    const remake = async (types: readonly HireRule[]) => {
+    const rollBack = async () => {
       const { rows } = await pool.query<{ instant: Date }>(
         'SELECT instant FROM public.booking_test_clock',
       );
       await pool.query('DROP TABLE public.booking_test_clock');
       assert.equal((await opened.service.rollback()).status, 'rolledBack');
+      await startClock(rows[0]!.instant);
+    };
+    const makeAgain = async (types: readonly HireRule[]) => {
+      const { rows } = await pool.query<{ instant: Date }>(
+        'SELECT instant FROM public.booking_test_clock',
+      );
+      await pool.query('DROP TABLE public.booking_test_clock');
       await ship(drafts(types).second);
       await startClock(rows[0]!.instant);
+    };
+    const remake = async (types: readonly HireRule[]) => {
+      await rollBack();
+      await makeAgain(types);
     };
     await pool.query(
       'CREATE OR REPLACE FUNCTION north_star_internal.booking_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT instant FROM public.booking_test_clock $$',
@@ -893,6 +905,8 @@ async function openHires(
       review,
       tables,
       billed,
+      rollBack,
+      makeAgain,
       remake,
       close,
     };

@@ -336,6 +336,8 @@ function aheadSteps({ pool, world, hire, customer }: Hires, books: Books) {
 export interface AheadWorld extends ReturnType<typeof aheadSteps> {
   readonly hires: Hires;
   readonly books: Books;
+  /** Publishes the prices again, for a rule made again. */
+  readonly publish: (version: string) => Promise<void>;
 }
 export const withAheadHires = (
   name: string,
@@ -349,52 +351,55 @@ export const withAheadHires = (
     false,
     async (hires) => {
       const { pool, world, hire, app } = hires;
-      const plan = await app.runtime.entry.run(
-        { headers: { cookie: 'northstar-demo-actor=manager' } },
-        (view) =>
-          Promise.resolve(
-            BillingPlansSchema.parse(
-              (view.projections.surface.payload as { billingPlans: unknown })
-                .billingPlans,
-            ).find((p) => p.id === AHEAD_PLAN)!,
-          ),
-      );
-      // Prices are published through the rule's own action, on a hire's page.
-      const { recordId } = await hire(type, AGREED, 90);
-      const succeeded = (result: { outcome: string }) =>
-        assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
-      const revision = async () =>
-        (await world.read(type.local, recordId)).revision;
-      succeeded(
-        await world.invoke(`${type.local}_update`, {
-          recordId,
-          expectedRevision: await revision(),
-          patch: {
-            [`${NS}field.${type.local}_billing_proposal`]: JSON.stringify({
-              schemaVersion: 'northstar.billing-rate-table/v1',
-              version: 'a',
-              currency: 'CAD',
-              selector: { kind: 'base' },
-              planDigest: compileRatePlan(plan).digest,
-              effectiveFrom: '2020-01-01T00:00:00.000Z',
-              values: AHEAD_RATES,
-            }),
-          },
-        }),
-      );
-      succeeded(
-        await world.invoke(`${type.local}_billing_publish`, {
-          recordId,
-          expectedRevision: await revision(),
-        }),
-      );
-      await publishedEarlier({ pool });
+      const publish = async (version = 'a') => {
+        const plan = await app.runtime.entry.run(
+          { headers: { cookie: 'northstar-demo-actor=manager' } },
+          (view) =>
+            Promise.resolve(
+              BillingPlansSchema.parse(
+                (view.projections.surface.payload as { billingPlans: unknown })
+                  .billingPlans,
+              ).find((p) => p.id === AHEAD_PLAN)!,
+            ),
+        );
+        // Prices are published through the rule's own action, on a hire's page.
+        const { recordId } = await hire(type, AGREED, 90);
+        const succeeded = (result: { outcome: string }) =>
+          assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+        const revision = async () =>
+          (await world.read(type.local, recordId)).revision;
+        succeeded(
+          await world.invoke(`${type.local}_update`, {
+            recordId,
+            expectedRevision: await revision(),
+            patch: {
+              [`${NS}field.${type.local}_billing_proposal`]: JSON.stringify({
+                schemaVersion: 'northstar.billing-rate-table/v1',
+                version,
+                currency: 'CAD',
+                selector: { kind: 'base' },
+                planDigest: compileRatePlan(plan).digest,
+                effectiveFrom: '2020-01-01T00:00:00.000Z',
+                values: AHEAD_RATES,
+              }),
+            },
+          }),
+        );
+        succeeded(
+          await world.invoke(`${type.local}_billing_publish`, {
+            recordId,
+            expectedRevision: await revision(),
+          }),
+        );
+        await publishedEarlier({ pool });
+      };
+      await publish();
       const books = await hireInvoices({ app, pool, world });
       await pool.query(
         "INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label) VALUES ($1,$2,$3,gen_random_uuid(),'1050','northstar.ledger:role.undeposited_funds',true,'1050')",
         books.scope,
       );
-      await run({ hires, books, ...aheadSteps(hires, books) });
+      await run({ hires, books, publish, ...aheadSteps(hires, books) });
     },
     { onTestClock: true, credits: true, ...options },
   );
