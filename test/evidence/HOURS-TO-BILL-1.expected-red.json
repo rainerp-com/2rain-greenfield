@@ -111,7 +111,8 @@
       "original": "      q.readModel?.binding === TIME_ENTRIES_READ_BINDING,\n",
       "replacement": "      q.readModel?.binding !== TIME_ENTRIES_READ_BINDING,\n",
       "test": {
-        "files": ["test/postgres/time-billing.test.ts"]
+        "files": ["test/postgres/time-billing.test.ts"],
+        "namePattern": "^somebody who may not see the time of a record cannot bill it, and learns nothing of it$"
       },
       "kills": [
         {

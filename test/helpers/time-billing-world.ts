@@ -173,8 +173,9 @@ export async function timeBillingWorld(
       expectedRevision: await revisionOf(local, recordId),
     });
   const issue = async (invoice: string, total: string, document = BILL) => {
+    // The company's day: in its evening the UTC day is already tomorrow.
     const { rows } = await admin.query<{ day: string }>(
-      'SELECT current_date::text AS day',
+      "SELECT (now() AT TIME ZONE 'America/Edmonton')::date::text AS day",
     );
     const dated = await invoke(`${document}_update`, {
       recordId: invoice,

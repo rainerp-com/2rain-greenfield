@@ -1,7 +1,7 @@
 # HOURS-TO-BILL-1 — The time people clocked on a record becomes lines on the customer's invoice, at a selling rate, once
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51199509367
 Branch `packet/HOURS-TO-BILL-1` from `packet/BATCH-253`, with `claude/older-controls-254`, `packet/THREE-IN-ONE-1` daac0dec8, `packet/REPAIR-EDGES-1` 3e4c1a27d and `packet/PRICED-SUPPLY-1` 9c40a591b (round 3 done) merged. Review round 1 (dfc735e1a, REVISE) is answered below. Money: Critical. No migration, permission kind, role, grant, dependency or limit changed. One surface reader rung (150, BATCH-255).
 
 ## Start: what exists, what was missing, the slice
