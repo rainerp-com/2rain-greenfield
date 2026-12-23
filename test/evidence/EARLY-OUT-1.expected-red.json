@@ -29,11 +29,6 @@
         },
         {
           "file": "test/unit/early-out.test.ts",
-          "name": "after a correction one press still bills the next period",
-          "expected": "280000 !== 560000"
-        },
-        {
-          "file": "test/unit/early-out.test.ts",
           "name": "voided and billed again: the same time and the same amount",
           "expected": "2026-05-04T14:00:00.000Z"
         }
@@ -48,7 +43,48 @@
       "test": {
         "files": ["test/unit/early-out.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/unit/early-out.test.ts",
+          "name": "an hour early and still out after 28 days: billed under either choice, refused as before without one",
+          "expected": "billing.possessionBeforeStart: The booked unit was handed over on 4 May"
+        },
+        {
+          "file": "test/unit/early-out.test.ts",
+          "name": "the hour before the start is charged only when the rule says so",
+          "expected": "billing.possessionBeforeStart: The booked unit was handed over on 4 May"
+        },
+        {
+          "file": "test/unit/early-out.test.ts",
+          "name": "back before the agreed start: the hand-over is charged, the agreed start says there is no time to charge",
+          "expected": "billing.possessionBeforeStart: The booked unit was handed over on 4 May"
+        },
+        {
+          "file": "test/unit/early-out.test.ts",
+          "name": "month by month, each billed month keeps its own price when the start moves",
+          "expected": "billing.possessionBeforeStart: The booked unit was handed over on 4 May"
+        },
+        {
+          "file": "test/unit/early-out.test.ts",
+          "name": "after a correction one press still bills the next period",
+          "expected": "billing.possessionBeforeStart: The booked unit was handed over on 4 May"
+        },
+        {
+          "file": "test/unit/early-out.test.ts",
+          "name": "voided and billed again: the same time and the same amount",
+          "expected": "billing.possessionBeforeStart: The booked unit was handed over on 4 May"
+        },
+        {
+          "file": "test/unit/early-out.test.ts",
+          "name": "a recurring fee whose periods a corrected hand-over moved is refused with a way out that works",
+          "expected": "billing.possessionBeforeStart: The booked unit was handed over on 4 May"
+        },
+        {
+          "file": "test/unit/early-out.test.ts",
+          "name": "a rule made again with the other choice does not count billed time anew",
+          "expected": "billing.possessionBeforeStart: The booked unit was handed over on 4 May"
+        }
+      ]
     },
     {
       "name": "eo2-refusals-left-out",
@@ -59,7 +95,13 @@
       "test": {
         "files": ["test/unit/early-out.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/unit/early-out.test.ts",
+          "name": "an hour early and still out after 28 days: billed under either choice, refused as before without one",
+          "expected": "Missing expected exception"
+        }
+      ]
     },
     {
       "name": "eo3-old-rule-clamped",
@@ -221,7 +263,33 @@
       "test": {
         "files": ["test/unit/early-out-moved.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/unit/early-out-moved.test.ts",
+          "name": "one price: a start moved a second time, further or back, asks nothing more for billed time",
+          "expected": "billed time was priced again: 810000 for 560000"
+        },
+        {
+          "file": "test/unit/early-out-moved.test.ts",
+          "name": "one hourly price: a start moved a second time, further or back, asks nothing more for billed time",
+          "expected": "billed time was priced again: 4860000 for 3360000"
+        },
+        {
+          "file": "test/unit/early-out-moved.test.ts",
+          "name": "month by month: a start moved a second time, further or back, asks nothing more for billed time",
+          "expected": "billed time was priced again: 300000 for 200000"
+        },
+        {
+          "file": "test/unit/early-out-moved.test.ts",
+          "name": "two and three moves at random, some of days, bills issued, credited, drafted and voided: billed time keeps its prices",
+          "expected": "priced again: "
+        },
+        {
+          "file": "test/unit/early-out-moved.test.ts",
+          "name": "a price list each month and starts moved by hours: every month keeps the price it was first billed at",
+          "expected": "a month changed its price"
+        }
+      ]
     },
     {
       "name": "eo12-agreed-start-edited-prices-anew",
@@ -243,7 +311,13 @@
       "test": {
         "files": ["test/unit/early-out.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/unit/early-out.test.ts",
+          "name": "after a correction one press still bills the next period",
+          "expected": "280000 !== 560000"
+        }
+      ]
     },
     {
       "name": "eo14-two-prices-guessed",
@@ -254,7 +328,13 @@
       "test": {
         "files": ["test/unit/early-out-moved.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/unit/early-out-moved.test.ts",
+          "name": "days billed at two prices in one pricing month: refused with a way out that works, never guessed",
+          "expected": "Missing expected exception"
+        }
+      ]
     },
     {
       "name": "eo15-early-hours-untold",
