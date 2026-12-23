@@ -34,6 +34,7 @@ Branch `packet/FACTS-1` from `packet/GREEN-TAG-1` (88d578bd1) with `packet/BATCH
 - The top bar's own-clock line does not name the finished record; My time and the record do.
 
 ## Join notes
+- **BATCH-258 moved after the merge** (UNIT-EXCHANGE-1, tip 60f384c4a) and is not merged again: it meets GREEN-TAG-1 in the booking executor and takes 0254, which is the integrator's join.
 - Provisional: migrations 0254, 0255 (GREEN-TAG-1's 0237, 0238), readers 161 to 163 for its three and BOOKING-EDGES-1's; **174 is FACTS-1's**. Nine test files moved to shards 267 to 275 to stay in the time budget.
 - The merge joins BATCH-258's `attempt` through `hostWrites`. The other join notes of GREEN-TAG-1 are still owed: `writeTogether` inside `commitConfirmedSteps`, `lockedStatesOf` in `openedStagesProblem`.
 - Outside the topic, small: `module-runtime-interpreter.ts` (the `if` chain in `namingReads` became one call; ONE-DOOR-1 owns 2500 to 3600, this is at 10460), `projections.ts`, `time-clock.ts` (one mark), `record-hold.ts`, `upgrade-replay.ts`, `patch.ts`; one call each in `ai-draft.ts`, `ai-draft-kinds.ts`, `customize-screen.ts`.
@@ -41,10 +42,14 @@ Branch `packet/FACTS-1` from `packet/GREEN-TAG-1` (88d578bd1) with `packet/BATCH
 - Controls re-pointed because the code moved, same claims: `gt-failed-line-lets-go`, `gt-parts-not-asked`, `gt-running-clock-let-through`, `be-booked-unit-leaves`.
 
 ## Controls (`test/evidence/FACTS-1.expected-red.json`, 12)
-Running in the sandbox at this commit; the results follow in the next one.
+Each red for its declared reason and restored in the sandbox: `facts-open-visit-lets-go`, `facts-reopened-at-the-same-moment`, `facts-added-at-the-same-moment`, `facts-hidden-visit-named`, `facts-hidden-figure-told`, `facts-hidden-item-named`, `facts-hidden-line-named`, `facts-order-closes-short`, `facts-not-known-is-not-nothing`, `facts-old-bytes`, `facts-condition-lost-in-the-release`, `facts-running-clock-unsaid`; so are the four re-pointed ones above.
 
 ## Gates (Node 22.22.2, sandbox PostgreSQL 16)
-Running; the results follow in the next commit.
+- PostgreSQL, 0 failed: `record-facts-linked` 6 and `record-facts` 1 (new), `returned-unit-rules` 6, `returned-unit-check` 1 (clicked), `booking-edges-moves` 6, `-stages` 5, `guard-move` 7, `linked-step-move` 14, `time-clock` 30, `time-billing` 10, `progress-customize` 1; `returned-unit-repair` (clicked) by its control. `booking-edges-moves` ran on the first commit, before the new facts.
+- Unit: 3,949 passed, 1 failed: a pinned digest, old in BATCH-258 41284b110 and corrected there since; its one line is taken here and the file passes (15). Compiler 244 and 1 skipped (two timing tests again alone, on an idle machine), agent 109: 0 failed.
+- Architecture, 20 of 39 files: green but 4 tests that need a real docker. `tsc`, eslint and prettier on touched files, `regen-shared --check`, expected-red `validate`, `check:schema` (on the merge): clean.
+- An old design: the whole compiled release of the returned-unit company is byte for byte the one of the merged base.
+- **Not verified:** full CI and hosted runners; language coverage (decision file written, its check not run); the other 19 architecture files; the two new forms sent, approved and published by clicks (form, assistant, compile and the running rule are tested); the refusal in a browser; how long a lock over very many linked records takes.
 
 ## Test it yourself
 1. Customize, "Rule on an action": choose "Jobs waits for every Visits record", action Close, tick Finished. Send, approve, go live.
@@ -53,3 +58,7 @@ Running; the results follow in the next commit.
 4. On a purchase order choose "waits until its Order lines are counted in full"; receive half; Close names the line and what is left.
 5. Clock in on a job, close it: its Time list says "Still running on a finished record", and so does My time.
 6. Or: `node --import tsx --test test/postgres/record-facts-linked.test.ts` (about 3 minutes; environment as in GREEN-TAG-1).
+
+```record-claim
+{"schemaVersion": "northstar.record-claim/v1", "packet": "FACTS-1", "base": "3c599183386fba08797c77b12f590572d9e4f712", "head": "5e76be7c9865c29a3daa98feac2d727ca5f78bfc", "changedPaths": [".github/workflows/ci.yml", "apps/web/src/customize-screen.ts", "apps/web/src/record-fact-forms.ts", "package.json", "packages/canonical-model/src/document-posting-engines.ts", "packages/canonical-model/src/move-condition.ts", "packages/canonical-model/src/reader-rungs.ts", "packages/canonical-model/src/record-fact.ts", "packages/canonical-model/src/record-hold.ts", "packages/compiler/src/projections.ts", "packages/customization/src/ai-draft-kinds.ts", "packages/customization/src/ai-draft.ts", "packages/customization/src/guard-move.ts", "packages/customization/src/index.ts", "packages/customization/src/patch.ts", "packages/customization/src/record-fact-draft.ts", "packages/customization/src/upgrade-replay.ts", "packages/postgres-provider/src/module-runtime-interpreter.ts", "packages/postgres-provider/src/move-conditions.ts", "packages/postgres-provider/src/record-facts.ts", "packages/postgres-provider/src/time-clock.ts", "scripts/run-matrix.sh", "test/architecture/repository-hygiene.test.ts", "test/evidence/BOOKING-EDGES-1.expected-red.json", "test/evidence/FACTS-1.expected-red.json", "test/evidence/GREEN-TAG-1.expected-red.json", "test/fixtures/g2/language-conformance/decisions/FACTS-1.json", "test/helpers/reachability-producers.ts", "test/helpers/record-facts-setup.ts", "test/postgres/booking-edges-check.test.ts", "test/postgres/booking-edges-hold.test.ts", "test/postgres/booking-edges-holds.test.ts", "test/postgres/booking-edges-moves.test.ts", "test/postgres/booking-edges-stages.test.ts", "test/postgres/record-facts-linked.test.ts", "test/postgres/record-facts.test.ts", "test/postgres/returned-unit-check.test.ts", "test/postgres/returned-unit-repair.test.ts", "test/postgres/returned-unit-stock.test.ts", "test/postgres/three-in-one-service.test.ts", "test/unit/guard-move-customize.test.ts", "test/unit/inventory-definition.test.ts", "test/unit/record-facts.test.ts"], "symbols": [{"path": "packages/canonical-model/src/record-fact.ts", "name": "RECORD_FACTS"}, {"path": "packages/canonical-model/src/record-fact.ts", "name": "endedAs"}, {"path": "packages/postgres-provider/src/record-facts.ts", "name": "RECORD_FACT_ANSWERS"}, {"path": "packages/customization/src/record-fact-draft.ts", "name": "recordFactCondition"}]}
+```
