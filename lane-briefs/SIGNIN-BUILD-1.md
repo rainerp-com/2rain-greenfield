@@ -104,3 +104,8 @@ Keep green: `staff-field-preview`, `staff-review-requests`, `staff-review-approv
 ## 8. Not proved
 
 Run nothing on trust: derived IDs replay equal bytes for every kind (S2); Decisions has words for all 75 kinds; compile time of a large set on the ERP's queue; that no other path posts a due reversal; that a draft without a person is refused rather than misattributed.
+
+## The owner's answers (2026-12-23), they settle Q1 to Q13
+Yes, exactly as the design advises: Q1 looks and reports; Q2 everyday parts; Q3 money, stock and booking parts, EACH only after its own full review, a sole owner may approve alone; Q5 the assistant drafts all OPEN changes (never approves); Q6 a monthly limit per company, 50 US dollars until the owner names another figure; Q7 the chat for one company that agreed in writing, asking before every change; Q8 clear expired reservations and fill inboxes; Q9 an approved journal reverses on its date, only the exact opposite; Q11 one locked-down account for rules; Q13 going back a version, built last.
+Stay CLOSED: Q4 (own posting rules, tax, customer links, the rest of access, other calculations, automations) and Q10 (daily robot work).
+The code still SHIPS closed: empty table, settings off when absent; a server is opened only by the installer command that names this ruling. So your tests cover both: closed = today, opened by the command = works, and a kind of Q4 can not be opened even by the command.
