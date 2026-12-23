@@ -295,6 +295,16 @@ test(
                 words((await post({ checkPress: 'review' })).html),
                 /Tick the invoices to issue first/u,
               );
+              // "Go on with the next records", from after the last one.
+              const goOn = await post({
+                checkPress: 'prepare',
+                checkKey: crypto.randomUUID(),
+                checkAfter: '0:ffffffff-ffff-4fff-bfff-ffffffffffff',
+              });
+              assert.match(
+                words(goOn.html),
+                /Nothing was due that is not billed already/u,
+              );
               assert.equal(
                 (await post({ checkPress: 'review', other: '1' })).status,
                 422,

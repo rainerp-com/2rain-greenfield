@@ -5837,7 +5837,9 @@ async function submitReadyToCheck(
     !['prepare', 'date', 'review', 'issue'].includes(checkPress ?? '') ||
     ((confirm || checkPress === 'prepare') &&
       (!checkKey || !UUID_PATTERN.test(checkKey))) ||
-    (checkAfter !== undefined && !UUID_PATTERN.test(checkAfter)) ||
+    (checkAfter !== undefined &&
+      (!/^\d{1,2}:/u.test(checkAfter) ||
+        !UUID_PATTERN.test(checkAfter.replace(/^\d+:/u, '')))) ||
     named.some(([key]) => !UUID_PATTERN.test(key.slice(prefix.length))) ||
     Object.keys(submission).some(
       (key) =>
@@ -6111,12 +6113,13 @@ async function prepareWhatIsDue(
   );
   const started = performance.now();
   let prepared = 0;
-  for (const generate of route.mayPrepare) {
+  // The place is which record type, and after which of its records.
+  const [at = '0', record] = from?.split(':') ?? [];
+  for (const [k, generate] of route.mayPrepare.entries()) {
+    if (k < Number(at)) continue;
     const operation = catalog.find((op) => op.operationId === generate)!;
     const entityId = billedTypeOf(view, generate);
-    // Only one Generate goes on from a place; the others begin again, which
-    // drafts nothing twice.
-    let after = route.mayPrepare.length === 1 ? from : null;
+    let after = k === Number(at) ? (record ?? null) : null;
     for (;;) {
       const page = await gateway.due(view, generate, company, after);
       for (const due of page.due) {
@@ -6169,7 +6172,7 @@ async function prepareWhatIsDue(
       if (performance.now() - started >= PREPARE_MS)
         return again(outcomes, {
           words: `Drafts were prepared for ${String(prepared)} ${prepared === 1 ? 'record' : 'records'} so far. There are more records to look at: go on below.`,
-          goOn: after,
+          goOn: `${String(k)}:${after}`,
         });
     }
   }
