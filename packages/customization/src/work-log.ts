@@ -7,6 +7,10 @@ import {
   WORK_LOG_READ_BINDING,
   WORK_LOG_READ_CAPABILITY,
   WorkLogRulesSchema,
+  blockHost,
+  PROGRESS_HOST_SENTENCES,
+  progressTypes,
+  lineParent,
   canonicalize,
   duplicateWorkLogKinds,
 } from '@north-star/canonical-model';
@@ -14,7 +18,6 @@ import { z } from 'zod';
 import { recordComposition } from './apply/editor.js';
 import {
   RECORD_ACTION_DISPLAY_LIMIT,
-  isTenantId,
   localOf,
   nextOrder,
   slug,
@@ -86,6 +89,8 @@ export interface WorkLogDraftInput {
 /** The plain refusal sentences (§5.1), with the type's label filled in. */
 export const WORK_LOG_SENTENCES = {
   notOffered: 'A work log needs a company-owned record type you built.',
+  /** Known by the design's own quantities, never by a name. */
+  counted: PROGRESS_HOST_SENTENCES.log('{Type}'),
   declared: '{Type} already has a work log.',
   pageFull:
     'The {Type} page already shows {count} actions; a work log needs 1 more.',
@@ -126,10 +131,6 @@ const ref = (kind: string, targetId: string) => ({
   targetId,
   schemaVersion: 'v6',
 });
-const target = (value: unknown) =>
-  typeof value === 'object' && value !== null
-    ? (value as Row).targetId
-    : undefined;
 function digest(value: unknown) {
   return createHash('sha256').update(canonicalize(value)).digest('hex');
 }
@@ -176,53 +177,6 @@ const labelOf = (source: Catalog, entityId: string) =>
     source.entities.find((e) => e.entityId === entityId)?.label ?? entityId,
   );
 
-/** The pieces a block needs on its record type, or null when not offered. */
-function blockHost(source: Catalog, entityId: string) {
-  const entity = source.entities.find(
-    (e) => e.entityId === entityId && active(e),
-  );
-  const ids = workLogIds(entityId);
-  const isLine = (source.relations ?? []).some(
-    (r) =>
-      r.ownership === 'parentScopedChild' &&
-      target(r.sourceEntity) === entityId,
-  );
-  const get = source.queries.find(
-    (q) =>
-      q.queryId === ids.get &&
-      active(q) &&
-      q.queryType === 'get' &&
-      q.tier === 'q0' &&
-      !q.readModel,
-  );
-  const permission = (permissionId: string, action: string) =>
-    (source.permissions ?? []).find(
-      (p) =>
-        p.permissionId === permissionId &&
-        active(p) &&
-        p.action === action &&
-        target(p.resource) === entityId,
-    );
-  const read = permission(ids.read, 'read');
-  const update = permission(ids.update, 'update');
-  const page = (source.surfaces ?? []).find(
-    (s) => s.surfaceId === ids.page && s.surfaceRole === 'record' && active(s),
-  );
-  if (
-    !entity ||
-    !isTenantId(entityId) ||
-    entity.companyOwnership !== 'entityOwned' ||
-    isLine ||
-    !get ||
-    target(get.permission) !== ids.read ||
-    !read ||
-    !update ||
-    !page
-  )
-    return null;
-  return { entity, get, read, update, page, ids };
-}
-
 /** Whether a record type already carries a work-log block. */
 function hasBlock(source: Catalog, entityId: string) {
   return (source.operations ?? []).some(
@@ -234,15 +188,22 @@ function hasBlock(source: Catalog, entityId: string) {
   );
 }
 
+/** Whether other records count this type's quantities (`progressTypes`). */
+const isCounted = (source: Catalog, entityId: string) =>
+  progressTypes(source as never).has(entityId);
+
 /** Record types offered for "Add to this record type: Work log". */
 export function workLogTargets(source: Catalog) {
   return source.entities.flatMap((entity) => {
     const entityId = String(entity.entityId);
-    if (!blockHost(source, entityId)) return [];
+    const host = blockHost(source, entityId);
+    if (!host) return [];
     return [
       {
         entityId,
         label: String(entity.label),
+        ...(host.parent && { lineOf: host.parent.label }),
+        ...(isCounted(source, entityId) && { counted: true as const }),
         declared: hasBlock(source, entityId),
       },
     ];
@@ -288,6 +249,8 @@ export function draftWorkLog(
   if (!blockHost(source, entityId))
     throw new Error(WORK_LOG_SENTENCES.notOffered + ' (' + entityId + ')');
   const words = { Type: labelOf(source, entityId) };
+  if (isCounted(source, entityId))
+    throw new Error(workLogMessage('counted', words));
   if (
     hasBlock(source, entityId) ||
     members(previousChain).some(
@@ -338,6 +301,8 @@ export function applyWorkLog(
   const words = { Type: labelOf(source, entityId) };
   const host = blockHost(source, entityId);
   if (!host) return { cause: 'notOffered', subject: entityId, words };
+  if (isCounted(source, entityId))
+    return { cause: 'counted', subject: entityId, words };
   if (
     hasBlock(source, entityId) ||
     previous.some((p) => p.kind === 'addWorkLog' && p.entityId === entityId)
@@ -369,7 +334,7 @@ export function applyWorkLog(
       subject: patch.blockId,
       words: { ...words, A: same[0], B: same[1] },
     };
-  const ids = host.ids;
+  const ids = workLogIds(entityId);
   if (
     patch.blockId !== ids.blockId ||
     canonicalize({
@@ -593,12 +558,17 @@ export function workLogSentences(
   ];
 }
 
+/** LINE-HOST-1: where the log of one line is read. */
+export const workLogLineSentence = (record: string) =>
+  `Each line has a log of its own: open the line from its ${record}. The ${record} does not show these entries.`;
+
 /** The change summary's work-log lines: new blocks only. */
 export function workLogChangeSentences(
   from: { readonly operations?: readonly Row[] },
   to: {
     readonly operations?: readonly Row[];
     readonly entities: readonly Row[];
+    readonly relations?: readonly Row[];
   },
 ): string[] {
   const out: string[] = [];
@@ -622,6 +592,9 @@ export function workLogChangeSentences(
         rules.data,
       ),
     );
+    // LINE-HOST-1: a log on lines stands on each line's own page.
+    const record = lineParent(to, entityId);
+    if (record) out.push(workLogLineSentence(record.label));
   }
   return out;
 }

@@ -468,11 +468,14 @@ export const MOVE_CONDITION_SENTENCES = Object.freeze({
   linesHidden: (subject: string, field: string, wanted: readonly string[]) =>
     `${subject} waits for its lines, which you cannot see. ${field} must be ${either(wanted)}.`,
   /** `many` is null for a person who may not read the time on the record. */
-  /** `where`: the record, or the lines of it (`clockedOn`). */
-  clocks: (where: string, many: number | null) =>
+  /** `where`: the record, or the lines of it (`clockedOn`). `many` is null
+   * for a person who may not be told how many; `several` says no number. */
+  clocks: (where: string, many: number | null | 'several') =>
     many === 1 || many === null
       ? `Someone is still clocked in on ${where}.`
-      : `${String(many)} people are still clocked in on ${where}.`,
+      : many === 'several'
+        ? `People are still clocked in on ${where}.`
+        : `${String(many)} people are still clocked in on ${where}.`,
   /** FACTS-1: the records that link here and are in another state. `seen` is
    * null for a person who may not read them: then nothing about them is told. */
   linkedHere: (

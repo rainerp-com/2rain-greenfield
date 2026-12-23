@@ -85,7 +85,10 @@ import {
   TIME_CLOCK_OPERATION_READER,
   TIME_CLOCK_SURFACE_READER,
 } from './time-clock.js';
-import { TIME_TOTAL_QUERY_READER } from './time-totals.js';
+import {
+  LINE_TIME_TOTAL_QUERY_READER,
+  TIME_TOTAL_QUERY_READER,
+} from './time-totals.js';
 import { POSTING_RULE_QUERY_READER } from './posting-rule.js';
 import {
   WORK_LOG_OPERATION_READER,
@@ -561,6 +564,7 @@ export const QUERY_READER_RUNGS = rungTable({
   POSTING_RULE_QUERY_READER,
   PROGRESS_QUERY_READER,
   ROLLUP_QUERY_READER,
+  LINE_TIME_TOTAL_QUERY_READER,
   TIME_TOTAL_QUERY_READER,
 });
 

@@ -1759,7 +1759,11 @@ export function renderReleaseDiff(input: {
       const counted = relation
         ? entityLabel(to, String((relation.sourceEntity as Json).targetId))
         : 'linked';
-      return `the sum of “${String(clocked.label)}” over the live ${counted} records that link to it, adding their clocked seconds and rounding once (open clocks are not counted); “Hidden” when any of those records' time is hidden from the reader or belongs to another company`;
+      const over =
+        relation?.ownership === 'parentScopedChild'
+          ? `its own live ${counted} lines`
+          : `the live ${counted} records that link to it`;
+      return `the sum of “${String(clocked.label)}” over ${over}, adding their clocked seconds and rounding once (open clocks are not counted); “Hidden” when any of ${relation?.ownership === 'parentScopedChild' ? "those lines'" : "those records'"} time is hidden from the reader or belongs to another company`;
     }
     const relation = relationOf(String(entry.relationId));
     const over =

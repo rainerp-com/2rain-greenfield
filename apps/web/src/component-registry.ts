@@ -196,6 +196,11 @@ import {
   renderFillButton,
   type CompositionData,
 } from './surface-composition.js';
+import {
+  isRecordLine,
+  lineRemovalWords,
+  type LineRecord,
+} from './surface-composition.js';
 import { randomUUID } from 'node:crypto';
 
 import {
@@ -542,6 +547,8 @@ export type SurfaceDataRenderState =
       /** REPAIR-EDGES-1: invoiced from this record; raised from which. */
       readonly invoiced?: RecordInvoiced;
       readonly raisedFrom?: RaisedFromRecords;
+      /** LINE-HOST-1: the record this line belongs to. */
+      readonly lineOf?: LineRecord;
       /** PART-FOR-JOB-1: ordered for this record; what this order is for. */
       readonly supply?: RecordSupply;
       readonly purposes?: OrderPurposes;
@@ -1905,8 +1912,19 @@ function pageHeaderKind(
   return null;
 }
 
+/** LINE-HOST-1: the record this page's line belongs to; none on a record. */
+const lineOfPage = (context: SurfaceComponentContext) =>
+  context.data?.status === 'READY'
+    ? (context.data.lineOf ?? context.data.composition?.lineOf)
+    : undefined;
+
 function breadcrumbHtml(context: SurfaceComponentContext): string {
-  const list = relatedSurface(context, 'list');
+  // LINE-HOST-1: a line's trail passes through the record it belongs to.
+  const lineOf = lineOfPage(context);
+  const list = relatedSurface(
+    lineOf ? { ...context, surface: lineOf.surface } : context,
+    'list',
+  );
   const record =
     context.surface.surfaceRole === 'record' ? recordFrom(context.data) : null;
   // A record page ends its trail with the record itself -- its number or
@@ -1917,7 +1935,8 @@ function breadcrumbHtml(context: SurfaceComponentContext): string {
     context.data?.status === 'READY' ? context.data.composition : undefined;
   // A form's trail ends "New" or "Edit" (LOOK-1 round 4).
   const current = record
-    ? ((header && composition?.fields.cells[header.title]) ??
+    ? (lineOf?.line ??
+      (header && composition?.fields.cells[header.title]) ??
       recordTitle(context, record))
     : context.surface.surfaceRole === 'form'
       ? recordFrom(context.data)
@@ -1932,8 +1951,9 @@ function breadcrumbHtml(context: SurfaceComponentContext): string {
   const edited =
     context.surface.surfaceRole === 'form' ? recordFrom(context.data) : null;
   const detail = edited ? relatedSurface(context, 'record') : undefined;
-  const through =
-    edited && detail
+  const through = lineOf
+    ? `<a href="${escapeHtml(lineOf.href)}">${escapeHtml(lineOf.title)}</a><span aria-hidden="true">/</span>`
+    : edited && detail
       ? `<a href="${escapeHtml(surfaceHref(detail, edited.recordId, edited.archived, context))}">${escapeHtml(recordTitle(context, edited))}</a><span aria-hidden="true">/</span>`
       : '';
   return `<nav class="record-breadcrumb" aria-label="Breadcrumb">${group ? `<span>${escapeHtml(group)}</span><span aria-hidden="true">/</span>` : ''}${list ? `<a href="${escapeHtml(surfaceHref(list, undefined, false, context))}">${escapeHtml(list.label)}</a><span aria-hidden="true">/</span>` : ''}${through}<span aria-current="page">${escapeHtml(current)}</span></nav>`;
@@ -6587,8 +6607,13 @@ function renderLifecycleForm(
   const operation = (context.operations ?? []).find(
     (binding) => binding.intent === intent,
   );
+  // LINE-HOST-1: the hours a removed line takes out of its record's total.
+  const leaving =
+    operation && intent === 'archive'
+      ? lineRemovalWords(context.view, record)
+      : null;
   return operation
-    ? `<form class="lifecycle-action" method="post" action="${escapeHtml(surfaceHref(context.surface, record.recordId, record.archived, context))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(record.recordId)}"><input type="hidden" name="expectedRevision" value="${record.revision}"><button class="secondary-action" type="submit" data-action-id="${escapeHtml(operation.operationId)}">${escapeHtml(operation.label)}</button></form>`
+    ? `${leaving ? `<p class="hint" data-line-hours-leaving>${escapeHtml(leaving)}</p>` : ''}<form class="lifecycle-action" method="post" action="${escapeHtml(surfaceHref(context.surface, record.recordId, record.archived, context))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(record.recordId)}"><input type="hidden" name="expectedRevision" value="${record.revision}"><button class="secondary-action" type="submit" data-action-id="${escapeHtml(operation.operationId)}">${escapeHtml(operation.label)}</button></form>`
     : '';
 }
 
@@ -6608,7 +6633,9 @@ function mergeLink(
   context: SurfaceComponentContext,
   record: SemanticRecordDto,
 ): string {
+  // LINE-HOST-1: a line is not merged; its record is.
   return !record.archived &&
+    !isRecordLine(context.view, record.entityId) &&
     surfaceSupportsRuntimeIntent(
       context.view,
       context.surface,

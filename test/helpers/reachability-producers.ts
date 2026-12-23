@@ -296,6 +296,7 @@ export const reachabilityProducers = [
     'test/unit/record-wait-ring.test.ts',
     'test/unit/line-account.test.ts',
     'test/unit/stock-hold-binding.test.ts',
+    'test/unit/line-host.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',
@@ -423,6 +424,7 @@ export const reachabilityProducers = [
     'test/unit/step-edges.test.ts',
     'test/unit/record-finish-lists.test.ts',
     'test/unit/stock-lists-without-orders.test.ts',
+    'test/unit/line-hours-words.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

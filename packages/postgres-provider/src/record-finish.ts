@@ -573,9 +573,10 @@ function stepsToGiveBack(
 }
 
 export const FINISH_SENTENCES = Object.freeze({
-  /** `where`: this record, or the lines of it (`clockedOn`). */
-  clocks: (move: string, many: number, where: string) =>
-    `${move} cannot go ahead while ${many === 1 ? 'someone is' : `${String(many)} people are`} still clocked in on ${where}. ${many === 1 ? 'That person presses' : 'Each of them presses'} Clock out first, then ${move} again. Nothing was changed.`,
+  /** `where`: this record, or the lines of it (`clockedOn`). How many people
+   * are clocked in on lines is not said: that time is a right of its own. */
+  clocks: (move: string, many: number, where: string, onLines = false) =>
+    `${move} cannot go ahead while ${many === 1 ? 'someone is' : `${onLines ? '' : `${String(many)} `}people are`} still clocked in on ${where}. ${many === 1 ? 'That person presses' : 'Each of them presses'} Clock out first, then ${move} again. Nothing was changed.`,
   step: (move: string, took: readonly string[], press: readonly string[]) => {
     const it = took.length === 1 ? 'it' : 'them';
     return `${move} cannot go ahead while this record still has what ${listed(took)} took. ${
@@ -648,6 +649,7 @@ export async function finishRefusal(
         label,
         still.clocks.length,
         clockedOn('this record', whereClocked(still.clocks, move.recordId)),
+        still.clocks.some((one) => one.holder.recordId !== move.recordId),
       ),
     };
   if (!still.steps) return null;

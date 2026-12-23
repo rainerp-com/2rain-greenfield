@@ -1,6 +1,15 @@
 import { recordFactForms, recordFactSubmission } from './record-fact-forms.js';
 import type { StaffNameList, StaffTransport } from './staff-names-screen.js';
 import type { StockTrackingSettings } from './stock-tracking-settings.js';
+import {
+  clockedLineSentences,
+  draftLineHours,
+  LINE_HOURS_SENTENCES,
+  lineHoursOffered,
+  lineHoursState,
+  SHOW_TOTAL_FORM,
+  lineHoursSentence,
+} from '../../../packages/customization/src/line-hours.js';
 import { TOTAL_PLACES } from '../../../packages/customization/src/derived-value.js';
 import {
   duplicateKindsSentence,
@@ -26,6 +35,7 @@ import {
 import {
   draftTimeClockRules,
   RECOMMENDED_TIME_CLOCK_RULES,
+  timeClockMessage,
   timeClockRulesSentence,
   timeEntriesSentences,
 } from '../../../packages/customization/src/time-clock.js';
@@ -120,8 +130,10 @@ import {
 import {
   SUGGESTED_WORK_LOG_CHOICES,
   workLogIds,
+  workLogMessage,
   workLogRevision,
   workLogRulesFor,
+  workLogLineSentence,
   workLogSentences,
 } from '../../../packages/customization/src/work-log.js';
 import {
@@ -313,6 +325,7 @@ interface CustomizationTargets {
   readonly structures?: ServiceTargets['structures'];
   readonly childLifecycles?: ServiceTargets['childLifecycles'];
   readonly timeEntries?: ServiceTargets['timeEntries'];
+  readonly clockedLines?: ServiceTargets['clockedLines'];
   readonly timeClockRules?: ServiceTargets['timeClockRules'];
   readonly costObjectTargets?: NonNullable<ServiceTargets['costObjectTargets']>;
   readonly journalCostObjectTargets?: NonNullable<
@@ -910,10 +923,11 @@ export async function renderCustomizeScreen(
           if (!offer?.change)
             return page(
               'Not drafted',
-              `${pageHeading('This change cannot be drafted')}<p>${escapeHtml(offer ? `${offer.label} already records time.` : 'Time entries need a company-owned record type you built.')}</p>${backLink()}`,
+              `${pageHeading('This change cannot be drafted')}<p>${escapeHtml(timeClockMessage(offer?.declared ? 'declared' : offer?.counted ? 'counted' : 'notOffered', { Type: offer?.label ?? '' }))}</p>${backLink()}`,
             );
           const words = [
             ...timeEntriesSentences(offer.label),
+            ...(offer.lines ? clockedLineSentences(offer.lines) : []),
             ...(offer.change.kind === 'changeSet'
               ? [timeClockRulesSentence(RECOMMENDED_TIME_CLOCK_RULES)]
               : []),
@@ -950,10 +964,10 @@ export async function renderCustomizeScreen(
           const offer = ((await loadTargets()).workLogs ?? []).find(
             (t) => t.entityId === submission.entityId,
           );
-          if (!offer || offer.declared)
+          if (!offer || offer.declared || offer.counted)
             return page(
               'Not drafted',
-              `${pageHeading('This change cannot be drafted')}<p>${escapeHtml(offer ? `${offer.label} already has a work log.` : 'A work log needs a company-owned record type you built.')}</p>${backLink()}`,
+              `${pageHeading('This change cannot be drafted')}<p>${escapeHtml(workLogMessage(offer?.declared ? 'declared' : offer ? 'counted' : 'notOffered', { Type: offer?.label ?? '' }))}</p>${backLink()}`,
             );
           const labels = String(submission.kindNames ?? '')
             .split(',')
@@ -1017,10 +1031,10 @@ export async function renderCustomizeScreen(
               },
               'visualBuilder',
             ),
-            `<section class="panel" aria-label="Work log preview"><ul>${workLogSentences(
-              offer.label,
-              rules,
-            )
+            `<section class="panel" aria-label="Work log preview"><ul>${[
+              ...workLogSentences(offer.label, rules),
+              ...(offer.lineOf ? [workLogLineSentence(offer.lineOf)] : []),
+            ]
               .map((w) => `<li>${escapeHtml(w)}</li>`)
               .join('')}</ul></section>`,
           );
@@ -1978,6 +1992,29 @@ export async function renderCustomizeScreen(
             )}</p></section>`,
           );
         }
+        // LINE-HOST-1: the hours of a record's clocked lines, on the record.
+        if (submission.kind === 'addLineHours') {
+          const lines = (await loadTargets()).clockedLines?.find(
+            (one) => one.entityId === submission.entityId,
+          );
+          const change =
+            lines &&
+            draftLineHours(lines, submission.label ?? '', shownOn(submission));
+          if (!change)
+            return failure(
+              lines && !lineHoursOffered(lines)
+                ? lineHoursState(lines)
+                : lines
+                  ? 'Name the total.'
+                  : 'Nobody clocks on these lines any more. Open Customize again.',
+            );
+          return drafted(
+            await service.draft(change, 'visualBuilder', undefined, actor),
+            `<section class="panel" aria-label="Total preview"><p>${escapeHtml(
+              lineHoursSentence(lines, String(submission.label).trim()),
+            )}</p></section>`,
+          );
+        }
         if (submission.kind === 'setTimeClockRules') {
           const namespace =
             (await loadTargets()).timeEntries?.[0]?.entityId.split(':')[0] ??
@@ -2464,6 +2501,7 @@ function overviewGroups(
         lineTotalForm(targets) +
         showTotalForm(targets) +
         stageTotalPicker(targets) +
+        lineHoursForm(targets) +
         timeTotalForm(targets) +
         workLogForm(targets) +
         guardMoveForms(targets) +
@@ -2496,7 +2534,8 @@ function overviewGroups(
         documentGenerationForms(targets.documentGenerations ?? []),
         lineBillingForm(targets.lineBilling ?? []),
         wordedButtonForm(targets.wordedButtons ?? []),
-        timeBillingForms(targets.timeBilling ?? []),
+        timeBillingForms(targets.timeBilling ?? []) +
+          lineTimeNotBilled(targets),
         collectForms(targets.collect ?? []),
         bookingRoleForm(targets),
         bookingSlotTasksForms(targets.bookingSlotTasks ?? []),
@@ -5691,7 +5730,7 @@ function bookingStatesForms(targets: readonly BookingStatesTarget[]): string {
 function timeEntriesForm(targets: CustomizationTargets): string {
   const open = (targets.timeEntries ?? []).filter((t) => t.change);
   if (!open.length) return '';
-  return `<form method="post"><fieldset class="panel"><legend>Time entries</legend><p>Let people clock in and out on a record type you built: who worked, from when to when, and hours.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addTimeEntries"><label>Record type <select name="entityId">${open.map((t) => `<option value="${escapeHtml(t.entityId)}">${escapeHtml(t.label)}</option>`).join('')}</select></label><button>Add Time entries</button></fieldset></form>`;
+  return `<form method="post"><fieldset class="panel"><legend>Time entries</legend><p>Let people clock in and out on a record type you built: who worked, from when to when, and hours.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addTimeEntries"><label>Record type <select name="entityId">${open.map((t) => `<option value="${escapeHtml(t.entityId)}">${escapeHtml(hostName(t))}</option>`).join('')}</select></label><button>Add Time entries</button></fieldset></form>`;
 }
 
 interface StageOffer {
@@ -5832,7 +5871,7 @@ function showTotalForm(targets: CustomizationTargets): string {
     )
     .join('');
   return options
-    ? `<form method="post" data-customize-form="showTotal"><fieldset class="panel"><legend>Show a total that is live already</legend><p>It is not made again: only shown where it is not yet.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="showTotal"><label>Total <select name="total" required>${options}</select></label>${SHOW_TOTAL_BOXES}<p><button class="primary-action">Draft showing it</button></p></fieldset></form>`
+    ? `<form method="post" data-customize-form="showTotal"><fieldset class="panel"><legend>${SHOW_TOTAL_FORM}</legend><p>It is not made again: only shown where it is not yet.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="showTotal"><label>Total <select name="total" required>${options}</select></label>${SHOW_TOTAL_BOXES}<p><button class="primary-action">Draft showing it</button></p></fieldset></form>`
     : '';
 }
 
@@ -5861,6 +5900,15 @@ function stageTotalForm(offer: StageOffer): string {
     <p><button class="primary-action">Draft this total</button></p></fieldset></form>${backLink()}`;
 }
 
+/** LINE-HOST-1: a type in a list to pick from; lines name their record. */
+const hostName = (type: {
+  readonly label: string;
+  readonly lineOf?: string;
+}) =>
+  type.lineOf === undefined
+    ? type.label
+    : `${type.label} (lines of ${type.lineOf})`;
+
 /**
  * TIME-TOTALS-1 (FAB-GAPS-3 F4): "Add a total" of the time clocked on a
  * record type that has Time entries: hours (or a count of entries), shown on
@@ -5869,7 +5917,21 @@ function stageTotalForm(offer: StageOffer): string {
 function timeTotalForm(targets: CustomizationTargets): string {
   const offers = (targets.timeEntries ?? []).filter((t) => t.declared);
   if (!offers.length) return '';
-  return `<form method="post" data-customize-form="addTimeTotal"><fieldset class="panel"><legend>Add a total</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addTimeTotal"><label>Of what <select name="entityId">${offers.map((t) => `<option value="${escapeHtml(t.entityId)}">Time clocked on this ${escapeHtml(t.label)}</option>`).join('')}</select></label><label>Name <input name="label" maxlength="80" required value="Actual hours"></label><label>Show <select name="measure"><option value="hours" selected>Hours</option><option value="entries">Number of entries</option></select></label><label>Decimal places (hours) <input name="scale" type="number" min="0" max="4" value="${String(DEFAULT_TIME_TOTAL_SCALE)}"></label><p class="hint">${escapeHtml(TIME_TOTAL_OPEN_NOTE)} People who cannot see a record's time see Hidden.</p>${SHOW_TOTAL_BOXES}<button class="primary-action">Draft this total</button></fieldset></form>`;
+  return `<form method="post" data-customize-form="addTimeTotal"><fieldset class="panel"><legend>Add a total</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addTimeTotal"><label>Of what <select name="entityId">${offers.map((t) => `<option value="${escapeHtml(t.entityId)}">Time clocked on this ${escapeHtml(hostName(t))}</option>`).join('')}</select></label><label>Name <input name="label" maxlength="80" required value="Actual hours"></label><label>Show <select name="measure"><option value="hours" selected>Hours</option><option value="entries">Number of entries</option></select></label><label>Decimal places (hours) <input name="scale" type="number" min="0" max="4" value="${String(DEFAULT_TIME_TOTAL_SCALE)}"></label><p class="hint">${escapeHtml(TIME_TOTAL_OPEN_NOTE)} People who cannot see a record's time see Hidden.</p>${SHOW_TOTAL_BOXES}<button class="primary-action">Draft this total</button></fieldset></form>`;
+}
+
+/**
+ * LINE-HOST-1: "Hours of its lines", for each record whose lines people clock
+ * on and which does not show those hours yet. Offered, never added by itself.
+ */
+function lineHoursForm(targets: CustomizationTargets): string {
+  return (targets.clockedLines ?? [])
+    .filter(lineHoursOffered)
+    .map(
+      ({ entityId, label, parent }) =>
+        `<form method="post" data-customize-form="addLineHours"><fieldset class="panel"><legend>${escapeHtml(`Hours of its lines, ${parent.label}: ${label}`)}</legend><p>${escapeHtml(`The hours of these lines are not shown on the ${parent.label} yet. This adds them up there. People who may not see the time of the ${label} read Hidden.`)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLineHours"><input type="hidden" name="entityId" value="${escapeHtml(entityId)}"><label>Name of the total <input name="label" maxlength="80" required value="${escapeHtml(`Hours on ${label}`)}"></label>${SHOW_TOTAL_BOXES}<button class="primary-action">Draft this total</button></fieldset></form>`,
+    )
+    .join('');
 }
 
 /** TIME-TOTALS-1: the preview sentence of a total of clocked time. */
@@ -6000,10 +6062,12 @@ function guardMoveForms(targets: CustomizationTargets): string {
 
 /** WORK-LOG §5.3: "Add to this record type: Work log", four plain questions. */
 function workLogForm(targets: CustomizationTargets): string {
-  const open = (targets.workLogs ?? []).filter((t) => !t.declared);
+  const open = (targets.workLogs ?? []).filter(
+    (t) => !t.declared && !t.counted,
+  );
   if (!open.length) return '';
   const suggested = SUGGESTED_WORK_LOG_CHOICES.categories.labels.join(', ');
-  return `<form method="post"><fieldset class="panel"><legend>Work log</legend><p>Let people keep a work log on a record type you built: each entry records who wrote it and when, and is never edited or deleted. Customers never see it.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addWorkLog"><label>Record type <select name="entityId">${open.map((t) => `<option value="${escapeHtml(t.entityId)}">${escapeHtml(t.label)}</option>`).join('')}</select></label><label>What is the section called? <input name="label" maxlength="40" value="Work log"></label><label>Do entries need a kind? <select name="kinds"><option value="none">No</option><option value="optional" selected>Optional</option><option value="required">Required</option></select></label><label>Kinds (up to 8, separated by commas) <input name="kindNames" value="${escapeHtml(suggested)}"></label><label>Who can add entries? <select name="writers"><option value="permitted" selected>Anyone given permission</option><option value="permittedLinkedWorkers">Only people linked to a worker</option></select></label><button>Add Work log</button></fieldset></form>`;
+  return `<form method="post"><fieldset class="panel"><legend>Work log</legend><p>Let people keep a work log on a record type you built: each entry records who wrote it and when, and is never edited or deleted. Customers never see it.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addWorkLog"><label>Record type <select name="entityId">${open.map((t) => `<option value="${escapeHtml(t.entityId)}">${escapeHtml(hostName(t))}</option>`).join('')}</select></label><label>What is the section called? <input name="label" maxlength="40" value="Work log"></label><label>Do entries need a kind? <select name="kinds"><option value="none">No</option><option value="optional" selected>Optional</option><option value="required">Required</option></select></label><label>Kinds (up to 8, separated by commas) <input name="kindNames" value="${escapeHtml(suggested)}"></label><label>Who can add entries? <select name="writers"><option value="permitted" selected>Anyone given permission</option><option value="permittedLinkedWorkers">Only people linked to a worker</option></select></label><button>Add Work log</button></fieldset></form>`;
 }
 
 /** BOM-1: "Fill lines from a linked record", one link per listed offer. */
@@ -6110,6 +6174,15 @@ const timeOptions = (choices: readonly TimeBillingChoice[]) =>
     .join('');
 const timeWords = (of: Readonly<Record<string, string>>) =>
   timeOptions(Object.entries(of).map(([id, label]) => ({ id, label })));
+
+/** LINE-HOST-1: why the time of these lines is in no list above. */
+const lineTimeNotBilled = (targets: CustomizationTargets) =>
+  (targets.clockedLines ?? [])
+    .map(
+      ({ label, parent }) =>
+        `<p data-line-time-not-billed>${escapeHtml(LINE_HOURS_SENTENCES.notBilled(label, parent.label))}</p>`,
+    )
+    .join('');
 
 export function timeBillingForms(
   targets: readonly TimeBillingTarget[],

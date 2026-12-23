@@ -18,6 +18,7 @@ import {
   bookableResourceTargets,
   bookingOwnerTargets,
   bookingStatesTargets,
+  clockedLines,
   composeStaffRole,
   createChainApplier,
   createdRecordTypes,
@@ -25,6 +26,7 @@ import {
   draftBookingSlot,
   draftBookingStates,
   draftLineBilling,
+  draftLineHours,
   draftLinkedDocument,
   draftLinkedStep,
   draftPriceRule,
@@ -46,6 +48,7 @@ import {
   starterChoices,
   starterNames,
   timeBillingTargets,
+  timeEntriesChange,
   type ChainApplier,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
@@ -639,6 +642,67 @@ export const STEPS: readonly Step[] = [
       approver: { kind: 'role', roleKey: 'rental-approver' },
     }),
   },
+];
+
+/**
+ * LINE-HOST-1, the steps above and, before the roles, what a crew needs to
+ * work on one line of a job: a clock on the work lines (which take stock and
+ * stand beside the job's own clock), a fleet unit booked on a line, and the
+ * hours of the lines on the job. The technician may clock there and see it.
+ */
+const workLines = entity(`${TYPES.job}_lines`);
+const LINE_TECHNICIAN = {
+  name: TECHNICIAN_ROLE.name,
+  permissions: [
+    ...TECHNICIAN_ROLE.permissions,
+    'Clock in on Work lines',
+    'See Work lines time',
+  ],
+} as const;
+const lineSteps: readonly Step[] = [
+  {
+    name: 'People clock in on a work line',
+    draft: (authored) =>
+      timeEntriesChange(authored as never, { entityId: workLines }),
+  },
+  {
+    name: 'A job shows the hours of its work lines',
+    draft: (authored) =>
+      draftLineHours(
+        clockedLines(authored as never).find((l) => l.entityId === workLines)!,
+        'Hours on work lines',
+        { showOn: ['page'] },
+      ),
+  },
+  {
+    name: 'A work line books a fleet unit',
+    draft: (authored) =>
+      draftBookingSlot(
+        bookableResourceTargets(authored as never),
+        bookingOwnerTargets(authored as never),
+        {
+          kind: 'declareBookingSlot',
+          bookingSlot: {
+            action: 'declare',
+            ownerEntityId: workLines,
+            resourceEntityId: entity(TYPES.unit),
+            role: 'spare',
+            roleLabel: 'Spare unit',
+            fulfilment: 'scheduled',
+            writePermission: `${NS}:permission.${TYPES.job}_lines_update`,
+          },
+        },
+      ),
+  },
+];
+const technicianAt = STEPS.findIndex(
+  (step) => step.name === `Staff role ${TECHNICIAN_ROLE.name}`,
+);
+export const LINE_STEPS: readonly Step[] = [
+  ...STEPS.slice(0, technicianAt),
+  ...lineSteps,
+  role(LINE_TECHNICIAN),
+  ...STEPS.slice(technicianAt + 1),
 ];
 
 /**

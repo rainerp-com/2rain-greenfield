@@ -100,7 +100,10 @@ import {
   offsetLabel,
   SavedDateTimeSchema,
 } from '../../../packages/canonical-model/src/date-time-field.js';
-import { TIME_TOTAL_OPEN_NOTE } from '../../../packages/canonical-model/src/time-totals.js';
+import {
+  LINE_TIME_TOTAL_NOTE,
+  TIME_TOTAL_OPEN_NOTE,
+} from '../../../packages/canonical-model/src/time-totals.js';
 import { operationMessageRef } from './gateway-error-codes.js';
 import { plainRefusalSentence } from './plain-refusals.js';
 import {
@@ -345,6 +348,8 @@ export interface CompositionData {
   selectedDatasetId: string | null;
   url: string;
   scope: string | null;
+  /** LINE-HOST-1: the record this line belongs to; absent on a record. */
+  lineOf?: LineRecord;
   /** BILL-LINES-STAGE-1: why it is not billed in the stage it is in. */
   billStops?: readonly string[];
   /** UNIT-EXCHANGE-1: the units of its exchanged bookings, or the exchanged
@@ -1072,6 +1077,8 @@ export async function loadSurfaceComposition(
     scope,
     offeredActionIds: new Set(),
   };
+  const lineOf = await lineRecordOf(view, gateways, surface, record, scope);
+  if (lineOf) data.lineOf = lineOf;
   const offeredActionIds = new Set<string>();
   // RETURN-CREDIT-1: read once for the button and the words beside it. When
   // it cannot be read the button is not offered: no rights are assumed.
@@ -2108,7 +2115,7 @@ export function renderCompositionHeader(
   // The facts stay in the header's markup and are laid out after the
   // stepper (the header is `display:contents`; see ledger-styles.ts).
   // The eyebrow names the record's type: "Purchase order", not its page.
-  return `<header class="composition-header"><div class="composition-title"><p class="eyebrow">${h(surface.label.replace(/ detail$/iu, ''))}</p><div class="composition-heading"><h1>${cell(header.title)}</h1>${header.status ? `<span class="composition-business-status"${statusRole ? ` data-status-role="${h(statusRole)}"` : ''}>${step ? h(step) : cell(header.status)}</span>` : ''}</div><p class="composition-subtitle">${header.subtitle.map(cell).join(' · ')}</p></div>${renderCompositionFacts(surface, data)}</header>`;
+  return `<header class="composition-header"><div class="composition-title"><p class="eyebrow">${h(surface.label.replace(/ detail$/iu, ''))}</p><div class="composition-heading"><h1>${data.lineOf?.line ? h(data.lineOf.line) : cell(header.title)}</h1>${header.status ? `<span class="composition-business-status"${statusRole ? ` data-status-role="${h(statusRole)}"` : ''}>${step ? h(step) : cell(header.status)}</span>` : ''}</div><p class="composition-subtitle">${header.subtitle.map(cell).join(' · ')}</p></div>${renderCompositionFacts(surface, data)}</header>`;
 }
 
 /**
@@ -2614,6 +2621,225 @@ function actionLink(
     return `<a class="button" href="${h(navigateHref(action, data, view))}"${named}>${shown}</a>`;
   return `<form method="post" action="${h(data.url)}"><input type="hidden" name="compositionAction" value="${h(action.actionId)}"><button type="submit" data-action-id="${h(action.actionId)}"${named}>${shown}</button></form>`;
 }
+/**
+ * LINE-HOST-1: the way to one line of a record and back. A line of an
+ * owner-built table has a page of its own, where its clock, its work log and
+ * its bookings are. The table of lines opens it ("Open line"), and that page names
+ * the record it is a line of. Both follow the stored relation between the
+ * two; the design holds nothing for it.
+ */
+type LineChild = NonNullable<
+  CompiledSurfaceDefinition['composition']
+>['children'][number];
+
+/** The child table that shows a record's own lines, by the stored relation. */
+const isLineTable = (child: LineChild) =>
+  child.parent?.ownership === 'parentScopedChild' &&
+  child.parent.value.source === 'record' &&
+  child.parent.value.field === 'recordId';
+
+const lineRecordPage = (view: RequestRuntimeView, entityId: string) =>
+  readCompiledSurfaceManifest(view).surfaces.find(
+    (surface) =>
+      surface.lifecycle === 'active' &&
+      surface.surfaceRole === 'record' &&
+      surfaceSourceEntityId(view, surface) === entityId,
+  );
+
+function linePageHref(
+  view: RequestRuntimeView,
+  page: CompiledSurfaceDefinition,
+  recordId: string,
+  company: string | null,
+): string {
+  const parameters = new URLSearchParams({
+    surface: page.surfaceId,
+    record: recordId,
+  });
+  const scope = registeredSemanticQueryFromPinnedView(
+    view,
+    page.dataSourceQueryId,
+  )?.legalEntityScope;
+  if (scope && company) parameters.set(scope.operand.parameterId, company);
+  return `/?${parameters.toString()}`;
+}
+
+/** What a line is called: its own name field, never its line number. */
+function lineName(
+  view: RequestRuntimeView,
+  page: CompiledSurfaceDefinition,
+  line: SemanticRecordDto,
+): string | null {
+  const field = readCompiledSurfaceDataBinding(view, page).displayFieldId;
+  const value = field
+    ? (line.displayValues?.[field] ?? line.values[field])
+    : null;
+  return typeof value === 'string' && value.trim() ? value : null;
+}
+
+interface LineLink {
+  readonly href: string;
+  readonly name: string | null;
+}
+
+/**
+ * The way to each line of `child`, or null where it opens nothing: not an
+ * owner-built line table, or a page read under another right than the list
+ * that showed the lines.
+ */
+function lineLinks(
+  view: RequestRuntimeView,
+  child: LineChild,
+  company: string | null,
+): ((line: SemanticRecordDto) => LineLink) | null {
+  if (!isLineTable(child)) return null;
+  const list = registeredSemanticQueryFromPinnedView(
+    view,
+    child.query.targetId,
+  );
+  if (!list?.sourceEntityId.includes(':entity.custom_')) return null;
+  const page = lineRecordPage(view, list.sourceEntityId);
+  const get =
+    page && registeredSemanticQueryFromPinnedView(view, page.dataSourceQueryId);
+  if (!page || get?.permissionId !== list.permissionId) return null;
+  return (line) => ({
+    href: linePageHref(view, page, line.recordId, company),
+    name: lineName(view, page, line),
+  });
+}
+
+/** Whether rows of this type are lines of a record, whoever is reading. */
+export const isRecordLine = (
+  view: RequestRuntimeView,
+  entityId: string,
+): boolean =>
+  readCompiledSurfaceManifest(view).surfaces.some(
+    (surface) =>
+      surface.lifecycle === 'active' &&
+      surface.surfaceRole === 'record' &&
+      surface.composition?.children.some(
+        (child) =>
+          isLineTable(child) &&
+          registeredSemanticQueryFromPinnedView(view, child.query.targetId)
+            ?.sourceEntityId === entityId,
+      ),
+  );
+
+/** The record that adds up the clocked hours of these lines, by its name. */
+function hoursAddedOn(view: RequestRuntimeView, lineEntityId: string) {
+  for (const surface of readCompiledSurfaceManifest(view).surfaces) {
+    if (surface.lifecycle !== 'active' || surface.surfaceRole !== 'record')
+      continue;
+    const get = registeredSemanticQueryFromPinnedView(
+      view,
+      surface.dataSourceQueryId,
+    );
+    const total =
+      get?.queryType === 'get'
+        ? get.rollups?.find(
+            (one) =>
+              one.source === undefined &&
+              one.lineEntityId === lineEntityId &&
+              one.aggregandTotal?.source === 'timeEntries',
+          )
+        : undefined;
+    if (total)
+      return {
+        record: surface.label.replace(/ detail$/iu, ''),
+        hoursFieldId: total.aggregandTotal!.fieldId,
+      };
+  }
+  return null;
+}
+
+/**
+ * What the person who removes this line is told about its hours: the record
+ * stops adding them up, and the entries stay. Null when no record adds them
+ * or the line has none; a person who may not see the time reads no figure.
+ */
+export function lineRemovalWords(
+  view: RequestRuntimeView,
+  line: SemanticRecordDto,
+): string | null {
+  const added = hoursAddedOn(view, line.entityId);
+  if (!added) return null;
+  const { record, hoursFieldId } = added;
+  const after = `Once the line is removed, the ${record} no longer adds them up. The time entries are kept.`;
+  const hours = line.values[hoursFieldId];
+  if (line.withheldFieldIds?.includes(hoursFieldId))
+    return `You may not see the time of this line. If hours are clocked on it: ${after[0]!.toLowerCase()}${after.slice(1)}`;
+  return typeof hours === 'string' && /[1-9]/u.test(hours)
+    ? `${hours} hours are clocked on this line. ${after}`
+    : null;
+}
+
+/** The record a line belongs to, as the reader may open it. */
+export interface LineRecord {
+  readonly surface: CompiledSurfaceDefinition;
+  readonly href: string;
+  readonly title: string;
+  /** What this line is called, for its own heading. */
+  readonly line: string | null;
+}
+
+/**
+ * The record `line` is a line of; null for a record of its own, and when the
+ * reader may not read that record. `nameOf` reads its name under their rights.
+ */
+async function loadLineRecord(
+  view: RequestRuntimeView,
+  gateway: Pick<SemanticQueryGateway, 'invoke'>,
+  page: CompiledSurfaceDefinition,
+  line: SemanticRecordDto,
+  company: string | null,
+  nameOf: (entityId: string, recordId: string) => Promise<string | null>,
+): Promise<LineRecord | null> {
+  if (!line.entityId.includes(':entity.custom_')) return null;
+  for (const surface of readCompiledSurfaceManifest(view).surfaces) {
+    if (surface.lifecycle !== 'active' || surface.surfaceRole !== 'record')
+      continue;
+    const table = surface.composition?.children.find(
+      (child) =>
+        isLineTable(child) &&
+        registeredSemanticQueryFromPinnedView(view, child.query.targetId)
+          ?.sourceEntityId === line.entityId,
+    );
+    const owner = table && surfaceSourceEntityId(view, surface);
+    if (!table || !owner) continue;
+    const relationId = table.parent!.relationId;
+    const scope = registeredSemanticQueryFromPinnedView(
+      view,
+      page.dataSourceQueryId,
+    )?.legalEntityScope;
+    const stated = await gateway.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: page.dataSourceQueryId,
+      arguments: {
+        recordId: line.recordId,
+        includeArchived: line.archived,
+        relationTargets: [relationId],
+        ...(scope && company ? { [scope.operand.parameterId]: company } : {}),
+      },
+    });
+    const recordId = stated.records[0]?.relationLabels?.[relationId]?.recordId;
+    const title = recordId ? await nameOf(owner, recordId) : null;
+    return recordId && title !== null
+      ? {
+          surface,
+          href: linePageHref(view, surface, recordId, company),
+          title,
+          line: lineName(view, page, line),
+        }
+      : null;
+  }
+  return null;
+}
+
+/** LINE-HOST-1: the way to one line, named by it. Not a bare "Open": a record
+ * may have an action of that name beside its lines. */
+const lineLink = ({ href, name }: LineLink) =>
+  `<a class="line-open" href="${h(href)}"${name ? ` aria-label="${h(`Open line ${name}`)}"` : ''}>Open line</a>`;
+
 function renderPresentedChild(
   child: CompositionData['children'][number],
   data: CompositionData,
@@ -2691,8 +2917,13 @@ function renderPresentedChild(
           `<span${ranked ? cardFact(column.columnId) : ''}><span class="composition-cell-label">${h(column.label)}</span> ${h(row.cells[column.columnId] ?? '—')}</span>`,
       )
       .join('');
+  // LINE-HOST-1: a record's own line opens its page, where its clock, its
+  // work log and its bookings are.
+  const openLine = lineLinks(view, definition, data.scope);
   const hasActions =
-    definition.presentation?.selection !== 'none' || rowActions.length > 0;
+    definition.presentation?.selection !== 'none' ||
+    rowActions.length > 0 ||
+    openLine !== null;
   // On a sheet with totals, keep the amounts at the end of the row. Its
   // actions follow the product instead, preserving their links and forms.
   const print = surface.composition?.presentation?.print;
@@ -2740,7 +2971,7 @@ function renderPresentedChild(
                     )
                   : [];
               const actionCell = hasActions
-                ? `<td data-cell-role="actions" data-column-label="Actions">${selectedActions.map((action) => actionLink(action, rowData, view)).join('')}${definition.presentation?.selection !== 'none' ? `<a href="${h(url.pathname + url.search + url.hash)}" ${active ? 'aria-current="true"' : ''}>${active ? 'Selected' : 'Select'}</a>` : ''}${rowActions
+                ? `<td data-cell-role="actions" data-column-label="Actions">${openLine ? lineLink(openLine(row.record)) : ''}${selectedActions.map((action) => actionLink(action, rowData, view)).join('')}${definition.presentation?.selection !== 'none' ? `<a href="${h(url.pathname + url.search + url.hash)}" ${active ? 'aria-current="true"' : ''}>${active ? 'Selected' : 'Select'}</a>` : ''}${rowActions
                     .filter((action) => applicable(action, rowData))
                     .map((action) => actionLink(action, rowData, view))
                     .join('')}</td>`
@@ -3052,6 +3283,9 @@ export function renderCompositionChildren(
         columns.filter((column) => column !== primary),
         columnPriority,
       );
+      const openLine = view
+        ? lineLinks(view, child.definition, data.scope)
+        : null;
       return `<section class="panel data-panel" data-composition-dataset="${h(child.definition.datasetId)}" data-resolution="${child.status}"><h2>${h(child.definition.label)}</h2>${
         child.status === 'failed'
           ? childFailure(child.error)
@@ -3066,7 +3300,7 @@ export function renderCompositionChildren(
                     `select:${child.definition.datasetId}`,
                     row.record.recordId,
                   );
-                  return `<tr data-compact-card="true" data-record-id="${h(row.record.recordId)}"><td data-column-label="Select" data-column-priority="0" data-cell-role="select"><a href="${h(url.pathname + url.search)}" ${data.selected?.recordId === row.record.recordId ? 'aria-current="true"' : ''}>${data.selected?.recordId === row.record.recordId ? 'Selected' : 'Select'}</a></td>${columns.map((column, index) => `<td data-column-label="${h(column.label)}" data-column-priority="${column.presentation?.priority ?? index + 1}"${column === primary ? ' data-cell-role="title"' : cardFact(column)}>${h(row.cells[column.columnId] ?? '—')}</td>`).join('')}</tr>`;
+                  return `<tr data-compact-card="true" data-record-id="${h(row.record.recordId)}"><td data-column-label="Select" data-column-priority="0" data-cell-role="select"><a href="${h(url.pathname + url.search)}" ${data.selected?.recordId === row.record.recordId ? 'aria-current="true"' : ''}>${data.selected?.recordId === row.record.recordId ? 'Selected' : 'Select'}</a>${openLine ? ` ${lineLink(openLine(row.record))}` : ''}</td>${columns.map((column, index) => `<td data-column-label="${h(column.label)}" data-column-priority="${column.presentation?.priority ?? index + 1}"${column === primary ? ' data-cell-role="title"' : cardFact(column)}>${h(row.cells[column.columnId] ?? '—')}</td>`).join('')}</tr>`;
                 })
                 .join('')}</tbody></table></div>`
       }${renderTotalsUnderRows(surface, data, child)}</section>`;
@@ -3341,6 +3575,32 @@ export async function recordDisplayName(
   }
   return null;
 }
+
+/** LINE-HOST-1: the record a line belongs to, by name; null when it cannot
+ * be read by this person, and for a record of its own. */
+export const lineRecordOf = (
+  view: RequestRuntimeView,
+  gateways: { readonly queryGateway: Pick<SemanticQueryGateway, 'invoke'> },
+  page: CompiledSurfaceDefinition,
+  record: SemanticRecordDto,
+  company: string | null,
+): Promise<LineRecord | null> =>
+  loadLineRecord(
+    view,
+    gateways.queryGateway,
+    page,
+    record,
+    company,
+    (entityId, recordId) =>
+      recordDisplayName(
+        view,
+        readCompiledSurfaceManifest(view).surfaces,
+        gateways,
+        entityId,
+        recordId,
+        company ?? '',
+      ),
+  ).catch(() => null);
 
 /** ONE-DOOR-1: approval requests with each linked record's name, as read. */
 export function nameRecordApprovals(
@@ -8021,21 +8281,27 @@ export function clockedTotalCells(
   cells: Readonly<Record<string, string>>,
   withheld: readonly string[],
 ): Readonly<Record<string, string>> {
-  const clocked = new Set(
+  const clocked = new Map(
     rollups
       .filter(
         (rollup) =>
           rollup.source === 'timeEntries' ||
           rollup.aggregandTotal?.source === 'timeEntries',
       )
-      .map((rollup) => rollup.fieldId),
+      // LINE-HOST-1: over the record's own lines, a removed line is out too.
+      .map((rollup) => [
+        rollup.fieldId,
+        rollup.aggregandTotal && rollup.source === undefined
+          ? LINE_TIME_TOTAL_NOTE
+          : TIME_TOTAL_OPEN_NOTE,
+      ]),
   );
   const out: Record<string, string> = { ...cells };
   for (const column of columns) {
     if (!clocked.has(column.field) || !(column.columnId in out)) continue;
     out[column.columnId] = withheld.includes(column.field)
       ? 'Hidden'
-      : `${out[column.columnId]} · ${TIME_TOTAL_OPEN_NOTE}`;
+      : `${out[column.columnId]} · ${clocked.get(column.field)!}`;
   }
   return out;
 }

@@ -331,12 +331,14 @@ const clocksFact: Answer<'clocksStopped'> = async ({
   const running = clocksToStop(has, given.recordId, given.stops ?? new Set());
   const clocks = running.length;
   if (clocks === 0) return null;
-  // FACTS-1: how many is told only to a person who may read the time here.
+  // FACTS-1: how many is told only to a person who may read the time here;
+  // the time of a line is a right of its own, so of lines no number is told.
+  const onLines = running.some((one) => one.holder.recordId !== given.recordId);
   const [read] = clocksRead(given.entityId, factCatalogs(given.view));
-  const told = read && names.mayRead(read.queryId) ? clocks : null;
+  const told = !onLines && read && names.mayRead(read.queryId) ? clocks : null;
   const sentence = MOVE_CONDITION_SENTENCES.clocks(
     clockedOn(given.subject, whereClocked(running, given.recordId)),
-    told,
+    onLines && clocks > 1 ? 'several' : told,
   );
   return told === null
     ? hidden(sentence)

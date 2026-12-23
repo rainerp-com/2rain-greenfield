@@ -7,6 +7,7 @@ import {
 } from '../../../packages/runtime/src/civil-date.js';
 import { addressFromForm } from './address-field.js';
 import { renderLayoutSection, surfaceHref } from './component-registry.js';
+import { lineRemovalWords } from './surface-composition.js';
 import { plainRefusalSentence } from './plain-refusals.js';
 import {
   extraSentences,
@@ -1928,6 +1929,30 @@ async function editorResponse(
    * control, before any step commits -- rather than committing the header and
    * then having the provider refuse a line.
    */
+  /** LINE-HOST-1: hours the removed lines take out of their record's total,
+   * read from each line's own page under this person's rights. */
+  const removedLineHours = async (lines: readonly DraftRow[]) => {
+    const said: string[] = [];
+    for (const [index, line] of lines.entries()) {
+      if (!line.removed || !line.record) continue;
+      const { entityId } = line.record;
+      const page = surfaces.find(
+        (one) =>
+          one.surfaceRole === 'record' &&
+          surfaceSourceEntityId(view, one) === entityId,
+      );
+      if (!page) continue;
+      const read = await getRecord(view, gateways, page, line.id, scope).catch(
+        () => null,
+      );
+      const words = read && lineRemovalWords(view, read);
+      if (words)
+        said.push(
+          `<p data-line-hours-leaving>${h(`Line ${String(index + 1)}: ${words}`)}</p>`,
+        );
+    }
+    return said.join('');
+  };
   const problems = () => {
     const found: { label: string; control: string; message: string }[] = [];
     const check = (
@@ -3256,7 +3281,8 @@ async function editorResponse(
                     step.input,
                   );
               buffer.notice =
-                '<p>Review the removed persisted lines below. Confirm removal and save to archive them through their governed lifecycle.</p>';
+                '<p>Review the removed persisted lines below. Confirm removal and save to archive them through their governed lifecycle.</p>' +
+                (await removedLineHours(buffer.lines));
             } else if (
               ['save', 'saveThen', 'confirm', 'retry'].includes(
                 submission.draftAction ?? '',

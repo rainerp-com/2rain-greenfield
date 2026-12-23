@@ -858,6 +858,31 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
             .map((offer) => `- ${offer.entityId} — ${offer.label}`),
         ]
       : []),
+    // LINE-HOST-1: the hours people clock on the lines of a record.
+    ...(targets.clockedLines?.length
+      ? [
+          'Lines people clock on. The record adds their hours with an addDerivedValue total: relationId is its line table\'s parent link and aggregandFieldId the lines\' own hours total. When the lines have none ("hours": null), put a total on the lines with source { kind: "timeEntries" } before it in the same changeSet. Name that first total "hoursName", which is free. Draft these only where "canAdd" is true; where it is false the server writes these lines itself: say that their hours cannot be added up on the record. "madeNotPlaced" names a total that exists and stands nowhere: place it with value { kind: "show", label, showOn } instead of making a second one. When "maximumLines" is given, state it on the total. Time on lines has no pay rate and cannot be billed:',
+          ...targets.clockedLines.map(({ entityId, label, parent, ...lines }) =>
+            JSON.stringify({
+              lines: entityId,
+              label,
+              record: parent.entityId,
+              relationId: parent.relationId,
+              hours: lines.hoursFieldId,
+              ...(lines.hoursFieldId === null &&
+                lines.addable && { hoursName: lines.hoursName }),
+              canAdd: lines.addable,
+              shownOnRecord: lines.shown,
+              ...(lines.unplaced !== null && {
+                madeNotPlaced: lines.unplaced,
+              }),
+              ...(lines.maximumLines !== null && {
+                maximumLines: lines.maximumLines,
+              }),
+            }),
+          ),
+        ]
+      : []),
     'Linkable record types:',
     ...(targets.linkTargets ?? []).map(
       (target) =>

@@ -1,0 +1,204 @@
+{
+  "version": 1,
+  "packet": "LINE-HOST-1",
+  "entries": [
+    {
+      "name": "line-host-every-line-adds",
+      "claim": "The record adds the hours of every live line, never of some of them without a word.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          LIMIT ${String(maximum + 1)})",
+      "replacement": "          LIMIT 1)",
+      "test": {
+        "files": ["test/postgres/line-host.test.ts"],
+        "namePattern": "^the hours of two lines stand on their record, their seconds added and rounded once$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-host.test.ts",
+          "name": "the hours of two lines stand on their record, their seconds added and rounded once",
+          "expected": "the record does not show the hours of its lines, rounded once"
+        }
+      ]
+    },
+    {
+      "name": "line-host-round-once",
+      "claim": "Two lines of 20 minutes are 0.67 hours: seconds are added and rounded once, never 0.33 + 0.33.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "round(coalesce(sum(time_row.seconds), 0) / 3600, $7::integer)::text AS hours",
+      "replacement": "coalesce(sum(round(time_row.seconds / 3600, $7::integer)), 0)::text AS hours",
+      "test": {
+        "files": ["test/postgres/line-host.test.ts"],
+        "namePattern": "^the hours of two lines stand on their record, their seconds added and rounded once$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-host.test.ts",
+          "name": "the hours of two lines stand on their record, their seconds added and rounded once",
+          "expected": "the record does not show the hours of its lines, rounded once"
+        }
+      ]
+    },
+    {
+      "name": "line-host-counted-once",
+      "claim": "An entry belongs to the type it was clocked on: time on the record is never counted again as time on a line.",
+      "file": "db/migrations/0161_time_seconds_for_records.sql",
+      "original": "ON (h.tenant_id,h.environment_id,h.entity_id,h.record_id)=(t,e,entity,allowed.record_id)",
+      "replacement": "ON (h.tenant_id,h.environment_id,h.record_id)=(t,e,allowed.record_id)",
+      "test": {
+        "files": ["test/postgres/line-host.test.ts"],
+        "namePattern": "^time on the record and time on its line are each counted once$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-host.test.ts",
+          "name": "time on the record and time on its line are each counted once",
+          "expected": "an entry was counted twice"
+        }
+      ]
+    },
+    {
+      "name": "line-host-time-right",
+      "claim": "Without the right to the lines' time the record's total is Hidden whole, decided in the database too.",
+      "file": "db/migrations/0161_time_seconds_for_records.sql",
+      "original": "       WHERE north_star_internal.time_holds(t,e,p,asked.company_id,permission,entity)",
+      "replacement": "       WHERE true",
+      "test": {
+        "files": ["test/postgres/line-host.test.ts"],
+        "namePattern": "^who may not see the time of the lines reads Hidden on the record, never a smaller number$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-host.test.ts",
+          "name": "who may not see the time of the lines reads Hidden on the record, never a smaller number",
+          "expected": "the hours of the lines were shown to somebody who may not see them"
+        }
+      ]
+    },
+    {
+      "name": "line-host-line-right",
+      "claim": "Without the right to read the lines their hours are Hidden on the record.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "    let allowed = read.decision === 'ALLOW' && read.predicateAccepted;",
+      "replacement": "    let allowed = read !== null;",
+      "test": {
+        "files": ["test/postgres/line-host.test.ts"],
+        "namePattern": "^who may not read the lines at all reads Hidden too$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-host.test.ts",
+          "name": "who may not read the lines at all reads Hidden too",
+          "expected": "the hours of the lines were shown to somebody who may not see them"
+        }
+      ]
+    },
+    {
+      "name": "line-host-company-wall",
+      "claim": "A line of another company withholds the total, even from a reader of both companies' time.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "            (company) => company === null || company !== input.parent,",
+      "replacement": "            (company) => company === null,",
+      "test": {
+        "files": ["test/postgres/line-host.test.ts"],
+        "namePattern": "^a line of another company never adds to a record$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-host.test.ts",
+          "name": "a line of another company never adds to a record",
+          "expected": "the record added a line of another company"
+        }
+      ]
+    },
+    {
+      "name": "line-host-older-runtime",
+      "claim": "A release that adds the hours of lines names a reader no older runtime has, so an older one refuses it instead of misreading it.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "      if (shape.source !== 'link') lineTimeAggregates = true;",
+      "replacement": "      if (shape.source !== 'link') lineTimeAggregates = false;",
+      "test": {
+        "files": ["test/unit/line-host.test.ts"],
+        "namePattern": "^an older runtime refuses a release that adds the hours of lines, by its number$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-host.test.ts",
+          "name": "an older runtime refuses a release that adds the hours of lines, by its number",
+          "expected": "the hours of lines did not raise the query floor"
+        }
+      ]
+    },
+    {
+      "name": "line-hours-never-promised",
+      "claim": "Hours of lines the server writes itself are never promised on the record: their total is always refused.",
+      "file": "packages/customization/src/line-hours.ts",
+      "original": "    ).has(entityId),",
+      "replacement": "    ).has(''),",
+      "test": {
+        "files": ["test/unit/line-hours-words.test.ts"],
+        "namePattern": "^for every type of lines, the sentence about their hours is true and what it promises works$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-hours-words.test.ts",
+          "name": "for every type of lines, the sentence about their hours is true and what it promises works",
+          "expected": "a promise not kept"
+        }
+      ]
+    },
+    {
+      "name": "line-hours-shown-where-it-stands",
+      "claim": "The record is said to show the hours of its lines only when a page or a list shows them.",
+      "file": "packages/customization/src/line-hours.ts",
+      "original": "        .length > 0,",
+      "replacement": "        .length >= 0,",
+      "test": {
+        "files": ["test/unit/line-hours-words.test.ts"],
+        "namePattern": "^a total that stands nowhere is not said to show the hours, and the form that places it does$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-hours-words.test.ts",
+          "name": "a total that stands nowhere is not said to show the hours, and the form that places it does",
+          "expected": "hours that stand on no page were said to be shown"
+        }
+      ]
+    },
+    {
+      "name": "line-hours-unbilled-said",
+      "claim": "A change that swaps one bill of the time for another still says that the time of lines is not billed.",
+      "file": "packages/customization/src/time-clock.ts",
+      "original": "  return uses(to).some((use) => !before.has(use.operationId));",
+      "replacement": "  return uses(to).length > before.size;",
+      "test": {
+        "files": ["test/unit/line-hours-words.test.ts"],
+        "namePattern": "^a change that takes one bill of the time off and adds another says that the time of lines is not in it$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-hours-words.test.ts",
+          "name": "a change that takes one bill of the time off and adds another says that the time of lines is not in it",
+          "expected": "the time of lines was left out of a new bill without a word"
+        }
+      ]
+    },
+    {
+      "name": "line-hours-leaving-said",
+      "claim": "Who removes a line with hours is told that they leave the total of its record.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "  const hours = line.values[hoursFieldId];",
+      "replacement": "  const hours = null as unknown;",
+      "test": {
+        "files": ["test/postgres/line-host.test.ts"],
+        "namePattern": "^who removes a line reads that its hours leave the record, and it does; without the right to its time no figure is told$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-host.test.ts",
+          "name": "who removes a line reads that its hours leave the record, and it does; without the right to its time no figure is told",
+          "expected": "hours left the record without a word"
+        }
+      ]
+    }
+  ]
+}
