@@ -210,12 +210,12 @@ test('the form and the assistant offer the fields, draft the same step, say it i
       'Start',
     ],
   );
-  const { field } = removals[0]!;
+  const { fieldId } = removals[0]!;
   const off = applyCustomizationPatches(design, [
     draftLinkedStepRemoval(removals, {
       ...choice,
       remove: true,
-      field,
+      fieldId,
     }) as CustomizationPatch,
   ]);
   assert.equal(off.status, 'applied');

@@ -133,7 +133,7 @@ export interface LinkedStepRemoval {
   /** On the record itself, not on one it links to. */
   readonly own?: true;
   /** STEPS-2 (a): the field it sets. */
-  readonly field?: string;
+  readonly fieldId?: string;
   /** STEPS-2 (b), (c): the operation that makes what it posts, and its name. */
   readonly madeBy?: string;
   readonly makerLabel?: string;
@@ -165,7 +165,7 @@ export const LinkedStepDraft = z.strictObject({
   /** STEPS-2 (b), (c): only for an entry of posts or sets that names one. */
   madeBy: z.string().min(1).max(180).meta({ description: 'ID' }).optional(),
   /** With remove: the field the step sets, where the listing names one. */
-  field: z.string().min(1).max(180).meta({ description: 'ID' }).optional(),
+  fieldId: z.string().min(1).max(180).meta({ description: 'ID' }).optional(),
   /** Takes a step the move already does off; named when it does several. */
   remove: z.literal(true).optional(),
 });
@@ -210,7 +210,7 @@ export function linkedStepRemovals(source: unknown): LinkedStepRemoval[] {
               ? { madeBy: String(maker.operationId) }
               : {}),
             ...(step.setField && all.length > 1
-              ? { field: (step.setField as StepFieldValue).fieldId }
+              ? { fieldId: (step.setField as StepFieldValue).fieldId }
               : {}),
             ...(all.length > 1
               ? {
@@ -779,7 +779,7 @@ export function draftLinkedStepRemoval(
   readonly remove: true;
   readonly link?: string;
   readonly operation?: string;
-  readonly field?: string;
+  readonly fieldId?: string;
   readonly madeBy?: string;
 } {
   const choice = LinkedStepDraft.parse(input);
@@ -791,7 +791,7 @@ export function draftLinkedStepRemoval(
       r.link === choice.link &&
       r.operation === choice.operation &&
       r.madeBy === choice.madeBy &&
-      r.field === choice.field,
+      r.fieldId === choice.fieldId,
   );
   if (!found && does.length > 1)
     throw new Error(
@@ -808,7 +808,7 @@ export function draftLinkedStepRemoval(
       ? {
           ...(found.link ? { link: found.link } : {}),
           operation: found.operation,
-          ...(found.field ? { field: found.field } : {}),
+          ...(found.fieldId ? { fieldId: found.fieldId } : {}),
           ...(found.madeBy ? { madeBy: found.madeBy } : {}),
         }
       : {}),

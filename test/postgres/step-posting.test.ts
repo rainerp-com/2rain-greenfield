@@ -179,6 +179,7 @@ test('one press takes the parts, issues the invoice and finishes the job', async
     'P4: without the right to issue nothing is taken or drafted, the review says so, and no number is lost',
     async () => {
       const { id } = await newOrder('P4', [['1', '60']]);
+      const held = await s.onHand();
       const prepared = await finish(id);
       assert.ok(prepared.grant);
       const counted = () =>
@@ -195,7 +196,7 @@ test('one press takes the parts, issues the invoice and finishes the job', async
       );
       assert.deepEqual(
         await left('P4', id),
-        nothing(2),
+        nothing(held),
         'the parts are gone although the invoice was refused',
       );
       assert.equal(await counted(), numbers, 'a refused list used a number');

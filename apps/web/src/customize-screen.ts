@@ -1047,7 +1047,7 @@ export async function renderCustomizeScreen(
                     link: unpair(submission.step)[0] || undefined,
                     operation: unpair(submission.step)[1],
                     ...(submission.field
-                      ? { field: String(submission.field) }
+                      ? { fieldId: String(submission.field) }
                       : {}),
                     ...(submission.madeBy
                       ? { madeBy: String(submission.madeBy) }
@@ -1066,7 +1066,7 @@ export async function renderCustomizeScreen(
                       r.link === member.link &&
                       r.operation === member.operation &&
                       r.madeBy === member.madeBy &&
-                      r.field === member.field,
+                      r.fieldId === member.fieldId,
                   )!,
                 ),
               )}</p></section>`,
@@ -5988,7 +5988,7 @@ function linkedStepRemovalForms(
   return removals
     .map(
       (r) =>
-        `<form method="post"><fieldset class="panel"><legend>Take a linked step off ${escapeHtml(r.label)}</legend><p>${escapeHtml(r.action)} on a ${escapeHtml(r.label)} also does ${escapeHtml(r.operationLabel)} on ${escapeHtml(stepOnWords(r))}. ${r.operation ? 'The other steps stay.' : 'To change the step, take it off first.'}</p>${r.operation ? `<input type="hidden" name="step" value="${escapeHtml(pair(r.link ?? '', r.operation))}">${r.field ? `<input type="hidden" name="field" value="${escapeHtml(r.field)}">` : ''}${r.madeBy ? `<input type="hidden" name="madeBy" value="${escapeHtml(r.madeBy)}">` : ''}` : ''}<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="remove" value="true"><input type="hidden" name="entity" value="${escapeHtml(r.entityId)}"><input type="hidden" name="move" value="${escapeHtml(r.action)}"><button>Review taking it off</button></fieldset></form>`,
+        `<form method="post"><fieldset class="panel"><legend>Take a linked step off ${escapeHtml(r.label)}</legend><p>${escapeHtml(r.action)} on a ${escapeHtml(r.label)} also does ${escapeHtml(r.operationLabel)} on ${escapeHtml(stepOnWords(r))}. ${r.operation ? 'The other steps stay.' : 'To change the step, take it off first.'}</p>${r.operation ? `<input type="hidden" name="step" value="${escapeHtml(pair(r.link ?? '', r.operation))}">${r.fieldId ? `<input type="hidden" name="field" value="${escapeHtml(r.fieldId)}">` : ''}${r.madeBy ? `<input type="hidden" name="madeBy" value="${escapeHtml(r.madeBy)}">` : ''}` : ''}<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="remove" value="true"><input type="hidden" name="entity" value="${escapeHtml(r.entityId)}"><input type="hidden" name="move" value="${escapeHtml(r.action)}"><button>Review taking it off</button></fieldset></form>`,
     )
     .join('');
 }

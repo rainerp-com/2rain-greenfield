@@ -412,17 +412,17 @@ const addLinkedStep = z
     madeBy: canonicalId.optional(),
     remove: z.literal(true).optional(),
     /** Taking off a step that sets a field: which field. */
-    field: canonicalId.optional(),
+    fieldId: canonicalId.optional(),
   })
   .refine(
     (patch) =>
       patch.remove === true
         ? (patch.link === undefined || patch.operation !== undefined) &&
-          (patch.field === undefined || patch.operation !== undefined) &&
+          (patch.fieldId === undefined || patch.operation !== undefined) &&
           (patch.madeBy === undefined || patch.operation !== undefined) &&
           patch.setField === undefined &&
           patch.whenRefused === undefined
-        : patch.operation !== undefined && patch.field === undefined,
+        : patch.operation !== undefined && patch.fieldId === undefined,
     { message: 'a linked step names its link and operation, or is removed' },
   );
 

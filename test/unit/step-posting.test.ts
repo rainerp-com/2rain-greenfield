@@ -382,7 +382,7 @@ test('the form and the assistant offer that date only where the invoice is made,
       remove: true,
       operation: EDIT_INVOICE,
       madeBy: BILL,
-      field: DOCUMENT_DATE,
+      fieldId: DOCUMENT_DATE,
     },
   );
   const without = applyCustomizationPatches(before, [

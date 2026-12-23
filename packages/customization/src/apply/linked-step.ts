@@ -88,7 +88,7 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
             step.operationId !== patch.operation ||
             linkOf(step, steps) !== patch.link ||
             makerOf(step, steps)?.operationId !== patch.madeBy ||
-            setFieldOf(step) !== patch.field,
+            setFieldOf(step) !== patch.fieldId,
         )
       : [];
     if (patch.operation && left.length === steps.length)
