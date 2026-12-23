@@ -1,7 +1,7 @@
 # BATCH-261 — what is due again, who may approve, freight in the cost of goods, a credit for what came back
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (all five pieces joined). The run below is of 193a7c301 and was NOT all green: 322 jobs passed, the job "PostgreSQL inventory" was cut at its 30 minutes; 62c4a32ad moves two of its files to the posting job. The green run of the final commit is named in PR 361 and required by the queue
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51420974503
 Branch `packet/BATCH-261` from `origin/packet/BATCH-260` `d2f8f94f5`, merged again as it moved, up to its BUILT `395444452` and what followed (up to `8799e4bee`); `origin/main` `7ed670de1`, which holds batch 260, is merged and brought no other change. Join review: ACCEPT at `9c91538cc` (reviews/BATCH-261.md); its five points are answered below. Integrator lane: no new feature. Critical by content: what stock is worth and how freight reaches it (0261), what is billed and credited (0262), who may read what they approve. No change of a role; no dependency or AI exception. The two rights of FREIGHT-COST-1 are given by name only. Stops: none.
 
 ## Merges, each its own commit
