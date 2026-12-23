@@ -39,3 +39,33 @@ Left, and why:
 - Two creates that read back different queries: no answer.
 - Compiled bytes change only for a type with a calendar that is also a cost object, dimension, fill source, rule target or stock record, at its next publication. Every other design keeps its bytes.
 - The Customize sentence stands on the form, not in the release text an approver is bound to, so that waiting reviews keep their text.
+- One existing test changed its premise, not its outcome: `published-stock-access` pinned that the posting engine takes the record query that sorts first. It now pins the record's own. The refusal it protects is untouched and its control is red again.
+- Edits in files other topics own, all small: `charge-so-far.ts`, `document-stock-dependencies.ts`, ledger and fill picks, `shared-names-page.ts`.
+
+## Controls (`test/evidence/READ-RIGHT-1.expected-red.json`), each run red and restored here, 5/5
+- `read-right-approver-sees`, `read-right-direct-approval`: the first query taken again → R1, R2 on PostgreSQL.
+- `read-right-named-approver`: the same → the role is accepted at compile.
+- `read-right-never-guessed`: the first query where there is no answer → unit.
+- `read-right-ledger-read`: the first fitting query → the ledger asks the bookings right.
+- Older ones, same mutants, following their moved text, run too: `form-only-readable-types` (APPROVAL-FORM-2), `rc2-invoice-permission` (RUNNING-CHARGE-2). `staff-access-host-get` run again, unchanged.
+
+## Gates
+Node 22.22.2, sandbox PostgreSQL 16 through `fake-docker.sh`.
+- typecheck, eslint and prettier on touched files, `regen-shared --check`, `expected-red validate` (5566 entries): clean.
+- PostgreSQL: `approver-reads` 3/3 (new), `approved-linked-step` 8/8, `named-approver` 6/6, `by-name-narrows-holders` 1/1, `purchase-approvals` 1/1, `linked-move-approval` 7/7, `x30-approval-block` 30/30, `approval-composes` 11/11, `shared-names` 9/9, `staff-approval-draft` 1/1, `guard-move` 7/7, `ledger-cost-objects` 8/8, `ledger-dimensions` 13/13, `line-fill` 1/1, `charge-so-far` 8/8, `ready-to-bill` 10/10, `workflow-record-created-approval` 1/1, `stock-books-receive` 23/23, `stock-issue-cost-object` 10/10, `dispatch-window` 16/16, `staff-assistant-record` 1/1, `linked-step` 14/14.
+- Unit, compiler and agent files: all pass (new file 10/10); web contracts 92/92. The compile-time and budget tests failed beside the other runs and passed alone, 5/5 and 7/7.
+- Architecture: 6 tests fail, the same six as on the untouched base (a real `docker ps`, and a lease that cannot be recorded).
+
+## Not verified
+- No click in a browser. The page is rendered and the decision sent through the same gateway.
+- The assistant's changed identity check has no test of its own for a booked type; its suites pass.
+- Claim 5 was not played through two releases on PostgreSQL; the request was seen to stay PENDING after a refused approval.
+- Not joined with later work. A trial merge conflicts with BATCH-259 in `ci.yml`, `app-server.ts`, `surface-runtime.ts`, `package.json`, `render.ts` and `reachability-producers.ts`. In `surface-runtime.ts` keep `pinnedRecordReadQuery` in the bill press.
+
+## Test it yourself
+1. In Customize: a record type Visit with stages, a unit booked on it, lines, and a calendar with a row for each unit. Let edits of its lines wait for an approval while it is Out. Publish.
+2. Give a colleague a role with “Approve line changes” and the right to see bookings, not the right to view a Visit.
+3. Take a Visit out and change a quantity on a line. As the colleague open Record approvals: the new quantity is not shown, there is no Approve, and the page says who can change that.
+4. Open “Approval of a move” in Customize: it names the role and the permission to add.
+5. Add the permission, publish, give the role again. The colleague now sees the quantity and can approve.
+6. With PostgreSQL: `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/approver-reads.test.ts` (about 2 minutes).
