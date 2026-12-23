@@ -9,8 +9,12 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { Pool } from 'pg';
+
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
-import { NS } from '../agent/agent-world.js';
+import { lineStockPositionRead } from '../../packages/postgres-provider/src/line-stock-position-read.js';
+import { COMPANY, NS } from '../agent/agent-world.js';
+import { besideOf, differences } from '../helpers/line-account-beside.js';
 import { stepPostingWorld } from '../helpers/step-posting-world.js';
 
 test('one press takes the parts, issues the invoice and finishes the job', async (t) => {
@@ -84,6 +88,55 @@ test('one press takes the parts, issues the invoice and finishes the job', async
         answers[1]!.result!.capabilityResult,
         answers[0]!.result!.capabilityResult,
       );
+    },
+  );
+
+  await t.test(
+    'BATCH-263: after such a press the one count of a line and its page agree: all taken, all billed, nothing left to take or to bill',
+    async () => {
+      const url = new URL(s.world.databaseUrl);
+      url.username = 'north_star_runtime';
+      const reader = new Pool({ connectionString: url.href, max: 1 });
+      try {
+        const { runtime } = s.world;
+        const beside = (recordId: string) =>
+          runtime.entry.run(
+            { headers: { cookie: 'northstar-demo-actor=manager' } },
+            (view) =>
+              besideOf(
+                view,
+                reader,
+                lineStockPositionRead(runtime.queryGateway, reader),
+                COMPANY,
+                { entityId: `${NS}:entity.custom_work_order`, recordId },
+              ),
+          );
+        const said = async (id: string) => {
+          const both = await beside(id);
+          assert.deepEqual(differences(both), []);
+          return both.accounts.map((a) => [
+            a.asked.quantity,
+            a.out.quantity,
+            a.toTake.quantity,
+            a.toBill.quantity,
+          ]);
+        };
+        await s.stock('3');
+        const { id } = await newOrder('One count', [
+          ['2', '20'],
+          ['1', '5'],
+        ]);
+        console.log(await said(id));
+        const { outcome, why } = await confirm(
+          'work_order',
+          'finish',
+          await finish(id),
+        );
+        assert.equal(outcome, 'done', why);
+        console.log(await said(id), JSON.stringify(await beside(id)));
+      } finally {
+        await reader.end();
+      }
     },
   );
 

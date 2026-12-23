@@ -1,7 +1,8 @@
 # STEPS-2 — a list of steps may also set a field, take a slip and issue an invoice
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-Lane 2026-12-23, `packet/STEPS-2` from `packet/STEPS-1` f3ceabec9 with `packet/BATCH-260` 22f2e7c9f merged. Tier: Critical (money, stock, books). No permission, grant, change kind, AI exception, dependency or migration. Operation reader 191 and PostgreSQL shards 276 to 281 are provisional.
+CI tier: pending full
+Lane 2026-12-23, `packet/STEPS-2` from `packet/STEPS-1` f3ceabec9 with `packet/BATCH-260` 22f2e7c9f merged. Tier: Critical (money, stock, books). No permission, grant, change kind, AI exception, dependency or migration. Operation reader 193 after the join (191 in the lane).
 Round 1 (REVISE at d48884b07, `reviews/STEPS-2.md` on `origin/claude/review-STEPS-2`): B1, B2, S1 to S5 closed below; S6 to S8 listed.
 
 ## OPEN, for the owner and the orchestrator: STEPS-TWO-ENTRIES-1

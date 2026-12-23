@@ -185,8 +185,8 @@
       "name": "step-post-by-machine",
       "claim": "Only a person on the page confirms a list that posts. The mutant drops the check of the press; an automation that holds a yes would post.",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
-      "original": "  if (!LINKED_STEP_CHANNELS.has(request.channel))\n    throw new LinkedStepRefusalError('refused', first, 'linkedStep.channel');",
-      "replacement": "  if (LINKED_STEP_CHANNELS.size === 0)\n    throw new LinkedStepRefusalError('refused', first, 'linkedStep.channel');",
+      "original": "  if (!LINKED_STEP_CHANNELS.has(request.channel) && !request.namedFirstMove)\n    throw new LinkedStepRefusalError('refused', first, 'linkedStep.channel');",
+      "replacement": "  if (LINKED_STEP_CHANNELS.size === 0 && !request.namedFirstMove)\n    throw new LinkedStepRefusalError('refused', first, 'linkedStep.channel');",
       "test": {
         "files": ["test/postgres/step-posting.test.ts"]
       },

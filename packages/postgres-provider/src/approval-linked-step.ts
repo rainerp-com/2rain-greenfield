@@ -72,6 +72,11 @@ async function stepsNow(
   );
   const now: StepNow[] = [];
   for (const step of approvedSteps(definition)) {
+    // STEPS-2: what the list makes is not there yet; its figures are bound.
+    if (step.madeBy) {
+      now.push({ step, source: null, does: 'other', takes: false });
+      continue;
+    }
     const source = await readLinkedRecord(
       client,
       storage,
