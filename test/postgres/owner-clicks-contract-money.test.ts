@@ -33,8 +33,9 @@ import { chargesOf } from '../helpers/owner-clicks-rental-reads.js';
 
 // BOOKED-STAGES-1, billing: a contracted record's time and fee are billed
 // once, by the owner alone in a blank company. The form is clicked without
-// stock or document, and its two price rules. Read on the way: hours the
-// record's own dates could not bill are said before they are recorded; Close
+// stock or document, and its two price rules. Read on the way: hours before
+// the contract, which the rule as the form offers it does not charge
+// (EARLY-OUT-1), are said before they are recorded; Close
 // says what is not billed; and once the contract is taken back for a change,
 // charges are refused until it is approved and contracted again. What is done
 // by a fixture: test/helpers/owner-clicks-contract.ts.
@@ -70,7 +71,7 @@ test(
         mark('quoted, approved and contracted');
 
         // ---- Booked, out and back. Hours that start before the record are
-        // said to be unbillable at the review, before anybody records them.
+        // said not to be charged at the review, before anybody records them.
         await open();
         await o.press('Hold Tool');
         await o.fill('Start', wall(-30));
@@ -79,14 +80,14 @@ test(
         await o.press('Review Hold Tool');
         assert.match(
           await o.text(),
-          /The record starts at .*\. These hours can be billed only after the record is changed: press “Change the contract” now, or later once it is back\./u,
-          'hours that cannot be billed are not said',
+          /The contract starts at .*\. It is charged from then: the time before is not charged\./u,
+          'hours that are not billed are not said',
         );
         const opened = await clickBooking(o);
         await opened();
         assert.doesNotMatch(
           await task('Hand over Tool'),
-          /can be billed only after/u,
+          /can be billed only after|the time before is not charged/u,
           'hours the record bills are said to be unbillable',
         );
         await task('Return Tool');
