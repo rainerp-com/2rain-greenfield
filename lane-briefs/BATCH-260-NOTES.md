@@ -76,3 +76,6 @@ Review: reviews/PART-FOR-JOB-1.md on origin/claude/review-PART-FOR-JOB-1. Join i
 
 ## For batch 261, from FACTS-1's second review
 BOOKING-EDGES-1 asks `unitNow` (the unit after an exchange) inside `linkedIn` in `move-conditions.ts`; in FACTS-1 that code lives in `record-facts.ts`: "the door only" loses it silently. `mutualWaits` of BOOKING-EDGES-1 is a list with `older`: the ring joins it as `older: false`, in the before AND the after list of `apply.ts`. Its reader stands above BOOKING-EDGES-1's and GREEN-TAG-1's, below STEPS-1's. `block-pairs.ts`: rule and link is no longer "not their stage".
+
+## FREIGHT-COST-1 brings itself onto packet/BATCH-260 (its lane runs round 3)
+Do not join it before its JOIN NOW line. Its migration must stand after 0258_merged_stock and stay the last that restates stock functions; whoever restates one of those later keeps the added cents.
