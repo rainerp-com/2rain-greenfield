@@ -634,11 +634,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
     // AI-BUILDER-PARITY-1: the Customize screen's billing button choices.
     ...(targets.lineBilling?.length
       ? [
-          "Billing buttons that draft a separate invoice from a record's lines (declareDocumentGeneration with label and billMapping):",
+          "Billing buttons that draft a separate invoice from a record's lines (declareDocumentGeneration with label and billMapping; billWords lists what each line can say, the suggestion is used when it is left out):",
           ...targets.lineBilling.map((t) =>
             JSON.stringify({
               billMapping: lineBillingKey(t),
               description: t.description,
+              ...(t.words && { billWords: t.words }),
               ...(t.discounts?.length && {
                 billDiscounts: t.discounts.map((d) => ({
                   into: d.into,

@@ -55,12 +55,18 @@ import {
 } from './module-runtime-interpreter.js';
 import {
   recordSuppliedLines,
+  suppliedClaims,
   suppliedLineStates,
   writeSuppliedDraft,
   type SuppliedHeaderCell,
   type SuppliedHold,
   type SuppliedLine,
 } from './open-item-capability-executor.js';
+import {
+  readableWords,
+  wordlessNote,
+  wordsOfRows,
+} from './supplied-line-words.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 
@@ -329,7 +335,8 @@ export async function executeBill(
         .filter(
           (c) =>
             c.fieldContract.required &&
-            (bill.lines.copy ?? []).some((m) => m.to === c.canonicalFieldId),
+            (bill.lines.words?.toFieldId === c.canonicalFieldId ||
+              (bill.lines.copy ?? []).some((m) => m.to === c.canonicalFieldId)),
         )
         .map(
           (c) =>
@@ -451,6 +458,14 @@ export async function executeBill(
     ctx.queryGateway,
     company,
     told,
+  );
+  const wordsReadable = await readableWords(
+    r.view,
+    ctx.queryGateway,
+    company,
+    storage,
+    lineEntity,
+    bill.lines.words,
   );
   const mutation = new PostgresTrustService(
     ctx.pool,
@@ -574,6 +589,20 @@ export async function executeBill(
           `${nameOf(line)} ${why}`,
           'A line of this record cannot be billed as it stands.',
         );
+      // INVOICE-WORDS-1: what each line says, as it is called now.
+      const said = await wordsOfRows(
+        client,
+        {
+          storage,
+          ...tenantScope,
+          company,
+          billed: lineEntity,
+          document: entityOf(item.lines!.entityId),
+          words: bill.lines.words,
+          readable: wordsReadable,
+        },
+        read.lines.map((line) => line.record_id),
+      );
       // The supplied rows of this source (A7, W2c): live and released.
       const supplied = (
         await client.query<SuppliedRow>(
@@ -593,6 +622,7 @@ export async function executeBill(
         issue,
         tenantScope,
         supplied.filter((row) => !row.issued).map((row) => row.line_id),
+        suppliedClaims(r.view, supplied),
       );
       const liveLines = new Map(read.lines.map((l) => [l.record_id, l]));
       if (
@@ -743,6 +773,15 @@ export async function executeBill(
           });
         else covered.add(lineId);
       }
+      /** INVOICE-WORDS-1: the row a re-drafted line stands for. */
+      const replaced = (lineId: string) => {
+        const row = supplied.find(
+          (x) => x.line_id === stale.get(lineId)?.rowId,
+        );
+        return (
+          row && { lineId: row.line_id, claimed: Number(row.line_revision) }
+        );
+      };
       // 3. What to draft: every live line with no live row (new or stale).
       const ready =
         !generation.gateStateIds?.length ||
@@ -760,6 +799,7 @@ export async function executeBill(
       let skipped = 0;
       const unbilled: { lineId: string; words: string }[] = [];
       const pending = read.lines.filter((l) => !covered.has(l.record_id));
+      let wordless = 0;
       if (pending.length && !ready)
         refusals.push(
           ofRecord(
@@ -816,6 +856,11 @@ export async function executeBill(
             for (const [fieldId, value] of Object.entries(priced.computed))
               copied.push({ fieldId, value });
           }
+          if (bill.lines.words)
+            copied.push({
+              fieldId: bill.lines.words.toFieldId,
+              value: said.get(line.record_id) ?? null,
+            });
           if (amount === undefined) {
             refusals.push(
               cannotBill(
@@ -917,12 +962,27 @@ export async function executeBill(
             );
             continue;
           }
+          const wordsField = bill.lines.words?.toFieldId;
+          if (wordsField !== undefined && !said.has(line.record_id)) {
+            // A required field of the invoice line is never left blank.
+            if (requiredLineFields.has(wordsField)) {
+              refusals.push(
+                cannotBill(
+                  line,
+                  `has no words for ${requiredLineFields.get(wordsField)!}, which the invoice line requires.`,
+                ),
+              );
+              continue;
+            }
+            wordless += 1;
+          }
           drafts.push({
             lineId: randomUUID(),
             cents: amount.toString(),
             ...(roleId !== undefined && { roleId }),
             ...(taxCode !== undefined && { taxCode }),
             ...(copied.length && { cells: copied }),
+            replaces: replaced(line.record_id),
             sourceLine: line.record_id,
             sourceRevision: Number(line.revision),
             earned: earned ?? undefined,
@@ -930,6 +990,13 @@ export async function executeBill(
         }
       // N2: a refused draft part drafts nothing; what must go still goes.
       const lines = refusals.length ? [] : drafts;
+      if (lines.length && wordless)
+        notes.push(
+          ofRecord(
+            wordlessNote(wordless, bill.lines.words!, wordsReadable),
+            wordlessNote(wordless, bill.lines.words!, wordsReadable),
+          ),
+        );
       const waiting: string[] = [];
       const blocked = refusals.length > 0;
       for (const [lineId, row] of stale)
@@ -1020,6 +1087,7 @@ export async function executeBill(
         documentId,
         lines,
         withdraw,
+        view: r.view,
       });
       // W1: the source lines, then the header, FOR SHARE at what was read.
       await withModuleRuntimeRole(client, async () => {

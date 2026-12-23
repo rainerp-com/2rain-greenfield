@@ -445,6 +445,12 @@ import {
   type CustomizationPatch as FormulaPatch,
 } from '../../../packages/customization/src/index.js';
 import { collectForms, collectSubmission } from './customize-collect-form.js';
+import {
+  lineWordsAnswer,
+  lineWordsFields,
+  lineWordsMode,
+  WORDS_CHOOSE,
+} from './customize-line-words.js';
 import { timeBillingSubmission } from './customize-time-billing-form.js';
 import {
   draftTimeBilling,
@@ -1160,29 +1166,51 @@ export async function renderCustomizeScreen(
             const chosen = lineBilling.find(
               (t) => lineBillingKey(t) === submission.billMapping,
             );
+            // INVOICE-WORDS-1: the fields, when the owner asked to choose them.
+            const asksWords =
+              submission.billWords === WORDS_CHOOSE &&
+              submission.billWordsInto === undefined &&
+              chosen?.words !== undefined;
             // PRICED-SUPPLY-1: a priced invoice asks which discount it takes.
-            if (chosen?.discounts?.some((d) => d.from.length)) {
-              const answered = chosen.discounts.every(
-                (d, i) =>
-                  !d.from.length ||
-                  submission[`billDiscount${String(i)}`] !== undefined,
-              );
+            if (
+              chosen &&
+              (asksWords || chosen.discounts?.some((d) => d.from.length))
+            ) {
+              const answered =
+                !asksWords &&
+                (chosen.discounts ?? []).every(
+                  (d, i) =>
+                    !d.from.length ||
+                    submission[`billDiscount${String(i)}`] !== undefined,
+                );
               if (!answered)
                 return page(
-                  'Choose the discount',
-                  lineBillingDiscounts(chosen, String(submission.label ?? '')) +
-                    backLink(),
+                  asksWords
+                    ? 'Words on the invoice line'
+                    : 'Choose the discount',
+                  lineBillingDiscounts(
+                    chosen,
+                    String(submission.label ?? ''),
+                    asksWords,
+                    String(submission.billWords ?? ''),
+                  ) + backLink(),
                 );
             }
-            const { member, description, discounts } = draftLineBilling(
+            const { member, description, discounts, words } = draftLineBilling(
               lineBilling,
               String(submission.billMapping),
               String(submission.label ?? ''),
               discountAnswers(chosen, submission),
+              lineWordsAnswer(
+                submission,
+                'billWords',
+                'billWords',
+                chosen?.words,
+              ),
             );
             return drafted(
               await service.draft(member, 'visualBuilder', undefined, actor),
-              `<section class="panel" aria-label="Billing button preview"><p>${escapeHtml(description)}</p>${discounts.map((d) => `<p>${escapeHtml(d)}</p>`).join('')}<p>Confirmation drafts a separate invoice for this record. Issuing it is a separate action.</p></section>`,
+              `<section class="panel" aria-label="Billing button preview"><p>${escapeHtml(description)}</p>${discounts.map((d) => `<p>${escapeHtml(d)}</p>`).join('')}<p>${escapeHtml(words)}</p><p>Confirmation drafts a separate invoice for this record. Issuing it is a separate action.</p></section>`,
             );
           }
           const targets = (await loadTargets()).documentGenerations ?? [];
@@ -5385,7 +5413,7 @@ export function lineFillEditor(offer: LineFillOffer): string {
 
 function lineBillingForm(targets: readonly LineBillingTarget[]): string {
   if (!targets.length) return '';
-  return `<form method="post"><fieldset class="panel"><legend>Bill lines on an invoice</legend><p>Add a button to a record you built. After confirmation, it drafts the line amounts for that customer in the record’s currency, earned on the day you press it. This creates a separate draft for this record. It does not issue an invoice or add to another record’s draft.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><label>Record, invoice, amount, customer and currency <select name="billMapping" required><option value="">Choose a billing rule</option>${options(targets.map((t) => [lineBillingKey(t), t.description] as const))}</select></label><label>Button name <input required name="label" maxlength="60" placeholder="Bill lines"></label><button type="submit">Preview change</button></fieldset></form>`;
+  return `<form method="post"><fieldset class="panel"><legend>Bill lines on an invoice</legend><p>Add a button to a record you built. After confirmation, it drafts the line amounts for that customer in the record’s currency, earned on the day you press it. This creates a separate draft for this record. It does not issue an invoice or add to another record’s draft.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><label>Record, invoice, amount, customer and currency <select name="billMapping" required><option value="">Choose a billing rule</option>${options(targets.map((t) => [lineBillingKey(t), t.description] as const))}</select></label>${targets.some((t) => t.words) ? lineWordsMode('billWords', true) : ''}<label>Button name <input required name="label" maxlength="60" placeholder="Bill lines"></label><button type="submit">Preview change</button></fieldset></form>`;
 }
 
 /**
@@ -5431,6 +5459,8 @@ export function timeBillingForms(
 function lineBillingDiscounts(
   target: LineBillingTarget,
   label: string,
+  asksWords: boolean,
+  wordsMode: string,
 ): string {
   const NONE = ['none', 'None: leave it blank'] as const;
   const fields = (target.discounts ?? []).map((d, i) => {
@@ -5442,7 +5472,8 @@ function lineBillingDiscounts(
         : `<p>${escapeHtml(`${d.from[0]!.label} is filled in, because it is the only value that fits and has the same name.`)}</p>`;
     return `<label>${escapeHtml(`What fills ${d.intoLabel} on the invoice`)} <select name="billDiscount${String(i)}" required>${d.preselected === undefined ? '<option value="">Choose one</option>' : ''}${options([...d.from.map((f) => [f.id, f.label] as const), NONE], d.preselected)}</select></label>${said}`;
   });
-  return `${pageHeading('Choose the discount', 'Nothing is drafted yet')}<form method="post"><fieldset class="panel"><legend>Discounts on the invoice</legend><p>${escapeHtml(target.description)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="billMapping" value="${escapeHtml(lineBillingKey(target))}"><input type="hidden" name="label" value="${escapeHtml(label)}">${fields.join('')}<p>Choose the discount the customer gets, not one you get from a supplier. A line is billed only when the invoice then comes to exactly the amount you chose to bill.</p><button type="submit">Preview change</button></fieldset></form>`;
+  const discounted = fields.length > 0;
+  return `${pageHeading(asksWords ? 'Words on the invoice line' : 'Choose the discount', 'Nothing is drafted yet')}<form method="post"><fieldset class="panel"><legend>${discounted ? 'Discounts on the invoice' : 'What each line says'}</legend><p>${escapeHtml(target.description)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="billMapping" value="${escapeHtml(lineBillingKey(target))}"><input type="hidden" name="label" value="${escapeHtml(label)}">${asksWords ? lineWordsFields('billWords', target.words!) : `<input type="hidden" name="billWords" value="${escapeHtml(wordsMode)}">`}${fields.join('')}${discounted ? '<p>Choose the discount the customer gets, not one you get from a supplier. A line is billed only when the invoice then comes to exactly the amount you chose to bill.</p>' : ''}<button type="submit">Preview change</button></fieldset></form>`;
 }
 
 /** The answers of that form, by the invoice's discount field. */

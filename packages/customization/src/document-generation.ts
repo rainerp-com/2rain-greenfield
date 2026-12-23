@@ -43,6 +43,30 @@ const earned = z.union([
   // HOURS-TO-BILL-1: the last day a line's time was worked; only with `time`.
   z.strictObject({ kind: z.literal('worked') }),
 ]);
+/**
+ * INVOICE-WORDS-1: what each drafted line says, written into the text field
+ * `into`: the billed row's `own` text when it has any, else the name (and
+ * code) of the record it links to. Absent: the line says nothing by itself.
+ */
+export const LineWordsSchema = z.strictObject({
+  into: id,
+  own: id.optional(),
+  link: z
+    .strictObject({ relation: id, name: id, code: id.optional() })
+    .optional(),
+});
+export interface LineWords {
+  readonly into: string;
+  readonly own?: string | undefined;
+  readonly link?:
+    | {
+        readonly relation: string;
+        readonly name: string;
+        readonly code?: string | undefined;
+      }
+    | undefined;
+}
+
 const lineSource = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('relation'),
@@ -51,6 +75,7 @@ const lineSource = z.discriminatedUnion('kind', [
     role: role.optional(),
     taxCode: tax.optional(),
     copy: map.optional(),
+    words: LineWordsSchema.optional(),
     /** A7: refuse line edits while billed (`notOnInvoice`) or issued. */
     lock: z.enum(['notOnInvoice', 'notIssued']).optional(),
   }),
@@ -141,6 +166,7 @@ const billableSource = z.strictObject({
   roleId: id.optional(),
   taxCode: tax.optional(),
   copy: map.min(1).optional(),
+  words: LineWordsSchema.optional(),
 });
 
 export const RecordedGenerationIdsSchema = z.strictObject({

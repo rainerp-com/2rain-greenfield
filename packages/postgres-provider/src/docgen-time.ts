@@ -64,6 +64,7 @@ import {
 } from './module-runtime-interpreter.js';
 import {
   recordSuppliedLines,
+  suppliedClaims,
   suppliedLineStates,
   writeSuppliedDraft,
   type SuppliedHeaderCell,
@@ -506,6 +507,7 @@ export async function executeBillTime(
         issue,
         tenantScope,
         undecided.map((row) => row.line_id),
+        suppliedClaims(r.view, undecided),
       );
       // Draft lines the button's invoice type does not hold: every other
       // invoice type is asked, as Collect does.
@@ -1017,6 +1019,15 @@ export async function executeBillTime(
             withdraw: gone,
           });
       }
+      // INVOICE-WORDS-1: the withdrawn line of the same time entries.
+      const replacedBy = (supplyKey: string) => {
+        const row = undecided.find(
+          (x) => x.supply_key === supplyKey && withdraw.includes(x.line_id),
+        );
+        return (
+          row && { lineId: row.line_id, claimed: Number(row.line_revision) }
+        );
+      };
       const written = await writeSuppliedDraft(client, {
         storage,
         issue,
@@ -1031,8 +1042,10 @@ export async function executeBillTime(
           ...(time.role && { roleId: time.role.roleId }),
           ...(taxCode != null && { taxCode }),
           cells: [{ fieldId: time.describeFieldId, value: line.text }],
+          replaces: replacedBy(line.supplyKey),
         })),
         withdraw,
+        view: r.view,
       });
       const still = await withModuleRuntimeRole(client, () =>
         client.query(

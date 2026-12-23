@@ -67,6 +67,7 @@ import {
   recordSuppliedLines,
   suppliedLineStates,
   writeSuppliedDraft,
+  type SuppliedClaims,
   type OpenItemIssueBinding,
 } from './open-item-capability-executor.js';
 import {
@@ -136,6 +137,15 @@ const versionUnknown = (planId: string) =>
     `Nothing was drafted. This record was already billed under an earlier version of rate plan “${planId}”, for a charge its present version does not have, so billing it again could charge the same thing twice. ${voidingWords('those charges', 'some')}, or put the earlier billing rules back, then generate charges again.`,
   );
 
+/** INVOICE-WORDS-1: corrected words never make a drafted charge stale. */
+const claimsOf = (
+  view: SuppliedClaims['view'],
+  lines: readonly { readonly lineId: string; readonly lineRevision: number }[],
+): SuppliedClaims => ({
+  view,
+  at: new Map(lines.map((line) => [line.lineId, Number(line.lineRevision)])),
+});
+
 /** A charge of the record, as stored, under the plan that drafted it. */
 export type StoredCharge = StoredCoverage['lines'][number] & {
   readonly planId: string;
@@ -163,7 +173,12 @@ export const storedCharges = (
 export async function refuseChargedBefore(
   o: Pick<
     ChargeReviewReads,
-    'storage' | 'issued' | 'tenantScope' | 'onClient' | 'expectedRevision'
+    | 'storage'
+    | 'issued'
+    | 'tenantScope'
+    | 'onClient'
+    | 'expectedRevision'
+    | 'view'
   >,
   stored: readonly StoredCharge[],
   drafted: readonly ChargePlan[],
@@ -223,6 +238,7 @@ export async function refuseChargedBefore(
       o.issued,
       o.tenantScope,
       unsent.map((line) => line.lineId),
+      claimsOf(o.view, unsent),
     ),
   );
   /** A draft line that can still be sent as it was drafted. */
@@ -657,6 +673,7 @@ export async function reviewChargeBinding(
       issued,
       tenantScope,
       stored.lines.map((line) => line.lineId),
+      claimsOf(view, stored.lines),
     ),
   );
   // The quote under the caller's grants; then the review, first to
@@ -895,6 +912,29 @@ function chargeReasons(
   }
   return reasons;
 }
+/** INVOICE-WORDS-1: the withdrawn line of the same charge and period. */
+const replacedCharge = (
+  line: {
+    readonly componentId: string;
+    readonly occurrence: string;
+    readonly periodStart: string;
+    readonly periodEnd: string;
+  },
+  withdrawn: readonly string[],
+  stored: StoredCoverage['lines'],
+) => {
+  const was = stored.filter(
+    (x) =>
+      withdrawn.includes(x.lineId) &&
+      x.componentId === line.componentId &&
+      x.occurrence === line.occurrence &&
+      Date.parse(x.periodStart) === Date.parse(line.periodStart) &&
+      Date.parse(x.periodEnd) === Date.parse(line.periodEnd),
+  );
+  return was.length === 1
+    ? { lineId: was[0]!.lineId, claimed: Number(was[0]!.lineRevision) }
+    : undefined;
+};
 const reasonKey = (line: {
   readonly componentId: string;
   readonly occurrence: string;
@@ -1382,7 +1422,7 @@ function generateExecutor(
               ),
             ];
             const supplied = supplies.flatMap(
-              ({ plan, classify, lines, reasons }) =>
+              ({ plan, classify, lines, reasons, set, storedLines }) =>
                 lines.map((line) => {
                   const { roleId, taxCode } = classify(line.componentId);
                   // A blank stored code is refused by name, nothing drafted.
@@ -1391,6 +1431,7 @@ function generateExecutor(
                   return {
                     lineId: line.lineId,
                     cents: line.cents,
+                    replaces: replacedCharge(line, set.withdraw, storedLines),
                     ...(roleId !== undefined && { roleId }),
                     ...(taxCode !== undefined && { taxCode }),
                     ...(wordsFields.length && {
@@ -1420,6 +1461,7 @@ function generateExecutor(
               }),
               lines: supplied,
               withdraw,
+              view: r.view,
             });
             documentId = written.documentId;
             // The sources, after the draft header (the document core's lock

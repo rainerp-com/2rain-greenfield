@@ -19,11 +19,13 @@ import {
   documentGenerationProblem,
   normalizeApplicationPackage,
   type DocumentGenerationDeclaration,
+  type DocumentGenerationLineWords,
   type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
 import {
   deriveGenerationIds,
   type DeclareDocumentGeneration,
+  type LineWords,
 } from '../document-generation.js';
 import { relaxDraftedDocumentFields } from './billing-binding.js';
 import { recordComposition } from './editor.js';
@@ -464,6 +466,7 @@ function billDeclaration(
         ...(compiledRole && { role: compiledRole }),
         ...(bill.lines.taxCode && { taxCode: bill.lines.taxCode }),
         ...(bill.lines.copy?.length && { copy: bill.lines.copy }),
+        ...wordsDeclaration(bill.lines.words),
         ...(bill.lines.lock && { lock: bill.lines.lock }),
       },
       earned: bill.earned,
@@ -472,6 +475,26 @@ function billDeclaration(
     },
   };
 }
+
+/** INVOICE-WORDS-1: the words choice as the release stores it, or nothing. */
+const wordsDeclaration = (
+  words: LineWords | undefined,
+): { words?: DocumentGenerationLineWords } =>
+  words
+    ? {
+        words: {
+          toFieldId: words.into,
+          ...(words.own && { ownFieldId: words.own }),
+          ...(words.link && {
+            link: {
+              relationId: words.link.relation,
+              nameFieldId: words.link.name,
+              ...(words.link.code && { codeFieldId: words.link.code }),
+            },
+          }),
+        },
+      }
+    : {};
 
 type CollectMember = Extract<
   DeclareDocumentGeneration['target'],
@@ -558,6 +581,7 @@ function collectDeclaration(
         ...(src.roleId && { role: { roleId: src.roleId } }),
         ...(src.taxCode && { taxCode: src.taxCode }),
         ...(src.copy?.length && { copy: src.copy }),
+        ...wordsDeclaration(src.words),
       })),
     },
   };

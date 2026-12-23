@@ -70,6 +70,15 @@ import {
 } from './record-creation-occurrences.js';
 import { serviceUseFence } from './service-use-fence.js';
 import {
+  editsSinceClaim,
+  lineWordFields,
+  namesOfLines,
+  sayLineRefusal,
+  suppliedLineRefusal,
+  type LineEdits,
+  type SuppliedLineProblem,
+} from './supplied-line-words.js';
+import {
   isStaffRequest,
   withTrustedRequestTransaction,
 } from './request-context.js';
@@ -302,7 +311,7 @@ interface ItemMove {
 }
 
 class Storage {
-  constructor(private readonly target: StorageTargetPayloadV1) {}
+  constructor(readonly target: StorageTargetPayloadV1) {}
 
   table(entity: Entity): string {
     return `north_star_module.${quote(entity.physicalTableName)}`;
@@ -939,7 +948,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             binding.bindingVersion === 'openItem.void/v1'
           ? binding.item.entityId
           : binding.source.entityId;
-    const trust = await new PostgresTrustService(
+    const mutation = new PostgresTrustService(
       this.context.pool,
     ).executeIdempotentAcceptedMutation<{
       readonly recordId: string;
@@ -1142,6 +1151,15 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           },
         };
       },
+    );
+    // Asked once the transaction is over: a press never holds two connections.
+    const trust = await mutation.catch((error: unknown) =>
+      sayLineRefusal(
+        error,
+        request.view,
+        this.context.queryGateway,
+        prepared.company,
+      ),
     );
     let record: SemanticOperationResultEnvelope['readBack'] = null;
     const readBackId = (
@@ -2723,6 +2741,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
    * or was archived (each held FOR SHARE to commit), or a service-use cursor
    * moved (compared through its registered fence). A supplied line still
    * drafted on the item but not in the issued set refuses too (fix 5).
+   * INVOICE-WORDS-1: its words may be corrected (`editsSinceClaim`); every
+   * refusal names the line and the way out (`suppliedLineRefusal`).
    * Returns the supplied line IDs of the issued set.
    */
   async #suppliedFence(
@@ -2755,8 +2775,52 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       [String(header.record_id)],
     );
     if (!rows.rows.length) return [];
-    const changed = (): never => refused('openItem.lineSourceChanged');
+    const lineEntity = this.#storage.entity(binding.lines!.entityId);
+    const names = await namesOfLines(
+      client,
+      request,
+      lineEntity,
+      lines.map((line) => line.record_id),
+    );
+    const changed = (
+      row: { readonly line_id: string },
+      why: SuppliedLineProblem,
+    ): never => {
+      const source = rows.rows.find((x) => x.line_id === row.line_id)
+        ?.sources[0]?.entityId;
+      throw suppliedLineRefusal({
+        view: request.view,
+        storage: this.#storage.target,
+        document: binding.entityId,
+        line: lineEntity,
+        name: names.get(row.line_id),
+        source,
+        why,
+      });
+    };
     const live = new Map(lines.map((line) => [line.record_id, line]));
+    // INVOICE-WORDS-1: only words changed on a line leave its claim standing.
+    const edits = await editsSinceClaim(
+      client,
+      {
+        view: request.view,
+        line: lineEntity,
+        tenantId: request.context.tenantId,
+        environmentId: request.context.environmentId,
+      },
+      rows.rows.flatMap((row) => {
+        const line = live.get(row.line_id);
+        return line
+          ? [
+              {
+                lineId: row.line_id,
+                claimed: Number(row.line_revision),
+                current: Number(line.revision),
+              },
+            ]
+          : [];
+      }),
+    );
     const party = String(header[unquote(item.counterparty)]);
     const currency = String(
       header[unquote(item.column(binding.currencyFieldId))],
@@ -2765,17 +2829,20 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     for (const row of rows.rows) {
       const line = live.get(row.line_id);
       if (!line) {
-        if (!row.released && !row.issued) changed();
+        if (!row.released && !row.issued) changed(row, { kind: 'removed' });
         continue;
       }
       if (
-        row.released ||
-        row.issued ||
-        row.line_revision !== line.revision ||
-        row.counterparty_id !== party ||
-        row.currency !== currency
+        row.line_revision !== line.revision &&
+        !edits.get(row.line_id)?.wordsOnly
       )
-        changed();
+        changed(row, {
+          kind: 'edited',
+          fields: edits.get(row.line_id)?.claimed ?? [],
+        });
+      if (row.counterparty_id !== party || row.currency !== currency)
+        changed(row, { kind: 'header' });
+      if (row.released || row.issued) changed(row, { kind: 'source' });
       for (const source of row.sources) {
         const entity = this.#storage.entity(source.entityId);
         const held = await withModuleRuntimeRole(client, () =>
@@ -2798,11 +2865,11 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           (source.revision !== undefined &&
             current.revision !== String(source.revision))
         )
-          changed();
+          changed(row, { kind: 'source' });
       }
       for (const use of row.use_fences) {
         const fence = serviceUseFence(use.binding);
-        if (!fence) return changed();
+        if (!fence) return changed(row, { kind: 'source' });
         try {
           await fence(
             client,
@@ -2818,7 +2885,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             ],
           );
         } catch {
-          changed();
+          changed(row, { kind: 'source' });
         }
       }
       issued.push(row.line_id);
@@ -2837,7 +2904,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     for (const row of fenced.rows) {
       for (const cell of row.header_fence)
         if ((await this.#sourceCell(client, request, cell)) !== cell.value)
-          changed();
+          changed(row, { kind: 'source' });
       if (row.hold) {
         const state = await this.#sourceCell(client, request, {
           entityId: row.hold.entityId,
@@ -2849,7 +2916,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           state === undefined ||
           !row.hold.states.includes(state)
         )
-          changed();
+          changed(row, { kind: 'source' });
       }
     }
     return issued.sort();
@@ -3446,6 +3513,12 @@ export interface SuppliedLine {
   readonly cells?:
     | readonly { readonly fieldId: string; readonly value: string | null }[]
     | undefined;
+  /**
+   * INVOICE-WORDS-1: the withdrawn line this one stands for. When both claim
+   * the same, the words a person typed on it are kept (`keepTypedWords`).
+   */
+  readonly replaces?:
+    { readonly lineId: string; readonly claimed: number } | undefined;
 }
 
 /** A3, N4: one source header cell a supplied row is fenced on at issue: a
@@ -3476,6 +3549,8 @@ export interface SuppliedDraft {
   readonly documentId?: string | undefined;
   readonly lines: readonly SuppliedLine[];
   readonly withdraw: readonly string[];
+  /** The serving release; without it no typed words are kept. */
+  readonly view?: SuppliedClaims['view'] | undefined;
 }
 
 /**
@@ -3509,9 +3584,125 @@ export function suppliedLineCells(
   return cells;
 }
 
-export async function writeSuppliedDraft(
+/**
+ * INVOICE-WORDS-1, for every supplier: the lines to write, each with the words
+ * a person typed on the line it replaces, when the two claim the same amount,
+ * classification and copied values. A replaced line whose claim differs, or on
+ * which more than words was changed, gives nothing on: its words may no longer
+ * be true.
+ */
+async function keepTypedWords(
   client: PoolClient,
   supply: SuppliedDraft,
+  storage: Storage,
+): Promise<readonly SuppliedLine[]> {
+  const replaced = supply.lines.flatMap((line) => line.replaces ?? []);
+  const binding = supply.issue.item;
+  if (!supply.view || !replaced.length || !binding.lines) return supply.lines;
+  const lineEntity = storage.entity(binding.lines.entityId);
+  const old = await withModuleRuntimeRole(client, () =>
+    client.query<{
+      record_id: string;
+      revision: string;
+      cells: Record<string, string | null>;
+    }>(
+      `SELECT record_id::text, revision::text,
+              jsonb_build_object(${[
+                binding.lines!.amountFieldId,
+                ...new Set([
+                  ...lineWordFields(supply.view!, lineEntity),
+                  ...supply.lines.flatMap((line) => [
+                    ...suppliedLineCells(supply.issue, line).map(
+                      (cell) => cell.fieldId,
+                    ),
+                    ...(line.cells ?? []).map((cell) => cell.fieldId),
+                  ]),
+                ]),
+              ]
+                .map(
+                  (fieldId) =>
+                    `'${fieldId}', ${storage.column(lineEntity, fieldId)}::text`,
+                )
+                .join(', ')}) AS cells
+         FROM ${storage.item(binding).lines!.table}
+        WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])
+          AND archived_at IS NULL
+        ORDER BY record_id FOR UPDATE`,
+      [
+        supply.tenantId,
+        supply.environmentId,
+        replaced.map(({ lineId }) => lineId),
+      ],
+    ),
+  );
+  const rows = new Map(old.rows.map((row) => [row.record_id, row]));
+  const edits = await editsSinceClaim(
+    client,
+    {
+      view: supply.view,
+      line: lineEntity,
+      tenantId: supply.tenantId,
+      environmentId: supply.environmentId,
+    },
+    replaced.flatMap(({ lineId, claimed }) => {
+      const row = rows.get(lineId);
+      return row ? [{ lineId, claimed, current: Number(row.revision) }] : [];
+    }),
+  );
+  const words = lineWordFields(supply.view, lineEntity);
+  const same = (a: string | null | undefined, b: string | null | undefined) =>
+    (a || null) === (b || null) ||
+    (units(a, binding.scale) !== null &&
+      units(a, binding.scale) === units(b, binding.scale));
+  const typed = supply.lines.map((line) => {
+    const row = rows.get(line.replaces?.lineId ?? '');
+    const edit = edits.get(line.replaces?.lineId ?? '');
+    if (!row || !edit?.wordsOnly) return [];
+    const claim = [
+      {
+        fieldId: binding.lines!.amountFieldId,
+        value: decimal(
+          BigInt(line.cents) * 10n ** BigInt(binding.scale - 2),
+          binding.scale,
+        ),
+      },
+      ...suppliedLineCells(supply.issue, line),
+      ...(line.cells ?? []).filter(({ fieldId }) => !words.has(fieldId)),
+    ];
+    return claim.every(({ fieldId, value }) => same(row.cells[fieldId], value))
+      ? edit.words.map((fieldId) => ({
+          fieldId,
+          value: row.cells[fieldId] || null,
+        }))
+      : [];
+  });
+  // Every line of one supply writes the same fields.
+  const fields = [
+    ...new Set([
+      ...(supply.lines[0]?.cells ?? []).map((cell) => cell.fieldId),
+      ...typed.flat().map((cell) => cell.fieldId),
+    ]),
+  ];
+  return supply.lines.map((line, k) => ({
+    ...line,
+    ...(fields.length && {
+      cells: fields.map((fieldId) => {
+        const kept = typed[k]!.find((cell) => cell.fieldId === fieldId);
+        return (
+          kept ??
+          line.cells?.find((cell) => cell.fieldId === fieldId) ?? {
+            fieldId,
+            value: null,
+          }
+        );
+      }),
+    }),
+  }));
+}
+
+export async function writeSuppliedDraft(
+  client: PoolClient,
+  asked: SuppliedDraft,
 ): Promise<{
   readonly documentId: string | null;
   readonly created: boolean;
@@ -3520,12 +3711,16 @@ export async function writeSuppliedDraft(
     readonly revision: number;
   }[];
 }> {
-  const storage = new Storage(supply.storage);
-  const binding = supply.issue.item;
+  const storage = new Storage(asked.storage);
+  const binding = asked.issue.item;
   const item = storage.item(binding);
   if (!item.lines || !binding.lines || binding.scale < 2)
     return refused('openItem.supplyUnbound');
   const lines = item.lines;
+  const supply: SuppliedDraft = {
+    ...asked,
+    lines: await keepTypedWords(client, asked, storage),
+  };
   const lineEntity = storage.entity(binding.lines.entityId);
   // Every classification is checked before anything is written.
   const cells = supply.lines.map((line) =>
@@ -3695,18 +3890,40 @@ export async function recordSuppliedLines(
   );
 }
 
+/** INVOICE-WORDS-1: what tells corrected words from a changed claim: the
+ * serving release, and the revision each line was supplied at. */
+export interface SuppliedClaims {
+  readonly view: Pick<Execution['view'], 'projections'>;
+  readonly at: ReadonlyMap<string, number>;
+}
+/** The claims of stored supplied rows, as the core's readers return them. */
+export const suppliedClaims = (
+  view: SuppliedClaims['view'],
+  rows: readonly {
+    readonly line_id: string;
+    readonly line_revision: string;
+  }[],
+): SuppliedClaims => ({
+  view,
+  at: new Map(rows.map((row) => [row.line_id, Number(row.line_revision)])),
+});
+
 /** The supplied lines' items, revisions and archive state as the item tables
- * hold them now (a supplier's view of hand edits to its drafts). */
+ * hold them now (a supplier's view of hand edits to its drafts). With
+ * `claims`, a line on which only words changed still has the revision it was
+ * supplied at, so no supplier takes corrected words for a changed line. */
 export async function suppliedLineStates(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   issue: OpenItemIssueBinding,
   scope: { readonly tenantId: string; readonly environmentId: string },
   lineIds: readonly string[],
+  claims?: SuppliedClaims,
 ): Promise<
   ReadonlyMap<
     string,
     {
+      /** The line's revision, or the claim's when only words changed since. */
       readonly revision: number;
       /** The stored line role and tax code (null when blank or undeclared):
        * a supplier compares them with what it would supply now. */
@@ -3758,11 +3975,31 @@ export async function suppliedLineStates(
       [scope.tenantId, scope.environmentId, [...lineIds]],
     ),
   );
+  const edits = claims
+    ? await editsSinceClaim(
+        client,
+        { view: claims.view, line: lineEntity, ...scope },
+        result.rows.flatMap((row) => {
+          const claimed = claims.at.get(row.record_id);
+          return claimed === undefined
+            ? []
+            : [
+                {
+                  lineId: row.record_id,
+                  claimed,
+                  current: Number(row.revision),
+                },
+              ];
+        }),
+      )
+    : new Map<string, LineEdits>();
   return new Map(
     result.rows.map((row) => [
       row.record_id,
       {
-        revision: Number(row.revision),
+        revision: edits.get(row.record_id)?.wordsOnly
+          ? claims!.at.get(row.record_id)!
+          : Number(row.revision),
         roleId: row.role === '' ? null : row.role,
         taxCode: row.tax_code === '' ? null : row.tax_code,
         archived: row.archived,

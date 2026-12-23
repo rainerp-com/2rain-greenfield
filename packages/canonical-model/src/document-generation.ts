@@ -11,6 +11,7 @@ import type {
   DocumentGenerationBillTarget,
   DocumentGenerationCollectTarget,
   DocumentGenerationDeclaration,
+  DocumentGenerationLineWords,
   DocumentGenerationMapping,
   DocumentGenerationRelationLines,
   DocumentGenerationTimeLines,
@@ -117,6 +118,12 @@ export const DOCGEN_RATED_SURFACE_READER = 118;
  * it.
  */
 export const DOCGEN_TIME_SURFACE_READER = 150;
+/**
+ * INVOICE-WORDS-1: surface manifest reader rung of a release whose billing
+ * button says what each line is for (`words`); a runtime that cannot parse it
+ * refuses it, so no line is drafted without the words its owner chose.
+ */
+export const DOCGEN_WORDS_SURFACE_READER = 156;
 /** Most records one collect press bills (each is one invoice line). */
 export const DOCGEN_COLLECT_CAP = 200;
 
@@ -129,6 +136,7 @@ export {
   type DocumentGenerationBillTarget,
   type DocumentGenerationCollectTarget,
   type DocumentGenerationDeclaration,
+  type DocumentGenerationLineWords,
   type DocumentGenerationMapping,
   type DocumentGenerationRelationLines,
   type DocumentGenerationTimeLines,
@@ -1297,6 +1305,15 @@ function billProblem(
     )
       return `${to.label} is calculated on the invoice; it cannot be copied.`;
   }
+  if (billed.words) {
+    const problem = lineWordsProblem(def, billed.words, lines, {
+      entityId: docLineEntity,
+      label: docLineLabel,
+      taken: new Set([...written, ...calculated, ...totals, ...seen]),
+    });
+    if (problem) return problem;
+    seen.add(billed.words.toFieldId);
+  }
   const pricedProblem = pricedBillProblem(def, {
     documentLabel: document.label,
     documentLineEntityId: docLineEntity,
@@ -1350,6 +1367,58 @@ function billProblem(
   );
   if (twins.length > 0)
     return `${lines.label} already bills onto ${document.label} through ${twins[0]!.label}; give its lines a choice for the posting role instead.`;
+  return null;
+}
+
+/**
+ * INVOICE-WORDS-1: why a line cannot say what is billed this way, or null.
+ * Every field is a text field a page may show: an amount, a cost or a pay rate
+ * is a number, so no choice reaches one.
+ */
+function lineWordsProblem(
+  def: Def,
+  words: DocumentGenerationLineWords,
+  billed: DocumentGenerationHolder,
+  line: DocumentGenerationHolder & { readonly taken: ReadonlySet<string> },
+): string | null {
+  const text = (entityId: string, fieldId: string) =>
+    def.fields.find(
+      (f) =>
+        f.fieldId === fieldId &&
+        f.entity.targetId === entityId &&
+        isActive(f) &&
+        f.fieldType.kind === 'textFieldType' &&
+        (f.classification === 'public' || f.classification === 'internal'),
+    );
+  const into = text(line.entityId, words.toFieldId);
+  if (!into) return `Choose a text field of ${line.label} for the words.`;
+  if (line.taken.has(words.toFieldId))
+    return `${into.label} is filled another way on the invoice; choose another text field for the words.`;
+  if (words.ownFieldId === undefined && !words.link)
+    return `Choose what the words on ${line.label} are taken from.`;
+  if (
+    words.ownFieldId !== undefined &&
+    !text(billed.entityId, words.ownFieldId)
+  )
+    return `Choose a text field of ${billed.label} for the words.`;
+  if (words.link) {
+    const { relationId, nameFieldId, codeFieldId } = words.link;
+    const link = def.relations.find(
+      (r) =>
+        r.relationId === relationId &&
+        r.sourceEntity.targetId === billed.entityId &&
+        r.ownership === 'reference' &&
+        isActive(r),
+    );
+    if (!link) return `Choose a link of ${billed.label} for the words.`;
+    const linked = link.targetEntity.targetId;
+    if (
+      !text(linked, nameFieldId) ||
+      (codeFieldId !== undefined &&
+        (codeFieldId === nameFieldId || !text(linked, codeFieldId)))
+    )
+      return `Choose the name of what ${billed.label} links to for the words.`;
+  }
   return null;
 }
 
@@ -1607,6 +1676,7 @@ export function billDeclarationDigest(
         taxCode: lines.taxCode ?? null,
         earned: bill.earned,
         copy: lines.copy ?? [],
+        ...(lines.words && { words: lines.words }),
       }),
     )
     .digest('hex');
@@ -1895,6 +1965,20 @@ function collectProblem(
       const problem = copyProblem(fromField, toField);
       if (problem) return problem;
     }
+    if (src.words) {
+      const problem = lineWordsProblem(
+        def,
+        src.words,
+        { entityId: src.entityId, label },
+        {
+          entityId: docLineEntity,
+          label: docLineLabel,
+          taken: new Set([...written, ...calculated, ...seen]),
+        },
+      );
+      if (problem) return problem;
+      copied.add(src.words.toFieldId);
+    }
   }
   // Nothing else a collected line cannot fill may be required on a line.
   const required = def.fields.find(
@@ -1904,8 +1988,10 @@ function collectProblem(
       f.entity.targetId === docLineEntity &&
       !written.has(f.fieldId) &&
       !calculated.has(f.fieldId) &&
-      !collect.sources.every((src) =>
-        (src.copy ?? []).some((p) => p.to === f.fieldId),
+      !collect.sources.every(
+        (src) =>
+          src.words?.toFieldId === f.fieldId ||
+          (src.copy ?? []).some((p) => p.to === f.fieldId),
       ),
   );
   if (required)
@@ -1961,6 +2047,7 @@ export function collectSourceDigest(
         taxCode: src.taxCode ?? null,
         earned: src.earnedFieldId,
         copy: src.copy ?? [],
+        ...(src.words && { words: src.words }),
       }),
     )
     .digest('hex');

@@ -1,0 +1,463 @@
+import type { PoolClient } from 'pg';
+import type { StorageTargetPayloadV1 } from '@north-star/compiler';
+
+import type {
+  DocumentGenerationDeclaration,
+  DocumentGenerationLineWords,
+} from '../../canonical-model/src/document-generation.js';
+import { sameDecimal } from '../../canonical-model/src/line-totals.js';
+import {
+  cutAtWord,
+  lineWords,
+  wordFieldIds,
+  wordsReads,
+} from '../../canonical-model/src/line-words.js';
+import { readableRecordTypes } from '../../runtime/src/press-notes.js';
+import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import {
+  fulfillmentTable,
+  quoteFulfillmentIdentifier as identifier,
+} from './fulfillment.js';
+import {
+  auditFieldId,
+  withModuleRuntimeRole,
+} from './module-runtime-interpreter.js';
+
+/**
+ * INVOICE-WORDS-1: the words of a drafted document line, for every supplier of
+ * the open-item core (Bill lines, Bill time, Generate charges, Collect) and
+ * for the core's own issue fence.
+ *
+ * A supplied line is CLAIMED at one revision: its source, amount, price,
+ * quantity, tax, role, day and currency are what the supplier wrote. A person
+ * may correct its words after that. `editsSinceClaim` tells the two apart from
+ * the line's own change documents, which every accepted write leaves in the
+ * same transaction as the row: the claim stands when every revision since is
+ * accounted for by a document that changed nothing but words. A revision with
+ * no document (a recalculation, a write by another engine), or one that
+ * touched any other field, archived the line or set a link, is an edit of the
+ * claim. Which fields are words is read from the pinned release
+ * (`wordFieldIds`), never from a list of names.
+ */
+type Entity = StorageTargetPayloadV1['entities'][number];
+
+export interface LineEdits {
+  /** Nothing but words changed since the line was supplied. */
+  readonly wordsOnly: boolean;
+  /** The word fields a person changed. */
+  readonly words: readonly string[];
+  /** The other fields that changed, when the change names them. */
+  readonly claimed: readonly string[];
+}
+
+const wordsOf = new WeakMap<object, Map<string, ReadonlySet<string>>>();
+
+/** The word fields of a line type under the serving release. */
+export function lineWordFields(
+  view: Pick<RequestRuntimeView, 'projections'>,
+  line: Entity,
+): ReadonlySet<string> {
+  const { operation, query, surface, formulaRule } = view.projections;
+  const key = operation.payload as object;
+  const known = wordsOf.get(key) ?? new Map<string, ReadonlySet<string>>();
+  wordsOf.set(key, known);
+  const found =
+    known.get(line.entityId) ??
+    wordFieldIds(
+      {
+        operation: operation.payload,
+        query: query.payload,
+        surface: surface.payload,
+        formulaRule: formulaRule?.payload,
+      },
+      line.columns
+        .filter((c) => c.fieldContract.fieldKind === 'textFieldType')
+        .map((c) => c.canonicalFieldId),
+    );
+  known.set(line.entityId, found);
+  return found;
+}
+
+interface StoredChange {
+  readonly fieldId: string;
+  readonly oldState?: { readonly state: string; readonly value?: unknown };
+  readonly newState?: { readonly state: string; readonly value?: unknown };
+}
+
+/** A form sends a field again as it was: that is no change. */
+function unchanged(
+  { oldState, newState }: StoredChange,
+  text: boolean,
+): boolean {
+  if (oldState?.state !== 'VALUE' || newState?.state !== 'VALUE')
+    return oldState?.state === 'CLEARED' && newState?.state === 'CLEARED';
+  return (
+    oldState.value === newState.value ||
+    (!text && sameDecimal(oldState.value, newState.value))
+  );
+}
+
+/**
+ * What people changed on each line since the revision it was supplied at. Only
+ * lines whose revision moved are read; the others are not in the answer.
+ */
+export async function editsSinceClaim(
+  client: PoolClient,
+  asked: {
+    readonly view: Pick<RequestRuntimeView, 'projections'>;
+    readonly line: Entity;
+    readonly tenantId: string;
+    readonly environmentId: string;
+  },
+  lines: readonly {
+    readonly lineId: string;
+    readonly claimed: number;
+    readonly current: number;
+  }[],
+): Promise<ReadonlyMap<string, LineEdits>> {
+  const moved = lines.filter((line) => line.current !== line.claimed);
+  if (!moved.length) return new Map();
+  const words = lineWordFields(asked.view, asked.line);
+  const byAudit = new Map(
+    asked.line.columns.map((c) => [auditFieldId(c.canonicalFieldId), c]),
+  );
+  const { rows } = await client.query<{
+    record_id: string;
+    revision: string;
+    changes: readonly StoredChange[];
+  }>(
+    `SELECT record_id, revision::text, changes
+       FROM platform.trust_business_change_documents
+      WHERE tenant_id=$1 AND environment_id=$2 AND record_type=$3
+        AND record_id = ANY($4::text[]) AND invocation_outcome='SUCCEEDED'`,
+    [
+      asked.tenantId,
+      asked.environmentId,
+      asked.line.entityId,
+      moved.map((line) => line.lineId),
+    ],
+  );
+  return new Map(
+    moved.map((line) => {
+      const since = rows.filter(
+        (row) =>
+          row.record_id === line.lineId &&
+          Number(row.revision) > line.claimed &&
+          Number(row.revision) <= line.current,
+      );
+      const told = new Set(since.map((row) => Number(row.revision)));
+      const typed = new Set<string>();
+      const claimed = new Set<string>();
+      let unnamed = false;
+      for (const change of since.flatMap((row) => row.changes)) {
+        const field = byAudit.get(change.fieldId);
+        const fieldId = field?.canonicalFieldId;
+        if (
+          unchanged(change, field?.fieldContract.fieldKind === 'textFieldType')
+        )
+          continue;
+        if (fieldId === undefined) unnamed = true;
+        else if (words.has(fieldId)) typed.add(fieldId);
+        else claimed.add(fieldId);
+      }
+      return [
+        line.lineId,
+        {
+          wordsOnly:
+            line.current > line.claimed &&
+            told.size === line.current - line.claimed &&
+            !unnamed &&
+            claimed.size === 0,
+          words: [...typed].sort(),
+          claimed: [...claimed].sort(),
+        },
+      ] as const;
+    }),
+  );
+}
+
+/** How many characters a text field of a line holds. */
+export function textLength(entity: Entity, fieldId: string): number {
+  const contract = entity.columns.find((c) => c.canonicalFieldId === fieldId)
+    ?.fieldContract as { readonly maximumLength?: number } | undefined;
+  return contract?.maximumLength ?? 240;
+}
+
+/**
+ * What the person pressing may read of a words choice, asked before the press
+ * opens its transaction. A name they may not read is never copied onto a
+ * document that others read.
+ */
+export async function readableWords(
+  view: RequestRuntimeView,
+  queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
+  company: string,
+  storage: StorageTargetPayloadV1,
+  billed: Entity,
+  words: DocumentGenerationLineWords | undefined,
+): Promise<{ readonly own: boolean; readonly link: boolean }> {
+  if (!words) return { own: false, link: false };
+  const may = async (entityId: string, fields: readonly string[]) =>
+    (await queries
+      .previewEligibility(
+        view,
+        `${entityId.replace(':entity.', ':query.')}_get`,
+        company,
+        'query',
+        fields,
+      )
+      // An answer that cannot be had is a no.
+      .catch(() => 'ineligible' as const)) === 'eligible';
+  const { own, link, linked } = wordsReads(words);
+  const target = storage.relations.find(
+    (x) => x.relationId === link,
+  )?.targetEntityId;
+  return {
+    own: own !== undefined && (await may(billed.entityId, [own])),
+    link: target !== undefined && (await may(target, linked)),
+  };
+}
+
+/** The words of each billed row, by record ID (nothing to say: absent). */
+export async function wordsOfRows(
+  client: PoolClient,
+  asked: {
+    readonly storage: StorageTargetPayloadV1;
+    readonly tenantId: string;
+    readonly environmentId: string;
+    readonly company: string;
+    readonly billed: Entity;
+    readonly document: Entity;
+    readonly words: DocumentGenerationLineWords | undefined;
+    readonly readable: { readonly own: boolean; readonly link: boolean };
+  },
+  recordIds: readonly string[],
+): Promise<ReadonlyMap<string, string>> {
+  const { words, readable, billed, storage } = asked;
+  if (!words || !recordIds.length || !(readable.own || readable.link))
+    return new Map();
+  const column = (entity: Entity, fieldId: string | undefined) => {
+    const name = entity.columns.find(
+      (c) => c.canonicalFieldId === fieldId,
+    )?.physicalName;
+    if (!name) throw new Error('Unknown field for the words of a line.');
+    return identifier(name);
+  };
+  const relation =
+    readable.link && words.link
+      ? storage.relations.find((x) => x.relationId === words.link!.relationId)
+      : undefined;
+  const linked = storage.entities.find(
+    (e) => e.entityId === relation?.targetEntityId,
+  );
+  const joined = relation && linked && words.link;
+  const { rows } = await withModuleRuntimeRole(client, () =>
+    client.query<{
+      record_id: string;
+      own: string | null;
+      name: string | null;
+      code: string | null;
+    }>(
+      `SELECT r.record_id::text,
+              ${readable.own ? `r.${column(billed, words.ownFieldId)}::text` : 'NULL::text'} AS own,
+              ${joined ? `l.${column(linked, joined.nameFieldId)}::text` : 'NULL::text'} AS name,
+              ${joined?.codeFieldId ? `l.${column(linked!, joined.codeFieldId)}::text` : 'NULL::text'} AS code
+         FROM ${fulfillmentTable(billed)} r
+         ${
+           joined
+             ? `LEFT JOIN ${fulfillmentTable(linked)} l
+                  ON (l.tenant_id, l.environment_id, l.record_id)
+                   = (r.tenant_id, r.environment_id, r.${identifier(relation.relationColumn.physicalName)})
+                 ${linked.legalEntity ? `AND l.${identifier(linked.legalEntity.column)}=$4::uuid` : ''}`
+             : ''
+         }
+        WHERE r.tenant_id=$1 AND r.environment_id=$2 AND r.record_id = ANY($3::uuid[])
+          AND ($4::uuid IS NOT NULL)`,
+      [asked.tenantId, asked.environmentId, [...recordIds], asked.company],
+    ),
+  );
+  const maximum = textLength(asked.document, words.toFieldId);
+  return new Map(
+    rows.flatMap((row) => {
+      const text = lineWords(row, maximum);
+      return text === null ? [] : [[row.record_id, text] as const];
+    }),
+  );
+}
+
+/** What a press says of the lines it drafted without words. */
+export function wordlessNote(
+  lines: number,
+  words: DocumentGenerationLineWords,
+  readable: { readonly own: boolean; readonly link: boolean },
+): string {
+  const kept =
+    (words.link && !readable.link) || (words.ownFieldId && !readable.own);
+  return `${lines === 1 ? '1 line does' : `${String(lines)} lines do`} not say what is billed, because ${kept ? 'you may not read the name' : 'no name was found'}. Type the words on the draft before you issue it.`;
+}
+
+/** Why the issue fence refuses a supplied line. */
+export type SuppliedLineProblem =
+  /** More than its words was changed on the document. */
+  | { readonly kind: 'edited'; readonly fields: readonly string[] }
+  /** Taken off the document by hand. */
+  | { readonly kind: 'removed' }
+  /** The document's customer or currency is another one now. */
+  | { readonly kind: 'header' }
+  /** What it was billed from moved on. */
+  | { readonly kind: 'source' };
+
+const REFUSED = 'openItem.lineSourceChanged';
+const NAME_CHARACTERS = 60;
+
+/** The first words on each line, to name it in a sentence. */
+export async function namesOfLines(
+  client: PoolClient,
+  request: {
+    readonly view: Pick<RequestRuntimeView, 'projections'>;
+    readonly context: {
+      readonly tenantId: string;
+      readonly environmentId: string;
+    };
+  },
+  line: Entity,
+  lineIds: readonly string[],
+): Promise<ReadonlyMap<string, string>> {
+  const words = lineWordFields(request.view, line);
+  const columns = line.columns
+    .filter((c) => words.has(c.canonicalFieldId))
+    .map((c) => `nullif(btrim(${identifier(c.physicalName)}::text), '')`);
+  if (!columns.length || !lineIds.length) return new Map();
+  const { rows } = await withModuleRuntimeRole(client, () =>
+    client.query<{ record_id: string; name: string | null }>(
+      `SELECT record_id::text, coalesce(${columns.join(', ')}) AS name
+         FROM ${fulfillmentTable(line)}
+        WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])`,
+      [request.context.tenantId, request.context.environmentId, [...lineIds]],
+    ),
+  );
+  return new Map(
+    rows.flatMap((row) =>
+      row.name === null
+        ? []
+        : [[row.record_id, cutAtWord(row.name, NAME_CHARACTERS)] as const],
+    ),
+  );
+}
+
+/** The label a page shows for each field ID, when one does. */
+function fieldLabel(surfacePayload: unknown, fieldId: string): string {
+  const pages =
+    (
+      surfacePayload as {
+        surfaces?: readonly {
+          fields?: readonly { fieldId?: string; label?: string }[];
+        }[];
+      }
+    ).surfaces ?? [];
+  for (const page of pages)
+    for (const field of page.fields ?? [])
+      if (field.fieldId === fieldId && field.label) return field.label;
+  return 'another value';
+}
+
+/** The button that bills `source` onto `document`, when there is just one. */
+function billingButton(
+  view: Pick<RequestRuntimeView, 'projections'>,
+  storage: StorageTargetPayloadV1,
+  document: string,
+  source: string | undefined,
+): string {
+  const { documentGenerations = [] } = view.projections.surface.payload as {
+    documentGenerations?: readonly DocumentGenerationDeclaration[];
+  };
+  const labels = documentGenerations
+    .filter(({ sourceEntityId, target }) => {
+      if (target.kind === 'collect')
+        return (
+          sourceEntityId === document &&
+          target.sources.some((one) => one.entityId === source)
+        );
+      if (target.kind !== 'bill' || target.documentEntityId !== document)
+        return false;
+      const { lines } = target;
+      return lines.kind === 'time'
+        ? sourceEntityId === source
+        : storage.relations.find((x) => x.relationId === lines.relationId)
+            ?.sourceEntityId === source;
+    })
+    .map(({ label }) => label);
+  return labels.length === 1 ? `“${labels[0]!}”` : 'the button that drafted it';
+}
+
+/**
+ * The refusal of a line that is no longer what was billed: which line, what
+ * is wrong and the way out. Its `message` stays the stable key; the sentence
+ * is chosen by `sayLineRefusal`, once the transaction is over.
+ */
+export function suppliedLineRefusal(asked: {
+  readonly view: Pick<RequestRuntimeView, 'projections'>;
+  readonly storage: StorageTargetPayloadV1;
+  readonly document: string;
+  readonly line: Entity;
+  readonly name: string | undefined;
+  readonly source: string | undefined;
+  readonly why: SuppliedLineProblem;
+}): Error {
+  const { view, why } = asked;
+  const button = billingButton(
+    view,
+    asked.storage,
+    asked.document,
+    asked.source,
+  );
+  const say = (name: string | undefined): string => {
+    const line = name === undefined ? 'A line of this invoice' : `“${name}”`;
+    switch (why.kind) {
+      case 'edited': {
+        const fields = why.fields.map((id) =>
+          fieldLabel(view.projections.surface.payload, id),
+        );
+        return `${line} was changed by hand after it was drafted${fields.length ? ` (${fields.slice(0, 5).join(', ')})` : ''}. Only its words can be corrected here. Use ${button} again to put back what is billed, then correct the words.`;
+      }
+      case 'removed':
+        return `A billed line was taken off this invoice by hand, so what it bills would be lost. Use ${button} again: it drafts the line once more, or leaves it out when there is nothing left to bill.`;
+      case 'header':
+        return `The customer or the currency of this invoice is not the one ${name === undefined ? 'its lines were' : `${line} was`} billed for. Put the earlier customer and currency back, then issue it.`;
+      case 'source':
+        return `What ${name === undefined ? 'a line of this invoice' : line} was billed from changed after the line was drafted. Use ${button} again to draft it as it is now, then issue the invoice.`;
+    }
+  };
+  return Object.assign(new Error(REFUSED), {
+    code: 'SEMANTIC_OPERATION_INPUT_INVALID',
+    lineRefusal: {
+      text: say(asked.name),
+      plain: say(undefined),
+      about: asked.line.entityId,
+    },
+  });
+}
+
+/** Throws `error` again, with the sentence this person may read. */
+export async function sayLineRefusal(
+  error: unknown,
+  view: RequestRuntimeView,
+  queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
+  company: string,
+): Promise<never> {
+  const found = (
+    error as {
+      lineRefusal?: { text: string; plain: string; about: string };
+    } | null
+  )?.lineRefusal;
+  if (error instanceof Error && found) {
+    const readable = await readableRecordTypes(view, queries, company, [
+      found.about,
+    ]);
+    Object.assign(error, {
+      sentence: readable.has(found.about) ? found.text : found.plain,
+    });
+  }
+  throw error;
+}
