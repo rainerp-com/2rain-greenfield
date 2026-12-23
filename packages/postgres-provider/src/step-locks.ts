@@ -240,12 +240,11 @@ export async function lockStepKeys(
         [text],
       );
   };
-  await take(
-    [
-      ...engines,
-      ...customers.map((id) => counterpartyLockText(scope, company, id)),
-    ].sort(),
-  );
+  const turns = [
+    ...engines,
+    ...customers.map((id) => counterpartyLockText(scope, company, id)),
+  ].sort();
+  await take(turns);
   const booked = steps
     .filter(({ compiled }) => stepFamily(compiled) === 'booking')
     .map(({ compiled, reviewed }) => [

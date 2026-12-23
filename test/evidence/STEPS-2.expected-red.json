@@ -350,7 +350,7 @@
         {
           "file": "test/postgres/step-posting.test.ts",
           "name": "P4: without the right to issue nothing is taken or drafted, the review says so, and no number is lost",
-          "expected": "."
+          "expected": "the parts are gone although the invoice was refused"
         }
       ]
     },
