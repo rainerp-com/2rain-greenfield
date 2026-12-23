@@ -93,7 +93,12 @@ const showChoices=async(after)=>{
     }
     const pick=document.createElement('button');pick.type='button';
     pick.textContent=choice.kind+' · '+choice.label;
-    pick.addEventListener('click',()=>{form.elements.kind.value=choice.kind;
+    pick.addEventListener('click',()=>{
+      // SIGNIN-YES-1: listed only while a signed-in store has the kind opened (0293).
+      if(choice.kind==='workflow'&&![...form.elements.kind.options].some(option=>option.value==='workflow'))
+        for(const outcome of ['approve','decline']){const option=document.createElement('option');option.value='workflow';
+          option.dataset.outcome=outcome;option.textContent='Decide a workflow step · '+outcome;form.elements.kind.append(option);}
+      form.elements.kind.value=choice.kind;
       form.elements.targets.value=choice.target;form.elements.company.value=choice.company||'';
       reviewed=undefined;document.querySelector('#terms').replaceChildren();status.replaceChildren();});
     status.append(pick);
