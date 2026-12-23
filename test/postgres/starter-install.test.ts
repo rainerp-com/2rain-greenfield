@@ -294,7 +294,10 @@ test('an owner installs the starter app and buys, receives and sells on it', asy
         // The number prefix the owner chose for this step.
         assert.match(await o.text(), /Number MR-000001/u);
         await o.press('Show open balances');
-        await o.fill('Document', 'INV-000001 · CAD 60.00');
+        await o.fill(
+          'Document',
+          `Customer A · Sale 1 · ${today} · INV-000001 · CAD 60.00`,
+        );
         await o.fill('Amount to apply (CAD)', '60');
         await o.press('Review payment');
         await o.press('Confirm payment application');

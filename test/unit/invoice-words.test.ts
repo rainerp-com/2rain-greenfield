@@ -18,6 +18,7 @@ import {
   type DocumentGenerationBillTarget,
 } from '../../packages/canonical-model/src/index.js';
 import {
+  customPermissionBindings,
   CustomizationPatchSchema,
   customizationTargets,
   draftDocumentGenerationFromInput,
@@ -30,6 +31,8 @@ import {
   renderCustomizeScreen,
   type CustomizeScreenService,
 } from '../../apps/web/src/customize-screen.js';
+import { customizeChangeTitle } from '../../packages/postgres-provider/src/change-title.js';
+import { changeMemberTitle } from '../../packages/customization/src/change-member.js';
 import { plainRefusalSentence } from '../../apps/web/src/plain-refusals.js';
 import {
   billButton,
@@ -40,7 +43,9 @@ import {
   relation,
   wordsAuthored,
 } from '../helpers/invoice-words-fixture.js';
+import { rentalApplication } from '../helpers/line-totals-fixture.js';
 import { applyTo } from '../helpers/priced-supply-fixture.js';
+import { composeThreeInOne } from '../helpers/three-in-one-setup.js';
 
 type Json = Record<string, unknown>;
 const ITEM = field('invoice_lines_item');
@@ -116,6 +121,36 @@ test('only a text nothing reads is words; the release decides, never a name', ()
       ),
     ],
     [ITEM],
+  );
+});
+
+test('in a whole business the text of an invoice line stays words; a unit does not', () => {
+  // Orders, repairs, rentals billed by a rate plan, clocked time, stock slips
+  // and credit notes, all made by the Customize forms.
+  const { authored } = composeThreeInOne();
+  const release = payloads(
+    rentalApplication(authored, customPermissionBindings(authored)),
+  );
+  const words = [
+    'customer_invoices_lines_item',
+    'credit_notes_lines_item',
+    'supplier_bills_lines_description',
+  ].map(field);
+  const claims = [
+    'purchase_orders_lines_unit',
+    'goods_receipts_lines_unit',
+    'sales_orders_lines_stock_slip_lines_unit',
+  ].map(field);
+  assert.deepEqual(
+    [...wordFieldIds(release, [...words, ...claims])].sort(),
+    [...words].sort(),
+  );
+  // What a customer's link shows is still only words.
+  const shown = { customerLinks: [{ purpose: { disclosedFieldIds: words } }] };
+  assert.equal(
+    wordFieldIds({ operation: shown, query: shown, surface: shown }, words)
+      .size,
+    3,
   );
 });
 
@@ -261,6 +296,14 @@ test('words are added to a live button by one change, and the approver reads it'
     label: 'Bill lines',
     buttonWords: { button: button!.button, billed: button!.billed },
   });
+  assert.equal(
+    changeMemberTitle(member),
+    'Changes the words on the invoice lines of “Bill lines”',
+  );
+  assert.equal(
+    customizeChangeTitle(member),
+    'Bill lines: words on the invoice line',
+  );
   const result = applyTo(live, [member]);
   assert.ok(result.status === 'applied', JSON.stringify(result).slice(0, 300));
   const text = renderReleaseDiff({

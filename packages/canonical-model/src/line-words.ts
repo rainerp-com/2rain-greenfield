@@ -25,14 +25,17 @@ export interface ReleasePayloads {
 
 /** Where a field ID may stand in a payload and the field still be words. */
 const SHOWN_OR_TYPED: Readonly<Record<keyof ReleasePayloads, RegExp>> = {
-  // What a person may type, and that it may not be left blank.
+  // What a person may type; and, in every payload, what a customer's link
+  // shows the customer.
   operation:
-    /^operations\.inputContract\.(?:fields\.fieldId|writableFieldIds|requiredFieldIds)$/u,
+    /^(?:operations\.inputContract\.(?:fields\.fieldId|writableFieldIds)|customerLinks\.purpose\.disclosedFieldIds)$/u,
   // What a page reads, and finding a record by the text on it.
-  query: /^queries\.(?:selections|resolveMatchKeys)\.fieldId$/u,
-  // The pages themselves, and the buttons that write words into it.
+  query:
+    /^(?:queries\.(?:selections|resolveMatchKeys)\.fieldId|customerLinks\.purpose\.disclosedFieldIds)$/u,
+  // The pages themselves, and the buttons and rate plans that write words
+  // into it or take their own words from it.
   surface:
-    /^(?:surfaces\..+|documentGenerations\.target\.lines\.(?:copy\.to|map\.to|describeFieldId|words\.toFieldId)|documentGenerations\.target\.sources\.(?:copy\.to|words\.toFieldId))$/u,
+    /^(?:surfaces\..+|customerLinks\.purpose\.disclosedFieldIds|billingPlans\.bindings\.drafts\.wordsFieldId|documentGenerations\.target\.lines\.(?:copy\.to|map\.to|describeFieldId)|documentGenerations\.target\.(?:lines|sources)\.words\.(?:toFieldId|ownFieldId|link\.nameFieldId|link\.codeFieldId)|documentGenerations\.target\.sources\.copy\.to)$/u,
   // A check reads it: never words.
   formulaRule: /^$/u,
 };

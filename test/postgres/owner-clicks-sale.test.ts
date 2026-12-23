@@ -320,7 +320,10 @@ test('an owner alone builds and runs a sale by clicking', async (t) => {
         await o.press('Confirm Issue');
         assert.match(await o.text(), /Number RC-000001/u);
         await o.press('Show open balances');
-        await o.fill('Document', 'CB-000001 · CAD 33.06');
+        await o.fill(
+          'Document',
+          `Customer A · Order 1 · ${today} · CB-000001 · CAD 33.06`,
+        );
         await o.fill('Amount to apply (CAD)', '33.06');
         await o.press('Review payment');
         assert.deepEqual(await o.preview(), {

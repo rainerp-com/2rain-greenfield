@@ -266,12 +266,25 @@ function linkedStepPhrase(member: { readonly kind: string }): string | null {
     : null;
 }
 
+/** INVOICE-WORDS-1: words on a live button add no button and bill nothing. */
+function wordsPhrase(member: { readonly kind: string }): string | null {
+  const { target } = member as {
+    readonly target?: { readonly kind?: unknown; readonly words?: unknown };
+  };
+  if (member.kind !== 'declareDocumentGeneration' || target?.kind !== 'words')
+    return null;
+  return target.words === null
+    ? 'Takes the words off the invoice lines of'
+    : 'Changes the words on the invoice lines of';
+}
+
 /** "Adds the field “Due date”", or the kind's phrase alone. */
 export function changeMemberTitle(member: { readonly kind: string }): string {
   const phrase =
     lifecyclePhrase(member) ??
     slotStockPhrase(member) ??
     linkedStepPhrase(member) ??
+    wordsPhrase(member) ??
     (Object.hasOwn(MEMBER_KINDS, member.kind)
       ? MEMBER_KINDS[member.kind as ChangeSetMember['kind']]
       : undefined) ??

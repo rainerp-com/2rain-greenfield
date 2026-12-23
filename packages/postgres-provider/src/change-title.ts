@@ -73,6 +73,12 @@ function memberTitle(change: Record<string, unknown>): string | undefined {
       ? `Linked step of ${action}: ${change.remove === true ? 'taken off' : 'added'}`
       : undefined;
   }
+  // INVOICE-WORDS-1: words on a live button, never titled as a new button.
+  const target = change.target as { kind?: unknown } | undefined;
+  if (kind === 'declareDocumentGeneration' && target?.kind === 'words') {
+    const button = text(change.label);
+    return button ? button + ': words on the invoice line' : undefined;
+  }
   if (typeof kind !== 'string') return undefined;
   const words = CHANGE_WORDS[kind];
   const label = text(change.label);

@@ -521,7 +521,10 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         await o.press('Confirm Issue');
         assert.match(await o.text(), /Number RC-000001/u);
         await o.press('Show open balances');
-        await o.fill('Document', 'CB-000001 · CAD 165.00');
+        await o.fill(
+          'Document',
+          `Customer A · Job 1 · ${today} · CB-000001 · CAD 165.00`,
+        );
         await o.fill('Amount to apply (CAD)', '165');
         await o.press('Review payment');
         await o.press('Confirm payment application');
