@@ -250,7 +250,7 @@ test(
               const one = await job('Job 6');
               const line = await world.create(
                 CHECK,
-                { line_number: '1', check: 'Brakes' },
+                { line_number: '1', check: 'Brakes', minutes: '5' },
                 { parent: one },
               );
               assert.match(

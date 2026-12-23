@@ -43,7 +43,7 @@ export const types = {
       label: 'Checks',
       fields: [
         { label: 'Check', type: 'text' },
-        { label: 'Minutes', type: 'number' },
+        { label: 'Minutes', type: 'decimal', scale: 0, required: true },
       ],
     },
     {
