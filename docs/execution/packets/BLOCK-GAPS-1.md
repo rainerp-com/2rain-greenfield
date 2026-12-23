@@ -15,7 +15,7 @@ Branch `packet/BLOCK-GAPS-1` from `packet/BATCH-258` 73b99c129. Design packet: o
 2. 65 of the 72 gaps have seven causes. The largest: a block's figures can be read on its own page only (18); a step starts from its own button only (14).
 3. An automation can only make a new record. A linked step knows a move, Hand over and Return. Only the booking engine says that something happened.
 4. The break: two jobs on one unit; the first to finish frees it (known, pinned in `three-in-one-one-unit`, being fixed in BOOKING-EDGES-1).
-5. **New, worth a look before the packets:** people can clock in on a closed or cancelled record, and closing leaves an open clock running (`0133_time_entries.sql:289` refuses only archived ones). Read in the SQL, not run.
+5. **New, worth a look before the packets:** people can clock in on a closed or cancelled record, and closing leaves an open clock running (`0133_time_entries.sql:289` refuses only archived ones). Read in the SQL (no later migration replaces `platform.time_apply`), not run.
 6. Appliance repair with house calls, ten daily steps: 3 yes, 6 half, 1 no.
 
 ## Claims
