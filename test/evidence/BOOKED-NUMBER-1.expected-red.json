@@ -62,6 +62,11 @@
           "file": "test/postgres/booked-number.test.ts",
           "name": "BOOKED-NUMBER-1 names: who may not read the record is told it exists, who may not read bookings gets no name",
           "expected": "a booked number left"
+        },
+        {
+          "file": "test/postgres/booked-number.test.ts",
+          "name": "BOOKED-NUMBER-1 exchange: the unit that went out keeps its own number, the one that came back is free",
+          "expected": "Missing expected rejection"
         }
       ]
     },
