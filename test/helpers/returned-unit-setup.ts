@@ -504,4 +504,76 @@ export const composeSecondStop = (): ThreeInOne =>
       moves: ['Open'],
     }),
   ]);
+/**
+ * The unstocked company whose owner asks for approvals: extra work agreed on a
+ * job is approved line by line, and a unit goes to repair only with one.
+ * `opened`: jobs are also edited while their unit is in repair, which Customize
+ * refuses beside an approved line; without it the owner took that away.
+ */
+export const EXTRA_WORK = `${job}_extra_work`;
+export const composeApprovals = (opened: boolean): ThreeInOne =>
+  composeCompany([
+    ...[...STEPS, ...RETURNED_UNIT_STEPS]
+      .filter(
+        (step) => step.name !== 'Hand over and Return move the unit in stock',
+      )
+      .map((step) =>
+        opened || step.name !== 'What a job repairs, and its re-checks'
+          ? step
+          : {
+              ...step,
+              draft: (authored: Parameters<Step['draft']>[0]) =>
+                set(
+                  (step.draft(authored) as ReturnType<typeof set>).patches.map(
+                    (patch) => {
+                      const { editableIn, ...rest } = patch as {
+                        editableIn?: unknown;
+                      };
+                      return editableIn ? rest : patch;
+                    },
+                  ),
+                ),
+            },
+      ),
+    {
+      name: 'Extra work, approved line by line',
+      draft: () =>
+        set([
+          {
+            kind: 'addLineTable',
+            entity: entity(job),
+            label: 'Extra work',
+            fields: [
+              { label: 'Work', type: 'text', required: true },
+              {
+                label: 'Agreed charge',
+                type: 'exactDecimal',
+                precision: 12,
+                scale: 2,
+              },
+            ],
+          },
+          {
+            kind: 'declareLifecycle',
+            entity: entity(EXTRA_WORK),
+            initial: 'Open',
+            states: [{ label: 'Open' }, { label: 'Agreed', role: 'success' }],
+            transitions: [{ label: 'Agree', from: 'Open', to: 'Agreed' }],
+          },
+          {
+            kind: 'requireApproval',
+            entity: entity(EXTRA_WORK),
+            action: 'Agree',
+          },
+        ]),
+    },
+    {
+      name: 'A unit goes to repair only with an approval',
+      draft: () => ({
+        kind: 'requireApproval',
+        entity: entity(unit),
+        action: 'Send to repair',
+      }),
+    },
+  ]);
 export const returnedUnitInitial = () => companyInitial(composeReturnedUnit());

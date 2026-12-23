@@ -96,6 +96,7 @@ import {
 
 import type { TrustedRequestContext } from './request-context.js';
 import {
+  firstMoveRefusal,
   openedRecordKey,
   openedRecordRefusal,
   partRefusal,
@@ -104,6 +105,7 @@ import {
   type ConfirmedOpening,
   withOpened,
   type OpenedRecordHost,
+  type TriedFirstMove,
 } from './opened-record-run.js';
 import {
   LEGAL_ENTITY_READ_SCOPE_PERMISSION_ID,
@@ -1609,6 +1611,9 @@ export class SemanticOperationGateway {
     readonly review: LinkedStepPreview;
     readonly input?: Record<string, ImmutableJsonValue>;
     readonly grant?: string;
+    /** Only when `named`: the person may not make the move itself. What
+     * stands in its way besides is still read; no grant is issued. */
+    readonly denied?: true;
   }> {
     assertRequestRuntimeView(view);
     this.mediation.assertInvocation(view, invocation);
@@ -1621,10 +1626,13 @@ export class SemanticOperationGateway {
       (!named && !LINKED_STEP_REVIEW_CHANNELS.has(invocation.channel)) ||
       !definition ||
       !declaresLinkedStep(definition) ||
-      !this.executor?.previewLinkedSteps ||
-      (await this.previewTaskEligibility(view, [operationId], company)) !==
-        'eligible'
+      !this.executor?.previewLinkedSteps
     )
+      throw new SemanticOperationPolicyDeniedError(operationId, view);
+    const denied =
+      (await this.previewTaskEligibility(view, [operationId], company)) !==
+      'eligible';
+    if (denied && !named)
       throw new SemanticOperationPolicyDeniedError(operationId, view);
     const linkedMoveTargets = [];
     for (const target of this.#linkedMoveTargets(
@@ -1654,6 +1662,7 @@ export class SemanticOperationGateway {
       linkedMoveTargets,
     });
     const review = await this.#reviewLinkedMoves(view, previewed, company);
+    if (denied) return { review, denied };
     if (!review.linkedSteps) return { review };
     const input: Record<string, ImmutableJsonValue> = {
       recordId: review.recordId,
@@ -1778,6 +1787,11 @@ export class SemanticOperationGateway {
       ) {
         blocked = true;
         lines.push({ ...base, targetRecordId: null, outcome: 'unavailable' });
+        continue;
+      }
+      // In another stage no right would help: the stage is the reason.
+      if (line.outcome === 'wrongState') {
+        lines.push(line);
         continue;
       }
       // A record that only lets go moves nothing, so it needs no right on B.
@@ -2674,8 +2688,11 @@ export class SemanticOperationGateway {
       grant: string,
     ) => Promise<void>,
   ): Promise<void> {
-    const outcomes: string[] = [];
-    const lacking = new Set<string>();
+    const tried: TriedFirstMove[] = [];
+    const labelOf = (operationId: string) =>
+      readPinnedOperationCatalog(view).find(
+        (op) => op.operationId === operationId,
+      )?.label;
     for (const operationId of moves) {
       const definition = readPinnedOperationCatalog(view).find(
         (op) => op.operationId === operationId,
@@ -2683,7 +2700,7 @@ export class SemanticOperationGateway {
       if (!definition) continue;
       if (declaresLinkedStep(definition)) {
         if (!named) {
-          outcomes.push('notNamed');
+          tried.push({ operationId, outcome: 'notNamed' });
           continue;
         }
         const reviewed = await this.#reviewMove(
@@ -2696,19 +2713,29 @@ export class SemanticOperationGateway {
           true,
         );
         if (!reviewed.grant || !reviewed.input) {
-          for (const line of reviewed.review.moveLines ?? []) {
-            outcomes.push(line.outcome);
-            if (line.outcome === 'permission')
-              lacking.add(
-                readPinnedOperationCatalog(view).find(
-                  (op) => op.operationId === line.operationId,
-                )?.label ?? 'its linked step',
-              );
-          }
-          for (const line of reviewed.review.lines) outcomes.push(line.outcome);
+          for (const line of [
+            ...(reviewed.review.moveLines ?? []),
+            ...reviewed.review.lines,
+          ])
+            tried.push({
+              operationId,
+              outcome: line.outcome,
+              linked: labelOf(line.operationId),
+              ...(reviewed.denied && { denied: true as const }),
+            });
           continue;
         }
         return make(operationId, reviewed.input, reviewed.grant);
+      }
+      if (
+        (await this.previewTaskEligibility(
+          view,
+          [operationId],
+          opened.company,
+        )) !== 'eligible'
+      ) {
+        tried.push({ operationId, outcome: 'move', denied: true });
+        continue;
       }
       const input = {
         recordId: opened.recordId,
@@ -2725,19 +2752,14 @@ export class SemanticOperationGateway {
         this.mediation.issueConfirmationGrant(view, operationId, input),
       );
     }
-    throw openedRecordRefusal(
-      outcomes.includes('notNamed')
-        ? "Its first move also moves a linked record, which a person confirms on the record's page."
-        : lacking.size
-          ? `You need permission for ${[...lacking].map((one) => `“${one}”`).join(' or ')} on the record it links to.`
-          : outcomes.includes('permission')
-            ? 'You need permission for what its first move does on the record it links to.'
-            : outcomes.includes('unavailable')
-              ? 'The record it links to cannot be found, or you may not see it.'
-              : outcomes.includes('linkEmpty')
-                ? `Its first move also moves a linked record, and the new ${opened.label} record has none.`
-                : `The record it links to is in a stage none of the first moves of ${opened.label} can start from.`,
+    // A right to a move whose linked record stands in another stage would not
+    // help, so it is not what is missing.
+    const denied = tried.find(
+      (one) => one.denied && one.outcome !== 'wrongState',
     );
+    if (denied)
+      throw new SemanticOperationPolicyDeniedError(denied.operationId, view);
+    throw openedRecordRefusal(firstMoveRefusal(opened.label, tried));
   }
 
   #invokeOne(

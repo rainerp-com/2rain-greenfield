@@ -199,6 +199,96 @@
           "expected": "stood still"
         }
       ]
+    },
+    {
+      "name": "gt-approved-line-edited",
+      "file": "packages/canonical-model/src/opened-stages.ts",
+      "claim": "Extra work approved at 100 is never set to 1,000 with the approval still standing: were only the record's own stages asked, an owner could open a later stage for editing beside a line that is approved.",
+      "original": "  const machines = rows(revision, 'stateMachines').filter(live);\n  for (const type of own)\n",
+      "replacement": "  const machines = rows(revision, 'stateMachines').filter(live);\n  for (const type of own.slice(0, 1))\n",
+      "test": {
+        "files": ["test/postgres/returned-unit-approvals.test.ts"],
+        "namePattern": "extra work approved at 100 while the unit is in repair is not set to 1,000 afterwards"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-approvals.test.ts",
+          "name": "extra work approved at 100 while the unit is in repair is not set to 1,000 afterwards",
+          "expected": "extra work approved at 100 was set to 1,000"
+        }
+      ]
+    },
+    {
+      "name": "gt-first-move-approval-unsaid",
+      "file": "packages/runtime/src/opened-record-run.ts",
+      "claim": "A return stopped by a missing approval says that an approval is missing, and which: no person is sent to look for a stage or a right that is not the reason.",
+      "original": "  if (has('needsApproval'))\n",
+      "replacement": "  if (has('needsNothing'))\n",
+      "test": {
+        "files": ["test/postgres/returned-unit-approvals.test.ts"],
+        "namePattern": "a return whose first move waits for an approval says so, and is recorded once it is given"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-approvals.test.ts",
+          "name": "a return whose first move waits for an approval says so, and is recorded once it is given",
+          "expected": "needs an approval for"
+        }
+      ]
+    },
+    {
+      "name": "gt-right-that-would-not-help",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "claim": "A right is named as missing only where it would help: a unit in a stage the first move cannot start from is refused by its stage.",
+      "original": "      if (line.outcome === 'wrongState') {\n",
+      "replacement": "      if (line.outcome === 'linkEmpty') {\n",
+      "test": {
+        "files": ["test/postgres/returned-unit-assistant.test.ts"],
+        "namePattern": "a refusal names no right that would not help, and the next first move is tried"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-assistant.test.ts",
+          "name": "a refusal names no right that would not help, and the next first move is tried",
+          "expected": "in a stage none of the first moves"
+        }
+      ]
+    },
+    {
+      "name": "gt-refused-check-keeps-the-stock",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "claim": "A return whose check is refused takes its stock movement back with it: posted on a connection of its own, the unit would be on hand again although nothing was recorded.",
+      "original": "    const client = await writerConnection(this.pool, context);\n",
+      "replacement": "    const client = await this.pool.connect();\n",
+      "test": {
+        "files": ["test/postgres/returned-unit-stock.test.ts"],
+        "namePattern": "a return whose check is refused leaves the unit out, in the booking and in stock"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-stock.test.ts",
+          "name": "a return whose check is refused leaves the unit out, in the booking and in stock",
+          "expected": "the stock came back although the return was refused"
+        }
+      ]
+    },
+    {
+      "name": "gt-part-after-the-release",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "A part asked for while its repair is released is refused, or the release is: a finished repair never has a part nobody will take.",
+      "original": "      requirePrecondition(guard.precondition, parent.values, 'parent');\n",
+      "replacement": "      void guard;\n",
+      "test": {
+        "files": ["test/postgres/returned-unit-moment.test.ts"],
+        "namePattern": "a part asked for at the moment of the release is refused, or the release is"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-moment.test.ts",
+          "name": "a part asked for at the moment of the release is refused, or the release is",
+          "expected": "not exactly one of the release and the part won"
+        }
+      ]
     }
   ]
 }

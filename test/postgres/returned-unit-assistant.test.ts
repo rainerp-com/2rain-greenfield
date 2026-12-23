@@ -15,6 +15,7 @@ import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/s
 import { NS } from '../agent/agent-world.js';
 import { edgesRelease, op } from '../helpers/booking-edges-world.js';
 import { manager } from '../helpers/booking-slot-ui-world.js';
+import { onPoolOfOne } from '../helpers/pool-of-one.js';
 import { composeSecondStop } from '../helpers/returned-unit-setup.js';
 import { returnedUnitWorld } from '../helpers/returned-unit-world.js';
 
@@ -35,7 +36,7 @@ async function out(code: string) {
   const kind = await w.kind(`Kind ${code}`, [['Brakes hold', true]]);
   const unit = (await make.unit(`Loader ${code}`, { kind })).recordId;
   const name = `Rental ${code}`;
-  return { w, unit, name, ...(await w.rentOut(make, unit, name)) };
+  return { w, make, unit, name, ...(await w.rentOut(make, unit, name)) };
 }
 const said = ({ shown }: { shown: readonly PlanForApproval[] }) =>
   shown[0]?.steps[0]?.effect;
@@ -275,4 +276,61 @@ test('a line failed at the moment of the release never leaves the unit free with
       ? ['available', 'pass']
       : ['in_repair', 'fail'],
   );
+});
+
+test('the assistant returns a unit without a second connection', async () => {
+  const { w, unit, name, rental } = await out('S7');
+  const { CHECK, TYPES } = w;
+  const done = await onPoolOfOne('the assistant’s Return', async () =>
+    (
+      await w.asked(TYPES.rental, rental, op(`${TYPES.rental}_unit_return`))
+    ).run(),
+  );
+  assert.equal(done.steps[0]!.outcome, 'succeeded', JSON.stringify(done));
+  assert.equal(await w.state(TYPES.unit, unit), 'in_repair');
+  assert.equal((await w.named(CHECK, name)).length, 1);
+});
+
+test('a refusal names no right that would not help, and the next first move is tried', async () => {
+  const { w, make, unit, name, rental, booking } = await out('S8');
+  const { CHECK, TYPES } = w;
+  const answerOf = (run: Promise<unknown>) =>
+    run.then(
+      () => 'recorded',
+      (error: unknown) => (error as Error).message,
+    );
+  // The unit waits in a stage neither first move starts from, so the right
+  // to “Send to repair”, or to “Start check” itself, is not what is missing.
+  await w.move(TYPES.unit, unit, 'send_to_repair');
+  await w.move(TYPES.unit, unit, 'queue_for_repair');
+  const stage =
+    'Return Fleet unit was not recorded, because it also opens a Unit checks record and that was refused. The record it links to is in a stage none of the first moves of Unit checks can start from. Nothing was changed.';
+  const back = () => w.press(rental, 'return', booking);
+  assert.equal(await answerOf(back()), stage);
+  for (const permission of [
+    `${TYPES.unit}_action_send_to_repair`,
+    `${CHECK}_action_start_check`,
+  ])
+    assert.equal(
+      await w.without(permission, () => answerOf(back())),
+      stage,
+      permission,
+    );
+  assert.equal((await w.named(CHECK, name)).length, 0);
+  await w.move(TYPES.unit, unit, 'begin_repair');
+  const { opened: check } = await back();
+  await w.answer(w.LINES, check!, ['pass']);
+  await w.confirm(
+    CHECK,
+    'usable_with_a_note',
+    await w.review(CHECK, check!, 'usable_with_a_note'),
+  );
+  // A noted unit is taken in by the second first move, which this person may
+  // make, although they may not make the first.
+  const second = await w.rentOut(make, unit, 'Rental S8b', 10);
+  const again = await w.without(`${CHECK}_action_start_check`, () =>
+    w.atClock(30, () => w.press(second.rental, 'return', second.booking)),
+  );
+  assert.equal(await w.state(CHECK, again.opened!), 'being_checked');
+  assert.equal(await w.state(TYPES.unit, unit), 'in_repair');
 });

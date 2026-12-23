@@ -138,6 +138,53 @@ export function openedRecordKey(requestKey: string, part: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-${((Number.parseInt(hex[16]!, 16) & 3) | 8).toString(16)}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
+/** One first move that could not be made: what its review said of the record
+ * it links to, and the label of the step there. */
+export interface TriedFirstMove {
+  readonly operationId: string;
+  /** An outcome of the linked step's review, or `notNamed`: no yes named it. */
+  readonly outcome: string;
+  readonly linked?: string | undefined;
+  /** The person may not make the move itself. */
+  readonly denied?: true;
+}
+
+/**
+ * Why none of the listed first moves could be made, one true sentence for each
+ * kind of reason. The nearest one is said: what stops a move whose linked
+ * record is where it starts, and the stage only when every move fails by it.
+ */
+export function firstMoveRefusal(
+  label: string,
+  tried: readonly TriedFirstMove[],
+): string {
+  const steps = (outcome: string) =>
+    [
+      ...new Set(
+        tried
+          .filter((one) => one.outcome === outcome)
+          .map(({ linked }) => (linked ? `“${linked}”` : 'its linked step')),
+      ),
+    ].join(' or ');
+  const has = (outcome: string) => tried.some((one) => one.outcome === outcome);
+  if (has('notNamed'))
+    return "Its first move also moves a linked record, which a person confirms on the record's page.";
+  if (has('permission'))
+    return `You need permission for ${steps('permission')} on the record it links to.`;
+  if (has('needsApproval'))
+    return `The record it links to needs an approval for ${steps('needsApproval')} first, and none covers it as it is now. Ask for that approval on that record, then do this again.`;
+  if (has('unavailable'))
+    return 'The record it links to cannot be found, or you may not see it.';
+  if (has('linkEmpty'))
+    return `Its first move also moves a linked record, and the new ${label} record has none.`;
+  const other = tried.find((one) => one.outcome !== 'wrongState');
+  if (tried.length && !other)
+    return `The record it links to is in a stage none of the first moves of ${label} can start from.`;
+  return other?.linked
+    ? `Its first move also does “${other.linked}” on the record it links to, which is not possible there now. Open that record to see why.`
+    : `None of the first moves of ${label} can be made now.`;
+}
+
 /** Refusals of a part that carry a sentence a person may read. */
 const WORDED = new Set([
   'MODULE_TRANSITION_GUARD_REFUSED',

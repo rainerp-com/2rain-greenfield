@@ -225,13 +225,19 @@ async function approve(
           scope,
         )
       ).rows[0]!.role_id;
-      if (named === role)
+      // One right for each approved move the test asks about.
+      const held = await admin.query(
+        `SELECT 1 FROM platform.current_policy_permission_grants
+          WHERE tenant_id=$1 AND environment_id=$2 AND role_id=$3 AND permission_id=$4`,
+        [...scope, named, approval.deciderPermissionId],
+      );
+      if (!held.rowCount)
         await admin.query(
           `INSERT INTO platform.current_policy_permission_grants (tenant_id, environment_id, role_id, permission_id, resource_id)
            VALUES ($1,$2,$3,$4,$5)`,
           [
             ...scope,
-            role,
+            named,
             approval.deciderPermissionId,
             approval.deciderResourceId,
           ],
@@ -487,6 +493,13 @@ export function edgesOver(world: World) {
       `state.${type}_`,
     )[1];
   return {
+    /** The manager asks for the move on the record as it is; a second person
+     * approves it. */
+    approved: async (type: string, recordId: string, action: string) =>
+      approve(world, op(`${type}_action_${action}`), {
+        recordId,
+        revision: (await world.read(type, recordId)).revision,
+      }),
     item,
     setting,
     move,
