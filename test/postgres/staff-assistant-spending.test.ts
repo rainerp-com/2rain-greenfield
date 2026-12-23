@@ -201,10 +201,13 @@ test('every call to the AI provider is counted against the company limit first, 
         digest: digest(colleague),
         foreground: false,
       })).enter({});
-      const settled = Promise.allSettled([
-        counted.next(REQUEST),
-        countedFor(second).next(REQUEST),
-      ]);
+      // The provider answers only once the other call was decided: a call that
+      // is settled already would rightly have made room again.
+      let answered!: () => void;
+      const open = new Promise<void>((resolve) => (answered = resolve));
+      answer = () => open;
+      const both = [counted.next(REQUEST), countedFor(second).next(REQUEST)];
+      const settled = Promise.allSettled(both);
       try {
         const deadline = Date.now() + 10_000;
         for (;;) {
@@ -219,6 +222,11 @@ test('every call to the AI provider is counted against the company limit first, 
         await gate.query('COMMIT');
         gate.release();
       }
+      await Promise.race([
+        ...both.map((one) => one.catch(() => undefined)),
+        new Promise((resolve) => setTimeout(resolve, 5_000)),
+      ]);
+      answered();
       const outcomes = await settled;
       assert.equal(
         outcomes.filter((o) => o.status === 'fulfilled').length,

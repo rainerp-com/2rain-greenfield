@@ -138,8 +138,8 @@ test('the signed-in chat: only what the person may read, a press before every ch
       script.say(() => ({ text: 'never' }));
       const refused = async (words: RegExp) => {
         const answer = answerOf((await mine.ask('Hello', page).done).events);
-        assert.match(answer.text, words);
         assert.equal(script.calls.length, 0, 'the closed chat was called');
+        assert.match(answer.text, words);
       };
       const panel = async (handle: string) =>
         (await transport(f, handle)('/' + page)).html.includes(
