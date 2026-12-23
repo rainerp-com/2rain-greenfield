@@ -18,3 +18,9 @@ Waiting: BOOKING-EDGES-1 (round 6 brings itself onto 259), GREEN-TAG-1 (after it
 
 ## BILL-LINES-STAGE-1 beside RETURN-CREDIT-1 with BILL-TAKEN-1: what merges silently wrong (review on origin/claude/review-BILL-LINES-STAGE-1)
 `covered.add(lineId)` must be `unitId`; `sources()` in `unbilled-lines-read.ts` must not take a taken button for clocked time; `billedNow` asks what came back; the ticked stages reach the taken button. After ONE-DOOR-1: run "Cancel and Bill lines at the same moment" again.
+
+## SERVICE-DUE-1 (when its JOIN NOW line comes), rulings for the join
+- **With MERGE-RECORDS-1 (in 259), silent today:** finished follow-ups and closed returns stay on the duplicate, so the kept machine loses their hours and reads "not due yet". A merge is REFUSED in words when the duplicate has readings, or finished follow-ups of a due rule, that would not come along; name the rule and the way out (do the service first, or keep the other one). Its lines in `merge-points-at`, with a test: 100 on the kept, 500 on the duplicate.
+- **With HAPPENED-1 and GREEN-TAG-1:** a follow-up made by itself asks the same wait as the button, in the same transaction: while one is open no second one is made, and the run says "already open: <record>", as a skip, not a failure. Test it.
+- With GREEN-TAG-1: a lower reading in a check opened by a Return refuses the whole Return, in words: one test on one connection.
+- After the join list ALL reader numbers once and look for two alike.
