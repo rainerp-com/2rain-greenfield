@@ -249,8 +249,6 @@ export function draftWorkLog(
   if (!blockHost(source, entityId))
     throw new Error(WORK_LOG_SENTENCES.notOffered + ' (' + entityId + ')');
   const words = { Type: labelOf(source, entityId) };
-  if (isCounted(source, entityId))
-    throw new Error(workLogMessage('counted', words));
   if (
     hasBlock(source, entityId) ||
     members(previousChain).some(

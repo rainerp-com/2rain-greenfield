@@ -23,6 +23,7 @@ import {
   LINE_HOURS_SENTENCES,
   lineHours,
   lineHoursOffered,
+  recordAdditionOffers,
   renderReleaseDiff,
   SHOW_TOTAL_FORM,
   timeClockChangeSentences,
@@ -269,9 +270,12 @@ test('lines and records whose quantities others count are not offered a clock or
       const compiled = bindProgress(normalized(reversed) as never);
       assert.equal(compiled.status === 'refused' && compiled.message, words);
     }
-    assert.throws(() => draftTimeEntries(company as never, { entityId }), {
-      message: PROGRESS_HOST_SENTENCES.clock(name),
-    });
+    // "Add to this record type" goes on with its other boxes and says why.
+    if (!lineOffers.some((offer) => offer.entityId === entityId))
+      assert.deepEqual(
+        recordAdditionOffers(company as never, entityId)?.timeEntries,
+        { state: 'unavailable', why: PROGRESS_HOST_SENTENCES.clock(name) },
+      );
   }
 });
 

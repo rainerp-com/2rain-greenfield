@@ -273,8 +273,6 @@ export function draftTimeEntries(
   if (!blockHost(source, entityId))
     throw new Error(TIME_CLOCK_SENTENCES.notOffered + ' (' + entityId + ')');
   const words = { Type: labelOf(source, entityId) };
-  if (isCounted(source, entityId))
-    throw new Error(timeClockMessage('counted', words));
   if (
     hasBlock(source, entityId) ||
     members(previousChain).some(

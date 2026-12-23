@@ -1998,7 +1998,7 @@ function timeClockOffers(definition: unknown): {
     ...(lines.length ? { clockedLines: lines } : {}),
     timeEntries: offered.map((target) => {
       let change: CustomizationPatch | null = null;
-      if (!target.declared)
+      if (!target.declared && !target.counted)
         try {
           change = timeEntriesChange(source, { entityId: target.entityId });
         } catch {
