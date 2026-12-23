@@ -142,11 +142,6 @@
           "file": "test/postgres/given-text.test.ts",
           "name": "a linked step: the other record’s action is refused whole, and the one beside it goes",
           "expected": "Reason” on T-"
-        },
-        {
-          "file": "test/postgres/given-text.test.ts",
-          "name": "FORM-GAPS-1: Cancel needs its reason by every way to make it, and Expire never does",
-          "expected": "subtests failed"
         }
       ]
     },
@@ -179,11 +174,6 @@
           "file": "test/postgres/given-text.test.ts",
           "name": "the assistant: Cancel asks, Expire does not",
           "expected": "cancelled without a reason from the assistant"
-        },
-        {
-          "file": "test/postgres/given-text.test.ts",
-          "name": "FORM-GAPS-1: Cancel needs its reason by every way to make it, and Expire never does",
-          "expected": "subtests failed"
         }
       ]
     }
