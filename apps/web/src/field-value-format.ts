@@ -205,11 +205,14 @@ export function totalText(
   value: string,
   record: { readonly values: Readonly<Record<string, unknown>> },
 ): string {
-  const plain = value.replace(/(\.\d*?[1-9])0+$|\.0+$/u, '$1');
-  if (measure === 'number') return plain;
+  // A plain number stays as it was worked out ("0.0" hours).
+  if (measure === 'number') return value;
   // The rows added up read their currency on this record, their header.
   const suffix = logicalSuffix(measure, record, record);
-  const shown = measure.logicalType === 'money' ? moneyText(value) : plain;
+  const shown =
+    measure.logicalType === 'money'
+      ? moneyText(value)
+      : value.replace(/(\.\d*?[1-9])0+$|\.0+$/u, '$1');
   return suffix ? `${shown} ${suffix}` : shown;
 }
 

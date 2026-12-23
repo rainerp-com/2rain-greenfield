@@ -399,7 +399,7 @@ test('money reads in the record’s own currency, a formula in the currency of i
   assert.equal(shown('total', '1850.00', 'CAD'), '1,850.00 CAD');
   assert.equal(shown('each', '925.00', 'CAD'), '925.00 CAD');
   assert.equal(shown('lines', '2', 'CAD'), '2');
-  assert.equal(shown('share', '0.50', 'CAD'), '0.5');
+  assert.equal(shown('share', '0.50', 'CAD'), '0.50');
 });
 
 test('a list cannot show another type’s total, a line’s value, or more rows than it reads', () => {
