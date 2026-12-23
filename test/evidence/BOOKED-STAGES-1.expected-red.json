@@ -107,6 +107,11 @@
           "file": "test/unit/booked-record-draft.test.ts",
           "name": "the preview says what is charged, for which time and when, and that it sets no price",
           "expected": "on one of the records"
+        },
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "without stages a price rule limits nothing and keeps its bytes",
+          "expected": "a rule on a record without stages is limited"
         }
       ]
     },

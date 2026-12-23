@@ -542,7 +542,10 @@ test('review B2: charges are generated only where the unit is booked, and once i
 
 test('without stages a price rule limits nothing and keeps its bytes', () => {
   const [generate] = generateOf(second.authored);
-  assert.ok(generate && !('precondition' in generate));
+  assert.ok(
+    generate && !('precondition' in generate),
+    'a rule on a record without stages is limited',
+  );
   assert.equal(declaresChargeStages(second.authored), false);
   assert.ok(!('stages' in members(second.patch).at(-1)!));
   assert.doesNotMatch(
