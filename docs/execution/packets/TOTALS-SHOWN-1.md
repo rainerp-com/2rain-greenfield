@@ -36,7 +36,15 @@ In a company with no records: an order type with lines and a percent-off price r
 `totals-shown-old-change-keeps-bytes`, `-withheld-named`, `-hidden-column`, `-own-currency`, `-own-type-only`, `-reader-floor`, `-assistant-same-change`; new this round: `-total-of-totals`, `-measure-unknown`, `-place-lost`, `-release-floor`, `-only-asked`, `-cost-total-named`. The older `link-later-places-in-arranged-layouts` follows its lines into `place-field.ts`: red and restored.
 
 ## Gates (Node 22.22.2, PostgreSQL 16 with en_US.utf8, the machine's own Chromium)
-@@GATES@@
+- PostgreSQL, on the tree joined with BATCH-260: `totals-shown` 3/0 (288 s), `totals-shown-cost` 1/0 (46 s, new), `time-totals` 15/0 (one test new), `report-admission` 2/0 (one new, no database), `filtered-aggregates` 6/0, `derived-chains-customize` 2/0, `derived-chains` 1/0, `rollups-nested` 2/0, `customization-display` 1/0, `unit-link-later` 1/0, `item-cost-hidden` 16/0, `item-cost-hidden-clicks` 1/0. These ran on BATCH-260 268e7498c; what came after it is one sentence of `charge-so-far.ts` and test repairs.
+- `totals-kept` was red here and on BATCH-260 14418ac39 alone, for one reason: a step of that batch's own test. Its repair is merged: 1/0 on this tip.
+- Unit, compiler, integration and agent, every file, in two halves: 2,581 green in the first, 2,173/0 in the second. The two compile budget tests need an idle machine: red under load, 7/0 alone. `compile-perf-combined` 5/0.
+- Architecture 415/6: the six need real Docker or a non-root user (four matrix locks, two leases), as before.
+- Typecheck, production build, eslint, prettier, boundaries, `regen-shared --check`, `expected-red validate` (5,757 entries live): clean.
+- The golden pages differ from BATCH-260's only in the stylesheet's address.
+
+## Not verified
+Full CI and the browser spec suites. The other packets' controls were checked to be live, not run. A total of totals was not clicked: it is proven on a compiled design. How much time the smaller clocked read saves was not measured.
 
 ## Decisions
 - Rung 187 as ruled, so that nobody has to move it.
