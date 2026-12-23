@@ -33,7 +33,8 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET lock
 #variable_conflict use_column
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   stored north_star_internal.ledger_entry_plans; originals uuid[]; storage jsonb; catalog jsonb; doc record;
-  item_entity text; item_table text; place_table text; period_table text; party text; series text; places jsonb; again jsonb; wanted uuid[]; held uuid[]; closed date; inactive text;
+  item_entity text; item_table text; place_table text; period_table text; party text; series text;
+  places jsonb; again jsonb; wanted uuid[]; held uuid[]; closed date; inactive text;
   leads text := 'SELECT coalesce(jsonb_agg(DISTINCT jsonb_build_object(''item'', i.id, ''place'', m.location_id)), ''[]'')'
     ' FROM platform.inventory_movement_facts m CROSS JOIN LATERAL (VALUES (m.item_id),'
     ' (north_star_internal.inventory_merged_into($1, $2, $5, $6, m.item_id))) i(id)'

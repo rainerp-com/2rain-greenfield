@@ -658,6 +658,33 @@ test('the undo of two entries beside others', async (t) => {
           false,
           'the number series is free',
         );
+        // The part was merged into another one since: that one takes the goods,
+        // so its row and its stock key are of the plan too.
+        await client.query('ROLLBACK');
+        await client.query('BEGIN');
+        await client.query(
+          "SELECT set_config('north_star.tenant_id',$1,true), set_config('north_star.environment_id',$2,true)",
+          [tenantId, environmentId],
+        );
+        await client.query(
+          `CREATE OR REPLACE FUNCTION north_star_internal.inventory_merged_into(t uuid,e uuid,plan jsonb,entity text,record uuid) RETURNS uuid
+             LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$ SELECT '${s.item}'::uuid $$`,
+        );
+        const merged = await client.query<{ item: string }>(
+          'SELECT item_id::text AS item FROM platform.ledger_plan_mirrors($1,$2,$3,$4) ORDER BY 1',
+          [releaseId, company, [undo.invoice], [undo.transaction]],
+        );
+        assert.deepEqual(
+          merged.rows.map(({ item }) => item),
+          [s.unit, s.item].sort(),
+          'the part that stays is not in the plan',
+        );
+        assert.equal(
+          await free(`${s.table(`${NS}:entity.item`)} WHERE record_id=$1`, [
+            s.item,
+          ]),
+          0,
+        );
       } finally {
         await client.query('ROLLBACK');
         await asks.query('ROLLBACK');
