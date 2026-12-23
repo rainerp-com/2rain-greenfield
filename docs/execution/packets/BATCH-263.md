@@ -1,6 +1,6 @@
 # BATCH-263 — one count of a line, who has what now, holds without the built-in orders, a clock on a line, an action that takes parts and issues the bill
 
-Status: IN PROGRESS (all five pieces joined; the lane's gates are running)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/BATCH-263` from `origin/packet/BATCH-262` `4b62de237`, merged again at `813d56cfa` and `0d17e0e20` (two small cures, code final). Integrator lane: no new feature. Critical by content: money (what is billed), holds of stock, who may finish a record, one lock.
 
