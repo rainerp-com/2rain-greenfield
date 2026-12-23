@@ -1,5 +1,9 @@
 import { z } from 'zod';
 
+import {
+  registerEngineFactProvider,
+  type EngineFactDeclaration,
+} from './engine-facts.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 
 /**
@@ -182,6 +186,54 @@ export function timeClockEntities(value: unknown): ReadonlySet<string> {
     }),
   );
 }
+
+// ---- The clock says that somebody clocked in or out (HAPPENED-1) ----
+
+/**
+ * An entry's state as an engine fact (ADR-0073 A1). `time_apply` names each
+ * change (migration 0254_time_clock_facts.sql): one occurrence per entry and
+ * revision, owned by the record the person clocked on. A new entry is itself a
+ * change, from "Not started", because clocking in is something a person does;
+ * no trigger can wait for "Not started".
+ */
+export const TIME_CLOCK_STATE_FACT = 'northstar.time:fact.clock-state';
+export const TIME_CLOCK_ENTRY_SUBJECT = 'northstar.time:entity.entry';
+export const TIME_CLOCK_VALUES = Object.freeze({
+  notStarted: 'northstar.time:value.not-started',
+  clockedIn: 'northstar.time:value.clocked-in',
+  clockedOut: 'northstar.time:value.clocked-out',
+});
+
+/** One clock fact per record type whose people clock in and out. */
+export function timeClockEngineFacts(
+  value: unknown,
+): readonly EngineFactDeclaration[] {
+  const owners = new Set(
+    timeClockBindings(value).flatMap(({ binding }) =>
+      binding.operation === 'setRate' ? [] : [binding.entityId],
+    ),
+  );
+  const { notStarted, clockedIn, clockedOut } = TIME_CLOCK_VALUES;
+  return [...owners].sort().map((ownerTypeId) => ({
+    factId: TIME_CLOCK_STATE_FACT,
+    subjectId: TIME_CLOCK_ENTRY_SUBJECT,
+    ownerTypeId,
+    values: [
+      { valueId: notStarted, label: 'Not started' },
+      { valueId: clockedIn, label: 'Clocked in' },
+      { valueId: clockedOut, label: 'Clocked out' },
+    ],
+    moves: [
+      { from: notStarted, to: clockedIn, via: 'command' as const },
+      { from: clockedIn, to: clockedOut, via: 'command' as const },
+    ],
+  }));
+}
+
+registerEngineFactProvider({
+  provider: 'northstar.time',
+  declarations: timeClockEngineFacts,
+});
 
 /** Whether a composition value or Task label reads the viewer's clock. */
 export function readsTimeClock(composition: unknown): boolean {

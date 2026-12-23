@@ -1,7 +1,7 @@
 /**
  * HAPPENED-1: an engine says that something happened, and an automation may
  * listen. The compiled release of one record type an owner built (its lines
- * take stock) is asked which moves an automation may name.
+ * take stock, its people clock in) is asked which moves an automation may name.
  * The business words are of this test only.
  */
 import assert from 'node:assert/strict';
@@ -17,14 +17,23 @@ import {
   ENGINE_HAPPENED_TRIGGER_READER,
   ENGINE_TRANSITION_TRIGGER_READER,
 } from '../../packages/canonical-model/src/workflows.js';
+import {
+  TIME_CLOCK_STATE_FACT,
+  TIME_CLOCK_VALUES,
+} from '../../packages/canonical-model/src/time-clock.js';
 import { workflowTriggerReaderFloor } from '../../packages/canonical-model/src/workflow-trigger-events.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
 import {
   assertWorkflowTriggers,
+  workflowEngineFactTargets,
   workflowTransitionTargets,
   type MachineSource,
 } from '../../packages/compiler/src/workflows.js';
-import { customPermissionBindings } from '../../packages/customization/src/index.js';
+import {
+  customPermissionBindings,
+  draftTimeEntries,
+} from '../../packages/customization/src/index.js';
+import { workflowStartWords } from '../../packages/customization/src/workflow-start-words.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import { projectionPayload } from '../compiler/helpers.js';
@@ -38,6 +47,7 @@ import {
 } from '../helpers/line-stock-fixture.js';
 
 type Compiled = Parameters<typeof projectionPayload>[0];
+const JOB = ent('repair_order');
 const SLIP = ent('repair_order_lines_stock_slip');
 const RETURN = ent('repair_order_lines_stock_return');
 const state = (machine: string, name: string) =>
@@ -45,9 +55,17 @@ const state = (machine: string, name: string) =>
 
 /** One compile for the file. */
 const release = (() => {
+  const chain: unknown[] = [hostChange(), lineStockMember({ noun: 'parts' })];
+  const before = applyChain(chain);
+  assert.ok(before.status === 'applied', JSON.stringify(before));
+  const clock = draftTimeEntries(
+    before.authored as never,
+    { entityId: JOB },
+    chain as never,
+  );
   const applied = applyChain([
-    hostChange(),
-    lineStockMember({ noun: 'parts' }),
+    ...chain,
+    { kind: 'changeSet', patches: [...clock] },
   ]);
   assert.ok(applied.status === 'applied', JSON.stringify(applied));
   const authored = applied.authored as Record<string, unknown>;
@@ -162,5 +180,66 @@ test('a type the draft step does not move keeps the floor it had', () => {
   assert.equal(
     workflowTriggerReaderFloor([trigger], old),
     ENGINE_TRANSITION_TRIGGER_READER,
+  );
+});
+
+const clocked = (toValueId: string, fromValueId?: string) => ({
+  kind: 'engineFactChanged',
+  triggerVersion: 'v1',
+  factId: TIME_CLOCK_STATE_FACT,
+  recordTypeId: JOB,
+  toValueId,
+  ...(fromValueId && { fromValueId }),
+});
+
+test('an automation may listen to "Clocked in" and "Clocked out" where people clock, nowhere else', () => {
+  const { notStarted, clockedIn, clockedOut } = TIME_CLOCK_VALUES;
+  for (const trigger of [
+    clocked(clockedIn),
+    clocked(clockedOut),
+    clocked(clockedOut, clockedIn),
+  ])
+    assert.equal(admit(trigger), ENGINE_HAPPENED_TRIGGER_READER);
+  for (const trigger of [
+    clocked(notStarted),
+    clocked(clockedOut, notStarted),
+    clocked('northstar.time:value.paused'),
+    { ...clocked(clockedOut), recordTypeId: SLIP },
+  ])
+    assert.throws(() => admit(trigger));
+  const offered = [...workflowEngineFactTargets(release.revision).values()];
+  assert.deepEqual(
+    offered.map(({ factId, recordTypeId, values }) => [
+      factId,
+      recordTypeId,
+      [...values].map(([to, v]) => [to, v.label, v.fromValueIds]),
+    ]),
+    [
+      [
+        TIME_CLOCK_STATE_FACT,
+        JOB,
+        [
+          [clockedIn, 'Clocked in', [notStarted]],
+          [clockedOut, 'Clocked out', [clockedIn]],
+        ],
+      ],
+    ],
+  );
+});
+
+test('the approver reads what starts the automation, in the words of the screen', () => {
+  const words = (trigger: unknown) =>
+    workflowStartWords(definition(trigger).trigger, release.revision);
+  assert.equal(
+    words('goodsReceiptPosted'),
+    'A posted goods receipt starts it.',
+  );
+  assert.equal(
+    words(moved(SLIP, 'taken', 'ready')),
+    'Each “Repair order parts slip” record that moves from “Ready” to “Taken” starts it.',
+  );
+  assert.equal(
+    words(clocked(TIME_CLOCK_VALUES.clockedOut)),
+    'Each time “Clocked out” is recorded on a “Repair order” record, it starts.',
   );
 });

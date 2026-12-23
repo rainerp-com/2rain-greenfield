@@ -8,11 +8,13 @@ import {
 import {
   CONDITION_TRIGGER_READER,
   ENGINE_FACT_TRIGGER_READER,
+  ENGINE_HAPPENED_TRIGGER_READER,
   ENGINE_TRANSITION_TRIGGER_READER,
   RECORD_CREATED_TRIGGER_READER,
   RECORD_TRANSITIONED_TRIGGER_READER,
   SCHEDULED_FIELD_TRIGGER_READER,
 } from './workflows.js';
+import { TIME_CLOCK_STATE_FACT } from './time-clock.js';
 import type { WorkflowScheduleFieldTarget } from './workflow-schedule.js';
 import type { WorkflowConditionFieldTarget } from './workflow-condition.js';
 
@@ -108,7 +110,10 @@ export function workflowTriggerReaderFloor(
                 .filter((move) => move.recordTypeId === trigger.recordTypeId)
                 .map((move) => move.reader ?? ENGINE_TRANSITION_TRIGGER_READER),
             )
-          : WORKFLOW_TRIGGER_READER[trigger.kind],
+          : trigger.kind === 'engineFactChanged' &&
+              trigger.factId === TIME_CLOCK_STATE_FACT
+            ? ENGINE_HAPPENED_TRIGGER_READER
+            : WORKFLOW_TRIGGER_READER[trigger.kind],
     ),
   );
 }
