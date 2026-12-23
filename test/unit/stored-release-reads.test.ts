@@ -7,16 +7,42 @@
  * `test/fixtures/stored-reads/designs.json` holds what the compiler BEFORE
  * READ-RIGHT-1 stored: the reads of every engine, which hold for ever, and the
  * whole release's root, which holds while the shipped application it rests on
- * is the same one. When another change of the compiler moves a root on
- * purpose, run this file with UPDATE_STORED_READS=1 on the commit BEFORE that
- * change, and look at every line of `reads` that differs: a live release has
- * the old one, and would refuse to open.
+ * is the same one. When a change of the compiler, or of the shipped
+ * application, moves a root on purpose, run this file with
+ * UPDATE_STORED_READS=1 on the NEW commit, in that same change, and accept
+ * only `shipped`, `releaseRoot` and `chain` lines. A line of `reads` that
+ * moves means that a live release would refuse to open: it may move only
+ * behind a reader rung.
+ *
+ * `recorded-approver.json` holds, the same way, seven recorded changes that
+ * every save, review, approval and platform upgrade compiles again.
  */
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import test from 'node:test';
 
+import {
+  normalizeApplicationPackage,
+  type VersionedNormalizedApplicationPackage,
+} from '../../packages/canonical-model/src/index.js';
+import {
+  approversWithoutRead,
+  newNamedApproverProblem,
+} from '../../packages/compiler/src/move-approvals.js';
+import {
+  applyCustomizationPatches,
+  type CustomizationPatch,
+} from '../../packages/customization/src/index.js';
+import { base } from '../helpers/combined-business.js';
+import { approveLineChanges } from '../helpers/read-right-fixture.js';
+import {
+  approverRole,
+  recordedApprover,
+  recordedApproverChanges,
+  RECORDED_APPROVER_PATH,
+  replayed,
+} from '../helpers/recorded-approver-chain.js';
 import {
   BOOKED_VISITS,
   compiledChain,
@@ -25,10 +51,12 @@ import {
   refusedAtLoad,
   shippedDigest,
   shippedReleases,
+  settled,
   storedReads,
   withStoredReads,
   type StoredReads,
 } from '../helpers/stored-read-designs.js';
+import { withCatalogs } from '../helpers/stored-release-opens.js';
 
 const PATH = 'test/fixtures/stored-reads/designs.json';
 interface Stored {
@@ -66,6 +94,19 @@ if (process.env.UPDATE_STORED_READS === '1') {
   }
   mkdirSync(dirname(PATH), { recursive: true });
   writeFileSync(PATH, JSON.stringify({ shipped: shippedDigest(), designs }));
+  const recorded = recordedApproverChanges(settled);
+  const compiled = replayed(recorded);
+  assert.ok(compiled.status === 'compiled', JSON.stringify(compiled));
+  writeFileSync(
+    RECORDED_APPROVER_PATH,
+    JSON.stringify({
+      shipped: shippedDigest(),
+      changes: recorded.map((change, index) => ({
+        change,
+        releaseRoot: compiled.steps[index]!.release.releaseRoot,
+      })),
+    }),
+  );
 }
 
 const stored = JSON.parse(readFileSync(PATH, 'utf8')) as Stored;
@@ -106,14 +147,13 @@ test('the stored designs ask every engine for the read of a type that has two', 
 for (const [name, { releaseRoot, reads, chain }] of Object.entries(
   stored.designs,
 ))
-  test(`a live release still opens, and compiles to the same bytes: ${name}`, (t) => {
-    const release = openRelease(
-      chain
-        ? compiledChain(chain)
-        : BOOKED_VISITS[name as keyof typeof BOOKED_VISITS](),
-    );
+  test(`a live release still opens, and compiles to the same bytes: ${name}`, async (t) => {
+    const file = chain
+      ? compiledChain(chain)
+      : BOOKED_VISITS[name as keyof typeof BOOKED_VISITS]();
+    const release = openRelease(file);
     assert.equal(
-      refusedAtLoad(withStoredReads(release, reads)),
+      await refusedAtLoad(file, reads),
       null,
       'an application that is live would refuse to open',
     );
@@ -136,11 +176,98 @@ for (const [name, { releaseRoot, reads, chain }] of Object.entries(
       );
   });
 
-test('every release the shipped application was published as still opens', () => {
-  const releases = shippedReleases().map(openRelease);
+test('every release the shipped application was published as still opens', async () => {
+  const releases = shippedReleases();
   assert.ok(releases.length > 1);
-  assert.deepEqual(
-    releases.map(refusedAtLoad),
-    releases.map(() => null),
+  for (const release of releases)
+    assert.equal(await refusedAtLoad(release), null, release.releaseRoot);
+});
+
+test('the loader itself is asked: a release with another read in a catalog is refused', async () => {
+  const file = BOOKED_VISITS['booked visit, a cost object']();
+  const { reads } = stored.designs['booked visit, a cost object']!;
+  const { operations, queries, rules } = withStoredReads(
+    openRelease(file),
+    reads,
   );
+  const catalogs = {
+    'operation-catalog': operations,
+    'query-catalog': queries,
+    'formula-rule': rules,
+  };
+  assert.equal(
+    withCatalogs(file, catalogs).releaseRoot,
+    file.releaseRoot,
+    'the release was not put together as it was',
+  );
+  const other = JSON.parse(
+    JSON.stringify(reads).replaceAll(
+      'custom_visit_booking_detail',
+      'custom_visit_get',
+    ),
+  ) as StoredReads;
+  for (const engine of ['ledgerCostObjects', 'lineFills', 'rules'] as const)
+    assert.notEqual(
+      await refusedAtLoad(file, { ...reads, [engine]: other[engine] }),
+      null,
+      `${engine}: another stored read was not refused`,
+    );
+});
+
+const recorded = recordedApprover();
+const recordedChanges = recorded.changes.map(({ change }) => change);
+
+test('a company that once named an approver who may not read: every recorded change is made again', (t) => {
+  const answer = replayed(recordedChanges);
+  assert.ok(
+    answer.status === 'compiled',
+    'the company can never save a change again: ' + JSON.stringify(answer),
+  );
+  if (recorded.shipped === shippedDigest())
+    assert.deepEqual(
+      answer.steps.map(({ release }) => release.releaseRoot),
+      recorded.changes.map(({ releaseRoot }) => releaseRoot),
+      'a recorded change compiles to other bytes than before',
+    );
+  else t.diagnostic('the shipped application changed: roots not compared');
+});
+
+test('on that live design a change is held to what it brings in itself', () => {
+  const at = (changes: readonly CustomizationPatch[]) =>
+    normalizeApplicationPackage(
+      (
+        applyCustomizationPatches(base, changes) as unknown as {
+          authored: Parameters<typeof normalizeApplicationPackage>[0];
+        }
+      ).authored,
+    ) as VersionedNormalizedApplicationPackage;
+  const [four, five] = [4, 5].map((n) => recordedChanges.slice(0, n));
+  const live = at(five!);
+  const saving = (...more: CustomizationPatch[]) =>
+    newNamedApproverProblem(live, at([...five!, ...more]))?.rule ?? null;
+  // The naming itself, the first time.
+  assert.match(
+    newNamedApproverProblem(at(four!), live)?.rule ?? '',
+    /“Dispatcher” is named as the approver of “Visit” but may not “[^”]+” \(northstar\.app:permission\.custom_visit_read\), so nobody could approve/u,
+  );
+  // The read for that role, and anything else.
+  assert.equal(saving(recordedChanges[5]!), null);
+  assert.equal(saving(recordedChanges[6]!), null);
+  // Another role that may not read, and the read taken away again.
+  assert.match(
+    saving(approverRole('porter', 'Porter'), approveLineChanges('porter')) ??
+      '',
+    /“Porter” is named as the approver of “Visit”/u,
+  );
+  const able = at([...five!, recordedChanges[5]!]);
+  assert.notEqual(
+    newNamedApproverProblem(
+      able,
+      at([...five!, recordedChanges[5]!, recordedChanges[3]!]),
+    ),
+    null,
+  );
+  // It is still said on the form while it is live.
+  assert.equal(approversWithoutRead(live).length, 1);
+  assert.deepEqual(approversWithoutRead(able), []);
 });

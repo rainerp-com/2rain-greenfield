@@ -89,8 +89,8 @@ function approverReads(
  * something but not to read it, one sentence each, for the Customize page.
  * Each comes with the record types it names: whoever may not read one of them
  * is not shown the sentence. A live design may have them: nobody in such a role can approve, and
- * what they are asked waits. A role named as the approver is refused when a
- * design is saved (below); this also names it while it is still live.
+ * what they are asked waits. A change that names such a role as the approver is
+ * refused when it is saved (below); this also names one that is already live.
  */
 export function approversWithoutRead(
   revision: VersionedNormalizedApplicationPackage,
@@ -136,6 +136,13 @@ type Revision = Parameters<typeof compiledApprovalBindings>[0] &
     readonly languageVersion: string;
   };
 
+interface NamedApproverProblem extends NonNullable<ApprovalBindingProblem> {
+  /** What is wrong with this naming, one key each. */
+  readonly keys: readonly string[];
+  /** Whether the check of before READ-RIGHT-1 accepts it, so it may be live. */
+  readonly recordable: boolean;
+}
+
 /**
  * OWNER-APPROVER-1 (D5): an approver nobody could ever be is refused, on every
  * release, so a later role change is caught too. The named role must hold the
@@ -144,12 +151,18 @@ type Revision = Parameters<typeof compiledApprovalBindings>[0] &
  * change (it is applied as its approver); a role with all permissions does not
  * hold one given by name only. And staff roles are given per company (0118),
  * so a record type shared between companies can never have a named approver.
+ *
+ * READ-RIGHT-1: a naming the earlier check accepted is `recordable`. Every
+ * save, review, approval and platform upgrade compiles the recorded changes
+ * again, so the compiler goes on accepting it (`moveApprovalProblem`); only
+ * the change being saved is held to the read (`newNamedApproverProblem`).
  */
-function namedApproverProblem(
+function namedApproverProblems(
   revision: Revision & VersionedNormalizedApplicationPackage,
   bound: ReturnType<typeof compiledApprovalBindings>,
-): ApprovalBindingProblem {
+): readonly NamedApproverProblem[] {
   const byName = byNameOnlyPermissions(revision);
+  const found: NamedApproverProblem[] = [];
   for (const [subject, approval] of [...bound.moves, ...bound.changes]) {
     if (!approval.approver) continue;
     const { roleKey } = approval.approver;
@@ -163,40 +176,64 @@ function namedApproverProblem(
       (one) => one.entityId === approval.deciderResourceId,
     );
     if (!role || !entity) continue; // The binding above already refused it.
+    const key = (what: string) => JSON.stringify([subject, roleKey, what]);
     const family = resolveLegalEntityFamily(revision.package.packageId, entity);
     if (
       family.status !== 'classified' ||
       family.classification !== 'entityOwned'
-    )
-      return {
+    ) {
+      found.push({
         subject,
+        keys: [key('shared')],
+        recordable: false,
         rule: `“${entity.label}” is shared between companies, and a staff role is given to a person in one company, so nobody could ever approve as “${role.label}”. Leave the approver unnamed there.`,
-      };
+      });
+      continue;
+    }
     const operation = revision.operations.find(
       (one) => one.operationId === subject,
     );
+    const lacks = (id: string | undefined): id is string =>
+      id !== undefined &&
+      !selectionHolds(role.applicationPermissions, id, byName);
+    const always = [
+      approval.deciderPermissionId,
+      'stateIds' in approval ? operation?.permission?.targetId : undefined,
+    ];
     const read = approverReads(revision, subject, entity.entityId);
-    const unread = read.find(({ permissionId }) => permissionId === undefined);
-    if (unread)
-      return {
+    const recordable = ![
+      ...always,
+      ...earlierReads(
+        revision,
+        operation?.readBack?.targetId,
         subject,
+        entity.entityId,
+      ),
+    ].some(lacks);
+    const unread = read.find(({ permissionId }) => permissionId === undefined);
+    if (unread) {
+      found.push({
+        subject,
+        keys: [key(`nothing reads ${unread.id}`)],
+        recordable,
         rule: `The staff role “${role.label}” is named as the approver of “${entity.label}”, but this application has nothing that reads a “${
           revision.entities.find((one) => one.entityId === unread.id)?.label ??
           unread.id
         }” record for a person, so nobody could approve. Leave the approval out or, where it is already on, ask the assistant in Customize to take it off.`,
-      };
-    const needed = [
-      approval.deciderPermissionId,
+      });
+      continue;
+    }
+    const missing = [
+      always[0],
       read[0]!.permissionId,
-      ...('stateIds' in approval ? [operation?.permission?.targetId] : []),
+      always[1],
       ...read.slice(1).map(({ permissionId }) => permissionId),
-    ].filter((id) => id !== undefined);
-    const missing = needed.filter(
-      (id) => !selectionHolds(role.applicationPermissions, id, byName),
-    );
+    ].filter(lacks);
     if (missing.length)
-      return {
+      found.push({
         subject,
+        keys: missing.map(key),
+        recordable,
         rule: `The staff role “${role.label}” is named as the approver of “${entity.label}” but may not ${missing
           .map((id) => {
             const label = (
@@ -209,9 +246,79 @@ function namedApproverProblem(
           .join(
             ' and ',
           )}, so nobody could approve. Add it to the role first, or name another role.`,
-      };
+      });
   }
-  return null;
+  return found;
+}
+
+/**
+ * The reads the check of before READ-RIGHT-1 asked of a named approver: the
+ * action's own read-back, else the first single-record query of the type, and
+ * each linked type's read-back. Kept only to know what may be recorded: never
+ * ask it whether a person may read.
+ */
+function earlierReads(
+  revision: VersionedNormalizedApplicationPackage,
+  readBackId: string | undefined,
+  subject: string,
+  entityId: string,
+): readonly (string | undefined)[] {
+  type Query = {
+    readonly permission?: { readonly targetId: string };
+  };
+  const gets = (revision.queries ?? []).filter(
+    (query) =>
+      query.lifecycle !== 'retired' &&
+      'queryType' in query &&
+      query.queryType === 'get' &&
+      query.sourceEntity.targetId === entityId,
+  );
+  const view = (gets.find((query) => query.queryId === readBackId) ??
+    gets[0]) as Query | undefined;
+  const linked =
+    compiledLinkedSteps(
+      revision as unknown as Parameters<typeof compiledLinkedSteps>[0],
+    ).moves.get(subject) ?? [];
+  return [
+    view?.permission?.targetId,
+    ...linked.map(({ targetEntityId }) => {
+      const create = revision.operations.find(
+        ({ lifecycle, effect }) =>
+          lifecycle !== 'retired' &&
+          effect.kind === 'createRecordEffect' &&
+          effect.entity.targetId === targetEntityId,
+      );
+      return (
+        (revision.queries ?? []).find(
+          ({ queryId }) => queryId === create?.readBack?.targetId,
+        ) as Query | undefined
+      )?.permission?.targetId;
+    }),
+  ];
+}
+
+/**
+ * READ-RIGHT-1: a named approver who could never approve, brought in by the
+ * change being saved: what is wrong in `next` and was not already so in `live`.
+ * Asked where a change is saved (the draft, the form, the assistant) and never
+ * of a recorded one. What the live design has already does not stop another
+ * change; the approval form says it (`approversWithoutRead`).
+ */
+export function newNamedApproverProblem(
+  live: VersionedNormalizedApplicationPackage,
+  next: VersionedNormalizedApplicationPackage,
+): ApprovalBindingProblem {
+  const problems = (revision: VersionedNormalizedApplicationPackage) => {
+    const bound = compiledApprovalBindings(revision as Revision);
+    return bound.problem
+      ? []
+      : namedApproverProblems(revision as typeof revision & Revision, bound);
+  };
+  const before = new Set(problems(live).flatMap(({ keys }) => keys));
+  const added = problems(next).find(({ keys }) =>
+    keys.some((one) => !before.has(one)),
+  );
+  return added ? { subject: added.subject, rule: added.rule } : null;
 }
 
 export function moveApprovalProblem(
@@ -219,8 +326,12 @@ export function moveApprovalProblem(
 ): ApprovalBindingProblem {
   const bound = compiledApprovalBindings(revision);
   if (bound.problem) return bound.problem;
-  const unreachable = namedApproverProblem(revision, bound);
-  if (unreachable) return unreachable;
+  // Never the stricter rule for what may be recorded: see above.
+  const unreachable = namedApproverProblems(revision, bound).find(
+    ({ recordable }) => !recordable,
+  );
+  if (unreachable)
+    return { subject: unreachable.subject, rule: unreachable.rule };
   const declared = compiledCapabilityDeclarations(revision);
   if (declared.problem) return declared.problem;
   if (declared.operations.size > 0 && revision.languageVersion !== 'v6')

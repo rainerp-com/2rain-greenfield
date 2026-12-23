@@ -6,7 +6,10 @@ import {
 import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
 import { lineStockApprovalProblem } from '../../canonical-model/src/line-stock.js';
 import { slug } from '../../canonical-model/src/record-field.js';
-import { moveApprovalProblem } from '../../compiler/src/move-approvals.js';
+import {
+  moveApprovalProblem,
+  newNamedApproverProblem,
+} from '../../compiler/src/move-approvals.js';
 import { applyCustomizationPatches } from './apply.js';
 import {
   parseCustomizationPatch,
@@ -258,6 +261,8 @@ export function composeMoveApproval(
   definition: VersionedNormalizedApplicationPackage,
   authored: Readonly<Json>,
   choice: MoveApprovalChoice,
+  /** READ-RIGHT-1: false for a change that is already recorded. */
+  saving = true,
 ): MoveApprovalOutcome {
   const refused = (
     field: 'move' | 'approver',
@@ -298,7 +303,9 @@ export function composeMoveApproval(
     const to = normalizeApplicationPackage(
       applied.authored as Parameters<typeof normalizeApplicationPackage>[0],
     );
-    const problem = moveApprovalProblem(to);
+    const problem =
+      moveApprovalProblem(to) ??
+      (saving ? newNamedApproverProblem(definition, to) : null);
     if (problem) return { message: problem.rule };
     // TOTALS-KEPT-1: said here in words, where compile answers with a code.
     const stock = lineStockApprovalProblem(to, choice.entity);
@@ -357,6 +364,6 @@ export function matchesMoveApproval(
     )
   )
     return false;
-  const composed = composeMoveApproval(definition, authored, choice);
+  const composed = composeMoveApproval(definition, authored, choice, false);
   return composed.status === 'proposed' && storedAs(composed.change, stored);
 }

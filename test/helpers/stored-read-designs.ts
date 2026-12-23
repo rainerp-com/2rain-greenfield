@@ -11,20 +11,18 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
-import { bindLiteralValidation } from '../../packages/canonical-model/src/formula-validation-bindings.js';
 import { parseFormulaValidationBindings } from '../../packages/canonical-model/src/formula-validation-projection.js';
 import {
   canonicalize,
   type VersionedNormalizedApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
-import { lineFillCatalogMatches } from '../../packages/canonical-model/src/line-fill.js';
-import { documentPostingReleaseProblem } from '../../packages/compiler/src/document-posting-admission.js';
 import { documentStockDependencies } from '../../packages/compiler/src/document-stock-dependencies.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
 import {
   createChainApplier,
   CustomizationPatchSchema,
   preparePatchForRecording,
+  type SerializedRelease,
 } from '../../packages/customization/src/index.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import { nextPlatformRelease } from './application-before-stock-count-workflow.js';
@@ -35,6 +33,7 @@ import {
   bookedLinesAuthored,
   change,
 } from './read-right-fixture.js';
+import { refusedToOpen, withCatalogs } from './stored-release-opens.js';
 import { composeThreeInOne } from './three-in-one-setup.js';
 
 type Row = Record<string, unknown>;
@@ -199,20 +198,7 @@ export function bookedEverywhereAuthored(as: 'costObject' | 'dimension'): Row {
   return authored;
 }
 
-interface ApplicationFile {
-  readonly artifacts: readonly {
-    readonly contentHash: string;
-    readonly canonicalBytesBase64: string;
-  }[];
-  readonly normalizedDefinitionBytesBase64: string;
-  readonly releaseManifest: {
-    readonly projections: readonly {
-      readonly familyId: string;
-      readonly artifactRoot: string;
-    }[];
-  };
-  readonly releaseRoot: string;
-}
+type ApplicationFile = SerializedRelease;
 
 const over = (authored: Row): ApplicationFile =>
   (
@@ -227,7 +213,7 @@ const over = (authored: Row): ApplicationFile =>
  * The random parts of a drafted view's IDs, numbered instead, so that a design
  * drafted twice is the same design. The shipped application's own stay.
  */
-function settled<T>(design: T): T {
+export function settled<T>(design: T): T {
   const shipped = readFileSync('apps/web/release/app.authored.json', 'utf8');
   const known = new Map<string, string>();
   return JSON.parse(
@@ -292,12 +278,15 @@ export function openRelease(file: ApplicationFile) {
     JSON.parse(
       Buffer.from(
         file.artifacts.find(({ contentHash }) => contentHash === hash)!
-          .canonicalBytesBase64,
+          .canonicalBytesBase64 as string,
         'base64',
       ).toString('utf8'),
     ) as Row;
   const projection = (family: string): Row | undefined => {
-    const reference = file.releaseManifest.projections.find(({ familyId }) =>
+    const { projections } = file.releaseManifest as {
+      projections: { familyId: string; artifactRoot: string }[];
+    };
+    const reference = projections.find(({ familyId }) =>
       familyId.endsWith(`.${family}`),
     );
     if (!reference) return undefined;
@@ -371,29 +360,23 @@ export function withStoredReads(
 }
 
 /**
- * The comparisons the loader and the registration make with a stored release,
- * by the functions they call. Null: it opens.
+ * Why the registration or the loader refuses this release with the engine
+ * reads an earlier compiler stored; null: it opens. They are asked themselves.
  */
-export function refusedAtLoad(release: OpenRelease): string | null {
-  const { definition, operations, queries, rules } = release;
-  if (!lineFillCatalogMatches(definition, operations))
-    return 'Line fill disagrees with its declaration.';
-  const posting = documentPostingReleaseProblem(
-    definition,
-    operations,
-    queries,
+export async function refusedAtLoad(
+  file: ApplicationFile,
+  stored?: StoredReads,
+): Promise<string | null> {
+  if (!stored) return refusedToOpen(file);
+  const open = openRelease(file);
+  const { operations, queries, rules } = withStoredReads(open, stored);
+  return refusedToOpen(
+    withCatalogs(file, {
+      'operation-catalog': operations,
+      'query-catalog': queries,
+      ...(rules && { 'formula-rule': rules }),
+    }),
   );
-  if (posting) return JSON.stringify(posting);
-  const declared = (
-    (definition as unknown as { formulaRules?: unknown[] }).formulaRules ?? []
-  ).map((rule) => {
-    const bound = bindLiteralValidation(rule as never, definition as never);
-    return bound.status === 'refused' ? bound.message : bound.binding;
-  });
-  return canonicalize(rules ? parseFormulaValidationBindings(rules) : []) ===
-    canonicalize(declared)
-    ? null
-    : 'the formula/rule projection disagrees with the declared rules';
 }
 
 /** The shipped application a compiled design rests on. */

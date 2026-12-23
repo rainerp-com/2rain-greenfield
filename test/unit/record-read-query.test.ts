@@ -20,6 +20,7 @@ import {
 import {
   approversWithoutRead,
   moveApprovalProblem,
+  newNamedApproverProblem,
 } from '../../packages/compiler/src/move-approvals.js';
 import {
   moveApprovalTargets,
@@ -272,9 +273,9 @@ const naming = (...extra: string[]) => {
 };
 
 test('a named approver who holds the bookings right but not the read is refused when the design is saved', () => {
-  const { named } = naming(VISIT_BOOKINGS);
+  const { live, named } = naming(VISIT_BOOKINGS);
   assert.match(
-    moveApprovalProblem(named)?.rule ??
+    newNamedApproverProblem(live, named)?.rule ??
       'a role that may not read the visit was accepted as its approver',
     /^The staff role “Dispatcher” is named as the approver of “Visit” but may not “[^”]+” \(northstar\.app:permission\.custom_visit_read\), so nobody could approve\./u,
   );
@@ -283,6 +284,7 @@ test('a named approver who holds the bookings right but not the read is refused 
 test('a named approver who may read the record is accepted without the bookings right', () => {
   const { live, named } = naming(VISIT_READ);
   assert.equal(moveApprovalProblem(named), null);
+  assert.equal(newNamedApproverProblem(live, named), null);
   assert.deepEqual(approversWithoutRead(live), []);
 });
 
@@ -342,24 +344,21 @@ test('a booked record is named by its own read, not "a record with no title"', a
   assert.deepEqual(asked, [VISIT_GET]);
 });
 
-test('only what saves a design asks who may approve it: a live release is never held to it when it is loaded', () => {
-  // The loader and the registration read a stored release; neither compiles
-  // one, so a role without the read stops the next change, not the program.
+test('the stricter rule is asked only where a change is saved, never where a recorded one is compiled', () => {
+  // Every save, review, approval and platform upgrade compiles the recorded
+  // changes again: what the compiler asks, it asks of them.
   const calling = (name: RegExp) =>
     globSync(['packages/*/src/**/*.ts', 'apps/*/src/**/*.ts'])
       .filter((path) => name.test(readFileSync(path, 'utf8')))
       .sort();
-  assert.deepEqual(
-    calling(/\b(?:moveApprovalProblem|approversWithoutRead)\(/u),
-    [
-      'packages/compiler/src/compiler.ts',
-      'packages/compiler/src/move-approvals.ts',
-      'packages/customization/src/move-approval-draft.ts',
-      'packages/postgres-provider/src/staff-approval-draft.ts',
-    ],
-  );
-  assert.deepEqual(calling(/\bcompileApplication(?:Release)?\(/u), [
+  assert.deepEqual(calling(/\bnewNamedApproverProblem\(/u), [
+    'packages/compiler/src/move-approvals.ts',
+    'packages/customization/src/move-approval-draft.ts',
+    'packages/postgres-provider/src/customization-service.ts',
+  ]);
+  assert.deepEqual(calling(/\bmoveApprovalProblem\(/u), [
     'packages/compiler/src/compiler.ts',
-    'packages/customization/src/candidate.ts',
+    'packages/compiler/src/move-approvals.ts',
+    'packages/customization/src/move-approval-draft.ts',
   ]);
 });
