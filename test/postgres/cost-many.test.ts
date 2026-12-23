@@ -598,7 +598,7 @@ test(
             duplicateId: unit,
             keepId: stays,
           };
-          const lines = await costLines();
+          const costed = await costLines();
           const merges = runtime.recordMerges;
           const seen = await runtime.entry.run(manager, (view) =>
             merges.preview(view, pair),
@@ -617,7 +617,7 @@ test(
           assert.equal(merged.kind, 'merged', JSON.stringify(merged));
           assert.deepEqual(
             await costLines(),
-            lines,
+            costed,
             'a merge moved a cost that was already posted',
           );
           // Both records still say what they cost, and which unit they name.
@@ -633,7 +633,7 @@ test(
             [VISIT, visit.recordId],
           ] as const)
             assert.equal(
-              (await world.read(type, recordId)).relations?.[
+              (await world.read(type, recordId)).values[
                 `${NS}relation.${type}_unit`
               ],
               unit,
