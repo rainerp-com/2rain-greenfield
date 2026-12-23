@@ -933,6 +933,11 @@
           "expected": "a voided credit still frees what it took back"
         },
         {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "credits voided one after the other never leave more billed than was taken",
+          "expected": "10 stay billed for 8 goods: the last credit was voided"
+        },
+        {
           "file": "test/postgres/bill-taken-credits-walk.test.ts",
           "name": "a generated walk bills exactly what is out, also with two at once",
           "expected": "what is stored is not what the model allows"
@@ -956,6 +961,11 @@
           "file": "test/postgres/bill-taken-credits.test.ts",
           "name": "7 billed, 2 back, 2 credited: the other 3 are billed, the 2 only when sent again",
           "expected": "a credit was voided although its goods were billed elsewhere"
+        },
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "credits voided one after the other never leave more billed than was taken",
+          "expected": "10 stay billed for 8 goods: the last credit was voided"
         },
         {
           "file": "test/postgres/bill-taken-credits-walk.test.ts",
