@@ -726,9 +726,8 @@ export interface LinkedMoveReviewLine {
    * booked there; `byHand` = `operationId` is the move a person presses on
    * it; `noMove` = its design has no move from there to `toStateId`. */
   readonly stays?: 'free' | 'byHand' | 'noMove';
-  /** BOOKING-EDGES-1 (`letGo`): the record holds B on, until its later step. */
-  readonly keeps?: true;
-  /** BOOKING-EDGES-1: the records that still hold B (`stillHeld`), each with
+  /** BOOKING-EDGES-1: the records that still hold B (`stillHeld`, and
+   * `wrongState` where they are why this one cannot take it again), each with
    * its ID only where the viewer may read it. */
   readonly heldBy?: readonly {
     readonly entityId: string;

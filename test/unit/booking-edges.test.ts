@@ -26,7 +26,6 @@ import { linkedMoveLine } from '../../apps/web/src/linked-step-review.js';
 import { stillHeldBy } from '../../packages/canonical-model/src/linked-step.js';
 import { MOVE_CONDITION_SENTENCES } from '../../packages/canonical-model/src/move-condition.js';
 import {
-  holdStates,
   holdSteps,
   mutualWaitProblem,
   type HoldMove,
@@ -349,11 +348,19 @@ test('a cancelled record lets go; one that waits before it gives back still hold
     move('in', 'cancelled', true),
     move('cancelled', 'in'),
   ];
-  assert.deepEqual([...holdStates([take], [give], moves)].sort(), [
-    'in',
-    'ready',
-  ]);
-  assert.deepEqual(holdStates([take], [], moves), []);
+  const states = (gives: readonly HoldMove[]) =>
+    [
+      ...holdSteps(
+        [
+          { own: take, from: 'free', to: 'taken' },
+          ...gives.map((own) => ({ own, from: 'taken', to: 'free' })),
+        ],
+        moves,
+        new Set(['taken']),
+      ).states,
+    ].sort();
+  assert.deepEqual(states([give]), ['in', 'ready']);
+  assert.deepEqual(states([]), []);
 });
 
 test('a hold ends with the next step out of the stage it began with, also into another blocked stage', () => {
@@ -450,9 +457,9 @@ test('a step that lets go says so, and never that this record has to come back',
     "Unit U-1 stays In repair: Job B still holds it. Confirming finishes this record's step all the same; Unit U-1 does not move with it.",
   );
   assert.match(said({ stays: 'noMove' }), /this record no longer holds it\.$/u);
-  assert.match(
-    said({ stays: 'noMove', keeps: true }),
-    /Confirming finishes this record's step; this record holds it on until its next one\.$/u,
+  assert.equal(
+    said({ outcome: 'wrongState', heldBy: [{ entityId: 'j', recordId: 'b' }] }),
+    "Unit U-1 is In repair: Job B still holds it, so this record can't take it again (Take back). Finish that first.",
   );
 });
 

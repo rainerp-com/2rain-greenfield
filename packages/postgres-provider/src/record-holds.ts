@@ -3,8 +3,8 @@
  * hold on it. Nothing new is declared: the owner already said which states of
  * a bookable type stop bookings (`resourceBlocks`, `memberBlocks`), and which
  * moves of another type take the linked record into such a state and out of it
- * (linked steps). A record whose own state lies between the two moves holds
- * the record it links to, and while any does, no move takes that record out
+ * (linked steps). A record holds from the move that takes until the one that
+ * gives back or passes on (`holdSteps` states the rule), and while any does, no move takes that record out
  * of the blocked states: not the other holder's step, not a press by hand.
  */
 import type { PoolClient } from 'pg';
@@ -88,39 +88,44 @@ function linkedHolds(
 }
 
 /**
- * Whether this record's linked step gives the linked record back, and the
- * stages in which that one cannot be booked; null when it takes it, or does
- * an unrelated move. Out of the blocked stages it always gives back; between
- * two of them when this type's own earlier step put it there (`holdSteps`).
+ * What this record's linked step does to its hold, by the rule of `holdSteps`,
+ * and the stages in which the linked record cannot be booked. `lets`: it gives
+ * the record back or passes it on. `again`: it takes one this record had let
+ * go before, so nobody else may hold it by now. `other`: any other step.
  */
-export function givesBack(
+export function stepHold(
   catalog: readonly RegisteredOperationDefinition[],
   /** The holder's own move, and its step's move of the linked record. */
   source: { readonly operationId: string },
   relationId: string,
   effect: Effect,
 ): {
+  readonly does: 'lets' | 'again' | 'other';
   readonly blocked: ReadonlySet<string>;
-  /** A later step of the holder takes the record out of the new stage: it
-   * holds it on until then. */
-  readonly keeps: boolean;
-} | null {
-  if (effect.kind !== 'transitionStateEffect') return null;
+} {
+  if (effect.kind !== 'transitionStateEffect')
+    return { does: 'other', blocked: new Set() };
   const blocked = blockedStatesOf(
     catalog,
     effect.entity.targetId,
     effect.stateFieldId,
   );
-  if (!blocked.has(effect.fromStateId)) return null;
-  if (!blocked.has(effect.toStateId)) return { blocked, keeps: false };
+  if (!blocked.has(effect.fromStateId) && !blocked.has(effect.toStateId))
+    return { does: 'other', blocked };
+  if (!blocked.has(effect.toStateId)) return { does: 'lets', blocked };
   const link = linkedHolds(catalog, effect, blocked).find(
     (one) => one.relationId === relationId,
   );
-  const isOwn = (own: { readonly move: Move }) =>
-    own.move.operationId === source.operationId;
-  return link?.gives.some(isOwn)
-    ? { blocked, keeps: link.takes.some(isOwn) }
-    : null;
+  const has = (moves: readonly { readonly move: Move }[] | undefined) =>
+    moves?.some((own) => own.move.operationId === source.operationId) === true;
+  return {
+    does: has(link?.again)
+      ? 'again'
+      : has(link?.gives) && !has(link?.takes)
+        ? 'lets'
+        : 'other',
+    blocked,
+  };
 }
 
 /** Whether a move goes from one blocked stage to another. */
