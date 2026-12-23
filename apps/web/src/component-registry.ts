@@ -404,6 +404,8 @@ export interface DeclaredListRenderData {
    * column id. A column whose read is absent or withheld is not shown.
    */
   readonly charges?: Readonly<Record<string, ChargesSoFar>>;
+  /** TOTALS-SHOWN-1: the totals of the records this page shows. */
+  readonly totals?: ListTotals;
   /** MARK-SENT-1: absent on a type whose documents nobody sends. */
   readonly sending?: ListSending;
   readonly state: DeclaredListState;
@@ -1475,11 +1477,17 @@ function renderDataGrid(context: SurfaceComponentContext): string {
       sent.records,
       data.declaredList.charges ?? {},
     );
+    const totalled = withListTotals(
+      charged.list,
+      charged.records,
+      data.declaredList.totals,
+    );
     return slotPanel(
       context,
-      `${feedbackHtml(context.feedback)}${renderDeclaredList({
+      `${feedbackHtml(context.feedback)}${totalled.note}${renderDeclaredList({
         base: declaredListBase(context),
-        chargeRefusal: charged.refusal,
+        chargeRefusal: (record, column) =>
+          charged.refusal(record, column) ?? totalled.missing(record, column),
         chargeSplit: charged.split,
         ...(data.result.listCoverage.totalCount === 0 && {
           unfilteredHref: unfilteredListHref(context),
@@ -1491,7 +1499,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
             ? (binding.query.exportMaximumResultCount ?? null)
             : null,
         createLink: listCreateLink(context),
-        list: charged.list,
+        list: totalled.list,
         ...(context.surface.presentation
           ? { presentation: context.surface.presentation }
           : {}),
@@ -1506,7 +1514,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
         progressWithheld: data.declaredList.progressWithheld ?? null,
         supplyWithheld: data.declaredList.supplyWithheld ?? null,
         recordLabel,
-        records: charged.records,
+        records: totalled.records,
         // The row's record page, at the section its action names -- only a
         // section the page's composition declares (the validator refuses any
         // other), so a link never promises a place the page does not have.
@@ -7698,6 +7706,80 @@ export function withRunningCharges(
   };
 }
 
+/** TOTALS-SHOWN-1: a list page's totals, by record and by total. */
+export interface ListTotals {
+  /** Totals the viewer may see on no row: their columns are left out. */
+  readonly hidden: ReadonlySet<string>;
+  readonly rows: ReadonlyMap<
+    string,
+    Readonly<Record<string, string | { readonly missing: string }>>
+  >;
+}
+
+/**
+ * The List with each row's totals beside its values. A column nobody of this
+ * viewer's rights sees is left out and named in one line, as a figure is
+ * never shown as zero because it may not be read.
+ */
+export function withListTotals(
+  list: SurfaceList,
+  records: readonly SemanticRecordDto[],
+  totals: ListTotals | undefined,
+): {
+  readonly list: SurfaceList;
+  readonly records: readonly SemanticRecordDto[];
+  readonly missing: (
+    record: SemanticRecordDto,
+    column: DeclaredListColumn,
+  ) => string | null;
+  readonly note: string;
+} {
+  const shown = list.columns.filter((column) => column.total);
+  if (!shown.length) return { list, records, missing: () => null, note: '' };
+  const left = shown.filter((c) => totals?.hidden.has(c.field) ?? true);
+  const gone = new Set(left.map((column) => column.columnId));
+  const cell = (recordId: string, field: string) =>
+    totals?.rows.get(recordId)?.[field];
+  return {
+    list: gone.size
+      ? {
+          ...list,
+          columns: list.columns.filter((c) => !gone.has(c.columnId)),
+          views: list.views.map((view) =>
+            view.layout
+              ? {
+                  ...view,
+                  layout: {
+                    ...view.layout,
+                    columns: view.layout.columns.filter((id) => !gone.has(id)),
+                  },
+                }
+              : view,
+          ),
+        }
+      : list,
+    records: records.map((record) => {
+      const texts = Object.fromEntries(
+        shown.flatMap(({ field }) => {
+          const text = cell(record.recordId, field);
+          return typeof text === 'string' ? [[field, text]] : [];
+        }),
+      );
+      return {
+        ...record,
+        displayValues: { ...(record.displayValues ?? {}), ...texts },
+      };
+    }),
+    missing: (record, column) => {
+      const text = column.total && cell(record.recordId, column.field);
+      return typeof text === 'object' ? text.missing : null;
+    },
+    note: left.length
+      ? `<p class="muted" data-list-totals-hidden>${escapeHtml(`${left.map((c) => c.label).join(', ')}: ${NAME_NOT_SHOWN}.`)}</p>`
+      : '',
+  };
+}
+
 export interface DeclaredListRenderInput {
   readonly base: URLSearchParams;
   /** MARK-SENT-1: the "Issued, not sent" filter, on a type we send. */
@@ -8066,7 +8148,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   // and the List's declared sums, totals, progress and supply figures.
   const numeric = numericListFields(list);
   const kind = (column: (typeof columns)[number]) =>
-    column.format === 'money' || numeric.has(column.field)
+    column.format === 'money' || column.total || numeric.has(column.field)
       ? ' data-cell-kind="number"'
       : '';
   // UI-CUSTOM-1: declared tones (the release's own first), column sizing

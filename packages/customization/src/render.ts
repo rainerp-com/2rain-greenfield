@@ -1807,6 +1807,57 @@ export function renderReleaseDiff(input: {
           `Stops computing “${String(entry.label ?? valueLabel(String(entry.fieldId)))}” on ${entityLabel(from, String(entry.entityId))}.`,
         );
   }
+  // TOTALS-SHOWN-1: where each total stands, whenever that changes. A total
+  // that stands nowhere says so: worked out is not the same as seen.
+  // One that loses a place while it keeps another says which one it lost.
+  const pagesOf = (definition: DiffDefinition, fieldId: string) =>
+    definition.surfaces.flatMap((surface) => {
+      const composition = surface.composition as Json | undefined;
+      const column = ((composition?.fields ?? []) as Json[]).find(
+        (entry) => entry.field === fieldId,
+      );
+      const rows = ((composition?.children ?? []) as Json[]).find((child) =>
+        ((child.totals ?? []) as unknown[]).includes(column?.columnId),
+      );
+      return column
+        ? [
+            `on the “${String(surface.label).replace(/ detail$/iu, '')}” page, ${rows ? `under “${String(rows.label)}”` : 'among its details'}`,
+          ]
+        : [];
+    });
+  const listsOf = (definition: DiffDefinition, fieldId: string) =>
+    definition.surfaces.flatMap((surface) => {
+      const shown = surface.list as Json | undefined;
+      return ((shown?.columns ?? []) as Json[]).some(
+        (entry) => entry.field === fieldId && entry.total,
+      )
+        ? [
+            `in the “${String(surface.label)}” list, which then shows at most ${String(shown!.pageSize)} rows a page and cannot be sorted by it`,
+          ]
+        : [];
+    });
+  for (const total of [...(to.rollups ?? []), ...(to.derivedTotals ?? [])]) {
+    const fieldId = String(total.fieldId);
+    const [pages, lists] = [pagesOf(to, fieldId), listsOf(to, fieldId)];
+    const places = [...pages, ...lists];
+    const [oldPages, oldLists] = [
+      pagesOf(from, fieldId),
+      listsOf(from, fieldId),
+    ];
+    const known = [...(from.rollups ?? []), ...(from.derivedTotals ?? [])].some(
+      (entry) => entry.fieldId === fieldId,
+    );
+    if (known && [...oldPages, ...oldLists].join() === places.join()) continue;
+    const lost = [
+      ...(oldPages.length && !pages.length ? ['on the page'] : []),
+      ...(oldLists.length && !lists.length ? ['in the list'] : []),
+    ];
+    lines.push(
+      places.length
+        ? `“${String(total.label)}” stands ${places.join(', and ')}.${lost.map((place) => ` It is no longer ${place}.`).join('')} A person who may not read what it adds up does not see the figure.`
+        : `“${String(total.label)}” is shown on no page and in no list${known ? ' any more' : ' yet'}; Customize can place it.`,
+    );
+  }
   for (const rule of to.formulaRules ?? []) {
     if (from.formulaRules?.some(({ ruleId }) => ruleId === rule.ruleId))
       continue;

@@ -273,6 +273,7 @@ import type {
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import {
   registeredSemanticQueryFromPinnedView,
+  totalsRead,
   SEMANTIC_QUERY_REQUEST_VERSION,
   SemanticQueryPolicyDeniedError,
   type SemanticQueryResultEnvelope,
@@ -324,6 +325,7 @@ import {
   type SurfaceRelationPickerOption,
   type SurfaceRelationPickerState,
   formFieldLabels,
+  type ListTotals,
 } from './component-registry.js';
 import type { FormFillTargetResolver } from './form-fill.js';
 import { DESIGN_TOKENS } from './design-tokens.js';
@@ -4301,6 +4303,14 @@ async function declaredListData(
             url,
             chargesSoFar,
           )),
+          ...(await listTotals(
+            view,
+            binding,
+            orderedColumns(list, state.viewId),
+            result.records,
+            url,
+            queryGateway,
+          )),
           state,
         },
       }
@@ -4718,6 +4728,128 @@ async function runningCharges(
         ),
       }));
   return { charges: Object.freeze(charges) };
+}
+
+/**
+ * TOTALS-SHOWN-1: each total column of the page, read after paging through the
+ * record type's own get, so a row and its record page state one figure under
+ * the viewer's own rights. The page is held to LIST_TOTAL_PAGE_LIMIT rows.
+ */
+async function listTotals(
+  view: RuntimeViewContract.RequestRuntimeView,
+  binding: CompiledSurfaceDataBinding,
+  columns: readonly SurfaceList['columns'][number][],
+  records: readonly SemanticRecordDto[],
+  url: URL,
+  queryGateway: SemanticQueryGateway,
+): Promise<{ totals?: ListTotals }> {
+  const shown = columns.filter((column) => column.total);
+  if (!shown.length) return {};
+  const queryId = shown[0]!.total!.query.targetId;
+  const get = registeredSemanticQueryFromPinnedView(view, queryId);
+  const scope = get?.legalEntityScope;
+  const companies = legalEntitySelectionForSurface(binding, url);
+  const one = scope?.cardinality === 'exactlyOne';
+  const fields = shown.map((column) => column.field);
+  // One read a row: a total this list does not show is not worked out for it.
+  const onlyTotals = totalsRead(get?.queryType === 'get' ? get : {}, fields);
+  return {
+    totals: await readListTotals({
+      fields,
+      records,
+      // Clocked time is allowed or withheld record by record.
+      byRecord:
+        get?.queryType === 'get' &&
+        !!get.rollups?.some(
+          (total) =>
+            onlyTotals.has(total.fieldId) &&
+            (total.source === 'timeEntries' ||
+              total.aggregandTotal?.source === 'timeEntries'),
+        ),
+      read: async ({ recordId, archived }) => {
+        if (one && companies.length !== 1)
+          return 'Choose one company to see this total.';
+        const result = await queryGateway.invoke(
+          view,
+          {
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+            queryId,
+            arguments: {
+              recordId,
+              includeArchived: archived,
+              ...(scope && {
+                [scope.operand.parameterId]: one
+                  ? companies[0]!
+                  : [...companies],
+              }),
+            },
+          },
+          { onlyTotals },
+        );
+        return result.outcome === 'exact' ? result.records[0] : undefined;
+      },
+      text: (record, field) =>
+        displayFieldValue(view, record, field, record.values[field]!),
+    }),
+  };
+}
+
+/**
+ * The totals of one page of records. A right the viewer lacks is the same for
+ * every row, so it is asked for once, and its columns are left out; a figure
+ * that cannot be read says so and is never shown as zero.
+ */
+export async function readListTotals({
+  fields,
+  records,
+  byRecord,
+  read,
+  text,
+}: {
+  readonly fields: readonly string[];
+  readonly records: readonly SemanticRecordDto[];
+  readonly byRecord: boolean;
+  readonly read: (
+    record: SemanticRecordDto,
+  ) => Promise<SemanticRecordDto | string | undefined>;
+  readonly text: (record: SemanticRecordDto, field: string) => string;
+}): Promise<ListTotals> {
+  const rows = new Map<string, Record<string, string | { missing: string }>>();
+  for (const listed of records) {
+    let record: SemanticRecordDto | undefined;
+    let why = 'This total cannot be shown now.';
+    try {
+      const answer = await read(listed);
+      if (typeof answer === 'string') why = answer;
+      else record = answer;
+    } catch (error) {
+      if (error instanceof SemanticQueryPolicyDeniedError)
+        return { hidden: new Set(fields), rows: new Map() };
+    }
+    const withheld = (field: string) =>
+      record?.withheldFieldIds?.includes(field) ?? false;
+    if (record && !rows.size && !byRecord && fields.every(withheld))
+      return { hidden: new Set(fields), rows: new Map() };
+    const cell = (field: string) => {
+      if (withheld(field)) return { missing: NAME_NOT_SHOWN };
+      if (!record || !Object.hasOwn(record.values, field))
+        return { missing: why };
+      return text(record, field);
+    };
+    rows.set(
+      listed.recordId,
+      Object.fromEntries(fields.map((field) => [field, cell(field)])),
+    );
+  }
+  const hidden = fields.filter(
+    (field) =>
+      rows.size > 0 &&
+      [...rows.values()].every((row) => {
+        const cell = row[field];
+        return typeof cell === 'object' && cell.missing === NAME_NOT_SHOWN;
+      }),
+  );
+  return { hidden: new Set(hidden), rows };
 }
 
 const readyPath = (

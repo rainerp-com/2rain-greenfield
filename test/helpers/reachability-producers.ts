@@ -276,6 +276,7 @@ export const reachabilityProducers = [
     'test/unit/merge-live-bodies.test.ts',
     'test/unit/totals-kept.test.ts',
     'test/unit/bill-stage-issue-words.test.ts',
+    'test/unit/totals-shown.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',

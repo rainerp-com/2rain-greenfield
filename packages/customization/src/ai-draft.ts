@@ -108,6 +108,7 @@ import {
 } from './apply.js';
 import { authoringRuleLines } from './authoring-rules.js';
 import { calculatedDisplayDraft } from './calculated-display-draft.js';
+import { withTotalPlaces } from './derived-value.js';
 import {
   addressFieldMember,
   documentFieldMembers,
@@ -760,6 +761,15 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ...targets.childLifecycles.map(
             (offer) =>
               `- ${offer.entityId} — ${offer.label}: ${offer.stages.join(', ')}`,
+          ),
+        ]
+      : []),
+    ...(targets.unshownTotals?.length
+      ? [
+          'Totals that exist and are not shown everywhere they could be (addDerivedValue value { kind: "show", label, showOn }):',
+          ...targets.unshownTotals.map(
+            ({ entityId, label, missing }) =>
+              `- ${entityId} — "${label}": not on ${missing.join(', ')}`,
           ),
         ]
       : []),
@@ -2050,6 +2060,10 @@ function convertMember(
       prior,
     });
   switch (kindOf(input)) {
+    // TOTALS-SHOWN-1: a total the request says nothing more about is seen,
+    // as the forms' two boxes are ticked until a person clears them.
+    case 'addDerivedValue':
+      return [withTotalPlaces(req)];
     case 'declareLineFill':
       return [lineFillMember(req, local())];
     case 'addValidation':

@@ -355,6 +355,7 @@ const suiteDefinitions = [
       'test/unit/time-clock-web.test.ts',
       'test/unit/time-totals.test.ts',
       'test/unit/totals-kept.test.ts',
+      'test/unit/totals-shown.test.ts',
       'test/unit/ui-gaps-1.test.ts',
       'test/unit/unique-scope.test.ts',
       'test/unit/unit-down.test.ts',
