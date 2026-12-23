@@ -309,6 +309,18 @@ test('two at once: twice the hours of a day, but one job never works twice at on
     b: ['11-02 8', '11-03 4'],
     c: ['11-03 2'],
   });
+  // Its own hours a day are fewer than the hours it is open.
+  const short = {
+    ...bay[0]!,
+    days: bay[0]!.days.map((d) => ({
+      ...d,
+      left: d.left && 12 * H,
+      most: 6 * H,
+    })),
+  };
+  assert.deepEqual(table(plan([work('a', 'bay', 12)], [short])), {
+    a: ['11-02 6', '11-03 6'],
+  });
   // Waiting work on such a bay starts the next day: the other place is not
   // free of what it waits for.
   const waits = plan(

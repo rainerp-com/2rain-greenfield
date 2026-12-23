@@ -412,6 +412,7 @@ const suiteDefinitions = [
       'test/unit/withheld-list-names.test.ts',
       'test/unit/work-log-customize.test.ts',
       'test/unit/work-log-web.test.ts',
+      'test/unit/work-plan-read.test.ts',
       'test/unit/work-plan.test.ts',
       'test/unit/workflow-condition-replay.test.ts',
       'test/unit/workflow-conditions.test.ts',

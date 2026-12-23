@@ -28,13 +28,13 @@
       "replacement": "",
       "test": {
         "files": ["test/unit/work-plan.test.ts"],
-        "namePattern": "^the reviewer’s rows: two at once, a fixed Tuesday, read at 13:00$"
+        "namePattern": "^two at once: twice the hours of a day, but one job never works twice at once$"
       },
       "kills": [
         {
           "file": "test/unit/work-plan.test.ts",
-          "name": "the reviewer’s rows: two at once, a fixed Tuesday, read at 13:00",
-          "expected": ""
+          "name": "two at once: twice the hours of a day, but one job never works twice at once",
+          "expected": "11-02 8"
         }
       ]
     },
@@ -215,6 +215,24 @@
           "file": "test/unit/customization-work-plan.test.ts",
           "name": "each refusal names what to choose",
           "expected": "already has a work plan"
+        }
+      ]
+    },
+    {
+      "name": "shop-plan-shared-day-once",
+      "claim": "A booking on the day two readings of the diary share is taken off once. Red: each reading is taken as it came.",
+      "file": "packages/postgres-provider/src/work-plan-read.ts",
+      "original": "          const from = Math.max(low, span.from);",
+      "replacement": "          const from = span.from;",
+      "test": {
+        "files": ["test/unit/work-plan-read.test.ts"],
+        "namePattern": "^the diary is read only as far as the plan reaches, and each hour counts once$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/work-plan-read.test.ts",
+          "name": "the diary is read only as far as the plan reaches, and each hour counts once",
+          "expected": "2"
         }
       ]
     }

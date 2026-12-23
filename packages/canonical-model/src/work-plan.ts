@@ -155,7 +155,9 @@ export function planWork(input: {
   const left = new Map(
     input.resources.map((r) => [r.id, r.days.map((d) => d.left)]),
   );
-  const planned = new Map<string, PlannedWork & { readonly last: number }>();
+  const planned = new Map<string, PlannedWork>();
+  /** The last day (0 is today) of each planned piece of work. */
+  const lastDay = new Map<string, number>();
   const refused = new Map<string, WorkNotPlanned>();
   // Started work has started: what it waited for no longer holds it.
   const awaited = (w: WorkItem) =>
@@ -189,8 +191,8 @@ export function planWork(input: {
     }
     return before.resourceId === resource &&
       resources.get(resource)!.atOnce === 1
-      ? before.last
-      : before.last + 1;
+      ? lastDay.get(id)!
+      : lastDay.get(id)! + 1;
   };
   const from = (w: WorkItem) =>
     w.phase === 'started'
@@ -268,12 +270,12 @@ export function planWork(input: {
       else if (workDayAfter(today, start) !== w.fixed)
         marks.push('fixedMissed');
     }
+    lastDay.set(w.id, last);
     planned.set(w.id, {
       id: w.id,
       resourceId: resource.id,
       start: workDayAfter(today, start),
       end,
-      last,
       remaining,
       days: days.map((d) => ({
         day: workDayAfter(today, d.at),
@@ -304,9 +306,9 @@ export function planWork(input: {
     else place(w);
   }
   return {
-    planned: [...planned.values()]
-      .map(({ last: _last, ...work }) => work)
-      .sort((a, b) => compareWork(items.get(a.id)!, items.get(b.id)!)),
+    planned: [...planned.values()].sort((a, b) =>
+      compareWork(items.get(a.id)!, items.get(b.id)!),
+    ),
     notPlanned: input.work
       .filter((w) => refused.has(w.id))
       .sort(compareWork)
