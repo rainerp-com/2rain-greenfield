@@ -1,4 +1,9 @@
+import {
+  formFillEndpoint,
+  type FormFillServices,
+} from './form-fill-services.js';
 import type { StagedDocumentScanner } from '../../../packages/postgres-provider/src/document-content.js';
+import { bookedStockRead } from '../../../packages/postgres-provider/src/booked-stock-read.js';
 import { lineStockPositionRead } from '../../../packages/postgres-provider/src/line-stock-position-read.js';
 import { registerConfirmationGrantSweep } from '../../../packages/postgres-provider/src/confirmation-grant-store.js';
 import { draftRecordTemplateContent } from '../../../packages/customization/src/record-template-content-draft.js';
@@ -105,6 +110,12 @@ export interface ComposedApplicationServerOptions {
   readonly assistantModel?: () => Promise<
     ModelAdapter | { unavailable: string }
   >;
+  /**
+   * FILL-FROM-FILE-2: what "Fill from file" reads and scans with. No provider
+   * reads files yet, so nothing deployed passes it; absent, no form draws the
+   * button and the route does not exist.
+   */
+  readonly formFill?: FormFillServices;
 }
 
 export interface RunningComposedApplication {
@@ -346,9 +357,11 @@ export async function startComposedApplication(
         taskInputReview: runtime.taskInputReview,
         ratePrices: runtime.ratePrices,
         lineStockPosition: lineStockPositionRead(runtime.queryGateway),
+        bookedStock: bookedStockRead(runtime.queryGateway),
         chargesSoFar: runtime.chargesSoFar,
         recordInvoiced: runtime.recordInvoiced,
         raisedFrom: runtime.raisedFrom,
+        linkedFigures: runtime.linkedFigures,
         taskJournal: runtime.taskJournal,
         timeClock: runtime.timeClock as never,
         viewer: runtime.viewer as never,
@@ -370,6 +383,9 @@ export async function startComposedApplication(
         requestWork: createRequestWorkProbe(),
         ...(runtime.documents ? { documents: runtime.documents } : {}),
         ...(assistant ? { assistant } : {}),
+        ...(options.formFill
+          ? { formFill: formFillEndpoint(runtime, options.formFill) }
+          : {}),
         ...(workflows ? { workflowApprovals: workflows.worker } : {}),
         // LEARN-1 S1: the role guide reads the Customize service's release
         // loader, so it is served where Customize is (local demo).

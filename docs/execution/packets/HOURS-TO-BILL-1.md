@@ -1,8 +1,8 @@
 # HOURS-TO-BILL-1 — The time people clocked on a record becomes lines on the customer's invoice, at a selling rate, once
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
-Branch `packet/HOURS-TO-BILL-1` from `packet/BATCH-253`, with `claude/older-controls-254`, `packet/THREE-IN-ONE-1` daac0dec8, `packet/REPAIR-EDGES-1` 3e4c1a27d and `packet/PRICED-SUPPLY-1` 9c40a591b (round 3 done) merged. Review round 1 (dfc735e1a, REVISE) is answered below. Money: Critical. No migration, permission kind, role, grant, dependency or limit changed. One surface reader rung (145, provisional).
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51199509367
+Branch `packet/HOURS-TO-BILL-1` from `packet/BATCH-253`, with `claude/older-controls-254`, `packet/THREE-IN-ONE-1` daac0dec8, `packet/REPAIR-EDGES-1` 3e4c1a27d and `packet/PRICED-SUPPLY-1` 9c40a591b (round 3 done) merged. Review round 1 (dfc735e1a, REVISE) is answered below. Money: Critical. No migration, permission kind, role, grant, dependency or limit changed. One surface reader rung (150, BATCH-255).
 
 ## Start: what exists, what was missing, the slice
 - **Collect** (`docgen-collect.ts`) already bills owner-built records with an approval state, by hours between two of their own times, at a rate from a record, a link or a rate table. A company that keeps time sheets as records needs nothing new.
@@ -53,7 +53,7 @@ Run red for the declared reason and restored here in this round: the two new one
 ## Listed, not built
 - **Correcting a time entry** does not exist in the product. The slice that adds it must make issuing an invoice compare the entries a drafted line billed (kept in its `sources`). `time-billing.test.ts` fails on the day a correction becomes possible, and says this.
 - The signed-in staff Customize does not offer this form yet, as for Collect; the full Customize screen does.
-- **BILL-TAKEN-1 is not joined yet.** Each press must find the other's draft: `openDraftsOf` asked for `['$taken', type]` by the time press, and for `['$time', type]` by the taken press; otherwise one job gets two invoices. The reader rung 145 is also RATE-CARD-1's.
+- **BILL-TAKEN-1 is not joined yet.** Each press must find the other's draft: `openDraftsOf` asked for `['$taken', type]` by the time press, and for `['$time', type]` by the taken press; otherwise one job gets two invoices.
 - "Bill lines" warns about older records that may have been billed another way; the time button only says to use one of the two.
 - "Add an invoice to lines you already have" is no longer offered once a type has a time button; Bill lines has its own form.
 - A published button's rate, rounding and detail cannot be changed; roll it back and publish it again.
@@ -64,6 +64,7 @@ Run red for the declared reason and restored here in this round: the two new one
 ## Decisions
 - One button bills time per record type, and a type that Collect bills cannot also bill its time: an hour has one way to be billed.
 - The rate is read at each press and frozen by issuing, as in Collect.
+- In the three-in-one journey the job is closed before anything is billed; closing a paid job is no longer clicked.
 - A billed line does not hold the record still: a job may be renamed or closed while its invoice is open. Its customer, currency and company are compared at issue. The core accepts a source without a revision for this (`open-item-capability-executor.ts`, three lines).
 - Edits in files of other topics, all small: `docgen-bill.ts` (joins the draft of the record's time), `docgen-invoiced-guard.ts`, `reader-rungs.ts`, two test files' type checks (the same lines BILL-TAKEN-1 changes).
 - The press reads one value of the record's change history, the new state of its own lifecycle field, to know when time was approved. `g16-linked-reads-s2` lists every such reader; mine is added there with its exact query pinned, as AGEING-STATEMENTS-1 did.

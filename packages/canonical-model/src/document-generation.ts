@@ -122,13 +122,13 @@ export const DOCGEN_RATED_SURFACE_READER = 118;
  * of what its lines took from stock (`lines.kind` taken); a runtime that
  * cannot parse it refuses it. Provisional number.
  */
-export const DOCGEN_TAKEN_SURFACE_READER = 146;
+export const DOCGEN_TAKEN_SURFACE_READER = 156;
 /**
  * HOURS-TO-BILL-1: surface manifest reader rung of a release declaring a bill
  * of clocked time (`lines.kind` time); a runtime that cannot parse it refuses
- * it. Provisional number.
+ * it.
  */
-export const DOCGEN_TIME_SURFACE_READER = 145;
+export const DOCGEN_TIME_SURFACE_READER = 150;
 /** Most records one collect press bills (each is one invoice line). */
 export const DOCGEN_COLLECT_CAP = 200;
 

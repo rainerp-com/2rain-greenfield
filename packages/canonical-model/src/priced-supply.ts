@@ -36,9 +36,9 @@ import type {
  * a discount is refused on a taxed document (`DISCOUNT_ON_TAXED_BILL`).
  *
  * Surface reader rung: an earlier runtime would write the undiscounted source
- * amount onto a priced line. Provisional number (integration renumbers).
+ * amount onto a priced line..
  */
-export const DOCGEN_PRICED_SURFACE_READER = 121;
+export const DOCGEN_PRICED_SURFACE_READER = 148;
 
 export const DISCOUNT_ON_TAXED_BILL =
   'has a discount, and how tax applies to a discount is not decided yet; remove the discount or bill it on a document without tax.';

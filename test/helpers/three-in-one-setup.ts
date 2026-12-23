@@ -1,9 +1,9 @@
 /**
  * THREE-IN-ONE-1: one company that sells from stock, repairs and rents, set up
- * by us as design data. Every change below is drafted by the function the
- * Builder's own form or the assistant calls, over existing change kinds, and
- * goes through the same parser and apply path; nothing is written into the
- * application by hand. Goods, jobs and rentals are words of this test only:
+ * by us as design data. Most changes below are drafted by the function the
+ * Builder's own form or the assistant calls, over existing change kinds; five
+ * are change data written by hand (the record names them). All go through the
+ * same parser and apply path. Goods, jobs and rentals are words of this test only:
  * no runtime code knows them.
  *
  * One item master (Items), one stock, one set of books, ONE customer invoice
@@ -51,6 +51,7 @@ import {
   bookingRuleTargets,
   lifecycleStateField,
 } from '../../packages/customization/src/booking-rules.js';
+import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
 import { draftCustomerCreditRefund } from '../../packages/customization/src/customer-credit-refund.js';
 import { DISTRIBUTION_STARTER } from '../../packages/domain/src/starters/index.js';
 import { COMPANY_ACCESS_INDEX } from '@north-star/canonical-model';
@@ -67,6 +68,8 @@ export const TYPES = {
   invoice: 'custom_customer_invoices',
   payment: 'custom_customer_payments',
   refund: 'custom_customer_refunds',
+  credit: 'custom_credit_notes',
+  creditRefund: 'custom_credit_refunds',
   deposit: 'custom_deposits_held',
   order: 'custom_sales_orders',
   job: 'custom_jobs',
@@ -108,6 +111,11 @@ export const APPROVER_ROLE = {
     'legal_entity read',
     'Approve Agree',
   ],
+} as const;
+/** The same rights as the approver, but not the role the approval names. */
+export const CLERK_ROLE = {
+  name: 'Rental clerk',
+  permissions: APPROVER_ROLE.permissions,
 } as const;
 
 interface Step {
@@ -156,6 +164,30 @@ function goodsSteps(): Step[] {
       draft: (authored) =>
         creditUse(authored, 'Customer refunds', 'Refund uses', 'RF'),
     },
+    // CREDIT-PART-1: a credit takes back chosen lines of one invoice, and
+    // what a paid invoice no longer owes is paid back from it.
+    {
+      name: 'Credit notes',
+      draft: (authored) =>
+        draftSettlement(authored, 'Credit notes', {
+          target: entity(TYPES.invoice),
+          applicationLabel: 'Credit uses',
+          prefix: 'CN',
+          creditRole: CREDIT_INVOICE_LINES,
+        }),
+    },
+    {
+      name: 'Credit refunds',
+      draft: (authored) =>
+        creditUse(
+          authored,
+          'Credit refunds',
+          'Credit refund uses',
+          'CRF',
+          undefined,
+          TYPES.credit,
+        ),
+    },
   ];
 }
 
@@ -165,9 +197,10 @@ function creditUse(
   applicationLabel: string,
   prefix: string,
   heldFor?: string,
+  credit: string = TYPES.payment,
 ) {
   const drafted = draftCustomerCreditRefund(authored, label, {
-    credit: entity(TYPES.payment),
+    credit: entity(credit),
     applicationLabel,
     prefix,
     ...(heldFor && { heldFor }),
@@ -408,7 +441,7 @@ const rentalSteps: Step[] = [
               role: 'unit',
               roleLabel: 'Fleet unit',
               fulfilment: 'tracked',
-              maxBackdateDays: 2,
+              maxBackdateDays: 31,
             },
           },
           [resource],
@@ -467,16 +500,18 @@ const rentalSteps: Step[] = [
   },
   ...(
     [
-      ['Daily rate', 'day'],
-      ['Delivery fee', 'atStart'],
+      // Four time prices in one rule: the cheapest combination is charged.
+      ['Time rates', 'hour', ['day', 'week', 'month']],
+      ['Delivery fee', 'atStart', []],
     ] as const
-  ).map(([name, unit]): Step => ({
+  ).map(([name, unit, also]): Step => ({
     name,
     draft: (authored) =>
       draftPriceRule(authored, {
         record: entity(TYPES.rental),
         name,
         unit,
+        ...(also.length && { also }),
         schedule: 'end',
         currency: 'CAD',
         customer: relation(`${TYPES.rental}_customer`),
@@ -538,6 +573,7 @@ const role = (given: {
   },
 });
 
+const APPROVER_STEP = 'The named role approves a rental quote';
 export const STEPS: readonly Step[] = [
   ...goodsSteps(),
   fleetStep,
@@ -545,14 +581,97 @@ export const STEPS: readonly Step[] = [
   ...rentalSteps,
   role(TECHNICIAN_ROLE),
   role(APPROVER_ROLE),
+  role(CLERK_ROLE),
   {
-    name: 'The named role approves a rental quote',
+    name: APPROVER_STEP,
     draft: () => ({
       kind: 'requireApproval',
       entity: entity(TYPES.rental),
       action: 'Agree',
       approver: { kind: 'role', roleKey: 'rental-approver' },
     }),
+  },
+];
+
+/**
+ * COST-MANY-1, the steps above and one more, only where a journey asks for
+ * it: rentals and units collect cost beside the jobs. A rental takes supplies
+ * from stock at cost and names the unit it is for. That link is required, so
+ * no rental is missing from its unit's figures; a required link can only come
+ * with the type itself. The quote's approval, which `three-in-one-rental`
+ * proves, is left out with the two roles that need it: the owner agrees.
+ * BATCH-256: so are billed time and credit notes, which no such journey
+ * presses, because each step makes the install longer.
+ */
+const supplies = `${TYPES.rental}_lines`;
+export const COST_STEPS: readonly Step[] = [
+  ...STEPS.filter(
+    (step) =>
+      ![
+        `Staff role ${APPROVER_ROLE.name}`,
+        `Staff role ${CLERK_ROLE.name}`,
+        APPROVER_STEP,
+        'Billing rates per person',
+        'Jobs bill their clocked time',
+        'Credit notes',
+        'Credit refunds',
+      ].includes(step.name),
+  ).map((step) =>
+    step.name === 'Rental orders'
+      ? {
+          name: step.name,
+          draft: (authored: Row) => {
+            const made = step.draft(authored) as { patches: Row[] };
+            return set([
+              ...made.patches.filter((p) => p.kind !== 'requireApproval'),
+              link(entity(TYPES.rental), 'Rented unit', entity(TYPES.unit)),
+            ]);
+          },
+        }
+      : step,
+  ),
+  {
+    name: 'Rentals and units collect cost too',
+    draft: () =>
+      set([
+        {
+          kind: 'addLineTable',
+          entity: entity(TYPES.rental),
+          label: 'Supplies',
+          fields: [
+            {
+              label: 'Quantity',
+              type: 'exactDecimal',
+              precision: 20,
+              scale: 2,
+              required: true,
+            },
+            { label: 'Unit', type: 'text', required: true },
+          ],
+        },
+        link(entity(supplies), 'Product', entity('item')),
+        link(entity(supplies), 'Location', entity('location')),
+        ...[TYPES.rental, TYPES.unit].map((type) => ({
+          kind: 'declareJournalCostObject',
+          entityId: entity(type),
+        })),
+        {
+          kind: 'declareLineStock',
+          schemaVersion: 'v6',
+          recordType: entity(TYPES.rental),
+          lines: relation(`${supplies}_parent`),
+          item: relation(`${supplies}_product`),
+          quantity: field(`${supplies}_quantity`),
+          unit: field(`${supplies}_unit`),
+          location: { on: 'line', link: relation(`${supplies}_location`) },
+          take: {
+            when: 'button',
+            inStates: [`${NS}:state.${TYPES.rental}_agreed`],
+          },
+          costing: 'withCost',
+          costObjectLink: 'record',
+        },
+      ]),
   },
 ];
 
@@ -607,16 +726,15 @@ export interface ThreeInOne {
   }[];
 }
 
-let composed: ThreeInOne | undefined;
-export function composeThreeInOne(): ThreeInOne {
-  if (composed) return composed;
+/** The shipped application with each step drafted and applied in turn. */
+export function composeSteps(steps: readonly Step[]): ThreeInOne {
   const base = JSON.parse(
     readFileSync('apps/web/release/app.authored.json', 'utf8'),
   ) as Row;
   const applier = createChainApplier();
   let authored = base;
   const changes: { name: string; patch: CustomizationPatch }[] = [];
-  for (const step of STEPS) {
+  for (const step of steps) {
     const next = applyStep(
       base,
       authored,
@@ -628,12 +746,23 @@ export function composeThreeInOne(): ThreeInOne {
     changes.push({ name: step.name, patch: next.patch });
   }
   authored.package = base.package;
-  return (composed = { base, authored, changes });
+  return { base, authored, changes };
+}
+
+const composed = new Map<readonly Step[], ThreeInOne>();
+export function composeThreeInOne(steps: readonly Step[] = STEPS): ThreeInOne {
+  const ready = composed.get(steps);
+  if (ready) return ready;
+  const made = composeSteps(steps);
+  composed.set(steps, made);
+  return made;
 }
 
 /** The compiled application, for `withStaffBrowser({ initial })`. */
-export function threeInOneInitial() {
-  const { authored, changes } = composeThreeInOne();
+export function threeInOneInitial(steps: readonly Step[] = STEPS) {
+  return initialOf(composeThreeInOne(steps));
+}
+export function initialOf({ authored, changes }: ThreeInOne) {
   return {
     authored,
     compiled: installableRelease(changes.map((change) => change.patch)),

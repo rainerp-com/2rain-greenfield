@@ -1,3 +1,4 @@
+import { bookedStockRefusal } from './booked-stock-refusal.js';
 import { legacyStockApproval } from './stock-accounting-approval.js';
 import {
   orderStockLinesMatch,
@@ -288,7 +289,10 @@ class FulfillmentCapabilityExecutor implements RegisteredCapabilityOperationExec
         request,
         prepared,
         prepared.route.action,
-      );
+      ).catch((error: unknown) => {
+        // BOOKED-STOCK-1: a reservation of what a booking holds, at commit.
+        throw bookedStockRefusal(error) ?? error;
+      });
     if (
       request.readBackDefinition.sourceEntityId !==
       prepared.route.binding[actionRoles.post].entityId

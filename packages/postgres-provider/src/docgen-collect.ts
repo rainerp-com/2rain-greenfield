@@ -588,7 +588,10 @@ export async function executeCollect(
         );
       const refuseWith = (sentences: readonly PressSentence[]): never =>
         refused(
-          oneSentenceEach(sayFor(sentences, readable).map(({ text }) => text)),
+          oneSentenceEach(
+            sayFor(sentences, readable).map(({ text }) => text),
+            candidates.map((c) => briefName(blank(c.name) ?? 'A record')),
+          ),
         );
 
       /**

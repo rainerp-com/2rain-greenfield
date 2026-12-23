@@ -1037,19 +1037,21 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         await this.action.review?.(client, request, company);
         const applied = appliedFacts(
           (
-            await client.query<{ result: unknown }>(
-              `SELECT ${this.action.apply}($1,$2,$3,$4,$5,$6,$7,$8) AS result`,
-              [
-                grant,
-                request.view.release.releaseId,
-                request.view.pointer.fence,
-                request.definition.operationId,
-                request.idempotencyKey,
-                request.channel,
-                request.policyVersion,
-                JSON.stringify(ledgerInput),
-              ],
-            )
+            await client
+              .query<{ result: unknown }>(
+                `SELECT ${this.action.apply}($1,$2,$3,$4,$5,$6,$7,$8) AS result`,
+                [
+                  grant,
+                  request.view.release.releaseId,
+                  request.view.pointer.fence,
+                  request.definition.operationId,
+                  request.idempotencyKey,
+                  request.channel,
+                  request.policyVersion,
+                  JSON.stringify(ledgerInput),
+                ],
+              )
+              .catch(bankedTwice)
           ).rows[0]?.result,
         );
         const invocationId = applied.invocationId;
@@ -1190,6 +1192,23 @@ function appliedFacts(value: unknown): AppliedFacts {
   )
     throw new Error('ledger apply returned an unexpected result');
   return value as unknown as AppliedFacts;
+}
+
+/**
+ * MONEY-TO-BANK-1: two deposits of one payment at the same moment both pass
+ * the apply's check, and the once-only index refuses the second. That is the
+ * apply's own refusal, a moment later, so it goes out under the same name.
+ */
+function bankedTwice(error: unknown): never {
+  if (
+    error instanceof Error &&
+    'code' in error &&
+    error.code === '23505' &&
+    'constraint' in error &&
+    error.constraint === 'bank_deposit_items_once'
+  )
+    refused('bank.receiptAlreadyDeposited');
+  throw error;
 }
 
 const factState = (value: string | null) =>

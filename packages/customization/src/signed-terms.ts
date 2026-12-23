@@ -12,6 +12,14 @@ import { requiredFieldOfRule } from '../../canonical-model/src/formula-validatio
 import { anyOfTextEqualities } from '../../canonical-model/src/predicate-kernel.js';
 
 type Row = Record<string, unknown>;
+
+/**
+ * What a signed receipt tells the customer besides the fields the link shows
+ * (0130 `signature_sign_body`, 0232 `signature_title_disclosed`). The author
+ * and the approver of a signature read the same words.
+ */
+export const RECEIPT_NAMES =
+  'The receipt names your company, the kind of record, the customer as your staff wrote them in the record, and the name typed at signing. It names the record by its title only if that field is one the customer is shown, and by its ID otherwise. If the signature is voided, the customer can read who voided it and why.';
 export interface SignedTermsSource {
   readonly entities: readonly unknown[];
   readonly operations?: readonly unknown[] | undefined;

@@ -6,6 +6,8 @@ import {
   recordInvoicedRead,
   storedInvoiceLinks,
 } from '../../../packages/postgres-provider/src/record-invoiced-read.js';
+import { recordLinkedFiguresRead } from '../../../packages/postgres-provider/src/record-linked-figures-read.js';
+import { bookedStockRead } from '../../../packages/postgres-provider/src/booked-stock-read.js';
 import { lineStockPositionRead } from '../../../packages/postgres-provider/src/line-stock-position-read.js';
 import { staffChargeSources } from '../../../packages/postgres-provider/src/staff-charge-sources.js';
 import { accountLinkStates } from '../../../packages/postgres-provider/src/account-link-read-model.js';
@@ -19,6 +21,7 @@ import { ratePrices } from '../../../packages/postgres-provider/src/rate-prices.
 import { staffDesignDraft } from '../../../packages/postgres-provider/src/staff-design-draft.js';
 import { staffStarterInvite } from '../../../packages/postgres-provider/src/staff-starter.js';
 import { staffRefundDraft } from '../../../packages/postgres-provider/src/staff-refund-draft.js';
+import { bankDepositTaskInputReview } from '../../../packages/postgres-provider/src/bank-deposit-review.js';
 import { intercompanyTaskInputReview } from '../../../packages/postgres-provider/src/intercompany-review.js';
 import { fixedAssetTaskInputReview } from '../../../packages/postgres-provider/src/fixed-asset-review.js';
 import { stockSetupTaskInputReview } from '../../../packages/postgres-provider/src/stock-setup-review.js';
@@ -35,6 +38,10 @@ import { staffApprovalDraft } from '../../../packages/postgres-provider/src/staf
 import pg from 'pg';
 import { survivePoolClientErrors } from '@north-star/postgres-provider/pool-client-errors';
 import { assertZoneDataCurrentAt } from '../../../packages/postgres-provider/src/zone-data-guard.js';
+import {
+  formFillEndpoint,
+  type FormFillServices,
+} from './form-fill-services.js';
 import { stagedScannerClient } from './staged-scanner-client.js';
 import { hostedCardGateway } from '../../../packages/postgres-provider/src/hosted-card-gateway.js';
 import { hostedCardProvider } from '../../../packages/postgres-provider/src/hosted-card-provider.js';
@@ -131,6 +138,8 @@ export async function createPilotApplication(options: {
   /** Pinned receipt root kids (NORTHSTAR_RECEIPT_ROOT_KIDS); none, nothing verifies. */
   receiptRootKids?: readonly string[];
   scanner?: { socketPath: string; policyRevision: string };
+  /** FILL-FROM-FILE-2: absent (every deployment today), no form draws the button. */
+  formFill?: FormFillServices;
   rateKey: Buffer;
   trustedIngress?: readonly string[];
   localDemoIdentity?: boolean;
@@ -249,6 +258,12 @@ export async function createPilotApplication(options: {
           storedInvoiceLinks(pool),
         ),
         raisedFrom: raisedFromRead(queryGateway, storedInvoiceLinks(pool)),
+        // COST-MANY-1: linked records' own figures beside this record's.
+        linkedFigures: recordLinkedFiguresRead(
+          queryGateway,
+          recordInvoicedRead(queryGateway, storedInvoiceLinks(pool)),
+        ),
+        bookedStock: bookedStockRead(queryGateway),
         activationSettings: staffActivationSettings(pool),
         // RENTAL-FORMS-1: the price form of a record a rate plan bills.
         ratePrices: ratePrices(pool),
@@ -339,6 +354,7 @@ export async function createPilotApplication(options: {
           stockSetupTaskInputReview(pool),
           bankCompletionTaskInputReview(pool),
           bankMatchTaskInputReview(pool),
+          bankDepositTaskInputReview(pool),
           intercompanyTaskInputReview(pool),
           // FIXED-ASSETS-WIRING-1: every fixed-asset Task's review.
           fixedAssetTaskInputReview(pool),
@@ -369,6 +385,14 @@ export async function createPilotApplication(options: {
       undefined,
       {
         ...(documents ? { documents } : {}),
+        ...(options.formFill
+          ? {
+              formFill: formFillEndpoint(
+                { entry, operationGateway, operationMediation, queryGateway },
+                options.formFill,
+              ),
+            }
+          : {}),
         staffTransport: erpTransport(
           r,
           pool,

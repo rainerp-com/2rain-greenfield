@@ -1,4 +1,4 @@
-// postgres-suite: postgres-228 (estimate 215 s)
+// postgres-suite: postgres-242 (estimate 215 s)
 /**
  * HOURS-TO-BILL-1, review round 1 (B1), on PostgreSQL: the owner publishes a
  * button that bills time onto one invoice type, rolls that back in Customize
@@ -134,6 +134,34 @@ test('time drafted onto an invoice type the button no longer uses is not lost, a
           /No new time to bill on Live\. 2 h of Live is already on the draft customer bill of CAD 180\.00 \(it has no number yet\) and is not billed here\. Issue that draft, or remove the line there and press again\./u,
           'the draft that holds the hours is not named',
         );
+        // Its total is only for somebody who may read that invoice whole.
+        const grant = [
+          w.tenant,
+          w.environment,
+          `${NS}:permission.${BILL}_lines_read`,
+        ];
+        const taken = await w.admin.query<{ role_id: string }>(
+          'UPDATE platform.current_policy_permission_grants SET revoked_at=now() WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3 AND revoked_at IS NULL RETURNING role_id::text',
+          grant,
+        );
+        assert.ok(taken.rowCount, 'nobody could read those lines');
+        try {
+          const words = await refused(live!.visit, SERVICE_INVOICE);
+          assert.match(
+            words,
+            /Time of this record is already on another draft invoice\. Ask someone who may see the time on this record and that invoice\./u,
+          );
+          assert.doesNotMatch(
+            words,
+            /180\.00/u,
+            'the total of an invoice was told to somebody who may not read its lines',
+          );
+        } finally {
+          await w.admin.query(
+            'UPDATE platform.current_policy_permission_grants SET revoked_at=NULL WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3 AND role_id=ANY($4::uuid[])',
+            [...grant, taken.rows.map((row) => row.role_id)],
+          );
+        }
         assert.deepEqual(await totals(live!.visit), drafted('180.00'));
 
         // Its line, or then the whole draft, was removed: the hours are free.

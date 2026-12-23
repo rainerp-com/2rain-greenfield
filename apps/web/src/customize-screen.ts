@@ -268,6 +268,7 @@ interface CustomizationTargets {
   readonly childLifecycles?: ServiceTargets['childLifecycles'];
   readonly timeEntries?: ServiceTargets['timeEntries'];
   readonly timeClockRules?: ServiceTargets['timeClockRules'];
+  readonly costObjectTargets?: NonNullable<ServiceTargets['costObjectTargets']>;
   readonly journalCostObjectTargets?: NonNullable<
     ServiceTargets['journalCostObjectTargets']
   >;
@@ -383,6 +384,8 @@ type DraftOutcome =
       readonly changeSet?: ChangeSetReview;
       /** SHARED-RECORD-TYPE-1: how each incoming record type was resolved. */
       readonly reuse?: readonly ReuseReport[];
+      /** CONTRACT-DRAFT-1: what the assistant filled in unasked, in words. */
+      readonly assumed?: readonly string[];
       readonly status: 'drafted';
     }
   | {
@@ -2370,6 +2373,18 @@ function journalCostObjectForms(targets: CustomizationTargets): string {
     .join('');
 }
 
+/** COST-MANY-1: a record type that collects costs beside the others. */
+function costObjectForm(targets: CustomizationTargets): string {
+  if (!targets.costObjectTargets?.length) return '';
+  const choices = targets.costObjectTargets
+    .map(
+      (t) =>
+        `<option value="${escapeHtml(t.entityId)}">${escapeHtml(t.label)}</option>`,
+    )
+    .join('');
+  return `<form method="post" data-customize-form="collectCosts"><fieldset class="panel"><legend>Costs on a record type</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareJournalCostObject"><label>Record type<select name="entityId">${choices}</select></label><p>Each of its records then shows its own profit and loss. A cost belongs to one record only. Manual journal lines keep naming the record type they name now.</p><p><strong>This change alone cannot be sent for review today,</strong> because it stores nothing new. It can be sent in one change with an invoice for the lines of the same record type (under “Add to” that type, where its lines take stock with cost), or with a new record type. For a record type without lines, ask us to set it up.</p><button class="primary-action">Review costs</button></fieldset></form>`;
+}
+
 function postingForms(targets: CustomizationTargets): string {
   return (targets.postingTargets ?? [])
     .map((t) => {
@@ -2406,6 +2421,7 @@ function fieldForm(targets: CustomizationTargets): string {
     .join('');
   return (
     journalCostObjectForms(targets) +
+    costObjectForm(targets) +
     postingForms(targets) +
     `<form method="post" data-customize-form="addField"><fieldset class="panel"><legend>Add fields</legend><label>On <select name="entity" required>${options}</select></label> <label>Field name <input name="field_1_label" required></label> <label>Type ${typeSelect('field_1_type', 'Field type', false)}</label> <label>Unique value ${uniqueSelect('field_1_unique', 'Field uniqueness', true)}</label> <label>Choices <input name="field_1_options" placeholder="for a choice: Yes, No"></label>` +
     // The field picker's "Pick from" label sits on its own line: the web
@@ -3047,6 +3063,8 @@ export function patchFromForm(
   };
   switch (form.kind) {
     case 'declareJournalCostObject': {
+      if (!form.operationId)
+        return { kind: form.kind, entityId: form.entityId };
       const operationId = String(form.operationId ?? '');
       const [namespace, local] = operationId.split(':operation.');
       return {
@@ -3507,7 +3525,7 @@ function renderDraft(
   }
   return page(
     'Review the change',
-    `${pageHeading('Review the change', 'Drafted — nothing is live yet')}${reuseSummary(outcome.reuse)}${changeSetEffects(outcome.changeSet)}${diffBlock(outcome.renderedDiff)}${changeSetMembers(outcome.changeSet)}${preview}${button('approve', 'Approve', { patchId: outcome.patchId, ...(outcome.workflowReviewDigest && { reviewedDigest: outcome.workflowReviewDigest }) })}${backLink()}`,
+    `${pageHeading('Review the change', 'Drafted — nothing is live yet')}${(outcome.assumed ?? []).map((words) => `<p role="status" data-customize-assumed>${escapeHtml(words)}</p>`).join('')}${reuseSummary(outcome.reuse)}${changeSetEffects(outcome.changeSet)}${diffBlock(outcome.renderedDiff)}${changeSetMembers(outcome.changeSet)}${preview}${button('approve', 'Approve', { patchId: outcome.patchId, ...(outcome.workflowReviewDigest && { reviewedDigest: outcome.workflowReviewDigest }) })}${backLink()}`,
     `data-customize-result="drafted" data-patch-id="${escapeHtml(outcome.patchId)}"`,
   );
 }
@@ -4361,6 +4379,9 @@ function layoutEditor(target: LayoutTarget) {
   };
   return (
     `${pageHeading('Arrange ' + target.label + ' · ' + body.mode)}<form class="panel" method="post">${source}<label>Section name <input name="label" required maxlength="240"></label> <button class="primary-action" name="edit" value="create">Draft new section</button></form>` +
+    (body.mode === 'detail'
+      ? ''
+      : `<form class="panel" method="post" data-layout-fill>${source}<p>${body.fillFromFile === false ? 'The "Fill from file" button is hidden on this form.' : 'People can fill this form from a file with "Fill from file", where file reading is set up. They check every value and save.'}</p><button class="secondary-action" name="edit" value="${body.fillFromFile === false ? 'showFill' : 'hideFill'}">${body.fillFromFile === false ? 'Show "Fill from file"' : 'Hide "Fill from file"'}</button></form>`) +
     body.order
       .map((id) => {
         const section = body.sections.find((s) => s.id === id);
@@ -4631,7 +4652,7 @@ function documentTemplateForm(
     ${current ? retireLinks(current.revisionId) : ''}
     <label>Template name <input name="label" required maxlength="80" value="${value(current?.label)}"></label>
     <label>Document kind <select name="documentKind" ${current ? 'disabled' : ''}>${options(kinds, current?.documentKind)}</select></label>
-    <label>Issued number <select name="identity" required>${options(identityOptions, current ? current.headerQueryId + '/' + current.identityFieldId : undefined)}</select></label>
+    <label>Issued number <select name="identity" required>${options(current?.identityFieldId === null ? [[current.headerQueryId + '/', 'No number'], ...identityOptions] : identityOptions, current ? current.headerQueryId + '/' + (current.identityFieldId ?? '') : undefined)}</select></label>
     <label>Heading <input name="heading" required maxlength="80" value="${value(heading?.text)}"></label>
     <label>Text <textarea name="body" maxlength="500">${value(text?.text)}</textarea></label>
     ${fieldSlots}

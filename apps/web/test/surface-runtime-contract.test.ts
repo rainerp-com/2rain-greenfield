@@ -7076,6 +7076,20 @@ test('the Builder carries the chosen invoice and receipt terms through save and 
       );
       terms(submit);
     }
+    // MONEY-TO-BANK-1: a type that goes straight to the bank says so, and
+    // Save carries the choice.
+    const [, save] = forms(
+      render('properties', {
+        ...choice,
+        receipt: { ...choice.receipt, goesTo: 'bank' as const },
+        offer,
+      }),
+    );
+    assert.match(
+      save!,
+      /type="hidden" name="previewReceiptGoesTo" value="bank"/u,
+    );
+    assert.match(save!, /debits the bank account and credits receivables/u);
     for (const invalid of [
       { receiptChoices: receiptChoices.slice(0, 1) },
       { invalid: true },
@@ -7500,6 +7514,8 @@ test('signed-in Builder admits receipts and payables only as separate complete p
       { previewReceiptTarget: receipt.previewReceiptTarget },
       { previewApplication: 'Apply' },
       { previewReceiptPrefix: 'RC' },
+      { previewReceiptGoesTo: 'bank' },
+      { ...receipt, previewReceiptGoesTo: 'till' },
       { ...receipt, previewReceiptTarget: 'northstar.app:field.custom_bill' },
       { ...receipt, previewCreditRole: 'not an id' },
       { previewCreditRole: 'northstar.ledger:role.expense' },
@@ -7526,6 +7542,14 @@ test('signed-in Builder admits receipts and payables only as separate complete p
       })),
     ])
       assert.equal(await send(invalid), 400, JSON.stringify(invalid));
+    // MONEY-TO-BANK-1: both answers of "Money received" reach the provider.
+    for (const previewReceiptGoesTo of ['', 'bank'])
+      assert.notEqual(
+        await send({ ...receipt, previewReceiptGoesTo }),
+        400,
+        'the receipt form was refused: ' + previewReceiptGoesTo,
+      );
+    reads = 0;
     const payable = {
       previewPayableTarget: 'northstar.app:entity.party',
       previewBillPrefix: 'SB',

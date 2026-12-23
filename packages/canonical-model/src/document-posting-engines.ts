@@ -27,6 +27,8 @@ import {
   declaresIssueApplyContract,
   declaresLineCostObject,
   LINE_COST_OBJECT_OPERATION_READER,
+  CREDIT_LINES_OPERATION_READER,
+  declaresCreditLines,
   declaresTargetIssue,
   ISSUE_APPLY_OPERATION_READER,
   TARGET_ISSUE_OPERATION_READER,
@@ -141,6 +143,10 @@ import {
   PERMISSION_BY_NAME_OPERATION_READER,
   declaresPermissionByName,
 } from './permission-by-name.js';
+import {
+  SHARED_NAMES_OPERATION_READER,
+  declaresSharedNames,
+} from './shared-names.js';
 import { COST_OBJECT_OPERATION_READER } from './ledger-cost-object.js';
 import { LEDGER_DIMENSION_OPERATION_READER } from './ledger-dimension.js';
 import { LEDGER_DOCUMENT_POSTING_ENGINE } from './ledger-document-posting.js';
@@ -316,6 +322,9 @@ export function postingOperationReaderFloors(
   // without the record they name.
   if (declaresLineCostObject(revision))
     declared.push(LINE_COST_OBJECT_OPERATION_READER);
+  // CREDIT-PART-1: a runtime below this rung would credit past the invoice.
+  if (declaresCreditLines(revision))
+    declared.push(CREDIT_LINES_OPERATION_READER);
   // COST-OBJECT-SOURCES-1: a runtime below this rung would post a stock
   // issue's cost without the record it names.
   if (declaresStockCostObject(revision))
@@ -327,6 +336,10 @@ export function postingOperationReaderFloors(
   // SIGNED-MOVE-1: a runtime below this rung cannot read a signature as a
   // move's evidence.
   if (declaresSignedMove(revision)) declared.push(SIGNED_MOVE_OPERATION_READER);
+  // SHARED-NAMES-1: a runtime below this rung would not show the reviewer, nor
+  // decide, that a role sees the names every company shares.
+  if (declaresSharedNames(revision))
+    declared.push(SHARED_NAMES_OPERATION_READER);
   // OPEN-ITEM-TARGET-CONTRACT-1: a runtime below rung 126 would issue the
   // target without applying its source.
   if (declaresTargetIssue(revision))

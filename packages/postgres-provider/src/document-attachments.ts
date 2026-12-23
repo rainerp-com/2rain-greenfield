@@ -618,7 +618,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
     const generated: GeneratedDocumentSource = {
       templateId,
       revisionId: template.revisionId,
-      issuedIdentity: rendered.input.identity!,
+      issuedIdentity: rendered.input.identity,
       releaseRoot: view.release.contentHash,
       renderer: DOCUMENT_TEMPLATE_RENDERER,
       brandRevision: rendered.brandRevision,
@@ -640,11 +640,9 @@ export class PostgresDocumentGateway implements DocumentGateway {
         ),
       ),
     };
-    const title = template.label.slice(
-      0,
-      175 - generated.issuedIdentity.length,
-    );
-    const fileName = `${title} ${generated.issuedIdentity}.pdf`;
+    const number =
+      generated.issuedIdentity === null ? '' : ` ${generated.issuedIdentity}`;
+    const fileName = `${template.label.slice(0, 176 - number.length)}${number}.pdf`;
     return this.acceptUpload(
       view,
       target,

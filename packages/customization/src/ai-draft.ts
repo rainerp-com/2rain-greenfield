@@ -8,6 +8,7 @@ import {
 } from './signature-consent.js';
 import {
   consentWords,
+  DEFAULT_SIGNS_AS,
   draftSignatureSlot,
   findSignatureSlot,
   resolveSignatureSlot,
@@ -200,6 +201,8 @@ export type DraftedRequest =
       readonly guided?: ChangeSetSelectionKind;
       /** AI-NEW-RECORD-1: the form choices behind a `linkedDocument` patch. */
       readonly proposal?: LinkedDocumentProposal;
+      /** CONTRACT-DRAFT-1: what the drafter filled in unasked, to be said. */
+      readonly assumed?: readonly string[];
     }
   | { readonly draft: WorkflowDraft; readonly status: 'workflowDraft' }
   | UnsupportedCustomization
@@ -465,6 +468,14 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           'Manual journal operations for a cost object',
           ...targets.journalCostObjectTargets.map(
             (t) => t.label + ' (' + t.operationId + ')',
+          ),
+        ]
+      : []),
+    ...(targets.costObjectTargets?.length
+      ? [
+          'Record types that can collect costs without a manual journal (declareJournalCostObject with kind and entityId alone):',
+          ...targets.costObjectTargets.map(
+            (t) => '- ' + t.entityId + ' — ' + t.label,
           ),
         ]
       : []),
@@ -2386,6 +2397,25 @@ function signatureChoice(req: Record<string, unknown>) {
   };
 }
 
+/** What a draft holds that nobody asked for, in words for the person. */
+function assumedWords(input: unknown): readonly string[] {
+  const patches = (input as { patches?: unknown } | null)?.patches;
+  const members: unknown[] =
+    kindOf(input) === 'changeSet' && Array.isArray(patches) ? patches : [input];
+  return members.some((member) => {
+    const req = member as Record<string, unknown> | null;
+    return (
+      kindOf(member) === 'addDocumentField' &&
+      req?.type === 'signature' &&
+      req.capacityLabel === undefined
+    );
+  })
+    ? [
+        `You did not say what the signer signs as, so the draft says “${DEFAULT_SIGNS_AS}”, which fits a person who signs for a company. For a private person, ask again and give the words, such as “Customer”.`,
+      ]
+    : [];
+}
+
 /** The consent IDs this turn's selections need a stored maximum for. */
 function wantedConsentIds(
   input: unknown,
@@ -2677,7 +2707,7 @@ const CHANGE_SET_SELECTION_READERS: Readonly<
       .safeParse(selection);
     if (!request.success)
       return invalid(
-        'selection: use exactly kind, target, label, prefix and applicationLabel with the number prefix in capitals.',
+        'selection: use exactly kind, target, label, prefix, applicationLabel and optionally goesTo, with the number prefix in capitals.',
       );
     // The same builder as the Customize receipt form (draftSettlement for a
     // receivable target), so the reviewed change is the form's change.
@@ -2915,6 +2945,7 @@ function readToolInput(
   if (parsed.status === 'unsupported') return parsed;
   if (parsed.status === 'invalid')
     return { issues: parsed.issues, status: 'invalid' };
+  const assumed = assumedWords(input);
   return (
     checkCreateTimeLinks(
       parsed.patch,
@@ -2930,6 +2961,7 @@ function readToolInput(
     ) ?? {
       patch: parsed.patch,
       status: 'parsed',
+      ...(assumed.length ? { assumed } : {}),
     }
   );
 }

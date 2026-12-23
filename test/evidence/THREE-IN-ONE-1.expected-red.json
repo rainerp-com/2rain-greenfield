@@ -9,13 +9,13 @@
       "original": "        rounded(multiply(fraction(-BigInt(c.minorDelta)), due)) -",
       "replacement": "        rounded(multiply(fraction(-BigInt(c.minorDelta)), due)) - 100n -",
       "test": {
-        "files": ["test/postgres/three-in-one-distribution.test.ts"],
-        "namePattern": "one configured company buys, ships in parts, invoices, collects and takes a return"
+        "files": ["test/postgres/three-in-one-goods-back.test.ts"],
+        "namePattern": "a shipment comes back at what it left at and its money goes back"
       },
       "kills": [
         {
-          "file": "test/postgres/three-in-one-distribution.test.ts",
-          "name": "one configured company buys, ships in parts, invoices, collects and takes a return",
+          "file": "test/postgres/three-in-one-goods-back.test.ts",
+          "name": "a shipment comes back at what it left at and its money goes back",
           "expected": "the return did not come back at the cost it left at"
         }
       ]
@@ -100,13 +100,49 @@
       "replacement": "  'northstar.ledger:role.other_income' as never;",
       "test": {
         "files": ["test/postgres/three-in-one-together.test.ts"],
-        "namePattern": "one company sells, repairs and rents at the same time in one stock and one set of books"
+        "namePattern": "one company finishes a sale, a repair and a rental in one stock and one set of books"
       },
       "kills": [
         {
           "file": "test/postgres/three-in-one-together.test.ts",
-          "name": "one company sells, repairs and rents at the same time in one stock and one set of books",
+          "name": "one company finishes a sale, a repair and a rental in one stock and one set of books",
           "expected": "a deposit is owed back, not income"
+        }
+      ]
+    },
+    {
+      "name": "tio-approved-outside-the-role",
+      "file": "db/migrations/0222_named_approver.sql",
+      "claim": "Only the named role approves a rental quote: were the role not compared, a person with the approver's very permissions in another role would be offered Approve.",
+      "original": "         AND r.role_key = 'staff-business:' || p_role || ':' || r.role_id::text",
+      "replacement": "         AND r.role_key IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/three-in-one-rental.test.ts"],
+        "namePattern": "the same company rents a unit out and back, billed once, its deposit used and given back"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/three-in-one-rental.test.ts",
+          "name": "the same company rents a unit out and back, billed once, its deposit used and given back",
+          "expected": "somebody without the named role could approve"
+        }
+      ]
+    },
+    {
+      "name": "tio-rental-billed-from-agreed-start",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "claim": "A rental is billed from the hand-over, not from the agreed start: a unit agreed from day nine and collected on day seven would cost four days (CAD 400.00) instead of two (CAD 200.00).",
+      "original": "        use,\n        plan.serviceUnit,",
+      "replacement": "        { ...use, snapshot: { ...use.snapshot, engagements: use.snapshot.engagements.map((e) => ({ ...e, legs: e.legs.map((l) => ({ ...l, start: evidence.anchor })) })) } },\n        plan.serviceUnit,",
+      "test": {
+        "files": ["test/postgres/three-in-one-rates.test.ts"],
+        "namePattern": "a short rental is billed for the time the unit was out at the cheapest rate"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/three-in-one-rates.test.ts",
+          "name": "a short rental is billed for the time the unit was out at the cheapest rate",
+          "expected": "not billed at the cheapest rate for the time it was out"
         }
       ]
     }

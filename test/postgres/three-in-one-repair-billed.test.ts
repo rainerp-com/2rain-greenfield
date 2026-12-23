@@ -1,4 +1,4 @@
-// postgres-suite: postgres-227 (estimate 190 s)
+// postgres-suite: postgres-241 (estimate 190 s)
 /**
  * HOURS-TO-BILL-1 on the three-in-one company: an invited technician clocks
  * time on a job at a pay rate only the owner sees, the owner bills the job's lines and that time at its selling
@@ -41,10 +41,13 @@ test('a repair job is billed for its lines and its clocked time, and paid', asyn
       await o.fill('Person', 'Terry Tech');
       await o.press('Save');
       mark('company, item, people and selling rate');
-      const { job, technician } = await jobWithTechnician(shop, {
-        company,
-        contact,
-      });
+      const { job, technician, technicianPage } = await jobWithTechnician(
+        shop,
+        {
+          company,
+          contact,
+        },
+      );
       // CAD 36.00 an hour is one cent a second, so the cost can be checked.
       await o.visit(job.address);
       await task(o, 'Add a pay rate', {
@@ -94,6 +97,13 @@ test('a repair job is billed for its lines and its clocked time, and paid', asyn
         new RegExp(`${invoice.number} · CAD 165\\.00`, 'u'),
         'the job does not count the time it was billed for',
       );
+      // BATCH-256: CAD 120.00 of it is time, so the page may not say that time
+      // is left out: only its cost is, which stands under Labour.
+      assert.match(
+        await o.text(),
+        /Invoiced less cost: CAD 165\.00\. Drafts are not in it, and neither is the cost of recorded time, which is not posted\. Recorded time that was invoiced is in it\./u,
+        'the job does not say that only the cost of its time is left out',
+      );
       await money(o, 'Customer payments', {
         name: 'Transfer 1',
         customer: 'Customer A',
@@ -117,15 +127,22 @@ test('a repair job is billed for its lines and its clocked time, and paid', asyn
       });
       mark('books agree');
 
-      // The technician's role opens no invoice: a refusal page answers.
+      // The technician's role opens no invoice. The menu names the list; the
+      // list and the invoice's own address both answer with a refusal page.
+      await ownList(o, 'Customer invoices');
+      const list = o.address();
       await shop.unwatched(async () => {
         technician.stop();
-        await ownList(technician, 'Customer invoices').catch(() => undefined);
-        assert.doesNotMatch(
-          await technician.text(),
-          /INV-0|165\.00/u,
-          'the technician was shown the invoices',
-        );
+        for (const address of [list, invoice.address]) {
+          await technicianPage.goto(address);
+          const shown = await technicianPage.locator('body').innerText();
+          assert.doesNotMatch(
+            shown,
+            /INV-0|165\.00/u,
+            'the technician was shown the invoices',
+          );
+          assert.match(shown, /Company access required/u);
+        }
       }, false);
     },
     { worker: true },

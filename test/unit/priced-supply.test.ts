@@ -563,6 +563,41 @@ test('many refusals of one press still fit the page, the last one always', () =>
   assert.equal(oneSentenceEach(lines.slice(0, 2)), lines.slice(0, 2).join(' '));
 });
 
+test('one line with very long names still says why it was not billed', () => {
+  const line = `${'Replacement boom section '.repeat(3).slice(0, 59)}…`;
+  const order = `${'Northern site maintenance order '.repeat(2).slice(0, 59)}…`;
+  const on = `${line} on ${order}`;
+  const refusals = [
+    `${on} ${billedAmountDiffers(
+      10000n,
+      9000n,
+      [{ name: 'Percent off', value: '10' }],
+      [],
+      true,
+    )!}`,
+    `${on} stays on its open invoice as it was. That invoice cannot be issued until this is corrected and the button is pressed again.`,
+  ];
+  assert.ok(refusals.join(' ').length > 600, 'the names are not long enough');
+  const text = oneSentenceEach(refusals, [line, order]);
+  assert.ok(text.length <= 600, String(text.length));
+  assert.match(
+    text,
+    /^Replacement boom sectio… on Northern site maintenan… is /u,
+  );
+  assert.match(
+    text,
+    /is 100\.00, but the pricing of the document it is billed on gives 90\.00 with “?Percent off”? 10 copied; it was not billed\./u,
+  );
+  assert.match(text, /bill an amount after the discount, such as Net\./u);
+  assert.match(text, /stays on its open invoice as it was\./u);
+  assert.doesNotMatch(text, /more like this/u);
+  // A second refused line is counted, and the first reason still stands.
+  assert.match(
+    oneSentenceEach([refusals[0]!, ...refusals], [line, order]),
+    /it was not billed\. .*1 more like this\. .* stays on its open invoice/u,
+  );
+});
+
 test('the preview says the price is worked out once, what must agree, and what a taxed document refuses', () => {
   const both = preview(billOrder('priced_order', 'priced_invoice'));
   assert.match(
@@ -684,4 +719,12 @@ test('a discount is recognised from the rules, also through a computed value', (
   ] as never;
   assert.deepEqual(pricingBehind(chain, 'a:due'), [rule]);
   assert.deepEqual(pricingBehind(chain, 'a:list'), []);
+});
+
+test('one reason alone is said once, however long its names are', () => {
+  const name = 'Long name '.repeat(70);
+  const text = oneSentenceEach([`Line ${name} was refused.`], [name]);
+  assert.ok(text.length <= 600, String(text.length));
+  assert.equal(text.match(/Line /gu)?.length, 1);
+  assert.match(text, /was refused\.$/u);
 });

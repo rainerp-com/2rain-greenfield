@@ -145,12 +145,27 @@ function refused(reason: string): never {
 /**
  * The refusals of one press as the page can show them (plain-refusals.ts
  * takes at most 600 characters): the last one says what happens to the lines
- * already drafted, so it is always kept, and what is left out is counted.
+ * already drafted, so it is always kept, and what is left out is counted. The
+ * first reason is always kept too: when long names leave it no room, `names`
+ * (as they stand in the sentences) are shortened before it is (BATCH-255).
  */
-export function oneSentenceEach(refusals: readonly string[]): string {
+export function oneSentenceEach(
+  refusals: readonly string[],
+  names: readonly string[] = [],
+): string {
   const whole = refusals.join(' ');
   if (whole.length <= REFUSAL_CHARACTERS) return whole;
   const last = refusals.at(-1)!;
+  const briefly = (text: string) =>
+    [...new Set(names)]
+      .filter((name) => [...name].length > BRIEFEST_NAME)
+      .sort((a, b) => b.length - a.length)
+      .reduce(
+        (said, name) => said.replaceAll(name, cut(name, BRIEFEST_NAME)),
+        text,
+      );
+  // One reason alone is said once.
+  if (refusals.length === 1) return cut(briefly(last), REFUSAL_CHARACTERS);
   const said: string[] = [];
   let room = REFUSAL_CHARACTERS - last.length - 40;
   for (const refusal of refusals.slice(0, -1)) {
@@ -159,9 +174,23 @@ export function oneSentenceEach(refusals: readonly string[]): string {
     said.push(refusal);
   }
   const left = refusals.length - 1 - said.length;
+  if (!said.length) {
+    const end = [
+      ...(left > 1 ? [`${String(left - 1)} more like this.`] : []),
+      briefly(last),
+    ].join(' ');
+    const first = REFUSAL_CHARACTERS - end.length - 1;
+    if (first > 2 * BRIEFEST_NAME)
+      return `${cut(briefly(refusals[0]!), first)} ${end}`;
+  }
   return [...said, `${String(left)} more like this.`, last].join(' ');
 }
 const REFUSAL_CHARACTERS = 600;
+const BRIEFEST_NAME = 24;
+const cut = (text: string, length: number): string =>
+  text.length > length
+    ? `${[...text.slice(0, length - 1)].join('').trimEnd()}…`
+    : text;
 
 /** A record's name inside a sentence: a long one never crowds out the reason. */
 export const briefName = (name: string): string =>
@@ -595,6 +624,11 @@ export async function executeBill(
       const blank = (v: string | null | undefined) =>
         v === null || v === undefined || v === '' ? null : v;
       const recordName = briefName(blank(head.cells.name) ?? generation.label);
+      const shownName = (line: {
+        readonly name: string | null;
+        readonly number: string | null;
+      }): string =>
+        briefName(blank(line.name) ?? `Line ${line.number ?? ''}`.trim());
       /** A sentence about the record alone, and one about its lines. */
       const ofRecord = (text: string, plain: string): PressSentence => ({
         text,
@@ -613,7 +647,10 @@ export async function executeBill(
       ): PressSentence => ({ ...ofLine(text, plain), about });
       const refuseWith = (...sentences: readonly PressSentence[]): never =>
         refused(
-          oneSentenceEach(sayFor(sentences, readable).map(({ text }) => text)),
+          oneSentenceEach(
+            sayFor(sentences, readable).map(({ text }) => text),
+            [recordName, ...read.lines.map(shownName)],
+          ),
         );
       // A state in words: a Customize state ID ends in its entity's local
       // name and the state's label (`…state.custom_work_order_in_progress`).
@@ -635,7 +672,7 @@ export async function executeBill(
           ? (names[0] ?? '')
           : `${names.slice(0, -1).join(', ')} or ${names.at(-1)!}`;
       const nameOf = (line: (typeof read.lines)[number]) =>
-        `${briefName(blank(line.name) ?? `Line ${line.number ?? ''}`.trim())} on ${recordName}`;
+        `${shownName(line)} on ${recordName}`;
       const cannotBill = (line: (typeof read.lines)[number], why: string) =>
         ofLine(
           `${nameOf(line)} ${why}`,

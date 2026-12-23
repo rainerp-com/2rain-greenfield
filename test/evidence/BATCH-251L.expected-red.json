@@ -4,7 +4,7 @@
   "entries": [
     {
       "name": "b251l-dropped-component-refused",
-      "claim": "A plan ID used again for other work, bound WITH the invoice, does not account for days its earlier version billed under a component the present version lacks: Generate refuses before any \"nothing due\" (silent harm: another time plan drafts the same seven days again, a second 210.00). The mutation removes the check.",
+      "claim": "A plan ID used again for other work, bound WITH the invoice, does not account for days its earlier version billed under a component the present version lacks: Generate refuses before any \"nothing due\". Beside another TIME plan `chargesBilledAgain` refuses first; the case only this check catches is a flat weekly price beside the re-used ID (silent harm: the same seven days drafted again at 180.00). The mutation removes the check.",
       "file": "packages/postgres-provider/src/billing-generate.ts",
       "original": "    throw versionUnknown(plan.id);",
       "replacement": "    void versionUnknown(plan.id);",
@@ -15,8 +15,8 @@
       "kills": [
         {
           "file": "test/postgres/billing-binding-rollback.test.ts",
-          "name": "a plan ID billed for time, rolled back and bound again WITH the invoice for a fee not due yet: another time plan never drafts those days again",
-          "expected": "must never be drafted again under another plan"
+          "name": "the same plan ID beside a flat weekly price: the days its earlier version billed are never drafted again at that price",
+          "expected": "must never be drafted again at a flat price"
         }
       ]
     },

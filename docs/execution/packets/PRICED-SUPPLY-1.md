@@ -1,8 +1,8 @@
 # PRICED-SUPPLY-1 — Bill puts lines onto a document that prices its own lines, and a discount is taken once
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending
-Branch `packet/PRICED-SUPPLY-1`; `packet/BATCH-253` 3fe4ec9f6 and `claude/older-controls-254` a970f63e3 merged. Review rounds 1 (69b26211c), 2 (f4e3aa9ac) and 3 (cd2916579), all REVISE, are answered below; round 4 ACCEPTED a85fbd36d, and its two wordings are added. Money: Critical. No migration (0242 unused), permission, role or grant. Surface reader rung 121 (provisional: 120 is BILL-TAKEN-1's).
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51199509367
+Branch `packet/PRICED-SUPPLY-1`; `packet/BATCH-253` 3fe4ec9f6 and `claude/older-controls-254` a970f63e3 merged. Review rounds 1 (69b26211c), 2 (f4e3aa9ac) and 3 (cd2916579), all REVISE, are answered below; round 4 ACCEPTED a85fbd36d, and its two wordings are added. Money: Critical. No migration (0242 unused), permission, role or grant. Surface reader rung 148 (BATCH-255).
 
 ## What existed, what was missing, what this builds
 - Existed: pricing rules on any owner-built line (no charge, percent off, amount off, once, half to even: `line-pricing.ts`), and the Bill button (`billProblem`, `docgen-bill.ts`). A priced SOURCE line already billed its discounted amount onto a plain invoice.
@@ -16,7 +16,7 @@ Branch `packet/PRICED-SUPPLY-1`; `packet/BATCH-253` 3fe4ec9f6 and `claude/older-
 2. The owner chooses. For each discount field of the invoice the form asks which value of the lines fills it, each by its own name, or none. Only a single candidate of the same name comes filled in, and the page says so. The pair is named in the author's preview and the approver's text; the AI drafter uses the same function, and an open question is refused, not guessed. Of an amount and another worked out from it (Amount and Net), the list and the approved text say which is billed and that the other can differ.
 3. The binder refuses, in a sentence: a quantity or price that is not copied; a price that already has the SAME discount taken off; one part of a price named as the amount; an amount copied into a plain number or another currency; an invoice line that converts units or computes from its header or dates. It no longer judges which discount is right.
 4. A line with a discount is refused on a taxed document, whichever side holds the discount. A line without one is billed and taxed as before.
-5. A release with such a button needs rung 121, so an older runtime refuses it instead of billing the gross.
+5. A release with such a button needs rung 148, so an older runtime refuses it instead of billing the gross.
 6. Collect writes quantity x price itself. It accepted a priced invoice and would have skipped its rules; it now refuses one with the existing sentence. (Defect found by reading; not reproduced on PostgreSQL.)
 
 7. A press never takes a line off a draft in silence. A line that cannot be billed again stays on its draft; issue refuses that invoice until it is corrected. A removed line, one that left the billable states, one that now comes to 0.00, or one drafted under earlier button rules (issue would not refuse it) goes, and is named.
@@ -46,7 +46,7 @@ Branch `packet/PRICED-SUPPLY-1`; `packet/BATCH-253` 3fe4ec9f6 and `claude/older-
 
 ## Joining BILL-TAKEN-1
 - `billProblem` must return `PRICED_LINES_NOT_SUPPLIED` for a priced line type when `bill.lines.kind === 'taken'`, and pass `pricedBillProblem` relation lines only. Keep the pricing block on the relation path, before the zero check.
-- Notes are `PressSentence`s now (text, plain words, record types it is about): push to `notes`/`refusals` with `ofLine`, add the slip type to `told`; `storedPressNotes` stores them. Keep `stale`/`kept` for its rows. Its rung comes after 121.
+- Notes are `PressSentence`s now (text, plain words, record types it is about): push to `notes`/`refusals` with `ofLine`, add the slip type to `told`; `storedPressNotes` stores them. Keep `stale`/`kept` for its rows. Its rung comes after 148.
 - `priceSuppliedLine` no longer takes the source amount; compare its result with `billedAmountDiffers`, for a part taken against the order's price for exactly that quantity. The binder no longer calls `discountsNotCopied`.
 
 ## Follow-ups (not built)

@@ -6,6 +6,7 @@ import {
 } from '@north-star/canonical-model';
 import {
   DOCUMENT_TEMPLATE_MAX_ROWS,
+  unprintableInPdf,
   type DOCUMENT_TEMPLATE_RENDERER,
 } from '../../canonical-model/src/documents.js';
 import type { DocumentTemplateRevision } from '../../canonical-model/src/document-template-schema.js';
@@ -59,7 +60,8 @@ export interface DocumentQuerySource {
 export interface GeneratedDocumentSource {
   readonly templateId: string;
   readonly revisionId: string;
-  readonly issuedIdentity: string;
+  /** Null on a contract without a number of its own. */
+  readonly issuedIdentity: string | null;
   readonly inputDigest: string;
   readonly releaseRoot: string;
   readonly brandRevision: string;
@@ -275,16 +277,19 @@ export async function materializeDocumentTemplate<
   }>,
 ) {
   const header = await read(template.headerQueryId, null, [
-    ...(!preview ? [template.identityFieldId] : []),
+    ...(!preview && template.identityFieldId !== null
+      ? [template.identityFieldId]
+      : []),
     ...template.layout.flatMap((block) =>
       block.kind === 'field' ? [block.fieldId] : [],
     ),
     ...(template.currencyFieldId ? [template.currencyFieldId] : []),
   ]);
   const record = header.rows[0]!;
-  const identity = preview
-    ? null
-    : issueIdentity(record.values[template.identityFieldId]);
+  const identity =
+    preview || template.identityFieldId === null
+      ? null
+      : issueIdentity(record.values[template.identityFieldId]);
   const blocks: DocumentPdfInput['blocks'][number][] = [];
   for (const block of template.layout) {
     if (block.kind === 'field') {
@@ -423,12 +428,7 @@ function issueIdentity(value: unknown) {
 export function safeDocumentPdfText(value: string) {
   const text = value.normalize('NFC').replaceAll('\u202f', '\u00a0');
   // The built-in PDFKit fonts use WinAnsi. Refuse glyphs they cannot encode.
-  if (
-    text.length > 1024 ||
-    /[^\n\x20-\x7e\xa0-\xff\u0152\u0153\u0160\u0161\u0178\u017d\u017e\u2013\u2014\u2018\u2019\u201a\u201c\u201d\u201e\u2020\u2021\u2022\u2026\u2030\u2039\u203a\u20ac\u2122]/u.test(
-      text,
-    )
-  )
+  if (text.length > 1024 || unprintableInPdf(text) !== null)
     throw new DocumentRequestError(
       422,
       'This template contains text the PDF font cannot render.',

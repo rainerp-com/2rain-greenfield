@@ -3935,6 +3935,9 @@ const staffRoles = z
           .refine((ids) => new Set(ids).size === ids.length),
       ]),
       manageStaff: z.boolean(),
+      // SHARED-NAMES-1: absent means unchanged, so existing roles keep their
+      // bytes and their version (shared-names.ts).
+      sharedNames: z.literal(true).optional(),
     }),
   )
   .min(1)
@@ -3944,6 +3947,15 @@ const staffRoles = z
     {
       message: 'Staff role keys must be unique',
     },
+  )
+  .refine(
+    (roles) =>
+      roles.every(
+        (role) =>
+          role.sharedNames === undefined ||
+          role.applicationPermissions !== 'all',
+      ),
+    { message: 'Only a role made of selected permissions sees shared names' },
   )
   .optional();
 

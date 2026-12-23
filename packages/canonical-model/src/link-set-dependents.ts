@@ -127,6 +127,16 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'never',
     reason: 'the lines of a posted open item (open-item-schema.ts)',
   },
+  'openItems[].credits.invoiceRelationId': {
+    class: 'never',
+    reason:
+      'an issued credit names the invoice whose lines it takes back (CREDIT-PART-1, open-item-schema.ts)',
+  },
+  'openItems[].credits.lineRelationId': {
+    class: 'never',
+    reason:
+      'an issued credit line names the invoice line whose limit it uses (CREDIT-PART-1, open-item-schema.ts)',
+  },
   'openItemApplications[].sourceRelationId': {
     class: 'never',
     reason: 'a posted settlement (open-item-schema.ts)',

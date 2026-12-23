@@ -213,6 +213,8 @@ import {
   hasBookingResourceBlocks,
   hasBookingEligibility,
   LAYOUT_SURFACE_READER,
+  hidesFillFromFile,
+  LAYOUT_FILL_SURFACE_READER,
   REPLAYED_LAYOUT_READER,
   type SurfaceLayout,
   hasBookingOperations,
@@ -2230,6 +2232,7 @@ function surfaceManifestPayload(
     )
       ? ITEM_FLOW_SURFACE_READER
       : 0,
+    hidesFillFromFile(original.surfaces) ? LAYOUT_FILL_SURFACE_READER : 0,
     original.surfaces.some((s) => s.archetype === 'board')
       ? BOARD_READER
       : needsStockCountReader
