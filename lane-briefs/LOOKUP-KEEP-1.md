@@ -9,5 +9,5 @@ GENERAL: a shared part that at least two trades use (name them in the record); n
 WAY OF WORKING: one page of design in the packet record, pushed alone as `docs(LOOKUP-KEEP-1): design, ready to read`; go on building, a reader answers on claude/review-LOOKUP-KEEP-1. Then red-first tests on PostgreSQL with exact amounts, one control per claim that a wrong amount, a repeated posting or a crossed company cannot happen, undo, the same press twice, two people at once, an older release and a rollback. Also through Customize by clicking and through the assistant's draft.
 NEVER in this public repository: a name, a file or a number of any other product of the owner.
 STOP AND ASK (push `docs(LOOKUP-KEEP-1): STOP, a question`): a new or wider right, a new ledger account, tax, anything that posts or sends without a person's yes.
-NUMBERS: migration 0297 only if needed; reader 208 only if needed. New PostgreSQL files: pack-postgres-shards, then regen-shared.
+NUMBERS: migration 0297 only if needed; reader 211 only if needed. New PostgreSQL files: pack-postgres-shards, then regen-shared.
 Push early and often. Push the code alone as `fix(LOOKUP-KEEP-1): code final`; the review starts there. Then gates, controls red, record (at most 80 lines). No PR, never main, never force.
