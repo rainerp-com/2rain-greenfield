@@ -588,7 +588,7 @@
         {
           "file": "test/postgres/bill-taken.test.ts",
           "name": "a discount is said before and after a press of a button published without a line total",
-          "expected": "the bill is not the quantity taken times the price"
+          "expected": "both amounts were not said after the press"
         },
         {
           "file": "test/postgres/bill-taken.test.ts",
