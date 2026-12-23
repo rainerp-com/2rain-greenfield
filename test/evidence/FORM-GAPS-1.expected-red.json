@@ -51,8 +51,8 @@
       "name": "fg-reason-of-its-own-action",
       "file": "packages/customization/src/guard-move.ts",
       "claim": "A reason is stored on the action that asks for it: were it stored on every action into the stage, Expire would be asked for it too.",
-      "original": "        ? move === transition\n",
-      "replacement": "        ? move === transition || ref(move.toState) === ref(transition.toState)\n",
+      "original": "      ? move === transition\n",
+      "replacement": "      ? ref(move.toState) === ref(transition.toState)\n",
       "test": {
         "files": ["test/unit/given-text.test.ts"]
       },
