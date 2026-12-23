@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/UNIT-EXCHANGE-1` from `packet/BATCH-257` `9bf2909d5` (its record is BUILT). Critical: booking, stock, one migration, `0248_unit_exchange.sql`. Provisional numbers: migration 0248, operation reader 157. No new shard: GitHub holds 256, so the files stand in 214, 250 and 251, and `booked-stock-orders` moved from 251 to 230. No table, role, table grant, EXECUTE grant, new change kind, dependency or AI exception. One new right for each role that allows it, given by name only.
+Branch `packet/UNIT-EXCHANGE-1` from `packet/BATCH-257` `15daf03ac` (its record is BUILT). Critical: booking, stock, one migration, `0248_unit_exchange.sql`. Provisional numbers: migration 0248, operation reader 157. No new shard: GitHub holds 256, so the files stand in 214, 250 and 251, and `booked-stock-orders` moved from 251 to 230. No table, role, table grant, EXECUTE grant, new change kind, dependency or AI exception. One new right for each role that allows it, given by name only.
 
 ## Start
 **Existed.** The booking engine's `swap` (0059) ends one unit's use and begins the other's at one instant inside one booking; billing reads one run of time. Hand over and Return of a unit that is stock move it in the booking's transaction (0221, 0224, `postUnitTransfer`). `addBookingSlotTasks` already changes a role after it was made (its `stock`). `byNameOnly` marks a right nobody gets by default (0216).
@@ -36,10 +36,13 @@ Billing, 30.00 a day, 14 days, week 1 billed and issued before the first of two 
 
 ## Controls
 Nineteen of its own, each run red and restored (`test/evidence/UNIT-EXCHANGE-1.expected-red.json`). First round: `ue1-right-by-default`, `ue1-taken-said-free`, `ue1-exchange-without-stock`, `ue1-first-not-brought-back`, `ue1-first-still-shown-out`, `ue1-other-unit-not-reviewed`, `ue1-unit-named-without-right`. After the review: `ue1-return-without-stock`, `ue1-out-leg-not-compared`, `ue1-back-leg-not-compared`, `ue1-back-before-out`, `ue1-other-item-unlocked`, `ue1-late-exchange-now`, `ue1-cancelled-record-exchanged`, `ue1-record-names-unseen-unit`, `ue1-stopped-keeps-stock`, `ue1-stated-time-not-asked`, `ue1-overdue-not-said`, `ue1-older-runtime-reads-it`.
-Older controls whose production text moved to 0248 or to a new line were re-pointed; none was weakened.
+Nineteen older ones whose text moved were re-pointed, none weakened, and each run red and restored here: `booking-workflow-hold-grant`, `steward`, `swap-target-company`, `booking-live-owner-check`, `booking-state-limit-enforced`, `booking-state-limit-after-receipt`, `booking-class-place-command`, `allocation-other-company-resource`, `unit-stock-pairing`, `unit-stock-company`, `unit-stock-one-connection`, `unit-stock-owner-company`, `unit-stock-transfer-alone`, `unit-stock-review-binding`, `unit-stock-review-reread`, `unit-stock-instant-compared`, `unit-stock-stale-review`, `wf1-g1-posting-stock-before-staff-session`, `booking-blocked-snapshot`. Also `bs1-exchange-billed-twice`.
 
 ## Gates (sandbox PostgreSQL 16, Chromium, Node 22.22.2)
-The final run on the merged tree is in progress; the counts are written when it ends.
+- PostgreSQL: 86 files, 632 tests: 629 passed, 0 failed, 3 skipped (`booking-serving`: they need the older released programs). New: `unit-exchange` 19, `unit-exchange-books` 1, `owner-clicks-unit-exchange` 1 (a browser, one owner, start to end). Added to: `billing-exchange` 1, `stock-tracking-units` 3. The others are the booking, stock, line stock, put-back, linked step, write fence, reconciliation and billing neighbours. 65 of the files ran on the tree with the review's fixes; the booking and older unit-stock ones ran on `1343c838f`, and since then only the stop in Customize and the words of the review page changed.
+- Unit, architecture, compiler, integration and agent: 407 files, 5,067 tests, run once before the review: six reds need real Docker or a user that is not root (as every lane records), one hit a 90 s limit under load and passes alone, and three were real or the base's; all three pass now. The files touched ran again on the last tree: 177 tests, 176 passed, the one red is of those six.
+- Type check, production build (`tsconfig.build.json`), eslint and prettier: clean. `regen-shared --check` current. Snapshot of the schema: 248 migrations; the full replay snapshot comes out unchanged.
+- One slip of 100 lines (`test/performance/booked-stock-lines.ts`): 1.47 s beside one unit that is out, 1.82 s beside 1,000 (1.40 s and 1.86 s before).
 
 ## Not verified
 Full CI and hosted times. A real model call.
