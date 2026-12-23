@@ -1,4 +1,4 @@
-// postgres-suite: postgres-3 (estimate 150 s)
+// postgres-suite: postgres-302 (estimate 150 s)
 /**
  * PAIRS-1: pairs whose design reads differently by which part came first,
  * pressed on PostgreSQL. Two of them behave the same. The third is a gap that
