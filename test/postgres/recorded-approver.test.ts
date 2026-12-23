@@ -1,4 +1,4 @@
-// postgres-suite: postgres-275 (estimate 240 s)
+// postgres-suite: postgres-275 (estimate 400 s)
 /**
  * READ-RIGHT-1, review round 2: a company that once named an approver who may
  * not read what they approve can still change its application. Seven changes go
