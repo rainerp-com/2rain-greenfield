@@ -16,3 +16,6 @@ If the fault does not reproduce, stop and say so with the test that shows it.
 Also look for the same hole beside it (a stage billed, a unit's rent, a freight line, an expense) and list what you find with a reproduction; fix it here only when it is the same guard.
 NUMBERS: no migration expected; if one is needed 0276. New PostgreSQL files: pack-postgres-shards, then regen-shared.
 Push early and often to packet/BILLED-CHARGE-1. Push the code alone as `fix(BILLED-CHARGE-1): code final`; the review starts there. Then gates, controls red, record (at most 80 lines). No PR, never main, never force.
+
+## Ruling after code review round 1 (ACCEPT at 264699060, 21:25Z)
+Two small corrections in this same round, no new review: (1) refuse a stage move only when the record LEAVES a billed stage (a billed delivery at "Filed" may go on to "Stored"), with a test and a control for the stage rule; (2) name in the record that the customer's answer on a link (`platform.contact_decide`) moves a stage past this guard: open, a packet of its own. Then gates, your controls and the neighbouring suites, fill the record, push. A type taken off Collect and added back later: name it as a follow-up COLLECT-READD-1.
