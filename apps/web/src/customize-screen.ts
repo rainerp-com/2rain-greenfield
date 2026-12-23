@@ -126,6 +126,11 @@ import {
   type SlotStockTarget,
 } from '../../../packages/customization/src/booking-slot-stock.js';
 import {
+  draftSlotCorrections,
+  slotCorrectionsSentence,
+  type SlotCorrectionsTarget,
+} from '../../../packages/customization/src/booking-slot-corrections.js';
+import {
   draftSlotDates,
   slotDatesWords,
   type SlotDatesTarget,
@@ -328,6 +333,7 @@ interface CustomizationTargets {
   readonly bookingSlotPeriods?: ServiceTargets['bookingSlotPeriods'];
   readonly bookingSlotExchange?: ServiceTargets['bookingSlotExchange'];
   readonly bookingSlotDates?: ServiceTargets['bookingSlotDates'];
+  readonly bookingSlotCorrections?: ServiceTargets['bookingSlotCorrections'];
   readonly bookableResources?: ServiceTargets['bookableResources'];
   readonly bookingOwners?: ServiceTargets['bookingOwners'];
   readonly workLogs?: ServiceTargets['workLogs'];
@@ -1578,6 +1584,27 @@ export async function renderCustomizeScreen(
               actor,
             ),
           );
+        if (
+          submission.kind === 'addBookingSlotTasks' &&
+          submission.correctionsAction
+        )
+          return drafted(
+            await service.draft(
+              draftSlotCorrections(
+                (await loadTargets()).bookingSlotCorrections ?? [],
+                {
+                  action:
+                    submission.correctionsAction === 'stopCorrections'
+                      ? 'stopCorrections'
+                      : 'allowCorrections',
+                  slotId: String(submission.slotId ?? ''),
+                },
+              ),
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
         if (submission.kind === 'addBookingSlotTasks' && submission.datesAction)
           return drafted(
             await service.draft(
@@ -2590,6 +2617,7 @@ function overviewGroups(
         bookingSlotPeriodForms(targets.bookingSlotPeriods ?? []),
         bookingSlotExchangeForms(targets.bookingSlotExchange ?? []),
         bookingSlotDatesForms(targets.bookingSlotDates ?? []),
+        bookingSlotCorrectionsForms(targets.bookingSlotCorrections ?? []),
         bookingStatesForms(targets.bookingStates ?? []),
         resourceStatusForms(targets.bookingRules?.blocks ?? []),
         resourcePlanForms(targets.bookingRules?.blocks ?? []),
@@ -4289,6 +4317,14 @@ function describe(patch: PatchSummary): string {
         return choices.exchange
           ? 'The booked record can be exchanged for another'
           : 'The booked record can no longer be exchanged';
+      if (choices && 'dates' in choices)
+        return choices.dates
+          ? 'The dates of a booking can be changed on its page'
+          : 'The dates of a booking can no longer be changed on its page';
+      if (choices && 'corrections' in choices)
+        return choices.corrections
+          ? 'A recorded hand-over or return can be put right on its page'
+          : 'A recorded hand-over or return can no longer be put right on its page';
       return choices && 'stock' in choices
         ? choices.stock
           ? 'Hand over and Return move stock'
@@ -7359,6 +7395,40 @@ function bookingSlotExchangeForms(
             `Exchange ${name}`,
             slotExchangeSentence(t),
             'Review exchange',
+          );
+    })
+    .join('');
+}
+
+/** HIRE-CORRECT-1: whether what was recorded of a tracked role's hand-over or
+ * return can be put right on its page. */
+function bookingSlotCorrectionsForms(
+  targets: readonly SlotCorrectionsTarget[],
+): string {
+  return targets
+    .map((t) => {
+      const name = `${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}`;
+      const form = (
+        action: string,
+        legend: string,
+        words: string,
+        button: string,
+      ) =>
+        `<form method="post"><fieldset class="panel"><legend>${legend}</legend><p>${escapeHtml(words)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}"><input type="hidden" name="correctionsAction" value="${action}"><button>${button}</button></fieldset></form>`;
+      if (t.allowed)
+        return form(
+          'stopCorrections',
+          `Stop correcting hand-overs and returns of ${name}`,
+          'The three buttons go. What was corrected stays, and Hand over and Return work as before.',
+          'Review removal',
+        );
+      return t.problem
+        ? `<fieldset class="panel"><legend>Correct hand-overs and returns of ${name}</legend><p>${escapeHtml(t.problem)}</p></fieldset>`
+        : form(
+            'allowCorrections',
+            `Correct hand-overs and returns of ${name}`,
+            slotCorrectionsSentence(t),
+            'Review corrections',
           );
     })
     .join('');

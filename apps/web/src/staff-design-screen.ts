@@ -158,10 +158,12 @@ const TICKS = [...TIME_PRICE_UNITS.map(alsoControl), EACH_PERIOD_CONTROL];
 const EXCHANGE = 'designExchange';
 /** HIRE-CORRECT-1: a tick, posted only when it is on. */
 const DATES = 'designDates';
+const CORRECTIONS = 'designCorrections';
 export const DESIGN_CONTROLS: readonly string[] = [
   'designKind',
   EXCHANGE,
   DATES,
+  CORRECTIONS,
   ...TICKS,
   EARLY_START_CONTROL,
   ...CONTROLS.bookedRecord,
@@ -204,7 +206,7 @@ export function staffDesignChoice(
         !(kind === 'priceRule' && TICKS.includes(key) && form[key] === '1') &&
         !(
           kind === 'bookedRecord' &&
-          (key === EXCHANGE || key === DATES) &&
+          (key === EXCHANGE || key === DATES || key === CORRECTIONS) &&
           form[key] === '1'
         ),
     )
@@ -253,6 +255,7 @@ export function staffDesignChoice(
       ...(contract && { contract }),
       ...(form[EXCHANGE] && { exchange: true as const }),
       ...(form[DATES] && { dates: true as const }),
+      ...(form[CORRECTIONS] && { corrections: true as const }),
     };
   }
   const unit = value('designUnit');
@@ -347,6 +350,7 @@ export function staffDesignControls(
       ...(choice.contract ? staffContractControls(choice.contract) : []),
       ...(choice.exchange ? [[EXCHANGE, '1'] as const] : []),
       ...(choice.dates ? [[DATES, '1'] as const] : []),
+      ...(choice.corrections ? [[CORRECTIONS, '1'] as const] : []),
     ];
   const { invoice } = choice;
   return [

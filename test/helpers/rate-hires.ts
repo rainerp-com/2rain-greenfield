@@ -68,6 +68,8 @@ export interface HireRule {
   readonly fee?: string;
   /** UNIT-EXCHANGE-1: the booked one can be exchanged for another. */
   readonly exchange?: true;
+  /** HIRE-CORRECT-1: a hand-over or return can be put right on its page. */
+  readonly corrections?: true;
   /** Its price rule goes live in a release of its own, which `remake`
    * rolls back. Never for the first type, whose rule brings the invoice. */
   readonly later?: true;
@@ -180,6 +182,7 @@ async function openHires(
             customer: { target: NS + 'entity.party', label: 'Customer' },
             booked: { newLabel: type.tools },
             ...(type.exchange && { exchange: true as const }),
+            ...(type.corrections && { corrections: true as const }),
           }),
         );
         if (type.contracted) {
@@ -533,6 +536,18 @@ async function openHires(
         if (length !== null) await back(length);
         return Object.assign(back, { exchange });
       };
+      /** Hand over or Return of the booking as it is now, at the clock. */
+      const move = async (verb: 'start' | 'return') => {
+        const { rows } = await pool.query<{
+          bookingId: string;
+          revision: number;
+        }>(
+          `SELECT f.booking_id::text AS "bookingId",f.revision FROM platform.booking_commitments f
+             JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key) WHERE o.record_id=$1`,
+          [recordId],
+        );
+        return step(verb, { ...ref(rows[0]!), reason: null });
+      };
       /** Another agreed end, as the record's own form changes it. */
       const extend = async (days: number) => {
         const result = await world.invoke(`${type.local}_update`, {
@@ -739,6 +754,7 @@ async function openHires(
         unit,
         book,
         out,
+        move,
         startAt,
         refused,
         extend,

@@ -325,6 +325,52 @@ const bookingExchange = z.object({
   uses: z.array(z.object({ ...use, resourceId: z.string().nullable() })),
 });
 export type BookingExchange = z.infer<typeof bookingExchange>;
+/** HIRE-CORRECT-1: the last hand-over or return of a role's last booking, as
+ * it is recorded now, and the evidence a correction of it names. */
+const bookingRecorded = z.object({
+  slotId: z.string(),
+  bookingId: z.string(),
+  revision: z.number().int().positive(),
+  state: z.enum(['inUse', 'returned']),
+  resourceId: z.string().nullable(),
+  evidenceId: z.string(),
+  evidenceRevision: z.number().int().positive(),
+  handedOver: z.string(),
+  returned: z.string().nullable(),
+  /** The booked one was exchanged meanwhile: its hand-over stays. */
+  exchanged: z.boolean(),
+  /** The request that recorded its return: what that opened is found by it. */
+  pressed: z.string().nullable(),
+  /** A hand-over or return of it was put right before. */
+  changed: z.boolean(),
+  /** Who else had the same one while a correction can still reach; `by` only
+   * for a person who may read that record. */
+  others: z.array(
+    z.object({
+      start: z.string(),
+      end: z.string().optional(),
+      by: z.object({ entityId: z.string(), recordId: z.string() }).optional(),
+    }),
+  ),
+  agreed: z.object({ start: z.string(), end: z.string() }),
+});
+export type BookingRecorded = z.infer<typeof bookingRecorded>;
+/** HIRE-CORRECT-1: what stock says of a booking's unit, in the order it counts,
+ * and what the booking says of its use. */
+const bookingUnitStock = z.object({
+  bookingId: z.string(),
+  /** Something of it was corrected or taken back before. */
+  corrected: z.boolean(),
+  steps: z.array(z.object({ out: z.boolean(), at: z.string() })),
+  uses: z.array(
+    z.object({
+      evidenceId: z.string(),
+      start: z.string(),
+      end: z.string().nullable(),
+    }),
+  ),
+});
+export type BookingUnitStock = z.infer<typeof bookingUnitStock>;
 /** The same from a unit's side, beside its availability (0254). */
 export const UnitExchangesAnswer = z.object({
   zone: z.string().nullable().optional(),
@@ -351,6 +397,11 @@ export const BookingOwnerLiveSchema = z.object({
   bookings: z.array(liveBooking),
   /** Only when a booking of this record was exchanged, live or over. */
   exchanged: z.array(bookingExchange).optional(),
+  /** Only when a role may correct what was recorded (HIRE-CORRECT-1). */
+  corrections: z.array(bookingRecorded).optional(),
+  stock: z.array(bookingUnitStock).optional(),
+  /** The roles whose every hand-over was taken back. */
+  undone: z.array(z.string()).optional(),
 });
 
 /** BOOKING-SLOT-UI T1: the interval value a Task input binds whole. */

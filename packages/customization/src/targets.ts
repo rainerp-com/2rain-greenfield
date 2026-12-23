@@ -81,6 +81,10 @@ import {
   type SlotStockTarget,
 } from './booking-slot-stock.js';
 import {
+  slotCorrectionsTargets,
+  type SlotCorrectionsTarget,
+} from './booking-slot-corrections.js';
+import {
   slotDatesTargets,
   type SlotDatesTarget,
 } from './booking-slot-dates.js';
@@ -262,6 +266,9 @@ export interface CustomizationTargets {
   readonly bookingSlotExchange?: readonly SlotExchangeTarget[];
   /** HIRE-CORRECT-1: booking roles, and whether the page changes their dates. */
   readonly bookingSlotDates?: readonly SlotDatesTarget[];
+  /** HIRE-CORRECT-1: tracked roles, and whether what was recorded of a
+   * hand-over or return can be put right. */
+  readonly bookingSlotCorrections?: readonly SlotCorrectionsTarget[];
   /**
    * CROSS-RECORD-RULES §2.4: record types whose moves can wait for a linked
    * record: their moves and their links to record types with stages.
@@ -2055,6 +2062,7 @@ function formOffers(definition: unknown): {
   bookingSlotPeriods?: readonly SlotPeriodTarget[];
   bookingSlotExchange?: readonly SlotExchangeTarget[];
   bookingSlotDates?: readonly SlotDatesTarget[];
+  bookingSlotCorrections?: readonly SlotCorrectionsTarget[];
 } {
   // A catalog that cannot be read hides only its own forms, so the rest of
   // Customize still opens; the failure is logged, never silent, and the
@@ -2155,6 +2163,11 @@ function formOffers(definition: unknown): {
     () => slotExchangeTargets(definition),
     [],
   );
+  const bookingSlotCorrections = safe(
+    'booking role corrections',
+    () => slotCorrectionsTargets(definition),
+    [],
+  );
   const bookingSlotDates = safe(
     'booking role change of dates',
     () => slotDatesTargets(definition),
@@ -2171,6 +2184,7 @@ function formOffers(definition: unknown): {
     ...(bookingSlotPeriods.length ? { bookingSlotPeriods } : {}),
     ...(bookingSlotExchange.length ? { bookingSlotExchange } : {}),
     ...(bookingSlotDates.length ? { bookingSlotDates } : {}),
+    ...(bookingSlotCorrections.length ? { bookingSlotCorrections } : {}),
     ...(linkedSteps.length ? { linkedSteps } : {}),
     ...(removals.length ? { linkedStepRemovals: removals } : {}),
     ...(openedRecords.length ? { openedRecords } : {}),

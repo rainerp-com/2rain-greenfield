@@ -85,6 +85,10 @@ export const BOOKING_PLAN_OPERATION_READER = 132;
  * posts both units' transfers with it (migration 0254); an older one would
  * send the booking alone, which the pairing check refuses at commit. */
 export const BOOKING_EXCHANGE_OPERATION_READER = 163;
+/** HIRE-CORRECT-1: a correction of a hand-over or return that also corrects
+ * stock needs a runtime that posts its transfers with it; an older one would
+ * send the booking alone, which the pairing check refuses at commit. */
+export const BOOKING_CORRECTION_OPERATION_READER = 205;
 /** The commands a state limit applies to; Cancel is never limited (C1). */
 export const BOOKING_LIMITED_COMMANDS: readonly string[] = Object.freeze([
   'hold',
@@ -153,6 +157,18 @@ export function hasStockedExchange(value: unknown): boolean {
       record(op) &&
       record(op.booking) &&
       op.booking.operation === 'swap' &&
+      op.booking.stock !== undefined,
+  );
+}
+
+/** HIRE-CORRECT-1: any that corrects what was recorded of a stocked unit. */
+export function hasStockedCorrection(value: unknown): boolean {
+  if (!record(value) || !Array.isArray(value.operations)) return false;
+  return (value.operations as unknown[]).some(
+    (op) =>
+      record(op) &&
+      record(op.booking) &&
+      op.booking.operation === 'correctActuals' &&
       op.booking.stock !== undefined,
   );
 }
@@ -838,11 +854,13 @@ export function bookingDeclarationProblem(
             : undefined;
         if (
           b.kind !== 'unit' ||
-          !['start', 'return', 'swap'].includes(b.operation) ||
+          !['start', 'return', 'swap', 'correctActuals'].includes(
+            b.operation,
+          ) ||
           !block ||
           !('custody' in block) ||
           block.custody.slotId !== b.slotId ||
-          (b.operation !== 'swap' &&
+          (['start', 'return'].includes(b.operation) &&
             block.custody[b.operation === 'start' ? 'out' : 'back'] !==
               operation.operationId)
         )

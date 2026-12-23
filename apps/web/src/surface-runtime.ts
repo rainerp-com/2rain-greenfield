@@ -5061,6 +5061,8 @@ export function renderReadyPage(
       over.push(
         `<tr>${readyCell('Record', `<a href="${escapeHtml(links.record(row.recordId))}">${escapeHtml(row.name)}</a>`)}${readyCell('Customer', escapeHtml(row.customer))}${readyCell('Billed so far, before tax', escapeHtml(`${charge.currency} ${moneyText(charge.billed)}`))}${readyCell('What is too much', escapeHtml(charge.overBilled.join(' ')))}</tr>`,
       );
+    if (charge.byHand)
+      left.push(`<tr>${cells(row, charge, charge.byHand.join(' '))}</tr>`);
     if (charge.due?.outdated)
       left.push(
         `<tr>${cells(row, charge, 'Its draft invoice was made before a correction and is not owed as it stands. Open the record and generate its charges there before anybody issues it.')}</tr>`,
@@ -5435,7 +5437,7 @@ async function chargeSoFarPanel(
     charge.status === 'refused'
       ? `<p>No figure can be shown. ${escapeHtml(charge.reason)}</p>`
       : `<table><tbody><tr><th scope="row">Already on an invoice, drafts included</th><td>${escapeHtml(`${charge.currency} ${charge.billed}`)}</td></tr><tr><th scope="row">Not yet billed</th><td>${escapeHtml(`${charge.currency} ${charge.unbilled}`)}</td></tr><tr><th scope="row">Charge so far</th><td><strong>${escapeHtml(`${charge.currency} ${charge.total}`)}</strong></td></tr></tbody></table>` +
-        (charge.overBilled ?? [])
+        [...(charge.overBilled ?? []), ...(charge.byHand ?? [])]
           .map(
             (words) =>
               `<p role="note"><strong>${escapeHtml(words)}</strong></p>`,

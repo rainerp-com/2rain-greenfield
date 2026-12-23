@@ -88,11 +88,15 @@ interface TrackedRole {
   readonly back: Row;
   /** UNIT-EXCHANGE-1: its Exchange, which then moves the stock of both. */
   readonly exchange?: Row;
+  /** HIRE-CORRECT-1: its correction, which then puts stock right too. */
+  readonly correction?: Row;
 }
 const bookingOf = (op: Row) => op.booking as Row | undefined;
 /** The operations of a role that move stock when it is linked. */
 const movers = (role: TrackedRole) =>
-  [role.start, role.back, role.exchange].filter((op) => op !== undefined);
+  [role.start, role.back, role.exchange, role.correction].filter(
+    (op) => op !== undefined,
+  );
 /** Every tracked role of single records: its Hand over and its Return. */
 function trackedRoles(source: unknown): TrackedRole[] {
   const ops = rows(source, 'operations').filter(
@@ -116,6 +120,11 @@ function trackedRoles(source: unknown): TrackedRole[] {
           bookingOf(op)!.slotId === b.slotId &&
           bookingOf(op)!.operation === 'swap',
       );
+      const correction = ops.find(
+        (op) =>
+          bookingOf(op)!.slotId === b.slotId &&
+          bookingOf(op)!.operation === 'correctActuals',
+      );
       return back
         ? [
             {
@@ -125,6 +134,7 @@ function trackedRoles(source: unknown): TrackedRole[] {
               start,
               back,
               ...(exchange && { exchange }),
+              ...(correction && { correction }),
             },
           ]
         : [];

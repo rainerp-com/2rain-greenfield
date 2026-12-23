@@ -22,6 +22,7 @@ import {
   hasBillingTiming,
   type BillingEvidenceQuery,
 } from '../../canonical-model/src/billing.js';
+import type { PlannedUse } from '../../canonical-model/src/billing-running-charge.js';
 import {
   engagementsWithUse,
   SERVICE_USE_EARLIEST,
@@ -300,20 +301,39 @@ export interface PlannedDates {
   readonly record: Readonly<Record<string, string>>;
   /** The booked time, for a rule that bills from hand-over to return. */
   readonly booked: { readonly start: string; readonly end: string } | null;
+  /** The last use as a correction would leave it; null when none is left. */
+  readonly use?: PlannedUse | null;
 }
 export async function billingPlannedPrice(
   pool: Pool,
   request: ReadModelRequest,
   planned: PlannedDates,
-): Promise<{ readonly currency: string; readonly cents: string }> {
-  const answer: { cents?: string; currency?: string } = {};
+): Promise<{
+  readonly currency: string;
+  readonly cents: string;
+  /** Its lines that stand on issued invoices. */
+  readonly issued: readonly {
+    readonly lineId: string;
+    readonly cents: string;
+  }[];
+}> {
+  const answer: PlannedAnswer = { issued: [] };
   await reviewService(pool, request, undefined, undefined, {
     ...planned,
     answer,
   });
   if (answer.cents === undefined || answer.currency === undefined)
     throw new Error('Unbound billing quote');
-  return { cents: answer.cents, currency: answer.currency };
+  return {
+    cents: answer.cents,
+    currency: answer.currency,
+    issued: answer.issued,
+  };
+}
+interface PlannedAnswer {
+  cents?: string;
+  currency?: string;
+  issued: readonly { readonly lineId: string; readonly cents: string }[];
 }
 
 async function reviewService(
@@ -324,7 +344,7 @@ async function reviewService(
    * were worked out from, so a refusal names it. Never part of the evidence. */
   issuedFrom?: string,
   planned?: PlannedDates & {
-    readonly answer: { cents?: string; currency?: string };
+    readonly answer: PlannedAnswer;
   },
 ): Promise<BillingServiceReview> {
   {
@@ -569,6 +589,12 @@ async function reviewService(
           hasBillingServiceTerm(plan) && { pricedAt: prices.pricedAt }),
       });
     if (planned) {
+      const billed = await billedCoverageOf(pool, view, [
+        company,
+        row.entityId,
+        row.recordId,
+        p.id,
+      ]);
       const { cents } = await plannedPrice(
         { view, gateway },
         plan,
@@ -581,16 +607,11 @@ async function reviewService(
         }),
         row,
         billingEvidenceQuery(b.arrearsSource) ?? null,
-        planned.booked,
-        pricesOfBilled(
-          await billedCoverageOf(pool, view, [
-            company,
-            row.entityId,
-            row.recordId,
-            p.id,
-          ]),
-          customerId,
-        ),
+        planned,
+        pricesOfBilled(billed, customerId),
+      );
+      planned.answer.issued = billed.lines.filter(
+        (line) => line.issued && !line.released,
       );
       planned.answer.currency = p.currency;
       planned.answer.cents = cents;
@@ -1059,11 +1080,17 @@ async function plannedPrice(
   ) => BillingQuoteEvidence,
   row: SemanticRecordDto,
   source: BillingEvidenceQuery | null,
-  booked: PlannedDates['booked'],
+  { booked, use: corrected }: Pick<PlannedDates, 'booked' | 'use'>,
   billed: ReturnType<typeof pricesOfBilled>,
 ): Promise<{ readonly cents: string }> {
+  // It never was out: nothing of a rule that bills by use is owed.
+  if (source && corrected === null) return { cents: '0' };
   const first = evidenceAt(billed ?? undefined, SERVICE_USE_EARLIEST);
-  const until = source ? booked?.end : first.serviceEnd;
+  const until = !source
+    ? first.serviceEnd
+    : corrected?.end && booked && corrected.end > booked.end
+      ? corrected.end
+      : booked?.end;
   if (typeof until !== 'string')
     throw new BillingReviewRefusal(
       'billing.endNotAgreed',
@@ -1084,14 +1111,26 @@ async function plannedPrice(
       readonly start: string;
       readonly end: string | null;
     }) => leg.end ?? (leg.start > until ? leg.start : until);
+    const last = begun?.legs.reduce((a, b) => (a.start > b.start ? a : b));
+    // Down time that the return ended ends when it is said to end now.
+    const moved = <T extends { readonly end: string | null }>(one: T) =>
+      corrected && last && one.end === last.end && last.end !== null
+        ? { ...one, end: corrected.end }
+        : one;
     const planned = begun
       ? snapshot.engagements.map((e) =>
           e.id === begun.id
             ? {
                 ...e,
-                agreedEnd: until,
-                legs: e.legs.map((leg) => ({ ...leg, end: ends(leg) })),
-                pauses: e.pauses.map((p) => ({ ...p, end: ends(p) })),
+                agreedEnd: booked.end,
+                legs: e.legs
+                  .map((leg) =>
+                    corrected && leg === last ? { ...leg, ...corrected } : leg,
+                  )
+                  .map((leg) => ({ ...leg, end: ends(leg) })),
+                pauses: e.pauses
+                  .map(moved)
+                  .map((p) => ({ ...p, end: ends(p) })),
               }
             : e,
         )

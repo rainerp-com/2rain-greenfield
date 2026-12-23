@@ -42,6 +42,7 @@ import {
 } from './opened-record.js';
 import { draftSlotPeriod } from './booking-slot-period.js';
 import { draftSlotStock } from './booking-slot-stock.js';
+import { draftSlotCorrections } from './booking-slot-corrections.js';
 import { draftSlotDates } from './booking-slot-dates.js';
 import { draftSlotExchange } from './booking-slot-exchange.js';
 import { draftBookingSlotTasksChoice } from './booking-slot-tasks-draft.js';
@@ -790,6 +791,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Booking roles whose dates a person could change on the page of the record that books (addBookingSlotTasks with action allowDates or stopDates): the date-and-time fields of that record that can follow (dates), the two that should (suggested), what is allowed today (allowed), and why it cannot be allowed as the app is now (problem):',
           ...targets.bookingSlotDates.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.bookingSlotCorrections?.length
+      ? [
+          'Booking roles that track hand-over and return, for putting right what was recorded of one (addBookingSlotTasks with action allowCorrections or stopCorrections): whether it can be corrected today (allowed), how many days back (days), the right it asks (right), whether it moves stock (movesStock), and why it cannot be allowed as the app is now (problem):',
+          ...targets.bookingSlotCorrections.map((o) => JSON.stringify(o)),
         ]
       : []),
     ...(targets.timelines?.length
@@ -2367,6 +2374,13 @@ function convertMember(
         setting.action === 'stopExchange'
       )
         return [draftSlotExchange(local().bookingSlotExchange ?? [], setting)];
+      if (
+        setting.action === 'allowCorrections' ||
+        setting.action === 'stopCorrections'
+      )
+        return [
+          draftSlotCorrections(local().bookingSlotCorrections ?? [], setting),
+        ];
       if (setting.action === 'allowDates' || setting.action === 'stopDates')
         return [draftSlotDates(local().bookingSlotDates ?? [], setting)];
       return setting.action === 'add'

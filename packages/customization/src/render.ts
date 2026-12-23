@@ -48,6 +48,10 @@ import {
   storedActionSentence,
   storedStepPlace,
 } from './step-list-words.js';
+import {
+  slotCorrectionsSentence,
+  slotCorrectionsTargets,
+} from './booking-slot-corrections.js';
 import { slotDatesTargets, slotDatesWords } from './booking-slot-dates.js';
 import {
   slotExchangeSentence,
@@ -702,6 +706,8 @@ export function renderReleaseDiff(input: {
   for (const sentence of unitStockSentences(from, to)) lines.push(sentence);
   for (const sentence of slotExchangeSentences(from, to)) lines.push(sentence);
   for (const sentence of slotDatesSentences(from, to)) lines.push(sentence);
+  for (const sentence of slotCorrectionsSentences(from, to))
+    lines.push(sentence);
   // BOM-3a: lines that can contain another list (declareStructure).
   for (const sentence of structureSentences(from, to)) lines.push(sentence);
   // BOM-5: lines that count toward stock planning (declareItemFlow).
@@ -3709,6 +3715,30 @@ function unitStockSentences(from: DiffDefinition, to: DiffDefinition) {
       );
     }
   return out;
+}
+
+/** HIRE-CORRECT-1: what was recorded of a role's hand-overs and returns can now
+ * be put right, or no longer; the approver reads the form's own sentence. */
+function slotCorrectionsSentences(from: DiffDefinition, to: DiffDefinition) {
+  const allowed = (def: DiffDefinition) =>
+    new Map(
+      slotCorrectionsTargets(def)
+        .filter((t) => t.allowed)
+        .map((t) => [t.slotId, t]),
+    );
+  const [before, after] = [allowed(from), allowed(to)];
+  return [
+    ...[...after].flatMap(([slotId, t]) =>
+      before.has(slotId) ? [] : [slotCorrectionsSentence(t)],
+    ),
+    ...[...before].flatMap(([slotId, t]) =>
+      after.has(slotId)
+        ? []
+        : [
+            `What was recorded of the hand-overs and returns of “${t.role}” on a ${t.ownerLabel} can no longer be put right on its page. What was corrected stays.`,
+          ],
+    ),
+  ];
 }
 
 /** UNIT-EXCHANGE-1: a booking role whose booked record can now be exchanged, or

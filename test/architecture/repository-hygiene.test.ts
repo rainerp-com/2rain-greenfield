@@ -193,6 +193,8 @@ const suiteDefinitions = [
       'test/unit/g16-linked-reads.test.ts',
       'test/unit/guard-move-customize.test.ts',
       'test/unit/hire-correct-customize.test.ts',
+      'test/unit/hire-correct-put-right.test.ts',
+      'test/unit/hire-correct-stock.test.ts',
       'test/unit/hold-edit.test.ts',
       'test/unit/hold-writers.test.ts',
       'test/unit/import-profile.test.ts',

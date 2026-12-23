@@ -28,6 +28,12 @@ import {
 } from '../../../packages/runtime/src/file-read.js';
 import { dateTimeBindings } from './date-time-field.js';
 import type { SurfaceComposition } from '../../../packages/canonical-model/src/index.js';
+import {
+  correctionReview,
+  recordedWhen,
+  recordStage,
+  type CorrectionReview,
+} from './booking-correction-review.js';
 import { opensSentence, stateLabelFromId } from './linked-step-review.js';
 import {
   BOOKING_LIMITED_COMMANDS,
@@ -159,6 +165,7 @@ import {
   shownInterval,
   slotBinding,
   statableMove,
+  type StatableMove,
   attentionState,
   cautionSentence,
   handOverCaution,
@@ -3910,6 +3917,8 @@ interface TaskSession {
     /** HIRE-CORRECT-1: what a change of dates does, as it was shown, and
      * whether the record's own dates follow. */
     readonly dates?: DatesReview;
+    /** HIRE-CORRECT-1: what a correction of a hand-over or a return does. */
+    readonly correction?: CorrectionReview;
     /** BOOKING-TIMES-1: the one instant the booking and its stock take, and
      * the words it was confirmed in. */
     readonly when?: { readonly instant: string | null; readonly words: string };
@@ -5533,7 +5542,13 @@ async function submitTaskStage(
           current.action.presentation.task,
           current.prepared.presentation,
         )
-      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}${current.prepared?.when ? `<p class="composition-task-booking" data-task-when>${h(current.prepared.when.words)}</p>` : ''}${(current.prepared?.exchange ?? []).map((line) => `<p class="composition-task-booking" data-task-exchange>${h(line)}</p>`).join('')}${(current.prepared?.dates?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-dates>${h(line)}</p>`).join('')}${(current.prepared?.stock?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-stock>${h(line)}</p>`).join('')}${periodReview()}<dl class="composition-reviewed-inputs">${sourcesReview()}${headerInputs.map((input) => `<div><dt>${h(input.label)}</dt><dd${current.prepared?.shown?.[input.inputId] !== undefined ? ' data-task-reviewed' : ''}>${h(current.prepared?.shown?.[input.inputId] ?? (input.type === 'interval' ? shownInterval(current.inputs[input.inputId] ?? '', bookingZone(current.data)) : shownInput(input, displayInputs[input.inputId] ?? '')))}</dd></div>`).join('')}</dl>${previewRows(figures)}`;
+      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}${current.prepared?.when ? `<p class="composition-task-booking" data-task-when>${h(current.prepared.when.words)}</p>` : ''}${(current.prepared?.exchange ?? []).map((line) => `<p class="composition-task-booking" data-task-exchange>${h(line)}</p>`).join('')}${(current.prepared?.dates?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-dates>${h(line)}</p>`).join('')}${(current.prepared?.correction?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-correction>${h(line)}</p>`).join('')}${(current.prepared?.stock?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-stock>${h(line)}</p>`).join('')}${periodReview()}<dl class="composition-reviewed-inputs">${sourcesReview()}${headerInputs
+          .filter((input) => input.inputId !== move?.inputId)
+          .map(
+            (input) =>
+              `<div><dt>${h(input.label)}</dt><dd${current.prepared?.shown?.[input.inputId] !== undefined ? ' data-task-reviewed' : ''}>${h(current.prepared?.shown?.[input.inputId] ?? (input.type === 'interval' ? shownInterval(current.inputs[input.inputId] ?? '', bookingZone(current.data)) : shownInput(input, displayInputs[input.inputId] ?? '')))}</dd></div>`,
+          )
+          .join('')}</dl>${previewRows(figures)}`;
   const confirmLabel = () => {
     const declared =
       current.action.presentation?.task?.confirmation.confirmLabel;
@@ -5814,6 +5829,7 @@ async function submitTaskStage(
     current.prepared = null;
     const collected: Record<string, string> = {};
     for (const input of headerInputs) {
+      if (input.inputId === move?.inputId) continue;
       const presentation = input.presentation;
       let value = submittedInput(submission, input.inputId);
       if (presentation?.kind === 'derived') {
@@ -5905,8 +5921,14 @@ async function submitTaskStage(
       );
       if (outcome.kind === 'value') statedAt = outcome.instant;
       else if (outcome.kind === 'problem') whenProblem = outcome.problem;
+      // HIRE-CORRECT-1: the moment is what this Task is for.
+      if (move.inputId) {
+        if (outcome.kind === 'empty') whenProblem = 'Enter when it really was.';
+        collected[move.inputId] = statedAt ?? '';
+      }
       // Said before the engine does: a time already past needs its note.
       if (
+        !move.inputId &&
         statedAt &&
         !collected[move.noteInputId] &&
         Date.parse(statedAt) < Date.now()
@@ -6228,6 +6250,51 @@ async function submitTaskStage(
           () =>
             `<div role="alert" data-task-review-refusal><p>${h(dates.refusal)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>${back}`,
         );
+      const correction = await correctionReview(
+        view,
+        current.action,
+        current.data.bookings,
+        current.data.record,
+        current.data.scope,
+        statedAt,
+        {
+          invoke: (v, request) => gateways.queryGateway.invoke(v, request),
+          operationGateway: gateways.operationGateway,
+          isText: (fieldId) =>
+            presentedField(view, fieldId)?.kind === 'textFieldType',
+          typeLabel: (entityId) => resourceLabel(view, entityId),
+          owner: ownerLabel(surface),
+          stage: recordStage(view, current.data.record),
+          forDates: gateways.chargesSoFar?.forDates?.bind(null, view),
+        },
+      ).catch((failure: unknown) => ({
+        refusal:
+          bookingRefusal(
+            bookingCode(failure) ?? '',
+            '',
+            {
+              unit: 'The unit',
+              owner: ownerLabel(surface),
+              role: 'booking',
+              zone: bookingZone(current.data),
+              pinnedDeadline: null,
+              verb: bookingVerbWords('correctActuals'),
+              handedOverAt: null,
+              states: null,
+            },
+            Date.now(),
+          )?.sentence ??
+          'What this changes could not be read just now. Nothing was changed. Try again.',
+      }));
+      if (generation !== current.preparation || current.confirmed)
+        return taskDocument(() =>
+          compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
+        );
+      if (correction && 'refusal' in correction)
+        return taskDocument(
+          () =>
+            `<div role="alert" data-task-review-refusal><p>${h(correction.refusal)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>${back}`,
+        );
       const stock = await stockReview(
         view,
         current.action,
@@ -6415,6 +6482,7 @@ async function submitTaskStage(
         ...(stock ? { stock } : {}),
         ...(exchange ? { exchange: exchange.lines } : {}),
         ...(dates ? { dates } : {}),
+        ...(correction ? { correction } : {}),
         ...(move
           ? {
               when: {
@@ -6617,9 +6685,16 @@ async function submitTaskStage(
           ...(object.arguments as Record<string, ImmutableJsonValue>),
           ...dates.arguments,
         };
+      // HIRE-CORRECT-1: the stock a correction puts right, as it was shown.
+      const correction = current.prepared?.correction;
+      if (correction)
+        object.arguments = {
+          ...(object.arguments as Record<string, ImmutableJsonValue>),
+          ...correction.arguments,
+        };
       // BOOKING-TIMES-1: the instant that was shown, for this move alone.
       const statedAt = current.prepared?.when?.instant;
-      if (statedAt && move?.stepId === step.stepId)
+      if (statedAt && move?.stepId === step.stepId && !move.inputId)
         object.arguments = {
           ...(object.arguments as Record<string, ImmutableJsonValue>),
           effectiveAt: statedAt,
@@ -7278,7 +7353,9 @@ async function submitTaskStage(
       if (takes) focusTaken = true;
       return takes;
     };
-    const controls = ordered(headerInputs).map((input) => {
+    const controls = ordered(
+      headerInputs.filter((input) => input.inputId !== move?.inputId),
+    ).map((input) => {
       const presentation = input.presentation;
       const problem = fieldErrors.get(input.inputId);
       const takesFocus = presentation?.kind !== 'derived' && focus(problem);
@@ -7376,7 +7453,13 @@ async function submitTaskStage(
       controls.unshift(
         renderWhenInput(
           move.operation,
-          current.when ?? { at: '', offset: '' },
+          current.when ??
+            // HIRE-CORRECT-1: until the person types, what is recorded.
+            recordedWhen(
+              move.operation,
+              current.action,
+              (renderData ?? current.data).bookings,
+            ),
           bookingZone(current.data),
           whenProblem,
           focus(whenProblem),
@@ -7469,7 +7552,7 @@ function referenceOptions(
 
 /** BOOKING-TIMES-1: one optional time, the zone named under it. */
 function renderWhenInput(
-  operation: 'start' | 'return' | 'swap',
+  operation: StatableMove['operation'],
   typed: { readonly at: string; readonly offset: string },
   zone: string | null,
   problem: string,
@@ -7479,7 +7562,10 @@ function renderWhenInput(
     start: 'When it was handed over',
     return: 'When it came back',
     swap: 'When they were exchanged',
+    correctStart: 'When it was really handed over',
+    correctEnd: 'When it really came back',
   }[operation];
+  const corrects = operation === 'correctStart' || operation === 'correctEnd';
   const errorId = `${WHEN_AT}-error`;
   const offsets = repeatedOffsets(typed.at, zone);
   const invalid = problem
@@ -7488,7 +7574,7 @@ function renderWhenInput(
   const which = offsets.length
     ? `<label class="field">Which ${h(typed.at.slice(11, 16))}?<select name="${WHEN_OFFSET}" required><option value="">Choose the offset</option>${offsets.map((o) => `<option value="${String(o)}"${typed.offset === String(o) ? ' selected' : ''}>${h(offsetLabel(o))}</option>`).join('')}</select></label>`
     : '';
-  return `<div class="composition-input" data-task-when-input${problem ? ' data-task-when-refused' : ''}><label class="field">${h(label)}<input type="datetime-local" step="60" name="${WHEN_AT}" value="${h(typed.at)}"${invalid}></label>${problem ? `<small class="field-error" id="${errorId}">${h(problem)}</small>` : ''}${which}<small class="form-hint">Leave this empty if it happens now.${zone ? ` Times are in ${h(zone)}, the business calendar.` : ''} An earlier time needs a note.</small></div>`;
+  return `<div class="composition-input" data-task-when-input${problem ? ' data-task-when-refused' : ''}><label class="field">${h(label)}<input type="datetime-local" step="60" name="${WHEN_AT}" value="${h(typed.at)}"${invalid}></label>${problem ? `<small class="field-error" id="${errorId}">${h(problem)}</small>` : ''}${which}<small class="form-hint">${corrects ? 'What is recorded now is filled in; change it.' : 'Leave this empty if it happens now.'}${zone ? ` Times are in ${h(zone)}, the business calendar.` : ''}${corrects ? '' : ' An earlier time needs a note.'}</small></div>`;
 }
 
 /** T1's control. */

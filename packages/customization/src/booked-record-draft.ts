@@ -11,6 +11,7 @@ import {
 import {
   bookableResourceTargets,
   bookingOwnerTargets,
+  DEFAULT_CORRECTION_AGE_DAYS,
   draftBookableResource,
   draftBookingSlot,
 } from './booking-slot.js';
@@ -34,6 +35,10 @@ import {
   slotExchangeMember,
   slotExchangeSentence,
 } from './booking-slot-exchange.js';
+import {
+  slotCorrectionsMember,
+  slotCorrectionsSentence,
+} from './booking-slot-corrections.js';
 import { slotDatesMember, slotDatesSentence } from './booking-slot-dates.js';
 import { allowsExchange } from './stocked-booking-draft.js';
 import { openDocument } from './linked-document-draft.js';
@@ -104,6 +109,9 @@ export interface BookedRecordChoice {
   /** HIRE-CORRECT-1: the dates of a booking can be changed on its page, and
    * the record's own two dates with them. */
   readonly dates?: true;
+  /** HIRE-CORRECT-1: what was recorded of a hand-over or return can be put
+   * right on its page. */
+  readonly corrections?: true;
 }
 
 export interface BookedApproval {
@@ -555,6 +563,7 @@ export function draftBookedRecord(
     // After the stock link: an exchange moves what the hand-over moves.
     ...(choice.exchange ? [slotExchangeMember(slot.slotId, true)] : []),
     ...(choice.dates ? [slotDatesMember(slot.slotId, ownDates(entity))] : []),
+    ...(choice.corrections ? [slotCorrectionsMember(slot.slotId, true)] : []),
     ...(choice.stages
       ? stageMembers(before, entity, label, slot, choice.approval)
       : []),
@@ -1026,6 +1035,11 @@ function sameChange(
   }
 }
 
+/** Whether a member lets a hand-over or return be put right. */
+const putsRight = (member: { readonly kind: string }) =>
+  member.kind === 'addBookingSlotTasks' &&
+  !!(member as { choices?: { corrections?: unknown } }).choices?.corrections;
+
 /** Whether a member lets the dates of a booking be changed. */
 const changesDates = (member: { readonly kind: string }) =>
   member.kind === 'addBookingSlotTasks' &&
@@ -1099,6 +1113,7 @@ export function matchesBookedRecord(
         ...(contract && { contract }),
         ...(exchange && { exchange: true as const }),
         ...(members.some(changesDates) && { dates: true as const }),
+        ...(members.some(putsRight) && { corrections: true as const }),
       },
       contractConsentRevision(members) ?? undefined,
     ),
@@ -1232,6 +1247,18 @@ export function bookedRecordSentences(
             ownerLabel: label,
             resourceLabel: booked,
             follows: ['Starts at', 'Ends at'],
+          }),
+        ]
+      : []),
+    ...(choice.corrections
+      ? [
+          slotCorrectionsSentence({
+            role: booked,
+            ownerLabel: label,
+            resourceLabel: booked,
+            days: DEFAULT_CORRECTION_AGE_DAYS,
+            right: `Correct ${label} hand-overs and returns`,
+            ...(choice.stock && { movesStock: true as const }),
           }),
         ]
       : []),

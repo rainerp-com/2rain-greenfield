@@ -38,6 +38,9 @@ export type ChargeSoFar =
       /** BILL-AT-CAP-1: more is billed than the time until now costs, in
        * words with the amount, for each rule of which that is so. */
       readonly overBilled?: readonly string[];
+      /** HIRE-CORRECT-1: what was credited and is owed again, which no charge
+       * bills by itself, in words with the amount a person has to bill. */
+      readonly byHand?: readonly string[];
       /** What "Ready to bill" says beside the amount, when it asked. */
       readonly due?: DueNow;
     }
@@ -95,6 +98,11 @@ export type ChargesSoFar =
       readonly cells: Readonly<Record<string, ChargeSoFar>>;
     };
 
+/** The last use of a booking as a correction would leave it. */
+export interface PlannedUse {
+  readonly start: string;
+  readonly end: string | null;
+}
 /** HIRE-CORRECT-1: a question before the dates of a booking are changed: the
  * whole price of the record for each of these dates, before tax. */
 export interface DatesPriceRequest {
@@ -108,7 +116,12 @@ export interface DatesPriceRequest {
     readonly record: Readonly<Record<string, string>>;
     /** The booked time, for a rule that bills from hand-over to return. */
     readonly booked: { readonly start: string; readonly end: string };
+    /** Its last use as it would be recorded (no end while it is out), or null
+     * when none would be; left out, as it is recorded now. */
+    readonly use?: PlannedUse | null;
   }[];
+  /** Also what of it stands on invoices that were issued. */
+  readonly billed?: true;
 }
 export type DatesPrice =
   | {
@@ -118,6 +131,10 @@ export type DatesPrice =
       readonly amounts: readonly string[];
       /** A rule bills when it really goes out and comes back. */
       readonly byUse: boolean;
+      /** Issued so far, and what credit notes took back of that; `withheld`
+       * from a person who may not read the invoices. */
+      readonly billed?:
+        { readonly issued: string; readonly credited: string } | 'withheld';
     }
   | { readonly status: 'none' | 'withheld' }
   | { readonly status: 'refused'; readonly reason: string };
@@ -150,6 +167,7 @@ export interface ReviewedCharge {
   readonly reasons?: readonly string[];
   readonly waits?: string;
   readonly overBilled?: string;
+  readonly byHand?: string;
 }
 
 /** Every price rule of one record together, as one Generate drafts them. */
@@ -204,6 +222,9 @@ export function chargeSoFarOf(rules: readonly ReviewedCharge[]): ChargeSoFar {
     }),
     ...(rules.some((rule) => rule.waits) && {
       waits: rules.flatMap((rule) => (rule.waits ? [rule.waits] : [])),
+    }),
+    ...(rules.some((rule) => rule.byHand) && {
+      byHand: rules.flatMap((rule) => rule.byHand ?? []),
     }),
     ...(rules.some((rule) => rule.overBilled) && {
       overBilled: rules.flatMap((rule) => rule.overBilled ?? []),

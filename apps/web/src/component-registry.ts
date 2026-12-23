@@ -2623,6 +2623,7 @@ function bookedRecordForm(
     `<label>Name of what is booked<input name="designBookedLabel" maxlength="80" value="${escapeHtml(values.designBookedLabel ?? '')}"></label>` +
     `<label><input type="checkbox" name="designExchange" value="1"${values.designExchange ? ' checked' : ''}> ${EXCHANGE_BOX}</label>` +
     `<label><input type="checkbox" name="designDates" value="1"${values.designDates ? ' checked' : ''}> The dates of a booking can be changed on its page, longer or shorter</label>` +
+    `<label><input type="checkbox" name="designCorrections" value="1"${values.designCorrections ? ' checked' : ''}> A hand-over or return that was recorded wrongly can be put right on its page</label>` +
     `<label>Stages<select name="designStages">${designOptions(
       [
         ['', 'No stages'],
@@ -7925,7 +7926,7 @@ function declaredStatusRole(
 export const chargeSplit = (
   charge: Extract<ChargeSoFar, { readonly status: 'charge' }>,
 ) =>
-  `${moneyText(charge.billed)} billed, ${moneyText(charge.unbilled)} not yet billed${charge.atEnd === null ? '' : `. ${atEndNote(charge)}`}${charge.overBilled ? `. ${charge.overBilled.join(' ')}` : ''}`;
+  `${moneyText(charge.billed)} billed, ${moneyText(charge.unbilled)} not yet billed${charge.atEnd === null ? '' : `. ${atEndNote(charge)}`}${charge.overBilled ? `. ${charge.overBilled.join(' ')}` : ''}${charge.byHand ? `. ${charge.byHand.join(' ')}` : ''}`;
 
 /**
  * RUNNING-CHARGE: the List as this page shows it -- a charge column the viewer

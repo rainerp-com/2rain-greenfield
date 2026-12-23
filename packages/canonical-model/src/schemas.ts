@@ -920,6 +920,13 @@ const compositionValue = z.discriminatedUnion('source', [
       'start',
       'end',
       'holdUntil',
+      // HIRE-CORRECT-1: what is recorded of its last use and can be corrected:
+      // 'out', 'returned', or null; and what a correction of it names.
+      'recorded',
+      'recordedBookingId',
+      'recordedRevision',
+      'evidenceId',
+      'evidenceRevision',
     ]),
   }),
   /**

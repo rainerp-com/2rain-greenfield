@@ -30,6 +30,7 @@ import {
   BookingIntervalValue,
   ResourceAvailabilityAnswer,
   type BookingExchange,
+  type BookingRecorded,
   type LiveBooking,
   type ResourceAvailability,
 } from '../../../packages/canonical-model/src/booking-binding-schema.js';
@@ -75,6 +76,8 @@ export type LiveBookings =
       readonly titles: ReadonlyMap<string, string>;
       /** UNIT-EXCHANGE-1: its bookings that were exchanged, live or over. */
       readonly exchanged?: readonly BookingExchange[];
+      /** HIRE-CORRECT-1: what is recorded of a role's last use, by role. */
+      readonly recorded?: readonly BookingRecorded[];
     }
   | { readonly status: 'unavailable'; readonly cause: BookingReadCause };
 
@@ -274,6 +277,7 @@ export async function loadLiveBookings(
       slots: live,
       titles,
       ...(answer.exchanged && { exchanged: answer.exchanged }),
+      ...(answer.corrections && { recorded: answer.corrections }),
     };
   } catch (error) {
     return { status: 'unavailable', cause: bookingReadCause(error) };
@@ -389,7 +393,7 @@ export function bookingReadCause(error: unknown): BookingReadCause {
   return 'failed';
 }
 
-async function resourceTitle(
+export async function resourceTitle(
   view: RequestRuntimeView,
   binding: SlotBinding,
   resourceId: string,
@@ -452,6 +456,14 @@ export function bookingValue(
 ): string | number | null {
   if (!bookings || bookings.status !== 'ready')
     throw new Error('The bookings read is unavailable.');
+  const last = bookings.recorded?.find((r) => r.slotId === slotId);
+  if (field === 'recordedBookingId') return last?.bookingId ?? null;
+  if (field === 'recordedRevision') return last?.revision ?? null;
+  if (field === 'evidenceId' || field === 'evidenceRevision')
+    return last?.[field] ?? null;
+  if (field === 'recorded') {
+    return !last ? null : last.state === 'inUse' ? 'out' : 'returned';
+  }
   const booking = bookings.slots.get(slotId);
   if (field === 'state')
     return booking ? (booking.groupId ? 'group' : booking.state) : null;
@@ -598,7 +610,14 @@ export async function stockReview(
           }
         | undefined
     )?.booking;
-    if (!booking?.stock || !booking.slotId || !scope) continue;
+    // A correction says its own (`correctionReview`).
+    if (
+      !booking?.stock ||
+      !booking.slotId ||
+      !scope ||
+      booking.operation === 'correctActuals'
+    )
+      continue;
     const moved = await gateways.operationGateway.previewUnitStock(
       view as never,
       step.operation.targetId,
@@ -615,31 +634,21 @@ export async function stockReview(
       );
       continue;
     }
-    const name = async (of: UnitStockRecord) => {
-      const get = registeredSemanticQueryFromPinnedView(view, of.queryId);
-      return get
-        ? await recordTitle(
-            view,
-            get,
-            of.recordId,
-            scope,
-            gateways.queryGateway.invoke.bind(gateways.queryGateway),
-            isText,
-          ).catch(() => null)
-        : null;
-    };
     // An exchange says both: the one that comes back, then the one that goes.
     for (const move of [moved, ...(moved.goesOut ? [moved.goesOut] : [])]) {
-      const [item, from, to] = [
-        await name(move.item),
-        await name(move.from),
-        await name(move.to),
-      ];
-      if (!item || !from || !to)
+      const names = await stockNames(
+        view,
+        move,
+        scope,
+        gateways.queryGateway.invoke.bind(gateways.queryGateway),
+        isText,
+      );
+      if (!names)
         return {
           refusal:
             'You cannot see the item or the places this moves stock between, so it cannot be confirmed here. Ask whoever manages roles.',
         };
+      const [item, from, to] = names;
       lines.push(
         `${booking.operation !== 'swap' ? 'Stock' : move === moved && moved.goesOut ? 'Comes back to stock' : 'Leaves stock'}: ${move.quantity} ${move.unit} of ${item} moves from ${from} to ${to}.`,
       );
@@ -647,6 +656,31 @@ export async function stockReview(
     args[step.stepId] = moved.arguments;
   }
   return lines.length ? { lines, arguments: args } : null;
+}
+
+/** The item, where it leaves and where it goes, by name, under the person's own
+ * reads; null when one of them cannot be seen. */
+export async function stockNames(
+  view: RequestRuntimeView,
+  move: Pick<UnitStockPreview, 'item' | 'from' | 'to'>,
+  scope: string | null,
+  invoke: Invoke,
+  isText: (fieldId: string) => boolean,
+): Promise<readonly [string, string, string] | null> {
+  const name = async (of: UnitStockRecord) => {
+    const get = registeredSemanticQueryFromPinnedView(view, of.queryId);
+    return get
+      ? await recordTitle(view, get, of.recordId, scope, invoke, isText).catch(
+          () => null,
+        )
+      : null;
+  };
+  const [item, from, to] = [
+    await name(move.item),
+    await name(move.from),
+    await name(move.to),
+  ];
+  return item && from && to ? [item, from, to] : null;
 }
 
 /** The other unit an exchange Task names: what its input holds, or null. */
@@ -1322,6 +1356,8 @@ export interface StepBooking {
   readonly bindingVersion?: string;
   readonly kind?: string;
   readonly operation?: string;
+  readonly slotId?: string;
+  readonly stock?: { readonly operationId: string };
 }
 export function firstStepBooking(
   view: RequestRuntimeView,
@@ -1338,8 +1374,47 @@ export function firstStepBooking(
  * carries the note a late record needs. */
 export interface StatableMove {
   readonly stepId: string;
-  readonly operation: 'start' | 'return' | 'swap';
+  readonly operation:
+    'start' | 'return' | 'swap' | 'correctStart' | 'correctEnd';
   readonly noteInputId: string;
+  /** HIRE-CORRECT-1: the input of the Task that takes the moment itself; its
+   * step binds it. Left out, the moment is the step's `effectiveAt`. */
+  readonly inputId?: string;
+}
+/** HIRE-CORRECT-1: what a Task that puts a hand-over or return right asks:
+ * another moment for one, or that the last of them never happened. */
+export function correctionOf(
+  action: Action,
+  booking: StepBooking | undefined,
+): {
+  readonly what: 'start' | 'end' | 'takeBack';
+  readonly slotId: string;
+  readonly inputId?: string;
+  readonly stocked: boolean;
+} | null {
+  const [step, ...others] = action.steps;
+  if (
+    !step ||
+    others.length ||
+    booking?.bindingVersion !== 'booking.fulfilment/v1' ||
+    booking.operation !== 'correctActuals' ||
+    !booking.slotId
+  )
+    return null;
+  const { slotId, stock } = booking;
+  for (const what of ['start', 'end', 'takeBack'] as const) {
+    const value = step.bindings.find(
+      (b) => b.path.join('.') === `arguments.${what}`,
+    )?.value;
+    if (value)
+      return {
+        what,
+        slotId,
+        stocked: stock !== undefined,
+        ...(value.source === 'input' && { inputId: value.inputId }),
+      };
+  }
+  return null;
 }
 /**
  * A Task that does one hand-over or return and nothing else, and does not set
@@ -1359,6 +1434,16 @@ export function statableMove(
   const bound = (key: string) =>
     step.bindings.find((b) => b.path.join('.') === `arguments.${key}`)?.value;
   const note = bound('reason');
+  const corrected = correctionOf(action, booking);
+  if (corrected)
+    return corrected.inputId && note?.source === 'input'
+      ? {
+          stepId: step.stepId,
+          operation: corrected.what === 'start' ? 'correctStart' : 'correctEnd',
+          noteInputId: note.inputId,
+          inputId: corrected.inputId,
+        }
+      : null;
   return booking?.bindingVersion === 'booking.fulfilment/v1' &&
     booking.kind !== 'class' &&
     (booking.operation === 'start' ||
@@ -1437,6 +1522,8 @@ export function whenWords(
     start: 'Handed over',
     return: 'Came back',
     swap: 'Exchanged',
+    correctStart: 'Really handed over',
+    correctEnd: 'Really came back',
   }[operation];
   if (!instant || !zone) return `${verb} at the moment this is confirmed.`;
   const at = zoned(instant, zone);

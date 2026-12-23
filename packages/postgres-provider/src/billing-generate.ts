@@ -75,6 +75,7 @@ import type {
   PostgresCapabilityOperationExecutorContext,
   PostgresCapabilityOperationExecutorFactory,
 } from './capability-operation-executor-factory.js';
+import { BookingOwnerLiveSchema } from '../../canonical-model/src/booking-binding-schema.js';
 import { creditedOnLines, stillTooMuch } from './billing-credited.js';
 import { billingPageFacts } from './billing-page-facts.js';
 import {
@@ -757,6 +758,57 @@ export async function refuseStoppedCharge(
 }
 
 /**
+ * HIRE-CORRECT-1: whether the use a rule bills by was put right since it was
+ * recorded, under the same read that rule makes of it; null where the owner
+ * does not let it be corrected, and nothing is asked there.
+ */
+async function correctedUse(
+  { view, queryGateway, company, recordId }: ChargeReviewReads,
+  plan: ChargePlan,
+): Promise<{ readonly changed: boolean; readonly undone: boolean } | null> {
+  const source = billingEvidenceQuery(plan.bindings?.arrearsSource);
+  if (
+    !source ||
+    !parsePinnedOperationCatalog(view.projections.operation.payload).some(
+      (op) =>
+        op.lifecycle === 'active' &&
+        'booking' in op &&
+        op.booking?.slotId === source.subjectId &&
+        op.booking.operation === 'correctActuals',
+    )
+  )
+    return null;
+  const query = registeredSemanticQueryFromPinnedView(view, source.queryId);
+  const field =
+    query && 'readModel' in query
+      ? query.readModel?.resultFields.usage
+      : undefined;
+  if (!query || !field) return null;
+  const { records } = await queryGateway.invoke(view, {
+    schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+    queryId: query.queryId,
+    arguments: {
+      recordId,
+      usage: { live: true },
+      ...(query.legalEntityScope && {
+        [query.legalEntityScope.operand.parameterId]:
+          query.legalEntityScope.cardinality === 'exactlyOne'
+            ? company
+            : [company],
+      }),
+    },
+  });
+  const answer = BookingOwnerLiveSchema.parse(records[0]?.values[field]);
+  return {
+    undone: answer.undone?.includes(source.subjectId) ?? false,
+    changed:
+      answer.corrections?.some(
+        (last) => last.slotId === source.subjectId && last.changed,
+      ) ?? false,
+  };
+}
+
+/**
  * One binding's charges against its own coverage; writes nothing. Generate
  * drafts exactly what this returns, and RUNNING-CHARGE-2 shows it: there is
  * one review and no second formula.
@@ -786,6 +838,30 @@ export async function reviewChargeBinding(
   } = o;
   const item = issued.item;
   await refuseStoppedCharge(o);
+  // HIRE-CORRECT-1: asked only where the owner lets its use be put right.
+  const told = await correctedUse(o, plan);
+  if (told?.undone) {
+    const standing = stored.lines.filter((l) => l.issued && !l.released);
+    const back = await o.onClient((client) =>
+      creditedOnLines(
+        client,
+        storage,
+        (view.projections.operation.payload as { operations: unknown })
+          .operations,
+        { ...tenantScope, company },
+        item.entityId,
+        standing.map((l) => l.lineId),
+      ),
+    );
+    const left = standing.reduce((sum, l) => sum + BigInt(l.cents), 0n) - back;
+    throw new BillingReviewRefusal(
+      'billing.neverHandedOver',
+      'Billing found only a hand-over that was taken back',
+      left > 0n
+        ? `It was never handed over. ${plan.currency} ${centsText(left)} is billed: credit it.`
+        : `It was never handed over, so there is nothing to charge.${back > 0n ? ' What was billed was credited.' : ''}`,
+    );
+  }
   // RATE-START-1 B3: before any price is looked up, so the refusal is this one
   // and not a price that is missing under the earlier form.
   // EARLY-OUT-1: nor time counted from the other kind of start.
@@ -1021,6 +1097,18 @@ export async function reviewChargeBinding(
       settled || overBilled !== undefined,
     );
     if (set.status === 'refused') refused('billing.negativeDifference');
+    // HIRE-CORRECT-1: a credit is not billed again by itself (that is for
+    // CREDIT-AHEAD-1 to decide); what of it is owed now is said, never left out.
+    const back = told?.changed ? await credited(() => true) : 0n;
+    const total = (lines: readonly { readonly cents: string }[]) =>
+      lines.reduce((sum, line) => sum + BigInt(line.cents), 0n);
+    const standing = total(
+      liveCoverage(coverage, current).live.filter((line) => line.issued),
+    );
+    const owed = due
+      ? total(due.quote.lines.map((l) => ({ cents: l.entitlementCents })))
+      : standing;
+    const again = back - (standing > owed ? standing - owed : 0n);
     return {
       plan,
       coverage,
@@ -1051,6 +1139,10 @@ export async function reviewChargeBinding(
       reviewStatus: outcome.status,
       next: 'next' in outcome ? outcome.next : undefined,
       overBilled: tooMuch ? overBilledWords(tooMuch) : undefined,
+      byHand:
+        back > 0n && again > 0n
+          ? `${plan.currency} ${centsText(back)} of what was billed was credited, and its hand-over or return was corrected. ${plan.currency} ${centsText(again)} of that is owed now and no charge bills it by itself: bill ${plan.currency} ${centsText(again)} by hand, unless the credit was for something else.`
+          : undefined,
     };
   };
   await o.admit?.();
@@ -2242,6 +2334,7 @@ class ChargesPreviewed extends Error {
       readonly reasons: ReadonlyMap<string, string>;
       readonly next: Parameters<typeof nextDueWords>[1] | undefined;
       readonly overBilled: string | undefined;
+      readonly byHand: string | undefined;
       readonly storedLines: StoredCoverage['lines'];
       readonly states: Awaited<ReturnType<typeof suppliedLineStates>>;
     }[],
@@ -2318,8 +2411,9 @@ class ChargesPreviewed extends Error {
           : '') +
         charges
           .map(
-            ({ plan, next, overBilled }) =>
+            ({ plan, next, overBilled, byHand }) =>
               (overBilled ? ` ${overBilled}` : '') +
+              (byHand ? ` ${byHand}` : '') +
               (next ? ` ${nextDueWords(plan, next)}` : ''),
           )
           .join(''),

@@ -58,6 +58,7 @@ import {
   type StoredCharge,
   type StoredCoverage,
 } from './billing-generate.js';
+import { creditedOnLines } from './billing-credited.js';
 import { billingPageFacts } from './billing-page-facts.js';
 import {
   billingPlannedPrice,
@@ -212,7 +213,9 @@ export function leftOpen(
   if (
     rules > 1 ||
     !(error instanceof BillingReviewRefusal) ||
-    error.code !== 'billing.returnedBeforeStart'
+    !['billing.returnedBeforeStart', 'billing.neverHandedOver'].includes(
+      error.code,
+    )
   )
     return undefined;
   return stillIssued(charges) ? 'credit' : 'nothing';
@@ -358,6 +361,51 @@ export function chargesSoFar(
         return false;
     }
     return true;
+  }
+
+  /** HIRE-CORRECT-1: what of some issued lines still stands, and what credit
+   * notes took back of them, for a person who may read those invoices. */
+  async function billedOf(
+    view: RequestRuntimeView,
+    company: string,
+    lines: ReadonlyMap<
+      string,
+      { readonly cents: bigint; readonly quoteQueryId: string }
+    >,
+  ): Promise<{ issued: string; credited: string } | 'withheld'> {
+    let [issued, credited] = [0n, 0n];
+    const invoices = new Map<string, string[]>();
+    for (const [lineId, { cents, quoteQueryId }] of lines) {
+      issued += cents;
+      const entity = generateOf(view, quoteQueryId)?.drafts.documentEntityId;
+      if (entity)
+        invoices.set(entity, [...(invoices.get(entity) ?? []), lineId]);
+    }
+    for (const [entity, lineIds] of invoices) {
+      const { item } = receivableIssue(view, entity);
+      if (!(await maySee(view, [], [entity, item.lines!.entityId], company)))
+        return 'withheld';
+      const storage = await storageOf(pool, view);
+      credited += await withTrustedRequestRead(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        (client) =>
+          creditedOnLines(
+            client,
+            storage,
+            (view.projections.operation.payload as { operations: unknown })
+              .operations,
+            {
+              tenantId: view.tenantId,
+              environmentId: view.environmentId,
+              company,
+            },
+            entity,
+            lineIds,
+          ),
+      );
+    }
+    return { issued: centsAmount(issued), credited: centsAmount(credited) };
   }
 
   async function readPage(
@@ -585,6 +633,7 @@ export function chargesSoFar(
             reasons: r.reasons,
             ...(r.next && { waits: nextDueWords(r.plan, r.next) }),
             ...(r.overBilled !== undefined && { overBilled: r.overBilled }),
+            ...(r.byHand !== undefined && { byHand: r.byHand }),
             currency: r.plan.currency,
             asOf: r.reviewed.evidence.asOf,
             reviewStatus: r.reviewStatus,
@@ -720,6 +769,7 @@ export function chargesSoFar(
     try {
       const amounts: string[] = [];
       let currency: string | undefined;
+      const issued = new Map<string, { cents: bigint; quoteQueryId: string }>();
       for (const dates of input.dates) {
         let cents = 0n;
         for (const { quote, scope, byUse } of rules) {
@@ -741,8 +791,17 @@ export function chargesSoFar(
               result,
               gateway: queryGateway,
             },
-            { record: dates.record, booked: byUse ? dates.booked : null },
+            {
+              record: dates.record,
+              booked: byUse ? dates.booked : null,
+              ...(byUse && dates.use !== undefined && { use: dates.use }),
+            },
           );
+          for (const line of price.issued)
+            issued.set(line.lineId, {
+              cents: BigInt(line.cents),
+              quoteQueryId: quote.queryId,
+            });
           if ((currency ??= price.currency) !== price.currency)
             return {
               status: 'refused',
@@ -757,6 +816,7 @@ export function chargesSoFar(
         currency: currency!,
         amounts,
         byUse: rules.some((rule) => rule.byUse),
+        ...(input.billed && { billed: await billedOf(view, company, issued) }),
       };
     } catch (error) {
       return { status: 'refused', reason: reasonOf(error, null) };

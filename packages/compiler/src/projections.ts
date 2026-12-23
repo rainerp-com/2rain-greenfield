@@ -2275,8 +2275,13 @@ function surfaceManifestPayload(
       ? BOOKING_PERIOD_SURFACE_READER
       : 0,
     [...compositions.values()].some((value) =>
-      value?.actions.some((action) =>
-        action.inputs.some((input) => input.periodOf),
+      value?.actions.some(
+        (action) =>
+          action.inputs.some((input) => input.periodOf) ||
+          action.conditions.some(
+            ({ value }) =>
+              value.source === 'booking' && value.field === 'recorded',
+          ),
       ),
     )
       ? BOOKING_CHANGES_SURFACE_READER

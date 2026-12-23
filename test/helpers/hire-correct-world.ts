@@ -7,6 +7,10 @@ import pg from 'pg';
 
 import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
 import {
+  draftSlotCorrections,
+  slotCorrectionsTargets,
+} from '../../packages/customization/src/booking-slot-corrections.js';
+import {
   draftSlotDates,
   slotDatesTargets,
 } from '../../packages/customization/src/booking-slot-dates.js';
@@ -18,7 +22,13 @@ import {
 } from '../../packages/customization/src/index.js';
 import { slotPeriodRevision } from '../../packages/customization/src/booking-slot-period.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
-import { COMPANY, NS } from '../agent/agent-world.js';
+import type { UseCorrection } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { COMPANY, NS, type AgentWorld } from '../agent/agent-world.js';
+import { BookingOwnerLiveSchema } from '../../packages/canonical-model/src/booking-binding-schema.js';
+import {
+  registeredSemanticQueryFromPinnedView,
+  SEMANTIC_QUERY_REQUEST_VERSION,
+} from '../../packages/runtime/src/semantic-query-gateway.js';
 import { openingStock } from '../agent/arrange.js';
 import { edgesRelease, edgesWorld, op } from './booking-edges-world.js';
 import { composeThreeInOne, TYPES } from './three-in-one-setup.js';
@@ -83,6 +93,62 @@ export function datesChange(
     slotId: SLOT,
     ...(follow && targets[0]!.suggested),
   });
+}
+
+/** What was recorded of a hand-over or return can be put right. */
+export const correctionsChange = (authored: unknown): CustomizationPatch =>
+  draftSlotCorrections(slotCorrectionsTargets(authored), {
+    action: 'allowCorrections',
+    slotId: SLOT,
+  });
+
+/** A correction pressed where the unit is no stock, from the page's own read. */
+export function corrector(world: AgentWorld, type: string, role: string) {
+  const last = async (recordId: string) => {
+    const queryId = `${NS}:query.${type}_bookings`;
+    const page = await world.runtime.entry.run(
+      { headers: { cookie: 'northstar-demo-actor=manager' } },
+      (view) => {
+        const query = registeredSemanticQueryFromPinnedView(view, queryId)!;
+        return world.runtime.queryGateway.invoke(view, {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId,
+          arguments: {
+            recordId,
+            usage: { live: true },
+            ...(query.legalEntityScope && {
+              [query.legalEntityScope.operand.parameterId]:
+                query.legalEntityScope.cardinality === 'exactlyOne'
+                  ? COMPANY
+                  : [COMPANY],
+            }),
+          },
+        });
+      },
+    );
+    const answer = Object.values(page.records[0]!.values).find(
+      (value) => !!value && typeof value === 'object' && 'bookings' in value,
+    );
+    return BookingOwnerLiveSchema.parse(answer).corrections![0]!;
+  };
+  return {
+    last,
+    correct: async (recordId: string, what: UseCorrection) => {
+      const now = await last(recordId);
+      return world.invoke(`${type}_${role}_correct`, {
+        recordId,
+        expectedRevision: (await world.read(type, recordId)).revision,
+        arguments: {
+          bookingId: now.bookingId,
+          bookingRevision: now.revision,
+          evidenceId: now.evidenceId,
+          evidenceRevision: now.evidenceRevision,
+          reason: 'It was recorded wrongly.',
+          ...what,
+        },
+      });
+    },
+  };
 }
 
 export async function correctWorld(
@@ -198,6 +264,113 @@ export async function correctWorld(
       revision: number;
       state: string;
     };
+  /** What is recorded of the last use of an order's booking. */
+  const recorded = async (rental: string) => {
+    const { id } = await booking(rental);
+    const { rows } = await admin.query<{
+      id: string;
+      revision: number;
+      from: Date;
+      until: Date | null;
+    }>(
+      `SELECT * FROM (SELECT DISTINCT ON (evidence_id) evidence_id::text AS id,revision,effective_start AS "from",effective_end AS until,voided
+          FROM platform.booking_use_revisions WHERE booking_id=$1 AND evidence_kind='use' ORDER BY evidence_id,revision DESC) u
+        WHERE NOT voided ORDER BY "from"`,
+      [id],
+    );
+    return rows;
+  };
+  /** The manager's page read of what a correction moves in stock. */
+  const reviewCorrection = async (rental: string, what: UseCorrection) => {
+    const { id } = await booking(rental);
+    return world.runtime.entry.run(
+      { headers: { cookie: 'northstar-demo-actor=manager' } },
+      (view) =>
+        world.runtime.operationGateway.previewUnitStock(
+          view,
+          op(`${RENTAL}_unit_correct`),
+          rental,
+          id,
+          COMPANY,
+          undefined,
+          what,
+        ),
+    );
+  };
+  /** One confirmed correction of the last use, reviewed first. */
+  const correct = async (
+    rental: string,
+    what: UseCorrection,
+    o: {
+      readonly key?: string;
+      readonly arguments?: Readonly<Record<string, ImmutableJsonValue>>;
+      readonly unreviewed?: true;
+    } = {},
+  ) => {
+    const [b, uses] = [await booking(rental), await recorded(rental)];
+    const last = uses.at(-1)!;
+    const reviewed = o.unreviewed ? null : await reviewCorrection(rental, what);
+    return press(
+      rental,
+      'correct',
+      {
+        bookingId: b.id,
+        bookingRevision: b.revision,
+        evidenceId: last.id,
+        evidenceRevision: last.revision,
+        reason: 'It was recorded wrongly.',
+        ...what,
+        ...reviewed?.arguments,
+        ...o.arguments,
+      },
+      o.key ? { idempotencyKey: o.key } : {},
+    );
+  };
+  /** Hand over or Return, reviewed first, now or at a stated moment. */
+  const moveUnit = async (
+    rental: string,
+    verb: 'start' | 'return',
+    effectiveAt?: string,
+  ) => {
+    const b = await booking(rental);
+    const reviewed = await world.runtime.entry.run(
+      { headers: { cookie: 'northstar-demo-actor=manager' } },
+      (view) =>
+        world.runtime.operationGateway.previewUnitStock(
+          view,
+          op(`${RENTAL}_unit_${verb}`),
+          rental,
+          b.id,
+          COMPANY,
+        ),
+    );
+    return press(rental, verb, {
+      bookingId: b.id,
+      bookingRevision: b.revision,
+      reason: effectiveAt ? 'Written down late.' : null,
+      ...(effectiveAt && { effectiveAt }),
+      ...reviewed?.arguments,
+    });
+  };
+  /** How many of an item stock counts at a place, at each of some moments. */
+  const countedAt = async (
+    item: string,
+    place: string,
+    moments: readonly string[],
+  ) =>
+    Promise.all(
+      moments.map(async (moment) =>
+        Number(
+          (
+            await admin.query<{ n: string }>(
+              `SELECT coalesce(sum(quantity_delta),0)::text AS n FROM platform.inventory_movement_facts
+                WHERE item_id=$1 AND location_id=$2 AND effective_at<=$3`,
+              [item, place, moment],
+            )
+          ).rows[0]!.n,
+        ),
+      ),
+    );
   /** The table that stores a record type. */
   const tableOf = async (type: string) => {
     const { rows } = await admin.query<{ name: string }>(
@@ -217,6 +390,11 @@ export async function correctWorld(
     booked,
     dates,
     press,
+    recorded,
+    reviewCorrection,
+    correct,
+    moveUnit,
+    countedAt,
     revision,
     wall,
     op,
@@ -224,8 +402,9 @@ export async function correctWorld(
     stocked: async (
       make: Awaited<ReturnType<typeof w.setting>>,
       unit: string,
+      since?: string,
     ) => {
-      await openingStock(world, make.item, make.kept, '1');
+      await openingStock(world, make.item, make.kept, '1', since);
       return (await make.unit(unit)).recordId;
     },
     company: COMPANY,

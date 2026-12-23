@@ -393,6 +393,7 @@ export function edgesOver(world: World) {
       item: stock.recordId,
       stock: stock.recordId,
       kept: kept.recordId,
+      out: out.recordId,
       unit: (name: string, more: Readonly<Record<string, string>> = {}) =>
         world.create(
           TYPES.unit,

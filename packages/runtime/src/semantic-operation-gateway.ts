@@ -1106,6 +1106,16 @@ export interface UnitStockPreviewRequest {
   readonly company: string;
   /** UNIT-EXCHANGE-1: the other unit, chosen for an exchange. */
   readonly replacementResourceId?: string;
+  /** HIRE-CORRECT-1: what a correction would put right. */
+  readonly correction?: UseCorrection;
+}
+/** HIRE-CORRECT-1: what is put right of a unit's last use: that its last
+ * hand-over or return did not take place, or another time for one of them. */
+export interface UseCorrection {
+  readonly takeBack?: true;
+  /** Another moment of the hand-over, or of the return. */
+  readonly start?: string;
+  readonly end?: string;
 }
 /** A record the review names, and the released read a person's own grant opens. */
 export interface UnitStockRecord {
@@ -1123,6 +1133,14 @@ export interface UnitStockMove {
 export interface UnitStockPreview extends UnitStockMove {
   /** UNIT-EXCHANGE-1: the other unit's movement, beside the one coming back. */
   readonly goesOut?: UnitStockMove;
+  /** HIRE-CORRECT-1: the stretches of time in which stock counts it somewhere
+   * else after a correction; an open one lasts. The places above are those of
+   * the first. */
+  readonly stretches?: readonly {
+    readonly counted: 'out' | 'back';
+    readonly from: string;
+    readonly until: string | null;
+  }[];
   /** What the confirmed input carries: another item or place is refused. */
   readonly arguments: Readonly<Record<string, string>>;
 }
@@ -2703,6 +2721,7 @@ export class SemanticOperationGateway {
     bookingId: string,
     company: string,
     replacementResourceId?: string,
+    correction?: UseCorrection,
   ): Promise<UnitStockPreview | null> {
     assertRequestRuntimeView(view);
     const definition = readPinnedOperationCatalog(view).find(
@@ -2739,6 +2758,7 @@ export class SemanticOperationGateway {
       bookingId,
       company,
       ...(replacementResourceId !== undefined && { replacementResourceId }),
+      ...(correction && { correction }),
     });
   }
 
