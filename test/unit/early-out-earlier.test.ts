@@ -198,3 +198,145 @@ test('a start moved to before any price applies, with no billed day in its first
   // 31 days of May at 100.00, then June at 150.00, to 29 June.
   assert.equal(priced.billed, 31 * 10000 + 25 * 15000);
 });
+
+/** Numbers in [0, 1), the same on every run. */
+function numbers(seed: number) {
+  let state = seed;
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 2 ** 32;
+  };
+}
+interface List {
+  readonly price: number;
+  readonly from: number;
+  readonly at: number;
+}
+/** The k-th month from a start, its day clamped to the month's last. */
+function month(start: number, k: number) {
+  const first = new Date(start);
+  const on = new Date(start);
+  on.setUTCDate(1);
+  on.setUTCMonth(first.getUTCMonth() + k);
+  const last = new Date(
+    Date.UTC(on.getUTCFullYear(), on.getUTCMonth() + 1, 0),
+  ).getUTCDate();
+  on.setUTCDate(Math.min(first.getUTCDate(), last));
+  return on.valueOf();
+}
+/**
+ * The test's own truth for a price per day billed each week: every day by
+ * itself. A month that holds billed days has their price, another the list
+ * that applies when it opens; two prices in one month have no answer.
+ */
+class Days {
+  /** The price each day was first billed at, by its opening. */
+  private readonly billed = new Map<number, number>();
+  constructor(private readonly lists: readonly List[]) {}
+  /** Null when no one price is right for a month. */
+  total(start: number, out: number, now: number, keep = false) {
+    const through = start + Math.floor((now - start) / WEEK) * WEEK;
+    let sum = 0;
+    const seen: [number, number][] = [];
+    for (let k = 0; month(start, k) < now; k++) {
+      const [from, to] = [month(start, k), month(start, k + 1)];
+      const held = new Set<number>();
+      for (let d = from; d < to; d += DAY)
+        if (this.billed.has(d)) held.add(this.billed.get(d)!);
+      if (held.size > 1) return null;
+      const [applies] = this.lists
+        .filter((l) => l.from <= from && l.at <= now)
+        .sort((a, b) => b.from - a.from || b.at - a.at);
+      const price = [...held][0] ?? applies!.price;
+      for (let d = from; d < to && d < through; d += DAY) {
+        seen.push([d, price]);
+        if (d >= Math.max(start, out)) sum += price * 100;
+      }
+    }
+    if (keep)
+      for (const [d, price] of seen)
+        if (!this.billed.has(d)) this.billed.set(d, price);
+    return { sum, through };
+  }
+}
+
+test('at random: starts moved to other days, prices that apply from any day between the bills: every bill is what each day costs on its own, and one press comes to the same sum', (t) => {
+  const next = numbers(59);
+  const days = (from: number, to: number) =>
+    from + Math.floor(next() * (to - from + 1));
+  const seen = { bills: 0, refused: 0, same: 0, kept: 0 };
+  for (let k = 0; k < 400; k++) {
+    const [early, by] = RULES[k % RULES.length]!;
+    let start = START;
+    const hire = make(early, by, start);
+    const lists: List[] = [{ price: 100, from: 0, at: 0 }];
+    const truth = new Days(lists);
+    const said: unknown[] = [early];
+    let now = START + days(8, 45) * DAY + HOUR,
+      reached = 0;
+    /** Whether the hire could be billed at this start. */
+    const press = () => {
+      const out = by === 'handOver' ? start : hire.out;
+      const words = JSON.stringify([k, ...said, (now - START) / DAY]);
+      const expected = truth.total(start, out, now);
+      try {
+        hire.pressAll(now);
+      } catch (error) {
+        const { message } = error as Error;
+        assert.match(message, /^billing\.movedAcrossPrices: /u, words);
+        assert.equal(expected, null, `refused for nothing: ${words}`);
+        seen.refused++;
+        return false;
+      }
+      assert.ok(
+        expected,
+        `two prices in one month, and one was used: ${words}`,
+      );
+      truth.total(start, out, now, true);
+      if (expected.through >= reached) {
+        reached = expected.through;
+        assert.equal(hire.billed, expected.sum, words);
+        seen.bills++;
+      }
+      return true;
+    };
+    press();
+    for (let step = 0; step < 3; step++) {
+      if (next() < 0.8) {
+        const list = {
+          price: 50 + 10 * days(0, 20),
+          from: now - HOUR + days(-6, 30) * DAY,
+          at: now,
+        };
+        lists.push(list);
+        said.push([list.price, (list.from - START) / DAY]);
+        hire.published.push({ ...list, prices: { day: list.price } });
+      }
+      const before = start;
+      const moved = next() < 0.75 ? -days(1, 12) : days(1, 4);
+      start = Math.min(start + moved * DAY, START);
+      said.push((start - before) / DAY);
+      move(hire, by, start);
+      now += days(0, 24) * DAY;
+      if (!press()) {
+        // The way out: the start put back.
+        start = before;
+        move(hire, by, start);
+        assert.ok(press(), `no way out: ${JSON.stringify([k, ...said])}`);
+      }
+    }
+    now += 20 * DAY;
+    assert.ok(press());
+    const once = make(early, by, start);
+    once.published.push(
+      ...lists.slice(1).map((l) => ({ ...l, prices: { day: l.price } })),
+    );
+    once.pressAll(now);
+    const fresh = new Days(lists).total(start, once.out, now)!;
+    assert.equal(once.billed, fresh.sum, JSON.stringify(said));
+    if (once.billed === hire.billed) seen.same++;
+    else seen.kept++;
+  }
+  t.diagnostic(JSON.stringify(seen));
+  assert.ok(seen.bills > 900 && seen.refused > 20 && seen.same > 100);
+});
