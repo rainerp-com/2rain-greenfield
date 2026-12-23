@@ -394,31 +394,10 @@ test('approval withdrawn after drafting: the invoice waits, the next press takes
   assert.equal(issued.outcome, 'succeeded', JSON.stringify(issued));
 });
 
-test('time clocked after the record was approved is left out, and the page of the press says so', async () => {
-  const s = await shop();
-  const { ben } = s.w;
-  const job = await s.job('Job 9');
-  await s.clocked(ben, JOB, job, '2025-06-23T16:00:00Z', 60);
-  await s.move(JOB, job, 'approve_time');
-  await s.clocked(ben, JOB, job, '2040-01-06T16:00:00Z', 60);
-  const page = await s.pressPage(JOB, job);
-  const invoiced = await s.invoicedFrom(JOB, job);
-  assert.deepEqual(
-    invoiced?.status === 'ready' && invoiced.totals,
-    [{ currency: 'CAD', invoiced: '0.00', draft: '80.00' }],
-    'time clocked after the approval was billed',
-  );
-  assert.match(
-    page,
-    /Bill time: done, with notes 1 time entry is not approved: it did not end before Job 9 was approved\./u,
-    'the page does not say that time was left out',
-  );
-});
-
 test('INVOICE-WORDS-1: the words of a time line may be corrected and stay; its amount may not', async () => {
   const s = await shop();
   const visit = await s.visit('Visit 9', '80');
-  await s.clocked(s.w.ben, VISIT, visit, '2025-07-07T16:00:00Z', 60);
+  await s.clocked(s.w.ben, VISIT, visit, '2025-06-20T16:00:00Z', 60);
   const { documentId } = await s.press(VISIT, visit);
   assert.ok(documentId);
   const edit = async (patch: Record<string, string>) => {
@@ -453,4 +432,25 @@ test('INVOICE-WORDS-1: the words of a time line may be corrected and stay; its a
   assert.deepEqual(await s.lines(documentId), [
     ['One hour at the hall', '80.00'],
   ]);
+});
+
+test('time clocked after the record was approved is left out, and the page of the press says so', async () => {
+  const s = await shop();
+  const { ben } = s.w;
+  const job = await s.job('Job 9');
+  await s.clocked(ben, JOB, job, '2025-06-23T16:00:00Z', 60);
+  await s.move(JOB, job, 'approve_time');
+  await s.clocked(ben, JOB, job, '2040-01-06T16:00:00Z', 60);
+  const page = await s.pressPage(JOB, job);
+  const invoiced = await s.invoicedFrom(JOB, job);
+  assert.deepEqual(
+    invoiced?.status === 'ready' && invoiced.totals,
+    [{ currency: 'CAD', invoiced: '0.00', draft: '80.00' }],
+    'time clocked after the approval was billed',
+  );
+  assert.match(
+    page,
+    /Bill time: done, with notes 1 time entry is not approved: it did not end before Job 9 was approved\./u,
+    'the page does not say that time was left out',
+  );
 });

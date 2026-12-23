@@ -84,7 +84,8 @@ import { holdBusinessWriteFence } from './write-fence.js';
  *    rows for this source (the core reader by supply key prefix, A7): a line
  *    with no row is new; a draft row whose line revision, fenced header cell,
  *    declaration digest (N3) or invoice line moved is stale (withdrawn and
- *    re-drafted); a draft row whose line is gone (A4) or whose source left the
+ *    re-drafted; an invoice line on which only words were corrected has not
+ *    moved, INVOICE-WORDS-1); a draft row whose line is gone (A4) or whose source left the
  *    hold states (N5) is withdrawn; an issued row whose line moved is named
  *    (`alreadyInvoiced`), never re-drafted;
  * 3. a line that must go is withdrawn whatever else the press says (N2), and
