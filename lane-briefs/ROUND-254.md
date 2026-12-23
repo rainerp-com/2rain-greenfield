@@ -183,3 +183,12 @@ B1, B2 and B3 as the review states them, each cured in general and with a test o
 4. The record and the approver's words say plainly that a last stage marked Blocked ("Not repairable") stops being billed in designs already live; add the line for the release notes.
 5. Join on the way: merge packet/BATCH-258 again. Do NOT merge BILL-TAKEN-1 or INVOICE-WORDS-1, but write the review's join notes about them into your record: `covered.add` must take the `unitId` and check the quantity taken; the ticked stages must reach the taken button in `withLineInvoice`; INVOICE-WORDS-1's "Use Bill lines again" is untrue in a stage that is not billed. Correct the claim "holds there without more code".
 Shards stay provisional. Status line `BUILT` and a last commit "review round 1 done".
+
+## SERVICE-DUE-1 ROUND 2 (REVISE at 3e70da8eb; review: reviews/SERVICE-DUE-1.md on origin/claude/review-SERVICE-DUE-1). Three small fixes; do nothing wider
+1. **A drop stored before the block without a reason** makes every figure that spans it "not known", naming the day and how to correct it (say it is a new meter, or give the reason, or correct the reading). By hand: 100 at the job, 500, 3, 40, 140; and 900 for 90, 120 without a reason, 1000. The approver's sentence says that such days will read "not known" until corrected. This replaces "a drop without a reason is taken as a correction".
+2. **A first "Last done" date in the future** (the plan's own field) is refused where it is written, as a reading's day is; one already stored reads "not known" and says why.
+3. **The booking note follows the rule to its meter**: a rule whose meter sits on another record (a truck due by its engine's hours) is told beside the booking of the truck. Test on PostgreSQL, with a control.
+4. Cheap, in the same round: the refusal names a figure only if this person may open that list; the message for a leftover reason says to clear the reason; "or the new meter a later one" is dropped or made true; the sentence on speed says what the work grows with; a test that the note names the unit that is out NOW after an exchange (write it so that it runs once UNIT-EXCHANGE-1 is there, or list it for the join).
+Then merge origin/packet/BATCH-258, run what you touched, last commit "review round 2 done". The integrator packs your shards.
+
+## BLOCK-GAPS-1: ACCEPT at cfdb2affa (I read round 1's corrections: docs, one test and its data).
