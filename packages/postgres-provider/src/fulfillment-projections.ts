@@ -2,7 +2,6 @@ import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import {
-  fulfillmentBinding,
   fulfillmentColumn,
   fulfillmentDecimal,
   fulfillmentError,
@@ -12,7 +11,10 @@ import {
   fulfillmentRelation,
   fulfillmentTable,
   quoteFulfillmentIdentifier as q,
+  shippingOf,
+  stockHoldBinding,
   type FulfillmentBinding,
+  type StockHoldBinding,
 } from './fulfillment.js';
 
 type Scope = Pick<TrustedRequestContext, 'tenantId' | 'environmentId'> & {
@@ -45,14 +47,18 @@ const identity = (
     row.recordId,
   ]);
 
-/** Independent read-only reconstruction from immutable shipment movements. */
+/**
+ * Independent read-only reconstruction from immutable shipment movements.
+ * HOLDS-HOME-1: the holds are always there; what was shipped, of a hold and of
+ * an order line, only in a release with shipments.
+ */
 export async function fulfillmentProjectionFacts(
   client: PoolClient,
-  b: FulfillmentBinding,
+  b: StockHoldBinding,
   scope: Scope,
 ): Promise<readonly FulfillmentProjectionFact[]> {
+  const shipping = shippingOf(b);
   const r = b.reservation;
-  const sl = b.shipmentLine;
   const m = b.movement;
   const reservationRows = await client.query<{
     legal_entity_id: string;
@@ -65,19 +71,9 @@ export async function fulfillmentProjectionFacts(
             r.${q(fulfillmentColumn(r, 'reservation_state'))} AS state,
             r.${q(fulfillmentColumn(r, 'reservation_unit_id'))} AS unit_id,
             (r.${q(fulfillmentColumn(r, 'reservation_quantity'))}+
-             coalesce(sum(m.${q(fulfillmentColumn(m, 'inventory_movement_quantity_delta'))}),0))::text AS quantity
+             ${shipping ? `coalesce(sum(m.${q(fulfillmentColumn(m, 'inventory_movement_quantity_delta'))}),0)` : '0'})::text AS quantity
        FROM ${fulfillmentTable(r)} r
-       LEFT JOIN ${fulfillmentTable(sl)} sl
-         ON sl.tenant_id=r.tenant_id AND sl.environment_id=r.environment_id
-        AND sl.${q(sl.legalEntity!.column)}=r.${q(r.legalEntity!.column)}
-        AND sl.${q(fulfillmentRelation(b, sl, 'shipment_line_reservation'))}=r.record_id
-        AND sl.archived_at IS NULL
-       LEFT JOIN ${fulfillmentTable(m)} m
-         ON m.tenant_id=sl.tenant_id AND m.environment_id=sl.environment_id
-        AND m.${q(m.legalEntity!.column)}=sl.${q(sl.legalEntity!.column)}
-        AND m.${q(fulfillmentColumn(m, 'inventory_movement_source_type'))}='shipment'
-        AND m.${q(fulfillmentColumn(m, 'inventory_movement_source_line'))}=sl.record_id::text
-        AND m.archived_at IS NULL
+       ${shipping ? shippedOfHold(shipping) : ''}
       WHERE r.tenant_id=$1 AND r.environment_id=$2
         AND ($3::uuid[] IS NULL OR r.${q(r.legalEntity!.column)}=ANY($3))
         AND r.archived_at IS NULL
@@ -94,6 +90,53 @@ export async function fulfillmentProjectionFacts(
       fulfillmentOption(r, 'reservation_state', 'draft'),
     ],
   );
+  const facts: FulfillmentProjectionFact[] = reservationRows.rows.map(
+    (row) => ({
+      family: 'reservation',
+      legalEntityId: row.legal_entity_id,
+      quantity:
+        row.state === fulfillmentOption(r, 'reservation_state', 'released')
+          ? '0'
+          : fulfillmentDecimal(fulfillmentQuantity(row.quantity)),
+      recordId: fulfillmentProjectionIdentity(
+        scope,
+        row.legal_entity_id,
+        'reservation',
+        row.record_id,
+      ),
+      sourceId: row.record_id,
+      unitId: row.unit_id,
+    }),
+  );
+  if (shipping) facts.push(...(await shippedFacts(client, shipping, scope)));
+  return facts.sort((a, z) =>
+    identity(scope, a).localeCompare(identity(scope, z)),
+  );
+}
+
+/** The shipment movements of each hold `r`, as `m`. */
+function shippedOfHold(b: FulfillmentBinding): string {
+  const { reservation: r, shipmentLine: sl, movement: m } = b;
+  return `LEFT JOIN ${fulfillmentTable(sl)} sl
+         ON sl.tenant_id=r.tenant_id AND sl.environment_id=r.environment_id
+        AND sl.${q(sl.legalEntity!.column)}=r.${q(r.legalEntity!.column)}
+        AND sl.${q(fulfillmentRelation(b, sl, 'shipment_line_reservation'))}=r.record_id
+        AND sl.archived_at IS NULL
+       LEFT JOIN ${fulfillmentTable(m)} m
+         ON m.tenant_id=sl.tenant_id AND m.environment_id=sl.environment_id
+        AND m.${q(m.legalEntity!.column)}=sl.${q(sl.legalEntity!.column)}
+        AND m.${q(fulfillmentColumn(m, 'inventory_movement_source_type'))}='shipment'
+        AND m.${q(fulfillmentColumn(m, 'inventory_movement_source_line'))}=sl.record_id::text
+        AND m.archived_at IS NULL`;
+}
+
+/** What was shipped of each order line, from the same movements. */
+async function shippedFacts(
+  client: PoolClient,
+  b: FulfillmentBinding,
+  scope: Scope,
+): Promise<readonly FulfillmentProjectionFact[]> {
+  const { shipmentLine: sl, movement: m } = b;
   const shippedRows = await client.query<{
     legal_entity_id: string;
     order_line_id: string;
@@ -124,24 +167,7 @@ export async function fulfillmentProjectionFacts(
       fulfillmentOption(m, 'inventory_movement_posting_role', 'shipment'),
     ],
   );
-  const facts: FulfillmentProjectionFact[] = reservationRows.rows.map(
-    (row) => ({
-      family: 'reservation',
-      legalEntityId: row.legal_entity_id,
-      quantity:
-        row.state === fulfillmentOption(r, 'reservation_state', 'released')
-          ? '0'
-          : fulfillmentDecimal(fulfillmentQuantity(row.quantity)),
-      recordId: fulfillmentProjectionIdentity(
-        scope,
-        row.legal_entity_id,
-        'reservation',
-        row.record_id,
-      ),
-      sourceId: row.record_id,
-      unitId: row.unit_id,
-    }),
-  );
+  const facts: FulfillmentProjectionFact[] = [];
   for (const row of shippedRows.rows) {
     if (Number(row.unit_count) !== 1)
       throw fulfillmentError(
@@ -163,16 +189,15 @@ export async function fulfillmentProjectionFacts(
       unitId: row.unit_id,
     });
   }
-  return facts.sort((a, z) =>
-    identity(scope, a).localeCompare(identity(scope, z)),
-  );
+  return facts;
 }
 
 async function storedFacts(
   client: PoolClient,
-  b: FulfillmentBinding,
+  b: StockHoldBinding,
   scope: Scope,
 ) {
+  const shipped = shippingOf(b)?.shipped;
   const facts: Array<
     FulfillmentProjectionFact & { raw: Record<string, unknown> }
   > = [];
@@ -184,13 +209,17 @@ async function storedFacts(
       'reservation_balance_remaining_quantity',
       'reservation_balance_unit_id',
     ],
-    [
-      'shipped',
-      b.shipped,
-      'sales_order_shipped_order_line',
-      'sales_order_shipped_shipped_quantity',
-      'sales_order_shipped_unit_id',
-    ],
+    ...(shipped
+      ? ([
+          [
+            'shipped',
+            shipped,
+            'sales_order_shipped_order_line',
+            'sales_order_shipped_shipped_quantity',
+            'sales_order_shipped_unit_id',
+          ],
+        ] as const)
+      : []),
   ] as const;
   for (const [family, entity, relation, quantity, unit] of descriptions) {
     const rows = await client.query<Record<string, unknown>>(
@@ -218,9 +247,19 @@ async function storedFacts(
   return facts;
 }
 
+/** The stored projection of one family; only shipments have the second. */
+function projectionOf(
+  b: StockHoldBinding,
+  family: FulfillmentProjectionFact['family'],
+) {
+  return family === 'reservation'
+    ? b.reservationBalance
+    : shippingOf(b)!.shipped;
+}
+
 export async function reconcileFulfillmentProjections(
   client: PoolClient,
-  b: FulfillmentBinding,
+  b: StockHoldBinding,
   scope: Scope,
 ) {
   const expected = await fulfillmentProjectionFacts(client, b, scope);
@@ -241,10 +280,7 @@ export async function reconcileFulfillmentProjections(
     ) {
       const subject = fact ?? stored!;
       discrepancies.push({
-        projectionEntityId:
-          subject.family === 'reservation'
-            ? b.reservationBalance.entityId
-            : b.shipped.entityId,
+        projectionEntityId: projectionOf(b, subject.family).entityId,
         recomputed: fact ?? null,
         stored: stored?.raw ?? null,
         subjectIdentity: [
@@ -265,7 +301,7 @@ export async function rebuildFulfillmentProjectionsOnClient(
   target: StorageTargetPayloadV1,
   scope: Scope,
 ): Promise<number> {
-  const b = fulfillmentBinding(target);
+  const b = stockHoldBinding(target);
   if (!b) return 0;
   const comparison = await reconcileFulfillmentProjections(client, b, scope);
   for (const discrepancy of comparison.discrepancies)
@@ -282,7 +318,8 @@ export async function rebuildFulfillmentProjectionsOnClient(
         JSON.stringify(discrepancy.recomputed),
       ],
     );
-  for (const entity of [b.reservationBalance, b.shipped])
+  const shipped = shippingOf(b)?.shipped;
+  for (const entity of [b.reservationBalance, ...(shipped ? [shipped] : [])])
     await client.query(
       `UPDATE ${fulfillmentTable(entity)} SET archived_at=transaction_timestamp(),revision=revision+1
         WHERE tenant_id=$1 AND environment_id=$2
@@ -292,8 +329,7 @@ export async function rebuildFulfillmentProjectionsOnClient(
     );
   // Repair writes the immutable-fact reconstruction, never the stored rows.
   for (const row of comparison.expected) {
-    const entity =
-      row.family === 'reservation' ? b.reservationBalance : b.shipped;
+    const entity = projectionOf(b, row.family);
     const relation =
       row.family === 'reservation'
         ? 'reservation_balance_reservation'
