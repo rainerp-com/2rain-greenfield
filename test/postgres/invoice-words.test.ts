@@ -1,3 +1,4 @@
+// postgres-suite: postgres-252 (estimate 170 s)
 /**
  * INVOICE-WORDS-1 on PostgreSQL: an invoice drafted from an order says WHAT is
  * billed, and a person may correct those words. The button is the one the
@@ -24,10 +25,12 @@ import type { Pool } from 'pg';
 
 import {
   COMPOSED_APPLICATION_INVENTORY_SCOPE,
+  openCustomizeService,
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
 import { plainRefusalSentence } from '../../apps/web/src/plain-refusals.js';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/index.js';
+import { draftButtonWords } from '../../packages/customization/src/index.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { ownerClicks } from '../helpers/owner-clicks.js';
@@ -246,6 +249,7 @@ async function openWorld(pool: Pool, app: App, database: string) {
   };
   return {
     world,
+    scope,
     nameOf,
     withhold,
     shared,
@@ -297,9 +301,10 @@ test(
         await pool.query(
           "ALTER DATABASE postgres SET north_star.isolated_document_demo = 'on'",
         );
+        const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
         const app = await startComposedApplication({
           compiledApplication,
-          databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
+          databaseUrl,
           tenantSlug: 'invoice-words',
           port: 0,
           documentDemoScanner: true,
@@ -514,6 +519,36 @@ test(
           );
 
           await t.test(
+            'a line that moved with no record of what changed is refused, and named only to who may read it',
+            async () => {
+              const order = await w.order('Order 4b', [
+                { product: w.chair, amount: '40' },
+              ]);
+              const { documentId } = await w.press(order);
+              const [line] = await w.lines(documentId);
+              await w.update('invoice_lines', line!.id, { item: 'Hall chair' });
+              await pool.query(
+                `UPDATE ${table('invoice_lines')} SET revision=revision+1 WHERE tenant_id=$1 AND record_id=$2`,
+                [w.scope[0], line!.id],
+              );
+              const about =
+                'was changed by hand after it was drafted. Only its words can be corrected here. Use “Bill lines” again to put back what is billed, then correct the words.';
+              assert.equal(
+                await w.issue(documentId, '40'),
+                `openItem.lineSourceChanged · “Hall chair” ${about}`,
+              );
+              const review = await w.reviewed(documentId, '40');
+              const restore = await w.withhold(
+                id('permission', 'custom_invoice_lines_read'),
+              );
+              assert.equal(
+                await w.issueAs(review).finally(restore),
+                `openItem.lineSourceChanged · A line of this invoice ${about}`,
+              );
+            },
+          );
+
+          await t.test(
             'a line taken off by hand is refused in words; the button puts it back',
             async () => {
               const order = await w.order('Order 5', [
@@ -611,6 +646,74 @@ test(
           );
 
           await t.test(
+            'Collect: each line says the record it is for; its words may be corrected and stay',
+            async () => {
+              const visit = await w.world.create(
+                'custom_visit',
+                {
+                  name: 'Visit 1',
+                  currency: 'CAD',
+                  hours: '2',
+                  rate: '45',
+                  done_on: w.day,
+                },
+                { client: w.client },
+              );
+              const moved = await w.world.invoke('custom_visit_action_finish', {
+                recordId: visit.recordId,
+                expectedRevision: visit.revision,
+              });
+              assert.equal(moved.outcome, 'succeeded');
+              const invoice = (
+                await w.world.create(
+                  'custom_invoice',
+                  {
+                    name: 'December',
+                    currency: 'CAD',
+                    period_from: w.day,
+                    period_to: w.day,
+                  },
+                  { client: w.client },
+                )
+              ).recordId;
+              const collect = async () =>
+                w.world
+                  .invoke('custom_invoice_collect_generate', {
+                    recordId: invoice,
+                    expectedRevision: await w.revisionOf('invoice', invoice),
+                  })
+                  .then(
+                    (result) =>
+                      (result.capabilityResult as { drafted: number }).drafted,
+                    (error: unknown) => (error as Error).message,
+                  );
+              assert.equal(await collect(), 1);
+              assert.deepEqual(await w.said(invoice), [['Visit 1', '90']]);
+              const [line] = await w.lines(invoice);
+              await w.update('invoice_lines', line!.id, {
+                item: 'Repair at the hall',
+              });
+              assert.match(
+                String(await collect()),
+                /^Nothing new to collect/u,
+                'corrected words made a collected record stale',
+              );
+              await w.update('invoice_lines', line!.id, { amount: '80' });
+              assert.match(
+                await w.issue(invoice, '80'),
+                /“Repair at the hall” was changed by hand after it was drafted \(Amount\)\. .* Use “Collect visits” again/u,
+              );
+              assert.equal(await collect(), 1);
+              assert.deepEqual(await w.said(invoice), [['Visit 1', '90']]);
+              const [fresh] = await w.lines(invoice);
+              await w.update('invoice_lines', fresh!.id, {
+                item: 'Repair at the hall',
+              });
+              assert.equal(await w.issue(invoice, '90'), 'succeeded');
+            },
+          );
+
+          await t.test(
             'two people: words saved while another issues are issued only after a new review',
             async () => {
               for (let round = 0; round < 4; round += 1) {
@@ -640,6 +743,71 @@ test(
                   assert.equal(now, 'Blue chair (CH-1)');
                 }
               }
+            },
+          );
+
+          await t.test(
+            'words added to a live button: the next press says them, on its open draft too, and an issued invoice keeps what it said',
+            async () => {
+              const before = await w.order(
+                'Old 2',
+                [{ product: w.chair, amount: '40' }],
+                'old_order',
+              );
+              const issued = (await w.press(before)).documentId;
+              assert.equal(await w.issue(issued, '40'), 'succeeded');
+              const open = await w.order(
+                'Old 3',
+                [
+                  { product: w.chair, amount: '40' },
+                  { product: w.table1, amount: '100' },
+                ],
+                'old_order',
+              );
+              const draft = (await w.press(open)).documentId;
+              const [, oak] = await w.lines(draft);
+              await w.update('invoice_lines', oak!.id, { item: 'Typed' });
+              const opened = await openCustomizeService({
+                compiledApplication,
+                databaseUrl,
+                tenantSlug: 'invoice-words',
+              });
+              try {
+                const { wordedButtons = [] } = await opened.service.targets();
+                const button = wordedButtons.find(
+                  (one) => one.source === entity('old_order'),
+                )!;
+                const { member } = draftButtonWords(
+                  wordedButtons,
+                  button,
+                  undefined,
+                );
+                const drafted = await opened.service.draft(
+                  member,
+                  'visualBuilder',
+                );
+                assert.ok(
+                  drafted.status === 'drafted',
+                  JSON.stringify(drafted),
+                );
+                assert.match(
+                  drafted.renderedDiff,
+                  /each line it drafts now carries words, saying in “Item” what is billed/u,
+                );
+                await opened.service.approve(drafted.patchId);
+                const live = await opened.service.activate(drafted.patchId);
+                assert.equal(live.status, 'activated');
+              } finally {
+                await opened.close();
+              }
+              const again = await w.press(open);
+              assert.equal(again.documentId, draft);
+              assert.deepEqual(await w.said(draft), [
+                ['Blue chair (CH-1)', '40'],
+                ['Typed', '100'],
+              ]);
+              assert.deepEqual(await w.said(issued), [[null, '40']]);
+              assert.equal(await w.issue(draft, '140'), 'succeeded');
             },
           );
         } finally {

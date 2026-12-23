@@ -1,0 +1,197 @@
+{
+  "version": 1,
+  "packet": "INVOICE-WORDS-1",
+  "entries": [
+    {
+      "name": "invoice-words-amount-is-a-claim",
+      "claim": "An amount changed by hand on a drafted invoice line never passes as corrected words.",
+      "file": "packages/postgres-provider/src/supplied-line-words.ts",
+      "original": "        else claimed.add(fieldId);",
+      "replacement": "        else typed.add(fieldId);",
+      "test": {
+        "files": ["test/postgres/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "an amount changed by hand is refused in words; the button puts it back",
+          "expected": "succeeded"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "an amount changed and changed back, or beside new words, is still refused",
+          "expected": "succeeded|lineSourceChanged"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "Collect: each line says the record it is for; its words may be corrected and stay",
+          "expected": "succeeded|changed by hand"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-every-revision-told",
+      "claim": "A line that moved without a record of what changed is never issued as if only its words had changed.",
+      "file": "packages/postgres-provider/src/supplied-line-words.ts",
+      "original": "            told.size === line.current - line.claimed &&",
+      "replacement": "            told.size <= line.current - line.claimed &&",
+      "test": {
+        "files": ["test/postgres/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "a line that moved with no record of what changed is refused, and named only to who may read it",
+          "expected": "succeeded"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-kept-for-the-same-claim-only",
+      "claim": "Words typed on a line are not carried onto a line that bills another amount.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "    return claim.every(({ fieldId, value }) => same(row.cells[fieldId], value))",
+      "replacement": "    return claim.length",
+      "test": {
+        "files": ["test/postgres/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "typed words outlive a line drafted again for the same claim, and only then",
+          "expected": "Hall table"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-correction-not-lost",
+      "claim": "Pressing a billing button again does not silently drop the words a person typed.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "        revision: edits.get(row.record_id)?.wordsOnly",
+      "replacement": "        revision: edits.get('')?.wordsOnly",
+      "test": {
+        "files": ["test/postgres/invoice-words.test.ts"]
+      },
+      "kills": []
+    },
+    {
+      "name": "invoice-words-unreadable-name",
+      "claim": "A name the person pressing may not read is never copied onto an invoice that others read.",
+      "file": "packages/postgres-provider/src/supplied-line-words.ts",
+      "original": "    .catch(() => 'ineligible' as const)) === 'eligible';",
+      "replacement": "    .catch(() => 'ineligible' as const)) !== null;",
+      "test": {
+        "files": ["test/postgres/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "a name the person pressing may not read is left out, and said",
+          "expected": "Blue chair"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-removed-line-said",
+      "claim": "A billed line taken off by hand is refused in its own words.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "changed(row, { kind: 'removed' });",
+      "replacement": "changed(row, { kind: 'source' });",
+      "test": {
+        "files": ["test/postgres/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "a line taken off by hand is refused in words; the button puts it back",
+          "expected": "taken off this invoice by hand"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-line-named-to-readers-only",
+      "claim": "The refusal names a line only to a person who may read the lines of that invoice.",
+      "file": "packages/postgres-provider/src/supplied-line-words.ts",
+      "original": "      sentence: readable.has(found.about) ? found.text : found.plain,",
+      "replacement": "      sentence: readable ? found.text : found.plain,",
+      "test": {
+        "files": ["test/postgres/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "a line that moved with no record of what changed is refused, and named only to who may read it",
+          "expected": "A line of this invoice"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-rule-reads-it",
+      "claim": "A text that a check, a tax code, a formula or an unknown reader reads is part of the claim, never words.",
+      "file": "packages/canonical-model/src/line-words.ts",
+      "original": "        if (candidates.has(id)) found.add(id);",
+      "replacement": "        if (candidates.has(path)) found.add(id);",
+      "test": {
+        "files": ["test/unit/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/invoice-words.test.ts",
+          "name": "only a text nothing reads is words; the release decides, never a name",
+          "expected": "are not words"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-sentence-on-the-page",
+      "claim": "The page says the refusal of a changed line in words, not by its key.",
+      "file": "apps/web/src/plain-refusals.ts",
+      "original": "    error.message === 'openItem.lineSourceChanged' &&",
+      "replacement": "    error.message === 'openItem.lineSourceChanged/never' &&",
+      "test": {
+        "files": ["test/unit/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/invoice-words.test.ts",
+          "name": "the page says the refusal of a changed line in words, by its key alone",
+          "expected": "Say this"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-reader-rung",
+      "claim": "A runtime that cannot write the words refuses the release that declares them.",
+      "file": "packages/compiler/src/projections.ts",
+      "original": "          ? DOCGEN_WORDS_SURFACE_READER",
+      "replacement": "          ? DOCGEN_SURFACE_READER",
+      "test": {
+        "files": ["test/unit/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/invoice-words.test.ts",
+          "name": "a release with words takes its own reader rung; one without keeps its bytes",
+          "expected": "falsy"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-field-filled-once",
+      "claim": "Words are never written into a field the invoice line fills another way.",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "  if (line.taken.has(words.toFieldId))",
+      "replacement": "  if (line.taken.has(line.entityId))",
+      "test": {
+        "files": ["test/unit/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/invoice-words.test.ts",
+          "name": "a cost, an amount or a field filled another way is never words",
+          "expected": "filled another way"
+        }
+      ]
+    }
+  ]
+}

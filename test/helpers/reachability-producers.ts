@@ -345,6 +345,7 @@ export const reachabilityProducers = [
     'test/unit/bank-deposit-review.test.ts',
     'test/unit/billing-cover-orders.test.ts',
     'test/unit/time-billing.test.ts',
+    'test/unit/invoice-words.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

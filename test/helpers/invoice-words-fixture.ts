@@ -8,6 +8,10 @@
 import assert from 'node:assert/strict';
 
 import {
+  collectTargets,
+  draftCollect,
+} from '../../packages/customization/src/collect-draft.js';
+import {
   customPermissionBindings,
   draftLineBilling,
   lineBillingKey,
@@ -88,6 +92,8 @@ export const invoiceWordsTypes = () => [
       { label: 'Currency', type: 'currency', required: true },
       { label: 'Number', type: 'text' },
       { label: 'Document date', type: 'date' },
+      { label: 'Period from', type: 'date' },
+      { label: 'Period to', type: 'date' },
       ...['Subtotal', 'Total', 'Applied', 'Balance'].map((label) => ({
         label,
         type: 'money',
@@ -157,6 +163,33 @@ export const invoiceWordsTypes = () => [
     defaultRoleId: 'northstar.ledger:role.revenue',
     allowedRoleIds: ['northstar.ledger:role.revenue'],
   },
+  // A record collected onto an invoice, one line each.
+  {
+    kind: 'addRecordType',
+    label: 'Visit',
+    companyOwnership: 'entityOwned',
+    fields: [
+      { label: 'Name', type: 'text', required: true },
+      { label: 'Currency', type: 'currency', required: true },
+      { label: 'Hours', type: 'decimal', scale: 2 },
+      { label: 'Rate', type: 'decimal', scale: 2 },
+      { label: 'Done on', type: 'date' },
+    ],
+  },
+  {
+    kind: 'addLink',
+    entity: entity('visit'),
+    label: 'Client',
+    target: entity('client'),
+    required: true,
+  },
+  {
+    kind: 'declareLifecycle',
+    entity: entity('visit'),
+    initial: 'Planned',
+    states: [{ label: 'Planned' }, { label: 'Done' }],
+    transitions: [{ label: 'Finish', from: 'Planned', to: 'Done' }],
+  },
   ...order('order', 'Order'),
   ...order('old_order', 'Old order'),
 ];
@@ -224,10 +257,34 @@ export function billButton(
   );
 }
 
+/** "Collect visits" on a draft invoice, as the Customize form drafts it. */
+export function collectButton(words?: null) {
+  return draftCollect(collectTargets(wordsAuthored()), 'Collect visits', {
+    invoice: entity('invoice'),
+    period: {
+      from: field('invoice_period_from'),
+      to: field('invoice_period_to'),
+    },
+    sources: [
+      {
+        entity: entity('visit'),
+        counterparty: relation('visit_client'),
+        currency: { fieldId: field('visit_currency') },
+        states: [state('visit_done')],
+        earned: field('visit_done_on'),
+        quantity: { fieldId: field('visit_hours') },
+        price: { fieldId: field('visit_rate') },
+        ...(words === null && { words }),
+      },
+    ],
+  });
+}
+
 export function invoiceWordsApplication(more: readonly unknown[] = []) {
   const authored = wordsAuthored([
     billButton('order').member,
     billButton('old_order', null).member,
+    collectButton(),
     invoiceTemplate(),
     ...more,
   ]);

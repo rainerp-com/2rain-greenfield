@@ -1,0 +1,68 @@
+// postgres-suite: postgres-252 (estimate 60 s)
+/**
+ * INVOICE-WORDS-1 on PostgreSQL, Generate charges: a person writes what a
+ * drafted charge is for; Generate pressed again keeps it, Issue accepts it,
+ * and an amount changed by hand is still refused, in words.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { withBillingDraftsWorld } from '../helpers/billing-drafts-world.js';
+import { line, NOTE_LINES } from '../helpers/open-item-fixture.js';
+
+test(
+  'Generate charges keeps the words typed on a drafted charge, and Issue accepts only words',
+  { timeout: 900_000 },
+  () =>
+    withBillingDraftsWorld(
+      'invoice-words-charges',
+      {},
+      { daily: '30' },
+      async (w) => {
+        const hire = await w.service('Alder');
+        assert.equal(await w.generate(hire.hire.recordId), 'succeeded');
+        const [drafted] = await hire.lines();
+        assert.ok(drafted);
+        const lines = w.physical(NOTE_LINES);
+        const edit = async (lineId: string, patch: Record<string, string>) => {
+          const { revision } = (
+            await w.pool.query<{ revision: number }>(
+              `SELECT revision::int AS revision FROM ${lines.table} WHERE tenant_id=$1 AND record_id=$2`,
+              [w.tenant, lineId],
+            )
+          ).rows[0]!;
+          const result = await w.world.invoke('custom_fee_note_lines_update', {
+            recordId: lineId,
+            expectedRevision: revision,
+            patch: Object.fromEntries(
+              Object.entries(patch).map(([k, v]) => [line(k), v]),
+            ),
+          });
+          assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+        };
+        /** What each live line says (its Item) and its amount. */
+        const said = async () =>
+          (await hire.lines()).map((l) => [l.role, l.amount]);
+        await edit(drafted.lineId, { item: 'First week' });
+        assert.equal(await w.generate(hire.hire.recordId), 'succeeded');
+        assert.deepEqual(await said(), [['First week', drafted.amount]]);
+        assert.equal((await hire.lines())[0]!.lineId, drafted.lineId);
+
+        await edit(drafted.lineId, { amount: '1' });
+        assert.match(
+          await w.issue(drafted.note, '1'),
+          /openItem\.lineSourceChanged/u,
+          'an amount changed by hand was issued',
+        );
+        assert.equal(await w.generate(hire.hire.recordId), 'succeeded');
+        const [fresh] = await hire.lines();
+        assert.equal(fresh!.amount, drafted.amount);
+        await edit(fresh!.lineId, { item: 'First week' });
+        assert.equal(
+          await w.issue(fresh!.note, String(Number(fresh!.amount))),
+          'succeeded',
+        );
+        assert.deepEqual(await said(), [['First week', drafted.amount]]);
+      },
+    ),
+);

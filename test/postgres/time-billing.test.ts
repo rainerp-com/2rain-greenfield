@@ -1,4 +1,4 @@
-// postgres-suite: postgres-241 (estimate 180 s)
+// postgres-suite: postgres-241 (estimate 190 s)
 /**
  * HOURS-TO-BILL-1 on PostgreSQL: the time people clocked on a record becomes
  * lines of a customer invoice at a SELLING rate, once each. The application
@@ -413,4 +413,44 @@ test('time clocked after the record was approved is left out, and the page of th
     /Bill time: done, with notes 1 time entry is not approved: it did not end before Job 9 was approved\./u,
     'the page does not say that time was left out',
   );
+});
+
+test('INVOICE-WORDS-1: the words of a time line may be corrected and stay; its amount may not', async () => {
+  const s = await shop();
+  const visit = await s.visit('Visit 9', '80');
+  await s.clocked(s.w.ben, VISIT, visit, '2025-07-07T16:00:00Z', 60);
+  const { documentId } = await s.press(VISIT, visit);
+  assert.ok(documentId);
+  const edit = async (patch: Record<string, string>) => {
+    const [line] = await s.lineRecords(documentId);
+    await s.invoke(`${BILL}_lines_update`, {
+      recordId: line!.recordId,
+      expectedRevision: line!.revision,
+      patch: Object.fromEntries(
+        Object.entries(patch).map(([k, v]) => [field(`${BILL}_lines_${k}`), v]),
+      ),
+    });
+  };
+  await edit({ item: 'One hour at the hall' });
+  assert.match(
+    await s.refusedPress(VISIT, visit),
+    /No new time to bill on Visit 9\./u,
+    'corrected words made a time line stale',
+  );
+  assert.deepEqual(await s.lines(documentId), [
+    ['One hour at the hall', '80.00'],
+  ]);
+  await edit({ amount: '60' });
+  assert.match(
+    await outcome(s.issue(documentId, '60')),
+    /openItem\.lineSourceChanged/u,
+    'an amount changed by hand was issued',
+  );
+  await s.press(VISIT, visit);
+  await edit({ item: 'One hour at the hall' });
+  const issued = await s.issue(documentId, '80');
+  assert.equal(issued.outcome, 'succeeded', JSON.stringify(issued));
+  assert.deepEqual(await s.lines(documentId), [
+    ['One hour at the hall', '80.00'],
+  ]);
 });

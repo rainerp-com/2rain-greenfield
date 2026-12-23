@@ -114,8 +114,8 @@
       "name": "s3b-issue-fence",
       "claim": "A draft whose supplied line's source moved is never issued (the core's issue fence).",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
-      "original": "    const changed = (): never => refused('openItem.lineSourceChanged');",
-      "replacement": "    const changed = (): void => undefined;",
+      "original": "      throw suppliedLineRefusal({",
+      "replacement": "      return void suppliedLineRefusal({",
       "test": {
         "files": ["test/postgres/billing-drafts.test.ts"]
       },
