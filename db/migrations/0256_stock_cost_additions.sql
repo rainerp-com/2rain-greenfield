@@ -540,7 +540,9 @@ DECLARE cost platform.stock_cost_additions; BEGIN
   IF EXISTS (SELECT FROM platform.stock_cost_shares s WHERE (s.tenant_id,s.environment_id,s.company_id,s.item_id)=
       (NEW.tenant_id,NEW.environment_id,NEW.company_id,NEW.item_id) AND (s.effective_at,s.recorded_at)>(NEW.effective_at,NEW.recorded_at)) THEN
     RAISE EXCEPTION 'stockAccounting.costOrder'; END IF;
-  IF NEW.quantity_delta<0 THEN
+  -- Only for an item with such cents: a company without books has no accounting day to ask for.
+  IF NEW.quantity_delta<0 AND EXISTS (SELECT FROM platform.stock_cost_shares s WHERE (s.tenant_id,s.environment_id,s.company_id,s.item_id)=
+      (NEW.tenant_id,NEW.environment_id,NEW.company_id,NEW.item_id) AND s.stocked_minor<>0) THEN
     SELECT a.* INTO cost FROM platform.stock_cost_shares s JOIN platform.stock_cost_additions a USING (tenant_id,environment_id,company_id,addition_id)
       WHERE (s.tenant_id,s.environment_id,s.company_id,s.item_id)=(NEW.tenant_id,NEW.environment_id,NEW.company_id,NEW.item_id)
         AND s.stocked_minor<>0 AND a.accounting_date>north_star_internal.ledger_business_day(NEW.company_id,NEW.effective_at)

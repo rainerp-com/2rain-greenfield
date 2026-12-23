@@ -5,6 +5,7 @@
  * The expected cents are this file's own arithmetic.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import type { PoolClient } from 'pg';
 import { COMPANY } from '../agent/agent-world.js';
@@ -323,6 +324,57 @@ test(
                 { offered: false, may: false },
                 permission,
               );
+            // All of them in one same company: the last read held in another one does not count.
+            const last = needs.at(-1)!;
+            const split = (elsewhere: boolean) =>
+              p.scoped(async (db) => {
+                await db.query('SAVEPOINT whole');
+                const { rows: held } = await db.query<{
+                  permission_id: string;
+                  resource_id: string;
+                }>(
+                  `SELECT DISTINCT g.permission_id,g.resource_id FROM platform.current_policy_permission_grants g
+                     JOIN platform.current_policy_memberships m USING (tenant_id,environment_id,role_id)
+                    WHERE m.principal_id=current_setting('north_star.principal_id')::uuid AND m.revoked_at IS NULL AND g.revoked_at IS NULL`,
+                );
+                await db.query(
+                  "UPDATE platform.current_policy_memberships SET revoked_at=clock_timestamp() WHERE principal_id=current_setting('north_star.principal_id')::uuid AND revoked_at IS NULL",
+                );
+                for (const [company, own] of [
+                  [COMPANY, false],
+                  [elsewhere ? randomUUID() : COMPANY, true],
+                ] as const) {
+                  const role = randomUUID();
+                  await db.query(
+                    'INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,$4)',
+                    [w.scope.t, w.scope.e, role, 'reader-' + role],
+                  );
+                  for (const row of held.filter(
+                    (one) => (one.permission_id === last) === own,
+                  ))
+                    await db.query(
+                      'INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id) VALUES ($1,$2,$3,$4,$5)',
+                      [
+                        w.scope.t,
+                        w.scope.e,
+                        role,
+                        row.permission_id,
+                        row.resource_id,
+                      ],
+                    );
+                  await db.query(
+                    "INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,gen_random_uuid(),current_setting('north_star.principal_id')::uuid,$3,$4)",
+                    [w.scope.t, w.scope.e, role, company],
+                  );
+                }
+                const answer = await told(db);
+                await db.query('ROLLBACK TO SAVEPOINT whole');
+                return answer.may;
+              });
+            assert.deepEqual(
+              [await split(false), await split(true)],
+              [true, false],
+            );
             // The same person at the page that shows what items cost.
             const page = inventoryValueReader({ ...w, item });
             const both = async () => ({

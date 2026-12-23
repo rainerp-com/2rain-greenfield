@@ -558,8 +558,8 @@
       "name": "late-cost-before-its-day",
       "claim": "Goods that leave before the day of an added cost never carry it.",
       "file": "db/migrations/0256_stock_cost_additions.sql",
-      "original": "  IF NEW.quantity_delta<0 THEN\n    SELECT a.* INTO cost",
-      "replacement": "  IF false THEN\n    SELECT a.* INTO cost",
+      "original": "AND s.stocked_minor<>0) THEN\n    SELECT a.* INTO cost",
+      "replacement": "AND false) THEN\n    SELECT a.* INTO cost",
       "test": {
         "files": [
           "test/postgres/stock-cost-additions.test.ts",
@@ -697,7 +697,7 @@
         {
           "file": "test/postgres/stock-cost-back.test.ts",
           "name": "a part that carries a cost is merged with it, to the cent",
-          "expected": "'0' !== '100'"
+          "expected": "stockCost\\.notBooked"
         }
       ]
     },
