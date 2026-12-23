@@ -25,3 +25,14 @@ ORDER WITH THE SIGN-IN LANES (20:55Z): SIGNIN-KINDS-1 builds one empty table of 
 Yes, exactly as the design advises: Q1 looks and reports; Q2 everyday parts; Q3 money, stock and booking parts, EACH only after its own full review, a sole owner may approve alone; Q5 the assistant drafts all OPEN changes (never approves); Q6 a monthly limit per company, 50 US dollars until the owner names another figure; Q7 the chat for one company that agreed in writing, asking before every change; Q8 clear expired reservations and fill inboxes; Q9 an approved journal reverses on its date, only the exact opposite; Q11 one locked-down account for rules; Q13 going back a version, built last.
 Stay CLOSED: Q4 (own posting rules, tax, customer links, the rest of access, other calculations, automations) and Q10 (daily robot work).
 The code still SHIPS closed: empty table, settings off when absent; a server is opened only by the installer command that names this ruling. So your tests cover both: closed = today, opened by the command = works, and a kind of Q4 can not be opened even by the command.
+
+## Ruling after code review round 1 of slice 1 (REVISE at 8a67f1a47, 21:30Z)
+Full text: claude/review-COMPANY-RULES-1. Fix both blockers now, before going on with slice 2:
+1. Point the older control `logic-block-review-quoting` (SANDBOXED-LOGIC-2.expected-red.json) at its new line, run it, and see it red for the right reason. Run `node test/helpers/expected-red.mjs validate` after every change that moves code.
+2. The approver reads one plain line: this version does not ask the rule yet, so the action it stands on will be refused until the next version; tested beside `RULE_NOT_ASKED`, so that slice 2 has to remove both together.
+Push `fix(COMPANY-RULES-1): slice 1, round 1 done`; only these two are read again.
+For slice 2, build with it (the reviewer's three):
+- The owner's own example (after 250 hours the unit goes to "Needs service") must WORK also when that stage can not be booked. A migration for it is allowed; one design paragraph first.
+- The closed list of steps is asked again when a release is ADMITTED, before anything else of slice 2; the kind is named in SQL in slice 4 at the latest.
+- An older server refuses a rule's step it does not know: give slice 2 its own reader number (208; it is free).
+Slice 1 joins a batch only together with slice 2, so that no approved rule ever stops an action for nothing.
