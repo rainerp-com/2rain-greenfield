@@ -1,9 +1,17 @@
 # CREDIT-AHEAD-1 — Money back for time billed ahead and not used
 
-Status: IN PROGRESS (design, ready to read; building goes on)
+Status: STOP (an invoice for time billed ahead cannot be issued before that time has passed, so there is nothing to credit after an early return; the owner has to choose when such an invoice counts as income)
 CI tier: pending full
 Branch `packet/CREDIT-AHEAD-1` from `packet/BATCH-263` 088454c48. Critical: money. Released from the hold by the owner on 2026-12-23, for exactly this gap.
 Used by at least two trades: equipment or vehicle hire billed 28 days ahead, and storage, rooms or desks billed a month ahead. No trade word is in the code.
+
+## STOP: one question for the owner
+The reader (b3163accd) asked for a test first. It is `test/postgres/credit-ahead-issue.test.ts`, green on PostgreSQL: 28 days are billed ahead on day 1 as a draft of 1,120.00. Issue is refused on day 1 and for a date in the 28 days ("not earned yet"), and goes through once the 28 days have passed. So after a return on day 10, entered on day 10, the invoice is still a draft: Generate drafts it anew at 784.00 and there is nothing to credit. Money back is needed only where a return is entered after day 28.
+**When does an invoice for time billed ahead count as income?**
+- **(a)** On the day it is made, as an early 28-day invoice does today. Then it can be issued on day 1 and this packet does what was asked. The reader recommends this. It moves income to an earlier day.
+- **(b)** Held back and spread over the 28 days. Then credits on such invoices have to be built first: a packet of its own, because a line credit refuses income over months today.
+- **(c)** Nothing changes. Then this packet serves only returns entered late, and says so.
+Nothing was chosen here. What is built below holds under (a) and (c).
 
 ## Why it was refused, and why the reason is gone
 `billing.ts` refuses `earlyEnd: prorateAndRefund` with "requires customer credit balances". Since then a credit note can name an invoice and each of its lines (0241, CREDIT-PART-1): never more than was billed, the same accounts, applied to what the invoice still owes, the rest kept as the customer's credit. RETURN-CREDIT-1 drafts such a note from a button. Neither knows billed time: RETURN-CREDIT-1 counts goods, and Generate stops with "it has already issued more than the record now owes; that needs a credit". No other branch builds it (searched).
