@@ -13,7 +13,6 @@ import test from 'node:test';
 import {
   controls,
   databaseSize,
-  DAY,
   FOUR,
   HOUR,
   withHires,

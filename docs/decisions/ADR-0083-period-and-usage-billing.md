@@ -142,6 +142,14 @@ Refresh an open draft by superseding its revision. After issue, a later source c
 - **Combined.** A minimum is worked out on the same stretch; a cap and a `perPricingWindow` allowance are for all of it; ladder and prorate use each month's own length.
 - **Default.** The price form and the drafter write it for a rule with several time prices. Month by month (4 weeks without a month price) stays selectable. A plan keeps the window it was approved with; a rule with one price is unchanged.
 
+**A hand-over before the agreed start, `evidenceQuery.earlyHandOver`** (EARLY-OUT-1, 2026-12-23). Without it possession before the agreed start refuses every review until the start is changed (BILLING-BINDINGS-1B2, D1), and a contracted record cannot be changed while the unit is out, so a long service picked up an hour early was not billed for months.
+
+- **The key.** Absent keeps that refusal, its words and the plan's bytes. `agreedStart` charges nothing before the agreed start. `handOver` starts the service at the earlier hand-over. The price form offers `agreedStart` first: it charges only what was agreed.
+- **One start.** `serviceUseStart` says where the service starts, before anything is counted: invoice cycles, pricing windows, fees, a minimum term and the days a line is for all follow the evidence's `anchor`. Under `handOver` the evidence also keeps `agreedStart`. A hand-over at the agreed start or later changes nothing.
+- **Corrections.** Under `handOver` a corrected hand-over moves the start. Each line keeps the start it was counted from (`fence.startedAt`); a later review puts the billed checkpoint and the pinned prices of each period on the nearest period of the new start, so billed time keeps its price and is not billed again. A live recurring fee is keyed by its cycle, so it is refused and must be voided first. A plan ID used again with the other choice is refused while such lines are live.
+- **Back before the agreed start.** Under `agreedStart` with nothing held to a later end there is no time to charge: refused by name (`billing.returnedBeforeStart`), with the way to charge it.
+- **Said.** The time line, its review and the approver's text name both moments. Any plan with the key takes the early-start reader. The calculation version does not change.
+
 ## Who may write a draft and issue it
 
 Today the Sales Task creates an order-linked draft and calls `customer_invoice_post`. Receivables locks the order, requires shipped uninvoiced quantity, refuses pre-existing invoice lines and creates the lines at posting. Payments, credits and voids operate on that customer invoice. General service billing needs an explicit new input to this flow. [Sales Task](../../packages/domain/src/sales/workspace.ts) · [Receivables operations](../../packages/postgres-provider/src/receivables-capability-executor.ts) · [Settlement writer](../../packages/postgres-provider/src/settlement-capability-executor.ts)
