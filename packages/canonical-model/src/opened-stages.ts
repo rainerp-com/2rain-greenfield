@@ -1,0 +1,157 @@
+/**
+ * GREEN-TAG-1 (review B1): a record type with lines is edited in its first
+ * stage only, unless its owner opened further stages (`editableIn`). What was
+ * approved, posted, or signed or decided by a customer is never edited
+ * afterwards, so a type with opened stages has none of the four, whichever
+ * was designed first. Asked where a change is composed and by the compiler.
+ */
+import { anyOfTextEqualities } from './predicate-kernel.js';
+
+type Json = Record<string, unknown>;
+const rows = (source: unknown, key: string): Json[] => {
+  const value = (source as Json | null)?.[key];
+  return Array.isArray(value) ? (value as Json[]) : [];
+};
+const live = (row: Json) => row.lifecycle !== 'retired';
+const target = (value: unknown) =>
+  String((value as Json | undefined)?.targetId ?? '');
+
+/** The stages past the first in which a type with lines can be edited. */
+function openedStages(
+  revision: unknown,
+  entityId: string,
+  machine: Json,
+): string[] {
+  const first = target(machine.initialState);
+  const states = rows(machine, 'states').map((s) => String(s.stateId));
+  const opened = new Set<string>();
+  for (const surface of rows(revision, 'surfaces').filter(live)) {
+    const editor = surface.documentEditor as Json | undefined;
+    for (const state of rows(editor, 'editableStateIds').map(String))
+      if (states.includes(state)) opened.add(state);
+  }
+  for (const operation of rows(revision, 'operations').filter(live)) {
+    const effect = operation.effect as Json | undefined;
+    if (
+      effect?.kind !== 'updateRecordEffect' ||
+      target(effect.entity) !== entityId
+    )
+      continue;
+    const guard = operation.precondition as Json | undefined;
+    const allowed = anyOfTextEqualities(
+      guard?.kind === 'fieldComparisonPredicate'
+        ? { kind: 'anyPredicate', terms: [guard] }
+        : guard,
+    );
+    // Another rule, or none, limits no stage.
+    for (const state of allowed?.values ?? states)
+      if (states.includes(state)) opened.add(state);
+  }
+  return [...opened].filter((state) => state !== first);
+}
+
+/** What of a type is settled for good, named as its owner would take it away. */
+function settledBy(
+  revision: unknown,
+  entityId: string,
+  lines: readonly string[],
+  machine: Json,
+): string | null {
+  const own = [entityId, ...lines];
+  const approved = rows(machine, 'transitions').find((t) => t.approval);
+  if (approved) return `the approval of “${String(approved.label)}”`;
+  const operations = rows(revision, 'operations').filter(live);
+  if (
+    operations.some(
+      (op) =>
+        op.changeApproval &&
+        own.includes(target((op.effect as Json | undefined)?.entity)),
+    )
+  )
+    return 'the approval of its edits';
+  // An ended rule still stands for what it posted.
+  if (
+    operations.some((op) =>
+      own.includes(
+        String(
+          ((op.documentPosting as Json | undefined)?.header as Json | undefined)
+            ?.entity,
+        ),
+      ),
+    ) ||
+    rows(revision, 'postingRules').some((r) =>
+      own.includes(String(r.sourceTypeId)),
+    )
+  )
+    return 'its posting to the books or to stock';
+  if (
+    ['openItems', 'openItemPostings', 'openItemApplications'].some((key) =>
+      rows(revision, key).some((r) =>
+        own.includes(String(r.openItemEntityId ?? r.entityId)),
+      ),
+    )
+  )
+    return 'its open amount';
+  const link = rows(revision, 'customerLinks').find(
+    (l) =>
+      live(l) &&
+      own.includes(String(l.entityId)) &&
+      ['sign', 'decide'].includes(
+        String((l.purpose as Json | undefined)?.kind),
+      ),
+  );
+  if (link) return `the customer link “${String(link.label)}”`;
+  const slot = rows(revision, 'documentFields').find(
+    (f) =>
+      live(f) && f.type === 'signature' && own.includes(String(f.entityId)),
+  );
+  return slot ? `the customer signature “${String(slot.label)}”` : null;
+}
+
+/**
+ * The first owner-built type with lines that is edited past its first stage
+ * and also settled, in one sentence that names what to take away. `opening`
+ * asks as if those stages of one type were open too: the form's question.
+ */
+export function openedStagesProblem(
+  revision: unknown,
+  opening?: { readonly entityId: string; readonly stateIds: readonly string[] },
+): { readonly subject: string; readonly rule: string } | null {
+  for (const machine of rows(revision, 'stateMachines').filter(live)) {
+    const entityId = target(machine.entity);
+    if (
+      !/:entity\.custom_/u.test(entityId) ||
+      (opening && opening.entityId !== entityId)
+    )
+      continue;
+    const lines = rows(revision, 'relations')
+      .filter(
+        (r) =>
+          r.ownership === 'parentScopedChild' &&
+          target(r.targetEntity) === entityId,
+      )
+      .map((r) => target(r.sourceEntity));
+    if (!lines.length) continue;
+    const opened = [
+      ...new Set([
+        ...openedStages(revision, entityId, machine),
+        ...(opening?.stateIds ?? []),
+      ]),
+    ];
+    const settled =
+      opened.length && settledBy(revision, entityId, lines, machine);
+    if (!settled) continue;
+    const label = String(
+      rows(revision, 'entities').find((e) => e.entityId === entityId)?.label ??
+        entityId,
+    );
+    const stages = rows(machine, 'states')
+      .filter((s) => opened.includes(String(s.stateId)))
+      .map((s) => `“${String(s.label)}”`);
+    return {
+      subject: entityId,
+      rule: `What was approved, posted, signed or decided is never edited afterwards, so ${label} cannot have both editing while it is ${stages.join(' or ')} and ${settled}: take one of the two away.`,
+    };
+  }
+  return null;
+}
