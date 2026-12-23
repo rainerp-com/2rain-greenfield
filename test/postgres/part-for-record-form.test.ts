@@ -49,6 +49,7 @@ test(
           const installed = [
             chromium.executablePath(),
             '/opt/pw-browsers/chromium',
+            '/usr/bin/google-chrome',
           ].find((path) => existsSync(path));
           browser = await chromium.launch({
             ...(installed ? { executablePath: installed } : {}),

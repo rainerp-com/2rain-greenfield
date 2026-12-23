@@ -441,6 +441,11 @@
           "file": "test/postgres/bill-taken-credits.test.ts",
           "name": "a refused press takes off a draft whose own goods came back",
           "expected": "came back, so no more of this line is billed yet"
+        },
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "INVOICE-WORDS-1: words on a line taken off because its goods came back are quoted once, as gone",
+          "expected": "came back, so no more of this line is billed yet"
         }
       ]
     },
