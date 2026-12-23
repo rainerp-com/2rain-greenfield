@@ -1,4 +1,4 @@
-// postgres-suite: postgres-inventory
+// postgres-suite: postgres-inventory-posting
 /**
  * LOT-SERIAL-1 (ADR-0016 v2): the tracking number is the fourth
  * member of stock identity, and the posting kernel refuses it in-transaction:

@@ -122,13 +122,67 @@
       "original": "    if (step.madeBy) {\n      now.push(",
       "replacement": "    if (step.madeBy === '') {\n      now.push(",
       "test": {
-        "files": ["test/postgres/step-posting-approval.test.ts"]
+        "files": ["test/unit/steps-beside-others.test.ts"],
+        "namePattern": "^an approval binds a step on what the list has yet to make as it is designed, and looks for no record of it$"
       },
       "kills": [
         {
-          "file": "test/postgres/step-posting-approval.test.ts",
-          "name": "an approval of an action that posts covers its figures",
-          "expected": "the release with the approved list is not installed"
+          "file": "test/unit/steps-beside-others.test.ts",
+          "name": "an approval binds a step on what the list has yet to make as it is designed, and looks for no record of it",
+          "expected": "the step on what is not made yet stops the approval"
+        }
+      ]
+    },
+    {
+      "name": "batch-263-undo-asked-of-every-record",
+      "claim": "A page of a record whose actions post nothing pays nothing for \"How to undo it\". The mutant leaves the page's one read for it on every record.",
+      "file": "packages/postgres-provider/src/serving-gateways.ts",
+      "original": "    if (!recordsPostByStep(args[0], args[1])) return [];\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/performance/page-budget.test.ts"],
+        "namePattern": "^SPEED-1 page budget: each page and task step stays within its database work ceilings$"
+      },
+      "kills": [
+        {
+          "file": "test/performance/page-budget.test.ts",
+          "name": "SPEED-1 page budget: each page and task step stays within its database work ceilings",
+          "expected": "purchase order detail: statements 39 exceeds 38"
+        }
+      ]
+    },
+    {
+      "name": "batch-263-names-a-button-not-allowed",
+      "claim": "A refusal of a list names another button only to a person who may press it. The mutant asks for no right, and a person is sent to a button that refuses them.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "        .previewTaskEligibility(view, [op.operationId], company)\n        .catch(() => null)) === 'eligible';",
+      "replacement": "        .previewTaskEligibility(view, [op.operationId], company)\n        .catch(() => null)) !== null;",
+      "test": {
+        "files": ["test/postgres/step-posting-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-posting-words.test.ts",
+          "name": "BATCH-263: a button the person may not press is left out of the refusal, which says whom to ask instead",
+          "expected": "a button this person may not press is named"
+        }
+      ]
+    },
+    {
+      "name": "batch-263-end-sent-twice",
+      "claim": "The same end arriving twice answers the one check it made. The mutant takes a new key for each arrival: the database then refuses a second check of a unit the record has passed on (recordHold.notOpened), so the person reads a refusal of what was done.",
+      "file": "packages/runtime/src/opened-record-run.ts",
+      "original": "    .update(`northstar.opened-record/v1\\u0000${requestKey}\\u0000${part}`)",
+      "replacement": "    .update(`northstar.opened-record/v1\\u0000${String(process.hrtime.bigint())}\\u0000${part}`)",
+      "test": {
+        "files": ["test/postgres/returned-unit-exchange-over.test.ts"],
+        "namePattern": "the booking is marked as a no-show$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-exchange-over.test.ts",
+          "name": "after an exchange the check is about the unit the record had: the booking is marked as a no-show",
+          "expected": "the second arrival is not the first one again"
         }
       ]
     }
