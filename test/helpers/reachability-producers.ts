@@ -264,6 +264,8 @@ export const reachabilityProducers = [
     'test/unit/billing-followups.test.ts',
     'test/unit/item-costs.test.ts',
     'test/unit/daily-work.test.ts',
+    'test/unit/unit-exchange-customize.test.ts',
+    'test/unit/unit-exchange-page.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',

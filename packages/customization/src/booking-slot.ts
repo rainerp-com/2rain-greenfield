@@ -19,6 +19,12 @@ import {
   slotStockDraft,
   slotStockRevision,
 } from './booking-slot-stock.js';
+import {
+  applySlotExchange,
+  slotExchangeChoices,
+  slotExchangeDraft,
+  slotExchangeRevision,
+} from './booking-slot-exchange.js';
 import type { CustomizationPatch, SingleCustomizationPatch } from './patch.js';
 
 /**
@@ -158,12 +164,13 @@ const slotTasksChoices = z.strictObject({
   bookings: bookingsChoice,
 });
 /** BOOKING-SLOT-UI §3.1: gives an existing role the Tasks it lacks. UNIT-STOCK-2:
- * or says what stock its Hand over and Return move (null: none). */
+ * or says what stock its Hand over and Return move (null: none).
+ * UNIT-EXCHANGE-1: or lets its booked record be exchanged (null: no more). */
 export const BookingSlotTasksPatch = z.strictObject({
   kind: z.literal('addBookingSlotTasks'),
   slotId: id,
   revision: id,
-  choices: z.union([slotTasksChoices, slotStockChoices]),
+  choices: z.union([slotTasksChoices, slotStockChoices, slotExchangeChoices]),
 });
 type ResourcePatch = z.infer<typeof BookableResourcePatch>;
 type ResourceChoices = z.infer<typeof resourceChoices>;
@@ -200,6 +207,7 @@ export const BookingSlotTasksDraft = z.strictObject({
       slotId: z.string().max(200),
     }),
     ...slotStockDraft,
+    ...slotExchangeDraft,
   ]),
 });
 export const BookingSlotDraft = z.strictObject({
@@ -642,6 +650,7 @@ export const BOOKING_SLOT_REFUSALS = {
     'This change was drafted against an older version of this role; draft it again.',
   tasksPresent: 'The {Owner} page already has every booking button for {role}.',
   slotStock: '{sentence}',
+  slotExchange: '{sentence}',
   ownerNoPage:
     'The {Owner} page is built in, so it gets no booking buttons; the assistant can still book.',
 } as const;
@@ -1449,6 +1458,23 @@ export function applyBookingSlotTasks(
     return problem
       ? {
           cause: 'slotStock',
+          subject: problem.subject,
+          words: { sentence: problem.sentence },
+        }
+      : null;
+  }
+  if ('exchange' in patch.choices) {
+    if (slotExchangeRevision(patch.slotId, patch.choices) !== patch.revision)
+      return { cause: 'slotTasksRevision', subject: patch.revision, words };
+    const problem = applySlotExchange(
+      authored,
+      patch.slotId,
+      patch.choices,
+      c.roleLabel,
+    );
+    return problem
+      ? {
+          cause: 'slotExchange',
           subject: problem.subject,
           words: { sentence: problem.sentence },
         }

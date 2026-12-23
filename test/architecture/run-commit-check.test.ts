@@ -36,7 +36,10 @@ const COMMITS: Listed = {
     4,
     'One asks the check (below). Three end a read snapshot, which is READ ONLY for work with nobody present.',
   ],
-  [`${PROVIDER}/inventory-posting-service.ts`]: [1, 'Asks the check (below).'],
+  [`${PROVIDER}/inventory-posting-service.ts`]: [
+    2,
+    'One asks the check (below). The other ends the exchange of a booked unit: both halves asked it at their end, and nothing is written after them.',
+  ],
   [`${PROVIDER}/workflow-consumer.ts`]: [
     1,
     'The worker login’s own transactions. They set no person, robot or authority; its functions decide.',

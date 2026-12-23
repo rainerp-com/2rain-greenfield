@@ -140,9 +140,9 @@ const fulfilment = commitment.extend({
   ]),
   stewardPermission: id,
   maxCorrectionAgeDays: z.int().nonnegative(),
-  /** UNIT-STOCK-1: on a unit role's Hand over and Return only. The declared
-   * stock operation (documentStock/v6) that moves the unit's stock in the
-   * same transaction, under its own permission. */
+  /** UNIT-STOCK-1: on a unit role's Hand over and Return, and on its Exchange
+   * (UNIT-EXCHANGE-1). The declared stock operation (documentStock/v6) that
+   * moves the unit's stock in the same transaction, under its own permission. */
   stock: z.strictObject({ operationId: id }).optional(),
 });
 const kit = commitment.extend({
@@ -168,6 +168,26 @@ export const ExactResourceOffers = z.object({
   resources: z.array(
     z.object({ recordId: z.string(), fits: z.boolean().optional() }),
   ),
+});
+/** UNIT-EXCHANGE-1: what an availability read says of each resource, as far as
+ * a page needs it to say why one is not free. */
+const resourceAvailability = z.object({
+  recordId: z.string(),
+  fits: z.boolean().optional(),
+  blocked: z.boolean().optional(),
+  segments: z
+    .array(
+      z.object({
+        start: z.string(),
+        end: z.string(),
+        remaining: z.string().optional(),
+      }),
+    )
+    .optional(),
+});
+export type ResourceAvailability = z.infer<typeof resourceAvailability>;
+export const ResourceAvailabilityAnswer = z.object({
+  resources: z.array(resourceAvailability),
 });
 export const SavedExactBooking = z.object({
   bookingId: z.uuid(),
@@ -296,6 +316,28 @@ const liveBooking = z.object({
   deadline: z.string().nullable(),
 });
 export type LiveBooking = z.infer<typeof liveBooking>;
+/** UNIT-EXCHANGE-1: one booking that was exchanged, with each unit it had. A
+ * unit the reader may not open has no ID. */
+const use = { from: z.string(), until: z.string().nullable() };
+const bookingExchange = z.object({
+  bookingId: z.string(),
+  slotId: z.string(),
+  uses: z.array(z.object({ ...use, resourceId: z.string().nullable() })),
+});
+export type BookingExchange = z.infer<typeof bookingExchange>;
+/** The same from a unit's side, beside its availability (0255). */
+export const UnitExchangesAnswer = z.object({
+  zone: z.string().nullable().optional(),
+  exchanged: z
+    .array(
+      z.object({
+        ...use,
+        entityId: z.string(),
+        recordId: z.string().nullable(),
+      }),
+    )
+    .optional(),
+});
 /** The live answer's shape (pinned by test/postgres/booking-slot-ui.test.ts). */
 export const BookingOwnerLiveSchema = z.object({
   schemaVersion: z.literal('booking.ownerLive/v1'),
@@ -307,6 +349,8 @@ export const BookingOwnerLiveSchema = z.object({
   ]),
   zone: z.string().nullable(),
   bookings: z.array(liveBooking),
+  /** Only when a booking of this record was exchanged, live or over. */
+  exchanged: z.array(bookingExchange).optional(),
 });
 
 /** BOOKING-SLOT-UI T1: the interval value a Task input binds whole. */

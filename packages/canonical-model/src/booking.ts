@@ -81,6 +81,10 @@ export const BOOKING_RELEASE_OPERATION_READER = 131;
  * writer's plan trigger (migration 0197); an older runtime would book outside
  * the calendar or past the capacity silently. */
 export const BOOKING_PLAN_OPERATION_READER = 132;
+/** UNIT-EXCHANGE-1: an Exchange that also moves stock needs a runtime that
+ * posts both units' transfers with it (migration 0255); an older one would
+ * send the booking alone, which the pairing check refuses at commit. */
+export const BOOKING_EXCHANGE_OPERATION_READER = 171;
 /** The commands a state limit applies to; Cancel is never limited (C1). */
 export const BOOKING_LIMITED_COMMANDS: readonly string[] = Object.freeze([
   'hold',
@@ -138,6 +142,18 @@ export function hasBookingPlan(value: unknown): boolean {
       record(op.booking) &&
       (op.booking.resourcePlan !== undefined ||
         op.booking.overbook !== undefined),
+  );
+}
+
+/** Any operation of a definition or catalog that exchanges a stocked unit. */
+export function hasStockedExchange(value: unknown): boolean {
+  if (!record(value) || !Array.isArray(value.operations)) return false;
+  return (value.operations as unknown[]).some(
+    (op) =>
+      record(op) &&
+      record(op.booking) &&
+      op.booking.operation === 'swap' &&
+      op.booking.stock !== undefined,
   );
 }
 
@@ -809,9 +825,10 @@ export function bookingDeclarationProblem(
           : permission.permissionId === steward.permissionId)
       )
         return operation.operationId;
-      // UNIT-STOCK-1: only a tracked unit role's Hand over and Return move
-      // stock, and the stock operation names them back (its own admission,
-      // documentPostingDeclarationProblem, checks the rest of the role).
+      // UNIT-STOCK-1: only a tracked unit role's Hand over, Return and Exchange
+      // move stock, and the stock operation names the first two back (its own
+      // admission, documentPostingDeclarationProblem, checks the rest of the
+      // role, its one Exchange included).
       if (b.stock) {
         const stock = b.stock.operationId;
         const moves = pkg.operations.find((o) => o.operationId === stock);
@@ -821,12 +838,13 @@ export function bookingDeclarationProblem(
             : undefined;
         if (
           b.kind !== 'unit' ||
-          (b.operation !== 'start' && b.operation !== 'return') ||
+          !['start', 'return', 'swap'].includes(b.operation) ||
           !block ||
           !('custody' in block) ||
           block.custody.slotId !== b.slotId ||
-          block.custody[b.operation === 'start' ? 'out' : 'back'] !==
-            operation.operationId
+          (b.operation !== 'swap' &&
+            block.custody[b.operation === 'start' ? 'out' : 'back'] !==
+              operation.operationId)
         )
           return operation.operationId;
       }
