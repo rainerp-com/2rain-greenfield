@@ -1,4 +1,4 @@
-// postgres-suite: postgres-902 (estimate 180 s)
+// postgres-suite: postgres-304 (estimate 180 s)
 /**
  * LEDGER-ENTRIES-1: a list that writes two journal entries, beside the real
  * postings of other people at that very moment. Each of them stands at the

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-901 (estimate 200 s)
+// postgres-suite: postgres-303 (estimate 200 s)
 /**
  * LEDGER-ENTRIES-1: one confirmation of Finish takes the parts at their cost
  * AND issues the invoice: two journal entries in one transaction, in a company
