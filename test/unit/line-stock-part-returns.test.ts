@@ -10,9 +10,14 @@ import {
   lineStockPosition,
   stillOutOf,
 } from '../../packages/canonical-model/src/line-stock.js';
+import {
+  renderCustomizeScreen,
+  type CustomizeScreenService,
+} from '../../apps/web/src/customize-screen.js';
 import { linePositionWords } from '../../apps/web/src/line-position.js';
 import {
   compileInSandbox,
+  customizationTargets,
   draftLineStock,
   draftLinkedDocument,
   draftRecordAdditions,
@@ -444,4 +449,35 @@ test('RETURN-PART-2: the order page says that a button bills what is ordered, on
     !words({ notAgain: '2', onBill: true }, button).includes(sentence),
     'the line is billed already; the page says so',
   );
+});
+
+test('RETURN-PART-2: Customize says why a used change is not rolled back, instead of the button', async () => {
+  const page = async (rollback: object) => {
+    const service = {
+      status: () =>
+        Promise.resolve({
+          activeChain: [],
+          activeFence: 1,
+          upgrades: [],
+          upgradeRefusal: null,
+          activeReleaseId: 'r',
+          patches: [],
+          ...rollback,
+        }),
+      targets: () => Promise.resolve(customizationTargets(base() as never)),
+    } as unknown as CustomizeScreenService;
+    return JSON.stringify(
+      await renderCustomizeScreen(service, 'http://local/?customize', null),
+    );
+  };
+  const button = /Roll back the latest change/u;
+  const offered = await page({ rollbackAvailable: true });
+  assert.match(offered, button);
+  assert.doesNotMatch(offered, /data-rollback-refused/u);
+  const refused = await page({
+    rollbackAvailable: false,
+    rollbackRefused: 'This change can no longer be rolled back. <1 return>',
+  });
+  assert.match(refused, /can no longer be rolled back\. &lt;1 return&gt;/u);
+  assert.doesNotMatch(refused, button);
 });
