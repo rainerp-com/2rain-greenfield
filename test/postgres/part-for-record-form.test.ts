@@ -1,4 +1,4 @@
-// postgres-suite: postgres-232 (estimate 130 s)
+// postgres-suite: postgres-269 (estimate 130 s)
 /**
  * PART-FOR-JOB-1, review round 2, in Chromium: an order's form is judged as
  * the order will be saved. A line replaced by a new one, and two lines made
@@ -49,6 +49,7 @@ test(
           const installed = [
             chromium.executablePath(),
             '/opt/pw-browsers/chromium',
+            '/usr/bin/google-chrome',
           ].find((path) => existsSync(path));
           browser = await chromium.launch({
             ...(installed ? { executablePath: installed } : {}),

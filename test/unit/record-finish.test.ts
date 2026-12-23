@@ -452,6 +452,29 @@ test('a booking or a clock stops it only while it can be given back', () => {
   );
 });
 
+test('an action whose own step gives the booked unit back is not refused for that unit', () => {
+  const catalog = design(END, role('hold'), role('return'));
+  const both = [has('booking'), has('step')];
+  assert.deepEqual(
+    ask(catalog, 'End', both),
+    [0, 0, []],
+    'the hire may not give back its unit by its own End',
+  );
+  // Beside it, an action that gives nothing back is refused for both.
+  assert.deepEqual(ask(catalog, 'Drop', both), [1, 0, ['End']]);
+  // Another unit it booked is still out.
+  const other = has('booking', { held: { entityId: UNIT, recordId: 'u2' } });
+  assert.deepEqual(ask(catalog, 'End', [other, has('step')]), [1, 0, []]);
+  // A step the owner said keeps the unit gives nothing back.
+  const keeps = design(
+    move('Park', UNIT, 'out', 'out', {}),
+    move('Stop', HIRE, 'hire', 'closed', step('Park', true)),
+    role('hold'),
+    role('return'),
+  );
+  assert.deepEqual(ask(keeps, 'Stop', both), [1, 0, []]);
+});
+
 test('the page names a holder only where it was given one', () => {
   const line = {
     other: { entityId: HIRE, recordId: 'h', name: 'Hire 7' },

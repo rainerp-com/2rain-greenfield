@@ -1,6 +1,6 @@
 # PART-FOR-JOB-1 — Buy something for a record: ordered for its line, held when it arrives, its cost on that record
 
-Status: BUILT (code accepted at `1a85efae5`; the last lane gates are running, below)
+Status: BUILT (code accepted at `1a85efae5`; joined by batch 260, which ran all its files on the joined tree)
 CI tier: pending full
 Branch `packet/PART-FOR-JOB-1` from `packet/BATCH-257`; `packet/BATCH-258` merged at `401ae904b` (its record says IN PROGRESS, last gates running). Critical: purchasing, stock, cost, one migration. No permission, grant, role, change kind or AI exception. Numbered by batch 260: migration **0260** (0255 in the lane), operation reader **174** (164 in the lane).
 
@@ -50,7 +50,7 @@ B1: a lowered line lowers the same hold under the stock locks every slip takes. 
 
 ## Gates (on the merged tree)
 - Typecheck, production build, ESLint, `regen-shared --check` and the expected-red manifests (5,606 entries): clean.
-- PostgreSQL: 33 of 63 files so far, all green. The rest, and the unit and architecture tests, are running.
+- PostgreSQL: 33 of 63 files, all green, when the lane ended. Batch 260 ran all of this packet's files, the unit and architecture tests and the neighbours on the joined tree (its record).
 
 ## Not verified
 - Hosted CI, the other owner journeys, the browser suites, a real model call. The whole page's time. No test or control of its own: the half of the cost check that stands under the bill's lock; free stock taken by another job before a held part goes back; the two read rights added for returns.

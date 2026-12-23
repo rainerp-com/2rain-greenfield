@@ -307,6 +307,24 @@
           "expected": "a lost unit has to be returned, which never happened, to close the hire"
         }
       ]
+    },
+    {
+      "name": "hn-own-step-gives-it-back",
+      "file": "packages/postgres-provider/src/record-finish.ts",
+      "claim": "An action whose own step brings the booked unit back is not refused for that unit's booking: were it, a hire could not end by the very action its owner made for it.",
+      "original": "        !givenBack.has(one.held.recordId) &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/record-finish.test.ts"],
+        "namePattern": "an action whose own step gives the booked unit back is not refused for that unit"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-finish.test.ts",
+          "name": "an action whose own step gives the booked unit back is not refused for that unit",
+          "expected": "the hire may not give back its unit by its own End"
+        }
+      ]
     }
   ]
 }

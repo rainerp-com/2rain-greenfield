@@ -260,15 +260,6 @@ for (const type of HIRES)
     await next.handOver();
     assert.deepEqual(await next.act('start'), [first, 'move']);
 
-    // HAS-NOW-1: it does not end while its booking still has a loader out.
-    assert.equal(
-      await refused(hire.act('end')),
-      'MODULE_MOVE_BOOKINGS_OPEN',
-      'the hire ended with its loader out',
-    );
-    assert.equal(await w.state(type, hire.id), 'on_hire');
-    assert.equal(await w.state(UNIT, second), 'out');
-    await hire.giveBack();
     // The hire ends: the loader it has now goes to the check, not the one its
     // link names, which is out with somebody else.
     assert.deepEqual(
@@ -278,9 +269,10 @@ for (const type of HIRES)
     );
     assert.equal(await w.state(UNIT, second), 'awaiting_check');
     assert.equal(await w.state(UNIT, first), 'out');
+    await hire.giveBack();
     assert.equal(await refused(w.move(UNIT, second, 'checked')), null);
-    await next.giveBack();
     assert.deepEqual(await next.act('end'), [first, 'move']);
+    await next.giveBack();
   });
 
 test('returned before the hire ends, and exchanged twice or before the hand-over: always the loader of the booking', async () => {

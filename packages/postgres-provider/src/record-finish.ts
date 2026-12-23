@@ -309,6 +309,24 @@ function goneForGood(catalog: Catalog, { held, stands }: Has): boolean {
   });
 }
 
+/** Whether this step of an action lets go of what its link names. */
+function letsGo(
+  catalog: Catalog,
+  source: Move,
+  step: { readonly operationId: string; readonly relationId: string },
+): boolean {
+  const target = catalog.find(
+    (one): one is Move =>
+      live(one) &&
+      one.operationId === step.operationId &&
+      one.effect.kind === 'transitionStateEffect',
+  );
+  return (
+    target !== undefined &&
+    stepOf(catalog, source, step.relationId, target.effect).does === 'lets'
+  );
+}
+
 /** Of all a record has, what a person can and must give back first. */
 export function mustGiveBack(
   catalog: Catalog,
@@ -321,11 +339,27 @@ export function mustGiveBack(
     effect.kind === 'transitionStateEffect' ? (effect.linkedSteps ?? []) : [];
   const cancels =
     effect.kind === 'transitionStateEffect' && effect.cancels === true;
+  // A unit this very action gives back by its own step is not kept: End takes
+  // the loader to its check, and the booking is returned before or after.
+  const givenBack = new Set(
+    has.flatMap((one) =>
+      one.holder.recordId === move.recordId &&
+      own.some(
+        (step) =>
+          step.operationKind === 'move' &&
+          step.relationId === one.relationId &&
+          letsGo(catalog, writer as Move, step),
+      )
+        ? [one.held.recordId]
+        : [],
+    ),
+  );
   return {
     bookings: has.filter(
       (one) =>
         one.source === 'booking' &&
         !one.part &&
+        !givenBack.has(one.held.recordId) &&
         !goneForGood(catalog, one) &&
         catalog
           .map(bookingOf)

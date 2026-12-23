@@ -2,7 +2,7 @@
 
 Status: IN PROGRESS (review round 1: code done; gates running)
 CI tier: pending full
-Branch `packet/HAS-NOW-1` from `packet/BOOKING-EDGES-1` 7e3381ce8 with `packet/BATCH-260` 19e9d2733 merged in, and BOOKING-EDGES-1 again at c817b71f5. Critical by path: migration 0263. No permission, role, table grant, EXECUTE grant, Customize change kind, AI exception, dependency or reader rung added.
+Branch `packet/HAS-NOW-1` from `packet/BOOKING-EDGES-1` 7e3381ce8 with `packet/BATCH-260` 19e9d2733 merged in, and BOOKING-EDGES-1 again at e471bc070 (round 9 done), BATCH-260 at aff80cee9. Critical by path: migration 0263. No permission, role, table grant, EXECUTE grant, Customize change kind, AI exception, dependency or reader rung added.
 
 ## Start
 - **Exists, reused:** `platform.record_holds`, its writer and its reader (BOOKING-EDGES-1): what a linked step took and what an exchange passed on. The booking engine's `inUse`, the clock's open entry, the single state writer's check (`record-state-move.ts`), the read of a record's open bookings (0205).
@@ -24,6 +24,7 @@ Branch `packet/HAS-NOW-1` from `packet/BOOKING-EDGES-1` 7e3381ce8 with `packet/B
 - **B2**, red first: two ends that each named the other; an archived unit asked back. The way is now searched over stages and what is out, and 1,500 random designs follow every sentence to the end of the record.
 - **Forgotten clock**, as ruled; the page says who, since when, and that the hours need correcting (only to a person who may see the time).
 - "Reopen" on a last stage: Customize says that the wait ends there. A booked person who is also clocked in reads as both. A move of a record no longer touches rows that point to an engine.
+- **Found by the first lane's neighbour runs** (`booking-edges-exchange` red): "End", whose own step takes the booked unit to its check, was refused because the booking was still open. A unit the finishing action itself gives back no longer stops it; its booking still has it until Return. `merge-running-time` now hands over after Close: no assertion changed.
 - The race test proved nothing about its name: renamed, and a new one holds a clock-in open while Close is pressed. One test presses a line and its record at one moment (ADR-0094 point 9: line first, then header; no code changed).
 
 ## Decisions
@@ -55,7 +56,7 @@ Branch `packet/HAS-NOW-1` from `packet/BOOKING-EDGES-1` 7e3381ce8 with `packet/B
 - ONE-DOOR-1 beside BOOKING-EDGES-1 (batch 262's note): `approvalLinkedSteps` still reads the signed link after an exchange. Not changed here.
 - Edited outside the topic, small: `linked-step-runner.ts` (one code), `validation-refusal.ts` (one code), the two composition roots, `surface-runtime.ts`, `component-registry.ts`.
 
-## Controls (`test/evidence/HAS-NOW-1.expected-red.json`, 17)
+## Controls (`test/evidence/HAS-NOW-1.expected-red.json`, 18)
 @@CTL@@
 
 ## Gates (Node 22.22.2, sandbox PostgreSQL 16, en_US.utf8)
