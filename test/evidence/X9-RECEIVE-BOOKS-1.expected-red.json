@@ -113,7 +113,7 @@
     {
       "name": "receipt-books-expense",
       "claim": "Keep outbound actions closed until cost of sales is configured.",
-      "file": "db/migrations/0250_document_send_back.sql",
+      "file": "db/migrations/0272_stock_finish.sql",
       "original": "AND EXISTS (SELECT FROM platform.stock_cost_of_sales_accounts\n            WHERE (tenant_id,environment_id,company_id)=(t,e,c))",
       "replacement": "AND (true OR EXISTS (SELECT FROM platform.stock_cost_of_sales_accounts\n            WHERE (tenant_id,environment_id,company_id)=(t,e,c)))",
       "test": {
