@@ -106,7 +106,7 @@ export function copiedLineFieldIds(surface: unknown): ReadonlySet<string> {
         ? target.sources.flatMap((source) =>
             (source.copy ?? []).map((m) => m.to),
           )
-        : target.kind === 'bill' && target.lines.kind === 'relation'
+        : target.kind === 'bill' && target.lines.kind !== 'time'
           ? (target.lines.copy ?? []).map((m) => m.to)
           : [],
     ),
@@ -221,7 +221,12 @@ export function draftNameField(
     (v6.logicalFields ?? []).some(
       (x) => x.fieldId === naming && x.logicalType !== 'longText',
     ) ||
-    def.stateMachines.some((m) => m.stateField.fieldId === naming)
+    // An approval also reads designs as they were written, with less filled in.
+    def.stateMachines.some(
+      (m) =>
+        (m as { stateField?: { fieldId: string } }).stateField?.fieldId ===
+        naming,
+    )
   )
     return { why: 'unnamed' };
   const fills = documentGenerationsOf(def).find(

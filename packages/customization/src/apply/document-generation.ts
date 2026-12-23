@@ -17,6 +17,7 @@ import {
   docgenLineUnit,
   docgenLineNumberFieldId,
   documentGenerationProblem,
+  lineStockBindings,
   normalizeApplicationPackage,
   type DocumentGenerationDeclaration,
   type DocumentGenerationLineWords,
@@ -85,7 +86,7 @@ function buildGeneration(
   const made =
     target.kind === 'create'
       ? target.entity
-      : target.kind === 'bill'
+      : target.kind === 'bill' || target.kind === 'credit'
         ? target.document
         : patch.source;
   const entities = rows(authored, 'entities');
@@ -252,6 +253,21 @@ function buildGeneration(
     for (const f of rows(work, 'fields'))
       if (f.fieldId === lineNumberId && f.presence === 'required')
         f.presence = 'optional';
+  } else if (target.kind === 'credit') {
+    declaration = {
+      schemaVersion: 'v6',
+      operationId: ids.operationId,
+      label: patch.label,
+      sourceEntityId: patch.source,
+      ...(patch.gate && { gateStateIds: patch.gate.states }),
+      target: {
+        kind: 'credit',
+        documentEntityId: target.document,
+        takeOperationId: target.take,
+        quantityFieldId: target.quantity,
+        ...(target.describe && { describeFieldId: target.describe }),
+      },
+    };
   } else {
     const bill = billDeclaration(work, patch, target);
     if (typeof bill === 'string') return invalid(bill);
@@ -314,10 +330,14 @@ function buildGeneration(
       target.kind === 'create'
         ? `Create a ${String(created.label)} from this ${sourceLabel}.`
         : target.kind === 'bill'
-          ? target.lines.kind === 'time'
-            ? `Bill the time clocked on this ${sourceLabel} that is not billed yet, onto a draft ${String(created.label)}.`
-            : `Bill this ${sourceLabel}'s lines onto an ${String(created.label)}.`
-          : `Add every open billable record for this ${sourceLabel}'s customer and period, one line each.`,
+          ? target.lines.kind === 'taken'
+            ? `Bill what this ${sourceLabel} took from stock and has not billed yet, onto a draft ${String(created.label)}.`
+            : target.lines.kind === 'time'
+              ? `Bill the time clocked on this ${sourceLabel} that is not billed yet, onto a draft ${String(created.label)}.`
+              : `Bill this ${sourceLabel}'s lines onto an ${String(created.label)}.`
+          : target.kind === 'credit'
+            ? `Draft a ${String(created.label)} for billed goods of this ${sourceLabel} that came back. A person reads it and issues it.`
+            : `Add every open billable record for this ${sourceLabel}'s customer and period, one line each.`,
     orderKey: nextOrder(actions),
     conditions: [],
     inputs: [],
@@ -461,20 +481,46 @@ function billDeclaration(
     }
     compiledRole = { fieldId: role.fieldId, map };
   } else if (role) compiledRole = { roleId: role.roleId };
+  const extras = {
+    ...(compiledRole && { role: compiledRole }),
+    ...(bill.lines.taxCode && { taxCode: bill.lines.taxCode }),
+    ...(bill.lines.copy?.length && { copy: bill.lines.copy }),
+  };
+  let compiledLines: Extract<
+    DocumentGenerationDeclaration['target'],
+    { kind: 'bill' }
+  >['lines'];
+  if (bill.lines.kind === 'taken') {
+    // The one live Take of this line table; the binder checks it again.
+    const relation = bill.lines.relation;
+    const take = lineStockBindings(work).find(
+      ({ binding }) => binding.host.lines === relation,
+    );
+    if (!take)
+      return 'These lines do not take from stock; choose lines that do.';
+    compiledLines = {
+      kind: 'taken',
+      takeOperationId: take.operationId,
+      relationId: relation,
+      priceFieldId: bill.lines.price,
+      ...(bill.lines.total && { totalFieldId: bill.lines.total }),
+      ...(bill.lines.describe && { describeFieldId: bill.lines.describe }),
+      ...extras,
+    };
+  } else
+    compiledLines = {
+      kind: 'relation',
+      relationId: bill.lines.relation,
+      amountFieldId: bill.lines.amount,
+      ...extras,
+      ...wordsDeclaration(bill.lines.words),
+      ...(bill.lines.lock && { lock: bill.lines.lock }),
+    };
   return {
     lineEntityId,
     target: {
       ...shared,
-      lines: {
-        kind: 'relation',
-        relationId: bill.lines.relation,
-        amountFieldId: bill.lines.amount,
-        ...(compiledRole && { role: compiledRole }),
-        ...(bill.lines.taxCode && { taxCode: bill.lines.taxCode }),
-        ...(bill.lines.copy?.length && { copy: bill.lines.copy }),
-        ...wordsDeclaration(bill.lines.words),
-        ...(bill.lines.lock && { lock: bill.lines.lock }),
-      },
+      lines: compiledLines,
       earned: bill.earned,
       ...fence,
       ...(holdStates?.length && { holdStateIds: holdStates }),

@@ -40,6 +40,8 @@ import {
 import { executeBill, sourceStateFieldId } from './docgen-bill.js';
 import { executeBillTime } from './docgen-time.js';
 import { executeCollect } from './docgen-collect.js';
+import { executeCredit, previewCredit } from './docgen-credit.js';
+import { returnCreditBindings } from './return-credit-plan.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 
@@ -209,8 +211,39 @@ function docgenExecutor(
     return generation;
   };
 
+  /** RETURN-CREDIT-1: one `credit` generation with all it names resolved. */
+  const creditOf = (
+    view: {
+      readonly projections: Parameters<typeof returnCreditBindings>[0];
+    },
+    operationId: string,
+  ) => {
+    const found = returnCreditBindings(view.projections).find(
+      (b) => b.generation.operationId === operationId,
+    );
+    if (!found) throw unbound();
+    return found;
+  };
+
   return {
     capabilityId: DOCGEN_CAPABILITY,
+    // RETURN-CREDIT-1: the drafts a person confirms, read first. Other
+    // buttons say nothing here, as before.
+    async previewTaskStep(request) {
+      const generation = bind(
+        request.definition.operationId,
+        request.readBackDefinition.sourceEntityId,
+      );
+      if (generation.target.kind !== 'credit') return null;
+      return previewCredit(
+        {
+          ctx,
+          storage,
+          binding: creditOf(request.view, generation.operationId),
+        },
+        request,
+      );
+    },
     async prepareAuthorization(r) {
       const i = r.input,
         q = r.readBackDefinition;
@@ -313,6 +346,20 @@ function docgenExecutor(
           storage,
           company,
           sourceId,
+          expectedRevision,
+          unbound,
+        );
+      // RETURN-CREDIT-1: what came back, on draft credit notes.
+      if (generation.target.kind === 'credit')
+        return executeCredit(
+          {
+            ctx,
+            storage,
+            binding: creditOf(r.view, generation.operationId),
+            company,
+            recordId: sourceId,
+          },
+          r,
           expectedRevision,
           unbound,
         );

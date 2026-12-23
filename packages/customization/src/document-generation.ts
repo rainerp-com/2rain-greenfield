@@ -40,6 +40,8 @@ const role = z.union([
 const earned = z.union([
   z.strictObject({ kind: z.literal('field'), fieldId: id }),
   z.strictObject({ kind: z.literal('pressDay') }),
+  // BILL-TAKEN-1: the day each quantity was taken; only with `taken` lines.
+  z.strictObject({ kind: z.literal('taken') }),
   // HOURS-TO-BILL-1: the last day a line's time was worked; only with `time`.
   z.strictObject({ kind: z.literal('worked') }),
 ]);
@@ -78,6 +80,22 @@ const lineSource = z.discriminatedUnion('kind', [
     words: LineWordsSchema.optional(),
     /** A7: refuse line edits while billed (`notOnInvoice`) or issued. */
     lock: z.enum(['notOnInvoice', 'notIssued']).optional(),
+  }),
+  /**
+   * BILL-TAKEN-1: what the lines of `relation` took from stock, once per
+   * slip line, times `price` (an amount of the line for one stock unit).
+   * `total` is the line's typed total, compared and never billed; `describe`
+   * is a text field of the invoice line that says quantity, unit and slip.
+   */
+  z.strictObject({
+    kind: z.literal('taken'),
+    relation: id,
+    price: id,
+    total: id.optional(),
+    describe: id.optional(),
+    role: role.optional(),
+    taxCode: tax.optional(),
+    copy: map.optional(),
   }),
   /**
    * HOURS-TO-BILL-1: the time people clocked on the source record, at a
@@ -231,6 +249,16 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
       holdStates: z.array(id).max(12).optional(),
       gatherFrom: z.union([z.literal('self'), id]).optional(),
     }),
+    // RETURN-CREDIT-1: pressed on a record whose lines take stock (`take`)
+    // and are billed; drafts a credit note for what came back. `quantity`
+    // and `describe` are a number and a text of the credit note's lines.
+    z.strictObject({
+      kind: z.literal('credit'),
+      document: id,
+      take: id,
+      quantity: id,
+      describe: id.optional(),
+    }),
     // BILLABLE-SOURCES-1: pressed on a draft invoice (`source`), collects
     // the open billable records of up to 8 types for its customer, currency
     // and period, one line per record, each billed once.
@@ -272,7 +300,7 @@ export function generationStem(patch: DeclareDocumentGeneration): string {
   const to =
     patch.target.kind === 'create'
       ? patch.target.entity
-      : patch.target.kind === 'bill'
+      : patch.target.kind === 'bill' || patch.target.kind === 'credit'
         ? patch.target.document
         : undefined;
   const stem = (

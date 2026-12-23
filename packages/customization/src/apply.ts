@@ -50,6 +50,7 @@ import { requireApproval } from './apply/approval.js';
 import { addLinkedStep } from './apply/linked-step.js';
 import { addLineTable } from './apply/line-table.js';
 import { addPricedRecord } from './apply/priced-record.js';
+import { unnamedTakenTotal } from './priced-bill-copies.js';
 import {
   addLink,
   checkCreateTimeLinks,
@@ -268,6 +269,22 @@ export function applyCustomizationPatches(
       )
         onLastSetMember(memberIndex, authored);
     }
+  }
+  // BILL-TAKEN-1: whichever way a new button was made, it names the line
+  // total it compares with. A change already recorded is replayed as it is.
+  if (checkLinksOnLastChange && patches.length) {
+    const last = patches.at(-1)!;
+    const message = unnamedTakenTotal(
+      authored,
+      last.kind === 'changeSet' ? last.patches : [last],
+    );
+    if (message)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID' as const,
+        message,
+        patchIndex: patches.length - 1,
+      });
   }
   applier?.[keep](
     base,

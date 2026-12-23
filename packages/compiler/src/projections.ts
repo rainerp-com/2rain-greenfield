@@ -13,6 +13,7 @@ import {
   DOCGEN_BUILT_IN_SURFACE_READER,
   DOCGEN_COLLECT_SURFACE_READER,
   DOCGEN_RATED_SURFACE_READER,
+  DOCGEN_CREDIT_SURFACE_READER,
   DOCGEN_TIME_SURFACE_READER,
   DOCGEN_WORDS_SURFACE_READER,
   DOCGEN_PER_LINE_SURFACE_READER,
@@ -21,6 +22,7 @@ import {
   declaresGenerationLineLink,
   DOCGEN_SHORTFALL_SURFACE_READER,
   DOCGEN_SURFACE_READER,
+  DOCGEN_TAKEN_SURFACE_READER,
   documentGenerationsOf,
 } from '../../canonical-model/src/document-generation.js';
 import { declaresLineWords } from '../../canonical-model/src/line-words.js';
@@ -1213,11 +1215,21 @@ export function lowerBaseProjectionPayloads(
         )
           ? DOCGEN_RATED_SURFACE_READER
           : DOCGEN_SURFACE_READER,
+        // BILL-TAKEN-1: billing what lines took needs its reader.
+        generations.some(
+          (g) => g.target.kind === 'bill' && g.target.lines.kind === 'taken',
+        )
+          ? DOCGEN_TAKEN_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
         // HOURS-TO-BILL-1: a bill of clocked time needs its reader.
         generations.some(
           (g) => g.target.kind === 'bill' && g.target.lines.kind === 'time',
         )
           ? DOCGEN_TIME_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // RETURN-CREDIT-1: a credit for what came back needs its reader.
+        generations.some((g) => g.target.kind === 'credit')
+          ? DOCGEN_CREDIT_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         // PRICED-SUPPLY-1: a runtime without it would bill a priced line's
         // amount before its discount.

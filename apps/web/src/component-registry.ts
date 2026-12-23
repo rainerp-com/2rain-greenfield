@@ -26,6 +26,7 @@ import {
 } from '../../../packages/canonical-model/src/line-stock.js';
 import {
   linePositionWords,
+  returnCreditWords,
   slipPositionWords,
   type LinePositionWords,
 } from './line-position.js';
@@ -78,6 +79,11 @@ import {
   type StaffInvoiceReceipt,
   takesStaffStock,
 } from '../../../packages/canonical-model/src/record-members.js';
+import type { ReturnCreditOffer } from '../../../packages/canonical-model/src/return-credit.js';
+import {
+  RETURN_CREDIT_LABEL,
+  RETURN_CREDIT_SENTENCE,
+} from '../../../packages/customization/src/return-credit-draft.js';
 import {
   RECOMMENDED_TIME_CLOCK_RULES,
   timeClockRulesSentence,
@@ -448,6 +454,8 @@ export interface StaffReceiptTarget {
 export interface StaffInvoiceChoice {
   readonly label: string;
   readonly amountLabel: string;
+  /** BILL-TAKEN-1: the price of one unit; named, bills what was taken. */
+  readonly priceLabel?: string;
   readonly prefix: string;
   /** OWNER-REPAIR-1: the customer payment applied to this invoice. */
   readonly receipt?: StaffInvoiceReceipt;
@@ -2820,6 +2828,10 @@ function recordAdditionTerms(
           ? `<p>${escapeHtml(PUT_BACK_ACCOUNTS_CAUTION)}</p>`
           : '')
       : '') +
+    (additions.returnCredit
+      ? `<p><strong>${escapeHtml(RETURN_CREDIT_LABEL)}.</strong> ${escapeHtml(RETURN_CREDIT_SENTENCE)}</p>` +
+        `<p>It works for goods of ${type} that came back before this goes live too. Credits entered by hand are counted; read the draft before you issue it.</p>`
+      : '') +
     (invoice && picked
       ? customerInvoiceTerms({
           invoice: invoice.label,
@@ -2850,10 +2862,17 @@ function recordAdditionForm(
     timeEntries: time,
     recordCost: cost,
     partReturns: parts,
+    returnCredit: credit,
     invoice: bill,
     goodsBack: goods,
   } = offers;
-  const boxes = [time, cost, bill, ...(parts ? [parts] : [])];
+  const boxes = [
+    time,
+    cost,
+    bill,
+    ...(parts ? [parts] : []),
+    ...(credit ? [credit] : []),
+  ];
   const box = (
     offer: RecordAdditionOffers['timeEntries'],
     name: string,
@@ -2877,6 +2896,9 @@ function recordAdditionForm(
     ...(time.state === 'present' ? ['clocked time'] : []),
     ...(cost.state === 'present' ? ['the cost of taken stock'] : []),
     ...(parts?.state === 'present' ? ['returns of part of a slip'] : []),
+    ...(credit?.state === 'present'
+      ? ['a drafted credit for billed goods that came back']
+      : []),
     ...(bill.state === 'present' ? ['billing of its lines'] : []),
     ...(goods?.state === 'present' ? ['goods that can go back'] : []),
   ];
@@ -2906,6 +2928,14 @@ function recordAdditionForm(
           'previewAddPartReturns',
           'Part of a slip can come back',
           given?.partReturns === true,
+        )
+      : '') +
+    (credit
+      ? box(
+          credit,
+          'previewAddReturnCredit',
+          'Offer a filled-in credit draft when billed goods came back',
+          given?.returnCredit === true,
         )
       : '') +
     (bill.state === 'offered'
@@ -2980,6 +3010,7 @@ function recordAdditionControls(additions: RecordAdditions): string {
     previewAddTime: additions.timeEntries && 'yes',
     previewAddCost: additions.recordCost && 'yes',
     previewAddPartReturns: additions.partReturns && 'yes',
+    previewAddReturnCredit: additions.returnCredit && 'yes',
     previewAddGoodsBack: additions.goodsBack?.label,
     previewAddGoodsAgain: additions.goodsBack?.againLabel,
     previewAddBill: invoice?.label,
@@ -3457,7 +3488,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     receipt?.creditRole === CREDIT_INVOICE_LINES
       ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong> and a customer link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. Each credit names one issued <strong>${escapeHtml(invoiceTarget.label)}</strong>, and each of its lines names the invoice line it takes back.</p>` +
         '<p>Issuing a credit reverses the accounts the invoice was booked on. A line never takes back more than was billed, less what earlier credits of these lines took, and all credits used on an invoice, of any kind, never take more than it billed. An invoice with a credit cannot be voided until the credit is.</p>' +
-        '<p>A credited line stays billed: the same work or goods cannot be billed again from their source unless the invoice itself is voided.</p>' +
+        '<p>A credited line stays billed: the same work or goods cannot be billed again from their source unless the invoice itself is voided. The exception is a line billed for what was taken from stock: give the <strong>Quantity</strong> that comes back, and that much no longer counts as billed. Goods that came back are billed again only when they are sent again. Without a quantity a credit takes back an amount and frees nothing.</p>' +
         `<p>Use the credit on the invoice with <strong>${applicationName}</strong>. What the invoice no longer owes stays the customer’s credit, to refund or use later.</p>` +
         '<p>A credit moves no stock and no money and calculates no tax.</p>'
       : invoiceTarget &&
@@ -3717,17 +3748,20 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   const invoice = document?.invoice;
   const invoiceName = escapeHtml(invoice?.label ?? '');
   const invoiceAmount = escapeHtml(invoice?.amountLabel ?? '');
+  const invoicePrice = escapeHtml(invoice?.priceLabel ?? '');
   const invoicePrefix = escapeHtml(invoice?.prefix ?? '');
   const paidWith = invoice?.receipt;
-  const invoiceTerms = invoice
-    ? customerInvoiceTerms({
-        invoice: invoice.label,
-        prefix: invoice.prefix,
-        customer: headerReference?.label ?? '',
-        amount: invoice.amountLabel,
-        receipt: paidWith,
-      })
-    : '';
+  const invoiceTerms = invoicePrice
+    ? `<p>The customer invoice <strong>${invoiceName}</strong> uses number prefix <strong>${invoicePrefix}</strong>, the <strong>${headerName}</strong> header link and the record’s currency. <strong>Bill what was taken</strong> bills only stock taken on confirmed slips: each slip line once, its quantity less what was put back, times <strong>${invoicePrice}</strong>. Press it after each slip. A line whose item is not kept in stock is not billed by this button; each press names it. It says when <strong>${invoiceAmount}</strong> is not the ordered quantity times <strong>${invoicePrice}</strong>. Stock put back after its invoice was issued needs that invoice voided before more of the line is billed. Confirm separately to issue the invoice. This debits receivables and credits revenue. It does not collect payment.</p>`
+    : invoice
+      ? customerInvoiceTerms({
+          invoice: invoice.label,
+          prefix: invoice.prefix,
+          customer: headerReference?.label ?? '',
+          amount: invoice.amountLabel,
+          receipt: paidWith,
+        })
+      : '';
   const stockLimitName = escapeHtml(document?.stockLimitLabel ?? '');
   const stockLimitTerms = stockLimitName
     ? `<p>Each line requires a positive decimal in <strong>${stockLimitName}</strong>. Each slip takes up to that amount from each line, capped at the quantity still needed. Prepare another slip for the remainder.${document?.partReturns ? '' : ' A return puts back the entire selected slip.'}</p>`
@@ -4325,7 +4359,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               ? '<details class="draft-more"' +
                 (invoice ? ' open' : '') +
                 '><summary>Customer invoice (optional)</summary>' +
-                '<p>Fill in all three fields to bill each unbilled line at its full amount, regardless of stock issues. Zero amounts are skipped. Negative amounts block billing. Leave all three blank to skip invoicing.</p>' +
+                '<p>Fill in the name, amount and prefix to invoice. Choose a price per unit as well to bill only what was taken from stock, after each slip. Without a price, each unbilled line is billed once at its full amount, regardless of stock issues. Zero amounts are skipped. Negative amounts block billing. Leave all four blank to skip invoicing.</p>' +
                 `<label>Invoice record name<input name="previewInvoice" maxlength="80" value="${invoiceName}"></label>` +
                 '<label>Invoice amount per line<select name="previewInvoiceAmount"><option value="">Choose a money field</option>' +
                 requiredFields
@@ -4333,6 +4367,15 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                   .map(
                     (column) =>
                       `<option value="${column.name}"${column.name === invoiceAmount ? ' selected' : ''}>${column.name}</option>`,
+                  )
+                  .join('') +
+                '</select></label>' +
+                '<label>Price per unit (bills what was taken)<select name="previewInvoicePrice"><option value="">None: bill the full amount</option>' +
+                requiredFields
+                  .filter((column) => column.format === 'money')
+                  .map(
+                    (column) =>
+                      `<option value="${column.name}"${column.name === invoicePrice ? ' selected' : ''}>${column.name}</option>`,
                   )
                   .join('') +
                 '</select></label>' +
@@ -4425,7 +4468,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                 : '')
             : '') +
           (invoice
-            ? `<input type="hidden" name="previewInvoice" value="${invoiceName}"><input type="hidden" name="previewInvoiceAmount" value="${invoiceAmount}"><input type="hidden" name="previewInvoicePrefix" value="${invoicePrefix}">`
+            ? `<input type="hidden" name="previewInvoice" value="${invoiceName}"><input type="hidden" name="previewInvoiceAmount" value="${invoiceAmount}">${invoicePrice ? `<input type="hidden" name="previewInvoicePrice" value="${invoicePrice}">` : ''}<input type="hidden" name="previewInvoicePrefix" value="${invoicePrefix}">`
             : '') +
           (paidWith
             ? `<input type="hidden" name="previewInvoiceReceipt" value="${escapeHtml(paidWith.label)}"><input type="hidden" name="previewInvoiceReceiptPrefix" value="${escapeHtml(paidWith.prefix)}"><input type="hidden" name="previewInvoiceApplication" value="${escapeHtml(paidWith.applicationLabel)}">`
@@ -5501,9 +5544,36 @@ export function renderBookedStock(stock: BookedStock | undefined): string {
 /** LINE-OWED-1: what each stock line ordered, took, got back and is owed. */
 export function renderLinePosition(
   positions: readonly LineStockFigures[] | undefined,
+  credits?: readonly ReturnCreditOffer[],
 ): string {
   return (positions ?? [])
-    .map((position) => renderPositionWords(linePositionWords(position)))
+    .map((position) =>
+      renderPositionWords(linePositionWords(position, credits)),
+    )
+    .join('');
+}
+
+/**
+ * RETURN-CREDIT-1: on the return's own page, the button of the record the
+ * goods came back from. It opens the same Task there; nothing runs from here.
+ */
+export function renderReturnCredit(context: SurfaceComponentContext): string {
+  const data = context.data?.status === 'READY' ? context.data : undefined;
+  const here = data?.composition?.record;
+  return (data?.composition?.returnCredits ?? [])
+    .filter((offer) => offer.entityId !== here?.entityId)
+    .map((offer) => {
+      const page = recordPageOf(context, offer.entityId);
+      if (!page) return '';
+      const href = surfaceHref(page, offer.recordId, false, context);
+      return `<section class="panel" data-return-credit><h2>Credit for what came back</h2>${returnCreditWords(
+        offer,
+      )
+        .map((note) => `<p>${escapeHtml(note)}</p>`)
+        .join(
+          '',
+        )}<p>This covers everything that came back of <a href="${escapeHtml(href)}">${escapeHtml(offer.recordName)}</a>.</p>${offer.offered ? `<form method="post" action="${escapeHtml(href)}"><input type="hidden" name="compositionAction" value="${escapeHtml(offer.operationId.replace(':operation.', ':action.'))}"><button type="submit">${escapeHtml(offer.label)}</button></form>` : ''}</section>`;
+    })
     .join('');
 }
 
@@ -5565,7 +5635,11 @@ function renderSections(context: SurfaceComponentContext): string {
         renderRaisedFrom(context) +
         renderCreditsWaiting(context) +
         renderBookedStock(context.data.bookedStock) +
-        renderLinePosition(context.data.linePosition) +
+        renderLinePosition(
+          context.data.linePosition,
+          context.data.composition?.returnCredits,
+        ) +
+        renderReturnCredit(context) +
         renderSlipPosition(context.data.slipPosition) +
         renderChargeSources(context.data.chargeSources) +
         renderRecordInquirySection(context.data.inquirySection) +

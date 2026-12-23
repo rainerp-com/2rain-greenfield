@@ -260,7 +260,7 @@ export function wordsAuthored(members: readonly unknown[] = []) {
 /** "Bill lines" of one order type, as the Customize form drafts it. */
 export function billButton(
   source: string,
-  words?: Parameters<typeof draftLineBilling>[4],
+  words?: Parameters<typeof draftLineBilling>[5],
 ) {
   const targets = lineBillingTargets(wordsAuthored()).filter(
     (t) => t.source === entity(source) && t.document === entity('invoice'),
@@ -271,6 +271,7 @@ export function billButton(
     lineBillingKey(targets[0]!),
     'Bill lines',
     {},
+    undefined,
     words,
   );
 }

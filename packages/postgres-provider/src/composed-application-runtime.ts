@@ -162,6 +162,7 @@ import {
   composedTaskInputReview,
 } from './bank-completion-review.js';
 import { chargesSoFar } from './charge-so-far.js';
+import { returnCreditRead } from './docgen-credit.js';
 import { documentSendReader } from './document-send.js';
 import {
   raisedFromRead,
@@ -308,6 +309,8 @@ export interface ComposedApplicationRuntime {
   /** RENTAL-FORMS-1: the price form of a record a rate plan bills. */
   readonly ratePrices: ReturnType<typeof ratePrices>;
   readonly chargesSoFar: ReturnType<typeof chargesSoFar>;
+  /** RETURN-CREDIT-1: billed goods that came back, on the pages. */
+  readonly returnCredit: ReturnType<typeof returnCreditRead>;
   /** MARK-SENT-1: what was recorded about sending an issued document. */
   readonly documentSends: ReturnType<typeof documentSendReader>;
   /** REPAIR-EDGES-1: a bill's stored link to its source, read both ways. */
@@ -649,6 +652,16 @@ export async function createComposedApplicationRuntime(
       ),
       ratePrices: ratePrices(runtimePool),
       chargesSoFar: chargesSoFar(runtimePool, queryGateway),
+      returnCredit: returnCreditRead(
+        runtimePool,
+        queryGateway,
+        async (view, operationId, company) =>
+          (await operationGateway.previewTaskEligibility(
+            view as never,
+            [operationId],
+            company,
+          )) === 'eligible',
+      ),
       documentSends: documentSendReader(runtimePool, queryGateway),
       recordInvoiced: recordInvoicedRead(
         queryGateway,

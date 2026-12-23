@@ -56,6 +56,7 @@ import {
 import { wordedButtons, type WordedButton } from './line-words-draft.js';
 import {
   lineBillingTargets,
+  takenBillingTargets,
   type LineBillingTarget,
   documentGenerationTargets,
   type DocumentGenerationTarget,
@@ -2029,7 +2030,10 @@ function formOffers(definition: unknown): {
   );
   const lineBilling = safe(
     'line billing',
-    () => lineBillingTargets(definition),
+    () => [
+      ...lineBillingTargets(definition),
+      ...takenBillingTargets(definition),
+    ],
     [],
   );
   const worded = safe(

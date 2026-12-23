@@ -9,6 +9,7 @@ import type {
 import { showsBookedStock, type BookedStockGateway } from './booked-stock.js';
 import type {
   LineStockPositionGateway,
+  ReturnCreditGateway,
   SlipStockPositionGateway,
 } from './line-position.js';
 import type {
@@ -767,6 +768,8 @@ export interface SurfaceRuntimeGateways {
   readonly lineStockPosition?: LineStockPositionGateway;
   /** RETURN-PART-2: what one confirmed slip took and is still out. */
   readonly slipStockPosition?: SlipStockPositionGateway;
+  /** RETURN-CREDIT-1: whether billed goods that came back can be credited. */
+  readonly returnCredit?: ReturnCreditGateway;
   /** REPAIR-EDGES-1: what was invoiced from a record, beside its costs. */
   readonly recordInvoiced?: RecordInvoicedGateway;
   /** REPAIR-EDGES-1: the records a bill or invoice was raised from. */
@@ -2983,6 +2986,7 @@ async function renderSurfaceRuntimeWithDataInContext(
               result.document?.stock !== stock ||
               result.document?.invoice?.label !== invoice?.label ||
               result.document?.invoice?.amountLabel !== invoice?.amountLabel ||
+              result.document?.invoice?.priceLabel !== invoice?.priceLabel ||
               result.document?.invoice?.prefix !== invoice?.prefix ||
               (['label', 'prefix', 'applicationLabel'] as const).some(
                 (key) =>

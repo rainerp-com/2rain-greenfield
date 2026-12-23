@@ -11,6 +11,7 @@ import {
   normalizeApplicationPackage,
   VersionedNormalizedApplicationPackageSchema,
   type VersionedNormalizedApplicationPackage,
+  lineStockBindings,
 } from '@north-star/canonical-model';
 import { z } from 'zod';
 
@@ -23,6 +24,11 @@ import {
   isDiscount,
   otherAmounts,
   pricedBillCopies,
+  takenAmountWords,
+  fixedTotalWords,
+  takenLineTotals,
+  type TakenLineTotal,
+  workedOutFrom,
   type DiscountChoice,
 } from './priced-bill-copies.js';
 import {
@@ -799,11 +805,20 @@ export interface LineBillingTarget {
   /** Its discount fields: the owner chooses what fills each, or nothing. */
   readonly discounts?: readonly DiscountChoice[];
   readonly description: string;
+  /** BILL-TAKEN-1: `amount` is the price of one unit, billed for what the
+   * lines took from stock; `describe` is the bill line's text field. */
+  readonly taken?: {
+    readonly describe?: string;
+    /** The line's other amounts: one of them is its total, compared with. */
+    readonly totals: readonly TakenLineTotal[];
+  };
 }
 
-function lineBillingMember(
+/** `total`: the line's own total a taken bill is compared with. */
+export function lineBillingMember(
   t: LineBillingTarget,
   label: string,
+  total?: string,
   words?: LineWords,
 ) {
   return DeclareDocumentGenerationSchema.parse({
@@ -816,19 +831,41 @@ function lineBillingMember(
       document: t.document,
       counterparty: t.customer,
       currency: t.currency,
-      lines: {
-        kind: 'relation',
-        relation: t.lines,
-        amount: t.amount,
-        ...(t.copy && { copy: t.copy }),
-        ...(words && { words }),
-      },
-      earned: { kind: 'pressDay' },
+      lines: t.taken
+        ? {
+            kind: 'taken',
+            relation: t.lines,
+            price: t.amount,
+            ...(total !== undefined && { total }),
+            ...(t.taken.describe !== undefined && {
+              describe: t.taken.describe,
+            }),
+          }
+        : {
+            kind: 'relation',
+            relation: t.lines,
+            amount: t.amount,
+            ...(t.copy && { copy: t.copy }),
+            ...(words && { words }),
+          },
+      earned: { kind: t.taken ? 'taken' : 'pressDay' },
     },
   });
 }
 
 export function lineBillingTargets(source: unknown): LineBillingTarget[] {
+  return billingTargets(source, false);
+}
+
+/**
+ * BILL-TAKEN-1: the same choices for lines that take from stock: what was
+ * taken, times a listed amount of the line as the price of one unit.
+ */
+export function takenBillingTargets(source: unknown): LineBillingTarget[] {
+  return billingTargets(source, true);
+}
+
+function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
   const entities = rows(source, 'entities').filter(active);
   const tables = entities.filter((e) => rows(e.reportSource, 'amounts').length);
   if (!tables.length) return [];
@@ -839,6 +876,14 @@ export function lineBillingTargets(source: unknown): LineBillingTarget[] {
   const links = rows(source, 'relations').filter(active);
   const fields = rows(source, 'fields').filter(active);
   const linkLabel = relationLabels(source);
+  const taking = new Map<string, string>(
+    taken
+      ? lineStockBindings(source).map(
+          ({ binding }) => [binding.host.lines, binding.host.quantity] as const,
+        )
+      : [],
+  );
+  if (taken && !taking.size) return [];
   const result: LineBillingTarget[] = [];
   for (const operation of bound.binding.operations.values()) {
     if (!isOpenItemIssue(operation)) continue;
@@ -858,13 +903,22 @@ export function lineBillingTargets(source: unknown): LineBillingTarget[] {
         ?.targetEntity,
     );
     if (!doc || !party || !isTenantId(invoice.entityId)) continue;
+    // The bill line's first text field, in page order, says what was taken.
+    const describe = fields
+      .filter(
+        (f) =>
+          targetOf(f.entity) === invoice.lines!.entityId &&
+          (f.fieldType as Row | undefined)?.kind === 'textFieldType',
+      )
+      .sort((a, b) => Number(a.orderKey) - Number(b.orderKey))[0]?.fieldId;
     for (const table of tables) {
       const parent = links.find(
         (r) =>
           r.ownership === 'parentScopedChild' &&
           targetOf(r.sourceEntity) === table.entityId,
       );
-      if (!parent) continue;
+      if (!parent || (taken && !taking.has(String(parent.relationId))))
+        continue;
       const header = entities.find(
         (e) => e.entityId === targetOf(parent.targetEntity),
       );
@@ -904,11 +958,31 @@ export function lineBillingTargets(source: unknown): LineBillingTarget[] {
           )
         )
           continue;
-        const copy = pricedBillCopies(
-          def,
-          String(table.entityId),
-          invoice.lines.entityId,
-        );
+        // An amount worked out from the quantity is no price of one unit.
+        if (
+          taken &&
+          workedOutFrom(
+            def,
+            String(amount.fieldId),
+            taking.get(String(parent.relationId))!,
+          )
+        )
+          continue;
+        const totals = taken
+          ? takenLineTotals(
+              source,
+              String(table.entityId),
+              String(amount.fieldId),
+            )
+          : [];
+        // BILL-TAKEN-1: what was taken never goes onto a document that prices it.
+        const copy = taken
+          ? []
+          : pricedBillCopies(
+              def,
+              String(table.entityId),
+              invoice.lines.entityId,
+            );
         const discounts = discountChoices(
           def,
           String(table.entityId),
@@ -921,31 +995,34 @@ export function lineBillingTargets(source: unknown): LineBillingTarget[] {
         const asked = discounts
           .map((d) => ` · ${discountQuestion(d)}`)
           .join('');
-        const others = billedAmountWords(
-          String(amount.label),
-          otherAmounts(def, String(amount.fieldId)).map(nameOf),
-        );
-        const before = beforeDiscountWords(
-          def,
-          String(amount.fieldId),
-          discounts,
-        );
+        const others = taken
+          ? takenAmountWords(def, String(amount.fieldId), totals, nameOf)
+          : billedAmountWords(
+              String(amount.label),
+              otherAmounts(def, String(amount.fieldId)).map(nameOf),
+            );
+        const before = taken
+          ? ''
+          : beforeDiscountWords(def, String(amount.fieldId), discounts);
         const copied = copy.length
           ? ` · copying ${copy.map((m) => String(fields.find((f) => f.fieldId === m.from)?.label)).join(', ')}`
           : '';
-        const words = lineWordsOffer(
-          def,
-          { entityId: String(table.entityId), titled: false },
-          {
-            lineEntityId: invoice.lines.entityId,
-            taken: [
-              invoice.lines.amountFieldId,
-              ...copy.map((m) => m.to),
-              ...discounts.map((d) => d.into),
-            ],
-            makes: invoice.entityId,
-          },
-        );
+        // A line of what was taken is described by its slip, nothing else.
+        const words = taken
+          ? undefined
+          : lineWordsOffer(
+              def,
+              { entityId: String(table.entityId), titled: false },
+              {
+                lineEntityId: invoice.lines.entityId,
+                taken: [
+                  invoice.lines.amountFieldId,
+                  ...copy.map((m) => m.to),
+                  ...discounts.map((d) => d.into),
+                ],
+                makes: invoice.entityId,
+              },
+            );
         for (const customer of customers) {
           const choice: LineBillingTarget = {
             source: String(header.entityId),
@@ -957,12 +1034,23 @@ export function lineBillingTargets(source: unknown): LineBillingTarget[] {
             ...(copy.length && { copy }),
             ...(discounts.length && { discounts }),
             ...(words && { words }),
-            description: `${String(header.label)} → ${String(doc.label)} · ${String(table.label)} / ${String(amount.label)}${before && ` (${before})`} · ${linkLabel(String(customer.relationId))} · ${String(code.label)}${copied}${asked}${others && ` · ${others}`}`,
+            description: `${String(header.label)} → ${String(doc.label)} · ${String(table.label)} / ${taken ? `what was taken × ${String(amount.label)}` : String(amount.label)}${before && ` (${before})`} · ${linkLabel(String(customer.relationId))} · ${String(code.label)}${copied}${asked}${others && ` · ${others}`}`,
+            ...(taken && {
+              taken: {
+                ...(typeof describe === 'string' && { describe }),
+                totals,
+              },
+            }),
           };
           if (
             generationChoiceProblem(
               def,
-              lineBillingMember(choice, 'Bill lines', words?.suggested),
+              lineBillingMember(
+                choice,
+                'Bill lines',
+                undefined,
+                words?.suggested,
+              ),
             ) === null
           )
             result.push(choice);
@@ -994,6 +1082,10 @@ export const lineBillingKey = (t: LineBillingTarget) =>
     t.lines,
     t.amount,
     t.currency,
+    // Only a taken choice adds to the key: every other key keeps its text.
+    ...(t.taken
+      ? ['taken', t.taken.describe ?? '', t.taken.totals.map((x) => x.id)]
+      : []),
     ...(t.copy ? [t.copy] : []),
     ...(t.discounts?.length
       ? [t.discounts.map((d) => [d.into, d.preselected ?? null])]
@@ -1024,11 +1116,35 @@ export const openDiscounts = (
       d.preselected === undefined &&
       answers[d.into] === undefined,
   );
+
+/** The line totals of a mapping somebody has still to choose from. */
+export const openTotals = (target: LineBillingTarget) =>
+  (target.taken?.totals.length ?? 0) > 1 ? target.taken!.totals : [];
+
+/**
+ * The amount of the line a bill of what was taken is compared with: the only
+ * other one, or the one that was chosen. Never left out in silence.
+ */
+function chosenTotal(target: LineBillingTarget, answer: string | undefined) {
+  const totals = target.taken?.totals ?? [];
+  if (answer === undefined && totals.length < 2) return totals[0];
+  const chosen = totals.find((t) => t.id === answer);
+  if (!chosen)
+    throw new Error(
+      totals.length
+        ? `Choose which amount of the line is its total: ${totals.map((t) => t.label).join(', ')}. The press compares it with what is billed.`
+        : 'This billing rule has no line total to choose.',
+    );
+  return chosen;
+}
+
 export function draftLineBilling(
   targets: readonly LineBillingTarget[],
   key: string,
   label: string,
   answers: DiscountAnswers = {},
+  /** Which listed amount is the line's total, when there are several. */
+  totalFieldId?: string,
   words?: LineWords | null,
 ) {
   const target = targets.find((t) => lineBillingKey(t) === key);
@@ -1042,6 +1158,7 @@ export function draftLineBilling(
     throw new Error(
       `Choose what fills ${open.intoLabel}: ${open.from.map((f) => f.label).join(', ')}, or none.`,
     );
+  const total = chosenTotal(target, totalFieldId);
   const chosen = discounts.map((d) => {
     const id =
       answers[d.into] === undefined
@@ -1065,11 +1182,18 @@ export function draftLineBilling(
     member: lineBillingMember(
       { ...target, ...(copy.length && { copy }) },
       label,
+      total?.id,
       said,
     ),
     description: target.description,
     /** What each line will say, said beside the preview. */
-    words: lineWordsSentence(target.words, said),
+    words: target.taken?.describe
+      ? 'Each line says how much was taken and on which slip.'
+      : lineWordsSentence(target.words, said),
+    /** What a bill of what was taken is compared with, beside the preview. */
+    total: total
+      ? `The page and the press say when a line’s ${total.label} is not its quantity times its price per unit. The price per unit is what is billed.${fixedTotalWords([total])}`
+      : null,
     /** The pairs that were chosen, said beside the preview. */
     discounts: chosen.map(({ from, intoLabel }) =>
       from
@@ -1119,6 +1243,8 @@ export const DocumentGenerationDrafterInput = z.strictObject({
   billWords: LineWordsSchema.nullable().optional(),
   // INVOICE-WORDS-1: the words of a listed button that is already live.
   buttonWords: ButtonWords.optional(),
+  // BILL-TAKEN-1: which listed amount is the line's total.
+  billTotal: id.optional(),
   // RATED-SOURCES-1: the Customize screen's collect form (collect-draft.ts).
   collect: CollectDraft.optional(),
   // HOURS-TO-BILL-1: the Customize screen's clocked-time form.
@@ -1144,6 +1270,7 @@ const BillingDraft = z.strictObject({
   billMapping: z.string().min(1).max(2000),
   billDiscounts: BillDiscounts.optional(),
   billWords: LineWordsSchema.nullable().optional(),
+  billTotal: id.optional(),
 });
 
 export function draftDocumentGenerationFromInput(
@@ -1213,7 +1340,7 @@ export function draftDocumentGenerationFromInput(
   const parsed = BillingDraft.safeParse(input);
   if (!parsed.success)
     throw new Error(
-      'A billing button has only kind, label, billMapping (a listed billing key, copied exactly), billDiscounts (one answer for each listed discount field) and billWords (what each line says).',
+      'A billing button has only kind, label, billMapping (a listed billing key, copied exactly), billDiscounts (one answer for each listed discount field), billTotal (one of the listed line totals) and billWords (what each line says).',
     );
   return draftLineBilling(
     targets.lineBilling ?? [],
@@ -1222,6 +1349,7 @@ export function draftDocumentGenerationFromInput(
     Object.fromEntries(
       (parsed.data.billDiscounts ?? []).map((d) => [d.into, d.from]),
     ),
+    parsed.data.billTotal,
     parsed.data.billWords,
   ).member;
 }

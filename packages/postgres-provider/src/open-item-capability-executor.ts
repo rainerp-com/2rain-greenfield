@@ -68,6 +68,22 @@ import {
   recordCreations,
   recordTransitions,
 } from './record-creation-occurrences.js';
+import {
+  readableRecordTypes,
+  sayFor,
+  type PressSentence,
+} from '../../runtime/src/press-notes.js';
+import {
+  creditVoidProblem,
+  lockCreditedRecords,
+  returnCreditBindings,
+  returnedQuantity,
+} from './return-credit-plan.js';
+import {
+  decimalUnits,
+  unitsDecimal,
+} from '../../canonical-model/src/line-stock.js';
+import { supplyRefusalSentence } from '../../runtime/src/refusal-sentences.js';
 import { serviceUseFence } from './service-use-fence.js';
 import {
   editsSinceClaim,
@@ -152,6 +168,11 @@ export function creditLineRefusal(error: unknown): string | undefined {
     const [currency = '', left = '', taken = ''] = (detail ?? '').split(' ');
     return `The invoice has credits that already take back lines of it: only ${currency} ${left} of what it billed is left to credit, and this would use ${taken}. Use less, use the credit on another invoice, or refund it.`;
   }
+  // BILL-TAKEN-1: the same, by quantity (0254).
+  if (key === 'creditOverQuantity') {
+    const [left = '', taken = ''] = (detail ?? '').split(' ');
+    return `Only ${left} of what an invoice line was billed for is left to credit, and this credit takes back ${taken} of it. Lower the quantity, or void an earlier credit first.`;
+  }
   if (key === 'creditAccountRetired')
     return `The invoice was booked on account ${detail ?? ''}, which is no longer in use, and a credit goes back to that account. Put the account back in use first, or correct the invoice with a journal entry instead.`;
   return key === undefined ? undefined : CREDIT_REFUSALS[key];
@@ -169,6 +190,8 @@ const CREDIT_REFUSALS: Readonly<Record<string, string>> = {
     'A credit line names a line of another invoice. Every line must take back a line of the invoice this credit names.',
   creditAmountMissing:
     'A credit line has no amount to take back. Enter an amount above zero, or remove the line.',
+  creditQuantityInvalid:
+    'A credit line takes back a quantity of zero or less. Enter how much comes back, or leave the quantity blank to credit an amount only.',
   creditInvoiceAccounts:
     'The invoice was booked on more than one account, or on another account than its lines use now, so the books do not say where each line goes back to. Correct it with a journal entry instead.',
   creditInvoiceNotPosted:
@@ -181,6 +204,82 @@ const INVOICE_CREDITED =
 /** CREDIT-PART-1: said at every line credit's review. */
 const CREDIT_KEEPS_BILLED =
   'The credited lines stay billed: the same work or goods cannot be billed again from their source unless the invoice itself is voided.';
+/** BILL-TAKEN-1: one credit line on what was billed by what was taken (0254). */
+export interface CreditedClaim {
+  /** The bill line it takes something back of. */
+  readonly line: string;
+  /** Null: an amount without a quantity. */
+  readonly taken: string | null;
+  readonly amount: string;
+  readonly claimed: string;
+  readonly claimedMinor: string;
+  /** What live credits took back of the line before, and their amount. */
+  readonly earlier: string;
+  readonly earlierMinor: string;
+}
+/** BILL-TAKEN-1: asked at the review of every credit of a line that bills goods. */
+const HOW_MANY =
+  'How many came back? Leave it empty only for a price reduction.';
+/** What a credit frees, said at its review: never more than its quantities. */
+export function creditFreesSentence(
+  currency: string,
+  claims: readonly CreditedClaim[],
+): string {
+  if (!claims.length) return CREDIT_KEEPS_BILLED;
+  const quantities = claims.flatMap((c) =>
+    c.taken === null ? [] : [{ ...c, taken: c.taken }],
+  );
+  const empty = claims.length - quantities.length;
+  const asked = empty
+    ? `${HOW_MANY} ${
+        quantities.length
+          ? `${String(empty)} of the lines ${empty === 1 ? 'names' : 'name'} no quantity.`
+          : 'This credit names no quantity.'
+      }`
+    : HOW_MANY;
+  if (!quantities.length) return `${asked} ${CREDIT_KEEPS_BILLED}`;
+  const money = (minor: bigint) => `${currency} ${decimal(minor, 2)}`;
+  const amounts = [...new Set(quantities.map((c) => c.line))].flatMap(
+    (line) => {
+      const all = claims.filter((c) => c.line === line);
+      const { claimed, claimedMinor, earlier, earlierMinor } = all[0]!;
+      const sum = (values: readonly bigint[]) =>
+        values.reduce((n, v) => n + v, 0n);
+      const of = decimalUnits(claimed);
+      const taken = sum(
+        all.flatMap((c) => (c.taken === null ? [] : [decimalUnits(c.taken)])),
+      );
+      const given = (blank: boolean) =>
+        sum(
+          all
+            .filter((c) => (c.taken === null) === blank)
+            .map((c) => units(c.amount, 2) ?? 0n),
+        );
+      // The last of a line is compared with what is left of its amount, so
+      // three thirds of 10.00 are never 9.99 without a word.
+      const last = taken + decimalUnits(earlier) === of;
+      const share = last
+        ? BigInt(claimedMinor) - BigInt(earlierMinor) - given(true)
+        : // What this much was billed at, to the cent; a fee kept back is allowed.
+          (2n * BigInt(claimedMinor) * taken + of) / (2n * of);
+      const quantity = `${unitsDecimal(taken)} of ${claimed}`;
+      return given(false) === share
+        ? []
+        : [
+            // Money given back before without a quantity is off it as well.
+            last && share !== BigInt(claimedMinor)
+              ? `${quantity} is the last of it, with ${money(share)} left to credit, and this credit gives back ${money(given(false))}.`
+              : `${quantity} was billed at ${money(share)}, and this credit gives back ${money(given(false))}.`,
+          ];
+    },
+  );
+  return [
+    asked,
+    `This credit takes back ${quantities.map((c) => `${c.taken} of ${c.claimed} billed`).join(', ')}: that much no longer counts as billed. Goods that came back can be billed again only when they are sent again.`,
+    ...amounts,
+    'Any other line, or a line without a quantity, stays billed unless the invoice itself is voided.',
+  ].join(' ');
+}
 /** How many credits one review names; the rest are counted in words. */
 const NAMED_CREDITS = 20;
 
@@ -1618,7 +1717,6 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             `This customer also has credit not used on any invoice: ${await list(unused)}. If it was given for this invoice, do not credit the same amount again.`,
           ]
         : []),
-      CREDIT_KEEPS_BILLED,
     ].join(' ');
   }
 
@@ -1864,10 +1962,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     let counted:
       | {
           currency: string;
+          frees: string;
           used: readonly CountedCredit[];
           unused: readonly UnusedCredit[];
         }
       | undefined;
+    let goods: readonly PressSentence[] = [];
     // SUPPLIER-CREDIT-1: said after the review's own transaction, as the reader.
     let creditedGoods:
       { goods: CreditedGoods; currency: string; minorUnit: number } | undefined;
@@ -1902,6 +2002,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         });
         if (!draft) return undefined;
         const owner = String(draft.row[unquote(item.company)]);
+        goods = await this.#returnedQuantity(
+          client,
+          request,
+          binding.item,
+          owner,
+          recordId,
+        );
         const currency = String(
           draft.row[unquote(item.column(binding.item.currencyFieldId))],
         );
@@ -1923,6 +2030,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                 postingDigest: string;
                 otherCredits?: readonly CountedCredit[];
                 returnedGoods?: CreditedGoods;
+                creditedClaims?: readonly CreditedClaim[];
                 recognition?: {
                   lines: {
                     amount: string;
@@ -1970,6 +2078,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             );
             counted = await withModuleRuntimeRole(client, async () => ({
               currency,
+              frees: creditFreesSentence(currency, plan.creditedClaims ?? []),
               used:
                 plan.otherCredits ??
                 (await this.#creditsOnInvoice(
@@ -2181,10 +2290,25 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           )}`,
         };
       if (!credits || !counted) return reviewed;
-      const { currency, used, unused } = counted;
+      const { currency, frees, used, unused } = counted;
       return {
         ...reviewed,
-        summary: `${reviewed.summary} ${await this.#creditWarnings(request, currency, used, unused)}`,
+        summary: [
+          reviewed.summary,
+          ...sayFor(
+            goods,
+            await readableRecordTypes(
+              view,
+              this.context.queryGateway,
+              company,
+              goods.flatMap(({ about }) => about),
+            ),
+          ).map(({ text }) => text),
+          await this.#creditWarnings(request, currency, used, unused),
+          frees,
+        ]
+          .filter(Boolean)
+          .join(' '),
         ...(unused.length ? { otherCreditNamed: true as const } : {}),
       };
     } catch (error) {
@@ -2285,6 +2409,57 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         if (goods) return refused(goods);
         throw error;
       });
+  }
+
+  /** RETURN-CREDIT-1: `run` for each button that drafts this credit type. */
+  async #returnCredits<T>(
+    client: PoolClient,
+    request: Pick<IssueReviewRequest, 'context' | 'view'>,
+    item: OpenItemTypeBinding,
+    company: string,
+    creditId: string,
+    run: (asked: Parameters<typeof returnedQuantity>[0]) => Promise<T>,
+  ): Promise<readonly T[]> {
+    if (!item.credits) return [];
+    const answers: T[] = [];
+    for (const binding of returnCreditBindings(request.view.projections))
+      if (binding.credit.entityId === item.entityId)
+        answers.push(
+          await run({
+            client,
+            storage: this.context.projection(
+              PROJECTION_FAMILY_IDS.storageTarget,
+            ).payload as StorageTargetPayloadV1,
+            context: request.context,
+            binding,
+            company,
+            creditId,
+          }),
+        );
+    return answers;
+  }
+
+  /** What a credit by quantity says about goods, at its review and again at
+   * Issue, where the invoice is locked; refused when it no longer holds. */
+  async #returnedQuantity(
+    client: PoolClient,
+    request: Pick<IssueReviewRequest, 'context' | 'view'>,
+    item: OpenItemTypeBinding,
+    company: string,
+    creditId: string,
+  ): Promise<readonly PressSentence[]> {
+    const notes: PressSentence[] = [];
+    for (const answer of await this.#returnCredits(
+      client,
+      request,
+      item,
+      company,
+      creditId,
+      returnedQuantity,
+    ))
+      if (answer.problem !== null) return refused(answer.problem);
+      else notes.push(...answer.notes);
+    return notes;
   }
 
   /**
@@ -2619,6 +2794,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const tax = binding.tax;
     const stateColumn = item.column(binding.item.stateFieldId);
     await this.#lockCreditedInvoice(client, request, prepared, binding.item);
+    // RETURN-CREDIT-1: never two credits for the same goods that came back.
+    await this.#returnedQuantity(
+      client,
+      request,
+      binding.item,
+      prepared.company,
+      prepared.recordId,
+    );
     // Header lock first; a line writer takes the header FOR SHARE before its
     // line (the parent guard), so the line set is frozen from here on, and
     // no line is ever locked after a header.
@@ -2704,11 +2887,23 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       header.row,
       header.lineRows,
     );
-    await client.query('SELECT platform.open_item_mark_supplied($1,$2,$3)', [
-      grant,
-      prepared.recordId,
-      supplied,
-    ]);
+    await client
+      .query('SELECT platform.open_item_mark_supplied($1,$2,$3)', [
+        grant,
+        prepared.recordId,
+        supplied,
+      ])
+      .catch((error: unknown) => {
+        // BILL-TAKEN-1: what the bill charges for came back to stock.
+        if (
+          error instanceof Error &&
+          error.message === 'openItem.supplyOverTaken'
+        )
+          return refused(error.message);
+        const credit = creditLineRefusal(error);
+        if (credit) return refused(credit);
+        throw error;
+      });
     // Counter last: the number, drawn for this confirmed issue only.
     const numbered = await client.query<{ number: string }>(
       'SELECT platform.open_item_allocate_number($1,$2,$3,$4,$5,$6,$7) AS number',
@@ -3211,13 +3406,45 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
   ): Promise<Applied> {
     const item = this.#storage.item(binding.item);
     const { scale, states } = binding.item;
+    // RETURN-CREDIT-1: the records whose goods it credits, as a press that
+    // drafts a credit for them locks them; then the customer, as an Issue
+    // does. What stands on this credit is read under both.
+    const credited = [
+      client,
+      request,
+      binding.item,
+      prepared.company,
+      prepared.recordId,
+    ] as const;
+    if ((await this.#returnCredits(...credited, lockCreditedRecords)).length) {
+      await withModuleRuntimeRole(client, () =>
+        this.#counterparty(client, request, item, prepared),
+      );
+      for (const problem of await this.#returnCredits(
+        ...credited,
+        creditVoidProblem,
+      ))
+        if (problem !== null) return refused(problem);
+    }
     // A voided item's supplied lines are released (their supplier bills that
     // coverage again on current evidence, BILLING-1 s3b), as the serving
     // role: a refusal below rolls this back with the void.
-    await client.query('SELECT platform.open_item_mark_supplied($1,$2,NULL)', [
-      grant,
-      prepared.recordId,
-    ]);
+    const release = () =>
+      client
+        .query('SELECT platform.open_item_mark_supplied($1,$2,NULL)', [
+          grant,
+          prepared.recordId,
+        ])
+        .catch((error: unknown) => {
+          // BILL-TAKEN-1: something was billed in place of what it credited.
+          const sentence = supplyRefusalSentence(error);
+          if (sentence) return refused(sentence);
+          throw error;
+        });
+    // A credit note takes the order lines' locks after its customer's, as its
+    // issue does; any other void releases first, as before.
+    const credits = binding.item.credits !== undefined;
+    if (!credits) await release();
     const applied = await withModuleRuntimeRole(client, async () => {
       const counterparty = await this.#counterparty(
         client,
@@ -3321,6 +3548,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         metadata: { number: String(number) },
       };
     });
+    if (credits) await release();
     // TAX-2 (E9): a voided document's tax assessment, if it has one, is
     // marked withdrawn under this void's own confirmed grant. It keeps its
     // number and is never reissued, so the assessment stays as evidence.
@@ -4009,6 +4237,13 @@ export async function recordSuppliedLines(
       }[];
       /** X5-DOCGEN slice 2 (0159): consumed among draft and issued rows. */
       readonly consumeOnce?: boolean;
+      /** BILL-TAKEN-1 (supplied_quantity_claims): the stock quantity this line bills, once. */
+      readonly claim?: {
+        readonly quantityLineId: string;
+        readonly originLineId: string;
+        readonly quantity: string;
+        readonly amountMinor: string;
+      };
       readonly headerFence?: readonly SuppliedHeaderCell[];
       readonly hold?: SuppliedHold;
       readonly declarationDigest?: string;
@@ -4022,7 +4257,9 @@ export async function recordSuppliedLines(
       supply.supplier,
       supply.operationId,
       supply.requestKey,
-      JSON.stringify(supply.rows),
+      JSON.stringify(
+        supply.rows.map(({ claim, ...row }) => ({ ...row, ...claim })),
+      ),
       [...supply.withdrawn],
     ],
   );

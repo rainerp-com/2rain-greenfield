@@ -15,6 +15,7 @@ import {
 } from '../../packages/canonical-model/src/index.js';
 import {
   CREDIT_LINES_OPERATION_READER,
+  CREDIT_QUANTITY_OPERATION_READER,
   creditUsedFor,
   DOCUMENT_SENDING_OPERATION_READER,
 } from '../../packages/canonical-model/src/open-item.js';
@@ -115,28 +116,57 @@ test('a line credit reverses the invoice’s own account and is bound to its lin
     postingOperationReaderFloors(
       normalizeApplicationPackage(withoutLineNumbers(authored) as never),
     );
-  assert.equal(floors(credited)[0], CREDIT_LINES_OPERATION_READER);
+  assert.equal(floors(credited)[0], CREDIT_QUANTITY_OPERATION_READER);
+  assert.equal(
+    issue.item.credits?.quantityFieldId,
+    ns + 'field.custom_bill_credit_lines_quantity',
+  );
+  // One proposed before its lines had a quantity is rebuilt as it was.
+  const earlier = recorded(
+    draftSettlement(base, 'Bill credit', { ...intent, creditQuantity: false }),
+  );
+  const rebuilt = (patch: ReturnType<typeof recorded>) =>
+    matchesLinkedDocument(
+      base,
+      pinCompiledPostings(
+        patch,
+        normalizeApplicationPackage(apply(base, patch) as never),
+      ),
+    );
+  assert.ok(rebuilt(earlier), 'an earlier credit note is not rebuilt');
+  assert.ok(rebuilt(change()));
+  assert.equal(floors(apply(base, earlier))[0], CREDIT_LINES_OPERATION_READER);
   assert.notEqual(floors(base)[0], CREDIT_LINES_OPERATION_READER);
 });
 
 test('BATCH-257: a line credit that also states its sending binds with both, under the later reader', () => {
-  const credited = structuredClone(apply(base, change()));
-  const credit = (
-    credited.openItems as { entityId: string; sending?: string }[]
-  ).find(({ entityId }) => entityId === ns + 'entity.custom_bill_credit')!;
-  credit.sending = 'marked';
-  const result = bind(credited);
-  assert.ok(result.status === 'bound', JSON.stringify(result));
-  const issue = result.binding.operations.get(
-    ns + 'operation.custom_bill_credit_action_issue',
+  const sent = (authored: Json) => {
+    const credited = structuredClone(authored);
+    const credit = (
+      credited.openItems as { entityId: string; sending?: string }[]
+    ).find(({ entityId }) => entityId === ns + 'entity.custom_bill_credit')!;
+    credit.sending = 'marked';
+    const result = bind(credited);
+    assert.ok(result.status === 'bound', JSON.stringify(result));
+    const issue = result.binding.operations.get(
+      ns + 'operation.custom_bill_credit_action_issue',
+    );
+    assert.ok(issue?.bindingVersion === 'openItem.issue/v2');
+    assert.equal(issue.item.sending, 'marked');
+    assert.equal(issue.item.credits?.invoice.entityId, intent.target);
+    return postingOperationReaderFloors(
+      normalizeApplicationPackage(withoutLineNumbers(credited) as never),
+    )[0];
+  };
+  const earlier = recorded(
+    draftSettlement(base, 'Bill credit', { ...intent, creditQuantity: false }),
   );
-  assert.ok(issue?.bindingVersion === 'openItem.issue/v2');
-  assert.equal(issue.item.sending, 'marked');
-  assert.equal(issue.item.credits?.invoice.entityId, intent.target);
-  const floors = postingOperationReaderFloors(
-    normalizeApplicationPackage(withoutLineNumbers(credited) as never),
+  assert.equal(sent(apply(base, earlier)), DOCUMENT_SENDING_OPERATION_READER);
+  // BILL-TAKEN-1: with a quantity on its lines that reader is the later one.
+  assert.equal(sent(apply(base, change())), CREDIT_QUANTITY_OPERATION_READER);
+  assert.ok(
+    CREDIT_QUANTITY_OPERATION_READER > DOCUMENT_SENDING_OPERATION_READER,
   );
-  assert.equal(floors[0], DOCUMENT_SENDING_OPERATION_READER);
 });
 
 test('a typed credit counts with the line credits of its invoice, money received does not', () => {

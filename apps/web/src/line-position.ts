@@ -1,8 +1,17 @@
 import {
   billsAsOrdered,
+  decimalUnits,
+  unitsDecimal,
   type LineStockFigures,
   type SlipStockFigures,
 } from '../../../packages/canonical-model/src/line-stock.js';
+import type { ReturnCreditOffer } from '../../../packages/canonical-model/src/return-credit.js';
+import {
+  amountCreditStands,
+  billAdvice,
+  billedMoreThanOutSentence,
+  creditedStillOutSentence,
+} from '../../../packages/canonical-model/src/taken-billing-words.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 
 /**
@@ -25,6 +34,25 @@ export type SlipStockPositionGateway = (
   record: { readonly entityId: string; readonly recordId: string },
 ) => Promise<SlipStockFigures | null>;
 
+/** RETURN-CREDIT-1: what a page may offer and say about crediting them. */
+export type ReturnCreditGateway = (
+  view: RequestRuntimeView,
+  company: string,
+  record: { readonly entityId: string; readonly recordId: string },
+) => Promise<readonly ReturnCreditOffer[]>;
+
+/** The button in words, then what is left out and why. */
+export const returnCreditWords = (
+  offer: ReturnCreditOffer,
+): readonly string[] => [
+  ...(offer.offered
+    ? [
+        `Billed goods came back. “${offer.label}” makes the credit note as a draft, filled in. Nothing is credited until a person issues it.`,
+      ]
+    : []),
+  ...offer.notes,
+];
+
 /** Putting goods back moves stock and its cost; it never touches a bill. */
 export const NOTHING_CREDITED =
   'Nothing is credited when goods come back. If they were billed, credit the customer separately.';
@@ -40,9 +68,51 @@ export interface LinePositionWords {
   readonly notes: readonly string[];
 }
 
+const lineName = (line: { lineNumber: number; item: string | null }) =>
+  `Line ${String(line.lineNumber)}${line.item ? ` · ${line.item}` : ''}`;
+
+/**
+ * BILL-TAKEN-1: what a person reads before confirming a button that bills
+ * what was taken; empty for every other step.
+ */
+export async function takenBillingCautions(
+  view: RequestRuntimeView,
+  read: LineStockPositionGateway | undefined,
+  operationIds: readonly string[],
+  company: string | null,
+  record: { readonly entityId: string; readonly recordId: string },
+): Promise<readonly string[]> {
+  const buttons = (
+    (
+      view.projections.surface.payload as {
+        documentGenerations?: readonly {
+          operationId: string;
+          target: { lines?: { kind?: string } };
+        }[];
+      }
+    ).documentGenerations ?? []
+  ).filter(
+    (g) =>
+      g.target.lines?.kind === 'taken' && operationIds.includes(g.operationId),
+  );
+  if (!buttons.length) return [];
+  const positions =
+    read && company ? await read(view, company, record).catch(() => []) : [];
+  const billing = positions.flatMap((p) =>
+    p.status === 'ready' ? (p.billing ?? []) : [],
+  );
+  return buttons.flatMap(
+    ({ operationId }) =>
+      billing.find((b) => b.operationId === operationId)?.cautions ?? [
+        'The lines could not be checked before billing: read what this step says after it, and the draft, before you issue it.',
+      ],
+  );
+}
+
 /** One table's words; null when the record has no stock line to speak of. */
 export function linePositionWords(
   position: LineStockFigures,
+  credits: readonly ReturnCreditOffer[] = [],
 ): LinePositionWords | null {
   const { noun, status } = position;
   const heading = `${noun.charAt(0).toUpperCase()}${noun.slice(1)} taken and still owed`;
@@ -58,6 +128,15 @@ export function linePositionWords(
   const billed = position.lines.some((line) => line.billed !== undefined);
   const notAgain = position.lines.some((line) => line.notAgain !== undefined);
   const onBill = position.lines.filter((line) => line.onBill);
+  const credit = credits
+    .filter((offer) => offer.takeOperationId === position.takeOperationId)
+    .flatMap(returnCreditWords);
+  // "Nothing was credited" never stands beside a live credit note.
+  const offered = credit.length > 0;
+  const nothingCredited = onBill.filter((line) => !line.onCredit);
+  const credited = onBill.filter((line) => line.onCredit);
+  const linesOf = (lines: typeof onBill) =>
+    `Line ${lines.map((line) => String(line.lineNumber)).join(', ')} ${lines.length === 1 ? 'is' : 'are'} on a bill, and goods of ${lines.length === 1 ? 'it' : 'them'} came back.`;
   return {
     status,
     heading,
@@ -72,7 +151,7 @@ export function linePositionWords(
       ...(billed ? ['Billed by button'] : []),
     ],
     rows: position.lines.map((line) => ({
-      line: `Line ${String(line.lineNumber)}${line.item ? ` · ${line.item}` : ''}`,
+      line: lineName(line),
       cells: [
         line.unit ?? '—',
         line.ordered,
@@ -96,15 +175,63 @@ export function linePositionWords(
             'Stock is out for a line that was removed or changed its item. Put that slip back.',
           ]
         : []),
-      // JOIN (CREDIT-PART-1): offer its credit note here, filled with the
-      // invoice, its line and what came back; offering it posts nothing.
-      ...(onBill.length
-        ? [
-            `Line ${onBill.map((line) => String(line.lineNumber)).join(', ')} ${onBill.length === 1 ? 'is' : 'are'} on a bill, and goods of ${onBill.length === 1 ? 'it' : 'them'} came back. Nothing was credited: credit the customer separately.`,
-          ]
-        : notAgain && position.lines.some((line) => line.putBack !== '0')
-          ? [NOTHING_CREDITED]
-          : []),
+      ...(position.billing ?? []).flatMap((b) => b.unnamedTotal ?? []),
+      // BILL-TAKEN-1: a customer charged for goods they no longer have.
+      ...position.lines.flatMap((line) => {
+        const out = decimalUnits(line.taken) - decimalUnits(line.putBack);
+        const name = lineName(line);
+        // Beside the button's own words the way out of a credit without a
+        // quantity is said once, there.
+        const own = line.credit;
+        const credit = own && {
+          ...own,
+          ...(offered && { amounts: [], standing: [] }),
+        };
+        const over = line.billed != null && decimalUnits(line.billed) > out;
+        return [
+          ...(over
+            ? [
+                billedMoreThanOutSentence(
+                  name,
+                  line.billed!,
+                  unitsDecimal(out),
+                  line.unit,
+                  credit,
+                ),
+              ]
+            : // More was taken since: the bill of what came back is still wrong.
+              credit?.amounts.length
+              ? [`${name}: ${billAdvice('that bill', credit.back, credit)}`]
+              : []),
+          ...(credit?.standing.length
+            ? [`${name}: ${amountCreditStands(credit.standing)}`]
+            : []),
+          ...(credit && decimalUnits(credit.stillOut) > 0n
+            ? [creditedStillOutSentence(name, credit.stillOut, line.unit)]
+            : []),
+        ];
+      }),
+      // RETURN-CREDIT-1: where a credit can be drafted, its own words.
+      ...(credit.length
+        ? credit
+        : onBill.length
+          ? [
+              ...(nothingCredited.length
+                ? [
+                    `${linesOf(nothingCredited)} Nothing was credited: credit the customer separately.`,
+                  ]
+                : []),
+              ...(credited.length
+                ? [
+                    `${linesOf(credited)} A credit note takes back something of that bill already: read it before you credit more.`,
+                  ]
+                : []),
+            ]
+          : notAgain &&
+              position.lines.some((line) => line.putBack !== '0') &&
+              !position.lines.some((line) => line.credit?.credited)
+            ? [NOTHING_CREDITED]
+            : []),
       // What is not sent again is still ordered, so a button that bills lines
       // whole bills it too.
       ...(position.billsAsOrdered !== undefined &&

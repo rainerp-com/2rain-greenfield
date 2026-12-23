@@ -1,3 +1,4 @@
+import { supplyRefusalSentence } from '../../../packages/runtime/src/refusal-sentences.js';
 import { ledgerRefusalSentence } from './ledger-refusals.js';
 
 /**
@@ -70,6 +71,9 @@ const MAXIMUM_SENTENCE = 600;
 export function plainRefusalSentence(error: unknown): string | null {
   const ledger = ledgerRefusalSentence(error);
   if (ledger) return ledger;
+  // BILL-TAKEN-1: a billed quantity the database refused, by its fixed words.
+  const supply = supplyRefusalSentence(error);
+  if (supply) return supply;
   // OWNER-PURCHASE-2: the database's own guard on quantities counted against
   // a source line (an arrival against its order). It names no record.
   if (error instanceof Error && error.message === 'PROGRESS_QUANTITY_EXCEEDED')

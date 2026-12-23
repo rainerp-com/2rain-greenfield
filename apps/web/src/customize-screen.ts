@@ -66,6 +66,7 @@ import {
 import {
   draftLineBilling,
   lineBillingKey,
+  openTotals,
   type DiscountAnswers,
   type LineBillingTarget,
   documentGenerationSentence,
@@ -1218,6 +1219,17 @@ export async function renderCustomizeScreen(
             const chosen = lineBilling.find(
               (t) => lineBillingKey(t) === submission.billMapping,
             );
+            // BILL-TAKEN-1: several other amounts: which one is the total?
+            if (
+              chosen &&
+              openTotals(chosen).length &&
+              submission.billTotal === undefined
+            )
+              return page(
+                'Choose the line total',
+                lineBillingTotal(chosen, String(submission.label ?? '')) +
+                  backLink(),
+              );
             // INVOICE-WORDS-1: the fields, when the owner asked to choose them.
             const asksWords =
               submission.billWords === WORDS_CHOOSE &&
@@ -1248,21 +1260,25 @@ export async function renderCustomizeScreen(
                   ) + backLink(),
                 );
             }
-            const { member, description, discounts, words } = draftLineBilling(
-              lineBilling,
-              String(submission.billMapping),
-              String(submission.label ?? ''),
-              discountAnswers(chosen, submission),
-              lineWordsAnswer(
-                submission,
-                'billWords',
-                'billWords',
-                chosen?.words,
-              ),
-            );
+            const { member, description, discounts, total, words } =
+              draftLineBilling(
+                lineBilling,
+                String(submission.billMapping),
+                String(submission.label ?? ''),
+                discountAnswers(chosen, submission),
+                typeof submission.billTotal === 'string'
+                  ? submission.billTotal
+                  : undefined,
+                lineWordsAnswer(
+                  submission,
+                  'billWords',
+                  'billWords',
+                  chosen?.words,
+                ),
+              );
             return drafted(
               await service.draft(member, 'visualBuilder', undefined, actor),
-              `<section class="panel" aria-label="Billing button preview"><p>${escapeHtml(description)}</p>${discounts.map((d) => `<p>${escapeHtml(d)}</p>`).join('')}<p>${escapeHtml(words)}</p><p>Confirmation drafts a separate invoice for this record. Issuing it is a separate action.</p></section>`,
+              `<section class="panel" aria-label="Billing button preview"><p>${escapeHtml(description)}</p>${total ? `<p>${escapeHtml(total)}</p>` : ''}${discounts.map((d) => `<p>${escapeHtml(d)}</p>`).join('')}<p>${escapeHtml(words)}</p><p>Confirmation drafts a separate invoice for this record. Issuing it is a separate action.</p></section>`,
             );
           }
           const targets = (await loadTargets()).documentGenerations ?? [];
@@ -5555,7 +5571,7 @@ export function lineFillEditor(offer: LineFillOffer): string {
 
 function lineBillingForm(targets: readonly LineBillingTarget[]): string {
   if (!targets.length) return '';
-  return `<form method="post"><fieldset class="panel"><legend>Bill lines on an invoice</legend><p>Add a button to a record you built. After confirmation, it drafts the line amounts for that customer in the record’s currency, earned on the day you press it. This creates a separate draft for this record. It does not issue an invoice or add to another record’s draft.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><label>Record, invoice, amount, customer and currency <select name="billMapping" required><option value="">Choose a billing rule</option>${options(targets.map((t) => [lineBillingKey(t), t.description] as const))}</select></label>${targets.some((t) => t.words) ? lineWordsMode('billWords', true) : ''}<label>Button name <input required name="label" maxlength="60" placeholder="Bill lines"></label><button type="submit">Preview change</button></fieldset></form>`;
+  return `<form method="post"><fieldset class="panel"><legend>Bill lines on an invoice</legend><p>Add a button to a record you built. After confirmation, it drafts the amounts of its lines for that customer in the record’s currency, earned on the day you press it. A choice that says “what was taken” bills the quantity its confirmed slips took, times the price, earned on the day it was taken. This creates a separate draft for this record. It does not issue an invoice or add to another record’s draft.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><label>Record, invoice, amount, customer and currency <select name="billMapping" required><option value="">Choose a billing rule</option>${options(targets.map((t) => [lineBillingKey(t), t.description] as const))}</select></label>${targets.some((t) => t.words) ? lineWordsMode('billWords', true) : ''}<label>Button name <input required name="label" maxlength="60" placeholder="Bill lines"></label><button type="submit">Preview change</button></fieldset></form>`;
 }
 
 /** INVOICE-WORDS-1: a live button's words, chosen on a page of their own. */
@@ -5625,6 +5641,11 @@ function lineBillingDiscounts(
   });
   const discounted = fields.length > 0;
   return `${pageHeading(asksWords ? 'Words on the invoice line' : 'Choose the discount', 'Nothing is drafted yet')}<form method="post"><fieldset class="panel"><legend>${discounted ? 'Discounts on the invoice' : 'What each line says'}</legend><p>${escapeHtml(target.description)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="billMapping" value="${escapeHtml(lineBillingKey(target))}"><input type="hidden" name="label" value="${escapeHtml(label)}">${asksWords ? lineWordsFields('billWords', target.words!) : `<input type="hidden" name="billWords" value="${escapeHtml(wordsMode)}">`}${fields.join('')}${discounted ? '<p>Choose the discount the customer gets, not one you get from a supplier. A line is billed only when the invoice then comes to exactly the amount you chose to bill.</p>' : ''}<button type="submit">Preview change</button></fieldset></form>`;
+}
+
+/** BILL-TAKEN-1: which amount of the line is its total, when it keeps several. */
+function lineBillingTotal(target: LineBillingTarget, label: string): string {
+  return `${pageHeading('Choose the line total', 'Nothing is drafted yet')}<form method="post"><fieldset class="panel"><legend>The total of a line</legend><p>${escapeHtml(target.description)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="billMapping" value="${escapeHtml(lineBillingKey(target))}"><input type="hidden" name="label" value="${escapeHtml(label)}"><label>What was agreed for the whole line <select name="billTotal" required><option value="">Choose one</option>${options(openTotals(target).map((t) => [t.id, t.label] as const))}</select></label><p>It is compared, not billed: before and after each press, a line whose total is not its quantity times its price is named with both amounts.</p><button type="submit">Preview change</button></fieldset></form>`;
 }
 
 /** The answers of that form, by the invoice's discount field. */

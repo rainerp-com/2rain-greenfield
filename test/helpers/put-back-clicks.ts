@@ -28,6 +28,7 @@ import {
 } from '../../packages/customization/src/index.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { DISTRIBUTION_STARTER } from '../../packages/domain/src/starters/index.js';
+import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
 import { installableRelease } from './combined-business.js';
 import { assertDebts, DebtLedger } from './from-blank-debts.js';
 import { phaseClock } from './from-blank-journey.js';
@@ -51,8 +52,10 @@ type Row = Record<string, unknown>;
 const NS = 'northstar.app';
 export const ORDER = `${NS}:entity.custom_sales_orders`;
 
-/** The starter, step by step, then "Part of a slip can come back". */
-function application() {
+export const CREDIT_NOTES = 'Customer credits';
+/** The starter, step by step, then "Part of a slip can come back"; with
+ * `credit`, a credit note by invoice line and its filled-in draft too. */
+function application(credit: boolean) {
   const base = JSON.parse(
     readFileSync('apps/web/release/app.authored.json', 'utf8'),
   ) as Row;
@@ -123,6 +126,21 @@ function application() {
     'Part of a slip can come back',
     draftRecordAdditions(authored, ORDER, { partReturns: true }),
   );
+  if (credit) {
+    add(
+      CREDIT_NOTES,
+      draftSettlement(authored, CREDIT_NOTES, {
+        target: `${NS}:entity.custom_customer_invoices`,
+        applicationLabel: 'Credit used',
+        prefix: 'CN',
+        creditRole: CREDIT_INVOICE_LINES,
+      }),
+    );
+    add(
+      'A credit for what came back',
+      draftRecordAdditions(authored, ORDER, { returnCredit: true }),
+    );
+  }
   authored.package = base.package;
   return { authored, compiled: installableRelease(patches) };
 }
@@ -137,13 +155,14 @@ export interface PutBackShop {
 export async function withPutBackShop(
   t: TestContext,
   run: (shop: PutBackShop) => Promise<void>,
+  options: { readonly credit?: true } = {},
 ) {
   const clock = phaseClock();
   const debts = new DebtLedger();
   const requests: { method: string; path: string }[] = [];
   let recording = false;
   let owner: OwnerClicks | undefined;
-  const initial = application();
+  const initial = application(options.credit === true);
   clock.mark('configuration compiled');
   try {
     await withStaffBrowser(

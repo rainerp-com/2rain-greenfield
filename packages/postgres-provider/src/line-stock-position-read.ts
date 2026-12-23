@@ -8,6 +8,7 @@
  *
  * It decides nothing: Take reads and checks everything again under its lock.
  */
+import { suppliedClaims } from './open-item-capability-executor.js';
 import {
   decimalUnits,
   lineStockFigures,
@@ -17,6 +18,18 @@ import {
   type LineStockSlipLine,
   type SlipStockFigures,
 } from '../../canonical-model/src/line-stock.js';
+import {
+  comparedAmounts,
+  type ComparedAmounts,
+  type LineCredits,
+  handTypedSentences,
+  notFromStockSentence,
+  lineTotalSentences,
+} from '../../canonical-model/src/taken-billing-words.js';
+import {
+  usedAmounts,
+  type ClaimCredits,
+} from '../../canonical-model/src/return-credit.js';
 import type {
   ImmutableJsonValue,
   RequestRuntimeView,
@@ -32,9 +45,25 @@ import {
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
 import type { Pool } from 'pg';
-import { DOCGEN_CAPABILITY } from '../../canonical-model/src/document-generation.js';
+import {
+  DOCGEN_CAPABILITY,
+  type DocumentGenerationBillTarget,
+} from '../../canonical-model/src/document-generation.js';
 import { trustedContextForRequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { withTrustedRequestRead } from './request-context.js';
+import { storageOf } from './charge-so-far.js';
+import { handTypedBills, issueOf } from './docgen-hand-typed.js';
+import {
+  amountsOf,
+  creditedBillLines,
+  creditNumbers,
+  creditsByQuantity,
+  creditTypesOf,
+  draftedElsewhere,
+  draftReads,
+  invoiceTypesOf,
+  type UnmeasuredCredit,
+} from './docgen-open-drafts.js';
 import {
   frozenLineStockBindings,
   lineStockMachines,
@@ -105,7 +134,8 @@ export function lineStockPositionRead(
       bindings.map(async ({ operationId, binding }) => {
         const base = { takeOperationId: operationId, noun: binding.noun };
         try {
-          const figures = await figuresOf(
+          const buttons = takenButtons(view, binding, operationId);
+          const { cautions, ...figures } = await figuresOf(
             queries,
             view,
             company,
@@ -126,9 +156,42 @@ export function lineStockPositionRead(
               binding,
               figures.lines.map((line) => line.lineId),
             ).catch(() => null));
-          // RETURN-PART-2: named only where something of a billed line is back.
+          // Only when there is something to bill, as the press itself says it.
+          const typed = new Map<string, readonly string[]>();
+          if (
+            pool &&
+            billed &&
+            figures.lines.some((line) => {
+              const claimed = billed.get(line.lineId)?.quantity;
+              return (
+                claimed !== undefined &&
+                decimalUnits(line.taken) - decimalUnits(line.putBack) >
+                  decimalUnits(claimed)
+              );
+            })
+          )
+            for (const button of buttons)
+              typed.set(
+                button.operationId,
+                await typedCautions(
+                  queries,
+                  pool,
+                  view,
+                  company,
+                  record,
+                  button,
+                ).catch(() => [
+                  'Bills typed by hand could not be checked; look for one that already charges for these goods.',
+                ]),
+              );
+          // RETURN-PART-2: named only where something of a line billed whole
+          // is back; a line billed by its slips has BILL-TAKEN-1's own words.
           const back = figures.lines
-            .filter((line) => line.putBack !== '0')
+            .filter(
+              (line) =>
+                line.putBack !== '0' &&
+                billed?.get(line.lineId)?.quantity === undefined,
+            )
             .map((line) => line.lineId);
           const onBill =
             pool && back.length
@@ -139,8 +202,8 @@ export function lineStockPositionRead(
                   company,
                   binding,
                   back,
-                ).catch(() => new Set<string>())
-              : new Set<string>();
+                ).catch(() => new Map<string, boolean>())
+              : new Map<string, boolean>();
           const asOrdered = asOrderedButton(
             view.projections.surface.payload,
             binding,
@@ -150,10 +213,34 @@ export function lineStockPositionRead(
             status: 'ready' as const,
             ...figures,
             ...(asOrdered !== undefined && { billsAsOrdered: asOrdered }),
+            ...(buttons.length && {
+              billing: await inBatches(buttons, async (button) => {
+                const compared = comparedAmounts(
+                  view.projections.surface.payload,
+                  button.label,
+                  button.lines,
+                );
+                return {
+                  operationId: button.operationId,
+                  unnamedTotal: compared.unnamed,
+                  cautions: [
+                    ...(compared.unnamed ? [compared.unnamed] : []),
+                    ...(await cautions(button, compared.amounts)),
+                    ...(typed.get(button.operationId) ?? []),
+                  ],
+                };
+              }),
+            }),
             lines: figures.lines.map((line) => ({
               ...line,
-              ...(billed && { billed: billed.get(line.lineId) ?? null }),
+              ...(billed && {
+                billed: billed.get(line.lineId)?.quantity ?? null,
+                ...(billed.get(line.lineId)?.credit && {
+                  credit: billed.get(line.lineId)!.credit,
+                }),
+              }),
               ...(onBill.has(line.lineId) && { onBill: true as const }),
+              ...(onBill.get(line.lineId) && { onCredit: true as const }),
             })),
           };
         } catch {
@@ -192,7 +279,8 @@ export function asOrderedButton(
   )?.label;
 }
 
-/** The lines a live bill bills, for a person who may read every bill type a
+/** The lines a live bill bills, and whether a live credit note takes back
+ * something there, for a person who may read every bill type a
  * button of this record drafts; nobody else is told that a bill exists. */
 async function billedLines(
   queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
@@ -201,7 +289,7 @@ async function billedLines(
   company: string,
   binding: LineStockBinding,
   lineIds: readonly string[],
-): Promise<ReadonlySet<string>> {
+): Promise<ReadonlyMap<string, boolean>> {
   const bills = new Set(
     (
       (
@@ -218,24 +306,138 @@ async function billedLines(
         : [],
     ),
   );
-  if (!bills.size) return new Set();
+  if (!bills.size) return new Map();
   for (const entityId of bills)
     if (
       (await queries.previewEligibility(view, getOf(entityId), company)) !==
       'eligible'
     )
-      return new Set();
-  const found = await withTrustedRequestRead(
-    pool,
-    trustedContextForRequestRuntimeView(view),
-    (client) =>
-      client.query<{ line: string }>(
-        `SELECT DISTINCT l.id::text AS line FROM unnest($1::uuid[]) l(id)
-          CROSS JOIN LATERAL platform.open_item_supplied_by_source($2, l.id) s`,
-        [lineIds, binding.host.lineEntity],
-      ),
+      return new Map();
+  // Before the read opens: one request never holds two connections.
+  const storage = await storageOf(pool, view);
+  const context = trustedContextForRequestRuntimeView(view);
+  return withTrustedRequestRead(pool, context, async (client) => {
+    const { rows } = await client.query<{ line: string; bill: string }>(
+      `SELECT l.id::text AS line, s.line_id::text AS bill FROM unnest($1::uuid[]) l(id)
+        CROSS JOIN LATERAL platform.open_item_supplied_by_source($2, l.id) s`,
+      [lineIds, binding.host.lineEntity],
+    );
+    const credited = await creditedBillLines(
+      client,
+      storage,
+      creditTypesOf(view.projections.operation.payload),
+      context,
+      company,
+      rows.map((row) => row.bill),
+    );
+    const found = new Map<string, boolean>();
+    for (const { line, bill } of rows)
+      found.set(line, !!found.get(line) || credited.has(bill));
+    return found;
+  });
+}
+
+/**
+ * BILL-TAKEN-1: bills with lines typed by hand that may charge for the same
+ * goods. Asked only after `billedQuantities` found that the person may read
+ * every bill type of these buttons; an amount adds up the bill's lines, so it
+ * is told only to a person who may read those too.
+ */
+async function typedCautions(
+  queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
+  pool: Pool,
+  view: RequestRuntimeView,
+  company: string,
+  record: { readonly entityId: string; readonly recordId: string },
+  button: TakenButton,
+): Promise<readonly string[]> {
+  const issue = issueOf(
+    view.projections.operation.payload,
+    button.documentEntityId,
   );
-  return new Set(found.rows.map((row) => row.line));
+  if (!issue?.item.lines) return unavailable();
+  const amounts =
+    (await queries.previewEligibility(
+      view,
+      getOf(issue.item.lines.entityId),
+      company,
+    )) === 'eligible';
+  const storage = await storageOf(pool, view);
+  return handTypedSentences(
+    'this record',
+    await withTrustedRequestRead(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      (client) =>
+        handTypedBills(
+          client,
+          storage,
+          issue,
+          button,
+          record.entityId,
+          record.recordId,
+          company,
+        ),
+    ),
+    amounts,
+  );
+}
+
+interface TakenButton {
+  readonly operationId: string;
+  readonly label: string;
+  readonly documentEntityId: string;
+  readonly counterpartyRelationId: string;
+  readonly currency: DocumentGenerationBillTarget['currency'];
+  readonly lines: {
+    readonly priceFieldId: string;
+    readonly totalFieldId?: string | undefined;
+  };
+}
+/** The released buttons that bill what this Take took. */
+function takenButtons(
+  view: RequestRuntimeView,
+  binding: LineStockBinding,
+  takeOperationId: string,
+): readonly TakenButton[] {
+  return (
+    (
+      view.projections.surface.payload as {
+        documentGenerations?: readonly {
+          operationId: string;
+          label: string;
+          sourceEntityId: string;
+          target: {
+            documentEntityId?: string;
+            counterpartyRelationId?: string;
+            currency?: TakenButton['currency'];
+            lines?: TakenButton['lines'] & {
+              kind?: string;
+              takeOperationId?: string;
+            };
+          };
+        }[];
+      }
+    ).documentGenerations ?? []
+  ).flatMap(({ operationId, label, sourceEntityId, target }) =>
+    sourceEntityId === binding.host.entity &&
+    target.documentEntityId &&
+    target.counterpartyRelationId &&
+    target.currency &&
+    target.lines?.kind === 'taken' &&
+    target.lines.takeOperationId === takeOperationId
+      ? [
+          {
+            operationId,
+            label,
+            documentEntityId: target.documentEntityId,
+            counterpartyRelationId: target.counterpartyRelationId,
+            currency: target.currency,
+            lines: target.lines,
+          },
+        ]
+      : [],
+  );
 }
 
 /**
@@ -253,26 +455,12 @@ async function billedQuantities(
   takeOperationId: string,
   binding: LineStockBinding,
   lineIds: readonly string[],
-): Promise<ReadonlyMap<string, string> | null> {
-  const targets = (
-    (
-      view.projections.surface.payload as {
-        documentGenerations?: readonly {
-          sourceEntityId: string;
-          target: {
-            documentEntityId?: string;
-            lines?: { kind?: string; takeOperationId?: string };
-          };
-        }[];
-      }
-    ).documentGenerations ?? []
-  ).flatMap(({ sourceEntityId, target }) =>
-    sourceEntityId === binding.host.entity &&
-    target.documentEntityId &&
-    target.lines?.kind === 'taken' &&
-    target.lines.takeOperationId === takeOperationId
-      ? [target.documentEntityId]
-      : [],
+): Promise<ReadonlyMap<
+  string,
+  { readonly quantity: string; readonly credit?: LineCredits }
+> | null> {
+  const targets = takenButtons(view, binding, takeOperationId).map(
+    (button) => button.documentEntityId,
   );
   if (!targets.length) return null;
   for (const entityId of new Set(targets))
@@ -288,19 +476,42 @@ async function billedQuantities(
     binding.host.lines,
     hostId,
   ]).slice(0, -1)},`;
-  const { claims, whole } = await withTrustedRequestRead(
+  // Before the read opens: one request never holds two connections. A credit
+  // note is told by number and amount only to a person who may read it.
+  const toldCredits: ReturnType<typeof creditTypesOf>[number][] = [];
+  for (const type of creditTypesOf(view.projections.operation.payload)) {
+    const answers: string[] = [];
+    for (const entityId of draftReads(type))
+      answers.push(
+        await queries.previewEligibility(view, getOf(entityId), company),
+      );
+    if (answers.every((answer) => answer === 'eligible'))
+      toldCredits.push(type);
+  }
+  const storage = await storageOf(pool, view);
+  const { claims, whole, numbers } = await withTrustedRequestRead(
     pool,
     trustedContextForRequestRuntimeView(view),
     async (client) => {
       const claims = (
         await client.query<{
           id: string;
+          revision: string;
           line: string | null;
           quantity: string | null;
+          issued: boolean;
+          credited: string;
+          credited_minor: string;
+          amount_minor: string | null;
+          unmeasured: readonly UnmeasuredCredit[];
+          out: string;
         }>(
-          `SELECT s.line_id::text AS id, to_jsonb(s)->>'origin_line_id' AS line,
-                  trim_scale((to_jsonb(s)->>'quantity')::numeric)::text AS quantity
+          `SELECT s.line_id::text AS id, s.line_revision::text AS revision, to_jsonb(s)->>'origin_line_id' AS line,
+                  trim_scale((to_jsonb(s)->>'quantity')::numeric - s.credited)::text AS quantity, s.issued,
+                  trim_scale(s.credited)::text AS credited, s.credited_unmeasured AS unmeasured,
+                  s.credited_minor::text, s.amount_minor::text, trim_scale(coalesce(o.quantity_out, 0))::text AS out
              FROM platform.open_item_supplied_by_key_prefix($1,$2,$3) s
+             LEFT JOIN LATERAL north_star_internal.stock_line_out($2, ARRAY[s.quantity_line_id]) o ON true
             WHERE NOT s.released`,
           [DOCGEN_CAPABILITY, company, prefix],
         )
@@ -312,18 +523,102 @@ async function billedQuantities(
           WHERE s.line_id <> ALL ($3::uuid[])`,
         [lineIds, binding.host.lineEntity, claims.map((claim) => claim.id)],
       );
-      return { claims, whole: new Set(whole.rows.map((row) => row.line)) };
+      // On a removed draft, or as a removed line, the goods are free again:
+      // the next press bills them, so they are not shown as billed.
+      const drafted = claims.filter((claim) => !claim.issued);
+      const at = drafted.length
+        ? await draftedElsewhere(
+            client,
+            storage,
+            invoiceTypesOf(view.projections.operation.payload, ''),
+            trustedContextForRequestRuntimeView(view),
+            drafted.map((claim) => claim.id),
+            suppliedClaims(
+              view,
+              drafted.map(({ id, revision }) => ({
+                line_id: id,
+                line_revision: revision,
+              })),
+            ),
+          )
+        : undefined;
+      return {
+        claims: claims.filter((claim) => at?.get(claim.id)?.live !== false),
+        whole: new Set(whole.rows.map((row) => row.line)),
+        numbers: await creditNumbers(
+          client,
+          storage,
+          toldCredits,
+          trustedContextForRequestRuntimeView(view),
+          claims.flatMap((claim) => claim.unmeasured),
+        ),
+      };
     },
   );
   const sums = new Map<string, bigint>();
-  for (const { line, quantity } of claims) {
+  const credits = new Map<string, LineCredits>();
+  const offered = targets.some((document) =>
+    creditsByQuantity(view.projections.operation.payload, document),
+  );
+  // An amount that lowered a credit by quantity already is not to be voided.
+  const used = new Set(
+    [...new Set(claims.map((claim) => claim.line))].flatMap((line) => [
+      ...usedAmounts(
+        claims.filter((claim) => claim.line === line).map(claimCredits),
+      ),
+    ]),
+  );
+  // What credit notes took back by quantity is off `quantity` already.
+  for (const claim of claims) {
+    const { line, quantity, unmeasured } = claim;
     if (line === null || quantity === null) return null;
     sums.set(line, (sums.get(line) ?? 0n) + decimalUnits(quantity));
+    const before = credits.get(line);
+    const more = decimalUnits(quantity) - decimalUnits(claim.out);
+    const amounts = amountsOf(unmeasured, numbers);
+    // What came back, where a credit without a quantity stands on that bill.
+    const back = more > 0n && amounts.length ? more : 0n;
+    const left = unmeasured.reduce(
+      (n, c) => n - BigInt(c.amountMinor),
+      BigInt(claim.amount_minor ?? '0') - BigInt(claim.credited_minor),
+    );
+    credits.set(line, {
+      credited:
+        !!before?.credited || amounts.length > 0 || claim.credited !== '0',
+      offered,
+      // Those of bills whose goods came back; the rest only stand.
+      amounts: [
+        ...(before?.amounts ?? []),
+        ...(back
+          ? amountsOf(
+              unmeasured.filter((c) => !used.has(c.credit)),
+              numbers,
+            )
+          : []),
+      ],
+      standing: [...(before?.standing ?? []), ...(back ? [] : amounts)],
+      creditable: (before?.creditable ?? true) && (!back || left > 0n),
+      back: unitsDecimal(decimalUnits(before?.back ?? '0') + back),
+      // Credited by quantity, and never came back.
+      stillOut: unitsDecimal(
+        decimalUnits(before?.stillOut ?? '0') +
+          (claim.credited !== '0' && more < 0n ? -more : 0n),
+      ),
+    });
   }
   return new Map(
     lineIds
       .filter((line) => !whole.has(line))
-      .map((line) => [line, unitsDecimal(sums.get(line) ?? 0n)]),
+      .map((line) => {
+        const credit = credits.get(line);
+        return [
+          line,
+          {
+            quantity: unitsDecimal(sums.get(line) ?? 0n),
+            ...(credit && { credit }),
+          },
+        ];
+      }),
   );
 }
 
@@ -494,6 +789,24 @@ async function returnedOf(
   return { whole, back, notAgain };
 }
 
+/** One claim's sums, whole again: `quantity` is read less what was credited. */
+const claimCredits = (claim: {
+  readonly quantity: string | null;
+  readonly credited: string;
+  readonly credited_minor: string;
+  readonly amount_minor: string | null;
+  readonly unmeasured: readonly UnmeasuredCredit[];
+}): ClaimCredits => ({
+  quantity: decimalUnits(claim.quantity ?? '0') + decimalUnits(claim.credited),
+  cents: BigInt(claim.amount_minor ?? '0'),
+  credited: decimalUnits(claim.credited),
+  creditedCents: BigInt(claim.credited_minor),
+  amounts: claim.unmeasured.map(({ credit, amountMinor }) => ({
+    credit,
+    cents: BigInt(amountMinor),
+  })),
+});
+
 async function figuresOf(
   queries: Pick<SemanticQueryGateway, 'invoke'>,
   view: RequestRuntimeView,
@@ -612,6 +925,7 @@ async function figuresOf(
         stocked: facts?.stocked === true,
         quantity: exact(cell(row, host.quantity)),
         limit: host.limitPerSlip ? exact(cell(row, host.limitPerSlip)) : null,
+        row,
       };
     })
     .sort((a, b) => a.lineNumber - b.lineNumber);
@@ -628,8 +942,99 @@ async function figuresOf(
       )
       .map((row) => cell(row, fieldOf(backEntity, 'name'))),
   ];
+  const figures = lineStockFigures(hostLines, slipLines);
+  const fromStock = new Set(figures.map((line) => line.lineId));
+  /** The record's own cells, as this person may read them. */
+  const hostRow = async (): Promise<SemanticRecordDto | undefined> => {
+    const definition = registeredSemanticQueryFromPinnedView(
+      view,
+      getOf(host.entity),
+    );
+    if (definition?.queryType !== 'get') return undefined;
+    const read = await queries.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: getOf(host.entity),
+      arguments: {
+        recordId: hostId,
+        includeArchived: false,
+        ...(definition.legalEntityScope && {
+          [definition.legalEntityScope.operand.parameterId]: company,
+        }),
+      },
+    });
+    return read.outcome === 'exact' ? read.records[0] : undefined;
+  };
+  /** BILL-TAKEN-1: said before a press, from this person's own reads. */
+  const cautions = async (
+    { currency, lines: { priceFieldId } }: TakenButton,
+    compared: ComparedAmounts['amounts'],
+  ) => {
+    // The record is read only when an amount may be in another currency.
+    const record = compared.some((c) => c.currency)
+      ? await hostRow().catch(() => undefined)
+      : undefined;
+    return hostLines.flatMap(
+      ({ row, lineId, lineNumber, item: named, quantity }) => {
+        const name = `Line ${String(lineNumber)}${named ? ` · ${named}` : ''}`;
+        const cells = [
+          ...[priceFieldId, ...compared.map((c) => c.fieldId)].map(
+            (id) => [row, id] as const,
+          ),
+          ...compared.flatMap((c) => [
+            ...(c.currency && 'fieldId' in c.currency
+              ? [
+                  [
+                    c.currency.on === 'line' ? row : record,
+                    c.currency.fieldId,
+                  ] as const,
+                ]
+              : []),
+            ...(c.currency && 'fieldId' in currency
+              ? [[record, currency.fieldId] as const]
+              : []),
+          ]),
+        ];
+        const hidden = cells.some(
+          ([from, id]) =>
+            !from ||
+            from.withheldFieldIds?.includes(id) ||
+            !(id in from.values),
+        );
+        const words = {
+          name,
+          ordered: quantity,
+          price: hidden ? null : cell(row, priceFieldId),
+          currency:
+            'code' in currency
+              ? currency.code
+              : record && !hidden
+                ? cell(record, currency.fieldId)
+                : null,
+          totals: hidden
+            ? []
+            : compared.map(({ fieldId, label, currency: own }) => ({
+                label,
+                amount: cell(row, fieldId),
+                ...(own && {
+                  currency:
+                    'code' in own
+                      ? own.code
+                      : cell(own.on === 'line' ? row : record!, own.fieldId),
+                }),
+              })),
+        };
+        if (!fromStock.has(lineId)) return [notFromStockSentence(words)];
+        if (hidden)
+          return [
+            `${name}: its amounts are not shown to you, so its total was not compared.`,
+          ];
+        return lineTotalSentences(words);
+      },
+    );
+  };
   return {
-    lines: lineStockFigures(hostLines, slipLines),
+    cautions,
+    lines: figures,
     waiting: waiting.length ? (waiting[0] ?? '') : null,
     strays: slipLines.some(
       (line) =>

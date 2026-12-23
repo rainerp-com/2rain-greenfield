@@ -36,6 +36,8 @@ export async function timeBillingWorld(
   name: string,
   release: unknown,
   own?: World,
+  /** The release has the table of rates per person. */
+  rates = true,
 ) {
   const w = await timeWorld(name, release, own);
   await w.link(w.ana);
@@ -301,8 +303,10 @@ export async function timeBillingWorld(
       { person: who.worker },
       company,
     );
-  await rateRow(w.ben, '80');
-  await rateRow(w.ana, '100.01');
+  if (rates) {
+    await rateRow(w.ben, '80');
+    await rateRow(w.ana, '100.01');
+  }
   return {
     w,
     customer,
