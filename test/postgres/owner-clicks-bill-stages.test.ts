@@ -134,8 +134,10 @@ test(
             /is Cancelled: nothing more is billed\./u,
           );
           await o.sidebar('Order bill');
-          assert.match(await o.text(), /20\.00/u);
-          assert.doesNotMatch(await o.text(), /45\.00/u);
+          // One bill in all: Order 1's. The cancelled order made none.
+          assert.match(await o.text(), /\b1 matching record\b/u);
+          await o.openRow('Customer A', 'Draft');
+          assert.match(await o.text(), /20\.00 CAD/u);
           assert.deepEqual(await netByRole(f), {});
           clock.mark('orders');
           o.assertClean('during the orders');

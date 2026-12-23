@@ -35,16 +35,18 @@ export function billStopSentences(
   label: string,
   offered: (operationId: string) => boolean,
 ): readonly string[] {
+  const buttons = billButtonsOf(view, record.entityId).filter((button) =>
+    offered(button.operationId),
+  );
+  if (!buttons.length) return [];
   const stage = stageOf(view, record);
   if (stage === undefined) return [];
   return [
     ...new Set(
-      billButtonsOf(view, record.entityId)
-        .filter((button) => offered(button.operationId))
-        .flatMap(
-          (button) =>
-            billStop(view, button, stage)?.sentence(`This ${label}`) ?? [],
-        ),
+      buttons.flatMap(
+        (button) =>
+          billStop(view, button, stage)?.sentence(`This ${label}`) ?? [],
+      ),
     ),
   ];
 }
