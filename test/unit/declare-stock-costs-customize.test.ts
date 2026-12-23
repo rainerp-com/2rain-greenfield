@@ -317,7 +317,9 @@ test('every refusal of the ledger is a sentence', () => {
     'utf8',
   );
   const codes = new Set(
-    [...sql.matchAll(/'(stockCost\.[A-Za-z]+)(: %( %)?)?'/gu)].map((m) => m[1]!),
+    [...sql.matchAll(/'(stockCost\.[A-Za-z]+)(: %( %)?)?'/gu)].map(
+      (m) => m[1]!,
+    ),
   );
   codes.delete('stockCost.reviewChanged');
   assert.ok(codes.size > 20);

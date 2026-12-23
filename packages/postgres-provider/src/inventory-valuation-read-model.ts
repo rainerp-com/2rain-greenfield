@@ -42,6 +42,7 @@ import {
   type FrozenCostBook,
   type ItemValuation,
   type ValuationEffect,
+  type ValuationReplay,
   type ReceiptCost,
 } from './inventory-valuation.js';
 import { readFrozenCostBook } from './frozen-cost-book.js';
@@ -224,6 +225,21 @@ async function valuationHistory(reader: ReturnType<typeof valuationReader>) {
   return { history, costs, replay: replayInventoryValue(history, costs) };
 }
 
+/** FREIGHT-COST-1: with no built-in bill to spread, an item whose arrivals
+ * were given a cost still says that it is in the value. */
+function withAddedCosts(replay: ValuationReplay, book: FrozenCostBook) {
+  const items = new Map(replay.items);
+  for (const { item } of book.added ?? []) {
+    const state = items.get(item);
+    if (state)
+      items.set(item, {
+        ...state,
+        landedCoverage: landedCoverageSentence(item, [], new Map(), book),
+      });
+  }
+  return { ...replay, items };
+}
+
 async function landedReplay(
   reader: ReturnType<typeof valuationReader>,
   input: Awaited<ReturnType<typeof valuationHistory>>,
@@ -243,7 +259,10 @@ async function landedReplay(
   ).filter(live);
   if (!bills.some((row) => exact(text(row, 'vendor_bill', 'charges')).n !== 0n))
     return book
-      ? replayInventoryValue(input.history, input.costs, new Map(), book)
+      ? withAddedCosts(
+          replayInventoryValue(input.history, input.costs, new Map(), book),
+          book,
+        )
       : input.replay;
   const headers = new Map(bills.map((row) => [row.recordId, row]));
   const purchaseLines = new Map(
