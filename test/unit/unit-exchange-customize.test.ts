@@ -26,7 +26,29 @@ import {
   slotExchangeTargets,
   slotStockTargets,
   type CustomizationPatch,
+  parseCustomizationPatch,
+  customizationTargets,
+  draftPatchFromRequest,
+  CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+  DRAFT_CUSTOMIZATION_TOOL,
+  type DraftingModel,
 } from '../../packages/customization/src/index.js';
+import { renderReleaseDiff } from '../../packages/customization/src/render.js';
+import {
+  draftBookedRecord,
+  matchesBookedRecord,
+} from '../../packages/customization/src/booked-record-draft.js';
+import {
+  draftStockedBooking,
+  stockedBookingTerms,
+} from '../../packages/customization/src/stocked-booking-draft.js';
+import { matchesLinkedDocument } from '../../packages/customization/src/linked-document-draft.js';
+import { preparePatchForRecording } from '../../packages/customization/src/patch.js';
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import {
+  renderCustomizeScreen,
+  type CustomizeScreenService,
+} from '../../apps/web/src/customize-screen.js';
 import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
 import type { Authored } from '../helpers/open-item-fixture.js';
 
@@ -258,4 +280,133 @@ test('the sentence says what changes, what does not and who gets the right', () 
     changeMemberTitle(allow(tracked).at(-1) as never),
     'Lets a booked record be exchanged for another',
   );
+});
+
+/** The Customize screen over one app, keeping what a form drafts. */
+function screen(app: Authored) {
+  const drafted: unknown[] = [];
+  const service = {
+    history: () => Promise.resolve([]),
+    list: () => Promise.resolve([]),
+    release: () => Promise.resolve(app),
+    targets: () => Promise.resolve(targetsOf(app)),
+    draft: (patch: unknown) => {
+      drafted.push(patch);
+      return Promise.resolve({ status: 'refused', code: 'X', message: 'stop' });
+    },
+  } as unknown as CustomizeScreenService;
+  return {
+    drafted,
+    page: (form: Record<string, string> | null) =>
+      renderCustomizeScreen(service, 'http://local/?customize', form),
+  };
+}
+const targetsOf = (app: Authored) =>
+  customizationTargets(normalizeApplicationPackage(app) as never);
+
+test('the form and the assistant draft the same change', async () => {
+  const { drafted, page } = screen(apply(tracked));
+  await page({
+    action: 'draft',
+    kind: 'addBookingSlotTasks',
+    slotId: SLOT,
+    exchangeAction: 'allowExchange',
+  });
+  const answers = [
+    {
+      name: CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+      input: { kinds: ['addBookingSlotTasks'] },
+    },
+    {
+      name: DRAFT_CUSTOMIZATION_TOOL,
+      input: {
+        kind: 'addBookingSlotTasks',
+        bookingSlotTasks: { action: 'allowExchange', slotId: SLOT },
+      },
+    },
+  ];
+  const model: DraftingModel = {
+    modelId: 'unit-exchange-scripted',
+    next: () =>
+      Promise.resolve({
+        text: '',
+        toolCalls: [{ id: 'call', ...answers.shift()! }],
+      }),
+  };
+  const ai = await draftPatchFromRequest(
+    model,
+    'Let a broken tool be exchanged',
+    targetsOf(apply(tracked)),
+  );
+  assert.ok('status' in ai && ai.status === 'parsed', JSON.stringify(ai));
+  const parsed = parseCustomizationPatch(drafted[0]);
+  assert.ok(parsed.status === 'parsed', JSON.stringify(parsed));
+  assert.equal(JSON.stringify(ai.patch), JSON.stringify(parsed.patch));
+  assert.deepEqual(parsed.patch, allow(tracked).at(-1));
+});
+
+test('the approver reads the same sentence the form shows, and what stops', () => {
+  const said = (from: Authored, to: Authored) =>
+    JSON.stringify(
+      renderReleaseDiff({
+        diff: { changes: [] },
+        storage: [],
+        from: normalizeApplicationPackage(from),
+        to: normalizeApplicationPackage(to),
+      } as never),
+    );
+  const [plain, on] = [apply(tracked), apply(allow(tracked))];
+  const [target] = slotExchangeTargets(plain);
+  const sentence = JSON.stringify(slotExchangeSentence(target!)).slice(1, -1);
+  assert.ok(said(plain, on).includes(sentence), said(plain, on));
+  assert.match(said(on, plain), /can no longer be exchanged/u);
+  assert.ok(!said(plain, plain).includes('exchanged'));
+});
+
+test('the Builder designs carry the choice, and each is read back only as drafted', () => {
+  const names = {
+    record: 'Tool',
+    itemLink: 'Stock item',
+    homeLink: 'Kept at',
+    outLink: 'Out at',
+  };
+  const without = draftStockedBooking(base, 'Visit', names);
+  const design = draftStockedBooking(base, 'Visit', {
+    ...names,
+    exchange: true,
+  });
+  assert.ok(design?.kind === 'changeSet' && without?.kind === 'changeSet');
+  // Left out, the design keeps its members and its bytes.
+  assert.deepEqual(design.patches.slice(0, -1), without.patches);
+  assert.deepEqual(stockedBookingTerms(design.patches), {
+    label: 'Visit',
+    choice: { ...names, exchange: true },
+  });
+  assert.ok(op(apply(design.patches)).booking.stock);
+  const saved = preparePatchForRecording(design);
+  assert.ok(matchesLinkedDocument(base, saved));
+  assert.ok(matchesLinkedDocument(base, preparePatchForRecording(without)));
+  // Turned round into a removal, or said twice, it is not this design.
+  assert.ok(saved.kind === 'changeSet');
+  assert.ok(
+    !matchesLinkedDocument(base, {
+      ...saved,
+      patches: [...saved.patches, saved.patches.at(-1)!],
+    }),
+  );
+
+  const booked = {
+    label: 'Visit',
+    customer: { target: `${ns}entity.party`, label: 'Customer' },
+    booked: { newLabel: 'Tool' },
+  };
+  for (const choice of [booked, { ...booked, exchange: true as const }]) {
+    const change = preparePatchForRecording(draftBookedRecord(base, choice));
+    assert.ok(matchesBookedRecord(base, change), JSON.stringify(choice));
+    assert.ok(change.kind === 'changeSet');
+    assert.equal(
+      change.patches.some((p) => p.kind === 'addBookingSlotTasks'),
+      'exchange' in choice,
+    );
+  }
 });

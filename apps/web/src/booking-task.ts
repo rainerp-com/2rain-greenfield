@@ -590,8 +590,6 @@ export async function exchangeReview(
     return {
       refusal: `${title} is the one this booking has already. Choose another one.`,
     };
-  const first = bookings.titles.get(booking.bookingId) ?? 'The first one';
-  const until = zoned(booking.agreed.end, bookings.zone);
   const out = booking.state === 'inUse';
   // The rest of the booking; a booking past its end asks about this moment.
   const from = new Date(
@@ -606,21 +604,44 @@ export async function exchangeReview(
     invoke,
     mayRead,
   });
+  return exchangeWords({
+    free,
+    first: bookings.titles.get(booking.bookingId) ?? 'The first one',
+    other: title,
+    out,
+    until: booking.agreed.end,
+    zone: bookings.zone,
+  });
+}
+
+/** What is said of an exchange once it is known whether the other is free. */
+export function exchangeWords(of: {
+  /** Free, why not, or null when this person may not read it. */
+  readonly free:
+    true | (ResourceAvailability & { readonly ineligible?: true }) | null;
+  readonly first: string;
+  readonly other: string;
+  readonly out: boolean;
+  readonly until: string;
+  readonly zone: string | null;
+}): { readonly lines: readonly string[] } | { readonly refusal: string } {
+  const { free, first, other, out, zone } = of;
+  const until = zoned(of.until, zone);
   if (free !== null && free !== true) {
     const taken = free.segments?.find((s) => Number(s.remaining) <= 0);
     return {
       refusal: free.ineligible
-        ? `${title} is not allowed for this record. Choose another one.`
+        ? `${other} is not allowed for this record. Choose another one.`
         : free.blocked
-          ? `${title} is marked unavailable and cannot be booked. Choose another one.`
-          : `${title} is not free for the rest of this booking, until ${until}: it is taken${taken ? ` from ${zoned(taken.start, bookings.zone)}` : ''} by another booking. Choose another one.`,
+          ? `${other} is marked unavailable and cannot be booked. Choose another one.`
+          : `${other} is not free for the rest of this booking, until ${until}: it is taken${taken ? ` from ${zoned(taken.start, zone)}` : ''} by another booking. Choose another one.`,
     };
   }
   return {
     lines: [
       out
-        ? `${first} comes back and ${title} goes out. The booking goes on until ${until}.`
-        : `This booking takes ${title} instead of ${first}, for the same hours. Nothing is handed over yet.`,
+        ? `${first} comes back and ${other} goes out. The booking goes on until ${until}.`
+        : `This booking takes ${other} instead of ${first}, for the same hours. Nothing is handed over yet.`,
       'The hours, the price and this record do not change. Time is billed as one stretch.',
       ...(out
         ? [
@@ -629,7 +650,7 @@ export async function exchangeReview(
         : []),
       ...(free === null
         ? [
-            `You cannot see when ${title} is booked. Whether it is free is checked when you confirm.`,
+            `You cannot see when ${other} is booked. Whether it is free is checked when you confirm.`,
           ]
         : []),
     ],

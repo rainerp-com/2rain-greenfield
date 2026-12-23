@@ -138,6 +138,7 @@ export const reachabilityProducers = [
     'test/unit/draft-head-start.test.ts',
     'test/unit/stock-tracking-binding.test.ts',
     'test/unit/line-stock-part-returns.test.ts',
+    'test/unit/unit-exchange-page.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',
@@ -351,6 +352,7 @@ export const reachabilityProducers = [
     'test/unit/document-send.test.ts',
     'test/unit/stock-dimensions.test.ts',
     'test/unit/stock-tracking-screen.test.ts',
+    'test/unit/unit-exchange-customize.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
