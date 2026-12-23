@@ -29,7 +29,7 @@ test(
         const INVOICE = 'custom_hire_invoice';
         const billed = async (
           on: Pick<Awaited<ReturnType<typeof w.late>>, 'lines'>,
-        ) => (await on.lines()).map((line) => line.cents);
+        ) => (await on.lines()).map((line) => line.cents).sort();
 
         await t.test(
           'back after 10 days: 300.00 and 36.00, as a draft',
@@ -93,7 +93,7 @@ test(
             await on.correct(12);
             assert.match(await on.generate(), /Total CAD 112\.00/u);
             assert.deepEqual(
-              (await billed(on)).sort(),
+              await billed(on),
               ['10000', '100000', '1200', '12000'],
               'the later return was not billed 100.00 and 12.00',
             );
