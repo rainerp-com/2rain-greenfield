@@ -238,7 +238,12 @@ test(
           },
         );
         try {
-          for (const workflowId of ['first-job', 'second-job'])
+          // Each gives its job an ID of its own, so nothing but the wait keeps
+          // the second one from being made.
+          for (const [workflowId, key] of [
+            ['first-job', 'eventId'],
+            ['second-job', 'recordId'],
+          ] as const)
             await desk.automate({
               workflowId,
               trigger: {
@@ -247,7 +252,7 @@ test(
                 recordTypeId: DUE.plan,
               },
               name: 'Made by itself',
-              key: 'eventId',
+              key,
               job: true,
             });
           const jobsOf = async (plan: Kept) => {
@@ -482,8 +487,13 @@ test(
             })
             .then(
               () => 'done',
-              (error: Error & { details?: { message?: string } }) =>
-                error.details?.message ?? error.message,
+              (
+                error: Error & {
+                  code?: string;
+                  details?: { reason?: string; message?: string };
+                },
+              ) =>
+                `${String(error.code)}:${String(error.details?.reason)} ${error.details?.message ?? error.message}`,
             );
           const stage = async (type: string, record: Kept) =>
             String(
@@ -514,7 +524,7 @@ test(
         );
         assert.match(
           refused.outcome,
-          /The last reading of Hours is higher than this one/u,
+          /^MODULE_LINKED_STEP_REFUSED:rule The last reading of Hours is higher than this one/u,
           'the refusal is not in the words of the meter',
         );
         // From 2 up to 3 nothing goes backwards: both are done.

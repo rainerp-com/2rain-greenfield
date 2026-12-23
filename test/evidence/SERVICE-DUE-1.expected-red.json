@@ -794,7 +794,7 @@
     },
     {
       "name": "due-linked-step-own-words",
-      "claim": "A lower reading written by a linked step is refused in the words of the meter, not as a general failure.",
+      "claim": "A lower reading written by a linked step is refused as that step's own refusal, in the words of the meter, so the page says which record refused.",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
       "original": "    case 'MODULE_METER_READING_REFUSED':",
       "replacement": "    case 'MODULE_METER_READING_LOST':",
