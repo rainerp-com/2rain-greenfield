@@ -20,3 +20,8 @@ OWNER'S ANSWERS (2026-12-23), they settle the open questions of the design:
 - Later slice (after slice 3): rules that read a record's lines and its linked records, only what the pressing person may read. Keep the shape of slice 1 open for it; do not build it now.
 
 ORDER WITH THE SIGN-IN LANES (20:55Z): SIGNIN-KINDS-1 builds one empty table of change kinds that may be reviewed; your slice 4 uses that table, not a second list. Your slice 3 (separate process) is built once, by you, and the workflow runner will use it later. Both of you edit customization-service.ts: small blocks, no reshuffling.
+
+## The owner's answers (2026-12-23), they settle Q1 to Q13
+Yes, exactly as the design advises: Q1 looks and reports; Q2 everyday parts; Q3 money, stock and booking parts, EACH only after its own full review, a sole owner may approve alone; Q5 the assistant drafts all OPEN changes (never approves); Q6 a monthly limit per company, 50 US dollars until the owner names another figure; Q7 the chat for one company that agreed in writing, asking before every change; Q8 clear expired reservations and fill inboxes; Q9 an approved journal reverses on its date, only the exact opposite; Q11 one locked-down account for rules; Q13 going back a version, built last.
+Stay CLOSED: Q4 (own posting rules, tax, customer links, the rest of access, other calculations, automations) and Q10 (daily robot work).
+The code still SHIPS closed: empty table, settings off when absent; a server is opened only by the installer command that names this ruling. So your tests cover both: closed = today, opened by the command = works, and a kind of Q4 can not be opened even by the command.
