@@ -1,0 +1,266 @@
+/**
+ * SEND-MAIL-1: a document put in the outbox after a person's yes, what became
+ * of it, and the worker that hands it over.
+ *
+ * - The writer: the same confirmed press as "Mark as sent" (document-send.ts),
+ *   under the permission of the document's own Issue. `document_email_apply`
+ *   (0272) locks the document and compares everything the person read. The
+ *   confirmation keeps a digest of address, subject and words, never the text.
+ * - The reader: what was approved for documents the page already read.
+ * - The worker: claims one message in a commit of its own, only then calls the
+ *   sender, then writes the answer. It never hands the same message over
+ *   twice; an answer that never came is "unknown".
+ */
+import type { Pool } from 'pg';
+
+import {
+  DocumentEmailArguments,
+  EMAIL_OUTCOMES,
+  emailSaidDigest,
+  type DocumentEmailRecord,
+  type EmailOutcome,
+} from '../../canonical-model/src/document-email.js';
+import { DOCUMENT_EMAIL_CAPABILITY } from '../../canonical-model/src/document-send.js';
+import { documentEmailOf } from '../../runtime/src/document-email-operations.js';
+import { mayReadAddressee } from '../../runtime/src/document-send-operations.js';
+import type { MailSender } from '../../runtime/src/mail-sender.js';
+import {
+  trustedContextForRequestRuntimeView,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import { documentPressFactory } from './document-send.js';
+import { withTrustedRequestRead } from './request-context.js';
+import { workerLogDetail } from './worker-log-detail.js';
+import type { ScheduledWorker } from './worker-scheduler.js';
+import { workerScopes, withWorkflowTransaction } from './workflow-consumer.js';
+
+interface EmailInput {
+  readonly recordId: string;
+  readonly expectedRevision: number;
+  readonly arguments: DocumentEmailArguments;
+}
+
+const refuse = (reason: string): never => {
+  throw Object.assign(new Error(reason), {
+    code: 'SEMANTIC_OPERATION_INPUT_INVALID',
+  });
+};
+
+export const DOCUMENT_EMAIL_FACTORY = documentPressFactory({
+  capabilityId: DOCUMENT_EMAIL_CAPABILITY,
+  entityOf: (definition) => definition.documentEmail?.entityId,
+  accepts: (_definition, said) =>
+    DocumentEmailArguments.safeParse(said).success,
+  confirmed: (input) => {
+    const { to, subject, words, ...rest } = (input as EmailInput).arguments;
+    return {
+      ...(input as EmailInput),
+      arguments: {
+        ...rest,
+        saidDigest: emailSaidDigest({ to, subject, words }),
+      },
+    };
+  },
+  async admit(context, view, definition, company) {
+    if (
+      !(await mayReadAddressee(
+        view,
+        context.queryGateway,
+        definition.documentEmail!,
+        [company],
+      ))
+    )
+      refuse('openItem.emailCustomerNotShown');
+  },
+  async write(client, grant, recordId, input) {
+    const { to, subject, words } = (input as EmailInput).arguments;
+    const { rows } = await client.query<{
+      result: {
+        messageId: string;
+        emailNo: number;
+        revision: number;
+        versionId: string;
+      };
+    }>('SELECT platform.document_email_apply($1,$2,$3) AS result', [
+      grant,
+      recordId,
+      { to, subject, words },
+    ]);
+    const { messageId, emailNo, revision, versionId } = rows[0]!.result;
+    return {
+      revision,
+      metadata: { emailNo: String(emailNo) },
+      // Which email and which file; to whom and the words are in the outbox.
+      facts: { emailId: messageId, fileVersion: versionId },
+    };
+  },
+});
+
+export type DocumentEmailReader = (
+  view: RequestRuntimeView,
+  entityId: string,
+  companies: readonly string[],
+  recordIds: readonly string[],
+) => Promise<ReadonlyMap<string, readonly DocumentEmailRecord[]>>;
+
+const isOutcome = (value: string): value is EmailOutcome =>
+  Object.hasOwn(EMAIL_OUTCOMES, value);
+
+/** The emails of these documents, newest first; the caller read each one. */
+export function documentEmailReader(
+  pool: Pool,
+  queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
+): DocumentEmailReader {
+  return async (view, entityId, companies, recordIds) => {
+    const found = new Map<string, DocumentEmailRecord[]>();
+    if (!recordIds.length) return found;
+    const email = documentEmailOf(
+      parsePinnedOperationCatalog(view.projections.operation.payload),
+      entityId,
+    )?.documentEmail;
+    const shown =
+      !!email && (await mayReadAddressee(view, queries, email, companies));
+    return withTrustedRequestRead(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      async (client) => {
+        const { rows } = await client.query<{
+          record_id: string;
+          message_id: string;
+          outcome: string;
+          reason: string | null;
+          approved_on: string;
+          approved_by: string | null;
+          file_name: string;
+          to_address: string;
+          subject: string;
+          words: string;
+        }>(
+          'SELECT * FROM platform.document_emails_of($1,$2::uuid[],$3::uuid[])',
+          [entityId, companies, recordIds],
+        );
+        for (const row of rows) {
+          if (!isOutcome(row.outcome))
+            throw new Error('an email has an unknown outcome');
+          const emails = found.get(row.record_id) ?? [];
+          found.set(row.record_id, emails);
+          emails.push({
+            messageId: row.message_id,
+            outcome: row.outcome,
+            reason: row.reason,
+            approvedOn: row.approved_on,
+            approvedBy: row.approved_by,
+            fileName: row.file_name,
+            said: shown
+              ? { to: row.to_address, subject: row.subject, words: row.words }
+              : null,
+          });
+        }
+        return found;
+      },
+    );
+  };
+}
+
+type Next =
+  | {
+      readonly messageId: string;
+      readonly state: 'stopped' | 'unknown';
+      readonly reason: string;
+    }
+  | {
+      readonly messageId: string;
+      readonly state: 'handing';
+      readonly ticket: string;
+      readonly to: string;
+      readonly subject: string;
+      readonly words: string;
+      readonly fileName: string;
+      readonly contentType: string;
+      readonly digest: string;
+      readonly bytes: string;
+    };
+
+/** How long a sender may take; its message is unknown after twice that. */
+const SENDER_LIMIT_SECONDS = 60;
+/** At most this many messages per environment in one pass. */
+const EMAILS_PER_PASS = 20;
+
+export function registerDocumentEmailWork(
+  sender: MailSender,
+  report: (line: string) => void = (line) => process.stderr.write(line),
+  answerSeconds = 2 * SENDER_LIMIT_SECONDS,
+) {
+  return (pool: Pool): ScheduledWorker => ({
+    async poll() {
+      const failures: unknown[] = [];
+      for (const scope of await workerScopes(pool)) {
+        try {
+          for (let count = 0; count < EMAILS_PER_PASS; count++) {
+            const next = await withWorkflowTransaction(
+              pool,
+              scope,
+              async (client) =>
+                (
+                  await client.query<{ next: Next | null }>(
+                    'SELECT platform.document_email_next($1,$2) AS next',
+                    [sender.id, answerSeconds],
+                  )
+                ).rows[0]!.next,
+            );
+            if (!next) break;
+            // The ID and a fixed code: never an address, a subject or a word.
+            if (next.state !== 'handing') {
+              report(
+                `DOCUMENT_EMAIL_${next.state.toUpperCase()} email=${next.messageId} reason=${next.reason}\n`,
+              );
+              continue;
+            }
+            let answer: Awaited<ReturnType<MailSender['send']>>;
+            try {
+              answer = await sender.send(
+                {
+                  messageId: next.messageId,
+                  to: next.to,
+                  subject: next.subject,
+                  words: next.words,
+                  file: {
+                    name: next.fileName,
+                    contentType: next.contentType,
+                    digest: next.digest,
+                    bytes: Buffer.from(next.bytes, 'base64'),
+                  },
+                },
+                AbortSignal.timeout(SENDER_LIMIT_SECONDS * 1000),
+              );
+            } catch (error) {
+              // It may have gone: said as unknown when its time is over.
+              report(
+                `DOCUMENT_EMAIL_NO_ANSWER email=${next.messageId} detail=${workerLogDetail(error)}\n`,
+              );
+              continue;
+            }
+            await withWorkflowTransaction(pool, scope, (client) =>
+              client.query(
+                'SELECT platform.document_email_answer($1,$2,$3,$4,$5)',
+                [
+                  next.messageId,
+                  next.ticket,
+                  answer.outcome,
+                  answer.outcome === 'sent' ? null : answer.reason,
+                  answer.reference ?? null,
+                ],
+              ),
+            );
+          }
+        } catch (error) {
+          failures.push(error);
+        }
+      }
+      if (failures.length)
+        throw new AggregateError(failures, 'Document email poll failed');
+    },
+  });
+}

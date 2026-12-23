@@ -85,6 +85,28 @@ import {
   type ListSending,
   type SendingState,
 } from './document-send.js';
+import {
+  addressSource,
+  emailNotices,
+  readEmailForm,
+  renderEmailForm,
+  renderEmailPanel,
+  renderEmailReview,
+  type DocumentEmailGateway,
+  type EmailDraft,
+} from './document-email.js';
+import { documentEmailOf } from '../../../packages/runtime/src/document-email-operations.js';
+import { presentedField } from './field-value-format.js';
+import { DOCUMENT_RESPONSE_MILLISECONDS } from '../../../packages/canonical-model/src/documents.js';
+import {
+  DOCUMENT_EMAIL_LABEL,
+  DOCUMENT_EMAIL_REFUSALS,
+  DocumentEmailArguments,
+  EMAIL_SUBJECT_MAXIMUM,
+  EMAIL_WORDS_MAXIMUM,
+  fillEmailNames,
+  isEmailAddress,
+} from '../../../packages/canonical-model/src/document-email.js';
 import type { CompanyCivilDays } from '../../../packages/runtime/src/civil-date.js';
 import { hostedCaptureAmount } from '../../../packages/runtime/src/hosted-card.js';
 import { hostedBindings, hostedReviewReason } from './hosted-card.js';
@@ -1094,6 +1116,8 @@ export interface SurfaceRuntimeGateways {
   readonly chargesSoFar?: ChargeSoFarGateway;
   /** MARK-SENT-1: what was recorded about sending an issued document. */
   readonly documentSends?: DocumentSendGateway;
+  /** SEND-MAIL-1: the emails of a document, and what hands them over. */
+  readonly documentEmails?: DocumentEmailGateway;
   /** TASKS-SURVIVE-1: confirmed Tasks' journals, finished after a restart. */
   readonly taskJournal?: TaskJournalGateway;
   /** TIME-CLOCK: the viewer's own clock (indicator and own clock-out). */
@@ -2683,7 +2707,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                 : '',
             documentSent:
               legalEntitySelection.length === 1
-                ? await documentSentPanel(
+                ? (await documentSentPanel(
                     view,
                     gateways,
                     data.records[0],
@@ -2691,7 +2715,15 @@ async function renderSurfaceRuntimeWithDataInContext(
                     binding,
                     selection.selected,
                     url,
-                  )
+                  )) +
+                  (await documentEmailPanel(
+                    view,
+                    gateways,
+                    data.records[0],
+                    company,
+                    binding,
+                    selection.selected,
+                  ))
                 : '',
             ratePrices:
               legalEntitySelection.length === 1
@@ -4792,6 +4824,388 @@ async function submitDocumentSend(
   }
 }
 
+/** SEND-MAIL-1: "Email" on the page of a document this app sends. */
+async function documentEmailPanel(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  record: SemanticRecordDto,
+  company: string,
+  detail: CompiledSurfaceDataBinding,
+  surface: CompiledSurfaceDefinition,
+): Promise<string> {
+  const { documentEmails } = gateways;
+  const operation = documentEmailOf(
+    parsePinnedOperationCatalog(view.projections.operation.payload),
+    record.entityId,
+  );
+  const scope = detail.query.legalEntityScope?.operand.parameterId;
+  if (!documentEmails || !operation || !scope) return '';
+  const { stateFieldId, stateIds } = operation.documentEmail;
+  return renderEmailPanel({
+    emails: await documentEmails
+      .read(view, record.entityId, [company], [record.recordId])
+      .then(
+        (found) => found.get(record.recordId) ?? [],
+        () => null,
+      ),
+    sendable:
+      !record.archived &&
+      stateIds.includes(String(record.values[stateFieldId])),
+    may:
+      (await gateways.operationGateway.previewTaskEligibility(
+        view,
+        [operation.operationId],
+        company,
+      )) === 'eligible',
+    path: sentPath(surface.surfaceId, record.recordId, scope, company),
+    revision: record.revision,
+    sender: documentEmails.sender,
+  });
+}
+
+/**
+ * SEND-MAIL-1: prepare (the PDF is made here, by this press), read, then the
+ * yes. The database compares all of it again behind the document's lock.
+ */
+async function submitDocumentEmail(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  detail: CompiledSurfaceDataBinding,
+  surface: CompiledSurfaceDefinition,
+  url: URL,
+  submission: SurfaceRuntimeSubmission,
+): Promise<SurfaceRuntimeResponse> {
+  const invalid = () => operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+  const denied = () => operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
+  const stale = () => operationDiagnostic('OPERATION_CONFIRMATION_STALE', 422);
+  const { documentEmails, documents } = gateways;
+  const scope = detail.query.legalEntityScope?.operand.parameterId;
+  const companies = legalEntitySelectionForSurface(detail, url);
+  const company = companies.length === 1 ? companies[0] : null;
+  const [recordId, ...others] = url.searchParams.getAll('record');
+  const operation = documentEmailOf(
+    parsePinnedOperationCatalog(view.projections.operation.payload),
+    detail.query.sourceEntityId,
+  );
+  if (
+    !operation ||
+    !documentEmails ||
+    !scope ||
+    !company ||
+    !recordId ||
+    others.length ||
+    surface.surfaceRole !== 'record'
+  )
+    return invalid();
+  const email = operation.documentEmail;
+  const path = sentPath(surface.surfaceId, recordId, scope, company);
+  const page = (statusCode: number, body: string): SurfaceRuntimeResponse => ({
+    statusCode,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${DOCUMENT_EMAIL_LABEL} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card">${body}</main></body></html>`,
+  });
+  const refusedPage = (message: string) =>
+    page(
+      422,
+      `<h1>Not sent</h1><p role="alert">${escapeHtml(message)}</p><a class="secondary-action" href="${escapeHtml(path)}">Back to record</a>`,
+    );
+  const form = readEmailForm(submission);
+  if (!form)
+    return refusedPage(DOCUMENT_EMAIL_REFUSALS['openItem.emailInput']!);
+  try {
+    if (
+      (await gateways.operationGateway.previewTaskEligibility(
+        view,
+        [operation.operationId],
+        company,
+      )) !== 'eligible'
+    )
+      return denied();
+    if (form.action === 'confirm') {
+      const input = {
+        recordId,
+        expectedRevision: form.expectedRevision,
+        arguments: { ...form.arguments },
+      };
+      await gateways.operationMediation.resolveConfirmationGrant(
+        view,
+        form.grant,
+      );
+      const releaseKey = gateways.operationMediation.assertConfirmationGrant(
+        view,
+        operation,
+        input,
+        form.grant,
+      );
+      if (!releaseKey) return stale();
+      const result = await gateways.operationGateway.invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+          operationId: operation.operationId,
+          input,
+          confirmationGrant: form.grant,
+          idempotencyKey: releaseKey,
+        },
+        gateways.operationMediation.issueInvocation(view, 'UI', company),
+      );
+      if (result.outcome !== 'succeeded')
+        return operationDiagnostic('OPERATION_UNAVAILABLE', 503);
+      return { statusCode: 303, location: path, html: '' };
+    }
+
+    if (!documents?.generate)
+      return refusedPage(
+        'The PDF cannot be made here, so this document cannot be sent by email.',
+      );
+    const read = await gateways.queryGateway.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: detail.query.queryId,
+      arguments: {
+        recordId,
+        [scope]: company,
+        relationTargets: [email.customerRelationId],
+      },
+    });
+    const record = read.records[0];
+    if (read.outcome !== 'exact' || record?.recordId !== recordId)
+      return denied();
+    const expected =
+      form.action === 'prepare'
+        ? form.expectedRevision
+        : form.draft.expectedRevision;
+    if (record.revision !== expected)
+      return refusedPage(DOCUMENT_SEND_REFUSALS['openItem.recordChanged']!);
+    if (!email.stateIds.includes(String(record.values[email.stateFieldId])))
+      return refusedPage(DOCUMENT_EMAIL_REFUSALS['openItem.emailStage']!);
+
+    // The document's own customer, read as this person may read it.
+    const customerId =
+      record.relationLabels?.[email.customerRelationId]?.recordId;
+    const customerQuery = registeredSemanticQueryFromPinnedView(
+      view,
+      `${email.counterpartyEntityId.replace(':entity.', ':query.')}_get`,
+    );
+    if (!customerId || !customerQuery)
+      return refusedPage(DOCUMENT_EMAIL_REFUSALS['openItem.emailCustomer']!);
+    const customerScope = customerQuery.legalEntityScope;
+    const customer = (
+      await gateways.queryGateway
+        .invoke(view, {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId: customerQuery.queryId,
+          arguments: {
+            recordId: customerId,
+            ...(customerScope && {
+              [customerScope.operand.parameterId]:
+                customerScope.cardinality === 'exactlyOne'
+                  ? company
+                  : [company],
+            }),
+          },
+        })
+        .catch((error: unknown) => {
+          if (error instanceof SemanticQueryPolicyDeniedError) return null;
+          throw error;
+        })
+    )?.records[0];
+    const name =
+      email.counterpartyNameFieldId &&
+      customer?.values[email.counterpartyNameFieldId];
+    if (!customer || customer.archived || typeof name !== 'string')
+      return refusedPage(
+        DOCUMENT_EMAIL_REFUSALS['openItem.emailCustomerNotShown']!,
+      );
+    const stored =
+      email.addressFieldId && customer.values[email.addressFieldId];
+    const own = typeof stored === 'string' ? stored.trim() : '';
+    const field = email.addressFieldId
+      ? (presentedField(view, email.addressFieldId)?.label ?? 'Email')
+      : null;
+
+    const emails =
+      (
+        await documentEmails.read(view, record.entityId, [company], [recordId])
+      ).get(recordId) ?? [];
+    if (emails.some((e) => e.outcome === 'waiting' || e.outcome === 'handing'))
+      return refusedPage(DOCUMENT_EMAIL_REFUSALS['openItem.emailWaiting']!);
+    const standing = standingSend(
+      (
+        await gateways.documentSends?.(
+          view,
+          record.entityId,
+          [company],
+          [recordId],
+        )
+      )?.get(recordId)?.sends ?? [],
+    );
+    const notices = emailNotices({
+      emails,
+      standing,
+      sender: documentEmails.sender,
+    });
+    const target = {
+      surfaceId: surface.surfaceId,
+      recordId,
+      companyId: company,
+    };
+    let draft: EmailDraft;
+    let fileName = '';
+    if (form.action === 'prepare') {
+      const made = await documents.generate(
+        view,
+        target,
+        email.templateId,
+        randomUUID(),
+        AbortSignal.timeout(DOCUMENT_RESPONSE_MILLISECONDS),
+      );
+      let digest = '';
+      await documents.read(
+        view,
+        target,
+        made.linkId,
+        made.versionId,
+        (_, b) => {
+          digest = createHash('sha256').update(b).digest('hex');
+        },
+      );
+      ({ fileName } = made);
+      const shown = (fieldId: string | undefined) => {
+        const value = fieldId === undefined ? null : record.values[fieldId];
+        return fieldId === undefined || value === null || value === undefined
+          ? ''
+          : displayFieldValue(view, record, fieldId, value);
+      };
+      const values = {
+        number: shown(email.names.number),
+        customer: name,
+        total: shown(email.names.total),
+        owed: shown(email.names.owed),
+        due: shown(email.names.due),
+      };
+      draft = {
+        expectedRevision: record.revision,
+        to: isEmailAddress(own) ? own : '',
+        // Held to one line and to the limit; the person reads and may change it.
+        subject: fillEmailNames(email.subject, values)
+          .replace(/\s+/gu, ' ')
+          .slice(0, EMAIL_SUBJECT_MAXIMUM),
+        words: fillEmailNames(email.words, values).slice(
+          0,
+          EMAIL_WORDS_MAXIMUM,
+        ),
+        linkId: made.linkId,
+        versionId: made.versionId,
+        digest,
+        earlier: emails.length,
+        standingSend: standing?.sendNo ?? 0,
+      };
+    } else {
+      ({ draft } = form);
+      await documents.read(
+        view,
+        target,
+        draft.linkId,
+        draft.versionId,
+        (metadata, bytes) => {
+          if (createHash('sha256').update(bytes).digest('hex') === draft.digest)
+            ({ fileName } = metadata);
+        },
+      );
+      if (!fileName)
+        return refusedPage(DOCUMENT_EMAIL_REFUSALS['openItem.emailFile']!);
+    }
+    const fileHref =
+      '/documents?' +
+      new URLSearchParams({
+        mode: 'preview',
+        surface: surface.surfaceId,
+        record: recordId,
+        company,
+        link: draft.linkId,
+        version: draft.versionId,
+      }).toString();
+    if (form.action !== 'review')
+      return page(
+        200,
+        renderEmailForm({
+          draft,
+          path,
+          fileHref,
+          fileName,
+          customer: name,
+          address: !field
+            ? 'This app has no field for its address, so type it.'
+            : isEmailAddress(own)
+              ? `Its address is taken from “${field}”.`
+              : own
+                ? `“${field}” of this customer reads “${own}”, which is not one email address. Correct it there, or type one address here.`
+                : `“${field}” of this customer is empty or not shown to you, so type the address.`,
+          notices,
+        }),
+      );
+    const said = DocumentEmailArguments.safeParse({
+      to: draft.to,
+      toFieldId:
+        email.addressFieldId && draft.to === own ? email.addressFieldId : null,
+      subject: draft.subject,
+      words: draft.words,
+      versionId: draft.versionId,
+      digest: draft.digest,
+      earlier: draft.earlier,
+      standingSend: draft.standingSend,
+      sender: documentEmails.sender.id,
+    });
+    if (!said.success)
+      return refusedPage(DOCUMENT_EMAIL_REFUSALS['openItem.emailInput']!);
+    if (
+      draft.earlier !== emails.length ||
+      draft.standingSend !== (standing?.sendNo ?? 0)
+    )
+      return refusedPage(DOCUMENT_EMAIL_REFUSALS['openItem.emailEarlier']!);
+    const input = {
+      recordId,
+      expectedRevision: draft.expectedRevision,
+      arguments: { ...said.data },
+    };
+    return page(
+      200,
+      renderEmailReview({
+        draft,
+        said: said.data,
+        path,
+        fileHref,
+        fileName,
+        source: addressSource(said.data.toFieldId ? field : null, name),
+        notices,
+        grant: await gateways.operationMediation.renderConfirmationGrant(
+          view,
+          gateways.operationMediation.issueOrdinaryGrant(
+            view,
+            operation.operationId,
+            input,
+          ),
+        ),
+      }),
+    );
+  } catch (error) {
+    // The PDF's own refusal, written for a person.
+    if (error instanceof DocumentRequestError)
+      return refusedPage(
+        error.status === 404
+          ? 'You may not make the PDF of this document, so you cannot send it. Ask somebody who may.'
+          : error.message,
+      );
+    const refusal = personFacingRefusal(error);
+    if (refusal) return refusedPage(refusal.sentence);
+    const { code } = operationMessageRef(error);
+    if (code === 'OPERATION_PERMISSION_DENIED') return denied();
+    if (code === 'OPERATION_CONFIRMATION_STALE') return stale();
+    if (code === 'OPERATION_RELEASE_MOVED')
+      return operationDiagnostic(code, 409);
+    return operationDiagnostic('OPERATION_UNAVAILABLE', 503);
+  }
+}
+
 /**
  * RUNNING-CHARGE-2: each charge so far column of the page, read after paging
  * for the records the page shows, under the viewer's own view. A page read in
@@ -5776,6 +6190,18 @@ async function submitSurfaceRuntimeIntentInContext(
     if (!sameOrigin || fragment)
       return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
     return submitDocumentSend(
+      view,
+      gateways,
+      binding,
+      selection.selected,
+      new URL(requestUrl, 'http://surface-runtime.local'),
+      submission,
+    );
+  }
+  if (Object.hasOwn(submission, 'emailAction')) {
+    if (!sameOrigin || fragment)
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
+    return submitDocumentEmail(
       view,
       gateways,
       binding,

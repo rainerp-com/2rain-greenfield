@@ -10,7 +10,7 @@ import { oneLine, plainWords } from './document-send.js';
  * send it, and nothing goes without that person's yes.
  */
 export const EMAIL_SUBJECT_MAXIMUM = 200;
-export const EMAIL_WORDS_MAXIMUM = 8000;
+export const EMAIL_WORDS_MAXIMUM = 5000;
 
 export function documentEmailSchemas(id: z.ZodType<string>) {
   const email = z.strictObject({

@@ -1,0 +1,392 @@
+-- SEND-MAIL-1: the outbox of documents a person said may go to the customer by
+-- email. The application has no mail service yet; the worker hands each one to
+-- a sender, and what the sender answers is written down here.
+--
+-- ONCE PER YES. A message is written in the commit that spends the person's
+-- confirmation. Its events have a fixed place each: number 1 is "handing over"
+-- or "stopped", number 2 is what became of it. The first place exists once, so
+-- a message is handed over at most once whatever dies in between; one that was
+-- handed over and not answered for in time becomes "unknown". Only the holder
+-- of that one handing over may still answer late, and that is number 3.
+--
+-- An end is an end: nothing here is ever handed over a second time, and each
+-- message keeps the sender the person was told of. What the fake kept is
+-- never handed to a real mail service later.
+--
+-- PERSONAL DATA. Address, subject and words stand in this table and nowhere
+-- else for good: the confirmation (0076) keeps their digest, and the page's
+-- own grant (0213) is deleted a day after it expires. They are kept as long as
+-- the document is.
+CREATE TABLE platform.document_emails (
+  tenant_id uuid NOT NULL, environment_id uuid NOT NULL,
+  message_id uuid NOT NULL,
+  entity_id text NOT NULL, record_id uuid NOT NULL,
+  -- The n-th email of this document, whoever approves it.
+  email_no integer NOT NULL CHECK (email_no >= 1),
+  company_id uuid NOT NULL,
+  operation_id text NOT NULL, record_revision bigint NOT NULL,
+  counterparty_entity_id text NOT NULL, counterparty_id uuid NOT NULL,
+  to_address text NOT NULL CHECK (char_length(to_address) BETWEEN 3 AND 200),
+  -- The customer's field the address was read from; null: a person typed it.
+  to_field_id text,
+  subject text NOT NULL CHECK (char_length(subject) BETWEEN 1 AND 200),
+  words text NOT NULL CHECK (char_length(words) BETWEEN 1 AND 5000),
+  version_id uuid NOT NULL, digest text NOT NULL, file_name text NOT NULL,
+  -- Which sender it was approved for.
+  sender text NOT NULL CHECK (sender ~ '^[a-zA-Z]{1,40}$'),
+  principal_id uuid NOT NULL, approved_by uuid NOT NULL, approved_by_name text,
+  approved_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  -- The company's own day, or without its calendar the UTC day.
+  approved_on date NOT NULL, own_day boolean NOT NULL,
+  invocation_id uuid NOT NULL,
+  PRIMARY KEY (tenant_id,environment_id,message_id),
+  UNIQUE (tenant_id,environment_id,entity_id,record_id,email_no),
+  FOREIGN KEY (tenant_id,environment_id,version_id)
+    REFERENCES platform.document_versions (tenant_id,environment_id,version_id),
+  FOREIGN KEY (tenant_id,environment_id,invocation_id)
+    REFERENCES platform.trust_action_invocations (tenant_id,environment_id,invocation_id)
+    DEFERRABLE INITIALLY DEFERRED
+);
+CREATE TABLE platform.document_email_events (
+  tenant_id uuid NOT NULL, environment_id uuid NOT NULL,
+  message_id uuid NOT NULL,
+  event_no integer NOT NULL,
+  state text NOT NULL,
+  reason text CHECK (reason ~ '^[a-zA-Z]{1,40}$'),
+  -- What the mail service calls it, never an address or a text.
+  reference text CHECK (reference ~ '^[A-Za-z0-9._:@<>-]{1,200}$'),
+  at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  answer_by timestamptz,
+  -- Held by the one that hands it over: only it may answer.
+  ticket uuid,
+  PRIMARY KEY (tenant_id,environment_id,message_id,event_no),
+  FOREIGN KEY (tenant_id,environment_id,message_id) REFERENCES platform.document_emails,
+  CHECK ((event_no = 1 AND state IN ('handing','stopped')) OR (event_no = 2 AND state IN ('sent','notSent','unknown'))
+    OR (event_no = 3 AND state IN ('sent','notSent'))),
+  CHECK ((state = 'handing') = (answer_by IS NOT NULL) AND (state = 'handing') = (ticket IS NOT NULL)),
+  CHECK (state NOT IN ('stopped','notSent','unknown') OR reason IS NOT NULL)
+);
+-- What a pass of the worker looks for, however long the history grows.
+CREATE TABLE platform.document_email_queue (
+  tenant_id uuid NOT NULL, environment_id uuid NOT NULL,
+  message_id uuid NOT NULL,
+  due_at timestamptz NOT NULL,
+  PRIMARY KEY (tenant_id,environment_id,message_id),
+  FOREIGN KEY (tenant_id,environment_id,message_id) REFERENCES platform.document_emails
+);
+CREATE INDEX document_email_queue_due ON platform.document_email_queue (tenant_id,environment_id,due_at);
+ALTER TABLE platform.document_emails ENABLE ROW LEVEL SECURITY;
+ALTER TABLE platform.document_emails FORCE ROW LEVEL SECURITY;
+ALTER TABLE platform.document_email_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE platform.document_email_events FORCE ROW LEVEL SECURITY;
+ALTER TABLE platform.document_email_queue ENABLE ROW LEVEL SECURITY;
+ALTER TABLE platform.document_email_queue FORCE ROW LEVEL SECURITY;
+CREATE POLICY scoped_document_emails ON platform.document_emails USING (
+  tenant_id = nullif(current_setting('north_star.tenant_id',true),'')::uuid AND
+  environment_id = nullif(current_setting('north_star.environment_id',true),'')::uuid);
+CREATE POLICY scoped_document_email_events ON platform.document_email_events USING (
+  tenant_id = nullif(current_setting('north_star.tenant_id',true),'')::uuid AND
+  environment_id = nullif(current_setting('north_star.environment_id',true),'')::uuid);
+CREATE POLICY scoped_document_email_queue ON platform.document_email_queue USING (
+  tenant_id = nullif(current_setting('north_star.tenant_id',true),'')::uuid AND
+  environment_id = nullif(current_setting('north_star.environment_id',true),'')::uuid);
+-- No table grant to anyone: only the functions below touch them.
+REVOKE ALL ON platform.document_emails, platform.document_email_events, platform.document_email_queue FROM PUBLIC;
+
+CREATE FUNCTION north_star_internal.document_email_immutable() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  RAISE EXCEPTION 'openItem.emailImmutable'; END $$;
+CREATE TRIGGER document_emails_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON platform.document_emails
+  FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.document_email_immutable();
+CREATE TRIGGER document_email_events_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON platform.document_email_events
+  FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.document_email_immutable();
+
+-- One address and nothing else (document-email.ts holds the same rule).
+CREATE FUNCTION north_star_internal.is_email_address(said text) RETURNS boolean
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT coalesce(char_length(said) <= 200 AND said ~
+    '^[A-Za-z0-9!#$%&''*+/=?^_`{|}~-]+(\.[A-Za-z0-9!#$%&''*+/=?^_`{|}~-]+)*@([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z][A-Za-z0-9-]{0,61}[A-Za-z0-9]$'
+    AND said !~ '[\n\r]',false) $$;
+-- Nothing a reader would not see: controls, and marks that hide or reorder.
+CREATE FUNCTION north_star_internal.is_plain_text(said text) RETURNS boolean
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT coalesce(btrim(said) <> '' AND said !~
+    '[\u0001-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufff8\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff]',false) $$;
+
+-- How one release says documents of this type are sent: its entry, the action
+-- whose permission is asked, the stored type and the link to the customer.
+CREATE FUNCTION north_star_internal.document_email_target(t uuid,e uuid,released uuid,entity text) RETURNS jsonb
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE catalog jsonb; storage jsonb; email jsonb; op jsonb; spec jsonb; BEGIN
+  catalog := north_star_internal.booking_projection(t,e,released,'operationCatalogPayload');
+  SELECT value INTO email FROM jsonb_array_elements(coalesce(catalog->'documentEmails','[]'::jsonb))
+    WHERE value->>'entityId' = entity;
+  IF email IS NULL THEN RETURN NULL; END IF;
+  SELECT value INTO op FROM jsonb_array_elements(catalog->'operations')
+    WHERE value->>'operationId' = email->>'operationId' AND value->>'lifecycle' = 'active';
+  storage := north_star_internal.booking_projection(t,e,released,'storageTargetPayload');
+  SELECT value INTO spec FROM jsonb_array_elements(storage->'entities')
+    WHERE value->>'entityId' = entity AND value->>'lifecycle' = 'active';
+  IF op IS NULL OR spec IS NULL OR NOT spec ? 'legalEntity' THEN RETURN NULL; END IF;
+  RETURN jsonb_build_object('email',email,'permission',op->>'permissionId','excluded',coalesce(op->'excludedRoleKeys','[]'::jsonb),
+    'table',spec->>'physicalTableName','company',spec->'legalEntity'->>'column',
+    'state',(SELECT c->>'physicalName' FROM jsonb_array_elements(spec->'columns') c WHERE c->>'canonicalFieldId' = email->>'stateFieldId'),
+    'link',(SELECT r->'relationColumn'->>'physicalName' FROM jsonb_array_elements(storage->'relations') r
+      WHERE r->>'relationId' = email->>'customerRelationId' AND r->>'sourceEntityId' = entity),
+    'party',(SELECT jsonb_build_object('table',p->>'physicalTableName','company',p->'legalEntity'->>'column',
+        'address',(SELECT c->>'physicalName' FROM jsonb_array_elements(p->'columns') c WHERE c->>'canonicalFieldId' = email->>'addressFieldId'))
+      FROM jsonb_array_elements(storage->'entities') p
+      WHERE p->>'entityId' = email->>'counterpartyEntityId' AND p->>'lifecycle' = 'active')); END $$;
+
+-- The document as it stands, locked: a void, a payment and a second person wait.
+CREATE FUNCTION north_star_internal.document_email_document(t uuid,e uuid,target jsonb,record uuid,
+  OUT company uuid,OUT archived boolean,OUT state text,OUT revision bigint,OUT customer uuid)
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  IF target->>'state' IS NULL OR target->>'link' IS NULL THEN RAISE EXCEPTION 'openItem.invalidOperation'; END IF;
+  EXECUTE format('SELECT %I,archived_at IS NOT NULL,%I,revision,%I FROM north_star_module.%I
+      WHERE (tenant_id,environment_id,record_id)=($1,$2,$3) FOR NO KEY UPDATE',
+    target->>'company',target->>'state',target->>'link',target->>'table')
+    INTO company,archived,state,revision,customer USING t,e,record; END $$;
+
+-- The customer's own address field now, of a live customer of this company or
+-- of all companies. `found` says whether there is such a customer.
+CREATE FUNCTION north_star_internal.document_email_customer(t uuid,e uuid,target jsonb,customer uuid,own_company uuid,
+  OUT found boolean,OUT address text)
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE party jsonb := target->'party'; BEGIN
+  found := false;
+  IF party->>'table' IS NULL OR customer IS NULL THEN RETURN; END IF;
+  EXECUTE format('SELECT true,%s FROM north_star_module.%I
+      WHERE (tenant_id,environment_id,record_id)=($1,$2,$3) AND archived_at IS NULL%s',
+    CASE WHEN party->>'address' IS NULL THEN 'NULL::text' ELSE format('btrim(%I)',party->>'address') END,
+    party->>'table',
+    CASE WHEN party->>'company' IS NULL THEN '' ELSE format(' AND %I = $4',party->>'company') END)
+    INTO found,address USING t,e,customer,own_company;
+  found := coalesce(found,false); END $$;
+
+-- The send that stands on a document now; 0: none.
+CREATE FUNCTION north_star_internal.document_standing_send(t uuid,e uuid,entity text,record uuid,
+  OUT send_no integer,OUT recorded_at timestamptz)
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT coalesce(max(s.send_no),0),max(s.recorded_at) FROM platform.open_item_sends s
+    WHERE (s.tenant_id,s.environment_id,s.entity_id,s.record_id)=(t,e,entity,record)
+      AND NOT EXISTS (SELECT FROM platform.open_item_send_withdrawals w
+        WHERE (w.tenant_id,w.environment_id,w.entity_id,w.record_id,w.send_no)=(t,e,entity,record,s.send_no)) $$;
+
+-- THE writer: the yes and the outbox are one commit. It reads the grant that
+-- open_item_consume_grant (0076) spent in THIS transaction, so it can write
+-- nothing without one and nothing twice, and compares everything the person
+-- read with what stands now behind the document's lock. The grant holds the
+-- digest of address, subject and words; `said` must have that digest.
+--
+-- ALWAYS A PERSON. The one who said yes is the one who acts, on the page: an
+-- AI employee, an automation and a standing run are refused here, whatever
+-- the owner's settings let them do without asking.
+CREATE FUNCTION platform.document_email_apply(grant_key uuid,record uuid,said jsonb) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  g platform.open_item_approval_grants; args jsonb; gate text; entity text; target jsonb; email jsonb; doc record; party record;
+  version platform.document_versions; sent_before integer; company_day date; person text; message uuid := gen_random_uuid(); BEGIN
+  SELECT * INTO g FROM platform.open_item_approval_grants a WHERE (a.tenant_id,a.environment_id,a.grant_id)=(t,e,grant_key);
+  IF NOT FOUND OR g.consumed_xact IS DISTINCT FROM pg_current_xact_id()
+     OR g.capability_id <> 'northstar.openitem:capability.open_item_email'
+     OR g.operation_id NOT LIKE '%.send\_email'
+     OR g.input->>'recordId' IS DISTINCT FROM record::text THEN
+    RAISE EXCEPTION 'openItem.approvalRequired'; END IF;
+  IF g.channel <> 'UI' OR g.principal_id <> g.human_id
+     OR EXISTS (SELECT FROM platform.ai_employee_accounts a WHERE (a.tenant_id,a.environment_id,a.principal_id)=(t,e,g.principal_id)) THEN
+    RAISE EXCEPTION 'openItem.emailPerson'; END IF;
+  args := g.input->'arguments';
+  gate := regexp_replace(g.operation_id,'\.send_email$','');
+  SELECT value->>'entityId' INTO entity FROM jsonb_array_elements(coalesce(
+      north_star_internal.booking_projection(t,e,g.release_id,'operationCatalogPayload')->'documentEmails','[]'::jsonb))
+    WHERE value->>'operationId' = gate;
+  target := north_star_internal.document_email_target(t,e,g.release_id,entity);
+  IF target IS NULL THEN RAISE EXCEPTION 'openItem.emailNotOffered'; END IF;
+  email := target->'email';
+  SELECT * INTO doc FROM north_star_internal.document_email_document(t,e,target,record);
+  IF doc.company IS NULL OR doc.archived THEN RAISE EXCEPTION 'openItem.recordMissing'; END IF;
+  -- Who may issue this document, in this document's company, may send it.
+  IF NOT north_star_internal.time_holds(t,e,g.principal_id,doc.company,target->>'permission',entity,target->'excluded') THEN
+    RAISE EXCEPTION 'openItem.emailNotPermitted'; END IF;
+  IF doc.revision IS DISTINCT FROM (g.input->>'expectedRevision')::bigint THEN RAISE EXCEPTION 'openItem.recordChanged'; END IF;
+  IF NOT email->'stateIds' ? coalesce(doc.state,'') THEN RAISE EXCEPTION 'openItem.emailStage'; END IF;
+  IF NOT north_star_internal.is_email_address(said->>'to')
+     OR NOT north_star_internal.is_plain_text(said->>'subject') OR char_length(said->>'subject') > 200
+     OR NOT north_star_internal.is_plain_text(replace(said->>'words',E'\n',' ')) OR char_length(said->>'words') > 5000
+     OR args->>'saidDigest' IS DISTINCT FROM encode(sha256(convert_to(
+       (said->>'to') || E'\n' || (said->>'subject') || E'\n' || (said->>'words'),'UTF8')),'hex') THEN
+    RAISE EXCEPTION 'openItem.emailInput'; END IF;
+  SELECT * INTO party FROM north_star_internal.document_email_customer(t,e,target,doc.customer,doc.company);
+  IF NOT party.found THEN RAISE EXCEPTION 'openItem.emailCustomer'; END IF;
+  -- An address said to be the customer's is the customer's, now.
+  IF args->>'toFieldId' IS NOT NULL AND (args->>'toFieldId' IS DISTINCT FROM email->>'addressFieldId'
+     OR party.address IS DISTINCT FROM said->>'to') THEN RAISE EXCEPTION 'openItem.emailAddressChanged'; END IF;
+  -- The file is this document's own PDF, made under this release from exactly
+  -- this header, these lines and this company as they stand now: a line that
+  -- changed moves no revision of the header, so its rows are compared too.
+  SELECT * INTO version FROM platform.document_versions v
+    WHERE (v.tenant_id,v.environment_id,v.version_id)=(t,e,(args->>'versionId')::uuid)
+      AND (v.owner_scope,v.entity_id,v.record_id,v.record_revision,v.digest,v.release_id)
+        =(doc.company::text,entity,record,doc.revision,args->>'digest',g.release_id)
+      AND v.generated_source->>'templateId' = email->>'templateId';
+  IF NOT FOUND OR platform.document_generated_allowed(version.generated_source,version.release_id,doc.company::text,entity,record,true)
+     IS DISTINCT FROM true THEN RAISE EXCEPTION 'openItem.emailFile'; END IF;
+  IF EXISTS (SELECT FROM platform.document_emails m JOIN platform.document_email_queue q USING (tenant_id,environment_id,message_id)
+      WHERE (m.tenant_id,m.environment_id,m.entity_id,m.record_id)=(t,e,entity,record)) THEN RAISE EXCEPTION 'openItem.emailWaiting'; END IF;
+  SELECT count(*) INTO sent_before FROM platform.document_emails m
+    WHERE (m.tenant_id,m.environment_id,m.entity_id,m.record_id)=(t,e,entity,record);
+  IF sent_before IS DISTINCT FROM (args->>'earlier')::integer
+     OR (SELECT x.send_no FROM north_star_internal.document_standing_send(t,e,entity,record) x) IS DISTINCT FROM (args->>'standingSend')::integer THEN
+    RAISE EXCEPTION 'openItem.emailEarlier'; END IF;
+  SELECT a.display_name INTO person FROM platform.staff_accounts a
+    WHERE (a.tenant_id,a.environment_id,a.principal_id)=(t,e,g.human_id);
+  company_day := north_star_internal.open_item_send_today(t,e,doc.company);
+  INSERT INTO platform.document_emails (tenant_id,environment_id,message_id,entity_id,record_id,email_no,company_id,operation_id,
+      record_revision,counterparty_entity_id,counterparty_id,to_address,to_field_id,subject,words,version_id,digest,file_name,sender,
+      principal_id,approved_by,approved_by_name,approved_on,own_day,invocation_id)
+    VALUES (t,e,message,entity,record,sent_before+1,doc.company,g.operation_id,
+      doc.revision,email->>'counterpartyEntityId',doc.customer,said->>'to',args->>'toFieldId',said->>'subject',said->>'words',
+      version.version_id,version.digest,version.file_name,args->>'sender',
+      g.principal_id,g.human_id,person,coalesce(company_day,(clock_timestamp() AT TIME ZONE 'UTC')::date),company_day IS NOT NULL,g.invocation_id);
+  INSERT INTO platform.document_email_queue VALUES (t,e,message,clock_timestamp());
+  RETURN jsonb_build_object('messageId',message,'emailNo',sent_before+1,'revision',doc.revision,
+    'versionId',version.version_id); END $$;
+
+-- The worker's one step, on one message of the trusted scope; null: nothing is
+-- due. A waiting message is checked again behind the document's lock and then
+-- either stopped by name or marked as being handed over, in this commit. Only
+-- then does the worker call the sender. One that was handed over and not
+-- answered for in time becomes unknown here, and is never returned again.
+-- `with_sender` is the sender that asks: a message approved for another one
+-- is stopped, so nothing leaves through a service the person was not told of.
+CREATE FUNCTION platform.document_email_next(with_sender text,answer_seconds integer) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  due uuid; m platform.document_emails; live uuid; target jsonb; doc record; party record; standing record; blob platform.document_blobs;
+  why text; holder uuid := gen_random_uuid(); before text := coalesce(current_setting('north_star.principal_id',true),''); BEGIN
+  IF answer_seconds IS NULL OR answer_seconds NOT BETWEEN 1 AND 3600 THEN RAISE EXCEPTION 'email.answerSeconds'; END IF;
+  SELECT q.message_id INTO due FROM platform.document_email_queue q
+    WHERE (q.tenant_id,q.environment_id)=(t,e) AND q.due_at <= clock_timestamp()
+    ORDER BY q.due_at,q.message_id LIMIT 1 FOR UPDATE SKIP LOCKED;
+  IF due IS NULL THEN RETURN NULL; END IF;
+  SELECT * INTO STRICT m FROM platform.document_emails x WHERE (x.tenant_id,x.environment_id,x.message_id)=(t,e,due) FOR UPDATE;
+  IF EXISTS (SELECT FROM platform.document_email_events v
+      WHERE (v.tenant_id,v.environment_id,v.message_id,v.event_no)=(t,e,due,1)) THEN
+    INSERT INTO platform.document_email_events (tenant_id,environment_id,message_id,event_no,state,reason)
+      VALUES (t,e,due,2,'unknown','interrupted');
+    DELETE FROM platform.document_email_queue q WHERE (q.tenant_id,q.environment_id,q.message_id)=(t,e,due);
+    RETURN jsonb_build_object('messageId',due,'state','unknown','reason','interrupted'); END IF;
+  -- The release that is live now, held until this commit: a rollback waits.
+  SELECT p.release_id INTO live FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=(t,e) FOR SHARE;
+  target := north_star_internal.document_email_target(t,e,live,m.entity_id);
+  IF with_sender IS DISTINCT FROM m.sender THEN why := 'senderChanged';
+  ELSIF target IS NULL OR target->'email'->>'operationId' || '.send_email' <> m.operation_id THEN why := 'notOffered';
+  ELSE
+    SELECT * INTO doc FROM north_star_internal.document_email_document(t,e,target,m.record_id);
+    SELECT * INTO party FROM north_star_internal.document_email_customer(t,e,target,doc.customer,m.company_id);
+    SELECT * INTO standing FROM north_star_internal.document_standing_send(t,e,m.entity_id,m.record_id);
+    SELECT * INTO blob FROM platform.document_blobs b
+      WHERE (b.tenant_id,b.environment_id,b.owner_scope,b.digest)=(t,e,m.company_id::text,m.digest);
+    why := CASE
+      WHEN doc.company IS DISTINCT FROM m.company_id OR doc.archived THEN 'documentArchived'
+      WHEN NOT target->'email'->'stateIds' ? coalesce(doc.state,'') THEN 'documentStage'
+      -- Somebody recorded that it went another way after this yes.
+      WHEN standing.recorded_at > m.approved_at THEN 'markedSent'
+      WHEN NOT (target->'email'->>'issued')::boolean AND doc.revision <> m.record_revision THEN 'documentChanged'
+      WHEN doc.customer IS DISTINCT FROM m.counterparty_id OR NOT party.found THEN 'customerChanged'
+      WHEN m.to_field_id IS NOT NULL AND (target->'email'->>'addressFieldId' IS DISTINCT FROM m.to_field_id
+        OR party.address IS DISTINCT FROM m.to_address) THEN 'addressChanged'
+      WHEN NOT north_star_internal.time_holds(t,e,m.principal_id,m.company_id,target->>'permission',m.entity_id,target->'excluded') THEN 'notPermitted'
+      WHEN blob.digest IS NULL THEN 'fileMissing' END;
+    -- A type without an Issue can still change, line by line: its file is
+    -- compared with every row it was made from, as the person who said yes.
+    IF why IS NULL AND NOT (target->'email'->>'issued')::boolean THEN
+      PERFORM set_config('north_star.principal_id',m.principal_id::text,true);
+      IF (SELECT platform.document_generated_allowed(v.generated_source,v.release_id,m.company_id::text,m.entity_id,m.record_id,true)
+          FROM platform.document_versions v WHERE (v.tenant_id,v.environment_id,v.version_id)=(t,e,m.version_id)) IS DISTINCT FROM true THEN
+        why := 'documentChanged'; END IF;
+      PERFORM set_config('north_star.principal_id',before,true); END IF; END IF;
+  IF why IS NOT NULL THEN
+    INSERT INTO platform.document_email_events (tenant_id,environment_id,message_id,event_no,state,reason)
+      VALUES (t,e,due,1,'stopped',why);
+    DELETE FROM platform.document_email_queue q WHERE (q.tenant_id,q.environment_id,q.message_id)=(t,e,due);
+    RETURN jsonb_build_object('messageId',due,'state','stopped','reason',why); END IF;
+  INSERT INTO platform.document_email_events (tenant_id,environment_id,message_id,event_no,state,answer_by,ticket)
+    VALUES (t,e,due,1,'handing',clock_timestamp() + make_interval(secs => answer_seconds),holder);
+  UPDATE platform.document_email_queue q SET due_at = clock_timestamp() + make_interval(secs => answer_seconds)
+    WHERE (q.tenant_id,q.environment_id,q.message_id)=(t,e,due);
+  RETURN jsonb_build_object('messageId',due,'state','handing','ticket',holder,'companyId',m.company_id,'to',m.to_address,'subject',m.subject,
+    'words',m.words,'fileName',m.file_name,'contentType',blob.content_type,'digest',m.digest,
+    'bytes',translate(encode(blob.bytes,'base64'),E'\n','')); END $$;
+
+-- What the sender answered, once, from the holder of the one handing over; also
+-- after it was called unknown. Only an acceptance makes the document "sent":
+-- the MARK-SENT-1 row (0243), under its own key, with the confirmation and in
+-- the name of the person who said yes, unless a send already stands. It is
+-- written also when the document was voided meanwhile: the mail has gone.
+CREATE FUNCTION platform.document_email_answer(message uuid,holder uuid,answered text,why text,service_reference text) RETURNS boolean
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  m platform.document_emails; last_event platform.document_email_events; live uuid; target jsonb; last_no integer; today date; company_day date; BEGIN
+  IF answered IS NULL OR answered NOT IN ('sent','notSent') THEN RAISE EXCEPTION 'email.answer'; END IF;
+  PERFORM FROM platform.document_email_queue q WHERE (q.tenant_id,q.environment_id,q.message_id)=(t,e,message) FOR UPDATE;
+  SELECT * INTO m FROM platform.document_emails x WHERE (x.tenant_id,x.environment_id,x.message_id)=(t,e,message) FOR UPDATE;
+  IF NOT EXISTS (SELECT FROM platform.document_email_events v
+      WHERE (v.tenant_id,v.environment_id,v.message_id,v.event_no,v.ticket)=(t,e,message,1,holder)) THEN RETURN false; END IF;
+  SELECT * INTO last_event FROM platform.document_email_events v
+    WHERE (v.tenant_id,v.environment_id,v.message_id)=(t,e,message) ORDER BY v.event_no DESC LIMIT 1;
+  IF last_event.state NOT IN ('handing','unknown') THEN RETURN false; END IF;
+  INSERT INTO platform.document_email_events (tenant_id,environment_id,message_id,event_no,state,reason,reference)
+    VALUES (t,e,message,last_event.event_no+1,answered,why,service_reference);
+  DELETE FROM platform.document_email_queue q WHERE (q.tenant_id,q.environment_id,q.message_id)=(t,e,message);
+  IF answered <> 'sent' THEN RETURN true; END IF;
+  -- Behind the same lock as "Mark as sent", where the live release still has
+  -- the type; without it nobody can mark it either.
+  SELECT p.release_id INTO live FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=(t,e);
+  target := north_star_internal.document_email_target(t,e,live,m.entity_id);
+  IF target IS NOT NULL THEN
+    PERFORM FROM north_star_internal.document_email_document(t,e,target,m.record_id); END IF;
+  IF (SELECT x.send_no FROM north_star_internal.document_standing_send(t,e,m.entity_id,m.record_id) x) > 0 THEN RETURN true; END IF;
+  SELECT max(s.send_no) INTO last_no FROM platform.open_item_sends s
+    WHERE (s.tenant_id,s.environment_id,s.entity_id,s.record_id)=(t,e,m.entity_id,m.record_id);
+  company_day := north_star_internal.open_item_send_today(t,e,m.company_id);
+  today := coalesce(company_day,(clock_timestamp() AT TIME ZONE 'UTC')::date);
+  INSERT INTO platform.open_item_sends
+    (tenant_id,environment_id,entity_id,record_id,send_no,company_id,sent_on,way,sent_to,recorded_by,recorded_by_name,recorded_on,own_day,invocation_id)
+    VALUES (t,e,m.entity_id,m.record_id,coalesce(last_no,0)+1,m.company_id,today,
+      'email',m.to_address,m.approved_by,m.approved_by_name,today,company_day IS NOT NULL,m.invocation_id);
+  RETURN true; END $$;
+
+-- The emails of documents a page already shows, in its companies, newest
+-- first. The page read each document under the viewer's own rights first.
+CREATE FUNCTION platform.document_emails_of(entity text,companies uuid[],records uuid[])
+RETURNS TABLE (record_id uuid,message_id uuid,email_no integer,outcome text,reason text,approved_on text,approved_by text,
+  file_name text,to_address text,subject text,words text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT m.record_id,m.message_id,m.email_no,coalesce(v.state,'waiting'),v.reason,
+      m.approved_on || CASE WHEN m.own_day THEN '' ELSE ' (UTC)' END,m.approved_by_name,m.file_name,m.to_address,m.subject,m.words
+    FROM platform.document_emails m
+    LEFT JOIN LATERAL (SELECT x.state,x.reason FROM platform.document_email_events x
+      WHERE (x.tenant_id,x.environment_id,x.message_id)=(m.tenant_id,m.environment_id,m.message_id)
+      ORDER BY x.event_no DESC LIMIT 1) v ON true
+    WHERE (m.tenant_id,m.environment_id,m.entity_id)
+        =(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),entity)
+      AND m.company_id = ANY(companies) AND m.record_id = ANY(records)
+    ORDER BY m.record_id,m.email_no DESC $$;
+
+REVOKE ALL ON FUNCTION north_star_internal.document_email_immutable() FROM PUBLIC;
+REVOKE ALL ON FUNCTION north_star_internal.is_email_address(text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION north_star_internal.is_plain_text(text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION north_star_internal.document_email_target(uuid,uuid,uuid,text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION north_star_internal.document_email_document(uuid,uuid,jsonb,uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION north_star_internal.document_email_customer(uuid,uuid,jsonb,uuid,uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION north_star_internal.document_standing_send(uuid,uuid,text,uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION platform.document_email_apply(uuid,uuid,jsonb) FROM PUBLIC;
+REVOKE ALL ON FUNCTION platform.document_email_next(text,integer) FROM PUBLIC;
+REVOKE ALL ON FUNCTION platform.document_email_answer(uuid,uuid,text,text,text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION platform.document_emails_of(text,uuid[],uuid[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.document_email_apply(uuid,uuid,jsonb) TO north_star_runtime;
+GRANT EXECUTE ON FUNCTION platform.document_emails_of(text,uuid[],uuid[]) TO north_star_runtime;
+GRANT EXECUTE ON FUNCTION platform.document_email_next(text,integer) TO north_star_workflow_worker;
+GRANT EXECUTE ON FUNCTION platform.document_email_answer(uuid,uuid,text,text,text) TO north_star_workflow_worker;

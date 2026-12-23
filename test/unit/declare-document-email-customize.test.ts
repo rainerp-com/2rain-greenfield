@@ -50,7 +50,6 @@ import {
 } from '../helpers/open-item-fixture.js';
 
 type Json = Record<string, unknown>;
-type Request = Parameters<customization.DraftingModel['next']>[0];
 const base = JSON.parse(
   readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
 ) as Json;
@@ -353,7 +352,7 @@ test('the builder form and the AI drafter propose the same change', async () => 
   ];
   const model: customization.DraftingModel = {
     modelId: 'scripted',
-    next(_request: Request) {
+    next() {
       const answer = answers[step++];
       return Promise.resolve({
         text: answer ? '' : 'no tool',

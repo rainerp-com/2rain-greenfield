@@ -1773,6 +1773,24 @@
     },
     {
       "schema": "platform",
+      "table": "document_emails",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "document_email_events",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "document_email_queue",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "ledger_scheduled_reversals",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"

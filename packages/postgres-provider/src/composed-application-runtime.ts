@@ -169,6 +169,7 @@ import { chargesSoFar } from './charge-so-far.js';
 import { returnCreditRead } from './docgen-credit.js';
 import { whoHasRead } from './who-has-read.js';
 import { unbilledLinesRead } from './unbilled-lines-read.js';
+import { documentEmailReader } from './document-email.js';
 import { documentSendReader } from './document-send.js';
 import {
   raisedFromRead,
@@ -323,6 +324,8 @@ export interface ComposedApplicationRuntime {
   readonly returnCredit: ReturnType<typeof returnCreditRead>;
   /** MARK-SENT-1: what was recorded about sending an issued document. */
   readonly documentSends: ReturnType<typeof documentSendReader>;
+  /** SEND-MAIL-1: the emails of a document and what became of each. */
+  readonly documentEmails: ReturnType<typeof documentEmailReader>;
   /** REPAIR-EDGES-1: a bill's stored link to its source, read both ways. */
   readonly recordInvoiced: ReturnType<typeof recordInvoicedRead>;
   readonly raisedFrom: ReturnType<typeof raisedFromRead>;
@@ -683,6 +686,7 @@ export async function createComposedApplicationRuntime(
           )) === 'eligible',
       ),
       documentSends: documentSendReader(runtimePool, queryGateway),
+      documentEmails: documentEmailReader(runtimePool, queryGateway),
       recordInvoiced: recordInvoicedRead(
         queryGateway,
         storedInvoiceLinks(runtimePool),

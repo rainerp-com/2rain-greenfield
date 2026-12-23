@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { z } from 'zod';
 
 import {
@@ -6,6 +8,7 @@ import {
 } from './document-email-schema.js';
 import type { DocumentEmail } from './document-email-schema.js';
 import { oneLine, plainWords } from './document-send.js';
+import { sourceTitleFieldId } from './due-again-title.js';
 
 export * from './document-email-schema.js';
 
@@ -15,7 +18,7 @@ export * from './document-email-schema.js';
  * it asks for this one. Provisional; renumbered at integration.
  */
 export const DOCUMENT_EMAIL_OPERATION_READER = 203;
-/** Fixed here and in 0285, which finds the gating action without the suffix. */
+/** Fixed here and in 0272, which finds the gating action without the suffix. */
 export const DOCUMENT_EMAIL_SUFFIX = '.send_email';
 export const DOCUMENT_EMAIL_LABEL = 'Send by email';
 
@@ -41,6 +44,8 @@ export const DocumentEmailBindingSchema = z.strictObject({
   /** The action whose permission this uses. */
   operationId: canonicalId,
   counterpartyEntityId: canonicalId,
+  /** The customer's name, as {customer} and as the page says it. */
+  counterpartyNameFieldId: canonicalId.nullable(),
   stateFieldId: canonicalId,
   /** Every stage it may be sent in. */
   stateIds: z.array(canonicalId).min(1).max(32),
@@ -283,8 +288,22 @@ export function bindDocumentEmails(
           `${type} does not say ${EMAIL_NAMES[missing]}, so the ${what} cannot name {${missing}}.`,
         );
     }
-    const { final: _final, ...said } = email;
-    return { ...said, ...gate, counterpartyEntityId, stateFieldId, names };
+    return {
+      entityId,
+      templateId: email.templateId,
+      customerRelationId: email.customerRelationId,
+      ...(email.addressFieldId === undefined
+        ? {}
+        : { addressFieldId: email.addressFieldId }),
+      subject: email.subject,
+      words: email.words,
+      ...gate,
+      counterpartyEntityId,
+      counterpartyNameFieldId:
+        sourceTitleFieldId(fields, counterpartyEntityId) ?? null,
+      stateFieldId,
+      names,
+    };
   });
 }
 
@@ -311,7 +330,7 @@ export const documentEmailBindings = (
  * One address and nothing else: letters, digits and the ordinary marks, one
  * @, a domain with a dot. No name before it, no list, no quoting, no space, no
  * line break, so a text can never bring a second recipient or a header.
- * 0285 holds the same rule.
+ * 0272 holds the same rule.
  */
 export const EMAIL_ADDRESS_MAXIMUM = 200;
 export const EMAIL_ADDRESS =
@@ -320,7 +339,7 @@ export const isEmailAddress = (value: string): boolean =>
   value.length <= EMAIL_ADDRESS_MAXIMUM && EMAIL_ADDRESS.test(value);
 
 const digest = z.string().regex(/^[0-9a-f]{64}$/u);
-/** Exactly what the person read before saying yes; 0285 compares all of it. */
+/** Exactly what the person read before saying yes; 0272 compares all of it. */
 export const DocumentEmailArguments = z.strictObject({
   to: z.string().refine(isEmailAddress),
   /** The customer's field the address came from; null: the person typed it. */
@@ -331,8 +350,24 @@ export const DocumentEmailArguments = z.strictObject({
   digest,
   /** How many emails of this document there were when the page was made. */
   earlier: z.int().min(0).max(1_000_000),
+  /** The send that stood on it then ("Mark as sent"); 0: none. */
+  standingSend: z.int().min(0).max(1_000_000),
+  /** Which sender the person was told of. */
+  sender: z.string().regex(/^[a-zA-Z]{1,40}$/u),
 });
 export type DocumentEmailArguments = z.infer<typeof DocumentEmailArguments>;
+
+/**
+ * What the confirmation keeps for good instead of address, subject and words:
+ * those stand in the outbox alone. The first two have no line break, so no
+ * other three texts have the same digest. 0272 works it out again.
+ */
+export const emailSaidDigest = (
+  said: Pick<DocumentEmailArguments, 'to' | 'subject' | 'words'>,
+): string =>
+  createHash('sha256')
+    .update(`${said.to}\n${said.subject}\n${said.words}`, 'utf8')
+    .digest('hex');
 
 /** What became of one email. */
 export const EMAIL_OUTCOMES = Object.freeze({
@@ -349,6 +384,10 @@ export type EmailOutcome = keyof typeof EMAIL_OUTCOMES;
 export const EMAIL_REASONS: Readonly<Record<string, string>> = Object.freeze({
   noMailService: 'Not sent: no mail service is set up.',
   refusedByService: 'The mail service refused it.',
+  senderChanged:
+    'It was approved while another mail service, or none, was set up. Send it again if it should go now.',
+  markedSent:
+    'Somebody recorded that it was sent another way after this was approved.',
   documentStage: 'The document was voided or moved to another stage first.',
   documentArchived: 'The document was archived first.',
   documentChanged: 'The document changed first.',
@@ -395,5 +434,11 @@ export const DOCUMENT_EMAIL_REFUSALS: Readonly<Record<string, string>> =
     'openItem.emailAddressChanged':
       'The customer’s email address changed after you opened this page. Start again and read it once more.',
     'openItem.emailEarlier':
-      'Another email of this document was approved after you opened this page. Open the document to see it before you send again.',
+      'Another email of this document was approved, or it was marked as sent, after you opened this page. Open the document to see it before you send again.',
+    'openItem.emailWaiting':
+      'An email of this document is still on its way. Open the document to see what becomes of it before you send another.',
+    'openItem.emailPerson':
+      'Only a person can say yes to an email, on the page that shows it.',
+    'openItem.emailCustomerNotShown':
+      'The customer of this document is not shown to you, so you cannot send it. Ask somebody who may see its customer.',
   });
