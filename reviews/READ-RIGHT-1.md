@@ -1,77 +1,64 @@
-Verdict: REVISE
-aa7f039e73563af02022917a671bdf8360995d46
+Verdict: ACCEPT
+a7ec7c18e20db23070acab1556a834eefccc2704
 
-READ-RIGHT-1, round 2 (round 1: READ-RIGHT-1.r1.md). Own commits after 68e2f6c6f, and the merge of BATCH-260 6164924a7.
-Both defects of round 1 are repaired. One defect is left, in the one compiler check that stayed.
-
-## Blocking defect
-1. A company whose live changes once named an approver who may not read the record can never change its application
-   again, also after the role was given the read.
-   Where: packages/compiler/src/move-approvals.ts:178-210 (namedApproverProblem), asked at compiler.ts:1008.
-   It is true that no page load asks it. But every save in Customize first builds ALL recorded live changes again,
-   step by step, with today's compiler: customization-service.ts:3312 (#draft) -> #reproduce (6406) -> #compile ->
-   sandbox-chain.ts. The recorded step that named the approver is now refused, so #reproduce throws (6502-6506)
-   before it looks at the new change. The same call stands before a review and an approval (3993, 4659, 5346) and
-   before a platform upgrade (1743). The step cache does not help: it is empty after the install.
-   Shown with the packet's own Visit, seven changes through Customize: 1 the Visit, 2 its calendar, 3 "edits of
-   lines need an approval", 4 a role Dispatcher (approve and bookings, not read), 5 Dispatcher named as approver,
-   6 the read added to Dispatcher, 7 a field. The base (6164924a7) compiles all seven. This code:
-   - live at 5: the chain is refused at change 5. So "add the read to the role" cannot be saved, although change 6
-     by itself, on the stored step 5, compiles to the recorded root.
-   - live at 6 or 7: refused at change 5 too, although the live design is right and nobody lacks anything.
-   What the owner reads: CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE, "the compiler refused the customized application".
-   The useful sentence ("Add it to the role first") is dropped at 6502-6506, and could not be followed anyway.
-   The only way back is to roll back the latest change, if the naming was the latest.
-   So claim 7 of the record ("stops the next publish until the role has it") is not true: it stops all of them.
-   Fix: hold only what is being saved NOW to the new rule, never what is recorded. For example: compile keeps the
-   base's acceptance (a role that holds what the old check asked, or the new read, compiles), and #draft and the
-   form ask the new rule of the resulting design and say its sentence. Bytes do not move either way.
-   Test that would catch it: these seven changes with their roots stored from the base; `compileChain` of
-   sandbox-chain.ts gives every root back; saving change 6 on live 5 is accepted; naming such a role in a NEW change
-   is still refused, in words; any other change on live 5 says what to add. One control that puts the check back.
-   The test "only what saves a design asks..." looks at who calls the compiler, not at #reproduce: correct it.
+READ-RIGHT-1, round 3 (rounds 1 and 2: READ-RIGHT-1.r1.md, READ-RIGHT-1.r2.md). Own commits 9ddbbba3e, 8446e249d and
+a7ec7c18e, and the merges c1c77e456 and d8a1e5bca of packet/BATCH-260. No blocking defect.
 
 ## The questions
-1. The five picks have the base's blob, byte for byte (same git blob at d391197d1, 6164924a7 and aa7f039e7). No other
-   changed function is compared with a stored release: recordReadQuery is called only by move-approvals, the draft
-   form, and at run time (approvals, charge so far, labels, assistant, a guard's title). Own runs, both directions:
-   a booked Visit as cost object is admitted base -> packet, packet -> base, and the release I stored in round 1
-   opens. Bytes are equal but for the random view IDs. Steps 1 to 4 and step 6 of the chain above have equal roots.
-2. Load, activation, rollback, registration and release verification do not compile and do not ask it. Pages open,
-   and the Customize page too. The next save: see the defect.
-3. stored-release-reads.test.ts catches a new pick by somebody who does not know the packet, in all five engines, for
-   a booked type and for the customer; its first test proves that the designs meet a second query. The fixture is
-   honest: I made it again with the code of 6164924a7 (no packet code), and with this code; all four designs have the
-   same root, reads and changes as the committed file. Two weak points, not blocking:
-   - The upkeep text is wrong. "Run it on the commit BEFORE that change" stores the old root again, so the root test
-     stays red after the change. Right: after a purposeful change run it on the NEW commit and accept only `releaseRoot`
-     (and `chain`); a line of `reads` may change only behind a reader rung. As soon as the shipped application changes,
-     the roots are not compared at all, only a diagnostic says so: say "make it again in that batch".
-   - refusedAtLoad copies the loader's three comparisons by hand; a fourth in the loader is not seen.
-4. Sentences: the author's own read is asked for every type a sentence names, a type without an answer is not named,
-   and the control bites. "Ask the assistant in Customize to take the approval off" exists and is tested.
-   "Add it to the role first" is a true way out only after the fix above.
-5. The merge lost nothing: for every source and test file the packet's change against its old base equals its change
-   against 6164924a7; only ci.yml and package.json differ, as they must. Six controls, genuine by reading; each
-   original stands exactly once, also in the 163 manifests that touch the packet's files.
-6. Joining 260 now instead of 261: no reason against it once the defect is fixed. Trial merges with today's 260
-   (a6a467094), RETURN-CREDIT-1, SERVICE-DUE-1, FREIGHT-COST-1 and TOTALS-SHOWN-1 conflict only in ci.yml,
-   package.json and reachability-producers.ts. PART-FOR-JOB-1 and TOTALS-SHOWN-1 are already in 260.
+1. The defect of round 2 is repaired.
+   - My own seven changes, stored with the roots of 6164924a7: this code gives all seven roots back, also when only
+     five or six are live. Adding the read on the stored fifth compiles to its recorded root.
+   - The packet's own fixture is honest: the code of 84079231a (before the packet) makes the same seven changes and
+     the same seven roots.
+   - The compiler accepts everything it accepted: 192 cases (three approvals: line edits, an action, an action with a
+     linked step; each combination of six rights of the named role), old code against new code. None goes from
+     accepted to refused. Four go the other way: the read without the bookings right, as intended.
+   - A new wrong naming is refused where it is saved. The form, the assistant, the raw draft and the signed-in Builder
+     all end in `#draft` of customization-service.ts, the only place that writes a recorded change; the check stands
+     there, and once more in the form's preview.
+   - Not held to the read: rolling back to a release with such a naming, a platform upgrade that replays it, and a
+     draft saved before the install (the record says the last). Right by the ruling: they bring back what is recorded.
+     Sight and approval stay refused at the moment of use, so nobody approves more. There is no other import: a
+     starter has to go through a draft, and is then held to it.
+2. Against the live design (run on the packet's fixture):
+   - Name the role and give it the read in one change, in either order: accepted.
+   - Take the read from a role that a live action names: refused, with the sentence that names role, record type and
+     right. "Add it to the role first" reads a little odd there; the other half, "or name another role", helps.
+   - Live and wrong already: approval off, the read added, any other change: accepted. A second wrong role: refused.
+     The same role on a further action: refused, because that naming is new.
+   - Taking the bookings right as well from the wrong role is refused by the compiler, as before the packet.
+3. A recorded approver who may not read:
+   - the approver sees no values and no Approve, reads why, who can change it, and that the request waits; can decline;
+   - the owner reads role, type and right to add on "Approval of a move", if they may read the type; Record approvals
+     shows the owner nothing special, because a person holds the role;
+   - the waiting person still reads "Waiting for <name> to approve", a person who cannot. Older than this round and
+     not wrong about who must act, but the record no longer says it. Note 1.
+4. The upkeep text is right now: the NEW commit, only `shipped`, `releaseRoot` and `chain` lines. The test asks the
+   real registration and the real loader over a pool in memory, and one test proves that this path refuses another
+   stored read for cost objects, fills and rules. The line in the kernel map is true, names the pattern and the test,
+   and is one row.
+5. The merges lost nothing: every file the packet changed has the same own change before and after; only ci.yml and
+   package.json differ in the first. PART-FOR-JOB-1 and TOTALS-SHOWN-1 bring no new pick of a query; the one new "get"
+   (totals of a list) names its query by ID. Both new controls are genuine by reading. All 5800 originals of all
+   manifests stand exactly once.
+
+## Notes, not blocking
+1. Record: say again that the page names a person as the one who is waited for although they may not read.
+2. The two lines on `read-right-named-approver` still say "accepted at compile"; it is now the check of the saved
+   change. The compiler accepts that role on purpose.
+3. The record still holds the placeholder "@@CTRL@@", and its "Gates" were run on an older merge. Fill both from the
+   last runs, with `recorded-approver` and the 8 controls.
+4. The unit test pins which FILES call `newNamedApproverProblem`. A second way to save a change, which does not go
+   through `#draft`, would not be seen by it. There is none today.
 
 ## Join notes the record lacks
-- FREIGHT-COST-1, 0260_stock_cost_additions.sql, stock_cost_reads: "may read" is ANY granted plain get of the type.
-  On a booked record type the bookings right shows its name and number there. Its own packet or the join asks the
-  query that the create reads back. This is the one new place that gives sight by the wrong right.
-- STEPS-1, surface-composition.ts stepDraftPages: takes the first record page of the drafted type, under the viewer's
-  own right. Gives no sight; at worst too strict. Conflict in runtime approval-linked-step.ts as the record says.
-- BOOKING-EDGES-1, GREEN-TAG-1, FACTS-1: booking-task.ts still takes the first plain get (the record names it).
-- INVOICE-WORDS-1: no new pick; its many conflicts come from 260, not from this packet.
-- RETURN-CREDIT-1, SERVICE-DUE-1, PART-FOR-JOB-1, TOTALS-SHOWN-1: no new pick by position or spelling.
-- A packet that makes any compile check STRICTER has the defect above. Worth a line in the kernel map.
+- FREIGHT-COST-1: my note of round 2 is already answered on its branch: stock_cost_reads (now in 0261) asks the query
+  the type's create reads back. The SQL rule stands twice then; name it in the record's list of SQL places.
+- STEPS-1 does not touch move-approvals.ts. `approverReads` and `earlierReads` both go through every linked move of an
+  action, so a named approver of a list must read each linked type. The list is new in that packet, so this is free.
+- BOOKING-EDGES-1, GREEN-TAG-1, FACTS-1: any new refusal of theirs in a compile check falls under the general rule too.
 
 ## Not verified
-- No PostgreSQL, browser or control was run. The packet's two unit files pass here, 18 of 18.
-- The defect was run on the real chain compiler (compileChain) with a chain stored by the base; the service's way to
-  it was read, not played on PostgreSQL. The same for a platform upgrade.
-- stored-release-reads.test.ts passes 6 of 6 on my text joins with BATCH-260 a6a467094 and with RETURN-CREDIT-1; it was not
-  run on the joins with SERVICE-DUE-1 and FREIGHT-COST-1. No join was type checked or built.
+- No PostgreSQL, browser or control was run. `recorded-approver` (service and platform upgrade) was read, not played.
+- Run here without a database: record-read-query.test.ts 12 of 12, stored-release-reads.test.ts 9 of 9.
+- The sentence for a waiting person and the owner's page were read in the code.
