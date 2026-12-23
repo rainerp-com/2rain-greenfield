@@ -1,7 +1,7 @@
 # BILL-TAKEN-1 — An order is billed for what its slips took, once
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by batch 261; that run and what followed it: BATCH-261.md)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51420974503
 Branch `packet/BILL-TAKEN-1`; `packet/BATCH-253` 3fe4ec9f6, `claude/older-controls-254`, `packet/TAKE-QUANTITY-1` 650485b10, `packet/PRICED-SUPPLY-1` 9c40a591b, `packet/HOURS-TO-BILL-1` ddcaf5c02 `packet/BATCH-254` 66bd5ac12 and `packet/BATCH-256` e785aab0c merged. Review rounds 1 (26e97e289), 2 (0f92dfe00), 3 (dd8bdb246) and 4 (affa2c49d), all REVISE, are answered. Critical: migration, money. No workflow dispatched, no dependency added.
 
 **Exists.** "Bill lines" bills one stored amount per order line, whatever left stock (`docgen-bill.ts`); one unchangeable movement per slip line, a return with the opposite sign (0099/0100). **Missing.** Nothing tied a bill to a slip: an order that shipped 7 of 10 was billed 50.00 or typed by hand, and could be billed again.
