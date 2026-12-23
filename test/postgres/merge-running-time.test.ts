@@ -486,8 +486,10 @@ test('a hire closed on day 20 of its first 28 days, with its unit out, is named 
   const [old, kept] = [await party('Alder'), await party('Alder Ltd')];
   const on = await hire('days28', old, -20, 10);
   await on.book();
-  await on.handOver();
+  // Closing refuses while a unit is out (HAS-NOW-1); handed over afterwards,
+  // or closed before that rule, a closed hire still has one.
   await on.close();
+  await on.handOver();
   assert.deepEqual(
     await inTheWay(old, kept),
     [{ record: on.recordId, why: [['out'], ['runs', day(8)]] }],
@@ -531,8 +533,10 @@ for (const [kind, name, next] of [
     const [old, kept] = [await party(kind), await party(kind + ' Ltd')];
     const on = await hire(kind, old, -20, 10);
     await on.book();
-    await on.handOver();
+    // Closing refuses while a unit is out (HAS-NOW-1); handed over afterwards,
+    // or closed before that rule, a closed hire still has one.
     await on.close();
+    await on.handOver();
     // Every period that has ended is billed; the running one is not.
     if (kind === 'days7') {
       await on.generate();
