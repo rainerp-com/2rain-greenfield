@@ -1,6 +1,6 @@
 # MANY-MAKERS-1 — A second button from one kind of record to another, and one press for all linked records
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+Status: IN PROGRESS (code accepted; gates and controls are running)
 CI tier: pending full
 Branch `packet/MANY-MAKERS-1` from `packet/BATCH-263` (088454c48). Critical by content: money when the target is a bill, and the once-store of raised records. Released from the hold by the owner on 2026-12-23 for exactly these two gaps.
 Two trades: a repair shop (a job bills its hours and its other costs), a project business (a project makes a job for every phase). Also a dealer (one order for goods, one for outside work). No industry word is in the code.

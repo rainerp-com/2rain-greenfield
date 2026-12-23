@@ -250,7 +250,7 @@
         {
           "file": "test/postgres/many-makers-linked.test.ts",
           "name": "the same press again answers with what it made",
-          "expected": "."
+          "expected": "Cannot read properties of undefined \\(reading 'recordId'\\)"
         }
       ]
     },
