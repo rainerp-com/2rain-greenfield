@@ -200,7 +200,7 @@
         },
         {
           "file": "test/postgres/ready-to-bill.test.ts",
-          "name": "INVOICE-WORDS-1: corrected words are no change of a draft",
+          "name": "INVOICE-WORDS-1: corrected words are no change of a draft: the list bills on, and keeps them",
           "expected": "Not billed from here"
         }
       ]
