@@ -1,7 +1,7 @@
 Verdict: REVISE
-87e04df0ad816f0adcc700d414f03f657a78831d
+d48884b07c1c4c3ee7e8ad4ca742cfe4ed4ec364
 
-STEPS-2: a list of steps may set a field, take a slip and issue an invoice. Read: this packet's own seven commits, against 37eb453c7b. Read only; a few pure functions were run, no database and no browser.
+STEPS-2: a list of steps may set a field, take a slip and issue an invoice. Read: this packet's own eight commits, against 37eb453c7b. The main reading was at 87e04df0a; the last commit (d48884b07, only the name `fieldId` for taking a field step off) was read as a difference and changes nothing below. Read only; a few pure functions were run, no database and no browser.
 The core is sound: one transaction, one yes, exact figures. Two blocking defects, both in what the person is told. Neither changes an engine, a posting or a lock.
 
 ## Blocking
