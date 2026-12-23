@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 
 import { submitCompositionAction } from '../../apps/web/src/surface-composition.js';
 import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
+import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/index.js';
 import type { RecordInvoiced } from '../../packages/canonical-model/src/record-invoiced.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
@@ -174,7 +175,9 @@ export async function timeBillingWorld(
     });
   const issue = async (invoice: string, total: string, document = BILL) => {
     const { rows } = await admin.query<{ day: string }>(
-      'SELECT current_date::text AS day',
+      // The company's day: in its evening the UTC day is already tomorrow.
+      'SELECT (current_timestamp AT TIME ZONE $1)::date::text AS day',
+      [COMPOSED_APPLICATION_INVENTORY_SCOPE.timeZone],
     );
     const dated = await invoke(`${document}_update`, {
       recordId: invoice,
