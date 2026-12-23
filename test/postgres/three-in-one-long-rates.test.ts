@@ -1,4 +1,4 @@
-// postgres-suite: postgres-234 (estimate 255 s)
+// postgres-suite: postgres-257 (estimate 255 s)
 /**
  * THREE-IN-ONE-1, what a long rental costs: agreed for two days and brought
  * back after nine, and three weeks, which cost the month and not three weeks.
