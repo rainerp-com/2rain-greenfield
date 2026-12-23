@@ -1,53 +1,31 @@
-Verdict: REVISE
-77d69a1bd0af96123325a94ac99c81bc0b750484
+Verdict: ACCEPT
+ce4839ec13972014c27437eb6b7c48db34d974ea
 
-Independent review, first round. Base packet/TOTALS-KEPT-1 at 41dcffd8d (accepted); only the twelve commits after it were judged. One blocking defect, in one function. The rest holds.
+Short read, second round. Judged: the packet's own five commits after 77d69a1bd, and by meaning its three merges of packet/BATCH-260 (268e7498c, 14418ac39, ac019821d). No blocking defect. Round 1 is kept as TOTALS-SHOWN-1.r1.md.
 
-## Blocking
-
-**B1. A total of totals loses its currency, and a percent over one is shown as money.**
-`apps/web/src/field-value-format.ts`, `measuresOfTotals` (and `PinnedTotals`), used by `displayFieldValue` on the record page and by `listTotals` in the list.
-The function finds the measure of a total from `aggregandFieldId`. A compiled total of totals has no such key: the compiler puts the inner total in `aggregandTotal` "in place of `aggregandFieldId`" (`line-totals.ts`, `CompiledRollup`). So every total of totals is taken for a plain number, and every formula that reads one is judged on that.
-Compiled and shown here with the packet's own functions. Work order with linked Visits, each Visit with Materials in fixed CAD; "All material" = sum of the visits' material totals; "Fees" = sum of the visits' fee in CAD:
-
-| Value | Stored | Shown now | Should be |
-|---|---|---|---|
-| Material cost (visit) | 12345.00 | 12,345.00 CAD | the same |
-| All material (order) | 12345.00 | **12345.00** | 12,345.00 CAD |
-| Fee share = Fees / All material | 0.50 | **0.50 CAD** | 0.50 |
-| Fee percent (form "Divide one value by another", "Show as a percent") | 50.00 | **50.00 CAD** | 50.00 |
-
-The division form offers "All material" as an amount in CAD and drafts exactly this formula with both boxes ticked. Before this packet the same value read "50.00". So an owner who asks for "fees as a percent of material" reads fifty dollars, on the page and in every row of the list, and nothing says it is wrong. It breaks claim 4 ("A count or a ratio has none") and the brief ("money ... in the record's currency as other money"). "Total of totals" is a documented use (project cost = sum of phase costs).
-*Fix:* give `PinnedTotals.rollups` the key `aggregandTotal` and work out its measure the same way (a count, or clocked time, inside is a number; else the measure of ITS aggregand). An inner amount whose currency is a stored field of another record must keep showing no code, never one of this record's.
-*Test:* on a COMPILED design, not a hand-made object (the present unit test passes only `aggregandFieldId`, which is why it is green): total of totals in CAD, its share and its percent, on the page and in the list; an outer sum over an inner count; a formula adding the two. Add an expected-red control that ignores `aggregandTotal`.
-
-## What was asked, and what I found
-1. **Old changes keep their bytes: yes.** Without `showOn` nothing is placed. `show` later gives the same design as placing at first. Unknown key, `totals` naming a plain column, an unknown column or one column twice, `total` on a page column, a total column without the key, a default sort by a total, 50 rows: all refused here. The compiler sets the rung and the release repository refuses a lower one.
-2. **One placing function: no kind moved.** I replayed 5 generated histories, 239 changes, through the base and the tip: fields of eight types, date-times, addresses, links, line fields, line links, line table, stages, owner arrangements of page and forms, own and built-in types, a list past 16 and a page past 48 values, plus the "formerly query-only" field in six cases. Canonical digest equal after every step, refusals too.
-3. **The figure in the list** comes from the record type's own get, after paging, with the list's company choice. Sorting (list, default, saved view), filtering, export, Today's previews, counts and the assistant's list do not carry it. Withheld gives no column and one line. Several companies give "Choose one company", no figure.
-4. **Reads:** one get a row, however many totals; page size is held at 25 by the model, and the address cannot raise it. A total of totals is inside the one statement. Clocked time is not: each such total of the TYPE, shown in the list or not, costs one more call and two role switches a row (four of them: 100 calls a page). Not blocking; say it in the record.
-5. **Asked once when withheld: safe.** The policy decides on person, permission and company, never on the record id, and all rows are asked with the same companies. Clocked time, the one kind decided per record, is excluded (`byRecord`). No row can hide or show another's figure.
-6. **The approver's text** says where the total stands after the change, also after hiding it, a stage column pushing it out, and a full list (it then names the page only). See notes.
+## The five questions
+1. **B1 is cured at the cause.** `measuresOfTotals` now follows `aggregandTotal`. The compiler allows exactly one total inside another, adds fixed currencies only there, and the reader refuses a deeper one, so there is no further depth to lose. Checked on a compiled design of my own, read through `displayFieldValue` over an issued view: 11 totals (sum and largest over a sum, sum over a largest, over a count, over plain numbers, over kilograms, in CAD and in USD) and 17 formulas (amount per kg, per visit, kg over kg, percent, percent of an amount, times a number on either side, greatest, if/else with a plain 0, rounding, formulas over formulas). All 28 right. The same 28 stay right when the summed field is taken off its own page. Eight mixtures (CAD with USD added, compared, divided or nested; money with kg or with a count; money times money; count over money) are refused before a release exists.
+2. **Only the totals shown: no figure goes missing.** On that design `totalsRead` gives, for each of 19 formulas and 11 totals, exactly what they read through every formula between, also where a formula's name sorts before the ones it reads and where the value stands only in an if-condition. The columns come from the chosen saved view, so a view that shows other totals asks for those. A stage total is an ordinary total with a filter and is asked for by its own field. Nothing is remembered between reads, so nothing can be stale. Whether clocked time decides row by row is now judged on the totals that are read: right.
+3. **"not shown to you" on the page.** An empty figure is not named as withheld and shows a dash; a failed read still fails the whole block of fields. One case is not quite true: a formula over a roll-up of clocked time is also withheld when a linked record is in another company or in none. Then nobody can see it, not only this person. The list says the same words, and no figure is given away. Not blocking.
+4. **The merges lost nothing.** The code of the tip differs from BATCH-260 by the packet's own lines and the number 187, and by nothing else (compared line by line). By hand only shared lists, shards, the rung and tests changed; the TOTALS-KEPT-1 test, the BATCH-260 control and the bill-stages test have the batch's newer text. COST-HIDDEN-1's check stands before a total is authorized. All 13 `original` texts occur exactly once; the six new changes each remove what their claim names.
+5. Join notes, below.
 
 ## Not blocking
-- When a later change takes a total out of the list only, the text says "stands on the page" and does not say "no longer in the list".
-- "in the list" is not true for saved views that name their own columns: they keep them.
-- Arrange columns with the total first and the title hidden makes the total the title: applied, then refused by the model in a builder's sentence.
-- Hiding a total from the list leaves the page at 25 rows.
-- The page says "open clocks are not counted" beside clocked time and "Hidden"; the list says neither.
-- The model admits two list columns with one total, and a column with both `charge` and `total` skips the check of `total` (read from the code; Customize cannot make either).
-- A total cannot be taken off the record page again; no change kind does it.
-- Older than this packet, seen on the base too: on an arranged page, adding a line table or stages is refused ("protected block bindings differ").
+- **A list row reads more than totals.** The record's own get, asked in one company, also reads the stock facts of the document and, where the type is a cost object, its profit and loss and its labour cost, once per row and unused (`module-runtime-interpreter.ts`, `recordFactReader`). `onlyTotals` does not leave that out, and a failure there makes the row say "This total cannot be shown now." The measured 0.4 s was for a plain order type. Measure a list of jobs that are cost objects.
+- The record's "Rung 187 as ruled, so that nobody has to move it" is true of this packet only, not of those that join after it.
 
-## Controls
-All seven names occur once and remove what they say; the moved `link-later-places-in-arranged-layouts` keeps its mutation. Missing: the release repository's own floor check (`SHOWN_TOTAL_READER_MISMATCH`) has no test and no control, although claim 5 rests on it; and B1.
-
-## Join notes for BATCH-261
-- **Rung 175 is a trap.** It stands above BATCH-260 (highest 173), but SERVICE-DUE-1 takes 179 and STEPS-1 takes 186. If either is joined first, `SHOWN_TOTAL_SURFACE_READER` must go above the highest number then joined; equal numbers are found, one that is only too low is not. GREEN-TAG-1 and BOOKING-EDGES-1 still carry numbers in the 140s.
-- **SERVICE-DUE-1 conflicts in `component-registry.ts`** at the call of `renderDeclaredList`, which it re-indented. Taking its side compiles and is wrong without a word: it passes `charged.list`, `charged.records`, `charged.refusal`. Keep `totalled.list`, `totalled.records`, `totalled.missing` and `totalled.note`, or a person without the right sees a column of dashes and no line.
-- **COST-HIDDEN-1 (in 259 and 260)** merges in the code files without conflict. A total over an item cost is withheld by its own check in `authorizeRollups` and arrives in `withheldFieldIds`, which the list reads: right by reading. But `itemCostFieldIds` holds the costs, not totals over them, so the page says "Unavailable" and the list "not shown to you". Run one such total for a person without the right, on page, list and CSV.
-- GREEN-TAG-1, BOOKING-EDGES-1: many conflicts from older bases, none in the placing files; both change `surface-composition.ts` of the model elsewhere. STEPS-1 and BILL-LINES-STAGE-1: lists and shards only. None adds its own `push` onto a page or list; a later one must call `placeAddedField`.
-- With BATCH-260 the text conflicts are `ci.yml`, `package.json`, `run-matrix.sh`, `golden-renders.json`, `reachability-producers.ts`: regenerate, never pick a side. Shard 266 is also claimed by SERVICE-DUE-1 and BILL-LINES-STAGE-1.
+## Join notes the record lacks
+- **Everything that joins after 187 goes above it, lower numbers included.** The next free one is 188. The runtime admits the highest number of a family, so a later SURFACE reader below 187 is a silent hole: a runtime that has this packet and not the later one would open its releases. Surface readers in this danger: RETURN-CREDIT-1 `DOCGEN_CREDIT` 175 and `DOCGEN_TAKEN` 176; BOOKING-EDGES-1 `BOOKING_PERIOD` 176, which FACTS-1 carries as 163 and GREEN-TAG-1 as 147. (`BILLING_LINE_WORDS`, 145 on GREEN-TAG-1, is already joined as 149: keep that.)
+- **The operation readers go above it too, by the ruling:** RETURN-CREDIT-1 174; SERVICE-DUE-1 179; FREIGHT-COST-1 170; PART-FOR-JOB-1 164; FACTS-1 174, 183, 184, 185; GREEN-TAG-1 147 to 149; BOOKING-EDGES-1 177, 178; STEPS-1 186 (its 173 is ONE-DOOR-1's own, already joined). `scripts/renumber-rungs.mjs` looks at one family at a time: it will move the surface ones and may leave an operation one below 187, so set those by hand. If this packet joins last instead, 187 stays only while nothing joined is above it.
+- **Shard 270 is taken** by SERVICE-DUE-1 and PART-FOR-JOB-1 as well; RETURN-CREDIT-1 starts at 271. Give both `totals-shown` files one number and regenerate.
+- **SERVICE-DUE-1**, at `renderDeclaredList`: beside the four `totalled` values, keep its own `dueListLink(context)`, and the refusal that asks `charged.refusal` first and `totalled.missing` second. Taking either side whole loses one of them. Its rules read stored fields only; it needs nothing else from here.
+- **RETURN-CREDIT-1**: no conflict in the code; lists and shards only.
+- **FREIGHT-COST-1**: one conflict in `surface-composition.ts` (the prepared step), not at a total. It adds costs to stock, so run one total over an item cost again for a person without the right.
+- **PART-FOR-JOB-1**: `component-registry.ts`, `surface-runtime.ts` and `ai-draft-kinds.ts` conflict where BILL-LINES-STAGE-1 and it add neighbouring lines: keep both.
+- **GREEN-TAG-1, FACTS-1**: their many conflicts are with 259 and 260, none at a total. In `surface-composition.ts` keep the import of `itemCostFieldIds` and of `isTotal`: GREEN-TAG-1's and FACTS-1's side of that import block has neither the first nor any use of it.
+- **STEPS-1**: `render.ts` conflicts in its imports only; the sentences on a lost place are further down and merge.
+- None of these eight branches puts a column on a page or a list by itself, and none breaks one of the 13 originals on the merged text.
+- Designs in their tests that hold a total get one more sentence in the approver's text; a test that compares that text whole goes red, which is right.
 
 ## Not verified
-No database, browser, typecheck or full suite was run; `test/unit/totals-shown.test.ts` 10/0 here. The clicked journey, 0.4 s for a page, and the seven reds are the lane's word. The merged tree with 260 was read, not compiled. The record says plainly that a signed-in Builder cannot yet send a total for review (needs a migration): that is an owner-visible gap, not a defect of this diff.
+No database, browser, typecheck or full suite. Run here: `totals-shown.test.ts` 13/0 and `reader-rung-registry.test.ts` 4/0. The new release-repository test needs the git history, which my copy does not have: read, not run. The reds of the controls, the two PostgreSQL files and the clicks are the lane's word. The merges with the eight other branches were made as text only, not compiled.
