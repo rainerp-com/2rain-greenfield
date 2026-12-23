@@ -55,3 +55,6 @@ Each joins only with a JOIN NOW line here.
 ## From batch 259's join review: DO THIS ONE REPAIR in 260 (small, money)
 **A cancelled contract that was billed too much merges away silently.** 2,400.00 issued, the unit comes back early so only 1,000.00 is due, then "Cancel contract": the merge says nothing is owed, while the same hire in Closed blocks with "has to be credited". In `leftOpen` (`charge-so-far.ts`): when a stopped record has an issued charge that was not released, ask again with `anyStage: true` and pass on its `overBilled` as a credit still to give. A billing limit that the program cannot read stays "unknown" and blocks. Red first; one control; the ordinary cancelled contract with nothing issued still merges.
 Also look at: a fixed amount inside the same price rule hidden when a unit comes back before the agreed start (reviews/BATCH-259.md, small point 4); if it is real, say it, do not hide it.
+
+## SERVICE-DUE-1 brings itself onto packet/BATCH-260 (its lane runs round 4)
+Do not join it before its JOIN NOW line. When it comes it already contains your tip of that moment. Every OPERATION rung joined after it stands above its own; if RETURN-CREDIT-1, INVOICE-WORDS-1, FREIGHT-COST-1 or PART-FOR-JOB-1 joins first, its rung moves up instead.
