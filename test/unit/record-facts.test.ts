@@ -8,9 +8,10 @@ import { createHash } from 'node:crypto';
 import test from 'node:test';
 
 import {
-  recordFactForms,
-  recordFactSubmission,
-} from '../../apps/web/src/record-fact-forms.js';
+  ownWorkForms,
+  ownWorkSubmission,
+} from '../../apps/web/src/customize-screen.js';
+import { recordFactSubmission } from '../../apps/web/src/record-fact-forms.js';
 import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
 import {
   compiledMoveConditions,
@@ -154,7 +155,7 @@ test('a release carries both new facts whole, on its own reader rung', () => {
 test('the form and the assistant draft the same two rules', async () => {
   const of = (type: string) =>
     targets.guardMoves!.find((t) => t.entityId === entity(type))!;
-  const html = recordFactForms(of(job), '').join('');
+  const html = ownWorkForms(of(job)).join('');
   assert.match(html, /Jobs waits for every Visits record/u);
   assert.match(html, /named only to a person who may read them/u);
   const same = async (
@@ -163,7 +164,17 @@ test('the form and the assistant draft the same two rules', async () => {
     chosen: Row,
   ) => {
     const target = targets.guardMoves!.find((t) => t.entityId === rule.entity)!;
-    assert.deepEqual(recordFactSubmission(target, form), rule.requires);
+    assert.deepEqual(ownWorkSubmission(target, form as never), rule.requires);
+    const drawn = ownWorkForms(target).join('');
+    for (const [name, value] of Object.entries(form))
+      assert.ok(
+        drawn.includes(
+          value === 'on'
+            ? `name="${name}"`
+            : `name="${name}" value="${String(value)}"`,
+        ),
+        `no form offers ${name}`,
+      );
     const drafted = await assistant({
       kind: 'guardMove',
       entity: rule.entity,
