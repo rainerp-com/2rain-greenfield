@@ -1,0 +1,204 @@
+{
+  "version": 1,
+  "packet": "FACTS-1",
+  "entries": [
+    {
+      "name": "facts-open-visit-lets-go",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "claim": "A job does not close while a record that links to it is unfinished: were the unmet ones not looked for, it would close with work open.",
+      "original": "  const unmet = rows.filter((row) => !condition.stateIds.includes(row.state));\n",
+      "replacement": "  const unmet = rows.filter((row) => !row.state);\n",
+      "test": {
+        "files": ["test/postgres/record-facts-linked.test.ts"],
+        "namePattern": "a job with an open visit does not close; it does when every visit is finished"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-facts-linked.test.ts",
+          "name": "a job with an open visit does not close; it does when every visit is finished",
+          "expected": "the job closed while one visit is still open"
+        }
+      ]
+    },
+    {
+      "name": "facts-reopened-at-the-same-moment",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "claim": "A visit another connection is reopening is waited for: without the locks the job would close on what the visit said before.",
+      "original": "  const locks = condition.otherwise === 'refuse';\n",
+      "replacement": "  const locks = condition.otherwise !== 'refuse';\n",
+      "test": {
+        "files": ["test/postgres/record-facts-linked.test.ts"],
+        "namePattern": "a visit reopened, or added, at the same moment does not slip past the rule"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-facts-linked.test.ts",
+          "name": "a visit reopened, or added, at the same moment does not slip past the rule",
+          "expected": "the job closed while its visit was being reopened"
+        }
+      ]
+    },
+    {
+      "name": "facts-added-at-the-same-moment",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "claim": "A visit another connection is adding cannot be seen yet; only the lock on the job itself finds it.",
+      "original": "    if (locks)\n      await client.query(",
+      "replacement": "    if (locks && !given.recordId)\n      await client.query(",
+      "test": {
+        "files": ["test/postgres/record-facts-linked.test.ts"],
+        "namePattern": "a visit reopened, or added, at the same moment does not slip past the rule"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-facts-linked.test.ts",
+          "name": "a visit reopened, or added, at the same moment does not slip past the rule",
+          "expected": "the job closed while a visit was being added to it"
+        }
+      ]
+    },
+    {
+      "name": "facts-hidden-visit-named",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "claim": "Names and stages of the records that link here are told only to a person who may read them.",
+      "original": "    !names.mayRead(condition.readQueryId) ||\n    unmet.some(",
+      "replacement": "    unmet.some(",
+      "test": {
+        "files": ["test/postgres/record-facts-linked.test.ts"],
+        "namePattern": "who may not read the visits is told no name, number, stage or type"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-facts-linked.test.ts",
+          "name": "who may not read the visits is told no name, number, stage or type",
+          "expected": "a visit was told to a person who may not read visits"
+        }
+      ]
+    },
+    {
+      "name": "facts-hidden-figure-told",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "claim": "What is not taken from stock is a figure of the lines and slips: a person without those reads is told that something waits, not how much.",
+      "original": "  return figure && held(figure)\n",
+      "replacement": "  return figure\n",
+      "test": {
+        "files": ["test/postgres/record-facts.test.ts"],
+        "namePattern": "what a repair still waits for is told in figures and names only to who may read them"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-facts.test.ts",
+          "name": "what a repair still waits for is told in figures and names only to who may read them",
+          "expected": "a figure was told without"
+        }
+      ]
+    },
+    {
+      "name": "facts-hidden-item-named",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "claim": "An item is named only to a person who may read items.",
+      "original": "  const mayName = held(item);\n",
+      "replacement": "  const mayName = item.length > 0;\n",
+      "test": {
+        "files": ["test/postgres/record-facts.test.ts"],
+        "namePattern": "what a repair still waits for is told in figures and names only to who may read them"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-facts.test.ts",
+          "name": "what a repair still waits for is told in figures and names only to who may read them",
+          "expected": "an item was named to a person who may not read items"
+        }
+      ]
+    },
+    {
+      "name": "facts-hidden-line-named",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "claim": "Which line has which answer is told only to a person who may read the lines.",
+      "original": "  if (!names.mayRead(condition.readQueryId))\n    return MOVE_CONDITION_SENTENCES.linesHidden(",
+      "replacement": "  if (!condition.readQueryId)\n    return MOVE_CONDITION_SENTENCES.linesHidden(",
+      "test": {
+        "files": ["test/postgres/record-facts.test.ts"],
+        "namePattern": "what a repair still waits for is told in figures and names only to who may read them"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-facts.test.ts",
+          "name": "what a repair still waits for is told in figures and names only to who may read them",
+          "expected": "a line’s answer was told"
+        }
+      ]
+    },
+    {
+      "name": "facts-order-closes-short",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "claim": "An order does not close while a line has something left to receive.",
+      "original": "    left!.remaining === '0' ||",
+      "replacement": "    left!.remaining !== '' ||",
+      "test": {
+        "files": ["test/postgres/record-facts-linked.test.ts"],
+        "namePattern": "an order closes only when its receipts counted everything, and what is left is a figure for who may read it"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-facts-linked.test.ts",
+          "name": "an order closes only when its receipts counted everything, and what is left is a figure for who may read it",
+          "expected": "the order closed with goods still to come"
+        }
+      ]
+    },
+    {
+      "name": "facts-not-known-is-not-nothing",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "claim": "What remains is not known without the reads it rests on, and not known never counts as nothing left.",
+      "original": "    left: answers.get(line.id) ?? null,\n",
+      "replacement": "    left: answers.get(line.id) ?? { remaining: '0', unit: '' },\n",
+      "test": {
+        "files": ["test/postgres/record-facts-linked.test.ts"],
+        "namePattern": "an order closes only when its receipts counted everything, and what is left is a figure for who may read it"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-facts-linked.test.ts",
+          "name": "an order closes only when its receipts counted everything, and what is left is a figure for who may read it",
+          "expected": "without the right to read the receipts the order closed"
+        }
+      ]
+    },
+    {
+      "name": "facts-old-bytes",
+      "file": "packages/canonical-model/src/record-fact.ts",
+      "claim": "A design written before the table compiles to the same bytes, so its releases and approvals stay what they were.",
+      "original": "    compile: (_revision, _entityId, c) => ({ ...c }),\n    reads: (_c, entityId, catalogs) => clocksRead(entityId, catalogs),",
+      "replacement": "    compile: (_revision, entityId, c) => ({ ...c, entityId }),\n    reads: (_c, entityId, catalogs) => clocksRead(entityId, catalogs),",
+      "test": {
+        "files": ["test/unit/record-facts.test.ts"],
+        "namePattern": "the five older facts compile to the bytes they had before the table"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-facts.test.ts",
+          "name": "the five older facts compile to the bytes they had before the table",
+          "expected": "an old design compiles to other bytes"
+        }
+      ]
+    },
+    {
+      "name": "facts-condition-lost-in-the-release",
+      "file": "packages/compiler/src/projections.ts",
+      "claim": "A condition the owner approved is in the release or there is no release: compiled from the lowered package, a count would vanish and the move go through.",
+      "original": "    transition,\n    original,\n  );",
+      "replacement": "    transition,\n    packageRevision,\n  );",
+      "test": {
+        "files": ["test/unit/record-facts.test.ts"],
+        "namePattern": "a release carries both new facts whole, on its own reader rung"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-facts.test.ts",
+          "name": "a release carries both new facts whole, on its own reader rung",
+          "expected": "could not be compiled"
+        }
+      ]
+    }
+  ]
+}

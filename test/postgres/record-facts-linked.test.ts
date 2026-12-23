@@ -85,17 +85,21 @@ async function tableOf(databaseUrl: string, recordId: string) {
   const admin = new pg.Client({ connectionString: databaseUrl });
   await admin.connect();
   try {
-    const { rows } = await admin.query<{ name: string }>(
-      `SELECT table_name AS name FROM information_schema.columns
-        WHERE table_schema = 'north_star_module' AND column_name = 'record_id'`,
+    const { rows } = await admin.query<{ name: string; columns: string }>(
+      `SELECT table_name AS name,
+              string_agg('"' || column_name || '"', ', ') AS columns
+         FROM information_schema.columns
+        WHERE table_schema = 'north_star_module' AND is_generated = 'NEVER'
+        GROUP BY table_name
+       HAVING bool_or(column_name = 'record_id')`,
     );
-    for (const { name } of rows) {
+    for (const { name, columns } of rows) {
       const table = `north_star_module."${name}"`;
       const found = await admin.query(
         `SELECT 1 FROM ${table} WHERE record_id = $1`,
         [recordId],
       );
-      if (found.rowCount) return table;
+      if (found.rowCount) return { table, columns };
     }
     throw new Error('the record is stored nowhere');
   } finally {
@@ -143,7 +147,7 @@ test('a visit reopened, or added, at the same moment does not slip past the rule
   const visit = visits[0]!;
   await w.move(VISIT, visit, 'finish');
   const url = w.world.databaseUrl;
-  const table = await tableOf(url, visit);
+  const { table, columns } = await tableOf(url, visit);
   const busy =
     /^Something that belongs to Job V4 is being changed by somebody else at this moment\. Nothing was changed\. Try again\.$/u;
   await during(
@@ -163,9 +167,10 @@ test('a visit reopened, or added, at the same moment does not slip past the rule
   // A new visit, not committed yet, that nobody else can see.
   await during(
     url,
-    `INSERT INTO ${table}
-     SELECT (jsonb_populate_record(v, jsonb_build_object('record_id', gen_random_uuid()))).*
-       FROM ${table} v WHERE record_id = $1`,
+    `INSERT INTO ${table} (${columns})
+     SELECT ${columns} FROM (
+       SELECT (jsonb_populate_record(v, jsonb_build_object('record_id', gen_random_uuid()))).*
+         FROM ${table} v WHERE record_id = $1) copy`,
     [visit],
     async () => {
       const answer = await close();
@@ -282,7 +287,7 @@ test('an order closes only when its receipts counted everything, and what is lef
     refused(
       'You may not see everything that decides whether Order P1 is counted in full. Ask somebody who may.',
     ),
-    'a figure was told to a person who may not read the receipts',
+    'without the right to read the receipts the order closed, or a figure was told',
   );
   const last = await receive('Delivery 3', second, '2');
   // Taken back, it is open again.
