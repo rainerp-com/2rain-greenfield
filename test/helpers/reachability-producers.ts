@@ -351,6 +351,7 @@ export const reachabilityProducers = [
     'test/unit/document-send.test.ts',
     'test/unit/stock-dimensions.test.ts',
     'test/unit/stock-tracking-screen.test.ts',
+    'test/unit/due-again-customize.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

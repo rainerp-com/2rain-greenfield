@@ -154,6 +154,7 @@ const suiteDefinitions = [
       'test/unit/document-template-draft.test.ts',
       'test/unit/document-tolerance.test.ts',
       'test/unit/draft-head-start.test.ts',
+      'test/unit/due-again-customize.test.ts',
       'test/unit/entered-units.test.ts',
       'test/unit/fab-gaps-2.test.ts',
       'test/unit/fab-gaps-3-s1.test.ts',

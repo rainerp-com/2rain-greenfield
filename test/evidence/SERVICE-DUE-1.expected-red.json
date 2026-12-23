@@ -1,0 +1,176 @@
+{
+  "version": 1,
+  "packet": "SERVICE-DUE-1",
+  "entries": [
+    {
+      "name": "due-lower-reading-refused",
+      "claim": "A reading lower than the one before it is never stored without a reason or a new meter, whoever writes it.",
+      "file": "packages/postgres-provider/src/meter-readings.ts",
+      "original": "      if (before && !explained && (await lower(next.value, before.value)))",
+      "replacement": "      if (before && !explained && (await lower(next.value, '0')))",
+      "test": { "files": ["test/postgres/due-again.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "a lower reading is refused without a reason",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "two people read one meter at once: one is asked why",
+          "expected": "both readings of one meter were stored though one is lower"
+        }
+      ]
+    },
+    {
+      "name": "due-one-meter-at-a-time",
+      "claim": "Two people who write readings of one meter at the same moment wait for each other, so neither misses the other's.",
+      "file": "packages/postgres-provider/src/meter-readings.ts",
+      "original": "'northstar.meter:' || north_star_internal.trusted_tenant_id()::text",
+      "replacement": "'northstar.meter:' || pg_backend_pid()::text || north_star_internal.trusted_tenant_id()::text",
+      "test": { "files": ["test/postgres/due-again.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "two people read one meter at once: one is asked why",
+          "expected": "both readings of one meter were stored though one is lower"
+        }
+      ]
+    },
+    {
+      "name": "due-removed-reading-checked",
+      "claim": "Archiving a reading never leaves a drop nobody explained.",
+      "file": "packages/postgres-provider/src/meter-readings.ts",
+      "original": "        before &&\n        later &&\n        !between &&",
+      "replacement": "        before &&\n        later &&\n        !archiving &&\n        !between &&",
+      "test": { "files": ["test/postgres/due-again.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "taking a reading away never hides a drop",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "due-figure-of-another-type",
+      "claim": "A refused reading names a figure only of the record type being written, never of one the person may not be able to read.",
+      "file": "packages/postgres-provider/src/meter-readings.ts",
+      "original": "      r.entityId === write.entityId ?",
+      "replacement": "      r.entityId !== '' ?",
+      "test": { "files": ["test/postgres/due-again.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "a lower reading is refused without a reason",
+          "expected": "620"
+        }
+      ]
+    },
+    {
+      "name": "due-company-boundary",
+      "claim": "What is due, its follow-ups and its readings are read in one company only.",
+      "file": "packages/postgres-provider/src/meter-readings.ts",
+      "original": "       AND ${alias}.legal_entity_id = $1::uuid AND",
+      "replacement": "       AND $1::uuid IS NOT NULL AND",
+      "test": { "files": ["test/postgres/due-again.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "another company sees and counts only its own",
+          "expected": "ERR_ASSERTION|Expected values"
+        }
+      ]
+    },
+    {
+      "name": "due-every-list-asked",
+      "claim": "A person who may not open one of the lists an answer is worked out from is shown nothing of it.",
+      "file": "packages/postgres-provider/src/due-again-read.ts",
+      "original": "    ...(rule.use\n      ? sourcesOf(",
+      "replacement": "    ...(rule.use && rule.id === ''\n      ? sourcesOf(",
+      "test": { "files": ["test/postgres/due-again.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "a person who may not open one list is told nothing",
+          "expected": "unavailable"
+        }
+      ]
+    },
+    {
+      "name": "due-one-open-follow-up",
+      "claim": "The button makes one follow-up and waits until it is finished, also when two people press at once.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "            rule.followUp.operationIds.includes(r.definition.operationId),",
+      "replacement": "            rule.followUp.operationIds.includes(''),",
+      "test": { "files": ["test/postgres/due-again.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "one press, one follow-up, until it is finished",
+          "expected": "two presses at once made two follow-ups"
+        }
+      ]
+    },
+    {
+      "name": "due-unknown-is-said",
+      "claim": "When the use cannot be told the record is never shown as not due yet.",
+      "file": "packages/postgres-provider/src/due-again-read.ts",
+      "original": "                    OR (every_use IS NOT NULL AND used IS NULL) THEN 'unknown'",
+      "replacement": "                    THEN 'unknown'",
+      "test": { "files": ["test/postgres/due-again.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "time and use, by hand in a table",
+          "expected": "no reading is never shown as fine"
+        }
+      ]
+    },
+    {
+      "name": "due-new-meter-adds-nothing",
+      "claim": "A new meter starts anew: its first reading takes nothing from the use so far.",
+      "file": "packages/postgres-provider/src/due-again-read.ts",
+      "original": "CASE WHEN fresh THEN 0",
+      "replacement": "CASE WHEN fresh AND value < 0 THEN 0",
+      "test": { "files": ["test/postgres/due-again.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "time and use, by hand in a table",
+          "expected": "a new meter starts anew and the use goes on"
+        }
+      ]
+    },
+    {
+      "name": "due-older-runtime-refused",
+      "claim": "A release with a meter or a due rule is refused by a runtime that would store a lower reading without a word.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "  if (declaresDueAgain(revision)) declared.push(DUE_AGAIN_OPERATION_READER);",
+      "replacement": "  if (declaresDueAgain(null)) declared.push(DUE_AGAIN_OPERATION_READER);",
+      "test": { "files": ["test/unit/due-again-customize.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/due-again-customize.test.ts",
+          "name": "a design with them asks for a runtime that keeps them",
+          "expected": "157"
+        }
+      ]
+    },
+    {
+      "name": "due-once-button-refused",
+      "claim": "A design whose follow-up button works only once is refused, whichever part is added last.",
+      "file": "packages/canonical-model/src/due-again.ts",
+      "original": "      if (target.repeat === 'once' || target.perLine)",
+      "replacement": "      if (target.perLine)",
+      "test": { "files": ["test/unit/due-again-customize.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/due-again-customize.test.ts",
+          "name": "a button that creates it only once is refused, in both orders",
+          "expected": "accepted"
+        }
+      ]
+    }
+  ]
+}

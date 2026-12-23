@@ -16,7 +16,6 @@ import { chromium } from '@playwright/test';
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
-  DUE,
   DUE_NS,
   createJob,
   dueRelease,
@@ -29,12 +28,12 @@ import {
 } from '../helpers/postgres.js';
 
 const field = (type: string, name: string) =>
-  `[name$="${DUE_NS}:field.custom_${type}_${name}"]`;
+  `[name="value:${DUE_NS}:field.custom_${type}_${name}"]`;
 
 test('SERVICE-DUE-1 clicks', { timeout: 900_000 }, async (t) => {
   await withEphemeralPostgres(
     'due-clicks',
-    async ({ connection: c, pool }) => {
+    async ({ connection: c }) => {
       const app = await startComposedApplication({
         compiledApplication: dueRelease([
           { kind: 'changeSet', patches: dueTypes() },
@@ -79,7 +78,7 @@ test('SERVICE-DUE-1 clicks', { timeout: 900_000 }, async (t) => {
           await fill();
           await page.getByRole('button', { name: 'Draft change' }).click();
           const review = await said();
-          for (const step of ['Approve', 'Activate'] as const) {
+          for (const step of ['Approve', 'Activate now'] as const) {
             const button = page
               .getByRole('button', { name: step, exact: true })
               .first();
@@ -123,10 +122,9 @@ test('SERVICE-DUE-1 clicks', { timeout: 900_000 }, async (t) => {
           });
         });
 
-        const open = async (type: string, query = '') => {
-          await page.goto(
-            `${app.baseUrl}/?surface=${DUE_NS}:surface.custom_${type}${query}&${DUE_NS}:parameter.custom_${type}_list_legal_entity_scope=${COMPANY}`,
-          );
+        const save = async () => {
+          await page.locator('button[data-record-form-save]').click();
+          await page.waitForLoadState('load');
         };
         /** Adds one record on the type's own form. */
         const add = async (
@@ -134,42 +132,26 @@ test('SERVICE-DUE-1 clicks', { timeout: 900_000 }, async (t) => {
           values: Record<string, string>,
           machine?: string,
         ) => {
-          await open(type, '_form');
+          await page.goto(
+            `${app.baseUrl}/?surface=${DUE_NS}:surface.custom_${type}_form&${DUE_NS}:parameter.custom_${type}_get_legal_entity_scope=${COMPANY}`,
+          );
           for (const [name, value] of Object.entries(values))
-            await page.locator(field(type, name)).first().fill(value);
-          if (machine) {
-            const pick = page.locator(
-              `[name$="${DUE_NS}:relation.custom_${type}_machine"]`,
-            );
-            await pick.first().selectOption({ label: machine });
-          }
-          await page
-            .getByRole('button', { name: /^(Create|Save|Add)/u })
-            .first()
-            .click();
-          await page.waitForLoadState('load');
+            await page.locator(field(type, name)).fill(value);
+          if (machine)
+            await page
+              .locator(
+                `[name="relation:${DUE_NS}:relation.custom_${type}_machine"]`,
+              )
+              .selectOption({ label: machine });
+          await save();
         };
 
         await t.test('a machine, a plan line and its readings', async () => {
           await add('machine', { name: 'Press 7' });
-          await add(
-            'reading',
-            {
-              name: 'First',
-              read_on: plusDays(today, -30),
-              hours: '100',
-            },
-            'Press 7',
-          );
-          await add(
-            'reading',
-            {
-              name: 'Now',
-              read_on: plusDays(today, -1),
-              hours: '360',
-            },
-            'Press 7',
-          );
+          const read = (name: string, day: string, hours: string) =>
+            add('reading', { name, read_on: day, hours }, 'Press 7');
+          await read('First', plusDays(today, -30), '100');
+          await read('Now', plusDays(today, -1), '360');
           await add(
             'plan',
             {
@@ -182,15 +164,7 @@ test('SERVICE-DUE-1 clicks', { timeout: 900_000 }, async (t) => {
             'Press 7',
           );
           // A lower one is refused on the page, in words.
-          await add(
-            'reading',
-            {
-              name: 'Slip',
-              read_on: today,
-              hours: '306',
-            },
-            'Press 7',
-          );
+          await read('Slip', today, '306');
           assert.match(await said(), /360 on .*Say why in Reason/u);
         });
 
@@ -203,36 +177,52 @@ test('SERVICE-DUE-1 clicks', { timeout: 900_000 }, async (t) => {
             await said(),
             /Service Oil · Press 7 Overdue .*at 350 Hours, 10 over/u,
           );
-          await page.getByRole('link', { name: 'Oil' }).click();
+          await page.getByRole('link', { name: 'Oil', exact: true }).click();
           await page
-            .getByRole('button', { name: 'Create job' })
-            .first()
+            .locator(
+              'button[data-action-id$="action.custom_plan_job_generate"]',
+            )
             .click();
           await page.waitForLoadState('load');
-          const confirm = page.locator(
-            'button[name="taskStage"][value="confirm"]',
-          );
-          if (await confirm.count()) await confirm.first().click();
-          await page.goto(`${app.baseUrl}/?due&company=${COMPANY}`);
-          const row = page.locator('tr[data-due]');
-          await row.locator('td').last().getByRole('link').click();
-          // The job knows its plan and machine; the person adds day and hours.
-          await page.getByRole('link', { name: /^Edit/u }).first().click();
-          await page.locator(field('job', 'done_on')).first().fill(today);
-          await page.locator(field('job', 'hours')).first().fill('365');
-          await page.getByRole('button', { name: /^Save/u }).first().click();
-          await page.waitForLoadState('load');
-          for (const move of ['Start', 'Finish']) {
+          for (const stage of ['prepare', 'confirm'])
             await page
-              .getByRole('button', { name: move, exact: true })
-              .first()
+              .locator(`button[name="taskStage"][value="${stage}"]`)
+              .last()
+              .click();
+          await page
+            .locator('button[name="taskStage"][value="confirm"]')
+            .waitFor({ state: 'detached' });
+          // The job in progress is named on the same row; open it from there.
+          const openJob = async () => {
+            await page.goto(`${app.baseUrl}/?due&company=${COMPANY}`);
+            await page
+              .locator('tr[data-due] td[data-column-label="In progress"] a')
               .click();
             await page.waitForLoadState('load');
-            const sure = page.getByRole('button', { name: /^Confirm/u });
-            if (await sure.count()) {
-              await sure.first().click();
-              await page.waitForLoadState('load');
-            }
+          };
+          await openJob();
+          // The job knows its plan and machine; a person adds day and hours.
+          await page
+            .getByRole('link', { name: 'Edit', exact: true })
+            .first()
+            .click();
+          await page.locator(field('job', 'done_on')).fill(today);
+          await page.locator(field('job', 'hours')).fill('365');
+          await save();
+          for (const move of ['start', 'finish']) {
+            await openJob();
+            const button = page
+              .locator(
+                `button[data-action-id$="operation.custom_job_action_${move}"]`,
+              )
+              .first();
+            await button.waitFor({ state: 'attached' });
+            if (!(await button.isVisible()))
+              await page
+                .locator('details.composition-record-actions > summary')
+                .click();
+            await button.click();
+            await page.waitForLoadState('load');
           }
           await page.goto(`${app.baseUrl}/?due&company=${COMPANY}&show=all`);
           assert.match(
@@ -240,8 +230,6 @@ test('SERVICE-DUE-1 clicks', { timeout: 900_000 }, async (t) => {
             new RegExp(`Not due yet .*at 615 Hours, 250 left.*${today}`, 'u'),
           );
         });
-        assert.equal(DUE.service, 'Service');
-        await pool.query('SELECT 1');
       } finally {
         await browser.close();
         await app.close();
