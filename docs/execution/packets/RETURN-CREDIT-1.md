@@ -45,9 +45,9 @@ Each line links the INVOICE LINE, holds the amount, and the credit's own Quantit
 - `neverCancelled` stands in `gateOf`, for whole lines and slips. `credit: 'generatedTarget'`, `cautions`, `earlyNotice` and `billStops` are kept. "Cancel and Bill lines at the same moment" ran again.
 
 ## Join notes for those who come later (from review round 4)
-- **INVOICE-WORDS-1** must take this end, not b30e1ad74. Git leaves two copies of the migration, `0255_` and the new one: keep the new one only. Its reader goes above 178. Keep both wordings for lines taken off a draft ("Removed ... taken on <slip>" and its quoted words).
+- **INVOICE-WORDS-1** must take this end, not b30e1ad74. Git leaves two copies of the migration, `0255_` and the new one: keep the new one only. Its reader goes above this packet's. Keep both wordings for lines taken off a draft ("Removed ... taken on <slip>" and its quoted words).
 - **FREIGHT-COST-1:** its migration 0260 and operation reader 174 clash without a git conflict. Compare the SQL bodies of both migrations.
-- **SERVICE-DUE-1:** its operation reader is 179; if this packet joins later, 176 must go above it. Both add to the merge preview (`dueHistory`, `creditsOwed`): check that Confirm still compares both.
+- **SERVICE-DUE-1:** its operation reader is 179 and it joins first in batch 261: this packet's three readers become 180 to 182 there (the integrator renumbers). Both add to the merge preview (`dueHistory`, `creditsOwed`): check that Confirm still compares both.
 - **READ-RIGHT-1:** the drafts are read by the type's own `_get`; on a booked type use its shared read rule, then run the rights tests again.
 - **STEPS-1, silent:** a step accepts "Bill what was taken" without anybody deciding it, and "make the slip, then bill it" can never bill that slip (a Ready slip has taken nothing): refuse it in words at design time, or bill only slips confirmed before, with a test. The credit button gets the refusal about clocked time, which is untrue for it. The press takes its locks in its own order (button key, then order lines): inside a step they follow the steps' one order, and no right is asked on a second connection. Its migration 0260 clashes.
 
