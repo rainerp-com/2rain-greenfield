@@ -2321,8 +2321,9 @@ export function bindLineTotals(
       fills?.some((fill) => fill.targetLines === total.relationId) ||
       generations.some(
         (generation) =>
-          ((generation.target.kind === 'bill' ||
-            generation.target.kind === 'credit') &&
+          (generation.target.kind === 'bill' &&
+            generation.target.documentEntityId === entityId) ||
+          (generation.target.kind === 'credit' &&
             generation.target.documentEntityId === entityId) ||
           (generation.target.kind === 'collect' &&
             generation.sourceEntityId === entityId) ||
