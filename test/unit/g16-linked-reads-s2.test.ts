@@ -1076,13 +1076,13 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/workflow-execution.ts',
   ]);
   // LOT-SERIAL-2: which document moved a number: its type and ID, no value.
-  assert.doesNotMatch(readFileSync(files[4]!, 'utf8'), /\bchanges\b/u);
+  assert.doesNotMatch(readFileSync(files[5]!, 'utf8'), /\bchanges\b/u);
   // PUBLISH-SPEED-3-CLEANUP, moved by PUBLISH-RETRY-1 out of release
   // verification into verification-leftovers.ts (BATCH-249): the probe
   // leftover check takes from a change document only whether it archives the
   // record (one fixed containment) and the legalEntityId it sets; the raw
   // `changes` column never comes back.
-  const verification = readFileSync(files[6]!, 'utf8');
+  const verification = readFileSync(files[7]!, 'utf8');
   assert.match(
     verification,
     /const ARCHIVES = `'\[\{"fieldId": "archiveStatus", "newState": \{"state": "VALUE", "value": true\}\}\]'::jsonb`;/u,
@@ -1156,7 +1156,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
   assert.match(billed, /auditFieldId\(stateFieldId\)\]/u);
   // STEPS-1: a repeated request says again which step stayed undone: the one
   // member its own action stored under that step's ID, chosen by a parameter.
-  const undone = readFileSync(files[3]!, 'utf8');
+  const undone = readFileSync(files[4]!, 'utf8');
   assert.deepEqual(
     undone.match(/\.changes\b[^\n]*/gu),
     ['.changes) WITH ORDINALITY c(value, at)'],
@@ -1182,7 +1182,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'record_id',
     'execution_principal_id',
   ]);
-  for (const file of files.slice(6)) {
+  for (const file of files.slice(7)) {
     const read = [
       ...readFileSync(file, 'utf8').matchAll(
         /\bchange\.([a-z_]+)\b(?!\s*\()/gu,
