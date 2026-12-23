@@ -223,7 +223,6 @@ import {
   recordApprovalSteps,
   recordApprovalStepRefusal,
 } from './approval-linked-step.js';
-import { recordDisplayName } from './record-display-name.js';
 
 /**
  * NARROW-SCREENS-1, BATCH-254: the rows a person reads before Confirm. A
@@ -1376,18 +1375,7 @@ export async function loadSurfaceComposition(
     : null;
   const approvals = await gateways.recordApprovals
     ?.history(view, { ...record, companyId: scope })
-    .then((requests) =>
-      nameApprovalSteps(requests, (entityId, recordId, company) =>
-        recordDisplayName(
-          view,
-          readCompiledSurfaceManifest(view).surfaces,
-          gateways,
-          entityId,
-          recordId,
-          company,
-        ),
-      ),
-    )
+    .then((requests) => nameRecordApprovals(view, gateways, requests))
     .catch(() => 'failed' as const);
   if (approvals !== undefined) data.approvals = approvals;
   if (gateways.taskJournal && journalsCanExist(surface)) {
@@ -3106,6 +3094,76 @@ function resourceLabel(view: RequestRuntimeView, entityId: string): string {
       surfaceSourceEntityId(view, candidate) === entityId,
   );
   return page ? ownerLabel(page) : 'unit';
+}
+/**
+ * A record's display name through the entity's own record read (its get
+ * query and declared display field), under the viewer's grants; null when
+ * the viewer cannot read it or the type declares no display field.
+ */
+export async function recordDisplayName(
+  view: RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  gateways: { readonly queryGateway: Pick<SemanticQueryGateway, 'invoke'> },
+  entityId: string,
+  recordId: string,
+  company: string,
+): Promise<string | null> {
+  for (const surface of surfaces) {
+    let binding: ReturnType<typeof readCompiledSurfaceDataBinding>;
+    try {
+      binding = readCompiledSurfaceDataBinding(view, surface);
+    } catch {
+      continue;
+    }
+    const display = binding.displayFieldId;
+    if (
+      binding.query.queryType !== 'get' ||
+      binding.query.sourceEntityId !== entityId ||
+      !display
+    )
+      continue;
+    const scope = binding.query.legalEntityScope;
+    try {
+      const result = await gateways.queryGateway.invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: binding.query.queryId,
+        arguments: {
+          includeArchived: false,
+          recordId,
+          ...(scope && {
+            [scope.operand.parameterId]:
+              scope.cardinality === 'exactlyOne' ? company : [company],
+          }),
+        },
+      });
+      const row = result.records[0];
+      const value = row
+        ? (row.displayValues?.[display] ?? row.values[display])
+        : null;
+      return typeof value === 'string' && value.trim() !== '' ? value : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/** ONE-DOOR-1: approval requests with each linked record's name, as read. */
+export function nameRecordApprovals(
+  view: RequestRuntimeView,
+  gateways: { readonly queryGateway: Pick<SemanticQueryGateway, 'invoke'> },
+  requests: readonly RecordApprovalRequest[],
+): Promise<readonly RecordApprovalRequest[]> {
+  return nameApprovalSteps(requests, (entityId, recordId, company) =>
+    recordDisplayName(
+      view,
+      readCompiledSurfaceManifest(view).surfaces,
+      gateways,
+      entityId,
+      recordId,
+      company,
+    ),
+  );
 }
 /** The same, for a sentence about any linked record type. */
 export function recordTypeLabel(

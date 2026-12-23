@@ -161,11 +161,11 @@ import {
   recordApprovalForm,
   recordApprovalLabel,
   recordApprovalTarget,
+  recordDisplayName,
   recordTypeLabel,
 } from './surface-composition.js';
 import { APPROVAL_STEP_READ_REQUIRED_SENTENCE } from '../../../packages/runtime/src/approval-linked-step.js';
 import { recordApprovalSteps } from './approval-linked-step.js';
-import { recordDisplayName } from './record-display-name.js';
 import {
   bookingRefusal,
   refusalCode,
@@ -454,7 +454,10 @@ export function withStaffSession(
 /** Fixture-only shell furniture, never installed by the production composition. */
 /** TASKS-SURVIVE-1: Finish on a record page presents the Task cookie's token. */
 export { withTaskCookieToken } from './surface-composition.js';
-export { recordDisplayName } from './record-display-name.js';
+export {
+  nameRecordApprovals,
+  recordDisplayName,
+} from './surface-composition.js';
 
 export function withLocalDemoIdentity(
   response: SurfaceRuntimeResponse,

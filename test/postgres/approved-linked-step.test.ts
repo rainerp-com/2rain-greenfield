@@ -11,9 +11,9 @@ import { randomUUID } from 'node:crypto';
 import test, { after } from 'node:test';
 import pg from 'pg';
 
-import { nameApprovalSteps } from '../../apps/web/src/approval-linked-step.js';
 import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
 import {
+  nameRecordApprovals,
   recordDisplayName,
   renderRecordApprovals,
   renderSurfaceRuntimeWithData,
@@ -153,16 +153,7 @@ async function openWorld() {
       const requests: readonly RecordApprovalRequest[] = (
         await approvals.worklist(view)
       ).filter((request) => request.approvalId === approvalId);
-      const named = await nameApprovalSteps(requests, (entity, id, company) =>
-        recordDisplayName(
-          view,
-          readCompiledSurfaceManifest(view).surfaces,
-          world.runtime,
-          entity,
-          id,
-          company,
-        ),
-      );
+      const named = await nameRecordApprovals(view, world.runtime, requests);
       return {
         request: requests[0],
         html: renderRecordApprovals(view, named, null).html.replaceAll(
