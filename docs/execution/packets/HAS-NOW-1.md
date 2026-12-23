@@ -1,6 +1,6 @@
 # HAS-NOW-1 — One place says who has what now, and a record does not finish while it still has something
 
-Status: IN PROGRESS (review round 2: code done; gates running)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/HAS-NOW-1` from `packet/BOOKING-EDGES-1` 7e3381ce8 with `packet/BATCH-260` 19e9d2733 merged in, and BOOKING-EDGES-1 again at e471bc070 (round 9 done), BATCH-260 at aff80cee9. Critical by path: migration 0263. No permission, role, table grant, EXECUTE grant, Customize change kind, AI exception, dependency or reader rung added.
 
@@ -66,10 +66,14 @@ Branch `packet/HAS-NOW-1` from `packet/BOOKING-EDGES-1` 7e3381ce8 with `packet/B
 - Edited outside the topic, small: `linked-step-runner.ts` (one code), `validation-refusal.ts` (one code), the two composition roots, `surface-runtime.ts`, `component-registry.ts`.
 
 ## Controls (`test/evidence/HAS-NOW-1.expected-red.json`, 19)
-@@CTL@@
+All 19 run in the sandbox on e35be22e0, each red for its declared reason and restored: `hn-hand-over-not-told`, `hn-clock-not-told`, `hn-exchange-forgets-the-booking`, `hn-row-believed-without-its-engine`, `hn-archive-ends-the-clock`, `hn-one-block-frees-for-all`, `hn-closed-with-the-unit-out`, `hn-closed-with-a-clock`, `hn-ended-with-the-step-hold`, `hn-clock-nobody-can-stop`, `hn-holder-named-to-a-stranger`, `hn-engine-moves-unread`, `hn-payment-refused`, `hn-two-ends-name-each-other`, `hn-archived-unit-asked-back`, `hn-forgotten-clock-locks`, `hn-lost-unit-asked-back`, `hn-own-step-gives-it-back`, `hn-later-step-hides-the-way`. New in round 2: `hn-later-step-hides-the-way`. `expected-red validate`: 5,882 entries still name live text.
 
 ## Gates (Node 22.22.2, sandbox PostgreSQL 16, en_US.utf8)
-@@GATES@@
+- **PostgreSQL**, on the final code: 36 files, 240 tests, 0 failed, 0 skipped: `has-now-finish` 8, `has-now` 12, `has-now-money` 2, `bill-stages` 18, `booked-number-unread` 6, `booking-edges-exchange-return` 10, `booking-edges-recorded-list` 1, `booking-edges-recorded-right` 1, `merge-running-time` 13, `booking-edges-recorded-rules` 1, `part-for-record-booked` 1, `part-for-record-clicks` 1, `part-for-record-form` 1, `three-in-one-service` 1, `workflow-happened-clock` 6, `approved-linked-step` 8, `booking-edges-back` 6, `booking-edges-check` 7, `booking-edges-customer` 1, `booking-edges-hold` 2, `booking-edges-exchange` 3, `booking-edges-holds` 5, `booking-edges-moves` 6, `booking-edges-own` 7, `booking-edges-rollback` 1, `cancel-effects-lines` 4, `booking-edges-stages` 5, `cancel-effects` 6, `linked-step-move-controls` 4, `linked-step-move` 14, `linked-move-approval` 7, `linked-step-return` 7, `linked-step` 14, `time-clock` 30, `unit-exchange-books` 1, `unit-exchange` 20.
+- **Unit:** all 348 files. The first run was stopped at its time limit and went on from where it stood. Two failed beside the other runs and are green alone: `compile-perf-combined` (its 90 s limit) and `language-coverage-recursion` (killed for memory). Ten time zone tests were red because the run missed `ICU_TIMEZONE_FILES_DIR`; green with it.
+- **Architecture:** 422, 416 green. The six red need docker, a user that is not root, or a lock deadline; BOOKING-EDGES-1 names the same six groups.
+- `tsc`, the build's `tsc`, eslint and prettier on touched files, `regen-shared --check`, the shard packer's check: clean.
+- **Not verified:** full CI and hosted runners; a real browser on these pages; the compiler suite in round 2 (no compiler code changed); the controls of other packets, only that each still finds its text.
 
 ## Test it yourself
 1. Book a unit on a record and press Hand over. The unit's page says "Who has it now", with the record, since when and until when.
