@@ -13,9 +13,9 @@ automations now work together, and the counts below say so. Paths: `CU/` = `pack
 block on almost any record type they built. But a block is started by its own button, tells almost nobody that
 something happened, and shows its figures on its own page. So each connection was built as a private wire.
 
-- 22 blocks, 231 pairs: **164 work together** (79 of them with a limit), **37 are refused**, **29 do nothing and
+- 22 blocks, 231 pairs: **165 work together** (80 of them with a limit), **36 are refused**, **29 do nothing and
   nobody says so**, **1 breaks**.
-- Yes, much less can be taught one by one. 60 of the 67 gaps have **seven** causes. The other seven wait for the
+- Yes, much less can be taught one by one. 59 of the 66 gaps have **seven** causes. The other seven wait for the
   owner (2) or are apart on purpose (5).
 - The three facts that explain most of it:
   1. **An automation can only make a new record** (`PG/workflow-gateway.ts:310`). It cannot move,
@@ -164,7 +164,7 @@ Each gap names exactly one cause in `CAUSES` (same file); the test holds the two
 | On purpose | 5 | None (section 7) | - | - | - |
 
 Three things follow from the numbers.
-- **Causes 1, 2 and 6 are one wire seen from three sides** (27 gaps): something happens, a door runs it, a step
+- **Causes 1, 2 and 6 are one wire seen from three sides** (26 gaps): something happens, a door runs it, a step
   starts. The single way asked for in the brief is: an engine says it (6), the owner hangs steps on it (2), every step
   goes through one door (1). Cause 2 alone would add new private wires, because each engine would need its own door.
 - **Cause 5 closes the most gaps (18) and is the least dangerous**: it only reads.
@@ -233,7 +233,7 @@ Why this order: the first three share no source file. ONE-DOOR-1 comes first bec
 value and only reads. HAPPENED-1 does not wait for STEPS-1: "parts were taken, so make the follow-up record" is useful
 today. Signatures stay out of it: the person behind that event would be the customer. HAS-NOW-1 repairs the only break.
 QUANTITY-1 is after BILL-TAKEN-1 is joined: its "never billed beyond what is out" is the first half. All eight close 62
-gaps; the first three close 31.
+gaps; the first three close 31. (Counted before ONE-DOOR-1 joined: it closed its first, approvals + linked steps.)
 
 Small and outside the order: billing passes on the reason another block gave; the engines still marked `unknown` in
 `CM/capability-inserts.ts` state what they write.

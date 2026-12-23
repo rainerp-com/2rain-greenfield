@@ -48,7 +48,7 @@ import {
   timeBillingWorld,
   type Pressed,
 } from '../helpers/time-billing-world.js';
-import { outcome } from '../helpers/time-clock-world.js';
+import { headers, outcome } from '../helpers/time-clock-world.js';
 
 const ORDER = 'custom_orders';
 const LINES = `${JOB}_customer_bill_generate`;
@@ -977,4 +977,77 @@ test('who may not read the invoices is told that nothing more is billed, without
       [...scope, taken.rows.map((r) => r.role_id)],
     );
   }
+});
+
+test('a cancelled record that no button bills any more lets its customer merge away; a finished one that is not billed does not', async () => {
+  const x = await shop();
+  const { s } = x;
+  // A customer of its own, so that nothing else of the file is in the way.
+  const old = await s.made('party', { number: 'C-79', name: 'Account A2' });
+  const keep = await s.made('party', { number: 'C-78', name: 'Account B' });
+  /** Why each record of the customer stands in the way of the merge. */
+  const why = async (type: string, recordId: string) => {
+    const { runtime } = s.w.world;
+    const seen = await runtime.entry.run(headers('manager'), (view) =>
+      runtime.recordMerges.preview(view, {
+        entityId: `${NS}:entity.party`,
+        duplicateId: old,
+        keepId: keep,
+      }),
+    );
+    assert.ok(seen.kind === 'preview', JSON.stringify(seen));
+    const group = seen.blockers.find(
+      ({ entityId }) => entityId === `${NS}:entity.${type}`,
+    );
+    const one = group?.shown.find((shown) => shown.recordId === recordId);
+    return one ? (one.why ?? []).map(({ kind }) => kind) : null;
+  };
+  /** An open record of that customer, with a line of 10.00 or without. */
+  const made = async (type: string, name: string, charge?: string) => {
+    const recordId = await s.made(
+      type,
+      { name, currency: 'CAD' },
+      { customer: old, location: s.location },
+    );
+    if (charge)
+      await s.made(
+        `${type}_lines`,
+        { line_number: '1', description: 'Part', quantity: '1', charge },
+        { parent: recordId, product: s.product },
+      );
+    await s.move(type, recordId, 'open');
+    return recordId;
+  };
+  const cancelled = await made(CHECK, 'Check M1', '10.00');
+  assert.notEqual(await why(CHECK, cancelled), null);
+  await s.move(CHECK, cancelled, 'cancel');
+  assert.equal(
+    await why(CHECK, cancelled),
+    null,
+    'lines of a cancelled record block its customer for ever',
+  );
+  const closed = await made(CHECK, 'Check M2', '10.00');
+  await s.move(CHECK, closed, 'close');
+  assert.deepEqual(
+    await why(CHECK, closed),
+    ['unbilled'],
+    'a closed record that was never billed was taken for finished',
+  );
+
+  // The same for the time clocked on it.
+  const worked = await made(JOB, 'Job M1');
+  await s.clocked(s.w.ben, JOB, worked, '2025-02-06T16:00:00Z', 60);
+  await s.move(JOB, worked, 'cancel');
+  assert.equal(
+    await why(JOB, worked),
+    null,
+    'time on a cancelled record blocks its customer for ever',
+  );
+  const finished = await made(JOB, 'Job M2');
+  await s.clocked(s.w.ben, JOB, finished, '2025-02-07T16:00:00Z', 60);
+  await s.move(JOB, finished, 'close');
+  assert.ok(
+    (await why(JOB, finished))?.includes('time'),
+    'an hour nobody billed is lost',
+  );
 });
