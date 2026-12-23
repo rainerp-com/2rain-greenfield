@@ -1,4 +1,5 @@
 import type { MintedUuid } from '@north-star/platform-runtime';
+import { noteLostCommit } from '../../runtime/src/operation-fault.js';
 import { requestDeadline } from '../../runtime/src/request-deadline.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 
@@ -226,6 +227,78 @@ export function withTrustedWriterAttempt<T>(
   );
 }
 
+/**
+ * DAILY-STEP: work with nobody present tried to commit a write without the audit
+ * row of an accepted write. The database guards a run on that row (0245), so a
+ * write without one is outside every guard. The class is refused, not a list of
+ * places. A refusal's own audit row may stand alone.
+ */
+export class UnauditedRunWriteError extends Error {
+  readonly code = 'RUN_WRITE_UNAUDITED' as const;
+  override readonly name = 'UnauditedRunWriteError';
+}
+
+const AUDIT_TABLE = 'platform.trust_action_invocations';
+
+/**
+ * Rows this session wrote, by table, whoever's rights it wrote them with. The
+ * counters may still hold an earlier transaction's rows: compare two reads.
+ */
+async function rowsWritten(
+  client: PoolClient,
+): Promise<ReadonlyMap<string, number>> {
+  const { rows } = await client.query<{ name: string; written: string }>(
+    `SELECT n.nspname||'.'||c.relname AS name, w.written
+       FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+      CROSS JOIN LATERAL (SELECT pg_catalog.pg_stat_get_xact_tuples_inserted(c.oid)
+        +pg_catalog.pg_stat_get_xact_tuples_updated(c.oid)+pg_catalog.pg_stat_get_xact_tuples_deleted(c.oid) AS written) w
+      WHERE c.relkind='r' AND n.nspname !~ '^pg_' AND w.written>0`,
+  );
+  return new Map(rows.map((row) => [row.name, Number(row.written)]));
+}
+
+async function refuseUnauditedRunWrite(
+  client: PoolClient,
+  before: ReadonlyMap<string, number>,
+): Promise<void> {
+  // The usual answers without reading every table: it wrote nothing at all, or
+  // its accepted write is on record (0254 `standing_write_recorded`).
+  const { rows } = await client.query<{ settled: boolean; counted: boolean }>(
+    `SELECT pg_catalog.pg_current_xact_id_if_assigned() IS NULL
+         OR coalesce(current_setting('north_star.standing_recorded', true), '') = 'yes' AS settled,
+       current_setting('track_counts')::boolean AS counted`,
+  );
+  if (rows[0]!.settled) return;
+  if (!rows[0]!.counted)
+    throw new UnauditedRunWriteError(
+      'scheduled work needs track_counts on: its writes cannot be told',
+    );
+  const written = [...(await rowsWritten(client))]
+    .filter(
+      ([name, count]) =>
+        name !== AUDIT_TABLE && count > (before.get(name) ?? 0),
+    )
+    .map(([name]) => name);
+  if (written.length > 0)
+    throw new UnauditedRunWriteError(
+      `scheduled work wrote without an audit row: ${written.sort().join(', ')}`,
+    );
+}
+
+/**
+ * For every transaction that sets the trusted identity and commits by itself:
+ * asked right after the identity is set, it returns what to ask before COMMIT.
+ * Null for a person's request, which sends no statement for it.
+ */
+export async function runWriteCheck(
+  client: PoolClient,
+  context: TrustedRequestContext,
+): Promise<(() => Promise<void>) | null> {
+  if (!standingAuthorityOf(context)) return null;
+  const before = await rowsWritten(client);
+  return () => refuseUnauditedRunWrite(client, before);
+}
+
 async function runTrustedTransaction<T>(
   pool: Pool,
   context: TrustedRequestContext,
@@ -259,6 +332,7 @@ async function runTrustedTransaction<T>(
   let primaryError: unknown;
   let result: T | undefined;
   let transactionOpen = false;
+  let committing = false;
   let writerTimer: NodeJS.Timeout | undefined;
   let expired = false;
 
@@ -284,14 +358,18 @@ async function runTrustedTransaction<T>(
       await setTransactionDeadline(client, remainingMilliseconds);
     await assertRuntimeLoginRole(client, role);
     await setTrustedIdentity(client, context, mode);
+    const settleRun = await runWriteCheck(client, context);
     result = await openTransactions.run(opened, () => run(client));
+    if (settleRun) await settleRun();
     remainingMilliseconds?.();
     onCommitStart?.();
+    committing = true;
     await client.query(writerMode === 'rehearsal' ? 'ROLLBACK' : 'COMMIT');
     transactionOpen = false;
   } catch (error) {
     hasPrimaryError = true;
     primaryError = error;
+    if (committing && transactionOpen) noteLostCommit(error);
     if (transactionOpen && !expired) {
       try {
         await client.query('ROLLBACK');
@@ -1085,7 +1163,8 @@ export function staffSessionHandleParameter(
  * environment, person, the staff session handle or null, foreground) and
  * verifies and sets it itself, as the envelope would (the login role, the
  * staff session). An AI employee's context is refused: its envelope names
- * its issuance, which such a call cannot carry.
+ * its issuance, which such a call cannot carry. So is a run's (SCHED-3A):
+ * its envelope names its authority, its work and its lease.
  */
 export async function callTrustedDefiner<R extends QueryResultRow>(
   pool: Pool,
@@ -1097,6 +1176,10 @@ export async function callTrustedDefiner<R extends QueryResultRow>(
   if (agentDelegationOf(context))
     throw new UnsafeDatabaseRoleError(
       'a trusted definer call carries no AI employee issuance',
+    );
+  if (standingAuthorityOf(context))
+    throw new UnsafeDatabaseRoleError(
+      'a trusted definer call carries no standing authority',
     );
   const session = staffSessions.get(context);
   refuseWaitForItself(context, null);

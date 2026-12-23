@@ -41,7 +41,11 @@ import {
 } from './document-stock-custody.js';
 import { bookedStockRefusal } from './booked-stock-refusal.js';
 import { currentPolicyVersionOf } from './current-policy.js';
-import { setTrustedIdentity } from './request-context.js';
+import {
+  carryFault,
+  noteLostCommit,
+} from '../../runtime/src/operation-fault.js';
+import { runWriteCheck, setTrustedIdentity } from './request-context.js';
 import { recordCreations } from './record-creation-occurrences.js';
 import {
   applyLineStockHoldRelief,
@@ -1651,6 +1655,17 @@ export class PostgresInventoryPostingService {
     );
     const client = await this.pool.connect();
     let transactionOpen = false;
+    let committing = false;
+    let settleRun: Awaited<ReturnType<typeof runWriteCheck>> = null;
+    // DAILY-STEP: every way out of this transaction that keeps what it wrote.
+    // For work with nobody present it asks what every other request
+    // transaction asks; for a person it is the COMMIT alone.
+    const commit = async () => {
+      if (settleRun) await settleRun();
+      committing = true;
+      await client.query('COMMIT');
+      transactionOpen = false;
+    };
     try {
       await client.query('BEGIN');
       transactionOpen = true;
@@ -1672,6 +1687,7 @@ export class PostgresInventoryPostingService {
       // Fulfillment takes these same locks before serializing stock on replay.
       await assertRuntimeLogin(client);
       await setTrustedIdentity(client, context);
+      settleRun = await runWriteCheck(client, context);
       await acquireStockIdentityLocks(client, identities);
       await acquirePostingRequestKeyLock(
         client,
@@ -1867,8 +1883,7 @@ export class PostgresInventoryPostingService {
           await verifyDocumentFacts(client, posting, replay);
         if (isUnitTransfer(posting))
           await verifyUnitFacts(client, posting, replay);
-        await client.query('COMMIT');
-        transactionOpen = false;
+        await commit();
         return booking ? { ...replay, booking } : replay;
       }
 
@@ -2007,8 +2022,7 @@ export class PostgresInventoryPostingService {
           inputDigest,
           naturalReplay,
         );
-        await client.query('COMMIT');
-        transactionOpen = false;
+        await commit();
         return replay;
       }
 
@@ -2544,8 +2558,7 @@ export class PostgresInventoryPostingService {
           inputDigest,
           racedReplay,
         );
-        await client.query('COMMIT');
-        transactionOpen = false;
+        await commit();
         return replay;
       }
 
@@ -2758,10 +2771,10 @@ export class PostgresInventoryPostingService {
         result,
         action,
       );
-      await client.query('COMMIT');
-      transactionOpen = false;
+      await commit();
       return booking ? { ...result, booking } : result;
     } catch (error) {
+      if (committing && transactionOpen) noteLostCommit(error);
       if (transactionOpen) {
         try {
           await client.query('ROLLBACK');
@@ -12598,10 +12611,13 @@ export function translateInventoryPostingError(error: unknown): unknown {
     );
   }
   if (code) {
-    return postingError(
-      'INVENTORY_POSTING_STORAGE_REJECTED',
-      `PostgreSQL rejected inventory posting (${code})`,
-      { sqlstate: code },
+    return carryFault(
+      error,
+      postingError(
+        'INVENTORY_POSTING_STORAGE_REJECTED',
+        `PostgreSQL rejected inventory posting (${code})`,
+        { sqlstate: code },
+      ),
     );
   }
   return error;

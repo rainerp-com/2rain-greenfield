@@ -109,6 +109,7 @@ import {
 } from './request-runtime-view.js';
 import type { DocumentSendOperationBinding } from '../../canonical-model/src/document-send.js';
 import { documentSendOperations } from './document-send-operations.js';
+import { carryFault } from './operation-fault.js';
 import type { RequestRuntimeView as IssuedRequestRuntimeView } from './request-runtime-view.js';
 import type { SemanticRecordDto } from './semantic-query-gateway.js';
 import { DOCUMENT_ATTACH_CAPABILITY } from '../../canonical-model/src/documents.js';
@@ -1412,6 +1413,7 @@ export class SemanticOperationExecutionFailedError extends Error {
     );
     this.sqlState = fault?.sqlState ?? null;
     this.detail = fault?.message ?? null;
+    if (cause !== undefined) carryFault(cause, this);
   }
 }
 
