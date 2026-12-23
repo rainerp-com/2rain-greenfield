@@ -1,4 +1,4 @@
-import { readBackWithoutItemCosts } from './item-costs.js';
+import { readBackWithoutGuardedFields } from './agreed-prices.js';
 import {
   CompiledMoveConditions,
   type CompiledMoveCondition,
@@ -3364,7 +3364,7 @@ export class SemanticOperationGateway {
       this.#invoke(view, requestInput, invocation, decisionRead, part),
     );
     // COST-HIDDEN-1: a stored answer of a retry passes here as well.
-    return readBackWithoutItemCosts(this.currentPolicy, view, result);
+    return readBackWithoutGuardedFields(this.currentPolicy, view, result);
   }
 
   /** The pinned move this request presses, when its list has an action. */

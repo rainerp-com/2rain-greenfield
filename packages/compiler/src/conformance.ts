@@ -2,6 +2,7 @@ import { confirmedFactEntities } from '../../canonical-model/src/custody.js';
 import {
   LANGUAGE_VERSION,
   canonicalizeAndHash,
+  isCustomizableRecordType,
   languageHasMaterializedStateFields,
   type NormalizedApplicationPackage,
   type VersionedNormalizedApplicationPackage,
@@ -1135,11 +1136,13 @@ export function resolveLegalEntityRelationSemantics(
     packageId,
     source.entityId,
   );
-  // EXT-FIELDS-1: a classified built-in record may link to a shared record
-  // type the owner built: every company reads that one.
+  // EXT-FIELDS-1: a built-in record Customize may extend may link to a shared
+  // record type the owner built: every company reads that one. Never a posting
+  // record; that such a link is no parent of lines is checked by its caller.
   if (
     isTenantRecordFamily(target.entityId) &&
     declaredTenantOwnership(target) === 'tenantShared' &&
+    isCustomizableRecordType(source.entityId) &&
     sourceFamily.status === 'classified'
   )
     return 'crossEntityAllowed';
@@ -3021,6 +3024,7 @@ export function validateModuleConformance(
         semantics === null ||
         (relation.ownership === 'parentScopedChild' &&
           (!isTenantRecordFamily(targetEntity.entityId) ||
+            !isTenantRecordFamily(sourceEntity.entityId) ||
             declaredTenantOwnership(sourceEntity) !==
               declaredTenantOwnership(targetEntity)))
       ) {
