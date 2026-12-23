@@ -266,3 +266,6 @@ The control `invoice-words-corrected-is-not-touched` (run 51383232355) also "fai
 1. `batch-262-stays-of-no-family` is red for the right reason, but its text is out of date since your last cure: the test now asks a booking step first. Expect exactly `“stillHeld”, promised of a move step, on a booking step`.
 2. The full run of PR 362 is red in three files that 261 is curing (`price-difference-account`, `standing-authority`, `owner-clicks-merge-customer`): do not cure them twice, merge 261's `code final`.
 Collect: do NOT push for one control. Wait until both runs have ended, correct all of it with 261's merge and your record in ONE push (every push restarts the full run).
+
+## BATCH 261, for your record's push (193a7c301 read by the orchestrator: right)
+One more of run 51383232355: `return-credit-left-asked-of-the-wrong-bill` also stops "a reduction on each bill, and the other goods later" (return-credit-one-draft.test.ts). Read why; if it is a true consequence, declare it with its full title and message. Your five corrected controls run at 193a7c301. Push the record only after PR 361's full run at 193a7c301 has ended, so that it is not thrown away.
