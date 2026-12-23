@@ -29,7 +29,8 @@ interface HeldWriter {
   readonly pool: Pool;
   readonly context: TrustedRequestContext;
   readonly client: PoolClient;
-  readonly attempt: RecordWriterAttempt;
+  /** None when a stock posting opened the transaction (`joinRecordWrites`). */
+  readonly attempt?: RecordWriterAttempt;
   active: boolean;
   pending?: Promise<unknown>;
 }
@@ -89,6 +90,28 @@ async function runRecordWriterAttempt<T>(
   );
 }
 
+/** MERGE-RECORDS-1: an ordinary record write inside a stock posting's own
+ * transaction, on its connection. The posting opened it, checked its writes
+ * and commits it; the record write joins as any host's child does. */
+export async function joinRecordWrites<T>(
+  pool: Pool,
+  context: TrustedRequestContext,
+  client: PoolClient,
+  work: () => Promise<T>,
+): Promise<T> {
+  if (held.getStore()) throw new Error('Nested record writer transaction');
+  const writer: HeldWriter = { pool, context, client, active: true };
+  try {
+    const value = await held.run(writer, work);
+    if (writer.pending)
+      throw new Error('Record writer child outlived its transaction callback');
+    return value;
+  } finally {
+    writer.active = false;
+    await writer.pending;
+  }
+}
+
 async function join<T>(
   writer: HeldWriter,
   pool: Pool,
@@ -103,7 +126,7 @@ async function join<T>(
   // SET LOCAL ROLE before the gateway records the denial or reads the next row.
   const runChild = async () => {
     const { client } = writer;
-    if (writer.attempt.whole) return run(client);
+    if (writer.attempt?.whole) return run(client);
     await client.query('SAVEPOINT record_writer_child');
     try {
       const value = await run(client);
@@ -142,7 +165,7 @@ export async function withRecordWriterChildRequest<T>(
     const child: HeldWriter = {
       pool: parent.pool,
       client: parent.client,
-      attempt: parent.attempt,
+      ...(parent.attempt && { attempt: parent.attempt }),
       active: true,
       context: trustedContextForRequestRuntimeView(viewForRow),
     };

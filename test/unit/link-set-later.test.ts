@@ -174,6 +174,9 @@ test('the assistant always asks before a link change, whatever the catalog says 
  * The release verifier mints with no person, but only on records it created
  * during verification, and only for operations an assertion or a formula
  * probe names (it never invokes a set operation on its own).
+ * MERGE-RECORDS-1: the merge preview mints for the duplicate's own archive and,
+ * when stock moves, for the existing "post stock" operation, bound to the exact
+ * lines; both are spent by the person's one press of Merge.
  */
 test('only the listed doors mint a confirmation grant (B2 ii)', () => {
   const callers = (name: string) =>
@@ -204,6 +207,7 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     'apps/web/src/surface-composition.ts',
     'apps/web/src/surface-runtime.ts',
     'packages/operations-agent/src/session.ts',
+    'packages/postgres-provider/src/record-merge.ts',
     'packages/postgres-provider/src/release-verification-service.ts',
     'packages/postgres-provider/src/serving-gateways.ts',
   ]);

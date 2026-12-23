@@ -91,6 +91,36 @@ test('an exchange brings the first unit back and takes the other out at one mome
   assert.equal((await w.u.transfers(v.bookingId)).length, 8);
 });
 
+test('MERGE-RECORDS-1: the unit an exchange brought is out and is not merged away; the one it replaced is free', async () => {
+  const [a, b, kept] = [
+    await w.u.stockedUnit(),
+    await w.u.stockedUnit(),
+    await w.u.stockedUnit(),
+  ];
+  const { v, handed } = await out(a);
+  const booked = async (unit: string) => {
+    const seen = await w.world.runtime.entry.run(
+      { headers: { cookie: 'northstar-demo-actor=manager' } },
+      (view) =>
+        w.world.runtime.recordMerges.preview(view, {
+          entityId: `${NS}:entity.custom_equipment`,
+          duplicateId: unit,
+          keepId: kept.unit,
+        }),
+    );
+    assert.ok(seen.kind === 'preview', JSON.stringify(seen));
+    return seen.guards.includes('booking');
+  };
+  assert.deepEqual([await booked(a.unit), await booked(b.unit)], [true, false]);
+  const exchanged = await w.exchange(v, b.unit, handed.revision);
+  assert.deepEqual([await booked(a.unit), await booked(b.unit)], [false, true]);
+  await v.giveBack(exchanged.revision);
+  assert.deepEqual(
+    [await booked(a.unit), await booked(b.unit)],
+    [false, false],
+  );
+});
+
 test('exchanged twice, back to the first unit, every way out has its own way back', async () => {
   const [a, b] = [await w.u.stockedUnit(), await w.u.stockedUnit()];
   const { v, handed } = await out(a);

@@ -1067,6 +1067,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/docgen-time.ts',
     'packages/postgres-provider/src/inventory-posting-service.ts',
     'packages/postgres-provider/src/open-accounts.ts',
+    'packages/postgres-provider/src/record-merge-state.ts',
     'packages/postgres-provider/src/step-notes.ts',
     'packages/postgres-provider/src/stock-number-trace.ts',
     'packages/postgres-provider/src/trust/postgres-trust-service.ts',
@@ -1116,6 +1117,27 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'the open accounts page returns more than one declared field',
   );
   assert.match(accounts, /^\s+auditFieldId\(stateFieldId\),$/mu);
+  // MERGE-RECORDS-1: a merge reads back only the two values it wrote itself,
+  // from the documents that carry them: where the duplicate leads and its
+  // stock posting. The raw `changes` never come back.
+  const merges = readFileSync(files[3]!, 'utf8');
+  assert.deepEqual(
+    merges.match(/\.changes\b[^\n]*/gu),
+    [
+      '.changes) c) merged',
+      `.changes @> '[{"fieldId":"mergedInto"}]'::jsonb`,
+      // Whether a record was merged at all: no value comes back.
+      `.changes @> '[{"fieldId":"mergedInto"}]'::jsonb`,
+      // Whether goods that came back went on from it: no value comes back.
+      '.changes @> $4::jsonb LIMIT 1`,',
+    ],
+    'a merge reads a change document’s values elsewhere',
+  );
+  assert.deepEqual(
+    [...merges.matchAll(/c->>'fieldId'='(\w+)'/gu)].map((m) => m[1]),
+    ['mergedInto', 'mergedStock'],
+    'a merge returns more than where a duplicate leads',
+  );
   // HOURS-TO-BILL-1: billing approved time asks when a record entered its
   // approved state: the new state of its own lifecycle field, chosen by a
   // parameter, and the second it was recorded; nothing else comes back.

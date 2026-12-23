@@ -71,12 +71,11 @@ export const BILLING_SHARED_GENERATE_SURFACE_READER = 119;
 export const BILLING_LINE_WORDS_SURFACE_READER = 149;
 /** RATE-START-1: a plan prices its time in one continuous window from the
  * first charged moment (`pricingWindow: 'serviceTerm'`). An older reader does
- * not know the value and would refuse the release unnamed. Provisional:
- * renumbered at merge. */
+ * not know the value and would refuse the release unnamed. */
 export const BILLING_SERVICE_TERM_SURFACE_READER = 161;
 /** BILL-AT-CAP-1: an invoice period is also owed as soon as its price can no
  * longer change (`schedule.orWhen: 'priceReached'`). An older reader would
- * refuse the key unnamed. Provisional: renumbered at merge. */
+ * refuse the key unnamed. */
 export const BILLING_PRICE_REACHED_SURFACE_READER = 162;
 /** EARLY-OUT-1: a plan billed by the actual time says what a hand-over before
  * the agreed start charges from (`arrearsSource.earlyHandOver`). An older

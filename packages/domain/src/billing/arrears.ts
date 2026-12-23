@@ -52,6 +52,11 @@ import {
 } from '../../../canonical-model/src/billing-refusals.js';
 import { movedPeriodStart, movedTermPins } from './moved-start.js';
 
+type ServiceSpan = Pick<
+  BillingQuoteEvidence,
+  'zone' | 'anchor' | 'asOf' | 'serviceEnd'
+>;
+
 /** The service anchor survives invoice boundaries. A read cannot move the
  * accounting for prior coverage or make the next occurrence due early. */
 type PeriodsOf = (through: number, end: number | null) => Occurrence[];
@@ -77,8 +82,21 @@ export function dueArrearsCycle(
   /** s3b: `periodStart` is a coverage checkpoint; it is moved first
    * (reviewPeriodStart). */
   options?: { readonly checkpoint?: boolean },
+  periodsOf?: PeriodsOf,
+): { start: string; end: string } | null;
+/** MERGE-RECORDS-1: not what is due, but what can still fall due. */
+export function dueArrearsCycle(
+  plan: BillingPlan,
+  evidence: ServiceSpan & Pick<BillingQuoteEvidence, 'periodStart'>,
+  options: { readonly upcoming: true },
+): { readonly nextBill: string | null } | null;
+export function dueArrearsCycle(
+  plan: BillingPlan,
+  evidence: ServiceSpan & Pick<BillingQuoteEvidence, 'periodStart'>,
+  options?: { readonly checkpoint?: boolean; readonly upcoming?: boolean },
   periodsOf = scheduled(plan, evidence),
 ) {
+  if (options?.upcoming) return upcomingBill(plan, evidence);
   if (options?.checkpoint)
     evidence.periodStart = reviewPeriodStart(plan, evidence, periodsOf);
   const anchor = instant(evidence.anchor);
@@ -184,6 +202,42 @@ export function dueAdvanceCycles(
           }))
         : [],
   );
+}
+
+/** MERGE-RECORDS-1: may time that is still to pass bring a charge under this
+ * plan? Null once the service has ended by the review instant: all it owes is
+ * due by then. Otherwise the instant of the next bill, or none when that
+ * waits for an end nobody knows yet. `evidence` is what the review left, so
+ * its service end is the one actual use set; cycles are the review's own. */
+function upcomingBill(
+  plan: Pick<BillingPlan, 'schedule' | 'components'>,
+  evidence: ServiceSpan,
+): { readonly nextBill: string | null } | null {
+  const asOf = instant(evidence.asOf);
+  const anchor = instant(evidence.anchor);
+  const end =
+    evidence.serviceEnd === null ? null : instant(evidence.serviceEnd);
+  if (end !== null && end <= asOf) return null;
+  const calendar = new BillingCalendar(anchor, evidence.zone);
+  // The first instant after now at which a cycle of this cadence turns.
+  const turns = (cadence: BillingPlan['schedule'], advance: boolean) => {
+    if (cadence.kind === 'onServiceEnd') return end;
+    if (advance && anchor > asOf) return anchor;
+    const next = occurrences(
+      calendar,
+      cadence,
+      Math.max(asOf, anchor) + 1,
+      null,
+    ).at(-1)!.fullEnd;
+    return end === null ? next : Math.min(next, end);
+  };
+  const next = [
+    turns(plan.schedule, plan.components.some(isAdvanceTime)),
+    ...plan.components.flatMap((c) =>
+      isAdvanceFee(c) ? [turns(c.occurrence.cadence, true)] : [],
+    ),
+  ].filter((at) => at !== null);
+  return { nextBill: next.length ? iso(Math.min(...next)) : null };
 }
 
 /** BILL-AT-CAP-1: when the period now running would be owed. */

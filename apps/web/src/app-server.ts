@@ -48,10 +48,15 @@ import {
 import { RequestRuntimeViewRefusalError } from '@north-star/runtime/request-runtime-view';
 import { trustedContextForRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 import {
+  renderRecordMerge,
+  returnShown,
+  withLandingNotice,
+  withMergedNotice,
   withTaskCookieToken,
   withTimeClockIndicator,
 } from './surface-runtime.js';
 import { OPEN_ACCOUNTS_PARAMETER } from './open-accounts.js';
+import { RECORD_MERGE_PARAMETER } from './record-merge.js';
 import type {
   AuthenticatedRequestRuntimeEntryAdapter,
   RequestRuntimeView,
@@ -1501,6 +1506,42 @@ async function handleRequest(
       );
       return;
     }
+    // MERGE-RECORDS-1: choose, preview and confirm; a POST is the confirmation.
+    if (
+      gateways?.recordMerges &&
+      url.searchParams.has(RECORD_MERGE_PARAMETER) &&
+      !submission?.localDemoActAs
+    ) {
+      if (
+        submission &&
+        (!sameOriginRequest(request) ||
+          !submission.mergeToken ||
+          !submission.mergeDigest ||
+          !submission.mergeKey)
+      ) {
+        writeHtml(
+          response,
+          renderApplicationDiagnostic(400, {
+            code: 'UNTRUSTED_CONTEXT_REJECTED',
+          }),
+        );
+        return;
+      }
+      const page = await entry.run({ headers: request.headers }, (view) =>
+        renderRecordMerge(view, url, gateways, submission),
+      );
+      writeHtml(
+        response,
+        withLocalDemoIdentity(
+          page,
+          demoActors,
+          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
+            'buyer',
+          url.pathname + url.search,
+        ),
+      );
+      return;
+    }
     if (
       gateways?.recordApprovals &&
       url.searchParams.has('recordApprovals') &&
@@ -1543,14 +1584,21 @@ async function handleRequest(
                     throw error;
                   })
               : 'invalid';
+          const requests = await approvalGateway.worklist(view);
           return renderRecordApprovals(
             view,
-            await nameRecordApprovals(
-              view,
-              gateways,
-              await approvalGateway.worklist(view),
-            ),
+            await nameRecordApprovals(view, gateways, requests),
             outcome,
+            await gateways.recordMerges?.landing(
+              view as never,
+              requests
+                .filter((one) => !one.valuesHidden)
+                .map((one) => ({
+                  entityId: one.recordType,
+                  recordId: one.recordId,
+                  company: one.companyId,
+                })),
+            ),
           );
         },
       );
@@ -1896,7 +1944,7 @@ async function handleRequest(
     };
     // LEARN-1 S2 review item 8: the page's own view, for its tour banner.
     let pageView: RequestRuntimeView | undefined;
-    const result = pageGateways
+    const rendered = pageGateways
       ? submission
         ? taskStep(submission)
           ? await submitTask(submission, false)
@@ -1937,6 +1985,25 @@ async function handleRequest(
           pageView = view;
           return renderSurfaceRuntime(view, url.href);
         });
+    // MERGE-RECORDS-1: an archived record says which record it became.
+    const merges = gateways?.recordMerges;
+    const landing =
+      merges && pageView && request.method === 'GET' && !submission
+        ? returnShown(pageView, url)
+        : null;
+    const result =
+      merges &&
+      request.method === 'GET' &&
+      url.searchParams.get('archived') === 'yes' &&
+      url.searchParams.has('record')
+        ? await entry.run({ headers: request.headers }, (view) =>
+            withMergedNotice(view, rendered, url, merges),
+          )
+        : landing
+          ? await entry.run({ headers: request.headers }, (view) =>
+              withLandingNotice(view, rendered, landing, merges!),
+            )
+          : rendered;
     const page = withLocalDemoIdentity(
       gateways?.timeClock && request.method === 'GET'
         ? await withTimeClockIndicator(

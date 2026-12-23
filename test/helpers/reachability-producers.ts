@@ -157,6 +157,8 @@ export const reachabilityProducers = [
     'test/unit/bill-at-cap-drafts.test.ts',
     'test/unit/approved-linked-step.test.ts',
     'test/unit/step-list.test.ts',
+    'test/unit/merge-costs.test.ts',
+    'test/unit/merge-points-at.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',
@@ -273,6 +275,7 @@ export const reachabilityProducers = [
     'test/unit/early-out.test.ts',
     'test/unit/record-move-after.test.ts',
     'test/unit/step-actions.test.ts',
+    'test/unit/merge-live-bodies.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',
@@ -388,6 +391,7 @@ export const reachabilityProducers = [
     'test/unit/early-out-sums.test.ts',
     'test/unit/workflow-happened.test.ts',
     'test/unit/step-catalog.test.ts',
+    'test/unit/merge-owed.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
