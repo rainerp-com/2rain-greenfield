@@ -195,7 +195,7 @@ test('named housekeeping works for its own environment, and one failure stops no
             assert.match(
               await accepted.pass(),
               /"waiting":1,/u,
-              'the old hold is no longer there to be accepted',
+              'the accepted worker did not count exactly this environment’s one old hold',
             );
             assert.deepEqual(await states(old), ['hold']);
             const swept = await accepted.pass();
