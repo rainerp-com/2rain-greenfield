@@ -1,19 +1,34 @@
-Verdict: REVISE
-2e6be0d882d661be699980f946514795dbde8c45
+Verdict: ACCEPT
+adc670d0fd7644805505b825ba54a69db54ca4d2
 
-BOOKING-EDGES-1, review round 8. Read: the lane's own commits since 8860a7cab, and by meaning the whole packet for the GENERAL RULE. One blocking defect, in Customize. The booking part (B1, B2, B3, ruling 4, the small points) is right.
+BOOKING-EDGES-1, review round 9, a short read of a34a7aad2..adc670d0f only. The production code is that of 7e3381ce8; the three commits after it hold tests, two controls and the record. No blocking defect. The defect of round 8 is cured at its cause. Accepted for the code; the lane's last gates were still running (its record says so).
 
-## Blocking
-**1. A company with an older design is locked out of Customize for ever (GENERAL RULE).**
-Two new refusals look at recorded changes too, not only at the one being saved.
-- `customization-service.ts` `#reproduce` rebuilds every recorded change through `#compile` (~6486). `compileChain` compiles every prefix, so each recorded change is once the LAST one. `#compile` never sets `historical`, so `checkLinksOnLastChange` is true for all of them. A comment in `apply.ts` says "a stored change is replayed as it was accepted"; that is not what the service does.
-- (a) `undecidedSteps` (`apply.ts` ~280). Example: a repair shop on batch 259 has loaders with In repair and In paint, "To paint" on the job also does "Paint" on the loader, and last the owner chose both stages as "cannot be booked". Batch 259 accepted that. After this packet every next save answers `CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE`, caused by "This changes what an action in use does: To paint ... Say yes or no for it".
-- (b) `mutualWaits` (`apply.ts` ~329), asked without any flag. Example: "Close" on a job waits for the visit to be Finished, "Finish" on a visit waits for the job to be Closed. An owner made that by mistake with the older rule. The recorded second rule is refused at its own prefix, also when the design was put right later. The same with "Ready" waiting for Available while "Hand back" is what brings it back.
-- Measured: the three companies above, each with one unrelated change after it, sent to the real `compileChain` exactly as the service sends them. Base 9a92a6bd8: all compiled (13, 9 and 13 changes). This packet: refused at change 12 of 13, 8 of 9, 12 of 13. The replay of a platform upgrade (`replayCustomizationPatches`) accepts all three.
-- Why the tests miss it: `booking-edges-order.test.ts` ~612 replays the stored list with the check OFF and only the next change with it on.
-- The way out: only `#reproduce` hands over recorded acknowledgements (`pins`), so it knows. Send a word of its own ("recorded") from there through `SandboxRequest` and `compileCustomizationCandidate` to `applyCustomizationPatches`, and ask both questions only without it. Do not reuse `historical`: it also changes the acknowledgement and an older link check. The step cache must take the word into its key, or skip it. The compiler's own `mutualWaits` leaves the older kind out and is right.
-- Red first: these three lineages through the service on PostgreSQL (each root comes back, an unrelated change is accepted, a NEW list or rule of that kind is still refused in words), one control for (a), one for (b).
+# Round 9
+1. **Does "recorded" reach every rebuild, and nothing that judges the change being saved? Yes.**
+   - `#compile` has five callers. The two ordinary ones in `#reproduce` (the chain, and the sections of a change set) say the word. Every rebuild goes through `#reproduce`: opening Customize, the start of a save, both reviews, approve, activate, the staff review's worker. The two platform upgrade calls use `replayCustomizationPatches`, which asks neither question. The save (~3322) does not say it, and starts at the new change.
+   - Step cache: the key takes every field of the request except the per-step ones, so the word is in it by itself. A step compiled as recorded cannot serve a save, nor the other way round. The cache test has a case for it, green in my folder. Refusals are never stored.
+   - The restart inside `applyCustomizationPatches` that forgets the word is reached only without it.
+   - The compiler's own `mutualWaits` still looks at recorded changes, but leaves out the older kind of rule. Right.
+2. **Can a caller outside set the word? No.** Only `#reproduce` writes it, as a constant. A change is read by strict schemas: my change with `recorded: true` in it was refused as "Unrecognized key". The service hands over the parsed change only as part of `chain`, never as fields of the request. Assistant, forms and preview call `applyCustomizationPatches` without the word, so they ask.
+   - Listed, low: a draft saved under batch 259 and still waiting when this goes live is reviewed and approved without the question, once. It then stands like any older live change. A draft on an outdated parent is refused as before, so two drafts cannot meet that way.
+   - Listed, low: the staff review's worker no longer asks these two questions of stored bytes. They are about design sense, not about rights.
+3. **The three companies: yes.** My own three designs of round 8 through the real `compileChain`: all recorded, with an unrelated change after them, compile (13, 9 and 13 changes; round 8: refused at 12, 8 and 12). The unrelated change alone, saved on top of the recorded fault, compiles. The same faulty change SAVED is refused in the same words as before, all three. The lane's PostgreSQL tests go through save, review, approve, activate and a platform upgrade, and ask a person's and the assistant's draft; I read them, they do what they claim.
+4. **`older-designs.json`: weakens nothing.** It is a new file in a new folder; no existing test lists or reads that folder. Used only by `older-designs.ts`. One soft spot: the roots are compared only while the shipped application is the same; when it changes, the PostgreSQL tests say so in a diagnostic and the unit test silently. The refusals are still checked then. The changed test at ~612 now rebuilds as the service does.
+   - Controls: 5,775, each original exactly once. The two new ones each remove one question's exception, and their tests fail with "the company is locked out of Customize". CI: shard 271 added once, all 271 present once.
+5. **What HAS-NOW-1 and batch 262 must know**
+   - **FACTS-1 (a300525d5) carries the OLD text**: `mutualWaitProblem(authored)` and `openedStagesProblem(authored)` in `apply.ts`, both asked of recorded changes. It conflicts there and in `record-hold.ts`: take this branch's and GREEN-TAG-1's text whole. Taking FACTS-1's side brings the lock-out back. GREEN-TAG-1 (1b8b4aa90) already asks with `recorded`.
+   - **Batch 261, BILL-TAKEN-1**: `unnamedTakenTotal` in `apply.ts` is asked under `checkLinksOnLastChange` alone, and its comment "A change already recorded is replayed as it is" is untrue, for the reason of round 8. It locks nobody out today, because "bill what was taken" is new in that same batch. As soon as the check becomes stricter it does. Put `!recorded &&` before it at the join; the merge is clean there, so nobody is told.
+   - A new question for the change being saved goes behind `!recorded`, or after the compile by comparing with the live release, as READ-RIGHT-1 does. `historical` and `checkLinksOnLastChange` are not that word. A refusal in the compiler hits recorded changes always. HAS-NOW-1's "may this record finish?" belongs to the press, not to Customize, unless it follows this.
+   - `recorded` is the last positional parameter of `applyCustomizationPatches` (8th) and `#compile` (11th). Another branch that adds a parameter there would shift it without a type error between booleans.
+   - The stored roots hold under batch 261 (014ff4d43) and HAS-NOW-1 (38eda4fe9): all ten the same, measured. If they turn red at a join, live companies would be hit too: find the cause, do not write the file anew.
+   - Shards: this branch's 270 and 271 meet other files of the same numbers in 260 and 261. On HAS-NOW-1 each already adds up to about 970 to 980 s of estimates. Give the three `booking-edges-recorded-*` files and `booking-edges-exchange-return` numbers of their own.
+   - HAS-NOW-1 started at 7e3381ce8: all production code is there; merge the later tests, controls and record.
 
+**The record must say:** round 9's gate counts (now "when the run ends"), and the waiting draft of point 2. The rest of round 9 is in it and true.
+
+**Not verified in round 9:** PostgreSQL, browser, full CI. The first cache test (isolated compile process) does not start in my folder; the other five are green, as are the two changed tests of `booking-edges-order`. That the two new controls ran red I have from the record.
+
+# Round 8 (at 2e6be0d88), for its answers and join notes; its blocking defect is cured
 ## The questions
 1. **B1: right, both halves, both languages.** `takesAnew` and `record_hold_takes` agree; `record_unit_now` asks the open hold first. My own model, written apart from the lane's (255,000 walks, 9.2 million presses; exchanges, second exchanges, Return, cancel, moves by hand, merges, the customer's door): no record moved another unit than the one it has, no held unit came free, table and truth agree. Two rests, both low:
    - A record that has let go, with a later step on the unit: after a booking cancelled after an exchange, "Close" looks at the signed loader 1, not at loader 2. After Start again following a Return, it looks at loader 2, not 1. The review names the loader before the yes and nobody has it. The same rows can answer it: ask the newest closed hold of that link before the booking.
@@ -21,7 +36,7 @@ Two new refusals look at recorded changes too, not only at the one being saved.
 2. **B2: right.** The review asks the same two checks as the state writer (older rules, then conditions), with the same reads. A refusal takes away the yes; at the press the page says the rule's words and all goes back. A "not booked" rule on that action is met only at the press, because the other unit is booked by then; it is said there and nothing is done.
 3. **B3: right.** The seven name 0261, which is the live body. **Ruling 4: right**, also through a second exchange, and after a step that found the unit elsewhere.
 4. **Small points: done.** Outcome checked; stage asked again under the lock; approval or a step of its own named as not pressable here; the first action this person may press; the control exists.
-5. **GENERAL RULE.** New refusals about things that could be live before: only (a) and (b) above. All others sit on blocks new here (`conditions`, `keeps`, `periodFrom`, answers in a list, a warning on a signature).
+5. **GENERAL RULE.** Only the two questions of round 8 could meet something live before; cured in round 9. All others sit on blocks new here (`conditions`, `keeps`, `periodFrom`, answers in a list, a warning on a signature).
 8. **Controls:** 5,773, each original exactly once; none of this packet's names a replaced body. The twelve new or changed ones break what they claim.
 
 ## Join notes for batch 262 (on 261)
@@ -37,9 +52,3 @@ Two new refusals look at recorded changes too, not only at the one being saved.
 ## What comes next (question 7)
 Nothing in the stored shape forces a second migration of the same rows. Closed rows stay, so "which unit it had last" and "since when" can be answered. A fourth source is one CHECK. A holder without a link (a person, a place) would need `relation_id` to become optional; only then the table changes.
 
-## What the record must say
-- Take back "A list that was live before round 6 is replayed as it was accepted" and "A company with only the older kind of rule live is not stopped from other changes" until the defect is cured; then say how it is proven.
-- The two low rests of point 1.
-
-## Not verified
-PostgreSQL, browser and full CI (the lane's gates run; the placeholders are expected). The lock-out was measured in `compileChain`, not through the service's own page. Unit files run by me: `unit-exchange-page`, `merge-points-at`, `three-in-one-setup` green; `linked-step-move` 15 of 16, the last one because the isolated compile process does not start in my folder. `record-hold-model` was read, not run.
