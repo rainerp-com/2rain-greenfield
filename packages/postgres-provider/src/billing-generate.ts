@@ -164,12 +164,7 @@ const claimsOf = (
   lines: readonly { readonly lineId: string; readonly lineRevision: number }[],
 ): SuppliedClaims => ({
   view,
-  at: new Map(
-    lines.map((line) => [
-      line.lineId,
-      { revision: Number(line.lineRevision), sources: new Map() },
-    ]),
-  ),
+  at: new Map(lines.map((line) => [line.lineId, Number(line.lineRevision)])),
 });
 
 /** A charge of the record, as stored, under the plan that drafted it. */
@@ -1830,6 +1825,7 @@ function generateExecutor(
               ),
             });
             dropped = written.wordsDropped;
+            const { said } = written;
             documentId = written.documentId;
             // The sources, after the draft header (the document core's lock
             // order: header, sources, then service-use cursors).
@@ -1922,6 +1918,7 @@ function generateExecutor(
                 supplier: BILLING_GENERATE_CAPABILITY,
                 operationId: r.definition.operationId,
                 requestKey: r.idempotencyKey,
+                said,
                 rows: supplies.flatMap(({ plan, lines, sources, reviewed }) =>
                   lines.map((line) => ({
                     legalEntityId: company,

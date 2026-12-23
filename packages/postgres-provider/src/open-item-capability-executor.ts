@@ -3782,6 +3782,20 @@ export interface SuppliedLine {
    */
   readonly replaces: ReplacedLine | undefined;
 }
+/**
+ * INVOICE-WORDS-1: on a line that carries a person's words over from the one
+ * it replaced, a digest of what the button itself would have written, by
+ * field. Kept with the line's claim, so the next press can still tell the
+ * person's words from the button's, and whether the button says the same.
+ */
+export type SaidByButton = ReadonlyMap<
+  string,
+  Readonly<Record<string, string>>
+>;
+const saidDigest = (text: string | null | undefined): string =>
+  createHash('sha256')
+    .update(text ?? '')
+    .digest('hex');
 /** INVOICE-WORDS-1: a line that is drafted again. */
 export interface ReplacedLine {
   readonly lineId: string;
@@ -3885,6 +3899,7 @@ async function keepTypedWords(
   readonly lines: readonly SuppliedLine[];
   /** Typed words that go with a line taken off: said, never lost unsaid. */
   readonly dropped: readonly string[];
+  readonly said: SaidByButton;
 }> {
   const { view, at } = supply.claims;
   const binding = supply.issue.item;
@@ -3895,7 +3910,7 @@ async function keepTypedWords(
     ]),
   ].filter((lineId) => at.has(lineId));
   if (!old.length || !binding.lines)
-    return { lines: supply.lines, dropped: [] };
+    return { lines: supply.lines, dropped: [], said: new Map() };
   const lineEntity = storage.entity(binding.lines.entityId);
   const scope = {
     tenantId: supply.tenantId,
@@ -3936,19 +3951,53 @@ async function keepTypedWords(
     { view, line: lineEntity, ...scope },
     stored.rows.map((row) => ({
       lineId: row.record_id,
-      claimed: at.get(row.record_id)!.revision,
+      claimed: at.get(row.record_id)!,
       current: Number(row.revision),
     })),
   );
+  // The claim as it was recorded: the records it bills, and, on a line that
+  // took typed words over from an earlier one, what the button said there.
+  const claims = new Map(
+    (
+      await client.query<{
+        line_id: string;
+        sources: readonly {
+          readonly recordId?: string;
+          readonly revision?: number;
+          readonly said?: Readonly<Record<string, string>>;
+        }[];
+      }>(
+        'SELECT line_id::text, sources FROM platform.open_item_supplied_state($1::uuid[])',
+        [old],
+      )
+    ).rows.map((row) => [row.line_id, row.sources]),
+  );
+  /** Of those, the words that are still not the button's own. */
+  const saidOn = (lineId: string) =>
+    Object.entries(claims.get(lineId)?.[0]?.said ?? {}).filter(
+      ([fieldId, digest]) =>
+        words.has(fieldId) &&
+        saidDigest(rows.get(lineId)?.cells[fieldId]) !== digest,
+    );
+  /** The fields that hold a person's words, not the button's. */
+  const typedOn = (lineId: string): readonly string[] => [
+    ...new Set([
+      ...(edits.get(lineId)?.words ?? []),
+      ...saidOn(lineId).map(([fieldId]) => fieldId),
+    ]),
+  ];
   const same = (a: string | null | undefined, b: string | null | undefined) =>
     (a || null) === (b || null) ||
     (units(a, binding.scale) !== null &&
       units(a, binding.scale) === units(b, binding.scale));
   // What each line would keep, were nothing it says or bills another now.
   const kept = supply.lines.flatMap((line) => {
-    const row = rows.get(line.replaces?.lineId ?? '');
-    const edit = edits.get(line.replaces?.lineId ?? '');
-    if (!line.replaces || !row || !edit?.wordsOnly) return [];
+    const lineId = line.replaces?.lineId ?? '';
+    const row = rows.get(lineId);
+    const mine = typedOn(lineId);
+    if (!line.replaces || !row || !mine.length) return [];
+    // A line whose revision did not move is as it was drafted.
+    if (edits.get(lineId)?.wordsOnly === false) return [];
     const cells = line.cells ?? [];
     const claim = [
       {
@@ -3970,17 +4019,26 @@ async function keepTypedWords(
       cells.some(
         ({ fieldId, value }) =>
           words.has(fieldId) &&
-          !edit.words.includes(fieldId) &&
+          !mine.includes(fieldId) &&
           (row.cells[fieldId] || null) !== (value || null),
+      )
+    )
+      return [];
+    const before = new Map(saidOn(lineId));
+    if (
+      [...before].some(
+        ([fieldId, digest]) => saidDigest(saysNow(fieldId)) !== digest,
       )
     )
       return [];
     return [
       {
         line: line.lineId,
-        old: line.replaces.lineId,
+        old: lineId,
         bills: line.replaces.bills,
-        typed: edit.words,
+        typed: mine,
+        /** Typed on this very line: its own history says what stood there. */
+        typedHere: mine.filter((fieldId) => !before.has(fieldId)),
         saysNow,
       },
     ];
@@ -3988,10 +4046,10 @@ async function keepTypedWords(
   const another = await saysAnother(
     client,
     { line: lineEntity, ...scope },
-    kept.flatMap(({ old: lineId, typed, saysNow }) =>
-      typed.map((fieldId) => ({
+    kept.flatMap(({ old: lineId, typedHere, saysNow }) =>
+      typedHere.map((fieldId) => ({
         lineId,
-        claimed: at.get(lineId)!.revision,
+        claimed: at.get(lineId)!,
         fieldId,
         now: saysNow(fieldId),
       })),
@@ -4006,7 +4064,9 @@ async function keepTypedWords(
           { entity: storage.entity(bills.entityId), ...scope },
           {
             recordId: bills.recordId,
-            claimed: at.get(lineId)!.sources.get(bills.recordId),
+            claimed: claims
+              .get(lineId)
+              ?.find(({ recordId }) => recordId === bills.recordId)?.revision,
             current: bills.revision,
             fieldIds: bills.fieldIds,
           },
@@ -4052,11 +4112,21 @@ async function keepTypedWords(
   const dropped = old
     .filter((lineId) => !carried.has(lineId))
     .flatMap((lineId) =>
-      (edits.get(lineId)?.words ?? []).flatMap(
-        (fieldId) => rows.get(lineId)!.cells[fieldId]?.trim() || [],
+      typedOn(lineId).flatMap(
+        (fieldId) => rows.get(lineId)?.cells[fieldId]?.trim() || [],
       ),
     );
-  return { lines, dropped };
+  const said = new Map(
+    kept
+      .filter(({ old: lineId }) => !another.has(lineId))
+      .map(({ line, typed: mine, saysNow }) => [
+        line,
+        Object.fromEntries(
+          mine.map((fieldId) => [fieldId, saidDigest(saysNow(fieldId))]),
+        ),
+      ]),
+  );
+  return { lines, dropped, said };
 }
 
 export async function writeSuppliedDraft(
@@ -4071,6 +4141,8 @@ export async function writeSuppliedDraft(
   }[];
   /** INVOICE-WORDS-1: typed words that could not be kept (`droppedWordsNote`). */
   readonly wordsDropped: readonly string[];
+  /** For `recordSuppliedLines`. */
+  readonly said: SaidByButton;
 }> {
   const storage = new Storage(asked.storage);
   const binding = asked.issue.item;
@@ -4116,6 +4188,7 @@ export async function writeSuppliedDraft(
         created: false,
         lines: [],
         wordsDropped: kept.dropped,
+        said: kept.said,
       };
     }
     let documentId = supply.documentId;
@@ -4184,6 +4257,7 @@ export async function writeSuppliedDraft(
       created,
       lines: supply.lines.map((line) => ({ lineId: line.lineId, revision: 1 })),
       wordsDropped: kept.dropped,
+      said: kept.said,
     };
   });
 }
@@ -4249,6 +4323,8 @@ export async function recordSuppliedLines(
       readonly declarationDigest?: string;
     }[];
     readonly withdrawn: readonly string[];
+    /** INVOICE-WORDS-1: as `writeSuppliedDraft` answered. */
+    readonly said: SaidByButton;
   },
 ): Promise<void> {
   await client.query(
@@ -4258,7 +4334,15 @@ export async function recordSuppliedLines(
       supply.operationId,
       supply.requestKey,
       JSON.stringify(
-        supply.rows.map(({ claim, ...row }) => ({ ...row, ...claim })),
+        supply.rows.map(({ claim, ...row }) => {
+          const said = supply.said.get(row.lineId);
+          const [first, ...rest] = row.sources;
+          return {
+            ...row,
+            ...(said && { sources: [{ ...first!, said }, ...rest] }),
+            ...claim,
+          };
+        }),
       ),
       [...supply.withdrawn],
     ],
@@ -4266,17 +4350,10 @@ export async function recordSuppliedLines(
 }
 
 /** INVOICE-WORDS-1: what tells corrected words from a changed claim: the
- * serving release, and the revisions each line was supplied at: its own, and
- * those of the records it bills. */
+ * serving release, and the revision each line was supplied at. */
 export interface SuppliedClaims {
   readonly view: Pick<Execution['view'], 'projections'>;
-  readonly at: ReadonlyMap<
-    string,
-    {
-      readonly revision: number;
-      readonly sources: ReadonlyMap<string, number>;
-    }
-  >;
+  readonly at: ReadonlyMap<string, number>;
 }
 /** The claims of stored supplied rows, as the core's readers return them. */
 export const suppliedClaims = (
@@ -4284,29 +4361,10 @@ export const suppliedClaims = (
   rows: readonly {
     readonly line_id: string;
     readonly line_revision: string;
-    readonly sources?: readonly {
-      readonly recordId?: string;
-      readonly revision?: number;
-      readonly entries?: unknown;
-    }[];
   }[],
 ): SuppliedClaims => ({
   view,
-  at: new Map(
-    rows.map((row) => [
-      row.line_id,
-      {
-        revision: Number(row.line_revision),
-        sources: new Map(
-          (row.sources ?? []).flatMap(({ recordId, revision }) =>
-            recordId === undefined || revision === undefined
-              ? []
-              : [[recordId, Number(revision)] as const],
-          ),
-        ),
-      },
-    ]),
-  ),
+  at: new Map(rows.map((row) => [row.line_id, Number(row.line_revision)])),
 });
 
 /** The supplied lines' items, revisions and archive state as the item tables
@@ -4380,7 +4438,7 @@ export async function suppliedLineStates(
     client,
     { view: claims.view, line: lineEntity, ...scope },
     result.rows.flatMap((row) => {
-      const claimed = claims.at.get(row.record_id)?.revision;
+      const claimed = claims.at.get(row.record_id);
       return claimed === undefined
         ? []
         : [
@@ -4397,7 +4455,7 @@ export async function suppliedLineStates(
       row.record_id,
       {
         revision: edits.get(row.record_id)?.wordsOnly
-          ? claims.at.get(row.record_id)!.revision
+          ? claims.at.get(row.record_id)!
           : Number(row.revision),
         roleId: row.role === '' ? null : row.role,
         taxCode: row.tax_code === '' ? null : row.tax_code,

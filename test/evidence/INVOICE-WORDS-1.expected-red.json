@@ -67,8 +67,8 @@
       "name": "invoice-words-correction-not-lost",
       "claim": "Words a person typed on a line are kept when the button drafts that line again for the same claim, never dropped in silence.",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
-      "original": "    if (!line.replaces || !row || !edit?.wordsOnly) return [];",
-      "replacement": "    if (!line.replaces || !row || !edit || edit.wordsOnly) return [];",
+      "original": "    if (!line.replaces || !row || !mine.length) return [];",
+      "replacement": "    if (!line.replaces || !row || mine.length) return [];",
       "test": {
         "files": ["test/postgres/invoice-words.test.ts"]
       },
@@ -284,6 +284,57 @@
           "file": "test/unit/invoice-words.test.ts",
           "name": "a new draft is named only in the field that names an invoice, and the approver reads which",
           "expected": "invoice_name"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-carried-words-still-typed",
+      "claim": "Words carried to a line drafted again are still a person's words at the press after that.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "            ...(said && { sources: [{ ...first!, said }, ...rest] }),",
+      "replacement": "            ...(said && { sources: [{ ...first! }, ...rest] }),",
+      "test": {
+        "files": ["test/postgres/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "typed words stay while the button would still say the same",
+          "expected": "Hall chair"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-taken-line-by-its-slip",
+      "claim": "Words typed on a line of what was taken stay with the line of its own slip.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "        const row = stale.get(unit?.id ?? line.record_id);",
+      "replacement": "        const row = stale.get(line.record_id);",
+      "test": {
+        "files": ["test/postgres/bill-taken-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "INVOICE-WORDS-1: corrected words stay on the line of their own slip, and never beside another quantity",
+          "expected": "Kits for the hall"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-corrected-is-not-touched",
+      "claim": "A corrected word does not keep a record off Ready to bill.",
+      "file": "packages/postgres-provider/src/billing-page-facts.ts",
+      "original": "            !lineEdits.get(d.lineId)?.wordsOnly) ||",
+      "replacement": "            lineEdits.get(d.lineId)?.wordsOnly !== null) ||",
+      "test": {
+        "files": ["test/postgres/ready-to-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-to-bill.test.ts",
+          "name": "INVOICE-WORDS-1: corrected words are no change of a draft: the list bills on, and keeps them",
+          "expected": "Not billed from here"
         }
       ]
     }

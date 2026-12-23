@@ -505,6 +505,15 @@ test(
                 ['Oak table (TB-2)', '90'],
               ]);
               assert.deepEqual(again.notes, [notKept('Hall table')]);
+              // And drafted again once more: they are still a person's words.
+              await w.update('order_lines', order.lines[0]!, {
+                site_note: 'By the door',
+              });
+              assert.deepEqual((await w.press(order)).notes, []);
+              assert.deepEqual((await w.said(documentId))[0], [
+                'Hall chair',
+                '40',
+              ]);
               // Kept words are the new line's own: they may be corrected again.
               const [kept] = await w.lines(documentId);
               await w.update('invoice_lines', kept!.id, {

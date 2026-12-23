@@ -1856,6 +1856,7 @@ export async function executeBill(
           supplier: DOCGEN_CAPABILITY,
           operationId: r.definition.operationId,
           requestKey: r.idempotencyKey,
+          said: written.said,
           rows: lines.map((line) => ({
             legalEntityId: company,
             itemId: written.documentId!,

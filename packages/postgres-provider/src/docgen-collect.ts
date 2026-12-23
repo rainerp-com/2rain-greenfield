@@ -1126,27 +1126,28 @@ export async function executeCollect(
       const replacing = batches.map((batch) =>
         batch.flatMap((line) => line.replaces?.lineId ?? []),
       );
-      for (const [k, batch] of batches.entries())
-        dropped.push(
-          ...(
-            await writeSuppliedDraft(client, {
-              storage,
-              issue,
-              ...tenantScope,
-              company,
-              counterpartyId: party,
-              currency,
-              documentId: batch.length ? invoiceId : undefined,
-              lines: batch,
-              withdraw: withdraw.filter((id) =>
-                k === 0
-                  ? !replacing.slice(1).some((ids) => ids.includes(id))
-                  : replacing[k]!.includes(id),
-              ),
-              claims,
-            })
-          ).wordsDropped,
-        );
+      const saidByButton = new Map<string, Readonly<Record<string, string>>>();
+      for (const [k, batch] of batches.entries()) {
+        const written = await writeSuppliedDraft(client, {
+          storage,
+          issue,
+          ...tenantScope,
+          company,
+          counterpartyId: party,
+          currency,
+          documentId: batch.length ? invoiceId : undefined,
+          lines: batch,
+          withdraw: withdraw.filter((id) =>
+            k === 0
+              ? !replacing.slice(1).some((ids) => ids.includes(id))
+              : replacing[k]!.includes(id),
+          ),
+          claims,
+        });
+        dropped.push(...written.wordsDropped);
+        for (const [lineId, words] of written.said)
+          saidByButton.set(lineId, words);
+      }
       notes.push(...droppedWordsNote(dropped, lineType.entityId));
       // 5. Each collected record, then the invoice, FOR SHARE at what was read.
       await withModuleRuntimeRole(client, async () => {
@@ -1187,6 +1188,7 @@ export async function executeCollect(
           supplier: DOCGEN_CAPABILITY,
           operationId: r.definition.operationId,
           requestKey: r.idempotencyKey,
+          said: saidByButton,
           rows: lines.map((line) => {
             const c = line.candidate;
             const plan = plans.find((p) => p.src === c.src)!;

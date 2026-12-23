@@ -24,6 +24,7 @@ test('BILL-TAKEN-1: a credited quantity is billable again only when it is sent a
       table,
       col,
       confirm,
+      invoke,
       order,
       ship,
       partBack,
@@ -41,6 +42,64 @@ test('BILL-TAKEN-1: a credited quantity is billable again only when it is sent a
       billedSeven,
       take,
     } = company;
+    await t.test(
+      'INVOICE-WORDS-1: corrected words stay on the line of their own slip, and never beside another quantity',
+      async () => {
+        const kept = (...words: string[]) =>
+          `Words typed on the draft were not kept, because their lines were drafted anew from what is billed now: ${words.map((w) => `“${w}”`).join(', ')}. Read the new words, and type yours again if they still fit.`;
+        const sold = await order('Order W', [
+          { quantity: '10', price: '10', total: '100', perSlip: '7' },
+        ]);
+        const slip = await ship(sold.id);
+        await ship(sold.id);
+        const { documentId } = await press(sold.id);
+        const type = async (amount: string, item: string) => {
+          const line = (await billLines(documentId!)).find(
+            (l) => l.amount === amount,
+          )!;
+          await invoke(`${BILL}_lines_update`, {
+            recordId: line.id,
+            expectedRevision: line.revision,
+            patch: { [`${NS}field.${BILL}_lines_item`]: item },
+          });
+        };
+        await type('70.00', 'Kits for the hall');
+        await type('30.00', 'Kits for the yard');
+        assert.match(
+          await refusal(press(sold.id)),
+          /Nothing new to bill on Order W\./u,
+          'corrected words made a taken line stale',
+        );
+        const said = async () =>
+          Object.fromEntries(
+            (await shown(documentId!)).map(([item, amount]) => [amount, item]),
+          );
+        // The order line moves, what it bills does not: each keeps its own.
+        await editLine(sold.lines[0]!, { description: 'Seal kit, new' });
+        const again = await press(sold.id);
+        assert.deepEqual([again.drafted, again.withdrawn], [2, 2]);
+        assert.deepEqual(await said(), {
+          '70.00': 'Kits for the hall',
+          '30.00': 'Kits for the yard',
+        });
+        assert.ok(!again.notes.some((note) => /Words typed/u.test(note)));
+        // 2 of the 7 come back and the price goes up: 5 at 14.00 are 70.00.
+        await partBack(sold.id, slip, '2');
+        await editLine(sold.lines[0]!, { quote: '14', charge: '140' });
+        const other = await press(sold.id);
+        assert.deepEqual(await said(), {
+          '70.00': '5 EA · Order W/1',
+          '42.00': '3 EA · Order W/2',
+        });
+        const note = other.notes.find((text) => /Words typed/u.test(text));
+        assert.ok(
+          note === kept('Kits for the hall', 'Kits for the yard') ||
+            note === kept('Kits for the yard', 'Kits for the hall'),
+          other.notes.join(),
+        );
+      },
+    );
+
     await t.test(
       '7 billed, 2 back, 2 credited: the other 3 are billed, the 2 only when sent again',
       async () => {
