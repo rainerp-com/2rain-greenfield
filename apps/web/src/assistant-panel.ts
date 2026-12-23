@@ -603,6 +603,7 @@ const PANEL_STYLES = `
 @media (min-width:960px){
   body:has(.assistant-panel:not([hidden])){--dock-width:clamp(320px,var(--assistant-width,420px),50vw)}
   .ledger-viewport{container:ledger / inline-size;margin-right:var(--dock-width,0px)}
+  .ledger-viewport:has(.shell-account[open]){position:relative;z-index:71}
   .ledger-viewport .topbar{margin-right:calc(-1 * var(--dock-width,0px));position:sticky;top:0;z-index:58}
   body:has(.assistant-panel:not([hidden])) .topbar{height:48px;flex-wrap:nowrap}
   body:has(.assistant-panel:not([hidden])) .shell-search{order:0;flex:0 1 340px}
