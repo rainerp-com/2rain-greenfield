@@ -3,7 +3,7 @@
 Design note, 2026-12-23, `packet/BLOCK-GAPS-1`, cut from `packet/BATCH-258` `73b99c129`. No feature code. Every
 statement names code, a test, or a small design that was applied and compiled on the three-in-one company
 (`test/helpers/three-in-one-setup.ts`). Corrected after review round 1. Batch 259 joined UNIT-EXCHANGE-1, EARLY-OUT-1 and
-COST-HIDDEN-1 and corrected six answers in the matrix; no pair changed its answer, so the counts below stand. Paths: `CU/` = `packages/customization/src/`, `CM/` =
+COST-HIDDEN-1 and corrected seven answers in the matrix; no pair changed its answer, so the counts below stand. Paths: `CU/` = `packages/customization/src/`, `CM/` =
 `packages/canonical-model/src/`, `CO/` = `packages/compiler/src/`, `PG/` = `packages/postgres-provider/src/`.
 
 ## 0. The answer
