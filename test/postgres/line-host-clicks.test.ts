@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
-import { NS } from '../agent/agent-world.js';
+import { COMPANY, NS } from '../agent/agent-world.js';
 import { clicksOn } from '../helpers/happened-world.js';
 import {
   CHECK,
@@ -26,8 +26,6 @@ test('Ana opens a task from the job, clocks in there, writes what was done, and 
   const compiledApplication = lineHostRelease();
   const w = await timeWorld('line-host-clicks', compiledApplication);
   await w.link(w.ana);
-  // The company the application opens on, as a person finds it.
-  const company = w.companyB;
   const line = async (
     local: string,
     parent: string,
@@ -37,7 +35,7 @@ test('Ana opens a task from the job, clocks in there, writes what was done, and 
   ) => {
     const made = await w.world.invoke(`${local}_create`, {
       recordId: randomUUID(),
-      legalEntityId: company,
+      legalEntityId: COMPANY,
       values: {
         [`${NS}:field.${local}_line_number`]: '1',
         [`${NS}:field.${local}_${field}`]: name,
@@ -46,9 +44,9 @@ test('Ana opens a task from the job, clocks in there, writes what was done, and 
     });
     assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
   };
-  const job = await w.record(JOB, 'Repair the gate', company);
+  const job = await w.record(JOB, 'Repair the gate');
   await line(TASK, TASK_PARENT, job, 'description', 'Paint the frame');
-  const tool = await w.record(TOOL, 'Spray gun', company);
+  const tool = await w.record(TOOL, 'Spray gun');
   await line(
     CHECK,
     `${NS}:relation.${CHECK}_parent`,
@@ -65,8 +63,18 @@ test('Ana opens a task from the job, clocks in there, writes what was done, and 
   const { o, page, close } = await clicksOn(app.baseUrl);
   try {
     await w.clock('2031-05-06T08:00:00Z');
+    /** A list of the menu, in the first of two companies when it asks. */
+    const list = async (name: string) => {
+      await o.sidebar(name);
+      const own = page
+        .getByRole('navigation', { name: 'Company', exact: true })
+        .getByRole('link')
+        .filter({ hasNotText: 'Company B' });
+      if ((await own.count()) === 1)
+        await Promise.all([page.waitForEvent('load'), own.click()]);
+    };
     await o.home();
-    await o.sidebar('Job');
+    await list('Job');
     await o.open('Repair the gate');
     const record = o.address();
     // The one way in: "Open" on the row, named by the line itself.
@@ -114,8 +122,11 @@ test('Ana opens a task from the job, clocks in there, writes what was done, and 
       'the record does not show the hours of its line',
     );
 
+    await list('Job');
+    assert.match(await o.text(), /6\.50/u, 'the list does not show the hours');
+
     // A line without any block has the same way in and back.
-    await o.sidebar('Tool');
+    await list('Tool');
     await o.open('Spray gun');
     await o.open('Open');
     assert.equal(await o.heading(), 'Clean nozzle');
@@ -127,7 +138,11 @@ test('Ana opens a task from the job, clocks in there, writes what was done, and 
       1,
       'the plain page of a line does not lead back',
     );
-    o.assertClean('while working on a line');
+    // Until a company is chosen a list answers that it needs one (422).
+    assert.deepEqual(
+      o.problems().filter((problem) => !problem.includes('422')),
+      [],
+    );
     o.stop();
   } finally {
     await close();

@@ -98,7 +98,7 @@ export const lineTotals: readonly CustomizationPatch[] = [
   }),
   total(JOB_ID, {
     label: 'Hours on tasks',
-    showOn: ['page'],
+    showOn: ['page', 'list'],
     relationId: TASK_PARENT,
     aggregandFieldId: TASK_HOURS,
   }),
