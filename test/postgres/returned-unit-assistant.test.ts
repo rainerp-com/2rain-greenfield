@@ -9,13 +9,9 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test, { after } from 'node:test';
 
-import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
-import {
-  OperationsAgentSession,
-  type PlanForApproval,
-} from '../../packages/operations-agent/src/index.js';
+import type { PlanForApproval } from '../../packages/operations-agent/src/index.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
-import { COMPANY, NS } from '../agent/agent-world.js';
+import { NS } from '../agent/agent-world.js';
 import { edgesRelease, op } from '../helpers/booking-edges-world.js';
 import { manager } from '../helpers/booking-slot-ui-world.js';
 import { composeSecondStop } from '../helpers/returned-unit-setup.js';
@@ -40,55 +36,6 @@ async function out(code: string) {
   const name = `Rental ${code}`;
   return { w, unit, name, ...(await w.rentOut(make, unit, name)) };
 }
-type World = Awaited<ReturnType<typeof returnedUnitWorld>>;
-interface Report {
-  readonly outcome: string;
-  readonly steps: readonly { outcome: string; error?: string }[];
-}
-
-/** One plan of one step through the assistant's own tools. */
-async function asked(
-  w: World,
-  type: string,
-  record: string,
-  operationId: string,
-  options: { readonly yes?: boolean; readonly runsEverything?: true } = {},
-) {
-  const shown: PlanForApproval[] = [];
-  const assistant = new OperationsAgentSession({
-    immediateEdits: firstPartyImmediateEdits(),
-    runtime: w.world.runtime,
-    personHeaders: { cookie: 'northstar-demo-actor=manager' },
-    companyId: COMPANY,
-    ...(options.runsEverything && {
-      aiEmployee: {
-        approvedArgument: 'approved',
-        confirmation: () =>
-          Promise.resolve(new Proxy({}, { get: () => 'run' }) as never),
-      },
-    }),
-    approve: (one) => {
-      shown.push(one);
-      return Promise.resolve(options.yes ?? true);
-    },
-  });
-  await assistant.call('erp_query', {
-    queryId: `${NS}:query.${type}_get`,
-    arguments: { recordId: record },
-  });
-  const planned = await assistant.call('erp_plan', {
-    intents: [{ operationId, target: record }],
-  });
-  const plan = planned.content as { planId?: string; error?: string };
-  const run = async () =>
-    (
-      await assistant.call('erp_execute', {
-        planId: plan.planId!,
-        executionIdempotencyKey: 'once',
-      })
-    ).content as unknown as Report & { error?: string };
-  return { planned, plan, shown, run };
-}
 const said = ({ shown }: { shown: readonly PlanForApproval[] }) =>
   shown[0]?.steps[0]?.effect;
 const START =
@@ -99,11 +46,11 @@ test('the assistant returns a unit: the plan names the unit, the check and its f
   const { CHECK, TYPES } = w;
   const back = op(`${TYPES.rental}_unit_return`);
   // Without a yes nothing happens.
-  const declined = await asked(w, TYPES.rental, rental, back, { yes: false });
+  const declined = await w.asked(TYPES.rental, rental, back, { yes: false });
   assert.match((await declined.run()).error ?? '', /did not approve/u);
   assert.equal(await w.state(TYPES.unit, unit), 'available');
   // Also where the owner lets an AI employee act without asking.
-  const plan = await asked(w, TYPES.rental, rental, back, {
+  const plan = await w.asked(TYPES.rental, rental, back, {
     runsEverything: true,
   });
   assert.equal(plan.planned.isError, false, JSON.stringify(plan.plan));
@@ -123,7 +70,7 @@ test('the assistant returns a unit: the plan names the unit, the check and its f
   // The same request again answers the same, and a new plan has nothing out.
   assert.equal((await plan.run()).steps[0]!.outcome, 'succeeded');
   assert.equal((await w.named(CHECK, name)).length, 1);
-  const again = await asked(w, TYPES.rental, rental, back);
+  const again = await w.asked(TYPES.rental, rental, back);
   assert.equal(again.shown.length, 0);
   assert.match(
     again.plan.error ?? '',
@@ -187,7 +134,6 @@ test('the same request sent twice through the gateway opens one check; one that 
     assert.equal(
       refused?.message,
       "Return Fleet unit was not recorded: it also opens another record, which nobody has said yes to. A person confirms it on the record's page. Nothing was changed.",
-      'the assistant opened a record nobody had read about',
     );
     assert.equal(await w.state(TYPES.unit, unit), 'available');
     assert.equal((await w.named(CHECK, name)).length, 0);
@@ -216,7 +162,7 @@ test('a refusal names the right that is really missing, and changes nothing', as
     ],
   ] as const) {
     const report = await w.without(permission, async () =>
-      (await asked(w, TYPES.rental, rental, back)).run(),
+      (await w.asked(TYPES.rental, rental, back)).run(),
     );
     assert.equal(
       report.steps[0]!.error?.replace(/^\w+: /u, ''),
@@ -225,7 +171,7 @@ test('a refusal names the right that is really missing, and changes nothing', as
     assert.equal(await w.state(TYPES.unit, unit), 'available');
     assert.equal((await w.named(CHECK, name)).length, 0);
   }
-  const done = await (await asked(w, TYPES.rental, rental, back)).run();
+  const done = await (await w.asked(TYPES.rental, rental, back)).run();
   assert.equal(done.steps[0]!.outcome, 'succeeded', JSON.stringify(done));
 });
 
@@ -233,12 +179,42 @@ test('a record opened by an ordinary first move is named in the plan too', async
   const { w, name, rental, booking } = await out('S4');
   const { CHECK, TYPES } = w;
   const check = (await w.press(rental, 'return', booking)).opened!;
-  const plan = await asked(
-    w,
-    CHECK,
-    check,
-    op(`${CHECK}_action_hand_to_the_workshop`),
+  // Nobody read what it opens: refused, also where nothing else would stop it.
+  const workshop = op(`${CHECK}_action_hand_to_the_workshop`);
+  const input = {
+    recordId: check,
+    expectedRevision: (await w.world.read(CHECK, check)).revision,
+  };
+  const { runtime } = w.world;
+  const unread = await runtime.entry
+    .run(manager, (view) =>
+      runtime.operationGateway.invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+          operationId: workshop,
+          input,
+          idempotencyKey: randomUUID(),
+          confirmationGrant: runtime.operationMediation.issueOrdinaryGrant(
+            view,
+            workshop,
+            input,
+          ),
+        },
+        runtime.operationMediation.issueInvocation(view, 'AGENT'),
+      ),
+    )
+    .then(
+      () => 'recorded',
+      (error: unknown) => (error as Error).message,
+    );
+  assert.equal(
+    (await w.named(TYPES.job, name)).length,
+    0,
+    'the assistant opened a record nobody had read about',
   );
+  assert.match(unread, /which nobody has said yes to/u);
+  const plan = await w.asked(CHECK, check, workshop);
   assert.equal(
     said(plan),
     'moves this unit checks from being checked to with the workshop. The same confirmation also opens one jobs record. If it cannot be opened, nothing is recorded. Its first move is made at once: “Open”.',

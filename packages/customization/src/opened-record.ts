@@ -531,7 +531,7 @@ export function openedRecordSentence(source: unknown, operation: Row): string {
       : []),
     ...(lines
       ? [
-          `It gets the lines of ${label(targetOf(from?.sourceEntity))} on ${holder}${chosen && answers ? ` whose ${chosen.label} is ${stagesInWords(answers)}` : ''}.`,
+          `It gets the lines of ${label(targetOf(from?.sourceEntity))} on ${holder}${chosen && answers ? ` whose ${chosen.label} is ${stagesInWords(answers)}` : ''}. Whoever may open the ${opened} record reads them there, also without a right to read where they come from.`,
         ]
       : []),
     ...(moves.length

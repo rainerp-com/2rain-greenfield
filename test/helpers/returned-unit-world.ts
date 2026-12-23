@@ -5,10 +5,16 @@
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 
+import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
+import {
+  OperationsAgentSession,
+  type PlanForApproval,
+} from '../../packages/operations-agent/src/index.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import type { SemanticRecordDto } from '../../packages/runtime/src/semantic-query-gateway.js';
-import { NS } from '../agent/agent-world.js';
-import { edgesRelease, edgesWorld } from './booking-edges-world.js';
+import { COMPANY, NS } from '../agent/agent-world.js';
+import { edgesRelease, edgesWorld, op } from './booking-edges-world.js';
+import { manager } from './booking-slot-ui-world.js';
 import { CHECK_TYPES, composeUnstocked } from './returned-unit-setup.js';
 
 export const LINES = {
@@ -23,6 +29,11 @@ const wall = (minutes: number) =>
   })
     .format(new Date(Date.now() + minutes * 60_000))
     .replace(' ', 'T');
+
+interface Report {
+  readonly outcome: string;
+  readonly steps: readonly { outcome: string; error?: string }[];
+}
 
 export async function returnedUnitWorld(
   name: string,
@@ -100,6 +111,16 @@ export async function returnedUnitWorld(
     idempotencyKey: string = randomUUID(),
     expectedRevision?: number,
   ) => {
+    // What moves in stock, as the page reviews it; null where none does.
+    const moved = await world.runtime.entry.run(manager, (view) =>
+      world.runtime.operationGateway.previewUnitStock(
+        view,
+        op(`${TYPES.rental}_unit_${verb}`),
+        rental,
+        booking.bookingId,
+        COMPANY,
+      ),
+    );
     const result = await world.invoke(
       `${TYPES.rental}_unit_${verb}`,
       {
@@ -109,6 +130,7 @@ export async function returnedUnitWorld(
         arguments: {
           bookingId: booking.bookingId,
           bookingRevision: booking.revision,
+          ...moved?.arguments,
         } as Record<string, ImmutableJsonValue>,
       },
       { idempotencyKey },
@@ -132,8 +154,51 @@ export async function returnedUnitWorld(
       if (action) await w.move(type, row.recordId, action);
     }
   };
+  /** One plan of one step through the assistant's own tools. */
+  const asked = async (
+    type: string,
+    record: string,
+    operationId: string,
+    options: { readonly yes?: boolean; readonly runsEverything?: true } = {},
+  ) => {
+    const shown: PlanForApproval[] = [];
+    const assistant = new OperationsAgentSession({
+      immediateEdits: firstPartyImmediateEdits(),
+      runtime: world.runtime,
+      personHeaders: { cookie: 'northstar-demo-actor=manager' },
+      companyId: COMPANY,
+      ...(options.runsEverything && {
+        aiEmployee: {
+          approvedArgument: 'approved',
+          confirmation: () =>
+            Promise.resolve(new Proxy({}, { get: () => 'run' }) as never),
+        },
+      }),
+      approve: (one) => {
+        shown.push(one);
+        return Promise.resolve(options.yes ?? true);
+      },
+    });
+    await assistant.call('erp_query', {
+      queryId: `${NS}:query.${type}_get`,
+      arguments: { recordId: record },
+    });
+    const planned = await assistant.call('erp_plan', {
+      intents: [{ operationId, target: record }],
+    });
+    const plan = planned.content as { planId?: string; error?: string };
+    const run = async () =>
+      (
+        await assistant.call('erp_execute', {
+          planId: plan.planId!,
+          executionIdempotencyKey: 'once',
+        })
+      ).content as unknown as Report & { error?: string };
+    return { planned, plan, shown, run };
+  };
   return {
     ...w,
+    asked,
     CHECK: CHECK_TYPES.check,
     LINES: LINES.answer,
     FINDINGS: `${TYPES.job}_findings`,
