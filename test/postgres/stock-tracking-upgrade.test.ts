@@ -1,4 +1,4 @@
-// postgres-suite: postgres-inventory
+// postgres-suite: postgres-inventory-posting
 /**
  * LOT-SERIAL-1 (ADR-0016 v2; review "upgrade is unproven"). A
  * database that posted stock under the release before the tracking member is

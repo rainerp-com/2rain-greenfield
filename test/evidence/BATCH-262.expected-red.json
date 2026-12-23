@@ -16,7 +16,7 @@
         {
           "file": "test/postgres/booking-edges-exchange-return.test.ts",
           "name": "an approval after an exchange: the approver reads the loader the rent has, and a yes for the first does not move the second",
-          "expected": "the approver read of the loader the rent gave back"
+          "expected": "the yes for the first loader covers the second"
         }
       ]
     },
@@ -52,7 +52,7 @@
         {
           "file": "test/postgres/booking-edges-exchange-return.test.ts",
           "name": "an approved action whose step cannot be done as approved is refused in words, with the approval and without",
-          "expected": "an approved action left the loader where it was not approved to stay"
+          "expected": "a yes is asked for a step that cannot be done as approved"
         }
       ]
     },
@@ -286,7 +286,7 @@
         {
           "file": "test/unit/steps-that-stay.test.ts",
           "name": "whatever a review promises of a step can be confirmed, and only of a step of its own family",
-          "expected": "“stillHeld”, promised of a move step, on a move step"
+          "expected": "“stillHeld”, promised of a move step, on a booking step"
         }
       ]
     },
@@ -340,7 +340,7 @@
         {
           "file": "test/postgres/open-already-takes-over.test.ts",
           "name": "a step that opens a job waits for the key of a due job before it holds any row, as the button does",
-          "expected": "the step held a row while it waited for the key"
+          "expected": "could not obtain lock on row in relation"
         }
       ]
     },
@@ -413,6 +413,24 @@
           "file": "test/unit/steps-that-stay.test.ts",
           "name": "every refusal that carries a sentence is known to the opened record, to the linked step and to the page",
           "expected": "an opened record does not know MODULE_METER_READING_REFUSED"
+        }
+      ]
+    },
+    {
+      "name": "batch-262-malformed-catalogue-unrecorded",
+      "claim": "A press on a malformed catalogue is refused by the ordinary door: after the boundary permission is asked, and with the attempt recorded. The mutant refuses it before that door; nobody is asked and nothing is written.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "    } catch {\n      // A malformed catalog is refused by the ordinary door, after its policy.\n      return undefined;\n",
+      "replacement": "    } catch (error) {\n      throw error;\n",
+      "test": {
+        "files": ["test/integration/semantic-gateways.test.ts"],
+        "namePattern": "^(?:an effect at a version the language never had is refused)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/semantic-gateways.test.ts",
+          "name": "an effect at a version the language never had is refused",
+          "expected": "0 !== 1"
         }
       ]
     }

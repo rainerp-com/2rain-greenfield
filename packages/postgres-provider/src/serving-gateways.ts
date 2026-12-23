@@ -98,6 +98,7 @@ import {
   SemanticOperationGateway,
   SEMANTIC_OPERATION_REQUEST_VERSION,
   parsePinnedOperationCatalog,
+  recordsPostByStep,
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import {
@@ -984,6 +985,8 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
   override async readStepPostings(
     ...args: Parameters<SemanticOperationGateway['readStepPostings']>
   ) {
+    // The page's snapshot ends only where there can be something to read.
+    if (!recordsPostByStep(args[0], args[1])) return [];
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.readStepPostings(...args));
   }
