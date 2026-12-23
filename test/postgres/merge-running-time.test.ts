@@ -23,9 +23,11 @@ import {
   applyCustomizationPatches,
   draftBookedRecord,
   draftPriceRule,
+  draftSettlement,
   type CustomizationPatch,
   type PriceRuleChoice,
 } from '../../packages/customization/src/index.js';
+import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
 import { PostgresMoveApprovalService } from '../../packages/postgres-provider/src/move-approval-service.js';
 import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
 import {
@@ -171,6 +173,14 @@ function design(): readonly CustomizationPatch[] {
       } satisfies PriceRuleChoice),
     );
   }
+  add(
+    draftSettlement(authored, 'Hire credit', {
+      target: NS + 'entity.custom_hire_invoice',
+      applicationLabel: 'Use hire credit',
+      prefix: 'HC',
+      creditRole: CREDIT_INVOICE_LINES,
+    }) as CustomizationPatch,
+  );
   return members;
 }
 
@@ -389,7 +399,7 @@ const hire = async (
       await (
         await (invoices ??= hireInvoices({ app, pool, world } as never))
       ).issue(rows[0]!, day(0), total);
-      return rows[0]!.invoice;
+      return rows[0]!;
     },
   };
 };
@@ -559,8 +569,11 @@ const issuedContract = async (who: string) => {
   await on.handOver();
   await clockBack();
   await on.generate();
-  const invoice = await on.issue('2800');
-  return { on, invoice };
+  const billed = await on.issue('2800');
+  /** A credit note for a part of that invoice, issued today. */
+  const credit = async (amount: string) =>
+    (await (await invoices!).credit(who, billed, amount, day(0))).issue();
+  return { on, invoice: billed.invoice, credit };
 };
 const whyOf = async (one: string, other: string, record: string) =>
   (await inTheWay(one, other)).find((held) => held.record === record)?.why;
@@ -589,6 +602,33 @@ test('a contract that was billed too much and then cancelled still has to be cre
   assert.ok(
     (await inTheWay(old, kept)).some(({ record }) => record === invoice),
   );
+});
+
+test('a contract that was billed too much is finished once the credit is given, cancelled or closed', async () => {
+  for (const [name, end] of [
+    ['Alder tree', 'cancel_contract'],
+    ['Elder tree', 'close'],
+  ] as const) {
+    const [old, kept] = [await party(name), await party(name + ' Ltd')];
+    const { on, credit } = await issuedContract(old);
+    // Back after 10 days: 1,000.00 is due of the 2,800.00 issued.
+    await on.back(-30);
+    await on.act(end);
+    const why = () => whyOf(old, kept, on.recordId);
+    assert.deepEqual(await why(), [['overBilled']]);
+    await credit('1000');
+    assert.deepEqual(
+      await why(),
+      [['overBilled']],
+      `${end}: 800.00 that is still owed to the customer is hidden`,
+    );
+    await credit('800');
+    assert.equal(
+      await why(),
+      undefined,
+      `${end}: a credit that was given is said to be owed for ever`,
+    );
+  }
 });
 
 test('a cancelled contract that was billed what it owes, and one never billed, are finished', async () => {
