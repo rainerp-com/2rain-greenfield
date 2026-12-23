@@ -140,6 +140,11 @@
           "file": "test/postgres/due-again.test.ts",
           "name": "time and use, by hand in a table",
           "expected": "no reading is never shown as fine|a first figure typed too high"
+        },
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "a day the order cannot tell is refused",
+          "expected": "a day nobody can order was counted"
         }
       ]
     },
