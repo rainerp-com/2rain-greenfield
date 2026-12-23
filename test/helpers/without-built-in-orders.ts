@@ -19,7 +19,6 @@ const HOLDS = new Set([
   `${NS}:entity.reservation`,
   `${NS}:entity.reservation_balance`,
 ]);
-const GONE = new Set([`${NS}:module.sales`, `${NS}:module.purchasing`]);
 const HOME = `${NS}:module.inventory`;
 
 /** Each collection of an application and the key that names its members. */
@@ -88,7 +87,12 @@ export interface WithoutOrders {
   readonly mended: readonly string[];
 }
 
-export function withoutBuiltInOrders(shipped: Row): WithoutOrders {
+export function withoutBuiltInOrders(
+  shipped: Row,
+  /** Sales alone, where a test needs receipts at cost (COST-HOME-1). */
+  modules: readonly ('sales' | 'purchasing')[] = ['sales', 'purchasing'],
+): WithoutOrders {
+  const GONE = new Set(modules.map((name) => `${NS}:module.${name}`));
   const app = structuredClone(shipped);
   const rows = (name: string) => app[name] as Row[];
   const names = Object.entries(KEYS);
@@ -138,7 +142,7 @@ export function withoutBuiltInOrders(shipped: Row): WithoutOrders {
       (row) =>
         GONE.has(target(row.module)!) &&
         !HOLDS.has(about(row)!) &&
-        !/:surface\.reservation/u.test(String(row[KEYS[name]])),
+        !/:(?:surface|operation)\.reservation_/u.test(String(row[KEYS[name]])),
     );
   drop('assertions', (row) =>
     [...goneEntities].some((id) =>

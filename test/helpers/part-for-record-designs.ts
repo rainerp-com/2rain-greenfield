@@ -61,8 +61,12 @@ const drafted = (
   );
 
 /** Jobs, orders and arrivals, before anything is ordered for a job. */
-export function withoutOrderingFor(holding = false): Json {
-  const jobs = drafted(firstPartyAuthored, 'Jobs', {
+export function withoutOrderingFor(
+  holding = false,
+  /** HOLDS-HOME-1: the application they are made on. */
+  application: unknown = firstPartyAuthored,
+): Json {
+  const jobs = drafted(application, 'Jobs', {
     linesLabel: 'Parts',
     valueLabel: 'Needed',
     headerReference: { label: 'Customer', target: entity('party') },
@@ -176,7 +180,10 @@ export function orderingChange(base: Json, record = JOB) {
   assert.ok(change, 'the box is not offered');
   return change;
 }
-export function withOrderingFor(holding = false): Json {
-  const base = withoutOrderingFor(holding);
+export function withOrderingFor(
+  holding = false,
+  application: unknown = firstPartyAuthored,
+): Json {
+  const base = withoutOrderingFor(holding, application);
   return changed(base, orderingChange(base));
 }

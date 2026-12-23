@@ -314,7 +314,7 @@
     },
     {
       "name": "rollback-counts-every-hold",
-      "file": "db/migrations/0260_arrival_holds_rollback.sql",
+      "file": "db/migrations/0263_holds_without_order_link.sql",
       "claim": "Where the design before holds by its own moves, only what arrived counts: were every hold counted, a shop that holds stock could never undo the change.",
       "original": "            AND ($6 IS NOT TRUE OR h.%6$I=''Held when it arrived'')'",
       "replacement": "            AND ($6 IS NOT TRUE OR h.%6$I=''Held when it arrived'' OR true)'",
