@@ -533,6 +533,7 @@ test('an action of another record clocks its person in on the line it names', as
   const visit = randomUUID();
   const made = await w.world.invoke(`${VISIT}_create`, {
     recordId: visit,
+    legalEntityId: COMPANY,
     values: { [`${NS}:field.${VISIT}_name`]: 'Tuesday' },
     relations: { [`${NS}:relation.${VISIT}_task`]: line },
   });
