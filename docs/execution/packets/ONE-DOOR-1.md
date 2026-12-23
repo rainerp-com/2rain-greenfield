@@ -40,14 +40,14 @@ Six new, each run red and restored in this sandbox, 6/6:
 - `one-door-approved-step-never-skipped`: the steps never run → O3, the delivery completed alone.
 - `one-door-second-permission`: the second denial ignored → O7.
 - `one-door-linked-posting-refused`, `one-door-linked-counting-refused`: the run-time refusal dropped → unit.
-Re-pointed controls: runs still going.
+Re-pointed controls: all nine run red and restored too, 9/9.
 
 ## Gates
 Node 22.22.2, sandbox PostgreSQL 16 through `fake-docker.sh`.
 - typecheck, eslint and prettier on touched files, `regen-shared --check`, `expected-red validate` (5561 entries): clean.
 - PostgreSQL on the finished code: `approved-linked-step` 8/8 (new), `linked-move-approval` 7/7, `linked-step` 14/14, `linked-step-move` 14/14, `linked-step-return` 7/7, `linked-step-move-controls` 4/4, `x30-approval-block` 30/30, `named-approver` 6/6, `approval-composes` 11/11, `by-name-narrows-holders` 1/1, `owner-clicks-approval-people` and `owner-clicks-repair` still running.
 - PostgreSQL on slice (a) alone: `posting-rule-step` 4/4, `progress-quantity` 21/21, `posted-freeze` 1/1, `g16-linked-reads-s2` 13/13, `universal-calculations-2` 13/13, `hold-writers-linked-calculation` 1/1, and the linked step files above.
-- Unit core 1: 1157/1157. Unit core 2 and 3 and architecture still running. Web contracts and `surface-data-binding`: 92 and 172 passed, 0 failed.
+- Unit core 1: 1157/1157. Unit core 2: 1087/1087. Unit core 3: 1262 passed; `language-conformance-ledger` was killed there for lack of memory, and run alone passed 24/24. Architecture still running. Web contracts and `surface-data-binding`: 92 and 172 passed, 0 failed.
 
 ## Not verified
 - No click-through in a browser of the new pages: their forms are posted from the rendered page (O6), not clicked in Chromium.
