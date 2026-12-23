@@ -1155,7 +1155,7 @@
     {
       "name": "be-exchange-forgets-the-action",
       "file": "db/migrations/0261_record_holds.sql",
-      "claim": "An exchange hands on the action by which the record has the unit, so a second exchange still knows the stage.",
+      "claim": "An exchange hands on the action by which the record has the unit. Without it the stage asked again inside the exchange is another one than the person read, so a unit that broke down could not be exchanged at all: it is refused as changed.",
       "original": "      IF h.held_id = event.returned THEN taken := h.taken_by; END IF; END IF;",
       "replacement": "      taken := move; END IF;",
       "test": {
@@ -1166,7 +1166,7 @@
         {
           "file": "test/postgres/booking-edges-exchange-return.test.ts",
           "name": "the other one goes where the rent’s own action put the first, not where the first is now",
-          "expected": "after one exchange the hold no longer says where the rent had it"
+          "expected": "booking.tryAgain"
         }
       ]
     },
