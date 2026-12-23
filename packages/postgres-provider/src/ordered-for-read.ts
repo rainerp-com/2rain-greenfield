@@ -22,13 +22,14 @@ import {
 import {
   comingOn,
   heldOnArrival,
-  orderedBeyond,
+  orderedByForm,
   stillNeeded,
   stillToOrder,
   type ExtraOrdered,
   type OfferedOrderLine,
-  type OrderLineToSave,
   type OrderLinePurpose,
+  type OrderLinesAsked,
+  type OrderLineToSave,
   type OrderOffer,
   type OrderPurposes,
   type RecordSupply,
@@ -60,6 +61,7 @@ import { extraAsked, extraKey, type ExtraAsked } from './ordered-for-asked.js';
 import {
   comingBeside,
   mayOrderFor,
+  misfitOf,
   orderedForBounds,
   supplyFacts,
   type OrderedForBound,
@@ -270,8 +272,10 @@ export function orderedForRead(
         storage,
         scopeOf(view),
         company,
-        lines.flatMap(({ item, location, owed }) =>
-          item && location && owed !== '0' ? [{ item, location }] : [],
+        lines.flatMap(({ item, location, owed, fromStock }) =>
+          fromStock && item && location && owed !== '0'
+            ? [{ item, location }]
+            : [],
         ),
       ),
     );
@@ -382,6 +386,7 @@ export function orderedForRead(
         lineNumber: Number(line.number),
         item: itemOf(line),
         unit: unitOf(line),
+        fromStock: line.fromStock,
         owed: line.owed,
         held: line.holds ? line.held : null,
         toOrder: toOrder[k]!,
@@ -540,34 +545,42 @@ export function orderedForRead(
     },
 
     /**
-     * Before an order is saved: its lines that would order more for a
-     * record's line than that line still has to be ordered, though something
-     * covers it already. It writes nothing. `agree` is the person's yes to
-     * exactly these; a write that finds other figures asks again.
+     * Before an order is saved: what it will order for a record's line beyond
+     * what that line still has to be ordered, though something covers it
+     * already, worked out from the order as it will be saved. It writes
+     * nothing. `agree` is the person's yes to exactly these; a write that
+     * finds other figures asks again.
      */
     async beyond(
       view: RequestRuntimeView,
       company: string,
       orderEntityId: string,
+      /** The order's own values: a line may be brought where the order is. */
+      header: Readonly<Record<string, unknown>>,
+      /** Every line of the form, those it takes off too, as they are saved. */
       lines: readonly OrderLineToSave[],
-    ): Promise<readonly ExtraOrdered[]> {
-      if (!mayOrderFor(view)) return [];
+    ): Promise<OrderLinesAsked> {
+      const extras: ExtraOrdered[] = [];
+      const keys: string[] = [];
+      if (!mayOrderFor(view)) return { extras, keys };
       const { storage, bounds } = await boundsFor(view);
-      const found: ExtraOrdered[] = [];
-      for (const bound of bounds.filter(
-        (b) => b.order.entityId === orderEntityId,
-      )) {
+      const text = (value: unknown) =>
+        typeof value === 'string' && value ? value : null;
+      const here = bounds.filter((b) => b.order.entityId === orderEntityId);
+      for (const bound of here) {
         const { order, on } = bound;
         const named = lines.flatMap((line) => {
-          const lineId = line.values[on.relation];
-          const quantity = line.values[order.quantity];
-          return typeof lineId === 'string' &&
-            typeof quantity === 'string' &&
-            /^\d{1,18}(?:\.\d{1,18})?$/u.test(quantity)
-            ? [{ line, lineId, quantity: unitsDecimal(decimalUnits(quantity)) }]
+          const lineId = text(line.values[on.relation]);
+          const typed = line.values[order.quantity];
+          const quantity =
+            typeof typed === 'string' && /^\d{1,18}(?:\.\d{1,18})?$/u.test(typed)
+              ? unitsDecimal(decimalUnits(typed))
+              : null;
+          return lineId !== null && (line.removed || quantity !== null)
+            ? [{ line, lineId, ordered: line.removed ? null : quantity }]
             : [];
         });
-        if (!named.length) continue;
+        if (named.every(({ ordered }) => ordered === null)) continue;
         // What cannot be told in figures is asked by the write, in words.
         if (
           !(await mayRead(view, company, [
@@ -578,73 +591,85 @@ export function orderedForRead(
           ]))
         )
           continue;
-        const facts = new Map(
-          (
-            await factsOf(
-              view,
-              company,
-              storage,
-              bound,
-              bounds,
-              { lineIds: [...new Set(named.map((n) => n.lineId))] },
-              true,
-            )
-          ).map((fact) => [fact.id, fact]),
+        const facts = await factsOf(
+          view,
+          company,
+          storage,
+          bound,
+          bounds,
+          { lineIds: [...new Set(named.map((n) => n.lineId))] },
+          true,
         );
         const hosts = await hostsOf(view, company, storage, bound, [
-          ...new Set([...facts.values()].map((fact) => fact.hostId)),
+          ...new Set(facts.map((fact) => fact.hostId)),
         ]);
-        /** What this form's lines before it bring for the same line. */
-        const before = new Map<string, bigint>();
-        for (const { line, lineId, quantity } of named) {
-          const fact = facts.get(lineId);
-          const host = fact && hosts.get(fact.hostId);
-          if (!fact || !host || line.values[order.item] !== fact.item) continue;
-          const stored = fact.orders.find((o) => o.orderLineId === line.lineId);
-          if (stored && decimalUnits(stored.ordered) >= decimalUnits(quantity))
-            continue;
-          const others =
-            comingBeside(fact, line.lineId) + (before.get(lineId) ?? 0n);
-          before.set(
-            lineId,
-            (before.get(lineId) ?? 0n) + decimalUnits(quantity),
+        for (const fact of facts) {
+          const host = hosts.get(fact.hostId);
+          if (!host) continue;
+          const form = named
+            .filter(({ lineId }) => lineId === fact.id)
+            .map(({ line, ordered }) => ({
+              lineId: line.lineId,
+              ordered,
+              fits:
+                misfitOf(
+                  {
+                    item: text(line.values[order.item]),
+                    unit: order.unit && text(line.values[order.unit]),
+                    place:
+                      order.place &&
+                      text(
+                        (order.place.on === 'line' ? line.values : header)[
+                          order.place.relation
+                        ],
+                      ),
+                    two: here.some(
+                      (other) =>
+                        other !== bound &&
+                        text(line.values[other.on.relation]) !== null,
+                    ),
+                  },
+                  fact,
+                ) === null,
+            }));
+          const { asks, steps } = orderedByForm(fact, form);
+          const mine = new Set(form.map(({ lineId }) => lineId));
+          // Named are the orders that go on bringing for it beside this form.
+          const beside = fact.orders.filter(
+            (o) => !mine.has(o.orderLineId) && comingOn(o) > 0n,
           );
-          const beyond = orderedBeyond(fact, quantity, others);
-          if (!beyond) continue;
-          const orders = [
-            ...new Set(
-              fact.orders
-                .filter(
-                  (o) => o.orderLineId !== line.lineId && comingOn(o) > 0n,
-                )
-                .map((o) => o.order),
-            ),
-          ];
-          found.push({
-            key: extraKey(
-              trustedContextForRequestRuntimeView(view).principalId,
-              company,
-              lineId,
-              beyond.needs,
-              others,
-              quantity,
-            ),
-            record: host.name,
-            lineNumber: Number(fact.number),
-            item: itemOf(fact),
-            needs: unitsDecimal(beyond.needs),
-            held: fact.held,
-            others: unitsDecimal(others),
-            orders,
-            quantity,
-            extra: unitsDecimal(beyond.extra),
-          });
+          const elsewhere = beside.reduce((sum, o) => sum + comingOn(o), 0n);
+          for (const step of steps)
+            keys.push(
+              extraKey(
+                trustedContextForRequestRuntimeView(view).principalId,
+                company,
+                fact.id,
+                step.needs,
+                step.others,
+                form[step.index]!.ordered!,
+              ),
+            );
+          for (const { index, needs, others, extra } of asks)
+            extras.push({
+              record: host.name,
+              lineNumber: Number(fact.number),
+              item: itemOf(fact),
+              fromStock: fact.fromStock,
+              needs: unitsDecimal(needs),
+              held: fact.held,
+              others: unitsDecimal(others),
+              orders: [...new Set(beside.map((o) => o.order))],
+              onThisOrder: others > elsewhere,
+              quantity: form[index]!.ordered!,
+              extra: unitsDecimal(extra),
+            });
         }
       }
-      return found;
+      return { extras, keys };
     },
-    agree(extras: readonly ExtraOrdered[]): void {
-      for (const { key } of extras) asked.remember(key);
+    agree({ keys }: OrderLinesAsked): void {
+      for (const key of keys) asked.remember(key);
     },
   };
 
@@ -663,9 +688,12 @@ export function orderedForRead(
     const item = target.entities.find(
       (e) => e.entityId === `${ns}:entity.item`,
     )!;
-    const itemName = item.columns.find(
-      (c) => c.canonicalFieldId === `${ns}:field.item_name`,
-    )!.physicalName;
+    const itemColumn = (local: string) =>
+      item.columns.find(
+        (c) => c.canonicalFieldId === `${ns}:field.item_${local}`,
+      )!.physicalName;
+    const ofItem = (select: string) =>
+      `(SELECT ${select} FROM north_star_module."${item.physicalTableName}" i WHERE i."${item.recordIdentity.column}" = ol.${storage.relation(line, order.item)})`;
     const links = bounds.map(
       (b, k) =>
         `ol.${storage.relation(line, b.on.relation)}::text AS l${String(k)}`,
@@ -673,20 +701,23 @@ export function orderedForRead(
     const showItem = await mayRead(view, company, [getOf(`${ns}:entity.item`)]);
     const { rows } = await moduleRead(pool, view, (client) =>
       client.query<
-        { id: string; number: string; item: string | null } & Record<
-          string,
-          string | null
-        >
+        {
+          id: string;
+          number: string;
+          item: string | null;
+          stocked: string;
+        } & Record<string, string | null>
       >(
         `SELECT ol.${storage.id(line)}::text AS id,
                 ol.${storage.column(line, fieldOf(order.lineEntityId, 'line_number'))}::text AS number,
-                ${showItem ? `(SELECT i."${itemName}"::text FROM north_star_module."${item.physicalTableName}" i WHERE i."${item.recordIdentity.column}" = ol.${storage.relation(line, order.item)})` : 'NULL::text'} AS item,
+                ${showItem ? ofItem(`i."${itemColumn('name')}"::text`) : 'NULL::text'} AS item,
+                coalesce(${ofItem(`i."${itemColumn('inventory_policy')}" = $3`)}, false)::text AS stocked,
                 ${links.join(', ')}
            FROM ${storage.table(line)} ol
           WHERE ol.${storage.relation(line, order.parent)} = $1
             AND ol.${storage.company(line)} = $2::uuid
             AND ol.${storage.archived(line)} IS NULL`,
-        [orderId, company],
+        [orderId, company, `${ns}:option.item_inventory_policy_stocked`],
       ),
     );
     const named = rows.flatMap((row) => {
@@ -751,6 +782,7 @@ export function orderedForRead(
         lineId: row.id,
         lineNumber: Number(row.number),
         item: row.item,
+        stocked: row.stocked === 'true',
         ...says.get(row.id)!,
       }))
       .sort((a, b) => a.lineNumber - b.lineNumber);
@@ -789,6 +821,14 @@ export function orderedForRead(
     }
     const coming = mine ? comingOn(mine) : 0n;
     if (full && coming === 0n) return { kind: 'done' };
+    if (!fact.fromStock)
+      return full
+        ? {
+            kind: 'notStocked',
+            needs: fact.owed,
+            coming: unitsDecimal(coming + comingBeside(fact, orderLineId)),
+          }
+        : { kind: 'notStocked', needs: null, coming: null };
     if (fact.followed) return { kind: 'followed' };
     if (fact.location === null) return { kind: 'noPlace' };
     if (!full) return { kind: 'upTo' };

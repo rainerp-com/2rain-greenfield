@@ -10,10 +10,12 @@ import {
   extraSentences,
   offerNotice,
   ORDER_EXTRA_LABEL,
+  partlySavedWords,
   ORDER_FOR,
   ORDER_FOR_UNREAD,
   readOrderFor,
 } from './ordered-for.js';
+import type { OrderLinesAsked } from '../../../packages/canonical-model/src/ordered-for.js';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import {
@@ -598,29 +600,35 @@ async function editorResponse(
     await fillForRecord(buffer);
     buffers.set(buffer.id, buffer);
   }
-  /** PART-FOR-JOB-1: what these lines order beyond what is still to order. */
-  const orderedBeyondNeed = async () => {
+  /** PART-FOR-JOB-1: what this order, as it will be saved, orders beyond what
+   * is still to order. */
+  const orderedBeyondNeed = async (): Promise<OrderLinesAsked> => {
     const type = surfaceSourceEntityId(view, recordRead);
-    if (!scope || !type || !gateways.orderedFor) return [];
     // What cannot be read here is asked by the write itself.
-    const none = () => [];
+    const none = () => ({ extras: [], keys: [] });
+    if (!scope || !type || !gateways.orderedFor) return none();
+    const valuesOf = (row: DraftRow) => ({
+      ...Object.fromEntries(
+        Object.entries(row.record?.relationLabels ?? {}).map(([id, label]) => [
+          id,
+          label.recordId,
+        ]),
+      ),
+      ...row.values,
+    });
     return gateways.orderedFor
       .beyond(
         view,
         scope,
         type,
+        valuesOf(buffer.header),
+        // In the order `plan` writes them; a removed line is written too.
         buffer.lines
-          .filter((line) => !line.removed)
+          .filter((line) => !line.removed || line.record)
           .map((line) => ({
             lineId: line.record?.recordId ?? null,
-            values: {
-              ...Object.fromEntries(
-                Object.entries(line.record?.relationLabels ?? {}).map(
-                  ([id, label]) => [id, label.recordId],
-                ),
-              ),
-              ...line.values,
-            },
+            ...(line.removed && { removed: true }),
+            values: valuesOf(line),
           })),
       )
       .catch(none);
@@ -3117,8 +3125,10 @@ async function editorResponse(
                   'This document offers no save-and-place action',
                 );
               const found = problems();
-              const extras = found.length ? [] : await orderedBeyondNeed();
-              const keys = extras.map((extra) => extra.key).join();
+              const beyond = found.length ? null : await orderedBeyondNeed();
+              const extras = beyond?.extras ?? [];
+              // The figures of each write and the ones that are shown.
+              const keys = JSON.stringify(beyond);
               const asked = buffer.extras;
               buffer.extras = null;
               if (
@@ -3156,7 +3166,7 @@ async function editorResponse(
                 buffer.focus = found[0]!.control;
                 statusCode = 422;
               } else {
-                if (extras.length) gateways.orderedFor?.agree(extras);
+                if (beyond) gateways.orderedFor?.agree(beyond);
                 const pending = plan(view, surfaces, buffer, dated);
                 const form = surfaces.find(
                   (s) => s.surfaceId === definition.headerFormSurfaceId,
@@ -3303,7 +3313,19 @@ async function editorResponse(
                     const completed = buffer.pending.filter(
                       (value) => value.done,
                     );
-                    buffer.notice += `<p>${completed.length} save operations committed. Correct the invalid values and save the remaining changes.</p>`;
+                    buffer.notice += extra
+                      ? `<p data-order-extra-saved>${h(
+                          partlySavedWords(
+                            completed.map((value) => value.label),
+                            buffer.pending
+                              .filter((value) => !value.done)
+                              .map((value) => value.label),
+                            buffer.saveThen?.requested
+                              ? definition.saveThen!.label
+                              : 'Save draft',
+                          ),
+                        )}</p>`
+                      : `<p>${completed.length} save operations committed. Correct the invalid values and save the remaining changes.</p>`;
                     reconcileCompletedRemovals(buffer, completed);
                     buffer.pending = null;
                   }

@@ -24,9 +24,11 @@ import {
 import { LineStockStorage } from './line-stock-guard.js';
 
 export const ORDERED_FOR_EXTRA = 'ORDERED_FOR_EXTRA';
-/** It tells no figure: the write does not know what the person may read. */
+/** It tells no figure: the write does not know what the person may read. It
+ * speaks of its own line only: a form saves the order and its lines one after
+ * the other, and says itself what of them is saved. */
 export const ORDERED_FOR_EXTRA_SENTENCE =
-  'What this line is for is covered already, all of it or a part: by what is here for it or by another order. What comes above its need would be free stock. Nothing was saved. To order it all the same, save it again.';
+  'What this line is for is covered already, all of it or a part: by what is here for it or by another order. This would order more than it still needs. This line was not saved. To order it all the same, save it again.';
 
 /** How long a yes stands: long enough to press Save, not for the next day. */
 const STANDS = 15 * 60 * 1000;

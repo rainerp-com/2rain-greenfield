@@ -2,6 +2,7 @@ import {
   comingOn,
   stillNeeded,
   type ExtraOrdered,
+  type OrderLinesAsked,
   type OrderedForLine,
   type OrderLinePurpose,
   type OrderLineToSave,
@@ -10,7 +11,10 @@ import {
   type RecordSupply,
   type RecordSupplyLine,
 } from '../../../packages/canonical-model/src/ordered-for.js';
-import { unitsDecimal } from '../../../packages/canonical-model/src/line-stock.js';
+import {
+  decimalUnits,
+  unitsDecimal,
+} from '../../../packages/canonical-model/src/line-stock.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 
 /**
@@ -40,15 +44,16 @@ export interface OrderedForGateway {
     orderEntityId: string,
     record: RecordKey,
   ) => Promise<OrderOffer | null>;
-  /** Lines about to be saved that order more than is still to order. */
+  /** What a form will order beyond what is still to order. */
   readonly beyond: (
     view: RequestRuntimeView,
     company: string,
     orderEntityId: string,
+    header: Readonly<Record<string, unknown>>,
     lines: readonly OrderLineToSave[],
-  ) => Promise<readonly ExtraOrdered[]>;
+  ) => Promise<OrderLinesAsked>;
   /** The person's yes to exactly these. */
-  readonly agree: (extras: readonly ExtraOrdered[]) => void;
+  readonly agree: (asked: OrderLinesAsked) => void;
 }
 
 /** The query of an order's form that starts with a record's short lines. */
@@ -111,6 +116,15 @@ function comingNotes(line: RecordSupplyLine): string[] {
   );
   const coming = line.orders.reduce((sum, order) => sum + comingOn(order), 0n);
   if (coming === 0n) return notes;
+  if (!line.fromStock)
+    return [
+      ...notes,
+      `${named(line)} is not kept in stock, so nothing is held. ${count(line, unitsDecimal(coming))} on order: what comes is received for this line.${
+        coming > stillNeeded({ owed: line.owed, held: '0' })
+          ? ` It still needs ${count(line, line.owed)}, so more is ordered than it needs.`
+          : ''
+      }`,
+    ];
   if (line.followed)
     return [
       ...notes,
@@ -150,7 +164,7 @@ export function supplyWords(supply: RecordSupply): SupplyWords | null {
     ...(line.toOrder === '0'
       ? []
       : [
-          `${named(line)}: ${count(line, line.toOrder)} still to order${supply.shelfRead ? '' : ' at most; what is free in stock is not shown to you'}.`,
+          `${named(line)}: ${count(line, line.toOrder)} still to order${supply.shelfRead || !line.fromStock ? '' : ' at most; what is free in stock is not shown to you'}.`,
         ]),
     ...comingNotes(line),
   ]);
@@ -159,13 +173,16 @@ export function supplyWords(supply: RecordSupply): SupplyWords | null {
 
 /** What an order's page says of one line that was bought for a record. */
 export function purposeWords(line: OrderLinePurpose): string {
+  const free = line.stocked
+    ? 'What arrives is free stock.'
+    : 'What arrives is not for it, and this item is not kept in stock.';
   switch (line.says.kind) {
     case 'waits':
       return 'What arrives is held for it.';
     case 'hidden':
       return 'For a record you cannot open.';
     case 'over':
-      return `No longer needed there: ${line.says.state === null ? 'the record or its line was removed' : `the record is ${line.says.state}`}. What arrives is free stock.`;
+      return `No longer needed there: ${line.says.state === null ? 'the record or its line was removed' : `the record is ${line.says.state}`}. ${free}`;
     case 'less':
       return line.says.needs === '0'
         ? 'It needs no more. What arrives is free stock.'
@@ -176,18 +193,26 @@ export function purposeWords(line: OrderLinePurpose): string {
       return 'Nothing more comes on this line.';
     case 'upTo':
       return 'What arrives is held for it up to what it still needs then; how much that is, is not shown to you.';
+    case 'notStocked':
+      return `This item is not kept in stock, so nothing is held. What arrives is received for that line.${
+        line.says.needs === null || line.says.coming === null
+          ? ' How much it still needs is not shown to you.'
+          : decimalUnits(line.says.coming) > decimalUnits(line.says.needs)
+            ? ` It still needs ${line.says.needs}, and ${line.says.coming} are coming for it on all orders: more than it needs.`
+            : ''
+      }`;
     case 'followed':
       return 'This item is followed by lot or serial number, so nothing is held by itself. When it is here, take it there and choose its number.';
     case 'otherUnit':
-      return 'That line is counted in another unit, so nothing is held for it. What arrives is free stock.';
+      return `That line is counted in another unit, so nothing is held for it. ${free}`;
     case 'otherPlace':
-      return 'That line is taken from another place, so nothing is held for it. What arrives is free stock.';
+      return `That line is taken from another place, so nothing is held for it. ${free}`;
     case 'noPlace':
       return 'That line names no place to take from, so nothing is held for it. What arrives is free stock.';
     case 'otherItem':
-      return 'That line names another item, so nothing is held for it. What arrives is free stock.';
+      return `That line names another item, so nothing is held for it. ${free}`;
     case 'two':
-      return 'It names lines of two records, so nothing is held for either. What arrives is free stock.';
+      return `It names lines of two records, so nothing is held for either. ${free}`;
   }
 }
 export const purposeName = named;
@@ -208,15 +233,29 @@ export function offerNotice(offer: OrderOffer): string {
 export function extraSentences(extras: readonly ExtraOrdered[]): string[] {
   return extras.map((extra) => {
     const what = `${extra.record}, line ${String(extra.lineNumber)}${extra.item ? ` · ${extra.item}` : ''}`;
+    const on = [
+      ...extra.orders,
+      ...(extra.onThisOrder ? ['this order'] : []),
+    ];
     const covered = [
       ...(extra.held === '0' ? [] : [`${extra.held} here and held for it`]),
       ...(extra.others === '0'
         ? []
-        : [
-            `${extra.others} already coming${extra.orders.length ? ` on ${extra.orders.join(', ')}` : ' on this order'}`,
-          ]),
+        : [`${extra.others} already coming on ${on.join(', ')}`]),
     ];
-    return `${what}: ${extra.needs === '0' ? 'needs no more' : `still needs ${extra.needs}`}${covered.length ? `, with ${covered.join(' and ')}` : ''}. ${extra.extra} of the ${extra.quantity} on this order would be free stock.`;
+    return `${what}: ${extra.needs === '0' ? 'needs no more' : `still needs ${extra.needs}`}${covered.length ? `, with ${covered.join(' and ')}` : ''}. ${extra.extra} of the ${extra.quantity} on this ${extra.onThisOrder ? 'line' : 'order'} would be ${extra.fromStock ? 'free stock' : 'more than it needs; this item is not kept in stock'}.`;
   });
 }
 export const ORDER_EXTRA_LABEL = 'Order them anyway';
+
+/** The write refused one line after the order's form began to save: what of it
+ * is saved, what is not, and what to press. */
+export function partlySavedWords(
+  saved: readonly string[],
+  open: readonly string[],
+  /** The button that sends the rest. */
+  press: string,
+): string {
+  const list = (names: readonly string[]) => names.join(', ');
+  return `${saved.length ? `Saved: ${list(saved)}.` : 'Nothing was saved.'} Not saved: ${list(open)}. To order all the same, press “${press}” again; or lower or remove the line first.`;
+}

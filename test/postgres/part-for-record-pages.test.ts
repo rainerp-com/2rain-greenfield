@@ -289,7 +289,7 @@ test(
             const j = await w.job('Job 14', [[gasket, '3']]);
             const beyond = (quantity: string, lineId: string | null = null) =>
               as((view) =>
-                orderedFor.beyond(view, COMPANY, entity(ORDER), [
+                orderedFor.beyond(view, COMPANY, entity(ORDER), {}, [
                   {
                     lineId,
                     values: {
@@ -309,21 +309,22 @@ test(
               [ann, bob].map((o) => o?.lines.map((l) => l.quantity)),
               [['3'], ['3']],
             );
-            assert.deepEqual(await beyond('3'), []);
-            assert.deepEqual(await beyond('5'), [], 'nothing covers it yet');
+            const nothing = { extras: [], keys: [] };
+            assert.deepEqual(await beyond('3'), nothing);
+            assert.deepEqual(await beyond('5'), nothing, 'nothing covers it yet');
             const first = await w.order('PO-7', [
               { item: gasket, quantity: '3', for: j.lines[0]! },
             ]);
             // The second save is asked, by name and figure, then goes through.
             const asked = await beyond('3');
             assert.deepEqual(
-              extraSentences(asked),
+              extraSentences(asked.extras),
               [
                 'Job 14, line 1 · Sample GASKET: still needs 3, with 3 already coming on PO-7. 3 of the 3 on this order would be free stock.',
               ],
               'a line that is covered already is ordered again without a word',
             );
-            assert.deepEqual(await beyond('3', first.lines[0]!), []);
+            assert.deepEqual(await beyond('3', first.lines[0]!), nothing);
             orderedFor.agree(asked);
             const second = await w.order('PO-8', [
               { item: gasket, quantity: '3', for: j.lines[0]! },

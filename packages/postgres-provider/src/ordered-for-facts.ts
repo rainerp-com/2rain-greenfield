@@ -190,7 +190,10 @@ export interface OrderedForFact extends OrderedForLine {
 /** One line of a record as it stands now. */
 export interface SupplyFact extends HoldLine {
   readonly needed: string;
-  /** Still to take, never below zero. */
+  /** Its item is kept in stock, or some of it was taken from there. */
+  readonly fromStock: boolean;
+  /** Still to take, never below zero; of an item that is not kept in stock,
+   * what no order has brought yet. */
   readonly owed: string;
   /** Null when it was not asked for. */
   readonly holds: readonly { recordId: string; quantity: string }[] | null;
@@ -249,12 +252,7 @@ export async function supplyFacts(
     })),
     slips.filter((s) => s.slipState === 'taken'),
   );
-  const owed = new Map(
-    position.lines.map((p) => [
-      p.lineId,
-      p.status.kind === 'toTake' ? p.status.quantity : '0',
-    ]),
-  );
+  const standing = new Map(position.lines.map((p) => [p.lineId, p]));
   const holds = withHolds
     ? await heldForLines(client, target, scope, company, ids)
     : null;
@@ -262,16 +260,62 @@ export async function supplyFacts(
   return lines
     .map((line): SupplyFact => {
       const mine = holds ? (holds.get(line.id) ?? []) : null;
+      const at = standing.get(line.id);
+      const ordered = orders.get(line.id) ?? [];
+      const needed = line.quantity ?? '0';
+      const fromStock = line.stocked || (at !== undefined && at.out !== '0');
       return {
         ...line,
-        needed: line.quantity ?? '0',
-        owed: owed.get(line.id) ?? '0',
+        needed,
+        fromStock,
+        owed: fromStock
+          ? at?.status.kind === 'toTake'
+            ? at.status.quantity
+            : '0'
+          : line.item === null
+            ? '0'
+            : notYetCome(needed, ordered),
         holds: mine,
         held: total(mine),
-        orders: orders.get(line.id) ?? [],
+        orders: ordered,
       };
     })
     .sort((a, b) => Number(a.number) - Number(b.number));
+}
+
+/** Nobody takes an item that is not kept in stock: what an order brought for
+ * the line is there, the rest of its need is open. */
+const notYetCome = (needed: string, orders: readonly OrderedForFact[]) => {
+  const left = orders.reduce(
+    (rest, o) => (o.misfit === null ? rest - decimalUnits(o.received) : rest),
+    decimalUnits(needed),
+  );
+  return unitsDecimal(left > 0n ? left : 0n);
+};
+
+/** Why an order line can bring nothing for a record's line, or null. */
+export function misfitOf(
+  ordered: {
+    readonly item: string | null;
+    readonly unit: string | null;
+    readonly place: string | null;
+    /** It names a line of another record too. */
+    readonly two: boolean;
+  },
+  line: HoldLine,
+): OrderedForLine['misfit'] {
+  if (ordered.two) return 'two';
+  if (ordered.item !== line.item) return 'item';
+  if (
+    (ordered.unit !== null && ordered.unit !== line.baseUnit) ||
+    (line.unit !== null && line.unit !== line.baseUnit)
+  )
+    return 'unit';
+  return ordered.place !== null &&
+    line.location !== null &&
+    ordered.place !== line.location
+    ? 'place'
+    : null;
 }
 
 /** Every live order line that names one of these lines, and what came on it. */
@@ -351,18 +395,7 @@ async function ordersOf(
   const found = new Map<string, OrderedForFact[]>();
   for (const row of rows) {
     const mine = byId.get(row.line)!;
-    const misfit = row.two
-      ? 'two'
-      : row.item !== mine.item
-        ? 'item'
-        : (row.unit !== null && row.unit !== mine.baseUnit) ||
-            (mine.unit !== null && mine.unit !== mine.baseUnit)
-          ? 'unit'
-          : row.place !== null &&
-              mine.location !== null &&
-              row.place !== mine.location
-            ? 'place'
-            : null;
+    const misfit = misfitOf(row, mine);
     const orders = found.get(row.line) ?? [];
     found.set(row.line, orders);
     orders.push({
@@ -400,5 +433,10 @@ export const comingBeside = (
 export function storedBeyond(fact: SupplyFact, orderLineId: string) {
   const mine = fact.orders.find((o) => o.orderLineId === orderLineId);
   if (!mine || mine.misfit !== null || mine.status === 'closed') return null;
-  return orderedBeyond(fact, mine.ordered, comingBeside(fact, orderLineId));
+  return orderedBeyond(
+    fact,
+    mine.ordered,
+    comingBeside(fact, orderLineId),
+    mine.received,
+  );
 }

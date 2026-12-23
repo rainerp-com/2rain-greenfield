@@ -144,10 +144,11 @@ const run = withEphemeralPostgres(
         assert.equal(form?.lines.length, 40);
       });
       await measure('The question at save, 40 lines', async (view) => {
-        const extras = await orderedFor.beyond(
+        const { extras } = await orderedFor.beyond(
           view,
           COMPANY,
           entity(ORDER),
+          {},
           big.lines.map((line, k) => ({
             lineId: null,
             values: {

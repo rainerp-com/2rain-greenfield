@@ -10,6 +10,7 @@ import {
 import {
   heldOnArrival,
   orderedBeyond,
+  orderedByForm,
   stillToOrder,
   type OrderedForLine,
 } from '../../packages/canonical-model/src/ordered-for.js';
@@ -41,7 +42,9 @@ import {
 } from '../../packages/postgres-provider/src/ordered-for-asked.js';
 import { InventoryPostingError } from '../../packages/postgres-provider/src/inventory-posting-error.js';
 import {
+  extraSentences,
   offerNotice,
+  partlySavedWords,
   purposeWords,
   readOrderFor,
   supplyWords,
@@ -401,6 +404,7 @@ const order = (over: Partial<OrderedForLine> = {}): OrderedForLine => ({
 
 test('PART-FOR-JOB-1: still to order never counts one thing twice', () => {
   const line = (over: object) => ({
+    fromStock: true,
     owed: '10',
     held: '0',
     orders: [],
@@ -418,6 +422,15 @@ test('PART-FOR-JOB-1: still to order never counts one thing twice', () => {
     [line({ held: '1', orders: [order()] }), '2.5', '3.5'],
     [line({ held: '20' }), '0', '0'],
     [line({ owed: '-3' }), '0', '0'],
+    // Not kept in stock: no shelf covers it, and nobody said yet that it is
+    // bought at all; an order that names it says so.
+    [line({ fromStock: false }), '4', '0'],
+    [line({ fromStock: false, orders: [order()] }), '4', '7'],
+    [
+      line({ fromStock: false, orders: [order({ status: 'closed' })] }),
+      '4',
+      '10',
+    ],
     // More is held than there is: nothing is free, and never less than that.
     [line({}), '-5', '10'],
   ] as const;
@@ -496,6 +509,12 @@ test('PART-FOR-JOB-1: a person is asked only when something covers the line, and
   // Taken from the shelf meanwhile.
   assert.deepEqual(extra(line('3', '0', '0'), '3', '0'), ['0', '3']);
   assert.equal(extra(line('3', '1', '0'), '1', '0'), null);
+  // 3 of its own came and are held; raised to 5 for a line that needs 5.
+  assert.equal(orderedBeyond(line('5', '5', '3'), '5', 0n, '3'), null);
+  assert.equal(
+    orderedBeyond(line('5', '5', '3'), '6', 0n, '3')?.extra,
+    decimalUnits('1'),
+  );
 
   let now = 0;
   const asked = new ExtraAsked(() => now);
@@ -508,6 +527,280 @@ test('PART-FOR-JOB-1: a person is asked only when something covers the line, and
   assert.equal(asked.was(key('3', 'bob')), false, 'Ann said yes for Bob');
   now = 15 * 60 * 1000 + 1;
   assert.equal(asked.was(key('3')), false, 'a yes stands for ever');
+});
+
+test('PART-FOR-JOB-1: a form is asked about by the order as it will be saved, and saved after one yes', () => {
+  type Stored = OrderedForLine & { orderLineId: string };
+  type Line = {
+    needed: string;
+    owed: string;
+    held: string;
+    orders: Stored[];
+  };
+  type Row = { lineId: string | null; ordered: string | null; fits: boolean };
+  const stored = (
+    orderLineId: string,
+    ordered: string,
+    over: Partial<OrderedForLine> = {},
+  ): Stored => ({
+    ...order({ status: 'draft', ordered, received: '0', ...over }),
+    orderLineId,
+  });
+  const need = (needed: string, orders: Stored[], held = '0'): Line => ({
+    needed,
+    owed: needed,
+    held,
+    orders,
+  });
+  const row = (lineId: string | null, ordered: string | null): Row => ({
+    lineId,
+    ordered,
+    fits: true,
+  });
+  const key = (needs: bigint, others: bigint, quantity: string) =>
+    extraKey('ann', 'c', 'l', needs, others, quantity);
+  /** What the form asks, and what the writes after the yes refuse. */
+  const save = (line: Line, form: readonly Row[]) => {
+    const { asks, steps } = orderedByForm(line, form);
+    const said = new ExtraAsked(() => 0);
+    for (const { needs, others, index } of steps)
+      said.remember(key(needs, others, form[index]!.ordered!));
+    // The writes, one after the other, as `asksOrderedBeyond` judges them.
+    const rows = new Map(line.orders.map((o) => [o.orderLineId, o]));
+    let refused = 0;
+    form.forEach((f, k) => {
+      const id = f.lineId ?? `new ${String(k)}`;
+      const was = rows.get(id);
+      if (f.ordered === null) return void rows.delete(id);
+      rows.set(id, {
+        ...(was ?? stored(id, f.ordered)),
+        ordered: f.ordered,
+        misfit: f.fits ? null : 'item',
+      });
+      if (!f.fits || (was && Number(was.ordered) >= Number(f.ordered))) return;
+      const others = [...rows.values()].reduce(
+        (sum, o) =>
+          o.orderLineId === id || o.misfit !== null
+            ? sum
+            : sum +
+              decimalUnits(
+                String(Math.max(0, Number(o.ordered) - Number(o.received))),
+              ),
+        0n,
+      );
+      const beyond = orderedBeyond(line, f.ordered, others, was?.received);
+      if (beyond && !said.was(key(beyond.needs, others, f.ordered)))
+        refused += 1;
+    });
+    return {
+      asks: asks.map((a) => [
+        a.index,
+        ...[a.needs, a.others, a.extra].map(unitsDecimal),
+      ]),
+      refused,
+    };
+  };
+  const one = need('3', [stored('1', '3')]);
+  for (const [what, line, form, asks] of [
+    ['3 replaced by a new 3', one, [row('1', null), row(null, '3')], []],
+    [
+      '3 and 2 become one line of 5',
+      need('5', [stored('1', '3'), stored('2', '2')]),
+      [row('1', '5'), row('2', null)],
+      [],
+    ],
+    [
+      'the line that stays is written before the one that goes',
+      need('5', [stored('2', '2'), stored('1', '3')]),
+      [row('2', '5'), row('1', null)],
+      [],
+    ],
+    [
+      '1 raised to 2 and a new 2: 2 coming, 1 extra',
+      need('3', [stored('1', '1')]),
+      [row('1', '2'), row(null, '2')],
+      [[1, '3', '2', '1']],
+    ],
+    [
+      'lowered for a new one',
+      one,
+      [row('1', '1'), row(null, '3')],
+      [[1, '3', '1', '1']],
+    ],
+    [
+      'another order brings 3, the line is replaced',
+      need('3', [stored('7', '3', { status: 'open' }), stored('1', '3')]),
+      [row('1', null), row(null, '3')],
+      [[1, '3', '3', '3']],
+    ],
+    ['nothing changed', one, [row('1', '3')], []],
+  ] as const)
+    assert.deepEqual(
+      save(line, form),
+      { asks, refused: 0 },
+      `${what}: the form counts what the order will not have`,
+    );
+
+  // Random forms against a plain count, one piece at a time.
+  let seed = 20_261_223;
+  const random = (below: number) => {
+    seed = (Math.imul(seed, 1_103_515_245) + 12_345) >>> 0;
+    return Math.floor((seed / 2 ** 32) * below);
+  };
+  let questions = 0;
+  for (let run = 0; run < 20_000; run += 1) {
+    const needed = random(7);
+    const orders: Stored[] = [];
+    const form: Row[] = [];
+    let came = 0;
+    let pieces = 0;
+    if (random(3) === 0) {
+      const n = random(4);
+      orders.push(stored('other', String(n), { status: 'open' }));
+      pieces += n;
+    }
+    for (let k = random(4); k > 0; k -= 1) {
+      const n = 1 + random(4);
+      // What came on a line is held: a form cannot order less than that.
+      const got = random(4) === 0 ? random(n + 1) : 0;
+      came += got;
+      const id = `s${String(k)}`;
+      orders.push(stored(id, String(n), { received: String(got) }));
+      const now = got === 0 && random(4) === 0 ? null : got + random(5);
+      form.push({
+        lineId: id,
+        ordered: now === null ? null : String(now),
+        fits: random(8) !== 0,
+      });
+    }
+    for (let k = random(3); k > 0; k -= 1)
+      form.push({
+        lineId: null,
+        ordered: String(1 + random(4)),
+        fits: random(8) !== 0,
+      });
+    const held = Math.min(came, needed);
+    const line = need(String(needed), orders, String(held));
+    const more = (f: Row) => {
+      const was = orders.find((o) => o.orderLineId === f.lineId);
+      return !was || Number(was.ordered) < Number(f.ordered);
+    };
+    const comes = (f: Row) => {
+      if (f.ordered === null || !f.fits) return 0;
+      const was = orders.find((o) => o.orderLineId === f.lineId);
+      return Math.max(0, Number(f.ordered) - Number(was?.received ?? 0));
+    };
+    // First what stays as it was, then every line that brings more.
+    for (const f of form) if (f.ordered === null || !more(f)) pieces += comes(f);
+    const expected: number[][] = [];
+    form.forEach((f, index) => {
+      if (f.ordered === null || !f.fits || !more(f)) return;
+      let over = 0;
+      const before = pieces;
+      for (let n = comes(f); n > 0; n -= 1) {
+        pieces += 1;
+        if (held + pieces > needed) over += 1;
+      }
+      // Nothing covers the line yet: ordering more is the person's choice.
+      if (over > 0 && (before > 0 || held > 0))
+        expected.push([index, over]);
+    });
+    const found = save(line, form);
+    const what = JSON.stringify({ needed, held, orders, form });
+    assert.deepEqual(
+      found.asks.map(([index, , , extra]) => [index, Number(extra)]),
+      expected,
+      `the form counts what the order will not have: ${what}`,
+    );
+    assert.equal(found.refused, 0, `a second yes is needed: ${what}`);
+    questions += found.asks.length;
+  }
+  assert.ok(questions > 1_000, `only ${String(questions)} questions`);
+});
+
+test('PART-FOR-JOB-1: a line that is not kept in stock is never called free stock or covered by itself', () => {
+  const line = (over: object) => ({
+    lineId: 'l',
+    lineNumber: 1,
+    item: 'Welding',
+    unit: 'EA',
+    fromStock: false,
+    owed: '3',
+    held: '0',
+    toOrder: '0',
+    followed: false,
+    letGo: [],
+    orders: [order({ ordered: '3', received: '0' })],
+    ...over,
+  });
+  const notes = (over: object = {}) =>
+    supplyWords({
+      status: 'ready',
+      orderEntityId: 'e',
+      offered: false,
+      shelfRead: false,
+      drafts: [],
+      lines: [line(over)],
+    })!.notes;
+  const onOrder =
+    'Line 1 · Welding is not kept in stock, so nothing is held. 3 EA on order: what comes is received for this line.';
+  assert.deepEqual(notes(), [onOrder]);
+  assert.deepEqual(notes({ owed: '1' }), [
+    `${onOrder} It still needs 1 EA, so more is ordered than it needs.`,
+  ]);
+  assert.deepEqual(
+    notes({ toOrder: '3', orders: [order({ status: 'closed' })] }),
+    ['Line 1 · Welding: 3 EA still to order.'],
+  );
+  const says = (kind: object) =>
+    purposeWords({
+      says: kind,
+      lineNumber: 1,
+      item: null,
+      stocked: false,
+    } as never);
+  for (const kind of [
+    { kind: 'notStocked', needs: '3', coming: '3' },
+    { kind: 'notStocked', needs: '3', coming: '6' },
+    { kind: 'notStocked', needs: null, coming: null },
+    { kind: 'over', state: 'Cancelled' },
+    { kind: 'otherItem' },
+    { kind: 'otherUnit' },
+    { kind: 'otherPlace' },
+    { kind: 'two' },
+  ]) {
+    assert.doesNotMatch(says(kind), /free stock/u);
+    assert.match(says(kind), /not kept in stock/u);
+  }
+  assert.match(
+    says({ kind: 'notStocked', needs: '3', coming: '6' }),
+    /It still needs 3, and 6 are coming for it on all orders: more than it needs\.$/u,
+  );
+  const [asked] = extraSentences([
+    {
+      record: 'Job 1',
+      lineNumber: 1,
+      item: 'Welding',
+      fromStock: false,
+      needs: '3',
+      held: '0',
+      others: '5',
+      orders: ['PO-7'],
+      onThisOrder: true,
+      quantity: '3',
+      extra: '3',
+    },
+  ]);
+  assert.equal(
+    asked,
+    'Job 1, line 1 · Welding: still needs 3, with 5 already coming on PO-7, this order. 3 of the 3 on this line would be more than it needs; this item is not kept in stock.',
+  );
+  assert.doesNotMatch(ORDERED_FOR_EXTRA_SENTENCE, /free stock|Nothing was saved/u);
+  assert.equal(
+    partlySavedWords(['Order details', 'Line 1'], ['Line 2'], 'Save draft'),
+    'Saved: Order details, Line 1. Not saved: Line 2. To order all the same, press “Save draft” again; or lower or remove the line first.',
+  );
+  assert.match(partlySavedWords([], ['Line 1'], 'Save draft'), /^Nothing was/u);
 });
 
 test('PART-FOR-JOB-1: the words say what is hidden, late, free or gone', () => {
@@ -523,6 +816,7 @@ test('PART-FOR-JOB-1: the words say what is hidden, late, free or gone', () => {
         lineNumber: 1,
         item: 'Pump',
         unit: 'EA',
+        fromStock: true,
         owed: '5',
         held: null,
         toOrder: '2',
@@ -545,7 +839,12 @@ test('PART-FOR-JOB-1: the words say what is hidden, late, free or gone', () => {
     { rows: [], notes: ['Not shown to you.'] },
   );
   const says = (kind: object) =>
-    purposeWords({ says: kind, lineNumber: 1, item: null } as never);
+    purposeWords({
+      says: kind,
+      lineNumber: 1,
+      item: null,
+      stocked: true,
+    } as never);
   assert.match(
     says({ kind: 'over', state: 'Cancelled' }),
     /is Cancelled\. What arrives is free stock\./u,
