@@ -150,15 +150,30 @@ test('PRICE-KIND-1: an owner sets the prices of a size, leaves the day price out
         await o.fill('Number', 'C-01');
         await o.fill('Name', 'Customer A');
         await o.press('Save');
-        await o.sidebar('Sizes');
-        await o.press('New');
-        await o.fill('Name', 'Large');
-        await o.press('Save draft');
-        await o.sidebar('Machines');
-        await o.press('New');
-        await o.fill('Name', 'Loader 7');
-        await o.fill('Size', 'Large');
-        await o.press('Save draft');
+        const make = async (
+          { name, value }: typeof SIZES | typeof MACHINES,
+          title: string,
+          line: string,
+          link?: () => Promise<unknown>,
+        ) => {
+          await o.sidebar(name);
+          await o.press('New');
+          await o.fill('Name', title);
+          await o.fill('Currency', 'CAD');
+          await o.choose('Location', 'North', 'North depot');
+          await link?.();
+          await o.fill('Line 1 description', line);
+          await o.fill('Line 1 ' + value.toLowerCase(), '7');
+          await o.press('Save draft');
+          assert.equal(await o.heading(), title, await o.text());
+          await o.press('Open');
+          await o.press('Confirm Open');
+          assert.match(await o.text(), / Open Open complete\./u);
+        };
+        await make(SIZES, 'Large', 'Over five tonnes');
+        await make(MACHINES, 'Loader 7', 'At delivery', () =>
+          o.choose('Size', 'Lar', 'Large'),
+        );
 
         const [from, until] = [day(1) + 'T09:00', day(-2) + 'T09:00'];
         await o.sidebar('Rental orders');
