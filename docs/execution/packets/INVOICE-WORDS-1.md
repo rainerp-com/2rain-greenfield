@@ -1,8 +1,8 @@
 # INVOICE-WORDS-1 — An invoice drafted from other records says what is billed, and a person may correct those words
 
-Status: IN PROGRESS (review round 3, part 1 done; the join with RETURN-CREDIT-1 is next)
+Status: IN PROGRESS (review round 3 done, part 1 accepted; round 4, the finishing lane, runs)
 CI tier: pending full
-Branch `packet/INVOICE-WORDS-1`; it holds RETURN-CREDIT-1 e1a45e308, and with it BILL-TAKEN-1 and packet/BATCH-260 84079231a (PART-FOR-JOB-1 and TOTALS-SHOWN-1 included); RETURN-CREDIT-1's round 4 is not in it. Money: Critical (Issue's fence); no amount changes. **No migration, permission, role or grant of its own.** Surface reader rung 179, above every family there (176 to 178 are RETURN-CREDIT-1's); shards 271 and 272, provisional.
+Branch `packet/INVOICE-WORDS-1`; it holds RETURN-CREDIT-1 2d18ed5a1 (round 5 part 1), and with it BILL-TAKEN-1 and packet/BATCH-260 bbdf07244. Money: Critical (Issue's fence); no amount changes. **No migration, permission, role or grant of its own.** Surface reader rung 184 (ruled in round 4); shards as the script packs them.
 
 ## What existed, what was missing, what this builds
 - Existed: a drafted line carried text only from a declared `copy`, which neither the Customize form nor the AI drafter could declare; Bill time and rated charges wrote their own. Issue compared only the line's revision, so any edit was refused, by its key alone.
@@ -54,12 +54,16 @@ Branch `packet/INVOICE-WORDS-1`; it holds RETURN-CREDIT-1 e1a45e308, and with it
 
 ## Controls (`test/evidence/INVOICE-WORDS-1.expected-red.json`, 29)
 - **New in round 3, 4 of 4 red for their own reason and restored:** `invoice-words-rates-name-nothing`, `-exchanged-unit`, `-another-link`, `-slip-names-nothing`. Run again red, because their code or tests moved: `-silent-button-cannot-tell`, `-taken-line-by-its-slip`, `-taken-off-said-truly`.
-- Round 2 (11 red and restored): `-stage-is-no-change`, `-list-says-the-notes`, `-unique-name-not-given`, `-correction-not-lost`, `-carried-words-still-typed`, `-other-numbers-same-amount`, `-unreadable-name`, `-corrected-is-not-touched`, `-kept-for-the-same-claim-only` and the last two named above. Not run since: `-amount-is-a-claim`, `-every-revision-told`, `-removed-line-said`, `-line-named-to-readers-only`, `-rule-reads-it`, `-sentence-on-the-page`, `-reader-rung`, `-field-filled-once`, `-fresh-when-the-button-says-another`, `-a-copy-is-a-claim`, `-name-in-its-own-field`.
+- **On the joined tree, red for their own reason and restored (18):** the new `-stage-before-change` and `-corrected-still-drafted`; `bls-refusal-reason-hidden` and `taken-line-total-listed`, re-pointed; `-rates-name-nothing`, `-slip-names-nothing`, `-exchanged-unit`, `-line-named-to-readers-only` (one more test named), `-reader-rung`, `-rule-reads-it`, `-sentence-on-the-page`, `-field-filled-once`, `-a-copy-is-a-claim`, `-name-in-its-own-field`, `-amount-is-a-claim`, `-every-revision-told`, `-removed-line-said`, `-fresh-when-the-button-says-another`. The last one first showed that a test of Collect leaned on another's records: two tests now bill a customer of their own.
+- Red in round 2 and not run on the join: `-stage-is-no-change`, `-list-says-the-notes`, `-unique-name-not-given`, `-correction-not-lost`, `-carried-words-still-typed`, `-other-numbers-same-amount`, `-unreadable-name`, `-corrected-is-not-touched`, `-kept-for-the-same-claim-only`. `s3b-issue-fence` did not run.
 
-## Gates of round 3, part 1 (sandbox PostgreSQL 16, Node 22.22.2)
-- PostgreSQL, 0 failed: `invoice-words` 18, `-rates` 1 (new, 120 MB), `-other-link` 1 (new), `-charges` 1, `-link` 1, `bill-taken` 23, `-credits` 12, `time-billing` 12, `ready-to-bill` 13. Unit `invoice-words` 13. `tsc`, eslint, prettier, `regen-shared --check` clean.
-- Red first on the reviewed code: `invoice-words-rates`, for the review's reason, and for the exchanged unit.
-- **Not run:** hosted CI, the full matrix. Round 2's gates (20 files, 104 tests, 0 failed at 8555b7f45; unit part 1 whole, 1,163) are in this file's history.
+## Gates of round 3 (sandbox PostgreSQL 16, Chromium, Node 22.22.2)
+- **PostgreSQL on the join 24c500730: 51 files, 269 tests passed, 3 clicked files red.** `owner-clicks-sale` and `-unit-exchange` met a 15 s page timeout while four suites ran side by side; run again on a8b9b9fc1 both are green. **`owner-clicks-add-boxes` is red on plain packet/BATCH-260 (bbdf07244) too:** "a box was offered a second time", since PART-FOR-JOB-1 adds a box that this test does not tick. The batch's to repair.
+- On a8b9b9fc1 (batch 260 as it is now): `invoice-words` 19, `-rates` 1, `-charges` 1, green.
+- Unit on 24c500730: 1,208 + 1,186 + 1,348 passed; one red, the shards were not packed: packed since, green. Compiler and agent: 351 passed; the two compile-time budgets need an idle machine and gave no answer here.
+- Architecture: boundaries pass; live target and hygiene 25 of 26, the matrix-lock test needs real Docker. `tsc`, eslint, prettier, `regen-shared --check` clean.
+- Red first on the reviewed code: `invoice-words-rates`, for the review's reason and for the exchanged unit.
+- **Not run:** hosted CI, the full matrix.
 
 ## The join (review round 3, part 2)
 - **Migration:** this branch's copy `0255_supplied_quantity_claims.sql` is deleted; RETURN-CREDIT-1's 0261 is the one. Database snapshots are RETURN-CREDIT-1's, unchanged.
@@ -67,7 +71,7 @@ Branch `packet/INVOICE-WORDS-1`; it holds RETURN-CREDIT-1 e1a45e308, and with it
 - `asDrafted` gets the real `suppliedClaims`: a line with corrected words still stands on its draft for Cancel, the unbilled list and Issue.
 - **A merge against a press**, on two connections and in both orders, both waiting for the customer: no circle; the press drafts, the merge asks to be looked at again (`merge-owed`). `lineBillingMember` takes `{ total, states, words }`; `draftLineBilling` the stages, then the words.
 - Two controls re-pointed at moved text: `bls-refusal-reason-hidden`, `taken-line-total-listed`; `bill-stages`' test of a line taken off by hand expects this packet's sentence, as BATCH-260-NOTES rules.
-- **For the integrator:** a write that raises a billed line's revision without a change document (a refresh of stored totals) makes Issue refuse corrected words, and costs typed ones, quoted, where the button names nothing. READ the reader list again after the next join: 169 is gone, 179 was promised to SERVICE-DUE-1.
+- **For the integrator:** a write that raises a billed line's revision without a change document (a refresh of stored totals) makes Issue refuse corrected words, and costs typed ones, quoted, where the button names nothing. READ the reader list again after the next join: 169 and 179 are gone, 184 is ruled.
 
 ## Test it yourself
 1. In Customize, "Bill lines on an invoice": choose an order type and leave "Words on the invoice line" as filled in. Read the preview, approve, go live.
