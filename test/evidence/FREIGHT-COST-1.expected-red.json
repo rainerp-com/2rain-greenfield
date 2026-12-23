@@ -951,6 +951,40 @@
           "expected": "freight that left with sold goods stopped the void of a wrong arrival"
         }
       ]
+    },
+    {
+      "name": "late-cost-own-read",
+      "claim": "A record's name is told only to who may read the record itself; another single-record query of its type, with another right, never tells it.",
+      "file": "db/migrations/0261_stock_cost_additions.sql",
+      "original": "SELECT coalesce((SELECT bool_and(north_star_internal.ledger_may(c,permission,entity)) FROM plain\n    HAVING count(*)=1 AND (SELECT count(*) FROM made)<=1),false)",
+      "replacement": "SELECT coalesce((SELECT bool_or(north_star_internal.ledger_may(c,q->>'permissionId',entity)) FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released,\n        'northstar.compiler:projection-family.query-catalog')->'queries') q\n    WHERE q->>'sourceEntityId'=entity AND q->>'queryType'='get' AND NOT q ? 'readModel'),false)",
+      "test": {
+        "files": ["test/postgres/stock-cost-for-record.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-cost-for-record.test.ts",
+          "name": "only the read of a record itself tells its name, never another query of its type",
+          "expected": "another right than the read of the record told its name"
+        }
+      ]
+    },
+    {
+      "name": "late-cost-job-once",
+      "claim": "Freight that names a record and the order line of its own goods is refused: the record gets its share once, with the goods it takes.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "if (item.direction !== 'payable' || item.side !== 'debit') return null;",
+      "replacement": "return null;",
+      "test": {
+        "files": ["test/postgres/stock-cost-for-record.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-cost-for-record.test.ts",
+          "name": "the job gets its share of the freight once, with the goods it takes",
+          "expected": "the freight costs the job beside what it takes"
+        }
+      ]
     }
   ]
 }

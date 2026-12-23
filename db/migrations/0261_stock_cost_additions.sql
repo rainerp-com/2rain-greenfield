@@ -1154,7 +1154,6 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
 -- Two operations on an issued bill's own record, each with its own permission
 -- (given by name only), its own confirmation and its own trust receipt.
 
--- A record type's rows this person may read here, and its column of a field.
 -- Whether this person may read a record of the type: the query its create reads back, never another of the type,
 -- such as its bookings. With no create, the only plain one; not to be told apart is not readable.
 CREATE FUNCTION north_star_internal.stock_cost_reads(c uuid,released uuid,entity text) RETURNS boolean
@@ -1169,6 +1168,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT coalesce((SELECT bool_and(north_star_internal.ledger_may(c,permission,entity)) FROM plain
     HAVING count(*)=1 AND (SELECT count(*) FROM made)<=1),false)
 $$;
+-- Its column of a field.
 CREATE FUNCTION north_star_internal.stock_cost_texts(released uuid,entity text,field text,ids uuid[]) RETURNS jsonb
 LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
 DECLARE found_at jsonb; words jsonb; BEGIN

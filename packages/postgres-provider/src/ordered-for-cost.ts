@@ -155,11 +155,32 @@ async function takesAreCosted(
   return off[0]?.off !== true;
 }
 
-/** The refusal. `named` are the names this person may read; none under a lock. */
+/**
+ * The refusal. `named` are the names this person may read; none under a lock.
+ * FREIGHT-COST-1: a bill whose costs can be added to stock has one more way:
+ * the record then gets its share once, with the goods it takes.
+ */
 export function costedTwiceWords(
   { billLine }: CostedTwice,
   named?: { readonly record: string; readonly order: string },
+  addsToStock = false,
 ): string {
   const record = named?.record ?? 'the record it names';
-  return `Line ${String(billLine)} of this bill would cost ${record} a second time. Its goods were ordered for ${record}${named ? ` on ${named.order}` : ''} and cost it when they are taken from stock. Take ${record} off this line, or, when the line is another cost of ${record}, such as freight, take the order line off it instead. Then issue the bill again.`;
+  return `Line ${String(billLine)} of this bill would cost ${record} a second time. Its goods were ordered for ${record}${named ? ` on ${named.order}` : ''} and cost it when they are taken from stock. Take ${record} off this line, or, when the line is another cost of ${record}, such as freight, take the order line off it instead.${addsToStock ? ` Or take ${record} off this line and, once the bill is issued, add the cost to stock: ${record} gets its share with the goods it takes.` : ''} Then issue the bill again.`;
+}
+
+/** FREIGHT-COST-1: whether the costs of this type of bill can be added to stock. */
+export function addsCostsToStock(
+  view: RequestRuntimeView,
+  billEntityId: string,
+): boolean {
+  const { operations } = view.projections.operation.payload as unknown as {
+    readonly operations?: readonly {
+      readonly stockCost?: { readonly entityId: string; readonly act: string };
+    }[];
+  };
+  return !!operations?.some(
+    ({ stockCost }) =>
+      stockCost?.act === 'add' && stockCost.entityId === billEntityId,
+  );
 }

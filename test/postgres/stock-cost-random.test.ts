@@ -1,4 +1,4 @@
-// postgres-suite: postgres-236 (estimate 185 s)
+// postgres-suite: postgres-236 (estimate 200 s)
 /**
  * FREIGHT-COST-1: receive, sell, give back, send back to the supplier, void an
  * arrival or a bill, freight, second freight and undo in a random order and on

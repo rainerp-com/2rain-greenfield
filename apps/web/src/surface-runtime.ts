@@ -7249,11 +7249,11 @@ async function submitSurfaceRuntimeIntentInContext(
       const from = new URL(requestUrl, 'http://surface-runtime.local');
       return {
         statusCode: 422,
-          html: plainRefusalPage(
-            title,
-            plainSentence,
-            from.pathname + from.search,
-          ),
+        html: plainRefusalPage(
+          title,
+          plainSentence,
+          from.pathname + from.search,
+        ),
       };
     }
     // TASKS-SURVIVE-1 S0: a review drawn by another server, or before a
