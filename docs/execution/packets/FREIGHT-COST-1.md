@@ -1,10 +1,62 @@
 # FREIGHT-COST-1 — Freight and other costs of getting goods in become part of what the items cost
 
 Status: BUILDING
-Base `packet/BATCH-257` 0a19fed0e. Critical: one migration (number provisional).
+CI tier: pending full
+Base `packet/BATCH-257`. Tier Critical. Provisional numbers, integration renumbers: migration `0248_stock_cost_additions`, reader rung 157, shards 206, 207 and 258. No workflow dispatched, no dependency, no grant to any role.
 
 ## Start
-- **Exists:** stored cost facts per stock movement, replayed as one moving-average pool per company, item and currency (`inventory-valuation.ts`, `document-stock-cost.ts`, `stock_ship_relief`); a replay that spreads a late charge over receipts and works out what is left of it (`replayInventoryValue(landedCharges)`), used only for the estimate of built-in bills; one journal writer with a claim for the stock accounts (`ledger_claimed_origins`); the stock check against the books (`stock_books_reconcile`); supplier bills built in Customize that post a freight line to an expense account.
-- **Missing:** in a company with stock in the books a receipt keeps its posted cost for ever. The value page says so: "Freight and other bill charges are not included". Nothing moves a posted freight amount into stock, and nothing undoes it.
-- **Slice:** one confirmed act on the company page, "Add a cost to stock", and its undo. It reads any posted supplier bill and any posted receipt, of any type an owner built, so there is nothing to switch on per type. It moves the amount from the account the bill charged to stock (what is still there) and cost of sales (what is gone). A stored value-only fact joins the same replay every later take uses. No new ledger account or role; no second costing method.
-- **Left:** a button on the bill's own page; a setting that names a type's cost lines; costs with sales tax (refused in words); companies without stock in the books.
+- **Exists:** stored cost facts per movement, replayed as one moving-average pool per company, item and currency (`inventory-valuation.ts`, `document-stock-cost.ts`, `stock_ship_relief`); a replay that spreads a late charge (`replayInventoryValue(landedCharges)`), used only to estimate built-in bills; one journal writer with a claim for the stock accounts; the check of the stock books (`stock_books_reconcile`); supplier bills built in Customize that post to an expense account.
+- **Missing:** in a company with stock in the books a receipt kept its posted cost for ever. Nothing moved a posted freight amount into stock, and nothing undid it.
+- **Slice:** two confirmed acts on the page of a supplier bill an owner built, "Add cost to stock" and "Undo cost added to stock". One change kind, `declareStockCosts`; a tick box in "New supplier bills and payments" writes it, the generic Customize form offers it for a bill type already live, and the AI drafter drafts it. The goods come from any owner-built or built-in receipt.
+- **Why the bill's page:** the company page already shows its limit of 24 tasks; no limit was raised. No existing change kind declares an act on a bill, so one was added.
+
+## Claims
+1. **One method.** An added cost is a value-only fact at the end of the item's book. What is left of each cent is traced with the moving average every take and return already follows. No stored movement changes.
+2. **The journal.** Debit inventory asset (still here), debit cost of sales (gone; on the record a take was made for, when its action counts costs there), credit the account the bill charged. No new account, role or clearing balance.
+3. **To the cent.** By value, by quantity (one unit only) or typed. The spare cent goes to the earlier line. The page shows each line's share, old and new cost per unit, and what goes to stock and to cost of sales. If anything moved since, the person must review again.
+4. **The date** is the bill's day, or the day of the goods if they came later. Refused in words when that month is closed.
+5. **Undo** is the exact mirror, once, on the same day. It waits while stock that took a part of the cost is still out.
+6. **Kept in order:** a bill whose cost is in stock is not voided first; an arrival that carries a cost is not taken back first.
+7. **Refused in words:** more than is left of the charge, a bill with sales tax, goods costed in another currency, mixed units by quantity, a movement not in the books yet, a void or draft bill, no cost of sales account chosen.
+8. **Who:** two rights given by name only. No role with all rights gets them; the owner holds them. Goods whose cost a person may not read are neither offered nor accepted, and the value page tells such a person nothing of the added cost.
+9. **Old designs keep their bytes** and their answers: with no added cost each wrapped read returns what it returned before.
+
+## Proof
+- `stock-cost-additions`: own arithmetic (10 in at 8.00, 4 gone, 12.00 freight: 7.20 stays, 4.80 gone), three splits, refusals, undo, closed month.
+- `stock-cost-random`: 90 random steps of receive, sell, return, freight, second freight, undo and void at costs in thirds, against an independent model (`stock-cost-model.ts`); stock value, clearing, payable, expense, cost of sales and trial balance after every step.
+- `stock-cost-races`: two connections: two people add one bill, a take beside a cost, a void beside a cost in both orders, two undos; who may read; the check of the books names a wrong cent; 10,000 takes are planned in 0.2 s.
+- `stock-issue-cost-object` (extended): the late cost of a part counts on the job it was taken for.
+- `owner-clicks-carriage`: an ordinary owner from a blank company: four designs, two arrivals, a sale, two freight bills, split, undo, refusals, value page and trial balance.
+
+## Gates
+@@GATES@@
+
+## Controls
+`test/evidence/FREIGHT-COST-1.expected-red.json`, all 24 run red and restored: `late-cost-` goods-gone, return-brings-back, spare-cent, once, typed-total, closed-month, undo-closed-month, undo-after-leaving, bill-in-use, relief-carries, books-lock, item-lock, review-stands, arrival-kept, tax-refused, other-currency, readers-only, value-withheld, check-names, on-its-record, by-name-only, by-name-compiled, own-bills-only, approver-reads. Four of ORDER-SHIPMENT-BOOKS-1 (`ship-books-line-order`, `-half-up`, `-final-cent`, `-quantity`) now name 0248, where `stock_ship_relief` lives. "Nothing is posted before an added cost" has no control: the stock kernel refuses it earlier, the new guard is a second lock.
+
+## Owner may change
+- **Closed month:** refused today; reopen the month or date the bill in an open one. Recommended: keep. The other choice is the first open day.
+- **Sales tax on the freight bill:** refused today. Whether tax belongs in the cost is for the accountant; tax that is claimed back should not.
+- **Who may add and undo:** only people named. Recommended: whoever does the books.
+- **Goods that come back** keep the cost they left at; freight already sent to cost of sales stays there. Recommended: keep.
+
+## Not verified
+@@NOTVERIFIED@@
+
+## Test it yourself
+1. Customize, "New supplier bills and payments": name the bill, tick "Costs on these bills, such as freight or duty, can be added to the goods in stock", save, send for review, approve.
+2. Receive goods and sell a part of them. Issue the carrier's bill.
+3. On the bill press **Add cost to stock**. Tick the goods, type the amount, choose how to spread it, press **Review**.
+4. Read the table: each line's share, its old and new cost per unit, what is still here and what is gone. Confirm.
+5. Open **Inventory value** and the trial balance: both went up by the same cents, and the expense account is empty again.
+6. On the bill press **Undo cost added to stock**: everything is as before. Sell some more first, and the page says why it cannot be undone.
+
+## Follow-ups
+- A freight line on the goods bill itself: every line of that owner-built type must name a delivery today.
+- A bill type already live gets the act through the generic Customize form or the AI drafter, not from the staff Builder, which cannot send a change that stores nothing new.
+- Built-in vendor bills; companies without stock in the books; more than the last 100 arrivals on the page; more than 200 lines per cost.
+
+## Join notes
+- Wrapped, body unchanged under `*_movements`: `inventory_book_history`, `inventory_value_costs`, `stock_books_reconcile`. Replaced whole: `stock_ship_relief` (0169) and the view `ledger_claimed_origins` (0181). A lane that changes one of them must be joined by hand.
+- SUPPLIER-CREDIT-1: goods sent back to the supplier meet `stock_cost_movement_guard`; an arrival that carries a cost is refused until the cost is undone.
+- Shared files edited, small: `surface-composition.ts`, `component-registry.ts`, `customize-screen.ts`, `app-server.ts`, `surface-runtime.ts`, `ledger-refusals.ts`, `linked-document-draft.ts`, `render.ts`, `ledger-capability-executor.ts`, `inventory-posting-service.ts`, `semantic-operation-gateway.ts`.
