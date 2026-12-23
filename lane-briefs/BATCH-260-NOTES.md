@@ -30,3 +30,10 @@ Waiting: BOOKING-EDGES-1 (round 6 brings itself onto 259), GREEN-TAG-1 (after it
 - BOOKED-NUMBER-1 (in 259): `booked-stock-read.ts` keeps `places` and `placesOf` on its rebuilt function; `reservation_stock_keep` still allows a hold in the transaction the goods came in with, and a hold that is lowered.
 - MERGE-RECORDS-1 (in 259): its closed list gains `lineStock.host.orderedOn` and the "For" link; a live hold or an open order line for the duplicate blocks the merge in words or follows it.
 - FREIGHT-COST-1: one test that the record gets its share once.
+
+## INVOICE-WORDS-1 (when its JOIN NOW line comes), from its review
+- Surface readers: batch 259's highest is 172, so 169 (and 166 to 168 of RETURN-CREDIT-1 if it comes here) take rungs ABOVE it; its copy of BILL-TAKEN-1's migration is the one of RETURN-CREDIT-1, once.
+- `billing-generate.ts`: keep `replacedCharge` AND `chargesFromHandOver`; `surface-composition.ts`: `cautions` AND `earlyNotice`.
+- With BILL-LINES-STAGE-1: edited, removed and header reasons speak first at `openItem.lineSourceChanged`; the stage's words are added.
+- With MERGE-RECORDS-1: one test of a merge against a press on two connections (the press locks old invoice lines before the customer).
+- With ONE-DOOR-1 and TOTALS-KEPT-1: a refresh of stored totals never raises a line's revision without a change document, else corrected words are refused at Issue.
