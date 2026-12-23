@@ -465,15 +465,12 @@ export async function planUnusedTime(
       counts: new Map(
         credits.map((one) => [
           one.lineId,
-          // One after the last that stands: a voided one frees its number.
+          // One after the last issued one that stands. A live draft keeps its
+          // number, so the database refuses a second one beside it.
           Math.max(
             -1,
             ...own
-              .filter(
-                (c) =>
-                  c.invoiceLineId === one.lineId &&
-                  (c.issued || live.has(c.creditLineId)),
-              )
+              .filter((c) => c.issued && c.invoiceLineId === one.lineId)
               .map((c) => c.count),
           ) + 1,
         ]),

@@ -21,6 +21,7 @@ import {
 import { chargeStagesOf } from '../../canonical-model/src/charge-stages.js';
 import {
   BillingReviewRefusal,
+  committedIntervalId,
   earlyHandOver,
   type BillingQuoteEvidence,
 } from '../../canonical-model/src/billing-evidence.js';
@@ -86,7 +87,6 @@ import {
   unusedTimeCredits,
   type AheadLine,
 } from '../../canonical-model/src/unused-time.js';
-import { committedIntervalId } from '../../domain/src/billing/service-use.js';
 import { billingPageFacts } from './billing-page-facts.js';
 import {
   billingPlanDigest,
