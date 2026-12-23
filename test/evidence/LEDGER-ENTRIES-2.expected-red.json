@@ -428,6 +428,11 @@
           "file": "test/postgres/mirror-undo-locks.test.ts",
           "name": "K6: what the plan holds until the end, and how firmly: nobody can post beside it, and who only reads the place can go on",
           "expected": "the books can be shared"
+        },
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "K3: once it has its plan the undo waits for nobody, whatever row another person can still take",
+          "expected": "evaluated to a falsy value"
         }
       ]
     },
