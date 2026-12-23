@@ -218,7 +218,7 @@
         {
           "file": "test/postgres/staff-chat-deployed.test.ts",
           "name": "the deployed ERP: closed as installed also with a key; opened only by both the setting and the installer’s command",
-          "expected": "a page offers the chat while it is off"
+          "expected": "ask answered while the chat is off"
         }
       ]
     },
