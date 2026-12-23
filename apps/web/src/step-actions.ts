@@ -23,6 +23,8 @@ export interface StepActionNames {
   /** The record type it drafts ("Customer invoice"), or null. */
   readonly made: string | null;
   readonly typeLabel: string;
+  /** STEPS-2: a later step of the list posts what this one makes. */
+  readonly postedAfter?: true;
   /** STEPS-2 (a): the field it sets, and the value as the page reads it. */
   readonly sets?: { readonly field: string; readonly value: string };
 }
@@ -133,11 +135,11 @@ export function stepActionLine(
     case 'setField':
       return `This will also set ${names.sets?.field ?? 'a field'} on ${target} to ${names.sets?.value ?? 'the value shown'}${line.madeBy ? '' : ', before everything else'}.`;
     case 'makeSlip':
-      return `This will also prepare a slip for everything still to be taken for ${target} (${step}). Nothing leaves stock until a person confirms the slip. To take only a part, discard the slip afterwards and choose ${step} on the record.${notes}`;
+      return `This will also prepare a slip for everything still to be taken for ${target} (${step}).${names.postedAfter ? '' : ` Nothing leaves stock until a person confirms the slip. To take only a part, discard the slip afterwards and choose ${step} on the record.`}${notes}`;
     case 'makeRecord':
       return `This will also make a ${made ?? 'record'} from ${target} (${step}).${notes}`;
     case 'billLines':
-      return `This will also bill the lines of ${target} onto a draft ${made ?? 'invoice'} (${step}). The draft is not issued.${notes}`;
+      return `This will also bill the lines of ${target} onto a draft ${made ?? 'invoice'} (${step}).${names.postedAfter ? '' : ' The draft is not issued.'}${notes}`;
     case 'clockIn':
       return `This will also clock you in on ${target} when you confirm.`;
     case 'clockOut':

@@ -8321,6 +8321,7 @@ export function stepDraftPages(
 } {
   const parts: string[] = [];
   const made = new Map<string, string>();
+  const described = new Set<string>();
   const serial = {
     queryGateway: oneAtATime(gateways.queryGateway),
     operationGateway: oneAtATime(gateways.operationGateway),
@@ -8340,6 +8341,10 @@ export function stepDraftPages(
     if (!draft.entityId) return;
     const label = typeLabel(draft.entityId);
     made.set(draft.stepId, label);
+    // STEPS-2: a step that posts it shows its figures, not the lines again.
+    const drawn = draft.recordIds.every((id) => described.has(id));
+    for (const id of draft.recordIds) described.add(id);
+    if (drawn && draft.recordIds.length) return;
     const surface = page(draft.entityId);
     const hidden = `<p data-step-draft="hidden">You may not read the ${h(label)} it drafts, so its lines are not shown here.</p>`;
     if (!surface?.composition) {

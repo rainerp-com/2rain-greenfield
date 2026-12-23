@@ -2067,19 +2067,18 @@ export class SemanticOperationGateway {
       recordId,
       company,
     });
+    if (!rendered) return { review, grant: '' };
     return {
       review,
-      grant: rendered
-        ? await this.mediation.renderConfirmationGrant(
-            view,
-            this.mediation.issueConfirmationGrant(
-              view,
-              operationId,
-              review.input,
-              reviewedGrant,
-            ),
-          )
-        : '',
+      grant: await this.mediation.renderConfirmationGrant(
+        view,
+        this.mediation.issueConfirmationGrant(
+          view,
+          operationId,
+          review.input,
+          reviewedGrant,
+        ),
+      ),
     };
   }
 

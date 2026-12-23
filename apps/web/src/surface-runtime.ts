@@ -6930,6 +6930,11 @@ async function submitSurfaceRuntimeIntentInContext(
                   : `a ${typeLabel.toLowerCase()} you cannot see`,
             made: drafts.made.get(line.stepId) ?? null,
             typeLabel,
+            ...(actionLines.some(
+              ({ madeBy, sets }) => madeBy === line.stepId && !sets,
+            )
+              ? { postedAfter: true as const }
+              : {}),
             ...(kind === 'setField'
               ? { sets: setFieldNames(line, catalog, stepFieldLabels(view)) }
               : {}),

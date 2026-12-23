@@ -255,6 +255,12 @@ test('a list issues into the books, or does nothing', async (t) => {
         at.toSorted((a, b) => a - b),
       );
       assert.match(said, /Issue: what is posted/u);
+      assert.doesNotMatch(
+        said,
+        /Nothing leaves stock|The draft is not issued/u,
+        'the page denies what a later step does',
+      );
+      assert.equal(said.split('Invoice: Lines').length, 2, 'the lines twice');
       await shown.confirm();
       assert.equal((await left('B5', id)).stage, 'done');
       const { html } = await shown.record();
