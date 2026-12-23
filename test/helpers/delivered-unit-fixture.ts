@@ -10,7 +10,7 @@ import {
   applyCustomizationPatches,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
-import { visitId } from './booking-rule-fixture.js';
+import { bookingRuleDrafts, visitId } from './booking-rule-fixture.js';
 import {
   completeOp,
   deliveryId,
@@ -89,13 +89,54 @@ const dispatchPatches = (): CustomizationPatch[] =>
     })),
   ] as CustomizationPatch[];
 
+/** A Round, whose Complete hands over the units of two Visits. */
+export const roundId = 'northstar.app:entity.custom_round';
+export const roundCompleteOp =
+  'northstar.app:operation.custom_round_action_complete';
+const roundPatches = (): CustomizationPatch[] =>
+  [
+    {
+      kind: 'addRecordType',
+      label: 'Round',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text' }],
+    },
+    ...['First', 'Second'].map((label) => ({
+      kind: 'addLink',
+      entity: roundId,
+      label,
+      target: visitId,
+    })),
+    {
+      kind: 'declareLifecycle',
+      entity: roundId,
+      initial: 'Open',
+      states: [{ label: 'Open' }, { label: 'Completed', role: 'success' }],
+      transitions: [{ from: 'Open', to: 'Completed', label: 'Complete' }],
+    },
+    ...['first', 'second'].map((link) => ({
+      kind: 'addLinkedStep',
+      entity: roundId,
+      action: 'Complete',
+      link: `northstar.app:relation.custom_round_${link}`,
+      operation: handOverOp,
+    })),
+  ] as CustomizationPatch[];
+
 /** Both jobs and their steps, on any application with that booking. */
 export function withJobs(app: Authored, dispatch = false): Authored {
   const result = applyCustomizationPatches(app, [
     ...deliveryPatches(),
     ...pickupPatches(),
     returnStep(),
-    ...(dispatch ? dispatchPatches() : []),
+    ...(dispatch
+      ? [
+          ...dispatchPatches(),
+          ...roundPatches(),
+          // A unit that is down cannot be booked.
+          bookingRuleDrafts.RB01 as unknown as CustomizationPatch,
+        ]
+      : []),
   ]);
   assert.equal(result.status, 'applied', JSON.stringify(result).slice(0, 900));
   const authored = result.authored as Authored;
@@ -103,6 +144,7 @@ export function withJobs(app: Authored, dispatch = false): Authored {
   return authored;
 }
 
-/** The first test release: the Visit also takes parts on its own lines. */
+/** The first test release: the Visit also takes parts on its own lines, and
+ * books a spare that is no stock. */
 export const deliveredUnitRelease = () =>
-  unitStockRelease(withJobs(unitStockDefinition(true, false, true), true));
+  unitStockRelease(withJobs(unitStockDefinition(true, true, true), true));

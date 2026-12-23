@@ -7401,7 +7401,7 @@ function referenceOptions(
 }
 
 /** BOOKING-TIMES-1: one optional time, the zone named under it. */
-function renderWhenInput(
+export function renderWhenInput(
   operation: 'start' | 'return' | 'swap',
   typed: { readonly at: string; readonly offset: string },
   zone: string | null,
@@ -8972,7 +8972,7 @@ export function stepUndoHtml(
         : `${type.toLowerCase()} you cannot see`;
       // DELIVER-UNIT-1: a booking is undone on the booking, and its stock with it.
       if (kind === 'handedOver')
-        return `Press Return on the ${what}: the unit comes back into stock where it left from.`;
+        return `Press Return on the ${what}: the unit comes back into stock where it left from, and its use ends there, which may be charged and may open a record. This record stays as it is.`;
       if (kind === 'returned')
         return `Book it again on the ${what}, or on a new one, and hand it over: a return is not taken back.`;
       return kind === 'issued'

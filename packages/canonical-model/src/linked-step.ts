@@ -264,6 +264,14 @@ export const ReviewedLinkedStep = z.strictObject({
       number: z.string().min(1).max(240).optional(),
     })
     .optional(),
+  /** DELIVER-UNIT-1: when it really happened, as the person stated it and read
+   * it back, and why it is recorded late. Absent: the moment of the yes. */
+  stated: z
+    .strictObject({
+      at: z.iso.datetime({ precision: 3 }),
+      reason: z.string().min(1).max(1000).nullable(),
+    })
+    .optional(),
 });
 export type ReviewedLinkedStep = z.infer<typeof ReviewedLinkedStep>;
 

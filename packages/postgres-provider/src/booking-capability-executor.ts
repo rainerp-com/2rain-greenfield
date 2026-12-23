@@ -52,12 +52,13 @@ import {
 } from './document-stock-custody.js';
 import type { UnitTransferRequest } from './inventory-posting-service.js';
 import {
-  attestedUnitTransfer,
+  attestUnitStock,
   stockTransactionEntity,
   unitStockKernel,
   unitStockLeg,
   unitStockRefusal,
   unitStockSubject,
+  unitTransferRequest,
 } from './unit-stock-transfer.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
 import { reservedUnitRefusal } from './reserved-unit-refusal.js';
@@ -1132,43 +1133,44 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     const kernel = unitStockKernel(release, binding);
     const slotId = request.definition.booking!.slotId;
     const exchange = request.definition.booking!.operation === 'swap';
-    const prepared = ({ subject, image }: UnitMove) =>
-      attestedUnitTransfer(
-        release,
-        binding,
-        { subject, image: image! },
-        {
-          context,
-          view,
-          channel: request.channel,
-          human,
-          grantId: uuidV5(
-            verifiedGrantId,
-            `${request.idempotencyKey}\u0000${binding.operationId}\u0000${image!.digest}`,
-          ),
-          requestKey: request.idempotencyKey,
-          // The unit that comes back in an exchange has a receipt of its own.
-          ...(exchange && subject.phase === 'back'
-            ? {
-                idempotencyKey: uuidV5(
-                  request.idempotencyKey,
-                  'exchange\u0000back',
-                ),
-              }
-            : {}),
-          booking: {
-            operationId: request.definition.operationId,
-            command,
-            actor: bookingActor,
-            ...(exchange && { exchanges: slotId }),
-          },
-          authorization: {
-            decision: 'ALLOW',
-            evaluatorVersion: request.policyEvaluatorVersion,
-            policyVersion: request.policyVersion,
-          },
+    const prepared = async ({ subject, image }: UnitMove) => {
+      const move = { subject, image: image! };
+      const press = {
+        context,
+        view,
+        channel: request.channel,
+        human,
+        grantId: uuidV5(
+          verifiedGrantId,
+          `${request.idempotencyKey}\u0000${binding.operationId}\u0000${move.image.digest}`,
+        ),
+        requestKey: request.idempotencyKey,
+      };
+      await attestUnitStock(release, binding, move, press);
+      return unitTransferRequest(move, {
+        ...press,
+        // The unit that comes back in an exchange has a receipt of its own.
+        ...(exchange && subject.phase === 'back'
+          ? {
+              idempotencyKey: uuidV5(
+                request.idempotencyKey,
+                'exchange\u0000back',
+              ),
+            }
+          : {}),
+        booking: {
+          operationId: request.definition.operationId,
+          command,
+          actor: bookingActor,
+          ...(exchange && { exchanges: slotId }),
         },
-      );
+        authorization: {
+          decision: 'ALLOW',
+          evaluatorVersion: request.policyEvaluatorVersion,
+          policyVersion: request.policyVersion,
+        },
+      });
+    };
     const post = async (moves: readonly UnitMove[]) => {
       const halves: UnitTransferRequest[] = [];
       for (const move of moves) halves.push(await prepared(move));

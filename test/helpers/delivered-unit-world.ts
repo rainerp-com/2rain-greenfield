@@ -9,6 +9,7 @@ import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runt
 import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
   type LinkedStepPreview,
+  type StatedMoment,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, type AgentWorld } from '../agent/agent-world.js';
 import { manager } from './booking-slot-ui-world.js';
@@ -16,6 +17,7 @@ import {
   completeOp,
   dispatchCompleteOp,
   pickupCompleteOp,
+  roundCompleteOp,
 } from './delivered-unit-fixture.js';
 
 export interface PreparedJob {
@@ -29,16 +31,24 @@ export function jobsWorld(world: AgentWorld, admin: pg.Pool) {
     delivery: completeOp,
     pickup: pickupCompleteOp,
     dispatch: dispatchCompleteOp,
+    round: roundCompleteOp,
   };
-  const job = async (type: keyof typeof operations, visit: string) => {
+  const job = async (
+    type: keyof typeof operations,
+    /** The Visit it is about; a Round names two. */
+    visit: string | { readonly first: string; readonly second: string },
+  ) => {
     const entity = `custom_${type}` as const;
     const operationId = operations[type];
     const { recordId } = await world.create(
       entity,
       { name: `${type} ${randomUUID().slice(0, 6)}` },
-      { visit },
+      typeof visit === 'string' ? { visit } : visit,
     );
-    const review = (as = manager): Promise<PreparedJob> =>
+    const review = (
+      stated?: StatedMoment,
+      as = manager,
+    ): Promise<PreparedJob> =>
       world.runtime.entry.run(as, (view) =>
         world.runtime.operationGateway.prepareMoveReview(
           view,
@@ -46,6 +56,9 @@ export function jobsWorld(world: AgentWorld, admin: pg.Pool) {
           operationId,
           recordId,
           COMPANY,
+          undefined,
+          undefined,
+          stated,
         ),
       );
     const confirm = (

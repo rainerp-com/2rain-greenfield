@@ -32,13 +32,18 @@ import {
 import { InventoryPostingError } from './inventory-posting-error.js';
 import { holdLinks, readHolds, type RecordHolder } from './record-holds.js';
 import type { ScopedStockIdentityV1 } from './stock-serializer.js';
+import type { StepLockRecord } from './step-locks.js';
+import { uuidV5 } from './linked-step-runner.js';
 import {
-  attestedUnitTransfer,
+  approvedMovement,
+  attestUnitStock,
   stockTransactionEntity,
   unitStockKernel,
   unitStockLeg,
   unitStockRefusal,
   unitStockSubject,
+  unitTransferRequest,
+  type UnitStockPress,
   type UnitStockRelease,
   type UnitTransferHost,
 } from './unit-stock-transfer.js';
@@ -83,19 +88,20 @@ export async function readStepStock(
     readonly bookingId: string;
     readonly revision: number;
     readonly phase: 'out' | 'back';
+    /** The time the person stated, else null: the moment of the yes. */
+    readonly at: string | null;
   },
 ): Promise<StepStock | null> {
   const transaction = stockTransactionEntity(storage);
   if (!transaction) throw new Error('This release stores no stock.');
   const binding = custodyBinding(storage, stockOperationId);
-  const { company, unitId, bookingId, revision, phase } = booked;
+  const { company, unitId, bookingId, revision, phase, at } = booked;
   const subject = unitStockSubject(binding, transaction, {
     company,
     unitId,
     bookingId,
     phase,
-    // The step records the moment of the confirmation, as its hand-over does.
-    effectiveAt: null,
+    effectiveAt: at,
     leg:
       phase === 'out'
         ? null
@@ -298,10 +304,35 @@ const NOT_THERE: Readonly<Record<'out' | 'back', string>> = {
   back: 'This unit is not in stock at the place it is out at, so nothing was done. Move its stock back there first, then try again.',
 };
 
+/** An approval of one step's movement, made before the press's transaction. */
+export interface AttestedStock {
+  readonly grantId: string;
+  readonly digest: string;
+}
+
+/**
+ * Before the press's transaction, so nothing waits for the issuer's login while
+ * it holds a lock: the stock approval of one reviewed step, for the movement as
+ * it stands. A unit that no longer moves as reviewed is not attested: the
+ * press refuses it.
+ */
+export async function attestStepStock(
+  release: Pick<UnitStockRelease, 'approvalPool'>,
+  now: StepStock | null,
+  read: ReviewedStock | undefined,
+  press: UnitStockPress,
+): Promise<AttestedStock | undefined> {
+  if (!now || !stockAsReviewed(now, read)) return undefined;
+  const { digest } = now.image;
+  const grantId = uuidV5(press.grantId, `stock\u0000${digest}`);
+  await attestUnitStock(release, now.binding, now, { ...press, grantId });
+  return { grantId, digest };
+}
+
 /** Posts one step's transfer with its booking, on the press's connection. */
 export async function postStepStock(
   release: UnitStockRelease,
-  { binding, subject, image }: StepStock,
+  now: StepStock,
   request: Pick<
     SemanticOperationExecutionRequest,
     'view' | 'context' | 'channel'
@@ -309,7 +340,10 @@ export async function postStepStock(
   press: {
     readonly host: UnitTransferHost;
     readonly human: string;
+    /** The step's own derived grant, from which the stock's is. */
     readonly grantId: string;
+    /** `trial`: the review's rehearsal, which leaves no approval (0273). */
+    readonly attested: AttestedStock | 'trial' | undefined;
     readonly requestKey: string;
     readonly operationId: string;
     readonly command: Readonly<Record<string, ImmutableJsonValue>>;
@@ -321,42 +355,52 @@ export async function postStepStock(
   },
 ): Promise<void> {
   const { client } = press.host;
+  const { binding, subject, image } = now;
   const { rows } = await client.query<{ wait: string; action: string }>(
     `SELECT current_setting('lock_timeout') AS wait,
             coalesce(current_setting('north_star.creation_action',true),'') AS action`,
   );
+  const by: UnitStockPress = {
+    context: request.context,
+    view: request.view,
+    channel: request.channel,
+    human: press.human,
+    grantId: uuidV5(press.grantId, `stock\u0000${image.digest}`),
+    requestKey: press.requestKey,
+  };
+  const trial = (movement: string) =>
+    client.query("SELECT set_config('north_star.tried_unit_stock',$1,true)", [
+      movement,
+    ]);
+  if (press.attested === 'trial')
+    await trial(approvedMovement(binding, now, press.requestKey));
+  // Only where a step before it, of this very press, wrote on the unit: the
+  // same movement of the unit's next revision. The issuer's login holds
+  // nothing anybody waits for, so this ends.
+  else if (press.attested?.digest !== image.digest)
+    await attestUnitStock(release, binding, now, by);
   try {
     await unitStockKernel(release, binding).postUnitTransfer(
       request.context,
       press.actor,
-      await attestedUnitTransfer(
-        release,
-        binding,
-        { subject, image },
-        {
-          context: request.context,
-          view: request.view,
-          channel: request.channel,
-          human: press.human,
-          grantId: press.grantId,
-          requestKey: press.requestKey,
-          booking: {
-            operationId: press.operationId,
-            command: press.command,
-            actor: press.bookingActor,
-          },
-          authorization: {
-            decision: 'ALLOW',
-            evaluatorVersion: press.evaluatorVersion,
-            policyVersion: press.policyVersion,
-          },
+      unitTransferRequest(now, {
+        ...by,
+        booking: {
+          operationId: press.operationId,
+          command: press.command,
+          actor: press.bookingActor,
         },
-      ),
+        authorization: {
+          decision: 'ALLOW',
+          evaluatorVersion: press.evaluatorVersion,
+          policyVersion: press.policyVersion,
+        },
+      }),
       press.host,
     );
   } catch (error) {
     // The whole press goes back with it, so nothing is put right here.
-    const reason = unitStockRefusal(error, false);
+    const reason = unitStockRefusal(error, subject.effectiveAt !== null);
     if (reason) throw new StepStockRefused(reason, null, error);
     if (error instanceof InventoryPostingError)
       switch (error.code) {
@@ -376,6 +420,7 @@ export async function postStepStock(
       }
     throw error;
   }
+  if (press.attested === 'trial') await trial('');
   // What the press writes after this is its own again.
   await client.query(
     `SELECT set_config('lock_timeout',$1,true),
@@ -383,4 +428,33 @@ export async function postStepStock(
             set_config('north_star.request_id',$3,true)`,
     [rows[0]!.wait, rows[0]!.action, request.context.requestId],
   );
+}
+
+/**
+ * LEDGER-ENTRIES-1: the places a unit moves between, which the posting locks
+ * after the plan of a list with several journal entries, and so are locked
+ * before it; and the units' items, which the plan itself takes.
+ */
+export function plannedUnitStock(
+  storage: Pick<StorageTargetPayloadV1, 'entities'>,
+  steps: readonly { readonly reviewed: object }[],
+): { readonly items: readonly string[]; readonly places: StepLockRecord[] } {
+  const place = storage.entities.find((e) =>
+    e.entityId.endsWith(':entity.location'),
+  )?.entityId;
+  const moved = steps.flatMap(({ reviewed }) => {
+    const { stock } = reviewed as { readonly stock?: ReviewedStock };
+    return stock ? [stock] : [];
+  });
+  return {
+    items: moved.map(({ itemId }) => itemId),
+    places: place
+      ? moved.flatMap(({ fromLocationId, toLocationId }) =>
+          [fromLocationId, toLocationId].map((recordId) => ({
+            entityId: place,
+            recordId,
+          })),
+        )
+      : [],
+  };
 }

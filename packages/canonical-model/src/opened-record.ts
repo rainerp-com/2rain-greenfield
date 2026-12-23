@@ -323,9 +323,9 @@ export function openedRecordProblem(
 
 /**
  * DELIVER-UNIT-1: why this action cannot also do a Return that opens a record,
- * or null. One confirmation opens one record, for a person who confirms the
- * whole: no draft beside it, no second record, and no approval, whose decider
- * is told nothing of a record.
+ * or null. Each such Return opens one record, for a person who confirms the
+ * whole: no draft beside it, no record of the action's own, and no approval,
+ * whose decider is told nothing of a record.
  */
 export function linkedOpeningProblem(
   revision: unknown,
@@ -345,11 +345,8 @@ export function linkedOpeningProblem(
   if (steps.some(isEngineStep)) return LIST_AND_OPENED_RECORD;
   if ((transition as Json).approval)
     return 'An action that needs an approval cannot also do a step that opens a record: whoever approves would not read of it. Take the approval off, or do the step on its own record.';
-  if (
-    opens(move?.operationId) ||
-    steps.filter((step) => opens(step.operationId)).length > 1
-  )
-    return 'One confirmation opens one record. Take one of the two off, or do it from another action.';
+  if (opens(move?.operationId))
+    return 'An action that opens a record of its own cannot also do a step that opens another. Take one of the two off, or do it from another action.';
   return null;
 }
 

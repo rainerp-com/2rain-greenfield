@@ -517,12 +517,16 @@ import {
   type LinkedStepPlan,
   type LinkedStepRun,
 } from './linked-step-runner.js';
+import { CustodyBookingRefused } from './document-stock-custody.js';
 import {
+  plannedUnitStock,
+  readStepStock,
   stepStockIdentities,
   stepStockOperation,
 } from './linked-step-stock.js';
 import {
   isReviewedLinkedAction,
+  type ReviewedLinkedStep,
   postsWhatItMakes,
   isReviewedLinkedMove,
   stillHeldBy,
@@ -2665,6 +2669,18 @@ export class PostgresModuleRuntimeInterpreter
     const linkedDefinition = declaresLinkedStep(request.definition)
       ? request.definition
       : null;
+    // DELIVER-UNIT-1: what the stock kernel compares its release with, and what
+    // each unit moves, are asked before the transaction, and only when a step's
+    // unit is stock.
+    const stockAuthority =
+      linkedDefinition?.effect.linkedSteps.some(
+        (step) => stepStockOperation(request.view, step) !== null,
+      ) && this.#linkedSteps;
+    const stockRelease = stockAuthority
+      ? ((await stockAuthority.stockRelease?.(
+          request.view.release.releaseId,
+        )) ?? null)
+      : null;
     const linkedPlan: LinkedStepPlan | null = linkedDefinition
       ? await prepareLinkedSteps(
           this.#linkedSteps,
@@ -2672,16 +2688,21 @@ export class PostgresModuleRuntimeInterpreter
           linkedDefinition,
           actor,
           recordWriterAttempt(this.pool, request.context),
+          stockAuthority && stockRelease
+            ? {
+                release: stockAuthority,
+                read: (operationId, reviewed) =>
+                  this.#stepStockNow(
+                    request,
+                    stockRelease.storage,
+                    operationId,
+                    reviewed,
+                    parsedInput.recordId,
+                  ),
+              }
+            : null,
         )
       : null;
-    // DELIVER-UNIT-1: what the stock kernel compares its release with, asked
-    // before the transaction, and only when a step's unit is stock.
-    const stockRelease =
-      linkedPlan?.steps.some(
-        ({ compiled }) => stepStockOperation(request.view, compiled) !== null,
-      ) && this.#linkedSteps?.stockRelease
-        ? await this.#linkedSteps.stockRelease(request.view.release.releaseId)
-        : null;
     // STEPS-1 (c): the gateway runs the engine actions in the transaction of
     // the whole list. Without one they would be left out in silence.
     const ownAttempt = recordWriterAttempt(this.pool, request.context);
@@ -3910,6 +3931,49 @@ export class PostgresModuleRuntimeInterpreter
     });
   }
 
+  /** DELIVER-UNIT-1: what one reviewed step's unit moves now, read on its own
+   * before the press's transaction (or, in a list, on the list's connection);
+   * null where it moves nothing, or says too little to. */
+  #stepStockNow(
+    request: Pick<
+      SemanticOperationExecutionRequest,
+      'view' | 'context' | 'definition'
+    >,
+    storage: StorageTargetPayloadV1,
+    stockOperationId: string,
+    reviewed: ReviewedLinkedStep,
+    recordId: string,
+  ) {
+    const { stock, stated, bookingId, bookingRevision, expect } = reviewed;
+    if (!stock) return Promise.resolve(null);
+    return withRecordRead(this.pool, request.context, async (client) => {
+      const plan = await this.#loadPinnedStorageTarget(client, request);
+      return withModuleRuntimeRole(client, async () => {
+        const own = await readActionTarget(
+          client,
+          plan,
+          {
+            stepId: reviewed.stepId,
+            targetEntityId: request.definition.effect.entity.targetId,
+          },
+          recordId,
+        );
+        if (!own?.company) return null;
+        return readStepStock(client, storage, request, stockOperationId, {
+          company: own.company,
+          unitId: stock.unitId,
+          bookingId,
+          revision: bookingRevision,
+          phase: expect === 'return' ? 'back' : 'out',
+          at: stated?.at ?? null,
+        }).catch((error: unknown) => {
+          if (error instanceof CustodyBookingRefused) return null;
+          throw error;
+        });
+      });
+    });
+  }
+
   /**
    * The stock identities one press may hold or let go of, of its own record
    * and (STEPS-1) of the linked records its steps move, in one plan.
@@ -4060,7 +4124,10 @@ export class PostgresModuleRuntimeInterpreter
             steps,
           )),
         ],
-        names.filter((one) => !isItem(one)),
+        [
+          ...names.filter((one) => !isItem(one)),
+          ...(entries ? plannedUnitStock(storage, all).places : []),
+        ],
       );
       if (compare)
         await checkReviewedRevisions(client, storage, steps, {
@@ -4099,7 +4166,11 @@ export class PostgresModuleRuntimeInterpreter
       await planJournalEntries(client, request.view.release.releaseId, {
         ...entries,
         companyId: company,
-        items: [...items, ...namedItems],
+        items: [
+          ...items,
+          ...namedItems,
+          ...plannedUnitStock(storage, all).items,
+        ],
       });
     }
     return revision;

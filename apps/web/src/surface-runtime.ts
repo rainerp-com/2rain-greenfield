@@ -4,10 +4,25 @@ import type { RecordSupply } from '../../../packages/canonical-model/src/ordered
 import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
 import type { StockNumbersGateway } from './stock-numbers.js';
 import { dueAgainOf } from '../../../packages/canonical-model/src/due-again.js';
-import { recordTitle, slotBinding, type LiveBookings } from './booking-task.js';
+import {
+  recordTitle,
+  resolveWhen,
+  slotBinding,
+  WHEN_AT,
+  WHEN_OFFSET,
+  type LiveBookings,
+} from './booking-task.js';
+import { renderWhenInput } from './surface-composition.js';
+import { LATE_RECORD_NOTE } from '../../../packages/runtime/src/refusal-sentences.js';
 import { presentedField } from './field-value-format.js';
-import { linkableBooking } from '../../../packages/canonical-model/src/linked-step.js';
-import type { UnitStockRecord } from '../../../packages/runtime/src/semantic-operation-gateway.js';
+import {
+  linkableBooking,
+  ReviewedLinkedSteps,
+} from '../../../packages/canonical-model/src/linked-step.js';
+import type {
+  StatedMoment,
+  UnitStockRecord,
+} from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import {
   bookingEndDay,
   DUE_SHOWS,
@@ -6886,6 +6901,8 @@ async function submitSurfaceRuntimeIntentInContext(
     >,
     /** DELIVER-UNIT-1: which step the booking or its stock refused. */
     refusedAt?: ReturnType<typeof linkedStepEngineRefusal>,
+    /** When its units really left or came back: already read, or as typed. */
+    stated?: StatedMoment,
   ) => {
     const company = legalEntitySelectionForSurface(
       binding,
@@ -6902,8 +6919,8 @@ async function submitSurfaceRuntimeIntentInContext(
       company ?? '',
       targetLabel,
     );
-    try {
-      const prepared = await gateways.operationGateway.prepareMoveReview(
+    const reviewAt = (at: StatedMoment | undefined) =>
+      gateways.operationGateway.prepareMoveReview(
         view,
         gateways.operationMediation.issueInvocation(view, 'UI'),
         operation.operationId,
@@ -6911,7 +6928,34 @@ async function submitSurfaceRuntimeIntentInContext(
         company ?? '',
         moveArguments,
         drafts.describe,
+        at,
       );
+    try {
+      let prepared = await reviewAt(stated);
+      // DELIVER-UNIT-1: a typed time is read in the calendar the review names.
+      const timed = prepared.review.lines.find(({ moment }) => moment);
+      const when = timed && {
+        operation:
+          timed.operation === 'return'
+            ? ('return' as const)
+            : ('start' as const),
+        zone: timed.moment!.zone,
+        at: (submission[WHEN_AT] ?? '').trim(),
+        offset: (submission[WHEN_OFFSET] ?? '').trim(),
+        note: (submission[WHEN_NOTE] ?? '').trim(),
+        problem: '',
+      };
+      if (when?.at && !stated) {
+        const read = resolveWhen(when.at, when.offset, when.zone);
+        if (read.kind === 'problem') when.problem = read.problem;
+        else if (read.kind === 'value') {
+          const at = new Date(read.instant).toISOString();
+          if (!when.note && Date.parse(at) < Date.parse(timed!.moment!.now))
+            when.problem = LATE_RECORD_NOTE;
+          else prepared = await reviewAt({ at, reason: when.note || null });
+        }
+      }
+      const whenForm = when ? statedTimeForm(submission, requestUrl, when) : '';
       // STEPS-1 (c): the action's own rule refused in the rehearsal: its words.
       if (prepared.review.stopped) {
         const words =
@@ -6980,7 +7024,23 @@ async function submitSurfaceRuntimeIntentInContext(
               }),
             ),
           };
+          const leaves = await Promise.all(
+            (line.leaves ?? []).map(({ entityId, recordId }) =>
+              recordDisplayName(
+                view,
+                selection.surfaces,
+                gateways,
+                entityId,
+                recordId,
+                company ?? '',
+              ),
+            ),
+          );
           return {
+            ...(leaves.length ? { leaves } : {}),
+            ...(line.opening
+              ? { opens: resourceLabel(view, line.opening.entityId) }
+              : {}),
             ...(stock ? { stock } : {}),
             ...(kept ? { kept } : {}),
             unitRole:
@@ -7230,7 +7290,13 @@ async function submitSurfaceRuntimeIntentInContext(
       if (!prepared.grant || !summary.confirmable)
         return {
           statusCode: 422,
-          html: `<main role="alert" data-linked-step="refused"><h1>${escapeHtml(operation.label)} unavailable</h1><p>${escapeHtml(text)}</p></main>`,
+          html: `<main role="alert" data-linked-step="refused"><h1>${escapeHtml(operation.label)} unavailable</h1><p>${escapeHtml(text)}</p>${whenForm}</main>`,
+        };
+      // A time that cannot be used is put right before there is a yes.
+      if (when?.problem)
+        return {
+          statusCode: 422,
+          html: `<main data-linked-step="time"><h1>${escapeHtml(operation.label)}</h1>${whenForm}</main>`,
         };
       return renderConfirmationTransition(
         selection.selected,
@@ -7247,7 +7313,9 @@ async function submitSurfaceRuntimeIntentInContext(
         { input: prepared.input ?? {}, summary: until, columns: [], rows: [] },
         false,
         await heldWarning(operation.operationId),
-        drafts.html() + stepFiguresHtml(actionLines, stepNameOf, reviewPairs),
+        drafts.html() +
+          stepFiguresHtml(actionLines, stepNameOf, reviewPairs) +
+          whenForm,
       );
     } catch {
       return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
@@ -7483,6 +7551,7 @@ async function submitSurfaceRuntimeIntentInContext(
             >)
           : undefined,
         linkedStepEngineRefusal(error),
+        statedIn(input.linkedSteps),
       );
     if (
       issue &&
@@ -14428,6 +14497,55 @@ export function linkedMoveArguments(
     ),
   );
   return Object.keys(picked).length ? Object.freeze(picked) : undefined;
+}
+
+/** The note a late hand-over or return needs, beside its time. */
+const WHEN_NOTE = 'bookingWhenNote';
+/** DELIVER-UNIT-1: the time a refused confirmation carried, to read it again. */
+function statedIn(steps: unknown): StatedMoment | undefined {
+  return ReviewedLinkedSteps.safeParse(steps).data?.flatMap((step) =>
+    'stated' in step && step.stated ? [step.stated] : [],
+  )[0];
+}
+/**
+ * DELIVER-UNIT-1: the real time of the units an action hands over or takes
+ * back, asked as on the booking's own button. It only reads the review again;
+ * nothing is confirmed by it.
+ */
+function statedTimeForm(
+  submission: SurfaceRuntimeSubmission,
+  requestUrl: string,
+  when: {
+    readonly operation: 'start' | 'return';
+    readonly zone: string | null;
+    readonly at: string;
+    readonly offset: string;
+    readonly note: string;
+    readonly problem: string;
+  },
+): string {
+  const { pathname, search } = new URL(
+    requestUrl,
+    'http://surface-runtime.local',
+  );
+  const kept = Object.entries(submission)
+    .filter(
+      ([key]) =>
+        ![
+          'confirmationGrant',
+          'confirmed',
+          ASK_APPROVAL_FIELD,
+          WHEN_AT,
+          WHEN_OFFSET,
+          WHEN_NOTE,
+        ].includes(key),
+    )
+    .map(
+      ([key, value]) =>
+        `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`,
+    )
+    .join('');
+  return `<form method="post" action="${escapeHtml(pathname + search)}" data-stated-time>${kept}${renderWhenInput(when.operation, when, when.zone, when.problem, when.problem !== '')}<label class="field">Note<input type="text" name="${WHEN_NOTE}" maxlength="1000" value="${escapeHtml(when.note)}"></label><button class="secondary-action" type="submit">Use this time</button></form>`;
 }
 
 /** DELIVER-UNIT-1: the stage or state a unit is in, by the owner's label. */

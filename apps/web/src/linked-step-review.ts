@@ -10,6 +10,7 @@ import { openedRecordSentence } from '../../../packages/runtime/src/opened-recor
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import { stillHeldBy } from '../../../packages/canonical-model/src/linked-step.js';
 
+import { whenWords } from './booking-task.js';
 import { listWholeness } from '../../../packages/customization/src/step-list-words.js';
 
 /**
@@ -45,6 +46,10 @@ export interface LinkedStepNames {
     readonly from: string | null;
     readonly to: string | null;
   };
+  /** The linked record's other booked units that this leaves as they are. */
+  readonly leaves?: readonly (string | null)[];
+  /** The type of the record a Return also opens. */
+  readonly opens?: string;
   /** In which stage or state the unit may not leave, and who has it there,
    * null where unseen. */
   readonly kept?: {
@@ -77,16 +82,39 @@ export const STOCK_UNSEEN =
 
 /** What moves in stock with it, and from when the unit's use counts. */
 function stockWords(
-  { stock, operation }: LinkedStepReviewLine,
+  line: LinkedStepReviewLine,
   names: LinkedStepNames,
 ): string {
+  const { stock, operation } = line;
   if (stock === undefined) return '';
-  if (stock === null)
-    return ' This moves no stock: the unit went out before its role moved stock.';
-  if (stockUnseen(names)) return ` ${STOCK_UNSEEN}`;
   const returning = operation === 'return';
+  const more = `${momentWords(line)}${leavesWords(returning, names)}`;
+  if (stock === null)
+    return ` This moves no stock: the unit went out before its role moved stock.${more}`;
+  if (stockUnseen(names)) return ` ${STOCK_UNSEEN}`;
   const { item, from, to } = names.stock ?? {};
-  return ` Stock: ${stock.quantity} ${stock.unit} of ${item ?? 'its item'}${stock.number === undefined ? '' : `, number ${stock.number},`} moves from ${from ?? 'its place'} to ${to ?? 'its place'}. Its use ${returning ? 'ends' : 'starts'} at the moment you confirm, and what is charged by its use ${returning ? 'stops' : 'counts from'} then.`;
+  return ` Stock: ${stock.quantity} ${stock.unit} of ${item ?? 'its item'}${stock.number === undefined ? '' : `, number ${stock.number},`} moves from ${from ?? 'its place'} to ${to ?? 'its place'}.${more}`;
+}
+
+/** From when, or until when, its use counts: with day, time and zone. */
+function momentWords({ moment, operation }: LinkedStepReviewLine): string {
+  if (!moment) return '';
+  const returning = operation === 'return';
+  const verb = returning ? 'return' : 'start';
+  const said = moment.stated
+    ? whenWords(verb, moment.stated, moment.zone)
+    : `${whenWords(verb, null, moment.zone)}${moment.zone ? ` It is now ${whenWords(verb, moment.now, moment.zone).replace(/^\S+(?: \S+)? on /u, '')}` : ''}`;
+  return ` ${said} Its use ${returning ? 'ends' : 'starts'} then, and what is charged by its use ${returning ? 'stops' : 'counts from'} then.${moment.stated ? '' : ` If it ${returning ? 'came back' : 'left'} earlier, state the time below before you confirm.`}`;
+}
+
+/** "Delivered" must not read as if every booked unit had left. */
+function leavesWords(
+  returning: boolean,
+  { leaves = [], target, targetName }: LinkedStepNames,
+): string {
+  if (!leaves.length) return '';
+  const named = leaves.map((name) => name ?? 'a unit you cannot see');
+  return ` It does not ${returning ? 'take back' : 'hand over'} ${named.join(' and ')}, also booked on ${targetName ? `${target} ${targetName}` : `that ${target.toLowerCase()}`}: do that there.`;
 }
 
 export function linkedStepLine(
@@ -97,6 +125,8 @@ export function linkedStepLine(
   // DELIVER-UNIT-1: a refusal in the engine's own words, with the names.
   if (line.message) return `${line.message}${stockWords(line, names)}`;
   if (names.refused) return names.refused;
+  if (line.opening?.denied)
+    return `The same confirmation would also open one ${names.opens ?? 'other'} record, and you may not add one. Nothing can be confirmed here. Ask whoever manages roles.`;
   if (names.kept)
     return `${cap(unitRef(names))} is ${names.kept.state}, so it can't be handed over${names.kept.heldBy.length ? `: ${stillHeldBy(names.kept.heldBy)}` : ''}. Finish that first, or book another one on ${targetRef(names)}.`;
   switch (line.outcome) {

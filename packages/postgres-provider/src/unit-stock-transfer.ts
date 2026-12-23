@@ -115,34 +115,54 @@ export function unitStockLeg(
   );
 }
 
-/**
- * The person's one confirmation, attested for the stock operation by the
- * existing issuer login, and the request the kernel then compares with it.
- */
-export async function attestedUnitTransfer(
+/** One unit's stock movement, as it was read. */
+export interface UnitStockMovement {
+  readonly subject: CustodySubject;
+  readonly image: CustodyImage;
+}
+/** Whose confirmation a unit's stock moves under. */
+export interface UnitStockPress {
+  readonly context: TrustedRequestContext;
+  readonly view: RequestRuntimeView;
+  readonly channel: UnitTransferRequest['channel'];
+  readonly human: string;
+  readonly grantId: string;
+  /** The booking's request, which its stock names (`booking_stock_matches`). */
+  readonly requestKey: string;
+}
+
+/** What an approval of this movement covers, as the database compares it. */
+export const approvedMovement = (
+  binding: CustodyBinding,
+  { subject, image }: UnitStockMovement,
+  requestKey: string,
+): string =>
+  JSON.stringify({
+    custody: {
+      bookingId: subject.bookingId,
+      phase: subject.phase,
+      requestKey,
+      ...(subject.leg !== null && { leg: subject.leg }),
+    },
+    effectiveAt: subject.effectiveAt,
+    lineEntity: binding.header.entityId,
+    lines: [image.line],
+  });
+
+/** The person's one confirmation, attested for the stock operation by the
+ * existing issuer login; the kernel spends it and compares every part. */
+export async function attestUnitStock(
   release: Pick<UnitStockRelease, 'approvalPool'>,
   binding: CustodyBinding,
-  move: { readonly subject: CustodySubject; readonly image: CustodyImage },
-  press: {
-    readonly context: TrustedRequestContext;
-    readonly view: RequestRuntimeView;
-    readonly channel: UnitTransferRequest['channel'];
-    readonly human: string;
-    readonly grantId: string;
-    /** The booking's request, which its stock names (`booking_stock_matches`). */
-    readonly requestKey: string;
-    /** The stock receipt's own key, where one request posts twice. */
-    readonly idempotencyKey?: string;
-    readonly booking: CustodyBookingCommand;
-    readonly authorization: UnitTransferRequest['authorization'];
-  },
-): Promise<UnitTransferRequest> {
+  move: UnitStockMovement,
+  press: UnitStockPress,
+): Promise<void> {
   const { subject, image } = move;
-  const { context, view, grantId, requestKey } = press;
+  const { context, view } = press;
   await release.approvalPool.query(
     'SELECT platform.inventory_attest_document($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb)',
     [
-      grantId,
+      press.grantId,
       context.tenantId,
       context.environmentId,
       context.principalId,
@@ -156,32 +176,32 @@ export async function attestedUnitTransfer(
       image.revision,
       image.digest,
       press.channel,
-      JSON.stringify({
-        custody: {
-          bookingId: subject.bookingId,
-          phase: subject.phase,
-          requestKey,
-          ...(subject.leg !== null && { leg: subject.leg }),
-        },
-        effectiveAt: subject.effectiveAt,
-        lineEntity: binding.header.entityId,
-        lines: [image.line],
-      }),
+      approvedMovement(binding, move, press.requestKey),
     ],
   );
-  return {
-    ...view.pointer,
-    authorization: press.authorization,
-    booking: press.booking,
-    channel: press.channel,
-    grantId,
-    humanId: press.human,
-    idempotencyKey: press.idempotencyKey ?? requestKey,
-    image,
-    releaseId: view.release.releaseId,
-    subject,
-  };
 }
+
+/** What the kernel is asked, under that approval. */
+export const unitTransferRequest = (
+  { subject, image }: UnitStockMovement,
+  press: UnitStockPress & {
+    /** The stock receipt's own key, where one request posts twice. */
+    readonly idempotencyKey?: string;
+    readonly booking: CustodyBookingCommand;
+    readonly authorization: UnitTransferRequest['authorization'];
+  },
+): UnitTransferRequest => ({
+  ...press.view.pointer,
+  authorization: press.authorization,
+  booking: press.booking,
+  channel: press.channel,
+  grantId: press.grantId,
+  humanId: press.human,
+  idempotencyKey: press.idempotencyKey ?? press.requestKey,
+  image,
+  releaseId: press.view.release.releaseId,
+  subject,
+});
 
 /** A stock refusal in the booking's own codes, which have sentences for people;
  * null for a fault that is none. */
