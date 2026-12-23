@@ -59,7 +59,7 @@ import {
  * By a fixture and not by a person, in all four: the hosting company's two
  * steps, the passkeys (a virtual device in each browser) and, for signing, a
  * stand-in behind the virus scanner's socket. No clock is moved: a booking
- * starts two minutes ahead and the test waits. Tools and visits are a test
+ * starts one or two minutes ahead and the test waits. Tools and visits are a test
  * case only (rule 17).
  */
 type FormDesign = Extract<RentalDesign, { kind: 'form' }>;
@@ -490,10 +490,11 @@ export async function clickMove(o: OwnerClicks, action: string) {
   assert.match(await o.text(), new RegExp(`${action} complete\\.`, 'u'));
 }
 
-/** Held from two minutes ahead and confirmed; the wait for its start. */
+/** Held from the first whole minute at least 45 seconds ahead, and confirmed;
+ * the wait for its start. */
 export async function clickBooking(o: OwnerClicks) {
   const { task } = visitClicks(o);
-  const opens = wall(2);
+  const opens = wall(new Date().getSeconds() < 15 ? 1 : 2);
   await task('Hold Tool', [
     ['Start', opens],
     ['End', wall(2 * 24 * 60)],

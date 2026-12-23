@@ -42,8 +42,13 @@ test(
     await visitCompany(
       t,
       {
-        designs: [VISIT_MONEY_DESIGN, VISIT_DAILY_RULE, RECEIPT_DESIGN],
-        later: [{ ...HOLD_DESIGN, ...VISIT_HOLD }, REFUND_DESIGN],
+        designs: [
+          VISIT_MONEY_DESIGN,
+          VISIT_DAILY_RULE,
+          RECEIPT_DESIGN,
+          { ...HOLD_DESIGN, ...VISIT_HOLD },
+          REFUND_DESIGN,
+        ],
       },
       async ({ f, o, page, mark }) => {
         await clickBooks(o);
