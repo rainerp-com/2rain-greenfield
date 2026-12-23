@@ -1078,6 +1078,19 @@ const compositionInput = z.strictObject({
     .strictObject({ start: CanonicalIdSchema, end: CanonicalIdSchema })
     .optional(),
   /**
+   * HIRE-CORRECT-1: an interval input that changes the dates of the live
+   * booking of `slotId` and starts from them. `record` names the two dates of
+   * the record that follow the booking, in the same transaction. Optional v6 key.
+   */
+  periodOf: z
+    .strictObject({
+      slotId: CanonicalIdSchema,
+      record: z
+        .strictObject({ start: CanonicalIdSchema, end: CanonicalIdSchema })
+        .optional(),
+    })
+    .optional(),
+  /**
    * Asked once for each row of the Task's declared `rows`, such as the
    * quantity received on each line of a truck: rows start empty, a row left
    * empty is skipped, and `fillFrom` lets one control fill every row from a

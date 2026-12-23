@@ -328,6 +328,17 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
         `${w.unit} is stock, so its booking can only be handed over and returned. Nothing was changed.`,
       returnsToEntry: false,
     },
+    // HIRE-CORRECT-1: the dates of a booking and of the record that made it.
+    'booking.datesReviewRequired': {
+      sentence: (w) =>
+        `This also changes the dates of the ${w.owner}, or they are locked in its present stage. Nothing was changed. Use Change dates on its page, which says which.`,
+      returnsToEntry: false,
+    },
+    'booking.datesReviewChanged': {
+      sentence: (w) =>
+        `This ${w.owner} or its booking changed after you reviewed it, so its own dates would no longer follow as you read. Nothing was changed. Review it again before you confirm.`,
+      returnsToEntry: true,
+    },
     'booking.approvalRequired': {
       sentence: () =>
         'This needs your confirmation; open the task again and confirm.',

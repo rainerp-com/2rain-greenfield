@@ -1,5 +1,18 @@
-import { exactSetArguments } from '../../canonical-model/src/booking-binding-schema.js';
+import {
+  BookingIntervalValue,
+  BookingOwnerLiveSchema,
+  exactSetArguments,
+} from '../../canonical-model/src/booking-binding-schema.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
+import {
+  dateTimeWriteAt,
+  resolveTypedEntry,
+} from '../../canonical-model/src/date-time-field.js';
+import {
+  ownerBookingsQuery,
+  ownerDatesOf,
+} from '../../runtime/src/booking-dates.js';
+import { wayToEdit } from '../../runtime/src/way-to-edit.js';
 import type { Pool, PoolClient } from 'pg';
 import type { ScheduledWorker } from './worker-scheduler.js';
 import { BOOKING_CAPABILITY } from '@north-star/canonical-model';
@@ -20,6 +33,7 @@ import {
 } from '@north-star/compiler';
 import {
   ordinaryMove,
+  ownerDatesUpdate,
   parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_RESULT_VERSION,
   type ExchangeStage,
@@ -90,6 +104,8 @@ const evidenceArgs = ['bookingId', 'bookingRevision', 'effectiveAt', 'reason'];
 const stockArgs = ['stockItem', 'stockFrom', 'stockTo'] as const;
 /** UNIT-EXCHANGE-1: the same three of the other unit, which goes out. */
 const stockOutArgs = ['stockOutItem', 'stockOutFrom', 'stockOutTo'] as const;
+/** HIRE-CORRECT-1: whether the record's own dates follow, as the person read. */
+const datesArg = 'ownerDates';
 const callKeys = {
   start: evidenceArgs,
   return: [...evidenceArgs, 'returnedQuantity'],
@@ -584,6 +600,35 @@ function atMillisecond(value: ImmutableJsonValue): ImmutableJsonValue {
     : value;
 }
 
+/** The dates of the record that differ once the booking has these hours. */
+function changedOwnerDates(
+  declared: { readonly start: string; readonly end: string },
+  interval: ImmutableJsonValue | undefined,
+  live: {
+    readonly agreed: { readonly start: string; readonly end: string };
+    readonly zone: string | null;
+  },
+): Record<string, ImmutableJsonValue> {
+  const typed = BookingIntervalValue.safeParse(interval);
+  const { zone } = live;
+  if (!typed.success || !zone) return refused('booking.invalidInterval');
+  const values: Record<string, ImmutableJsonValue> = {};
+  for (const end of ['start', 'end'] as const) {
+    const at = resolveTypedEntry(
+      typed.data[end],
+      zone,
+      typed.data[`${end}OffsetSeconds`],
+    );
+    if (at.status !== 'resolved') return refused('booking.unresolvedBoundary');
+    if (Date.parse(at.instant) !== Date.parse(live.agreed[end]))
+      values[declared[end]] = dateTimeWriteAt(
+        at.instant,
+        zone,
+      ) as unknown as ImmutableJsonValue;
+  }
+  return values;
+}
+
 class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
   readonly capabilityId = BOOKING_CAPABILITY;
   private readonly prepared = new WeakMap<Authorization, Preparation>();
@@ -617,6 +662,9 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
                         ? booking.operation === 'swap'
                           ? [...stockArgs, ...stockOutArgs]
                           : stockArgs
+                        : []),
+                      ...(booking.operation === 'changeInterval'
+                        ? [datesArg]
                         : []),
                     ]
               ).includes(key),
@@ -703,7 +751,9 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     const isStock = (key: string) =>
       ([...stockArgs, ...stockOutArgs] as readonly string[]).includes(key);
     const args = Object.fromEntries(
-      Object.entries(given).filter(([key]) => !isStock(key)),
+      Object.entries(given).filter(
+        ([key]) => !isStock(key) && key !== datesArg,
+      ),
     );
     const reviewed = Object.fromEntries(
       Object.entries(given).filter(([key]) => isStock(key)),
@@ -718,7 +768,9 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     await refuseSecondPossession(this.service, request);
     await refuseCancelledOwner(this.service, request);
     // BOOKING-EDGES-1: the record that booked has the other one from now on.
-    const settle = await this.#settleExchange(request, command);
+    const settle =
+      (await this.#settleExchange(request, command)) ??
+      (await this.#settleDates(request, command, given[datesArg]));
     const unitStock = await this.#unitStock(request, command, reviewed);
     const { effectiveAt } = command;
     if (unitStock && effectiveAt)
@@ -1431,6 +1483,115 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       request.replacementResourceId ?? '',
     );
     return planned?.stage ?? null;
+  }
+
+  /**
+   * HIRE-CORRECT-1: the two dates of the record that follow its booking, where
+   * the owner chose them, by that record's own edit in the booking's one
+   * transaction. Only an end that this changes is written, so an agreed start
+   * that differs from the booked one stays. Whether they follow is what the
+   * person read: anything else is refused before an approval is spent.
+   */
+  async #settleDates(
+    request: Execution,
+    command: Readonly<Record<string, ImmutableJsonValue>>,
+    reviewed: ImmutableJsonValue | undefined,
+  ): Promise<((client: PoolClient) => Promise<void>) | undefined> {
+    const { booking } = request.definition;
+    const declared =
+      booking?.operation === 'changeInterval'
+        ? ownerDatesOf(request.view, booking.slotId)
+        : null;
+    if (!booking || !declared) return undefined;
+    if (typeof reviewed !== 'boolean')
+      return refused('booking.datesReviewRequired');
+    const { recordId } = request.input as { readonly recordId: string };
+    const live = await this.#liveBooking(request, booking, recordId);
+    // The booking moved on: the engine answers alone, with its stored result
+    // for a press again (its dates were written with it) or a refusal.
+    if (
+      !live ||
+      live.bookingId !== command.bookingId ||
+      live.revision !== command.bookingRevision
+    )
+      return undefined;
+    const read = await this.service.queryGateway.invoke(request.view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: request.readBackDefinition.queryId,
+      arguments: request.authorization.readBackArguments,
+    });
+    const record = read.records[0];
+    if (read.outcome !== 'exact' || record?.recordId !== recordId)
+      return refused();
+    const values = changedOwnerDates(declared, command.interval, live);
+    const follows =
+      Object.keys(values).length > 0 &&
+      wayToEdit(request.view, booking.ownerEntity, record.values) === null;
+    if (follows !== reviewed) return refused('booking.datesReviewChanged');
+    if (!follows) return undefined;
+    const [company] = request.authorization.legalEntityReadScopeIds;
+    const { editOwnerDates } = request;
+    if (!company || !editOwnerDates) return refused();
+    if (
+      !ownerDatesUpdate(
+        parsePinnedOperationCatalog(request.view.projections.operation.payload),
+        booking.ownerEntity,
+        Object.keys(values),
+      )
+    )
+      return refused();
+    return async (client) => {
+      try {
+        await joinRecordWrites(this.service.pool, request.context, client, () =>
+          editOwnerDates(
+            values,
+            recordId,
+            (request.input as { readonly expectedRevision: number })
+              .expectedRevision,
+            company,
+            uuidV5(request.idempotencyKey, 'changeInterval\u0000ownerDates'),
+          ),
+        );
+      } catch (error) {
+        throw new ExchangeMoveRefused(error);
+      }
+    };
+  }
+
+  /** The live booking of a role on this record, by the person's own read. */
+  async #liveBooking(
+    request: Pick<Execution, 'view' | 'authorization'>,
+    booking: Booking,
+    recordId: string,
+  ) {
+    const queryId = ownerBookingsQuery(request.view, booking.ownerEntity);
+    const query = queryId
+      ? registeredSemanticQueryFromPinnedView(request.view, queryId)
+      : undefined;
+    const field =
+      query && 'readModel' in query
+        ? query.readModel?.resultFields.usage
+        : undefined;
+    if (!query || !field) return refused();
+    const [company] = request.authorization.legalEntityReadScopeIds;
+    const { records } = await this.service.queryGateway.invoke(request.view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: query.queryId,
+      arguments: {
+        recordId,
+        usage: { live: true },
+        ...(query.legalEntityScope &&
+          company && {
+            [query.legalEntityScope.operand.parameterId]:
+              query.legalEntityScope.cardinality === 'exactlyOne'
+                ? company
+                : [company],
+          }),
+      },
+    });
+    const answer = BookingOwnerLiveSchema.parse(records[0]?.values[field]);
+    const live = answer.bookings.find((b) => b.slotId === booking.slotId);
+    return live && { ...live, zone: answer.zone };
   }
 
   /** What an exchange writes beside the booking and the stock, in their

@@ -52,7 +52,10 @@ import {
   withIssuedStart,
   withWayToEdit,
 } from '../../canonical-model/src/billing-refusals.js';
-import { quoteBillingService } from '../../domain/src/billing/quote.js';
+import {
+  quoteBillingCycle,
+  quoteBillingService,
+} from '../../domain/src/billing/quote.js';
 import {
   canonicalize,
   canonicalizeAndHash,
@@ -280,6 +283,33 @@ export function billingServiceReview(
  * the evidence, the review and the serialized result are exactly the read
  * model's (periodStart at the anchor, no allocations, no pins).
  */
+/**
+ * HIRE-CORRECT-1: what one price rule asks for the whole of some agreed time,
+ * if the record is in use from its start to its end: the record's own customer,
+ * quantity, prices and lists, by the calculation that bills. Nothing is stored,
+ * and what is billed already is not looked at.
+ */
+export interface PlannedDates {
+  /** Instants that stand in for the record's own dates, by field. */
+  readonly record: Readonly<Record<string, string>>;
+  /** When a rule bills from hand-over to return: when it comes back. */
+  readonly backAt: string | null;
+}
+export async function billingPlannedPrice(
+  pool: Pool,
+  request: ReadModelRequest,
+  planned: PlannedDates,
+): Promise<{ readonly currency: string; readonly cents: string }> {
+  const answer: { cents?: string; currency?: string } = {};
+  await reviewService(pool, request, undefined, undefined, {
+    ...planned,
+    answer,
+  });
+  if (answer.cents === undefined || answer.currency === undefined)
+    throw new Error('Unbound billing quote');
+  return { cents: answer.cents, currency: answer.currency };
+}
+
 async function reviewService(
   pool: Pool,
   { view, definition, result, arguments: args, gateway }: ReadModelRequest,
@@ -287,6 +317,9 @@ async function reviewService(
   /** Generate only (fix round 2 R3): the start the record's issued charges
    * were worked out from, so a refusal names it. Never part of the evidence. */
   issuedFrom?: string,
+  planned?: PlannedDates & {
+    readonly answer: { cents?: string; currency?: string };
+  },
 ): Promise<BillingServiceReview> {
   {
     if (result.outcome !== 'exact' || !result.records.length)
@@ -380,10 +413,15 @@ async function reviewService(
       if (!value) throw new Error('BILLING_SOURCE_FIELDS_REQUIRED');
       return value;
     };
+    /** The record's own date, or the one that is asked about instead. */
+    const dated = (name: 'start' | 'end') => {
+      const source = roles[name];
+      return (source && planned?.record[source.sourceId]) ?? role(name).value;
+    };
     const customerId = role('customer').value,
       currency = role('currency').value,
-      anchor = role('start').value,
-      end = role('end').value;
+      anchor = dated('start'),
+      end = planned?.backAt ?? dated('end');
     // BILLING-MANY-1 fix round 1 (L5, ruled): with no agreed start there is
     // no service to bill, and the refusal says so.
     if (anchor === null)
@@ -524,6 +562,25 @@ async function reviewService(
         ...(prices?.pricedAt &&
           hasBillingServiceTerm(plan) && { pricedAt: prices.pricedAt }),
       });
+    if (planned) {
+      if (typeof end !== 'string')
+        throw new BillingReviewRefusal(
+          'billing.endNotAgreed',
+          'The billed record has no agreed end',
+          'This record has no agreed end yet, so no price can be worked out for it.',
+        );
+      // Whole and delivered: as the review would find it once it has ended.
+      const whole = { ...evidenceAt(undefined), agreedEnd: end };
+      const asOf = Date.parse(whole.asOf) > Date.parse(end) ? whole.asOf : end;
+      const quote = hasBillingTiming(p)
+        ? quoteBillingCycle(plan, { ...whole, asOf }, end, false)
+        : quoteBillingService(p, { ...whole, agreedEnd: undefined, asOf });
+      planned.answer.currency = p.currency;
+      planned.answer.cents = String(
+        quote.lines.reduce((sum, l) => sum + BigInt(l.entitlementCents), 0n),
+      );
+      return { kind: 'quote' as const, result };
+    }
     let evidence = evidenceAt(prior);
     const target = definition.readModel?.resultFields.explanation;
     if (!target) throw new Error('Missing quote explanation binding');

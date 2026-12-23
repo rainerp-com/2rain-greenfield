@@ -289,6 +289,16 @@ function slotExchangePhrase(member: { readonly kind: string }): string | null {
     : 'Lets a booked record be exchanged for another';
 }
 
+/** HIRE-CORRECT-1: a booking role's change of dates; or null. */
+function slotDatesPhrase(member: { readonly kind: string }): string | null {
+  if (member.kind !== 'addBookingSlotTasks') return null;
+  const choices = (member as { readonly choices?: object }).choices;
+  if (!choices || !('dates' in choices)) return null;
+  return choices.dates === null
+    ? 'Takes the change of dates off a booking role'
+    : 'Lets the dates of a booking be changed on its page';
+}
+
 /** LINKED-STEP-MOVE-2 (review N2): a member that takes a step off says so. */
 function linkedStepPhrase(member: { readonly kind: string }): string | null {
   if (member.kind !== 'addLinkedStep') return null;
@@ -324,6 +334,7 @@ export function changeMemberTitle(member: { readonly kind: string }): string {
     slotStockPhrase(member) ??
     slotPeriodPhrase(member) ??
     slotExchangePhrase(member) ??
+    slotDatesPhrase(member) ??
     linkedStepPhrase(member) ??
     wordsPhrase(member) ??
     (Object.hasOwn(MEMBER_KINDS, member.kind)

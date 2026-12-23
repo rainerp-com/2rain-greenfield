@@ -48,6 +48,7 @@ import {
   storedActionSentence,
   storedStepPlace,
 } from './step-list-words.js';
+import { slotDatesTargets, slotDatesWords } from './booking-slot-dates.js';
 import {
   slotExchangeSentence,
   slotExchangeTargets,
@@ -700,6 +701,7 @@ export function renderReleaseDiff(input: {
     lines.push(sentence);
   for (const sentence of unitStockSentences(from, to)) lines.push(sentence);
   for (const sentence of slotExchangeSentences(from, to)) lines.push(sentence);
+  for (const sentence of slotDatesSentences(from, to)) lines.push(sentence);
   // BOM-3a: lines that can contain another list (declareStructure).
   for (const sentence of structureSentences(from, to)) lines.push(sentence);
   // BOM-5: lines that count toward stock planning (declareItemFlow).
@@ -3728,6 +3730,29 @@ function slotExchangeSentences(from: DiffDefinition, to: DiffDefinition) {
       .map(
         ([, t]) =>
           `The ${t.resourceLabel} booked for “${t.role}” on a ${t.ownerLabel} can no longer be exchanged. One that is out stays out, and its return works as before.`,
+      ),
+  ];
+}
+
+/** HIRE-CORRECT-1: the dates of a booking role can now be changed on its page,
+ * or no longer; the approver reads the form's own sentence. */
+function slotDatesSentences(from: DiffDefinition, to: DiffDefinition) {
+  const allowed = (def: DiffDefinition) =>
+    new Map(
+      slotDatesTargets(def).flatMap((t) =>
+        t.allowed ? [[t.slotId, slotDatesWords(t, t.allowed.record)]] : [],
+      ),
+    );
+  const [before, after] = [allowed(from), allowed(to)];
+  return [
+    ...[...after].flatMap(([slotId, words]) =>
+      before.get(slotId) === words ? [] : [words],
+    ),
+    ...slotDatesTargets(from)
+      .filter((t) => t.allowed && !after.has(t.slotId))
+      .map(
+        (t) =>
+          `The dates of “${t.role}” on a ${t.ownerLabel} can no longer be changed on its page. Bookings stay as they are.`,
       ),
   ];
 }

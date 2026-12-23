@@ -34,6 +34,7 @@ import {
   slotExchangeMember,
   slotExchangeSentence,
 } from './booking-slot-exchange.js';
+import { slotDatesMember, slotDatesSentence } from './booking-slot-dates.js';
 import { allowsExchange } from './stocked-booking-draft.js';
 import { openDocument } from './linked-document-draft.js';
 import {
@@ -100,6 +101,9 @@ export interface BookedRecordChoice {
   readonly contract?: ContractChoice;
   /** UNIT-EXCHANGE-1: the booked one can be exchanged for another. */
   readonly exchange?: true;
+  /** HIRE-CORRECT-1: the dates of a booking can be changed on its page, and
+   * the record's own two dates with them. */
+  readonly dates?: true;
 }
 
 export interface BookedApproval {
@@ -550,6 +554,7 @@ export function draftBookedRecord(
     ...(moved ?? []),
     // After the stock link: an exchange moves what the hand-over moves.
     ...(choice.exchange ? [slotExchangeMember(slot.slotId, true)] : []),
+    ...(choice.dates ? [slotDatesMember(slot.slotId, ownDates(entity))] : []),
     ...(choice.stages
       ? stageMembers(before, entity, label, slot, choice.approval)
       : []),
@@ -565,6 +570,13 @@ export function draftBookedRecord(
   if (!resource) return parsedSet(drafted);
   return applied(authored, drafted).patch;
 }
+
+/** The two dates every such record has. */
+const ownDates = (entity: string) => {
+  const at = (name: string) =>
+    `${entity.replace(':entity.', ':field.')}_${slug(name)}`;
+  return { start: at('Starts at'), end: at('Ends at') };
+};
 
 /**
  * The stages, the approval of Approve, and the limit that lets the booking be
@@ -1014,6 +1026,11 @@ function sameChange(
   }
 }
 
+/** Whether a member lets the dates of a booking be changed. */
+const changesDates = (member: { readonly kind: string }) =>
+  member.kind === 'addBookingSlotTasks' &&
+  !!(member as { choices?: { dates?: unknown } }).choices?.dates;
+
 export function matchesBookedRecord(
   authored: unknown,
   patch: unknown,
@@ -1081,6 +1098,7 @@ export function matchesBookedRecord(
         ...(amounts.length && { amounts }),
         ...(contract && { contract }),
         ...(exchange && { exchange: true as const }),
+        ...(members.some(changesDates) && { dates: true as const }),
       },
       contractConsentRevision(members) ?? undefined,
     ),
@@ -1204,6 +1222,16 @@ export function bookedRecordSentences(
             ownerLabel: label,
             resourceLabel: booked,
             ...(choice.stock && { movesStock: true as const }),
+          }),
+        ]
+      : []),
+    ...(choice.dates
+      ? [
+          slotDatesSentence({
+            role: booked,
+            ownerLabel: label,
+            resourceLabel: booked,
+            follows: ['Starts at', 'Ends at'],
           }),
         ]
       : []),

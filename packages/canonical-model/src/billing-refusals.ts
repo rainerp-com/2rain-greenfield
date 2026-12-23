@@ -121,6 +121,7 @@ const EDITS_RECORD: ReadonlySet<BillingReviewRefusal['code']> = new Set([
   'billing.movedAcrossPrices',
   'billing.movedBeforePrices',
   'billing.agreedEndDiffersFromBooking',
+  'billing.endNotAgreed',
   'billing.quantityInvalid',
   'billing.quantitiesDisagree',
   'billing.periodTooLong',

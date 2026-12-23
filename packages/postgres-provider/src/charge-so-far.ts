@@ -22,7 +22,10 @@ import {
 } from '../../canonical-model/src/billing-charge-set.js';
 import { reading } from '../../canonical-model/src/billing-refusals.js';
 import {
+  centsAmount,
   chargeSoFarOf,
+  type DatesPrice,
+  type DatesPriceRequest,
   type ChargeSoFar,
   type ChargesSoFar,
 } from '../../canonical-model/src/billing-running-charge.js';
@@ -33,6 +36,7 @@ import {
 } from '../../runtime/src/request-runtime-view.js';
 import {
   registeredSemanticQueryFromPinnedView,
+  SEMANTIC_QUERY_REQUEST_VERSION,
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { nextDueWords } from '../../customization/src/rate-price-words.js';
@@ -55,7 +59,11 @@ import {
   type StoredCoverage,
 } from './billing-generate.js';
 import { billingPageFacts } from './billing-page-facts.js';
-import { billingPlansIn, upcomingCharge } from './billing-quote.js';
+import {
+  billingPlannedPrice,
+  billingPlansIn,
+  upcomingCharge,
+} from './billing-quote.js';
 import { readPageRows } from './charge-page.js';
 import {
   joinOrOpenReadSnapshot,
@@ -675,7 +683,92 @@ export function chargesSoFar(
     return { status: 'read', cells: Object.fromEntries(rows) };
   }
 
+  /** HIRE-CORRECT-1: the price of one record for each of some dates, over all
+   * its price rules together, under the viewer's own grants. */
+  async function priceForDates(
+    view: RequestRuntimeView,
+    input: DatesPriceRequest,
+  ): Promise<DatesPrice> {
+    const { company, recordId } = input;
+    const rules = billingPlansIn(view.projections.surface.payload).flatMap(
+      (plan) => {
+        const { bindings } = plan;
+        const quote =
+          bindings &&
+          registeredSemanticQueryFromPinnedView(view, bindings.quoteQueryId);
+        return bindings?.agreedInterval &&
+          quote?.queryType === 'get' &&
+          quote.legalEntityScope &&
+          quote.sourceEntityId === input.entityId
+          ? [
+              {
+                bindings,
+                quote,
+                scope: quote.legalEntityScope,
+                byUse:
+                  billingEvidenceQuery(bindings.arrearsSource)?.subjectId ===
+                  input.slotId,
+              },
+            ]
+          : [];
+      },
+    );
+    if (!rules.length) return { status: 'none' };
+    const reads = rules.flatMap(({ bindings }) => ruleReads(view, bindings));
+    if (!(await maySee(view, [...new Set(reads)], [], company)))
+      return { status: 'withheld' };
+    try {
+      const amounts: string[] = [];
+      let currency: string | undefined;
+      for (const dates of input.dates) {
+        let cents = 0n;
+        for (const { quote, scope, byUse } of rules) {
+          const args = {
+            recordId,
+            [scope.operand.parameterId]: company,
+          };
+          const result = await queryGateway.invoke(view, {
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+            queryId: quote.queryId,
+            arguments: args,
+          });
+          const price = await billingPlannedPrice(
+            pool,
+            {
+              view,
+              definition: quote,
+              arguments: args,
+              result,
+              gateway: queryGateway,
+            },
+            { record: dates.record, backAt: byUse ? dates.backAt : null },
+          );
+          if ((currency ??= price.currency) !== price.currency)
+            return {
+              status: 'refused',
+              reason: 'Its price rules use two currencies.',
+            };
+          cents += BigInt(price.cents);
+        }
+        amounts.push(centsAmount(cents));
+      }
+      return {
+        status: 'price',
+        currency: currency!,
+        amounts,
+        byUse: rules.some((rule) => rule.byUse),
+      };
+    } catch (error) {
+      return { status: 'refused', reason: reasonOf(error, null) };
+    }
+  }
+
   return {
+    forDates: (
+      view: RequestRuntimeView,
+      input: DatesPriceRequest,
+    ): Promise<DatesPrice> =>
+      joinOrOpenReadSnapshot(pool, () => priceForDates(view, input)),
     /** The quote that names the Generate billing this record type, if any. */
     quoteFor(view: RequestRuntimeView, entityId: string): string | null {
       for (const plan of billingPlansIn(view.projections.surface.payload)) {

@@ -2622,6 +2622,7 @@ function bookedRecordForm(
     )}</select></label>` +
     `<label>Name of what is booked<input name="designBookedLabel" maxlength="80" value="${escapeHtml(values.designBookedLabel ?? '')}"></label>` +
     `<label><input type="checkbox" name="designExchange" value="1"${values.designExchange ? ' checked' : ''}> ${EXCHANGE_BOX}</label>` +
+    `<label><input type="checkbox" name="designDates" value="1"${values.designDates ? ' checked' : ''}> The dates of a booking can be changed on its page, longer or shorter</label>` +
     `<label>Stages<select name="designStages">${designOptions(
       [
         ['', 'No stages'],

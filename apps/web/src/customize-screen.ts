@@ -126,6 +126,11 @@ import {
   type SlotStockTarget,
 } from '../../../packages/customization/src/booking-slot-stock.js';
 import {
+  draftSlotDates,
+  slotDatesWords,
+  type SlotDatesTarget,
+} from '../../../packages/customization/src/booking-slot-dates.js';
+import {
   draftSlotExchange,
   slotExchangeSentence,
   type SlotExchangeTarget,
@@ -322,6 +327,7 @@ interface CustomizationTargets {
   readonly bookingSlotStock?: ServiceTargets['bookingSlotStock'];
   readonly bookingSlotPeriods?: ServiceTargets['bookingSlotPeriods'];
   readonly bookingSlotExchange?: ServiceTargets['bookingSlotExchange'];
+  readonly bookingSlotDates?: ServiceTargets['bookingSlotDates'];
   readonly bookableResources?: ServiceTargets['bookableResources'];
   readonly bookingOwners?: ServiceTargets['bookingOwners'];
   readonly workLogs?: ServiceTargets['workLogs'];
@@ -1572,6 +1578,28 @@ export async function renderCustomizeScreen(
               actor,
             ),
           );
+        if (submission.kind === 'addBookingSlotTasks' && submission.datesAction)
+          return drafted(
+            await service.draft(
+              draftSlotDates((await loadTargets()).bookingSlotDates ?? [], {
+                slotId: String(submission.slotId ?? ''),
+                ...(submission.datesAction === 'stopDates'
+                  ? { action: 'stopDates' }
+                  : {
+                      action: 'allowDates',
+                      ...(submission.datesStart && {
+                        start: String(submission.datesStart),
+                      }),
+                      ...(submission.datesEnd && {
+                        end: String(submission.datesEnd),
+                      }),
+                    }),
+              }),
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
         if (submission.kind === 'addBookingSlotTasks') {
           const targets = (await loadTargets()).bookingSlotTasks ?? [];
           return drafted(
@@ -2561,6 +2589,7 @@ function overviewGroups(
         bookingSlotStockForms(targets.bookingSlotStock ?? []),
         bookingSlotPeriodForms(targets.bookingSlotPeriods ?? []),
         bookingSlotExchangeForms(targets.bookingSlotExchange ?? []),
+        bookingSlotDatesForms(targets.bookingSlotDates ?? []),
         bookingStatesForms(targets.bookingStates ?? []),
         resourceStatusForms(targets.bookingRules?.blocks ?? []),
         resourcePlanForms(targets.bookingRules?.blocks ?? []),
@@ -7331,6 +7360,24 @@ function bookingSlotExchangeForms(
             slotExchangeSentence(t),
             'Review exchange',
           );
+    })
+    .join('');
+}
+
+/** HIRE-CORRECT-1: whether the page changes the dates of a role's booking, and
+ * which two dates of the record follow. */
+function bookingSlotDatesForms(targets: readonly SlotDatesTarget[]): string {
+  return targets
+    .map((t) => {
+      const name = `${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}`;
+      const head = `<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}">`;
+      if (t.allowed)
+        return `<form method="post"><fieldset class="panel"><legend>Stop changing the dates of ${name}</legend><p>The Change dates button goes. Bookings stay as they are.</p>${head}<input type="hidden" name="datesAction" value="stopDates"><button>Review removal</button></fieldset></form>`;
+      if (t.problem)
+        return `<fieldset class="panel"><legend>Change the dates of ${name}</legend><p>${escapeHtml(t.problem)}</p></fieldset>`;
+      const pick = (label: string, field: string, chosen: string | undefined) =>
+        `<label>${label} <select name="${field}"><option value="">None: only the booking changes</option>${t.dates.map((d) => `<option value="${escapeHtml(d.id)}"${d.id === chosen ? ' selected' : ''}>${escapeHtml(d.label)}</option>`).join('')}</select></label>`;
+      return `<form method="post"><fieldset class="panel"><legend>Change the dates of ${name}</legend><p>${escapeHtml(slotDatesWords(t, t.suggested))}</p>${head}<input type="hidden" name="datesAction" value="allowDates">${t.dates.length > 1 ? `${pick('Date that follows the start', 'datesStart', t.suggested?.start)}${pick('Date that follows the end', 'datesEnd', t.suggested?.end)}` : ''}<button>Review change of dates</button></fieldset></form>`;
     })
     .join('');
 }

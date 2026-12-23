@@ -18,6 +18,7 @@ export class BillingReviewRefusal extends Error {
       | 'billing.movedAcrossPrices'
       | 'billing.movedBeforePrices'
       | 'billing.agreedEndDiffersFromBooking'
+      | 'billing.endNotAgreed'
       | 'billing.oneBookingPerRecord'
       | 'billing.issuedChargesUnmatched'
       | 'billing.quantityInvalid'

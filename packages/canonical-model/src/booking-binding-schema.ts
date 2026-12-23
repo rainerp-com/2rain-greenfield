@@ -376,6 +376,12 @@ export const BOOKING_LIVE_SURFACE_READER = 90;
  * nothing. Next above the base's top, renumbered at merge.
  */
 export const BOOKING_PERIOD_SURFACE_READER = 185;
+/**
+ * HIRE-CORRECT-1: a Task that changes the dates of a booking (`periodOf`). A
+ * runtime below it would move the booking and leave the record's own dates,
+ * by which it is billed.
+ */
+export const BOOKING_CHANGES_SURFACE_READER = 205;
 
 /** BOOKING-EDGES-1 (N7): the availability answer as the Hold's list reads it:
  * whether each record is free, and the bookings that take it. */

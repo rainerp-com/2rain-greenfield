@@ -42,6 +42,7 @@ import {
 } from './opened-record.js';
 import { draftSlotPeriod } from './booking-slot-period.js';
 import { draftSlotStock } from './booking-slot-stock.js';
+import { draftSlotDates } from './booking-slot-dates.js';
 import { draftSlotExchange } from './booking-slot-exchange.js';
 import { draftBookingSlotTasksChoice } from './booking-slot-tasks-draft.js';
 import { draftReport } from './report-revision.js';
@@ -783,6 +784,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Booking roles that track hand-over and return, for exchanging the booked record while the booking goes on (addBookingSlotTasks with action allowExchange or stopExchange): whether it can be exchanged today (allowed), whether it moves stock (movesStock), and why it cannot be allowed as the app is now (problem):',
           ...targets.bookingSlotExchange.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.bookingSlotDates?.length
+      ? [
+          'Booking roles whose dates a person could change on the page of the record that books (addBookingSlotTasks with action allowDates or stopDates): the date-and-time fields of that record that can follow (dates), the two that should (suggested), what is allowed today (allowed), and why it cannot be allowed as the app is now (problem):',
+          ...targets.bookingSlotDates.map((o) => JSON.stringify(o)),
         ]
       : []),
     ...(targets.timelines?.length
@@ -2360,6 +2367,8 @@ function convertMember(
         setting.action === 'stopExchange'
       )
         return [draftSlotExchange(local().bookingSlotExchange ?? [], setting)];
+      if (setting.action === 'allowDates' || setting.action === 'stopDates')
+        return [draftSlotDates(local().bookingSlotDates ?? [], setting)];
       return setting.action === 'add'
         ? [draftBookingSlotTasksChoice(local().bookingSlotTasks ?? [], input)]
         : setting.action === 'takePeriod' || setting.action === 'leavePeriod'

@@ -95,6 +95,33 @@ export type ChargesSoFar =
       readonly cells: Readonly<Record<string, ChargeSoFar>>;
     };
 
+/** HIRE-CORRECT-1: a question before the dates of a booking are changed: the
+ * whole price of the record for each of these dates, before tax. */
+export interface DatesPriceRequest {
+  readonly entityId: string;
+  readonly recordId: string;
+  readonly company: string;
+  /** The booking role whose dates are asked about. */
+  readonly slotId: string;
+  readonly dates: readonly {
+    /** What the record's own dates would say, by field; others stay. */
+    readonly record: Readonly<Record<string, string>>;
+    /** The end of the booking, for a rule that bills until it is back. */
+    readonly backAt: string;
+  }[];
+}
+export type DatesPrice =
+  | {
+      readonly status: 'price';
+      readonly currency: string;
+      /** One exact decimal for each of the dates asked, in their order. */
+      readonly amounts: readonly string[];
+      /** A rule bills when it really goes out and comes back. */
+      readonly byUse: boolean;
+    }
+  | { readonly status: 'none' | 'withheld' }
+  | { readonly status: 'refused'; readonly reason: string };
+
 /** Cents as an exact decimal of two places ("-5" -> "-0.05"). */
 export function centsAmount(cents: bigint): string {
   const negative = cents < 0n;

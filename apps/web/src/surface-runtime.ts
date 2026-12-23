@@ -311,6 +311,8 @@ import {
   centsAmount,
   dueNote,
   type ChargesSoFar,
+  type DatesPrice,
+  type DatesPriceRequest,
 } from '../../../packages/canonical-model/src/billing-running-charge.js';
 import type { SemanticQueryGateway } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import {
@@ -775,6 +777,11 @@ interface CustomerRatePrices {
 }
 /** RUNNING-CHARGE-2: what records have been charged so far, read only. */
 export interface ChargeSoFarGateway {
+  /** HIRE-CORRECT-1: the price of a record for the dates it could have. */
+  readonly forDates?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    input: DatesPriceRequest,
+  ) => Promise<DatesPrice>;
   quoteFor(
     view: RuntimeViewContract.RequestRuntimeView,
     entityId: string,

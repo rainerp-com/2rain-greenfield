@@ -31,6 +31,12 @@ import {
   slotExchangeDraft,
   slotExchangeRevision,
 } from './booking-slot-exchange.js';
+import {
+  applySlotDates,
+  slotDatesChoices,
+  slotDatesDraft,
+  slotDatesRevision,
+} from './booking-slot-dates.js';
 import type { CustomizationPatch, SingleCustomizationPatch } from './patch.js';
 
 /**
@@ -172,7 +178,8 @@ const slotTasksChoices = z.strictObject({
 /** BOOKING-SLOT-UI §3.1: gives an existing role the Tasks it lacks. UNIT-STOCK-2:
  * or says what stock its Hand over and Return move (null: none).
  * BOOKING-EDGES-1: or which two dates of the owner its Hold starts from.
- * UNIT-EXCHANGE-1: or lets its booked record be exchanged (null: no more). */
+ * UNIT-EXCHANGE-1: or lets its booked record be exchanged (null: no more).
+ * HIRE-CORRECT-1: or lets its dates be changed from the page. */
 export const BookingSlotTasksPatch = z.strictObject({
   kind: z.literal('addBookingSlotTasks'),
   slotId: id,
@@ -182,6 +189,7 @@ export const BookingSlotTasksPatch = z.strictObject({
     slotStockChoices,
     slotPeriodChoices,
     slotExchangeChoices,
+    slotDatesChoices,
   ]),
 });
 type ResourcePatch = z.infer<typeof BookableResourcePatch>;
@@ -221,6 +229,7 @@ export const BookingSlotTasksDraft = z.strictObject({
     ...slotStockDraft,
     ...slotPeriodDraft,
     ...slotExchangeDraft,
+    ...slotDatesDraft,
   ]),
 });
 export const BookingSlotDraft = z.strictObject({
@@ -665,6 +674,7 @@ export const BOOKING_SLOT_REFUSALS = {
   slotStock: '{sentence}',
   slotPeriod: '{sentence}',
   slotExchange: '{sentence}',
+  slotDates: '{sentence}',
   ownerNoPage:
     'The {Owner} page is built in, so it gets no booking buttons; the assistant can still book.',
 } as const;
@@ -1501,6 +1511,18 @@ export function applyBookingSlotTasks(
     return problem
       ? {
           cause: 'slotExchange',
+          subject: problem.subject,
+          words: { sentence: problem.sentence },
+        }
+      : null;
+  }
+  if ('dates' in patch.choices) {
+    if (slotDatesRevision(patch.slotId, patch.choices) !== patch.revision)
+      return { cause: 'slotTasksRevision', subject: patch.revision, words };
+    const problem = applySlotDates(authored, patch.slotId, patch.choices);
+    return problem
+      ? {
+          cause: 'slotDates',
           subject: problem.subject,
           words: { sentence: problem.sentence },
         }

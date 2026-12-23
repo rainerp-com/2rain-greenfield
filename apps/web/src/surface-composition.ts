@@ -116,6 +116,16 @@ import {
   pressNotesHtml,
   pressOutcomeWords,
 } from './press-notes.js';
+import type {
+  DatesPrice,
+  DatesPriceRequest,
+} from '../../../packages/canonical-model/src/billing-running-charge.js';
+import {
+  bookedEntry,
+  datesReview,
+  keptEnds,
+  type DatesReview,
+} from './booking-dates-review.js';
 import { earlyHoursNotice } from './booking-early-charge.js';
 import { uncertainFailure } from './task-refusal-certainty.js';
 import {
@@ -3897,6 +3907,9 @@ interface TaskSession {
     readonly stock?: StockReview;
     /** UNIT-EXCHANGE-1: what an exchange does, as it was shown. */
     readonly exchange?: readonly string[];
+    /** HIRE-CORRECT-1: what a change of dates does, as it was shown, and
+     * whether the record's own dates follow. */
+    readonly dates?: DatesReview;
     /** BOOKING-TIMES-1: the one instant the booking and its stock take, and
      * the words it was confirmed in. */
     readonly when?: { readonly instant: string | null; readonly words: string };
@@ -5520,7 +5533,7 @@ async function submitTaskStage(
           current.action.presentation.task,
           current.prepared.presentation,
         )
-      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}${current.prepared?.when ? `<p class="composition-task-booking" data-task-when>${h(current.prepared.when.words)}</p>` : ''}${(current.prepared?.exchange ?? []).map((line) => `<p class="composition-task-booking" data-task-exchange>${h(line)}</p>`).join('')}${(current.prepared?.stock?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-stock>${h(line)}</p>`).join('')}${periodReview()}<dl class="composition-reviewed-inputs">${sourcesReview()}${headerInputs.map((input) => `<div><dt>${h(input.label)}</dt><dd${current.prepared?.shown?.[input.inputId] !== undefined ? ' data-task-reviewed' : ''}>${h(current.prepared?.shown?.[input.inputId] ?? (input.type === 'interval' ? shownInterval(current.inputs[input.inputId] ?? '', bookingZone(current.data)) : shownInput(input, displayInputs[input.inputId] ?? '')))}</dd></div>`).join('')}</dl>${previewRows(figures)}`;
+      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}${current.prepared?.when ? `<p class="composition-task-booking" data-task-when>${h(current.prepared.when.words)}</p>` : ''}${(current.prepared?.exchange ?? []).map((line) => `<p class="composition-task-booking" data-task-exchange>${h(line)}</p>`).join('')}${(current.prepared?.dates?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-dates>${h(line)}</p>`).join('')}${(current.prepared?.stock?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-stock>${h(line)}</p>`).join('')}${periodReview()}<dl class="composition-reviewed-inputs">${sourcesReview()}${headerInputs.map((input) => `<div><dt>${h(input.label)}</dt><dd${current.prepared?.shown?.[input.inputId] !== undefined ? ' data-task-reviewed' : ''}>${h(current.prepared?.shown?.[input.inputId] ?? (input.type === 'interval' ? shownInterval(current.inputs[input.inputId] ?? '', bookingZone(current.data)) : shownInput(input, displayInputs[input.inputId] ?? '')))}</dd></div>`).join('')}</dl>${previewRows(figures)}`;
   const confirmLabel = () => {
     const declared =
       current.action.presentation?.task?.confirmation.confirmLabel;
@@ -5600,6 +5613,8 @@ async function submitTaskStage(
   const warnOfHours = (
     entered: Readonly<Record<string, string>>,
     statedAt: string | null,
+    /** The record's own dates that this very press changes. */
+    dated: Readonly<Record<string, ImmutableJsonValue>> = {},
   ): string | null => {
     const operation = (
       parsePinnedOperationCatalog(view.projections.operation.payload).find(
@@ -5608,7 +5623,6 @@ async function submitTaskStage(
       ) as { booking?: { operation?: string } } | undefined
     )?.booking?.operation;
     const slot = actionBookingSlot(current.action);
-    // Hold is where a page takes the hours; Change hours has no Task yet.
     if (!slot || !['hold', 'changeInterval', 'start'].includes(operation ?? ''))
       return null;
     const bookings = current.data.bookings;
@@ -5637,7 +5651,10 @@ async function submitTaskStage(
       ? null
       : hoursNotBillable(
           view,
-          current.data.record,
+          {
+            ...current.data.record,
+            values: { ...current.data.record.values, ...dated },
+          },
           slot,
           { start, end },
           operation === 'hold',
@@ -5820,7 +5837,8 @@ async function submitTaskStage(
         intervalEntries[input.inputId] = entry;
         const outcome = resolveInterval(entry, bookingZone(current.data));
         value = '';
-        if (outcome.kind === 'value') value = outcome.value;
+        if (outcome.kind === 'value')
+          value = keptEnds(input, outcome.value, current.data.bookings);
         else if (outcome.kind === 'problem') {
           fieldErrors.set(input.inputId, outcome.problem);
           intervalOffsets[input.inputId] = outcome.offsets;
@@ -6174,6 +6192,42 @@ async function submitTaskStage(
           () =>
             `<div role="alert" data-task-review-refusal><p>${h(exchange.refusal)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>${back}`,
         );
+      const dates = await datesReview(
+        view,
+        current.action,
+        current.data.bookings,
+        current.data.record,
+        current.data.scope,
+        inputs,
+        {
+          invoke: (v, request) => gateways.queryGateway.invoke(v, request),
+          mayRead: async (queryId) =>
+            (await gateways.queryGateway.previewEligibility(
+              view,
+              queryId,
+              current.data.scope,
+            )) === 'eligible',
+          isText: (fieldId) =>
+            presentedField(view, fieldId)?.kind === 'textFieldType',
+          typeLabel: (entityId) => resourceLabel(view, entityId),
+          fieldLabel: (fieldId) =>
+            recordApprovalFieldLabels(view).get(fieldId) ?? 'Its own date',
+          owner: ownerLabel(surface),
+          forDates: gateways.chargesSoFar?.forDates?.bind(null, view),
+        },
+      ).catch(() => ({
+        refusal:
+          'Whether it is free for these dates could not be read just now. Nothing was changed. Try again.',
+      }));
+      if (generation !== current.preparation || current.confirmed)
+        return taskDocument(() =>
+          compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
+        );
+      if (dates && 'refusal' in dates)
+        return taskDocument(
+          () =>
+            `<div role="alert" data-task-review-refusal><p>${h(dates.refusal)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>${back}`,
+        );
       const stock = await stockReview(
         view,
         current.action,
@@ -6315,7 +6369,8 @@ async function submitTaskStage(
       ].join('');
       // BOOKED-STAGES-1: hours the record's own dates would leave unbilled are
       // said here, before they are recorded.
-      const hoursWarning = warnOfHours(collected, statedAt);
+      const dated = dates?.record ?? {};
+      const hoursWarning = warnOfHours(collected, statedAt, dated);
       // BILL-LINES-STAGE-1: the press will say this too.
       const billStops = billStopSentences(
         view,
@@ -6339,7 +6394,7 @@ async function submitTaskStage(
       const earlyNotice = earlyHoursNotice(
         view,
         current.action,
-        current.data.record.values,
+        { ...current.data.record.values, ...dated },
         {
           inputs: collected,
           statedAt,
@@ -6359,6 +6414,7 @@ async function submitTaskStage(
             : null,
         ...(stock ? { stock } : {}),
         ...(exchange ? { exchange: exchange.lines } : {}),
+        ...(dates ? { dates } : {}),
         ...(move
           ? {
               when: {
@@ -6553,6 +6609,13 @@ async function submitTaskStage(
         object.arguments = {
           ...(object.arguments as Record<string, ImmutableJsonValue>),
           ...stock,
+        };
+      // HIRE-CORRECT-1: whether the record's own dates follow, as was shown.
+      const dates = current.prepared?.dates;
+      if (dates)
+        object.arguments = {
+          ...(object.arguments as Record<string, ImmutableJsonValue>),
+          ...dates.arguments,
         };
       // BOOKING-TIMES-1: the instant that was shown, for this move alone.
       const statedAt = current.prepared?.when?.instant;
@@ -7235,6 +7298,10 @@ async function submitTaskStage(
           input.label,
           value,
           intervalEntries[input.inputId] ??
+            // HIRE-CORRECT-1: the dates the booking has now.
+            (!value && submission.taskStage !== 'prepare'
+              ? bookedEntry(input, (renderData ?? current.data).bookings)
+              : null) ??
             // BOOKING-EDGES-1 (N3): until the person types, the record's own.
             (!value && input.periodFrom && submission.taskStage !== 'prepare'
               ? (recordPeriod(
@@ -7942,6 +8009,15 @@ interface CompositionGateways {
   /** RETURN-CREDIT-1: whether billed goods that came back can be credited. */
   readonly returnCredit?: ReturnCreditGateway;
   readonly taskInputReview?: TaskInputReviewGateway;
+  /** HIRE-CORRECT-1: what a record would cost for the dates it could have. */
+  readonly chargesSoFar?: {
+    readonly forDates?:
+      | ((
+          view: RequestRuntimeView,
+          input: DatesPriceRequest,
+        ) => Promise<DatesPrice>)
+      | undefined;
+  };
   readonly taskJournal?: TaskJournalGateway;
   readonly recordApprovals?: RecordApprovalGateway;
   readonly timeClock?: TimeClockPageGateway;

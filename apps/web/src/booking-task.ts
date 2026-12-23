@@ -38,6 +38,7 @@ import {
   SemanticQueryPolicyDeniedError,
   type SemanticQueryGateway,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
+import { ownerBookingsQuery } from '../../../packages/runtime/src/booking-dates.js';
 import { pinnedRecordReadQuery } from '../../../packages/runtime/src/record-read-state.js';
 import {
   parsePinnedOperationCatalog,
@@ -63,8 +64,6 @@ export {
   type BookingRefusalWords,
 } from '../../../packages/runtime/src/refusal-sentences.js';
 
-const BOOKING_USAGE_BINDING = 'northstar.booking:protocol.owner_usage_v1';
-
 export type BookingReadCause = 'permission' | 'usageLimit' | 'failed';
 export type LiveBookings =
   | {
@@ -78,6 +77,7 @@ export type LiveBookings =
     }
   | { readonly status: 'unavailable'; readonly cause: BookingReadCause };
 
+export { ownerBookingsQuery };
 type Action = SurfaceComposition['actions'][number];
 type Value = Action['steps'][number]['bindings'][number]['value'];
 type BookingValue = Extract<Value, { source: 'booking' }>;
@@ -167,23 +167,6 @@ type RawQuery = Record<string, unknown>;
 function rawQueries(view: RequestRuntimeView): RawQuery[] {
   const payload = view.projections.query.payload as { queries?: unknown };
   return Array.isArray(payload.queries) ? (payload.queries as RawQuery[]) : [];
-}
-/** The owner's one bookings read (§3.2.1); the compiler requires exactly one. */
-export function ownerBookingsQuery(
-  view: RequestRuntimeView,
-  ownerEntity: string,
-): string | null {
-  const ids = rawQueries(view)
-    .filter(
-      (q) =>
-        q.lifecycle === 'active' &&
-        q.sourceEntityId === ownerEntity &&
-        q.queryType === 'get' &&
-        (q.readModel as RawQuery | undefined)?.binding ===
-          BOOKING_USAGE_BINDING,
-    )
-    .map((q) => String(q.queryId));
-  return ids.length === 1 ? ids[0]! : null;
 }
 /** The resource's plain get under the slot's resource read permission. */
 function resourceGet(view: RequestRuntimeView, binding: SlotBinding) {
@@ -1032,8 +1015,13 @@ export function bookingNotices(
     const { period, problem } = recordHours(from, value, bookings.zone);
     if (period && samePeriod(period, b.agreed)) return [];
     const said = problem ?? `says ${periodWords(period!, bookings.zone)}`;
-    const next =
-      b.state === 'inUse'
+    // HIRE-CORRECT-1: where the page can change the dates, it says so.
+    const change = composition.actions.find((a) =>
+      a.inputs.some((i) => i.periodOf?.slotId === b.slotId),
+    );
+    const next = change
+      ? `To book other hours, press “${change.label}”.`
+      : b.state === 'inUse'
         ? 'It is handed over already and keeps its hours.'
         : `To book other hours, ${problem ? `correct the dates of this ${owner}, ` : ''}cancel the booking and hold again.`;
     return [

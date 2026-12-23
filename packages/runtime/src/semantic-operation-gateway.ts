@@ -600,6 +600,19 @@ export interface RegisteredCapabilityOperationExecutionRequest {
     operationIds: readonly string[],
     company: string,
   ) => Promise<string | null>;
+  /**
+   * HIRE-CORRECT-1: the dates of the record that books follow its booking, by
+   * that record's own ordinary edit, as the person's own press: every
+   * permission, rule and receipt of it, in the one commit the caller holds
+   * open. Nothing but these values can be written this way.
+   */
+  readonly editOwnerDates?: (
+    values: Readonly<Record<string, ImmutableJsonValue>>,
+    recordId: string,
+    expectedRevision: number,
+    company: string,
+    idempotencyKey: string,
+  ) => Promise<void>;
   readonly confirmationGrant?: string;
   readonly authorization: RegisteredCapabilityOperationAuthorization;
   readonly channel: TrustedInvocationChannel;
@@ -2856,6 +2869,43 @@ export class SemanticOperationGateway {
       throw new SemanticOperationExecutionFailedError();
   }
 
+  /** HIRE-CORRECT-1: the owner's own update that takes these dates. Another
+   * record, type or field cannot be reached from here. */
+  async #editOwnerDates(
+    view: IssuedRequestRuntimeView,
+    change: RegisteredCapabilityOperationDefinition,
+    channel: TrustedInvocationChannel,
+    values: Readonly<Record<string, ImmutableJsonValue>>,
+    recordId: string,
+    expectedRevision: number,
+    company: string,
+    idempotencyKey: string,
+  ): Promise<void> {
+    const update = ownerDatesUpdate(
+      readPinnedOperationCatalog(view),
+      String(change.booking?.ownerEntity),
+      Object.keys(values),
+    );
+    if (!update) throw new NoSuchRegisteredOperationError('update', view);
+    const input = { recordId, expectedRevision, patch: { ...values } };
+    const edited = await this.invoke(
+      view,
+      {
+        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+        operationId: update.operationId,
+        input,
+        idempotencyKey,
+        confirmationGrant:
+          update.confirmation === 'humanRequired'
+            ? this.mediation.issueOrdinaryGrant(view, update.operationId, input)
+            : null,
+      },
+      this.mediation.issueInvocation(view, channel, company),
+    );
+    if (edited.outcome !== 'succeeded')
+      throw new SemanticOperationExecutionFailedError();
+  }
+
   /** UNIT-STOCK-1: only the stock operation this booking operation names. */
   async #authorizeUnitStock(
     view: IssuedRequestRuntimeView,
@@ -4633,6 +4683,23 @@ export class SemanticOperationGateway {
                   ) => this.#mayPressUnitMove(view, operationIds, company),
                 }
               : {}),
+            ...(definition.booking?.operation === 'changeInterval'
+              ? {
+                  editOwnerDates: (
+                    ...edit: Parameters<
+                      NonNullable<
+                        RegisteredCapabilityOperationExecutionRequest['editOwnerDates']
+                      >
+                    >
+                  ) =>
+                    this.#editOwnerDates(
+                      view,
+                      definition,
+                      commonExecution.channel,
+                      ...edit,
+                    ),
+                }
+              : {}),
             ...(request.confirmationGrant
               ? { confirmationGrant: request.confirmationGrant }
               : {}),
@@ -5070,6 +5137,26 @@ export function ordinaryMove(
     ].some((key) => key in operation) &&
     admitPredicateForExecution(operation.precondition, 'operationPrecondition')
       .outcome === 'admitted'
+  );
+}
+
+/** HIRE-CORRECT-1: the ordinary edit of a record type that takes all of these
+ * fields. The booking executor and the page's review ask the same. */
+export function ownerDatesUpdate(
+  catalog: readonly RegisteredOperationDefinition[],
+  entityId: string,
+  fieldIds: readonly string[],
+): RegisteredOperationDefinition | undefined {
+  return catalog.find(
+    (operation) =>
+      operation.lifecycle === 'active' &&
+      operation.effect.kind === 'updateRecordEffect' &&
+      operation.effect.entity.targetId === entityId &&
+      fieldIds.every((fieldId) =>
+        operation.inputContract?.fields.some(
+          (field) => field.fieldId === fieldId,
+        ),
+      ),
   );
 }
 
