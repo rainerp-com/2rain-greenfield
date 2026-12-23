@@ -6,7 +6,8 @@
 
 /** What one credit note already takes back of one invoice line. */
 export interface LineCreditTaken {
-  /** What it says came back; null on a credit that states only an amount. */
+  /** What it says came back; null on a credit that states only an amount: that
+   * is money, and settles no goods (`creditWithoutQuantityWords`). */
   readonly quantity: bigint | null;
   readonly cents: bigint;
 }
@@ -47,25 +48,17 @@ export const partOfLine = (
 ) => upTo(cents, whole, before + part) - upTo(cents, whole, before);
 
 /**
- * How many of the line a credit stands for. One that states no quantity stands
- * for as many as its amount pays for to the cent, in steps of `step` (one unit
- * where only whole units were billed and came back); an amount that fits no
- * such number is money taken off, not goods.
+ * ONE MEANING of a credit without a quantity (ROUND-254, binding): money given
+ * back whose goods nobody stated. Its amount is taken off a proposed credit
+ * once, it settles no goods, and this sentence is the way out, the same
+ * everywhere. JOIN (BILL-TAKEN-1 round 4): its function replaces this one.
  */
-export function creditedQuantity(
-  line: { readonly quantity: bigint; readonly cents: bigint },
-  credit: LineCreditTaken,
-  step: bigint,
-): bigint {
-  if (credit.quantity !== null) return credit.quantity;
-  if (line.cents <= 0n || credit.cents <= 0n) return 0n;
-  const steps =
-    (2n * credit.cents * line.quantity + line.cents * step) /
-    (2n * line.cents * step);
-  const quantity = steps * step;
-  const off = upTo(line.cents, line.quantity, quantity) - credit.cents;
-  return quantity > 0n && off <= 1n && off >= -1n ? quantity : 0n;
-}
+export const creditWithoutQuantityWords = (credit: {
+  readonly number: string;
+  readonly amount: string;
+  readonly quantity: string;
+}): string =>
+  `${credit.number} took back ${credit.amount} without saying how many. If it was for these goods, void it and give it again with the quantity ${credit.quantity}. If it was only a price reduction, credit the ${credit.quantity} by quantity.`;
 
 const min = (left: bigint, right: bigint) => (left < right ? left : right);
 const above0 = (value: bigint) => (value > 0n ? value : 0n);
@@ -81,7 +74,6 @@ const above0 = (value: bigint) => (value > 0n ? value : 0n);
 export function returnedCredits(
   moved: { readonly returned: bigint; readonly out: bigint },
   billed: readonly BilledLine[],
-  step: bigint,
 ):
   | { readonly status: 'unknown' }
   | {
@@ -96,8 +88,7 @@ export function returnedCredits(
   const lines = billed.map((line) => {
     const quantity = line.quantity!;
     const before = line.credits.reduce(
-      (sum, credit) =>
-        sum + creditedQuantity({ quantity, cents: line.cents }, credit, step),
+      (sum, credit) => sum + (credit.quantity ?? 0n),
       0n,
     );
     return { ...line, quantity, before };

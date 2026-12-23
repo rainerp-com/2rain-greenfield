@@ -29,6 +29,7 @@ import {
   type LineStockBinding,
 } from '../../canonical-model/src/line-stock.js';
 import {
+  creditWithoutQuantityWords,
   returnedCredits,
   type BilledLine,
   type LineCreditTaken,
@@ -208,6 +209,8 @@ interface StoredCredit extends LineCreditTaken {
   readonly recordId: string;
   readonly invoiceLineId: string;
   readonly draft: boolean;
+  /** Its number once it is issued. */
+  readonly number: string;
 }
 
 export interface CreditDraftLine {
@@ -232,6 +235,9 @@ export interface ReturnCreditPlan {
   readonly recordName: string;
   /** Something of a line is back, credited or not. */
   readonly anythingBack: boolean;
+  /** Goods came back that no credit names, and money was given back without
+   * saying for what: then nothing is said to be settled. */
+  readonly unstated: boolean;
   readonly drafts: readonly CreditDraft[];
   /** Every invoice the sentences and drafts are about. */
   readonly invoices: readonly {
@@ -349,7 +355,7 @@ async function lineCredits(
       (
         await r.rows(
           creditor.entityId,
-          { state: creditor.stateFieldId },
+          { state: creditor.stateFieldId, number: item.numberFieldId },
           () => 'record_id = ANY($4::uuid[])',
           [[...new Set(lines.map((l) => l.header))]],
         )
@@ -370,6 +376,7 @@ async function lineCredits(
         recordId: line.header!,
         invoiceLineId: line.invoice_line!,
         draft,
+        number: header.number ?? '',
         quantity:
           line.quantity === null || line.quantity === undefined
             ? null
@@ -383,13 +390,6 @@ async function lineCredits(
 /** A stored decimal arrives at its column's scale; its value is kept. */
 const plain = (value: string) =>
   value.includes('.') ? value.replace(/\.?0+$/u, '') : value;
-
-/** One unit where every quantity is whole; else a tenth, a hundredth, ... */
-function stepOf(quantities: readonly bigint[]): bigint {
-  let step = decimalUnits('1');
-  while (step > 1n && quantities.some((q) => q % step !== 0n)) step /= 10n;
-  return step;
-}
 
 interface LineBack {
   readonly lineId: string;
@@ -937,6 +937,7 @@ export async function planReturnCredit(
     state: head?.state ?? null,
     recordName,
     anythingBack: back.length > 0,
+    unstated: false,
     drafts: [],
     invoices: [],
     notes: [],
@@ -974,6 +975,7 @@ export async function planReturnCredit(
     }
     const lines = new Map<string, CreditDraftLine[]>();
     let again = false;
+    let open = false;
     const held = new Set<string>();
     for (const line of back) {
       const name = `Line ${line.number}`;
@@ -982,15 +984,11 @@ export async function planReturnCredit(
           (b) => b.invoiceId === i.id && b.hostLineId === line.lineId,
         ),
       );
-      const step = stepOf([
-        line.returned,
-        ...on.flatMap((b) => (b.quantity === null ? [] : [b.quantity])),
-      ]);
       const asked = on.map((b): BilledLine => ({
         ...b,
         credits: credits.filter((c) => c.invoiceLineId === b.lineId),
       }));
-      const worked = returnedCredits(line, asked, step);
+      const worked = returnedCredits(line, asked);
       if (worked.status === 'unknown') {
         notes.push(
           ofInvoice(
@@ -1049,7 +1047,24 @@ export async function planReturnCredit(
           continue;
         }
         const number = numberOf.get(due.invoiceId)!;
-        if (due.cents < due.full)
+        // Money given back whose goods nobody stated: taken off once, and said.
+        const unstated = credits.filter(
+          (c) =>
+            c.invoiceLineId === due.lineId && c.quantity === null && !c.draft,
+        );
+        open ||= unstated.length > 0;
+        for (const c of unstated)
+          notes.push({
+            text: creditWithoutQuantityWords({
+              number: c.number,
+              amount: centsText(c.cents),
+              quantity: unitsDecimal(due.quantity),
+            }),
+            plain:
+              'A credit note that you may not read took back an amount of a line without saying how many came back. Ask someone who may read credit notes.',
+            about: [...about, c.entityId],
+          });
+        if (due.cents < due.full && !unstated.length)
           notes.push(
             ofInvoice(
               `${name}: ${number.currency} ${centsText(due.full - due.cents)} of ${number.currency} ${centsText(due.full)} was credited on ${number.number} before and is taken off.`,
@@ -1126,6 +1141,7 @@ export async function planReturnCredit(
     if (drafts.length) notes.push(...(await typedCredits(r, drafts)));
     return {
       ...nothing,
+      unstated: open,
       drafts,
       invoices: billed.invoices.flatMap((i) => {
         const line = billed.lines.find((l) => l.invoiceId === i.id);
@@ -1206,7 +1222,6 @@ export async function returnedQuantityProblem(
             ...l,
             credits: issued.filter((c) => c.invoiceLineId === l.lineId),
           })),
-          stepOf([returned, ...mine.flatMap((l) => l.quantity ?? [])]),
         );
         const credited =
           worked.status === 'known'

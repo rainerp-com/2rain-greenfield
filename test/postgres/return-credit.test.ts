@@ -1,14 +1,14 @@
 // postgres-suite: postgres-258 (estimate 150 s)
 /**
  * RETURN-CREDIT-1 on PostgreSQL: 7 are shipped and billed at 40.00 less 10%,
- * so 36.00 each and 252.00 for the line. One is credited by hand, 2 come back,
- * then 1 more. Worked out here, not read from the code:
+ * so 36.00 each and 252.00 for the line. 36.00 is credited by hand without saying how
+ * many, 2 come back, then 1 more. Worked out here, not read from the code:
  *
  * | after                    | back | credited before | the draft says |
  * |--------------------------|------|-----------------|----------------|
- * | 2 back, 1 by hand        |    2 | 1 for 36.00     | 1 for 36.00    |
- * | 1 more back              |    3 | 2 for 72.00     | 1 for 36.00    |
- * | nothing more             |    3 | 3 for 108.00    | nothing        |
+ * | 2 back, 36.00 by hand    |    2 | 36.00, no count | 2 for 36.00    |
+ * | 1 more back              |    3 | and 2 for 36.00 | 1 for 36.00    |
+ * | nothing more             |    3 | 3, 108.00 in all | nothing       |
  *
  * The customer then owes 252.00 - 108.00 = 144.00, for the 4 they keep.
  */
@@ -57,11 +57,11 @@ test('billed goods that came back are credited once, for what they were billed a
       assert.match(shown.summary, /Nothing is issued, refunded or used\./u);
       assert.match(
         shown.summary,
-        /Line 1: 1 of 2 that came back is on a credit note already\./u,
+        /CN-0*1 took back 36\.00 without saying how many\. If it was for these goods, void it and give it again with the quantity 2\. If it was only a price reduction, credit the 2 by quantity\./u,
       );
       assert.deepEqual(
         shown.rows.map((row) => row.slice(1)),
-        [['1 EA of Item KIT-1 came back', '1', 'CAD 36.00']],
+        [['2 EA of Item KIT-1 came back', '2', 'CAD 36.00']],
       );
 
       await t.test('two people press at once: one draft', async () => {
@@ -80,8 +80,8 @@ test('billed goods that came back are credited once, for what they were billed a
           {
             line: invoice.lines[0],
             amount: '36',
-            quantity: '1',
-            words: '1 EA of Item KIT-1 came back',
+            quantity: '2',
+            words: '2 EA of Item KIT-1 came back',
           },
         ]);
         assert.equal(drafts[0]!.invoice, invoice.id);

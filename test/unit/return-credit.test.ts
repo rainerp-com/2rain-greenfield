@@ -10,7 +10,7 @@ import test from 'node:test';
 import { decimalUnits } from '../../packages/canonical-model/src/line-stock.js';
 import { DOCGEN_CREDIT_SURFACE_READER } from '../../packages/canonical-model/src/document-generation.js';
 import {
-  creditedQuantity,
+  creditWithoutQuantityWords,
   returnedCredits,
   type BilledLine,
 } from '../../packages/canonical-model/src/return-credit.js';
@@ -56,17 +56,8 @@ const billed = (
     cents: BigInt(c),
   })),
 });
-const worked = (
-  returned: string,
-  lines: readonly BilledLine[],
-  out = '0',
-  step = ONE,
-) => {
-  const plan = returnedCredits(
-    { returned: u(returned), out: u(out) },
-    lines,
-    step,
-  );
+const worked = (returned: string, lines: readonly BilledLine[], out = '0') => {
+  const plan = returnedCredits({ returned: u(returned), out: u(out) }, lines);
   assert.equal(plan.status, 'known');
   return plan as Extract<typeof plan, { status: 'known' }>;
 };
@@ -75,22 +66,22 @@ const due = (...args: Parameters<typeof worked>) =>
 
 test('the cents of each part, worked out by hand', () => {
   // 7 at 40.00 less 10%: 36.00 each, 252.00 for the line.
-  // back | credited before         | to credit
-  //    2 | nothing                 | 2 for  72.00
-  //    3 | 1 by hand, 36.00        | 2 for  72.00
-  //    3 | 2 for 72.00             | 1 for  36.00
-  //    3 | 1 by hand, 2 drafted    | nothing
-  //    7 | 3 for 108.00            | 4 for 144.00
+  // back | credited before                  | to credit
+  //    2 | nothing                          | 2 for  72.00
+  //    2 | 36.00 by hand, no quantity       | 2 for  36.00
+  //    3 | that, and 2 for 36.00            | 1 for  36.00
+  //    3 | 2 for 72.00, 1 for 36.00         | nothing
+  //    7 | 3 for 108.00                     | 4 for 144.00
   assert.deepEqual(
-    due('3', [billed('7', 25200, [null, 3600], ['2', 7200])]),
+    due('3', [billed('7', 25200, ['2', 7200], ['1', 3600])]),
     [],
     'goods credited before were credited a second time',
   );
   assert.deepEqual(due('2', [billed('7', 25200)]), [[2000n, 7200]]);
-  assert.deepEqual(due('3', [billed('7', 25200, [null, 3600])]), [
-    [2000n, 7200],
+  assert.deepEqual(due('2', [billed('7', 25200, [null, 3600])]), [
+    [2000n, 3600],
   ]);
-  assert.deepEqual(due('3', [billed('7', 25200, ['2', 7200])]), [
+  assert.deepEqual(due('3', [billed('7', 25200, [null, 3600], ['2', 3600])]), [
     [1000n, 3600],
   ]);
   assert.deepEqual(due('7', [billed('7', 25200, ['3', 10800])]), [
@@ -108,8 +99,8 @@ test('three for ten cents: every order of parts adds up to what was billed', () 
   assert.deepEqual(due('3', [billed('3', 10, ['1', 3])]), [[2000n, 7]]);
 });
 
-test('money taken off a line that is no number of goods lowers the credit once', () => {
-  // 10.00 off by hand is no unit of 36.00: 3 back are 108.00 less 10.00.
+test('money without a quantity is taken off once and settles no goods', () => {
+  // 10.00 given back by hand: 3 back are 108.00 less 10.00.
   assert.deepEqual(
     due('3', [billed('7', 25200, [null, 1000])]),
     [[3000n, 9800]],
@@ -176,24 +167,29 @@ test('goods that were sent again are on the bill they were on', () => {
 
 test('a line whose billed quantity is not known is left alone', () => {
   assert.deepEqual(
-    returnedCredits(
-      { returned: u('1'), out: 0n },
-      [{ ...billed('7', 25200), quantity: null }],
-      ONE,
-    ),
+    returnedCredits({ returned: u('1'), out: 0n }, [
+      { ...billed('7', 25200), quantity: null },
+    ]),
     { status: 'unknown' },
   );
 });
 
-test('an amount by hand stands for goods only when it pays for a number of them', () => {
-  const line = { quantity: u('7'), cents: 25200n };
-  const of = (cents: number, step = ONE) =>
-    creditedQuantity(line, { quantity: null, cents: BigInt(cents) }, step);
-  assert.equal(of(3600), u('1'));
-  assert.equal(of(7200), u('2'));
-  assert.equal(of(1800), 0n, 'half a unit was read as one');
-  assert.equal(of(1800, u('0.5')), u('0.5'));
-  assert.equal(of(3700), 0n);
+test('the way out of a credit without a quantity is one sentence', () => {
+  assert.equal(
+    creditWithoutQuantityWords({
+      number: 'CN-1',
+      amount: '10.00',
+      quantity: '2',
+    }),
+    'CN-1 took back 10.00 without saying how many. If it was for these goods, void it and give it again with the quantity 2. If it was only a price reduction, credit the 2 by quantity.',
+  );
+  // The whole line given back as money: no credit is proposed any more, and
+  // the goods still count as unstated.
+  const whole = worked('2', [billed('7', 25200, [null, 25200])]);
+  assert.deepEqual(
+    whole.due.map((d) => [d.quantity / ONE, Number(d.cents)]),
+    [[2n, 0]],
+  );
 });
 
 const order = (over: Row = {}) =>

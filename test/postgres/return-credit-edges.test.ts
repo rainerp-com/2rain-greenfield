@@ -119,10 +119,23 @@ test('what came back is credited where it was billed, and never twice', async (t
           const books = await b.ledger();
           await assert.rejects(
             w.confirm(shown),
-            /only 0 came back and are not on another credit note/u,
-            'goods credited by hand meanwhile were credited again',
+            /previewChanged/u,
+            'a credit was confirmed on a review that no longer held',
           );
           assert.deepEqual(await b.ledger(), books);
+          // Read again it names the other one: a person decides.
+          assert.match(
+            (await w.review(draft.id)).review.summary,
+            /Credits already taken off this invoice: CN-0*\d+ \(CAD 25\.00\)/u,
+          );
+          // The line's own amount is gone from what may still be proposed.
+          await w.discard(draft);
+          const left = await w.refusedCredit(
+            s.id,
+            /CN-0*\d+ took back 25\.00 without saying how many\. If it was for these goods, void it and give it again with the quantity 1\. .*Nothing is drafted\./u,
+            'money given back was given again',
+          );
+          assert.doesNotMatch(left, /nothing left/u);
         },
       );
 

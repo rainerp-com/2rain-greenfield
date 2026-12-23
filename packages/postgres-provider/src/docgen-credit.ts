@@ -225,7 +225,9 @@ async function prepared(
     refused(
       oneSentenceEach([
         ...notes.map(({ text }) => text),
-        'There is nothing left to credit.',
+        ...(plan.unstated
+          ? ['Nothing is drafted.']
+          : ['There is nothing left to credit.']),
       ]),
     );
   if (

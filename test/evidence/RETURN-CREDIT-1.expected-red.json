@@ -28,12 +28,12 @@
       "replacement": "cents: full,",
       "test": {
         "files": ["test/unit/return-credit.test.ts"],
-        "namePattern": "^money taken off a line that is no number of goods lowers the credit once$"
+        "namePattern": "^money without a quantity is taken off once and settles no goods$"
       },
       "kills": [
         {
           "file": "test/unit/return-credit.test.ts",
-          "name": "money taken off a line that is no number of goods lowers the credit once",
+          "name": "money without a quantity is taken off once and settles no goods",
           "expected": "money credited before was given again"
         }
       ]
@@ -130,11 +130,6 @@
           "file": "test/postgres/return-credit-edges.test.ts",
           "name": "a removed draft put back is not a second credit",
           "expected": "the same goods were credited by two drafts"
-        },
-        {
-          "file": "test/postgres/return-credit-edges.test.ts",
-          "name": "a review shown before another credit is not confirmed",
-          "expected": "goods credited by hand meanwhile were credited again"
         }
       ]
     },
