@@ -110,7 +110,7 @@ test(
         await t.test('signed-in people, one moment', async () => {
           const made = await hires('Signed');
           const people: StaffWorld[] = [];
-          for (const _ of made)
+          for (let n = 0; n < made.length; n += 1)
             people.push(
               await signedIn(
                 w.pool,

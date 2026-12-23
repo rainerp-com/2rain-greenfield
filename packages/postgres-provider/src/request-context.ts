@@ -1377,8 +1377,8 @@ function refuseWaitForItself(
   if (!session) return;
   for (let held = openTransactions.getStore(); held; held = held.outer)
     if (
-      held.open &&
       held.session &&
+      held.open &&
       held.client !== client &&
       held.session.tenantId === session.tenantId &&
       held.session.environmentId === session.environmentId &&
