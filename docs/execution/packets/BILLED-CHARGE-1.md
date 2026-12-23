@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/BILLED-CHARGE-1` from `packet/BATCH-263`, its tip 088454c48 merged. Money: Critical. No migration, reader rung, permission, grant, option, screen or dependency. Shard 302 is provisional.
+Branch `packet/BILLED-CHARGE-1` from `packet/BATCH-263`, its tip 088454c48 merged; that branch has moved on since, and its newer tip is not merged here. Money: Critical. No migration, reader rung, permission, grant, option, screen or dependency. Shard 302 is provisional.
 
 ## The fault, reproduced first (commit e9e125154, red on the unchanged code)
 - A charge of USD 150.00 was collected and its invoice issued; archived, raised again and collected again: the customer was billed **300.00**.
@@ -45,10 +45,19 @@ Branch `packet/BILLED-CHARGE-1` from `packet/BATCH-263`, its tip 088454c48 merge
 - **Freight, expenses, deliveries, time sheets** kept as records are billed by Collect: closed by this guard. **Clocked time** cannot be corrected in the product.
 
 ## Controls (`test/evidence/BILLED-CHARGE-1.expected-red.json`)
-PENDING: the four controls are running on 264699060; results follow in the next commit.
+Each run red for its declared reason and restored on the final code (e72342602, the same tree as e1bf8ba74):
+- `bc1-archived-billed-twice`: the archive let through; the customer is billed 300.00.
+- `bc1-amount-changes-unseen`: the price left out of what is held; record 250.00, invoice 150.00.
+- `bc1-write-does-not-wait-for-issue`: the write's row lock taken away; Issue and the change both succeed.
+- `bc1-void-does-not-free`: released lines counted; the charge stays held after the void.
+- `bc1-billed-stage-left`: the stage question, for a person's move and for an engine's.
 
 ## Gates (sandbox PostgreSQL 16, Node 22.22.2)
-PENDING: `billed-charge` 8/8 subtests passed; neighbouring suites are running on 264699060.
+- **PostgreSQL, final code:** `billed-charge` 9 subtests, all passed (about six minutes alone, eleven beside three others); `billable-sources` 10/0, `docgen-bill` 21/0, `resource-allocation-part-2` 4/0, `merge-owed` 6/0, `priced-supply` 4/0 (tests passed/failed).
+- **PostgreSQL before the stage correction, not run again:** `rated-sources` 10/0, `docgen-raise` 27/0, `posted-freeze` 1/0.
+- **Unit:** the 29 files that name this code and `record-state-writers`: 414 passed, 3 failed for the stub view in `cancel-effects` (see Decisions), 21/0 after it was completed. On the final code: `billed-charge`, `cancel-effects`, `steps-that-stay`, `record-state-writers` 42/0.
+- **Architecture:** `block-pairs`, `repository-hygiene`, `expected-red-live-target` pass, but for the known `matrix lock ...` case that needs a real docker.
+- Clean: typecheck and the production build's configuration, eslint and prettier on touched files, `regen-shared --check`, `check:boundaries`, `check:app-release`, `check:demo-release`, expected-red `validate` (6273 entries).
 
 ## Not verified
 Full CI, `check:schema`, the browser specs, a changed customer link, tax code, calculated price or pair of times on PostgreSQL (what is compared is unit-tested), the sentence clicked on a page (its mapping is unit-tested), a real stock document that Collect bills (its stage check is unit-tested), an import and a workflow run end to end (both enter by the same gateway).
@@ -59,5 +68,5 @@ Full CI, `check:schema`, the browser specs, a changed customer link, tax code, c
 3. Void the invoice: the charge can be changed, and the next invoice collects it once.
 
 ```record-claim
-{"schemaVersion": "northstar.record-claim/v1", "packet": "BILLED-CHARGE-1", "base": "088454c48549dfc1430d2dbb2cf1700dbc8aaee7", "head": "264699060d6b0c0b30583d94b63f3cf95824992c", "changedPaths": [".github/workflows/ci.yml", "apps/web/src/plain-refusals.ts", "package.json", "packages/canonical-model/src/document-generation.ts", "packages/postgres-provider/src/docgen-invoiced-guard.ts", "packages/postgres-provider/src/linked-step-runner.ts", "packages/postgres-provider/src/module-runtime-interpreter.ts", "packages/postgres-provider/src/record-state-move.ts", "packages/runtime/src/opened-record-run.ts", "scripts/run-matrix.sh", "test/architecture/expected-red-live-target.test.ts", "test/architecture/repository-hygiene.test.ts", "test/evidence/BILLED-CHARGE-1.expected-red.json", "test/helpers/billed-charge-fixture.ts", "test/helpers/reachability-producers.ts", "test/postgres/billed-charge.test.ts", "test/unit/billed-charge.test.ts", "test/unit/cancel-effects.test.ts", "test/unit/steps-that-stay.test.ts"]}
+{"schemaVersion": "northstar.record-claim/v1", "packet": "BILLED-CHARGE-1", "base": "088454c48549dfc1430d2dbb2cf1700dbc8aaee7", "head": "e7234260213b47592a270086d1be69d20cecf36e", "changedPaths": [".github/workflows/ci.yml", "apps/web/src/plain-refusals.ts", "docs/execution/packets/BILLED-CHARGE-1.md", "package.json", "packages/canonical-model/src/document-generation.ts", "packages/postgres-provider/src/docgen-invoiced-guard.ts", "packages/postgres-provider/src/linked-step-runner.ts", "packages/postgres-provider/src/module-runtime-interpreter.ts", "packages/postgres-provider/src/record-state-move.ts", "packages/runtime/src/opened-record-run.ts", "scripts/run-matrix.sh", "test/architecture/expected-red-live-target.test.ts", "test/architecture/repository-hygiene.test.ts", "test/evidence/BILLED-CHARGE-1.expected-red.json", "test/helpers/billed-charge-fixture.ts", "test/helpers/reachability-producers.ts", "test/postgres/billed-charge.test.ts", "test/unit/billed-charge.test.ts", "test/unit/cancel-effects.test.ts", "test/unit/steps-that-stay.test.ts"], "symbols": []}
 ```
