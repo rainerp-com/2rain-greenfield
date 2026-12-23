@@ -1,10 +1,22 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import {
+  bindOpenItems,
   docgenLineNumberFieldId,
+  documentGenerationsOf,
+  isOpenItemIssue,
+  normalizeApplicationPackage,
   pricedOperandIds,
+  VersionedNormalizedApplicationPackageSchema,
+  type DocumentGenerationLineWords,
   type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
 
-import type { LineWords } from './document-generation.js';
+import {
+  DeclareDocumentGenerationSchema,
+  type DeclareDocumentGeneration,
+  type LineWords,
+} from './document-generation.js';
 import { relationLabels } from './relation-labels.js';
 
 /**
@@ -203,6 +215,145 @@ export function lineWordsSentence(
       : []),
   ].join(', or, ');
   return `Each line says what is billed in ${label(offer?.into, words.into)}: ${from}.`;
+}
+
+/** A live button whose words the owner can add, change or take off. */
+export interface WordedButton {
+  readonly button: string;
+  readonly billed: string;
+  readonly source: string;
+  readonly label: string;
+  readonly description: string;
+  /** What its lines say now; null when they say nothing. */
+  readonly now: LineWords | null;
+  readonly offer: LineWordsOffer;
+}
+
+export function wordedButtons(source: unknown): WordedButton[] {
+  const parsed = VersionedNormalizedApplicationPackageSchema.safeParse(source);
+  const def = (
+    parsed.success ? parsed.data : normalizeApplicationPackage(source)
+  ) as Def;
+  if (def.languageVersion !== 'v6') return [];
+  const bound = bindOpenItems(def);
+  if (bound.status !== 'bound') return [];
+  const label = (entityId: string) =>
+    def.entities.find((e) => e.entityId === entityId)?.label ?? entityId;
+  return documentGenerationsOf(def).flatMap((generation) => {
+    const { target } = generation;
+    const document =
+      target.kind === 'bill'
+        ? target.documentEntityId
+        : target.kind === 'collect'
+          ? generation.sourceEntityId
+          : undefined;
+    const issue = [...bound.binding.operations.values()].find(
+      (b) => isOpenItemIssue(b) && b.item.entityId === document,
+    );
+    if (!isOpenItemIssue(issue) || !issue.item.lines) return [];
+    const { item, tax } = issue;
+    const offer = (
+      billed: { entityId: string; titled: boolean },
+      copy: readonly { readonly to: string }[] = [],
+    ) =>
+      lineWordsOffer(def, billed, {
+        lineEntityId: item.lines!.entityId,
+        taken: [
+          item.lines!.amountFieldId,
+          item.posting?.counterRole.lineRoleFieldId,
+          tax?.lineTaxCodeFieldId,
+          ...copy.map((m) => m.to),
+        ],
+      });
+    const row = (
+      billed: string,
+      what: string,
+      words: DocumentGenerationLineWords | undefined,
+      offered: LineWordsOffer | undefined,
+    ): WordedButton[] =>
+      offered
+        ? [
+            {
+              button: generation.operationId,
+              billed,
+              source: generation.sourceEntityId,
+              label: generation.label,
+              description: `${label(generation.sourceEntityId)} · ${generation.label} · ${what}`,
+              now: words
+                ? {
+                    into: words.toFieldId,
+                    ...(words.ownFieldId && { own: words.ownFieldId }),
+                    ...(words.link && {
+                      link: {
+                        relation: words.link.relationId,
+                        name: words.link.nameFieldId,
+                        ...(words.link.codeFieldId && {
+                          code: words.link.codeFieldId,
+                        }),
+                      },
+                    }),
+                  }
+                : null,
+              offer: offered,
+            },
+          ]
+        : [];
+    if (target.kind === 'collect')
+      return target.sources.flatMap((src) =>
+        row(
+          src.entityId,
+          `each ${label(src.entityId)}`,
+          src.words,
+          offer({ entityId: src.entityId, titled: true }, src.copy),
+        ),
+      );
+    if (target.kind !== 'bill' || target.lines.kind !== 'relation') return [];
+    const { relationId, words, copy } = target.lines;
+    const table = def.relations.find((r) => r.relationId === relationId)
+      ?.sourceEntity.targetId;
+    return table
+      ? row(
+          relationId,
+          `its ${label(table)}`,
+          words,
+          offer({ entityId: table, titled: false }, copy),
+        )
+      : [];
+  });
+}
+
+export const wordedButtonKey = (b: WordedButton) =>
+  JSON.stringify([b.button, b.billed]);
+
+/** The member that changes the words of one listed button. */
+export function draftButtonWords(
+  buttons: readonly WordedButton[],
+  key: { readonly button: string; readonly billed: string },
+  choice: LineWords | null | undefined,
+): { member: DeclareDocumentGeneration; sentence: string } {
+  const found = buttons.find(
+    (b) => b.button === key.button && b.billed === key.billed,
+  );
+  if (!found)
+    throw new Error('Choose a listed button that drafts invoice lines.');
+  const words = chosenWords(found.offer, choice) ?? null;
+  if (isDeepStrictEqual(words, found.now))
+    throw new Error(`“${found.label}” already does that. Choose other words.`);
+  return {
+    member: DeclareDocumentGenerationSchema.parse({
+      kind: 'declareDocumentGeneration',
+      schemaVersion: 'v6',
+      label: found.label,
+      source: found.source,
+      target: {
+        kind: 'words',
+        button: found.button,
+        billed: found.billed,
+        words,
+      },
+    }),
+    sentence: lineWordsSentence(found.offer, words ?? undefined),
+  };
 }
 
 /** The form's answer: the suggestion, none, or fields chosen one by one. */

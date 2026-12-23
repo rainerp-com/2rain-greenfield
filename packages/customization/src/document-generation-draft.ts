@@ -33,9 +33,11 @@ import {
 } from './document-generation.js';
 import {
   chosenWords,
+  draftButtonWords,
   lineWordsOffer,
   lineWordsSentence,
   type LineWordsOffer,
+  type WordedButton,
 } from './line-words-draft.js';
 import { relationLabels } from './relation-labels.js';
 import {
@@ -1084,6 +1086,18 @@ const BillDiscounts = z
   .array(z.strictObject({ into: id, from: id.nullable() }))
   .max(3);
 
+const ButtonWords = z.strictObject({
+  button: id,
+  billed: id,
+  /** Absent takes the listed suggestion, null writes none. */
+  words: LineWordsSchema.nullable().optional(),
+});
+const ButtonWordsDraft = z.strictObject({
+  kind: z.literal('declareDocumentGeneration'),
+  label: z.string().min(1).max(60),
+  buttonWords: ButtonWords,
+});
+
 export const DocumentGenerationDrafterInput = z.strictObject({
   kind: z.literal('declareDocumentGeneration'),
   label: z.string().trim().min(1).max(60),
@@ -1098,6 +1112,8 @@ export const DocumentGenerationDrafterInput = z.strictObject({
   billDiscounts: BillDiscounts.optional(),
   // INVOICE-WORDS-1: absent takes the listed suggestion, null writes none.
   billWords: LineWordsSchema.nullable().optional(),
+  // INVOICE-WORDS-1: the words of a listed button that is already live.
+  buttonWords: ButtonWords.optional(),
   // RATED-SOURCES-1: the Customize screen's collect form (collect-draft.ts).
   collect: CollectDraft.optional(),
   // HOURS-TO-BILL-1: the Customize screen's clocked-time form.
@@ -1131,9 +1147,24 @@ export function draftDocumentGenerationFromInput(
     readonly lineBilling?: readonly LineBillingTarget[];
     readonly collect?: readonly CollectTarget[];
     readonly timeBilling?: readonly TimeBillingTarget[];
+    readonly wordedButtons?: readonly WordedButton[];
   },
   input: unknown,
 ): DeclareDocumentGeneration {
+  // INVOICE-WORDS-1: a words choice names only kind, label and buttonWords.
+  if (
+    input &&
+    typeof input === 'object' &&
+    (input as { buttonWords?: unknown }).buttonWords !== undefined
+  ) {
+    const parsed = ButtonWordsDraft.safeParse(input);
+    if (!parsed.success)
+      throw new Error(
+        'Words of a live button have only kind, label (the button’s own) and buttonWords (a listed button and billed, copied exactly, and the words).',
+      );
+    const { words, ...key } = parsed.data.buttonWords;
+    return draftButtonWords(targets.wordedButtons ?? [], key, words).member;
+  }
   // HOURS-TO-BILL-1: a clocked-time choice names only kind, label and time.
   if (
     input &&

@@ -255,6 +255,7 @@ interface CustomizationTargets {
   readonly lineStockEdits?: ServiceTargets['lineStockEdits'];
   readonly ratePlanBindings?: ServiceTargets['ratePlanBindings'];
   readonly lineBilling?: ServiceTargets['lineBilling'];
+  readonly wordedButtons?: ServiceTargets['wordedButtons'];
   readonly timeBilling?: ServiceTargets['timeBilling'];
   readonly collect?: ServiceTargets['collect'];
   readonly documentGenerations?: ServiceTargets['documentGenerations'];
@@ -445,6 +446,11 @@ import {
   type CustomizationPatch as FormulaPatch,
 } from '../../../packages/customization/src/index.js';
 import { collectForms, collectSubmission } from './customize-collect-form.js';
+import {
+  draftButtonWords,
+  wordedButtonKey,
+  type WordedButton,
+} from '../../../packages/customization/src/line-words-draft.js';
 import {
   lineWordsAnswer,
   lineWordsFields,
@@ -1146,6 +1152,32 @@ export async function renderCustomizeScreen(
             return drafted(
               await service.draft(member, 'visualBuilder', undefined, actor),
               `<section class="panel" aria-label="Collect button preview"><p>${escapeHtml(`“${member.label}” collects open billable records onto a draft invoice for its customer and period, one line each, billed once.`)}</p><p>A person confirms each press. Issuing the invoice is a separate action.</p></section>`,
+            );
+          }
+          // INVOICE-WORDS-1: the words of a button that is already live.
+          if (submission.wordsButton !== undefined) {
+            const buttons = (await loadTargets()).wordedButtons ?? [];
+            const button = buttons.find(
+              (b) => wordedButtonKey(b) === submission.wordsButton,
+            );
+            if (button && submission.billWordsInto === undefined)
+              return page(
+                'Words on the invoice line',
+                wordedButtonFields(button) + backLink(),
+              );
+            const { member, sentence } = draftButtonWords(
+              buttons,
+              button ?? { button: '', billed: '' },
+              lineWordsAnswer(
+                submission,
+                'billWords',
+                'billWords',
+                button?.offer,
+              ),
+            );
+            return drafted(
+              await service.draft(member, 'visualBuilder', undefined, actor),
+              `<section class="panel" aria-label="Words preview"><p>${escapeHtml(sentence)}</p><p>Invoices that are already issued do not change.</p></section>`,
             );
           }
           // HOURS-TO-BILL-1: clocked time, by the drafter's own builder.
@@ -2127,6 +2159,7 @@ function overviewGroups(
         popupPicker(targets.popupActions ?? []),
         documentGenerationForms(targets.documentGenerations ?? []),
         lineBillingForm(targets.lineBilling ?? []),
+        wordedButtonForm(targets.wordedButtons ?? []),
         timeBillingForms(targets.timeBilling ?? []),
         collectForms(targets.collect ?? []),
         bookingRoleForm(targets),
@@ -5414,6 +5447,15 @@ export function lineFillEditor(offer: LineFillOffer): string {
 function lineBillingForm(targets: readonly LineBillingTarget[]): string {
   if (!targets.length) return '';
   return `<form method="post"><fieldset class="panel"><legend>Bill lines on an invoice</legend><p>Add a button to a record you built. After confirmation, it drafts the line amounts for that customer in the record’s currency, earned on the day you press it. This creates a separate draft for this record. It does not issue an invoice or add to another record’s draft.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><label>Record, invoice, amount, customer and currency <select name="billMapping" required><option value="">Choose a billing rule</option>${options(targets.map((t) => [lineBillingKey(t), t.description] as const))}</select></label>${targets.some((t) => t.words) ? lineWordsMode('billWords', true) : ''}<label>Button name <input required name="label" maxlength="60" placeholder="Bill lines"></label><button type="submit">Preview change</button></fieldset></form>`;
+}
+
+/** INVOICE-WORDS-1: a live button's words, chosen on a page of their own. */
+function wordedButtonForm(buttons: readonly WordedButton[]): string {
+  if (!buttons.length) return '';
+  return `<form method="post"><fieldset class="panel"><legend>Words on the invoice line of a button you already have</legend><p>Say what each invoice line is for, or change it. The amounts and who may use the button stay as they are.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><label>Billing button <select name="wordsButton" required><option value="">Choose a button</option>${options(buttons.map((b) => [wordedButtonKey(b), `${b.description}: ${b.now ? 'says what is billed' : 'says only the amount'}`] as const))}</select></label><button type="submit">Choose the words</button></fieldset></form>`;
+}
+function wordedButtonFields(button: WordedButton): string {
+  return `${pageHeading('Words on the invoice line', 'Nothing is drafted yet')}<form method="post"><p>${escapeHtml(button.description)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="wordsButton" value="${escapeHtml(wordedButtonKey(button))}">${lineWordsFields('billWords', { ...button.offer, suggested: button.now ?? button.offer.suggested })}<button type="submit">Preview change</button></form>`;
 }
 
 /**

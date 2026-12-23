@@ -346,20 +346,27 @@ export async function namesOfLines(
   );
 }
 
-/** The label a page shows for each field ID, when one does. */
+/** The label a page shows for a field, when one does. */
 function fieldLabel(surfacePayload: unknown, fieldId: string): string {
-  const pages =
-    (
-      surfacePayload as {
-        surfaces?: readonly {
-          fields?: readonly { fieldId?: string; label?: string }[];
-        }[];
-      }
-    ).surfaces ?? [];
-  for (const page of pages)
-    for (const field of page.fields ?? [])
-      if (field.fieldId === fieldId && field.label) return field.label;
-  return 'another value';
+  const find = (value: unknown): string | undefined => {
+    if (!value || typeof value !== 'object') return undefined;
+    if (!Array.isArray(value)) {
+      const row = value as Record<string, unknown>;
+      if (
+        (row.fieldId === fieldId || row.field === fieldId) &&
+        typeof row.label === 'string'
+      )
+        return row.label;
+    }
+    for (const one of Object.values(value)) {
+      const label = find(one);
+      if (label !== undefined) return label;
+    }
+    return undefined;
+  };
+  return (
+    find((surfacePayload as { surfaces?: unknown }).surfaces) ?? 'another value'
+  );
 }
 
 /** The button that bills `source` onto `document`, when there is just one. */

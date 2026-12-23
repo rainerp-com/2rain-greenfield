@@ -1008,12 +1008,13 @@ export function renderReleaseDiff(input: {
   }
   // X5-DOCGEN: a button that raises one record from another.
   for (const generation of to.documentGenerations ?? []) {
-    if (
-      from.documentGenerations?.some(
-        (g) => g.operationId === generation.operationId,
-      )
-    )
+    const before = from.documentGenerations?.find(
+      (g) => g.operationId === generation.operationId,
+    );
+    if (before) {
+      lines.push(...changedWordsSentences(to, before, generation));
       continue;
+    }
     lines.push(documentGenerationSentence(to, generation));
   }
   // BUILDER-EXISTING-1: the same for records of a type already in use.
@@ -3542,6 +3543,41 @@ function existingRecordSentences(from: DiffDefinition, to: DiffDefinition) {
         out.add(caution);
   }
   return out;
+}
+
+/** INVOICE-WORDS-1: what the lines of a live button say from now on. */
+function changedWordsSentences(
+  to: DiffDefinition,
+  before: DocumentGenerationDeclaration,
+  after: DocumentGenerationDeclaration,
+): string[] {
+  const said = (g: DocumentGenerationDeclaration) =>
+    g.target.kind === 'collect'
+      ? g.target.sources.map((src) => [src.entityId, src.words] as const)
+      : g.target.kind === 'bill' && g.target.lines.kind === 'relation'
+        ? [[g.target.lines.relationId, g.target.lines.words] as const]
+        : [];
+  const was = new Map(said(before));
+  const linkLabel = relationLabels(to);
+  const label = (id: string) =>
+    String(to.entities.find((e) => e.entityId === id)?.label ?? id);
+  const named = (id: string) => {
+    const field = to.fields.find((f) => f.fieldId === id);
+    return `“${field ? String(field.label) : linkLabel(id)}”`;
+  };
+  return said(after).flatMap(([billed, words]) => {
+    if (
+      canonicalize((words ?? null) as never) ===
+      canonicalize((was.get(billed) ?? null) as never)
+    )
+      return [];
+    const where = `“${after.label}” on “${label(after.sourceEntityId)}”${after.target.kind === 'collect' ? ` for each “${label(billed)}”` : ''}`;
+    return [
+      words
+        ? `${where}: each line it drafts now carries words${lineSays(words, named)}. Amounts, accounts and who may use it do not change. A line already on a draft invoice gets the new words the next time the button is used, unless a person typed its words; an issued invoice never changes. ${WORDS_RULE}`.trim()
+        : `${where}: the lines it drafts no longer say what is billed, only the amounts. A line already on a draft invoice loses its words the next time the button is used, unless a person typed them; an issued invoice never changes.`,
+    ];
+  });
 }
 
 /** X5-DOCGEN §7: the preview of a Raise button, in plain words. */

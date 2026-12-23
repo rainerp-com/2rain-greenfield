@@ -53,6 +53,7 @@ import {
   ratePlanBindingTargets,
   type RatePlanBindingTargets,
 } from './billing-binding-draft.js';
+import { wordedButtons, type WordedButton } from './line-words-draft.js';
 import {
   lineBillingTargets,
   type LineBillingTarget,
@@ -209,6 +210,8 @@ export interface CustomizationTargets {
   readonly ratePlanBindings?: RatePlanBindingTargets;
   /** CUSTOMIZE-FORMS-2: record types whose button may create another. */
   readonly lineBilling?: readonly LineBillingTarget[];
+  /** INVOICE-WORDS-1: live buttons whose lines can say what is billed. */
+  readonly wordedButtons?: readonly WordedButton[];
   /** HOURS-TO-BILL-1: records whose clocked time an invoice can bill. */
   readonly timeBilling?: readonly TimeBillingTarget[];
   /** RATED-SOURCES-1: invoice types a collect button can be put on. */
@@ -1937,6 +1940,7 @@ function formOffers(definition: unknown): {
   lineStockEdits?: readonly LineStockEditTarget[];
   ratePlanBindings?: RatePlanBindingTargets;
   lineBilling?: readonly LineBillingTarget[];
+  wordedButtons?: readonly WordedButton[];
   timeBilling?: readonly TimeBillingTarget[];
   collect?: readonly CollectTarget[];
   documentGenerations?: readonly DocumentGenerationTarget[];
@@ -1988,6 +1992,11 @@ function formOffers(definition: unknown): {
     () => lineBillingTargets(definition),
     [],
   );
+  const worded = safe(
+    'words of billing buttons',
+    () => wordedButtons(definition),
+    [],
+  );
   const timeBilling = safe(
     'clocked time billing',
     () => timeBillingTargets(definition),
@@ -2011,6 +2020,7 @@ function formOffers(definition: unknown): {
   );
   return {
     ...(lineBilling.length ? { lineBilling } : {}),
+    ...(worded.length ? { wordedButtons: worded } : {}),
     ...(timeBilling.length ? { timeBilling } : {}),
     ...(collect.length ? { collect } : {}),
     ...(documentGenerations.length ? { documentGenerations } : {}),

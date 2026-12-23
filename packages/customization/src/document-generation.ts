@@ -234,6 +234,15 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
       period: z.strictObject({ from: id, to: id }),
       sources: z.array(billableSource).min(1).max(8),
     }),
+    // INVOICE-WORDS-1: what the lines of a billing button that is already
+    // live say (null: nothing). `billed` is its line table link, or the
+    // record type it collects. The button, its amounts and its right stay.
+    z.strictObject({
+      kind: z.literal('words'),
+      button: id,
+      billed: id,
+      words: LineWordsSchema.nullable(),
+    }),
   ]),
   /** Recorded once before the change is saved; never authored. */
   ids: RecordedGenerationIdsSchema.optional(),
@@ -291,7 +300,10 @@ export function deriveGenerationIds(
 export function recordGenerationIds(
   patch: DeclareDocumentGeneration,
 ): DeclareDocumentGeneration {
-  return patch.ids ? patch : { ...patch, ids: deriveGenerationIds(patch) };
+  // Words on a live button name that button and make nothing of their own.
+  return patch.ids || patch.target.kind === 'words'
+    ? patch
+    : { ...patch, ids: deriveGenerationIds(patch) };
 }
 
 /** An authored member (drafter, screen, HTTP) never carries `ids`. */

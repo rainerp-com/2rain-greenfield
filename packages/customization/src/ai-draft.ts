@@ -652,6 +652,13 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ),
         ]
       : []),
+    // INVOICE-WORDS-1: the words of a button that is already live.
+    ...(targets.wordedButtons?.length
+      ? [
+          'Live billing buttons whose invoice lines can say what is billed (declareDocumentGeneration with kind, the listed label and buttonWords: {button, billed, words?}; words from the listed offer, left out for its suggestion, null to say nothing):',
+          ...targets.wordedButtons.map((t) => JSON.stringify(t)),
+        ]
+      : []),
     // HOURS-TO-BILL-1: the Customize screen's clocked-time button choices.
     ...(targets.timeBilling?.length
       ? [

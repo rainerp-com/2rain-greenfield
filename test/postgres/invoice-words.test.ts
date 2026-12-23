@@ -150,13 +150,10 @@ async function openWorld(pool: Pool, app: App, database: string) {
     return { id: head.recordId, lines: ids, local };
   };
   const press = async (from: { id: string; local: string }) => {
-    const result = await world.invoke(
-      `custom_${from.local}_invoice_generate`,
-      {
-        recordId: from.id,
-        expectedRevision: await revisionOf(from.local, from.id),
-      },
-    );
+    const result = await world.invoke(`custom_${from.local}_invoice_generate`, {
+      recordId: from.id,
+      expectedRevision: await revisionOf(from.local, from.id),
+    });
     assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
     return result.capabilityResult as unknown as {
       documentId: string;
@@ -190,7 +187,12 @@ async function openWorld(pool: Pool, app: App, database: string) {
     arguments: {
       total,
       postingDigest: (
-        await previewPosting(pool, world, 'custom_invoice_action_issue', invoice)
+        await previewPosting(
+          pool,
+          world,
+          'custom_invoice_action_issue',
+          invoice,
+        )
       ).postingDigest,
       lineSetDigest: openItemLineSetDigest(
         (await lines(invoice)).map((l) => ({
@@ -290,9 +292,42 @@ test(
               ]);
               await inBrowser(app.baseUrl, async (p) => {
                 const text = () => p.locator('main').innerText();
-                await p.goto(page('order', order.id));
-                console.log(await text());
-                console.log(await p.locator('main').innerHTML());
+                const click = async (name: string) => {
+                  await p
+                    .locator('main')
+                    .getByRole('button', { name, exact: true })
+                    .or(
+                      p
+                        .locator('main')
+                        .getByRole('link', { name, exact: true }),
+                    )
+                    .first()
+                    .click();
+                  await p.waitForLoadState('load');
+                };
+                try {
+                  await p.goto(page('order', order.id));
+                  await click('Bill lines');
+                  await click('Review Bill lines');
+                  console.log(1, await text());
+                  await click('Confirm Bill lines');
+                  console.log(2, await text());
+                  const [invoice] = (
+                    await pool.query<{ id: string }>(
+                      `SELECT record_id::text AS id FROM ${table('invoice')}`,
+                    )
+                  ).rows;
+                  await p.goto(page('invoice', invoice!.id));
+                  console.log(3, await text());
+                  await click('Edit');
+                  console.log(
+                    4,
+                    await text(),
+                    await p.locator('main').innerHTML(),
+                  );
+                } catch (e) {
+                  console.log('FAIL', String(e), p.url(), await text());
+                }
               });
             },
           );
