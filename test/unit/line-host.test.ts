@@ -22,9 +22,10 @@ import {
 } from '../../packages/canonical-model/src/line-totals.js';
 import { documentGenerationProblem } from '../../packages/canonical-model/src/document-generation.js';
 import {
-  OPERATION_READER_MAXIMUM,
+  OPERATION_READER_RUNGS,
   QUERY_READER_MAXIMUM,
-  SURFACE_READER_MAXIMUM,
+  QUERY_READER_RUNGS,
+  SURFACE_READER_RUNGS,
 } from '../../packages/canonical-model/src/reader-rungs.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/protocol.js';
 import {
@@ -175,11 +176,20 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     }) ?? '',
     new RegExp(`requires version ${String(LINE_TIME_TOTAL_QUERY_READER)}`, 'u'),
   );
-  // Above every family's highest number, so no older runtime knows it.
+  // Above every family's number of its day, so no older runtime knows it; what
+  // joined later (STEPS-2) stands above it, and no two share one.
   assert.equal(QUERY_READER_MAXIMUM, LINE_TIME_TOTAL_QUERY_READER);
-  assert.ok(
-    LINE_TIME_TOTAL_QUERY_READER >
-      Math.max(OPERATION_READER_MAXIMUM, SURFACE_READER_MAXIMUM),
+  const joined = [191, LINE_TIME_TOTAL_QUERY_READER, 193];
+  const highest = [
+    SURFACE_READER_RUNGS,
+    OPERATION_READER_RUNGS,
+    QUERY_READER_RUNGS,
+  ]
+    .flatMap((rungs) => Object.values(rungs))
+    .filter((rung) => rung >= 191);
+  assert.deepEqual(
+    highest.sort((a, b) => a - b),
+    joined,
   );
 });
 

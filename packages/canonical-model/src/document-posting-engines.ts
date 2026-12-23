@@ -135,8 +135,10 @@ import {
   declaresApprovedLinkedStep,
   declaresKeptLink,
   declaresLinkedMove,
+  declaresFieldStep,
   declaresLinkedSteps,
   declaresStepList,
+  LINKED_STEP_FIELD_OPERATION_READER,
   LINKED_STEP_LIST_OPERATION_READER,
   LINKED_STEP_APPROVAL_OPERATION_READER,
   LINKED_STEP_KEEPS_OPERATION_READER,
@@ -351,6 +353,9 @@ export function postingOperationReaderFloors(
   // STEPS-1: a runtime below rung 191 reads one step of a list.
   if (declaresStepList(revision))
     declared.push(LINKED_STEP_LIST_OPERATION_READER);
+  // STEPS-2: a runtime below rung 193 knows no step that sets a field.
+  if (declaresFieldStep(revision))
+    declared.push(LINKED_STEP_FIELD_OPERATION_READER);
   // LINK-SET-LATER S1: a runtime below rung 106 cannot read a set operation.
   if (declaresSetRelation(revision))
     declared.push(SET_RELATION_OPERATION_READER);

@@ -27,6 +27,12 @@ import {
 } from './linked-step-runner.js';
 import type { BoundStep } from './move-approval.js';
 import { stepOf } from './record-holds.js';
+import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import type {
+  IssuedInvoice,
+  StepFigures,
+} from '../../runtime/src/step-actions.js';
+import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
 
 /** The compiled steps of an approved move; empty for every other operation. */
 export function approvedSteps(
@@ -149,6 +155,65 @@ export async function boundSteps(
   );
 }
 
+/**
+ * STEPS-2: may the approver read what a posting step posts? The record itself,
+ * and everything its button's review reads: a stored cost is told only to a
+ * person who may read what it was worked out from.
+ */
+async function mayReadPosted(
+  queries: Parameters<typeof recordReadState>[0],
+  view: RequestRuntimeView,
+  operation: RegisteredOperationDefinition | undefined,
+  company: string | null,
+  storage: StorageTargetPayloadV1,
+  said: StepFigures | undefined,
+): Promise<'read' | 'policy' | 'unavailable'> {
+  if (!queries || !operation || company === null) return 'unavailable';
+  const eligible = queries.previewEligibility?.bind(queries);
+  if (!eligible) return 'unavailable';
+  try {
+    for (const queryId of new Set([
+      operation.readBackQueryId,
+      ...(storage.documentStock?.operations
+        .find(({ operationId }) => operationId === operation.operationId)
+        ?.reads.map(({ queryId }) => queryId) ?? []),
+      // STEPS-2 (c): the lines of the invoice, by the reads that drew them.
+      ...(said?.lines?.queryIds ?? []),
+    ]))
+      if (
+        !queryId ||
+        (await eligible(view as never, queryId, company)) !== 'eligible'
+      )
+        return 'policy';
+    return !said?.issued ||
+      (await customerName(queries, view, said.issued, company))
+      ? 'read'
+      : 'policy';
+  } catch {
+    return 'unavailable';
+  }
+}
+
+/** The invoice's customer as this reader may know it; null when they may not. */
+async function customerName(
+  queries: NonNullable<Parameters<typeof recordReadState>[0]>,
+  view: RequestRuntimeView,
+  { customerRecord }: IssuedInvoice,
+  company: string,
+): Promise<string | null> {
+  const { entityId, recordId } = customerRecord;
+  const name = (
+    await readRecordLabels(
+      queries as SemanticQueryGateway,
+      view as never,
+      entityId,
+      [recordId],
+      company,
+    )
+  ).get(recordId);
+  return name === undefined || name === UNOPENABLE_RECORD ? null : name;
+}
+
 export async function approvalLinkedSteps(
   /** One read under the module role, in the caller's scope. */
   read: <T>(
@@ -159,10 +224,15 @@ export async function approvalLinkedSteps(
   view: RequestRuntimeView,
   definition: RegisteredOperationDefinition,
   record: { readonly recordId: string; readonly companyId: string | null },
+  /** STEPS-2: what the asker read of each posting step. */
+  figures: readonly (StepFigures & { readonly stepId: string })[] = [],
 ): Promise<readonly ApprovalLinkedStep[]> {
   const steps = approvedSteps(definition);
   const effect = definition.effect;
   if (!steps.length || effect.kind !== 'transitionStateEffect') return [];
+  const operations = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
   const told: ApprovalLinkedStep[] = [];
   const found = await read((client, storage) =>
     stepsNow(
@@ -174,11 +244,54 @@ export async function approvalLinkedSteps(
     ),
   );
   for (const { step, source, does, takes } of found) {
+    if (step.madeBy && step.setField) {
+      // The design's own value, on a record that is not there yet.
+      told.push({
+        operationId: step.operationId,
+        targetEntityId: step.targetEntityId,
+        acts: true,
+        made: true,
+        setField: step.setField,
+        access: 'read',
+      });
+      continue;
+    }
+    if (step.madeBy) {
+      const said = figures.find(({ stepId }) => stepId === step.stepId);
+      const access = await mayReadPosted(
+        queries,
+        view,
+        operations.find((op) => op.operationId === step.operationId),
+        record.companyId,
+        await read((_client, storage) => Promise.resolve(storage)),
+        said,
+      );
+      told.push({
+        operationId: step.operationId,
+        targetEntityId: step.targetEntityId,
+        posts: true,
+        access,
+        ...(access === 'read' && said
+          ? {
+              figures: {
+                summary: said.summary,
+                columns: said.columns,
+                rows: said.rows,
+                ...(said.issued ? { issued: said.issued } : {}),
+                ...(said.lines ? { lines: said.lines } : {}),
+                ...(said.day ? { day: said.day } : {}),
+              },
+            }
+          : {}),
+      });
+      continue;
+    }
     const design = {
       operationId: step.operationId,
       targetEntityId: step.targetEntityId,
       ...(step.whenRefused ? { whenRefused: step.whenRefused } : {}),
       ...(step.operationKind === 'action' ? { acts: true as const } : {}),
+      ...(step.setField ? { setField: step.setField } : {}),
       ...(step.relationId === undefined ? { own: true as const } : {}),
     };
     if (!source || source.company !== record.companyId) {

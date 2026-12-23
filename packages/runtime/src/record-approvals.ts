@@ -1,3 +1,5 @@
+import type { DescribeStepDraft } from './semantic-operation-gateway.js';
+import type { StepFigures } from './step-actions.js';
 import type { ApprovalLinkedStep } from './approval-linked-step.js';
 import type {
   ImmutableJsonValue,
@@ -48,6 +50,12 @@ export interface RecordApprovalRequest {
   readonly resolvedDateTimes?: Readonly<Record<string, ImmutableJsonValue>>;
   /** ONE-DOOR-1: the step the action also does, as this reader may know it. */
   readonly linkedSteps?: readonly ApprovalLinkedStep[];
+  /** STEPS-2: the figures the asker read, for the decision; shown to a reader
+   * only through `linkedSteps`, where they may read what is posted. */
+  readonly stepFigures?: readonly (StepFigures & {
+    readonly stepId: string;
+    readonly shown: string;
+  })[];
   readonly status: 'PENDING' | 'APPROVED' | 'DECLINED' | 'CONSUMED';
   readonly decidedBy: string | null;
   readonly decisionReason: string | null;
@@ -201,8 +209,12 @@ export function approvalFormOffered(
 
 /** What a list shown to a person carries for a record they may not read. */
 export function withoutHiddenValues(
-  request: RecordApprovalRequest,
+  asked: RecordApprovalRequest,
 ): RecordApprovalRequest {
+  // STEPS-2: a reader is told figures only step by step, where they may read
+  // what is posted (`approvalLinkedSteps`); never the asker's copy of them.
+  const { stepFigures, ...request } = asked;
+  void stepFigures;
   if (!request.valuesHidden) return request;
   const { reviewedLine, resolvedDateTimes, linkedSteps, ...rest } = request;
   void reviewedLine;
@@ -217,6 +229,9 @@ export interface RecordApprovalGateway {
     operationId: string,
     input: Readonly<Record<string, ImmutableJsonValue>>,
     companyId?: string | null,
+    /** STEPS-2: how the asker's own page reads what a list drafts, for the
+     * approver of an invoice the list issues; never anything that was sent. */
+    describe?: DescribeStepDraft,
   ): Promise<string>;
   worklist(view: RequestRuntimeView): Promise<readonly RecordApprovalRequest[]>;
   history(

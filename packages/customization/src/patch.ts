@@ -24,6 +24,7 @@ import {
 } from './open-item-posting.js';
 import { TemplateBindingPatchSchema } from './record-template-binding.js';
 import { BillingPlanSchema } from '../../canonical-model/src/billing.js';
+import { StepFieldValue } from '../../canonical-model/src/linked-step.js';
 import { MAXIMUM_LIFECYCLE_STATES } from '../../canonical-model/src/line-rows.js';
 import { MapViewRevisionSchema } from './map-revision.js';
 import { AddReportRevisionSchema } from './report-revision.js';
@@ -423,22 +424,38 @@ const addLinkedStep = z
     /** BOOKING-EDGES-1: after it, this record still has the linked one. */
     keeps: z.literal(true).optional(),
     whenRefused: z.literal('goOn').optional(),
+    /** STEPS-2 (a): the field the step sets, with the type's Edit operation. */
+    setField: StepFieldValue.optional(),
+    /**
+     * STEPS-2 (b), (c): the operation posts what an earlier step of this action
+     * makes: that step's operation; `link` is then that step's link.
+     */
+    madeBy: canonicalId.optional(),
     remove: z.literal(true).optional(),
     /** GREEN-TAG-1: the step (`operation`) opens this record instead of
      * doing a step on a linked one; `remove` with `operation` takes it off. */
     opens: OpenedRecordDefinition.optional(),
+    /** Taking off a step that sets a field: which field. */
+    fieldId: canonicalId.optional(),
   })
   .refine(
     (patch) =>
       patch.remove === true
         ? (patch.link === undefined || patch.operation !== undefined) &&
+          (patch.fieldId === undefined || patch.operation !== undefined) &&
+          (patch.madeBy === undefined || patch.operation !== undefined) &&
+          patch.setField === undefined &&
           patch.whenRefused === undefined &&
           patch.opens === undefined &&
           patch.keeps === undefined
         : patch.operation !== undefined &&
+          patch.fieldId === undefined &&
           // STEPS-1: a step without a link is one on the record itself.
           (patch.link === undefined || patch.opens === undefined) &&
           (patch.whenRefused === undefined || patch.opens === undefined) &&
+          // STEPS-2: a record that a step opens sets no field and posts nothing.
+          (patch.setField === undefined || patch.opens === undefined) &&
+          (patch.madeBy === undefined || patch.opens === undefined) &&
           // Only a step on a linked record can leave this one with it.
           (patch.keeps === undefined || patch.link !== undefined),
     {
