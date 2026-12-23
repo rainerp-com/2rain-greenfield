@@ -163,8 +163,8 @@
       "name": "merge-restored-after-stock-moved",
       "claim": "A duplicate whose stock moved cannot be restored, or its page and its book would say two things. The mutant restores it like any record.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "    documents.filter((document) => document.stockTransactionId !== null),\n",
-      "replacement": "    documents.filter((document) => document.stockTransactionId === ''),\n",
+      "original": "    (merged.stockTransactionId !== null ||\n",
+      "replacement": "    (merged.stockTransactionId === '' ||\n",
       "test": {
         "files": ["test/postgres/merge-stock.test.ts"]
       },
@@ -265,8 +265,8 @@
       "name": "merge-time-not-billed",
       "claim": "Time that a price rule would still charge keeps its record. The mutant takes every answer of the billing engine for billed.",
       "file": "packages/postgres-provider/src/record-merge.ts",
-      "original": "          cell?.status === 'charge' &&\n",
-      "replacement": "          (Date.now() > 0 || cell?.status !== 'charge') ||\n          cell?.status === 'charge' &&\n",
+      "original": "        if (why.length) open.push(",
+      "replacement": "        if (why.length && Date.now() < 0) open.push(",
       "test": {
         "files": ["test/postgres/charge-so-far-at-end.test.ts"]
       },
