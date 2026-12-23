@@ -431,6 +431,59 @@ test(
           },
         );
 
+        await t.test('what cannot be spread or stated is refused', async () => {
+          const [one, two] = [await stocked(), await stocked()];
+          const bill = await c.bill(1200);
+          const both = [one.line, two.line].join(',');
+          /** The plan after one fact is changed in a transaction never kept. */
+          const changed = (
+            sql: string,
+            values: readonly unknown[],
+            split: 'value' | 'quantity',
+          ) =>
+            p.scoped(async (db) => {
+              await db.query("SET LOCAL session_replication_role='replica'");
+              assert.equal((await db.query(sql, [...values])).rowCount, 1);
+              await c.plan(bill, { amount: '12', split, receipts: both }, db);
+              throw new Error('it was planned');
+            });
+          await assert.rejects(
+            changed(
+              "UPDATE platform.inventory_movement_facts SET base_unit_id='KG' WHERE movement_id=$1",
+              [one.line],
+              'quantity',
+            ),
+            /stockCost\.unitsDiffer/u,
+            'kilograms were added to pieces',
+          );
+          // Another movement of the item that never reached the books.
+          await p.take(one.item, '1');
+          await assert.rejects(
+            changed(
+              `DELETE FROM platform.stock_accounting_outcomes WHERE transaction_id=(
+                 SELECT transaction_id FROM platform.inventory_movement_facts WHERE item_id=$1 AND effect='issue')`,
+              [one.item],
+              'value',
+            ),
+            /stockCost\.notBooked/u,
+            'a movement outside the books was counted',
+          );
+          const free = await p.newItem();
+          await p.receive(free, [['10', '0']]);
+          const [line] = await c.received(free);
+          await assert.rejects(c.plan(bill, all(line!)), /stockCost\.noValue/u);
+          assert.equal(
+            (
+              await c.plan(bill, {
+                amount: '12',
+                split: 'quantity',
+                receipts: line!,
+              })
+            ).stocked,
+            '1200',
+          );
+        });
+
         await t.test('a book of ten thousand movements answers', async () => {
           const { line } = await stocked('100000');
           const bill = await c.bill(1200);

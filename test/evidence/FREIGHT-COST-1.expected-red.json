@@ -487,6 +487,40 @@
           "expected": "somebody without the right read the page"
         }
       ]
+    },
+    {
+      "name": "late-cost-units-differ",
+      "claim": "Pieces and kilograms are never added up to spread a cost.",
+      "file": "db/migrations/0248_stock_cost_additions.sql",
+      "original": "IF split='quantity' AND (SELECT count(DISTINCT u) FROM unnest(units) u)>1 THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/stock-cost-races.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-cost-races.test.ts",
+          "name": "what cannot be spread or stated is refused",
+          "expected": "it was planned|kilograms were added"
+        }
+      ]
+    },
+    {
+      "name": "late-cost-not-booked",
+      "claim": "A cost is not spread while a movement of the item is outside the books.",
+      "file": "db/migrations/0248_stock_cost_additions.sql",
+      "original": "(m.disposition<>'complete' OR o.disposition IS NULL",
+      "replacement": "(m.disposition<>'complete'",
+      "test": {
+        "files": ["test/postgres/stock-cost-races.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-cost-races.test.ts",
+          "name": "what cannot be spread or stated is refused",
+          "expected": "it was planned|outside the books"
+        }
+      ]
     }
   ]
 }
