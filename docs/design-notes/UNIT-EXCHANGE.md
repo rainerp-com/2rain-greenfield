@@ -1,6 +1,6 @@
 # Several booked units on one order, and exchanging one — design
 
-Status: DESIGNED (BOOKED-STOCK-1, part b). First slice built: the measurement below. No product code of this note is built yet. Critical when built: posting kernel, stock, money.
+Status: slices 1 and 2 of decision 2 are BUILT by UNIT-EXCHANGE-1 (`docs/execution/packets/UNIT-EXCHANGE-1.md`), as designed but for these: the exchange is a third choice of `addBookingSlotTasks`, not a new choices version, so a role that exists already takes it too; its right is given by name only; the other unit is posted first. Not built: decision 1 (several units on one order) and slice 3 (the same press also moves the unit that came back to a stage of its own). Critical: posting kernel, stock, money.
 
 ## What exists today (measured on PostgreSQL, `test/postgres/billing-exchange.test.ts`, 30.00 a day, seven days)
 | How the change of unit is recorded | Billed | Right? |
@@ -9,8 +9,8 @@ Status: DESIGNED (BOOKED-STOCK-1, part b). First slice built: the measurement be
 | Two records, returned and handed over at one stated instant | 150.00 + 90.00 = 240.00 | no hour is on both, but a started day is a day, so the day of the change is charged twice |
 
 - The engine's exchange (0059 `swap`) ends the first unit's use and starts the second's at one instant, inside one booking. Billing reads both legs as one engagement. **Nothing about billing has to change.**
-- No Customize form makes the step: `booking-slot.ts` mints hold, confirm, cancel, change dates, start and return only.
-- A unit that is also stock refuses it (`booking.stockLinkedRole`, 0221), because it would change who holds the unit without moving stock.
+- (Before UNIT-EXCHANGE-1.) No Customize form makes the step: `booking-slot.ts` mints hold, confirm, cancel, change dates, start and return only.
+- (Before UNIT-EXCHANGE-1.) A unit that is also stock refuses it (`booking.stockLinkedRole`, 0221), because it would change who holds the unit without moving stock.
 - One record has one hand-over per role where time is billed (`booking.possessionAlreadyRecorded`), so billing never guesses which rental a charge is for.
 
 ## Decision 1: several units = one record for each unit, linked to the order

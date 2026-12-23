@@ -48,6 +48,10 @@ import {
 } from '../../../packages/customization/src/move-kind.js';
 import { MOVE_KIND_SENTENCES } from '../../../packages/customization/src/apply/move-meaning.js';
 import {
+  LOCKED_STAGE_HINT,
+  LOCKED_STAGE_LABEL,
+} from '../../../packages/customization/src/locked-stages.js';
+import {
   LINE_STOCK_ROLE_WORDS,
   draftLineStockEdit,
   lineStockEditSentences,
@@ -82,6 +86,11 @@ import {
   slotStockSentence,
   type SlotStockTarget,
 } from '../../../packages/customization/src/booking-slot-stock.js';
+import {
+  draftSlotExchange,
+  slotExchangeSentence,
+  type SlotExchangeTarget,
+} from '../../../packages/customization/src/booking-slot-exchange.js';
 import {
   SUGGESTED_WORK_LOG_CHOICES,
   workLogIds,
@@ -263,6 +272,7 @@ interface CustomizationTargets {
   readonly documentGenerations?: ServiceTargets['documentGenerations'];
   readonly bookingSlotTasks?: ServiceTargets['bookingSlotTasks'];
   readonly bookingSlotStock?: ServiceTargets['bookingSlotStock'];
+  readonly bookingSlotExchange?: ServiceTargets['bookingSlotExchange'];
   readonly bookableResources?: ServiceTargets['bookableResources'];
   readonly bookingOwners?: ServiceTargets['bookingOwners'];
   readonly workLogs?: ServiceTargets['workLogs'];
@@ -1295,6 +1305,27 @@ export async function renderCustomizeScreen(
             ),
           );
         }
+        if (
+          submission.kind === 'addBookingSlotTasks' &&
+          submission.exchangeAction
+        )
+          return drafted(
+            await service.draft(
+              draftSlotExchange(
+                (await loadTargets()).bookingSlotExchange ?? [],
+                {
+                  action:
+                    submission.exchangeAction === 'stopExchange'
+                      ? 'stopExchange'
+                      : 'allowExchange',
+                  slotId: String(submission.slotId ?? ''),
+                },
+              ),
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
         if (submission.kind === 'addBookingSlotTasks') {
           const targets = (await loadTargets()).bookingSlotTasks ?? [];
           return drafted(
@@ -2117,6 +2148,7 @@ function overviewGroups(
         bookingRoleForm(targets),
         bookingSlotTasksForms(targets.bookingSlotTasks ?? []),
         bookingSlotStockForms(targets.bookingSlotStock ?? []),
+        bookingSlotExchangeForms(targets.bookingSlotExchange ?? []),
         bookingStatesForms(targets.bookingStates ?? []),
         resourcePlanForms(targets.bookingRules?.blocks ?? []),
         metricPicker(targets),
@@ -2345,13 +2377,13 @@ function recordTypeDetails(
   }).join('');
   const states = Array.from({ length: 8 }, (_, index) => {
     const n = index + 1;
-    return `<div><label>State ${n} name <input name="state_${n}_label"></label><label>Meaning <select name="state_${n}_role"><option value="">Neutral</option><option value="inProgress">In progress</option><option value="success">Success</option><option value="attention">Needs attention</option><option value="blocked">Blocked</option></select></label></div>`;
+    return `<div><label>State ${n} name <input name="state_${n}_label"></label><label>Meaning <select name="state_${n}_role"><option value="">Neutral</option><option value="inProgress">In progress</option><option value="success">Success</option><option value="attention">Needs attention</option><option value="blocked">Blocked</option></select></label><label><input type="checkbox" name="state_${n}_locked" value="1"> ${escapeHtml(LOCKED_STAGE_LABEL)}</label></div>`;
   }).join('');
   const actions = Array.from({ length: 12 }, (_, index) => {
     const n = index + 1;
     return `<div><label>Action ${n} name <input name="transition_${n}_label"></label><label>From <input name="transition_${n}_from"></label><label>To <input name="transition_${n}_to"></label><label><input type="checkbox" name="transition_${n}_cancels" value="1"> This move cancels the record</label></div>`;
   }).join('');
-  return `<details><summary>Line table</summary><p class="hint" data-phase-as-record>Lines cannot have their own lines. Work with its own stages, people, hours or materials (phases, visits, tasks) is its own record type: add it with this form and give it a link to its parent (Project), then put its materials here as its line table.</p><label>Table name <input name="lines_label"></label>${linkTargets ? '<label>Price lines from the catalog <input name="priced_quantity" placeholder="Quantity label, e.g. Hours" maxlength="80"></label><p>For a company-owned record, enter a quantity label to add customer and item pickers, currency, pricing date and automatic unit prices. Customer, currency and pricing date stay fixed after saving. Leave blank for ordinary lines.</p>' : ''}${fieldRows('line')}</details>${linkTargets?.length ? `<details><summary>Links</summary>${links}</details>` : ''}<details><summary>States and actions</summary><label>Initial state <input name="initial"></label>${states}<p class="hint" data-move-cancels>${escapeHtml(MOVE_KIND_SENTENCES.cancels)} Tick it only when the move really means that; an action named Cancel, Void, Withdraw or Abandon is not marked for you, and the review suggests it.</p>${actions}</details>`;
+  return `<details><summary>Line table</summary><p class="hint" data-phase-as-record>Lines cannot have their own lines. Work with its own stages, people, hours or materials (phases, visits, tasks) is its own record type: add it with this form and give it a link to its parent (Project), then put its materials here as its line table.</p><label>Table name <input name="lines_label"></label>${linkTargets ? '<label>Price lines from the catalog <input name="priced_quantity" placeholder="Quantity label, e.g. Hours" maxlength="80"></label><p>For a company-owned record, enter a quantity label to add customer and item pickers, currency, pricing date and automatic unit prices. Customer, currency and pricing date stay fixed after saving. Leave blank for ordinary lines.</p>' : ''}${fieldRows('line')}</details>${linkTargets?.length ? `<details><summary>Links</summary>${links}</details>` : ''}<details><summary>States and actions</summary><label>Initial state <input name="initial"></label>${states}<p class="hint" data-locked-stage>${escapeHtml(LOCKED_STAGE_HINT)}</p><p class="hint" data-move-cancels>${escapeHtml(MOVE_KIND_SENTENCES.cancels)} Tick it only when the move really means that; an action named Cancel, Void, Withdraw or Abandon is not marked for you, and the review suggests it.</p>${actions}</details>`;
 }
 
 function journalCostObjectForms(targets: CustomizationTargets): string {
@@ -3334,8 +3366,13 @@ export function patchFromForm(
       const states = Array.from({ length: 8 }, (_, index) => {
         const key = `state_${index + 1}`;
         const role = value(`${key}_role`);
-        return { label: value(`${key}_label`), ...(role ? { role } : {}) };
-      }).filter((entry) => entry.label || entry.role);
+        const locked = ['1', 'on'].includes(value(`${key}_locked`));
+        return {
+          label: value(`${key}_label`),
+          ...(role ? { role } : {}),
+          ...(locked && { locked: true as const }),
+        };
+      }).filter((entry) => entry.label || entry.role || entry.locked);
       const transitions = Array.from({ length: 12 }, (_, index) => {
         const key = `transition_${index + 1}`;
         // MOVE-KIND-1: only the owner's tick says a move cancels.
@@ -3773,6 +3810,10 @@ function describe(patch: PatchSummary): string {
       return 'Booking role: adds Hold, Confirm and Cancel';
     case 'addBookingSlotTasks': {
       const { choices } = patch as { choices?: object };
+      if (choices && 'exchange' in choices)
+        return choices.exchange
+          ? 'The booked record can be exchanged for another'
+          : 'The booked record can no longer be exchanged';
       return choices && 'stock' in choices
         ? choices.stock
           ? 'Hand over and Return move stock'
@@ -6215,6 +6256,39 @@ function bookingSlotStockForms(targets: readonly SlotStockTarget[]): string {
         ? `<form method="post"><fieldset class="panel"><legend>Stop moving stock with ${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}</legend><p>Hand over and Return stay, and move no stock. This cannot go live while a ${escapeHtml(t.resourceLabel)} is handed over: return it first.</p>${head}<input type="hidden" name="stockAction" value="unlinkStock"><button>Review removal</button></fieldset></form>`
         : '';
       return link + stop;
+    })
+    .join('');
+}
+
+/** UNIT-EXCHANGE-1: whether a tracked role's booked record can be exchanged. */
+function bookingSlotExchangeForms(
+  targets: readonly SlotExchangeTarget[],
+): string {
+  return targets
+    .map((t) => {
+      const name = `${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}`;
+      const form = (
+        action: string,
+        legend: string,
+        words: string,
+        button: string,
+      ) =>
+        `<form method="post"><fieldset class="panel"><legend>${legend}</legend><p>${escapeHtml(words)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}"><input type="hidden" name="exchangeAction" value="${action}"><button>${button}</button></fieldset></form>`;
+      if (t.allowed)
+        return form(
+          'stopExchange',
+          `Stop exchanging ${name}`,
+          `The Exchange button goes. A ${t.resourceLabel} that is out stays out, and its Return works as before.`,
+          'Review removal',
+        );
+      return t.problem
+        ? `<fieldset class="panel"><legend>Exchange ${name}</legend><p>${escapeHtml(t.problem)}</p></fieldset>`
+        : form(
+            'allowExchange',
+            `Exchange ${name}`,
+            slotExchangeSentence(t),
+            'Review exchange',
+          );
     })
     .join('');
 }

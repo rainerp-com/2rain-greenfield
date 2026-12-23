@@ -132,8 +132,8 @@
       "name": "tio-rental-billed-from-agreed-start",
       "file": "packages/domain/src/billing/arrears.ts",
       "claim": "A rental is billed from the hand-over, not from the agreed start: a unit agreed from day nine and collected on day seven would cost four days (CAD 400.00) instead of two (CAD 200.00).",
-      "original": "        use,\n        plan.serviceUnit,",
-      "replacement": "        { ...use, snapshot: { ...use.snapshot, engagements: use.snapshot.engagements.map((e) => ({ ...e, legs: e.legs.map((l) => ({ ...l, start: evidence.anchor })) })) } },\n        plan.serviceUnit,",
+      "original": "        use,\n        plan.serviceUnit,\n        advance.length",
+      "replacement": "        { ...use, snapshot: { ...use.snapshot, engagements: use.snapshot.engagements.map((e) => ({ ...e, legs: e.legs.map((l) => ({ ...l, start: evidence.anchor })) })) } },\n        plan.serviceUnit,\n        advance.length",
       "test": {
         "files": ["test/postgres/three-in-one-rates.test.ts"],
         "namePattern": "a short rental is billed for the time the unit was out at the cheapest rate"

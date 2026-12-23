@@ -6,6 +6,7 @@ import inputs from '../../canonical-model/src/stock-cost-inputs.json' with { typ
 import {
   stockDocumentMembers,
   stockReceiveMembers,
+  stockSendBackMembers,
 } from '../../canonical-model/src/inventory-document-posting.js';
 import {
   canonicalizeAndHash,
@@ -104,6 +105,15 @@ const partReturnAccess = {
 } as const;
 export const DOCUMENT_PART_RETURN_DEPENDENCY_ROOT =
   canonicalizeAndHash(partReturnAccess).contentHash;
+
+const sendBackAccess = {
+  extends: DOCUMENT_PART_RETURN_DEPENDENCY_ROOT,
+  version: 12,
+  read: [...partReturnAccess.read, 'arrivalLines', 'sentBackToDate'],
+  write: [...partReturnAccess.write, 'supplierReturnLineage'],
+} as const;
+export const DOCUMENT_SEND_BACK_DEPENDENCY_ROOT =
+  canonicalizeAndHash(sendBackAccess).contentHash;
 
 export function costReads(revision: VersionedNormalizedApplicationPackage) {
   const lines = orderStockLines(revision);
@@ -245,28 +255,55 @@ export function documentStockDependencies(
             ].map((entityId) => unitRead(revision, entityId)),
           },
         ];
+      const operationOf = (id: string) =>
+        revision.operations.find((o) => o.operationId === id);
+      const blockOf = (id: string) => {
+        const found = operationOf(id);
+        const parsed =
+          found &&
+          'documentPosting' in found &&
+          DocumentPostingBinding.safeParse(found.documentPosting);
+        return parsed && parsed.success && 'effect' in parsed.data
+          ? parsed.data
+          : undefined;
+      };
       const original =
-        b.effect === 'return' &&
-        revision.operations.find((o) => o.operationId === b.issueOperation);
-      const parsed =
-        original &&
-        'documentPosting' in original &&
-        DocumentPostingBinding.safeParse(original.documentPosting);
+        b.effect === 'return'
+          ? operationOf(b.issueOperation)
+          : b.effect === 'sendBack'
+            ? operationOf(b.receiveOperation)
+            : b.effect === 'takeBack'
+              ? operationOf(b.sendBackOperation)
+              : undefined;
+      // SUPPLIER-CREDIT-1: goods come in again out of a return, whose own lines
+      // are lines of an arrival: both documents are read.
+      const named = original && blockOf(original.operationId);
       const issue =
-        b.effect !== 'return'
+        b.effect === 'issue' || b.effect === 'receive'
           ? b
-          : parsed &&
-              parsed.success &&
-              'effect' in parsed.data &&
-              parsed.data.effect === 'issue'
-            ? parsed.data
-            : null;
-      if (!issue) return [];
+          : named?.effect === 'sendBack' && b.effect === 'takeBack'
+            ? blockOf(named.receiveOperation)
+            : named;
+      if (
+        !issue ||
+        (issue.effect !== 'issue' && issue.effect !== 'receive') ||
+        (b.effect === 'return' && issue.effect !== 'issue') ||
+        ((b.effect === 'sendBack' || b.effect === 'takeBack') &&
+          issue.effect !== 'receive')
+      )
+        return [];
       const targets = new Set([
         b.header.entity,
         issue.header.entity,
         relation(issue.lines.relation)?.sourceEntity.targetId,
-        ...(b.effect === 'return' && 'lines' in b ? [b.lines.entity] : []),
+        ...((b.effect === 'return' && 'lines' in b) ||
+        b.effect === 'sendBack' ||
+        b.effect === 'takeBack'
+          ? [b.lines.entity]
+          : []),
+        ...(b.effect === 'takeBack' && named?.effect === 'sendBack'
+          ? [named.header.entity, named.lines.entity]
+          : []),
         ...[issue.roles.item, issue.roles.location, issue.roles.costObject].map(
           (id) => relation(id)?.targetEntity.targetId,
         ),
@@ -282,7 +319,7 @@ export function documentStockDependencies(
             (entityId !== b.header.entity ||
               q.queryId === operation.readBack.targetId) &&
             (!original ||
-              entityId !== issue.header.entity ||
+              entityId !== (named?.header.entity ?? issue.header.entity) ||
               q.queryId === original.readBack.targetId),
         );
         const permission =
@@ -334,7 +371,9 @@ export function documentStockDependencies(
   const partReturn = operations.some(
     (o) => o.block.bindingVersion === STOCK_PART_RETURN_BINDING_VERSION,
   );
+  const sendBack = operations.some((o) => o.block.effect === 'sendBack');
   if (
+    sendBack ||
     partReturn ||
     operations.some(
       (o) => o.block.bindingVersion === STOCK_TRANSFER_BINDING_VERSION,
@@ -344,19 +383,26 @@ export function documentStockDependencies(
     const m = inputs.sources.movements;
     // The transfer uses the movement's own transfer member. A receive in the
     // same release keeps its fresh member; without one none is added.
-    const members = operations.some((o) => o.block.effect === 'receive')
-      ? stockReceiveMembers(ns)
-      : stockDocumentMembers(ns);
+    const members = sendBack
+      ? stockSendBackMembers(ns)
+      : operations.some((o) => o.block.effect === 'receive')
+        ? stockReceiveMembers(ns)
+        : stockDocumentMembers(ns);
     return {
-      ...(partReturn
+      ...(sendBack
         ? {
-            ...partReturnAccess,
-            dependencySetRoot: DOCUMENT_PART_RETURN_DEPENDENCY_ROOT,
+            ...sendBackAccess,
+            dependencySetRoot: DOCUMENT_SEND_BACK_DEPENDENCY_ROOT,
           }
-        : {
-            ...transferAccess,
-            dependencySetRoot: DOCUMENT_TRANSFER_DEPENDENCY_ROOT,
-          }),
+        : partReturn
+          ? {
+              ...partReturnAccess,
+              dependencySetRoot: DOCUMENT_PART_RETURN_DEPENDENCY_ROOT,
+            }
+          : {
+              ...transferAccess,
+              dependencySetRoot: DOCUMENT_TRANSFER_DEPENDENCY_ROOT,
+            }),
       members: {
         ...members,
         reversalField: ns + ':field.' + m.family + '_' + m.fields.reversal,

@@ -9,6 +9,7 @@ export * from './linked-document-draft.js';
 export * from './stocked-booking-draft.js';
 export * from './booked-record-draft.js';
 export * from './record-additions.js';
+export * from './supplier-return-draft.js';
 export * from './starter.js';
 export * from './rate-price-words.js';
 export {
@@ -113,6 +114,15 @@ export {
   slotStockTargets,
   type SlotStockTarget,
 } from './booking-slot-stock.js';
+export {
+  SLOT_EXCHANGE_SENTENCES,
+  draftSlotExchange,
+  slotExchangeIds,
+  slotExchangeRevision,
+  slotExchangeSentence,
+  slotExchangeTargets,
+  type SlotExchangeTarget,
+} from './booking-slot-exchange.js';
 export {
   BOOKING_SLOT_REFUSALS,
   availabilityIds,
