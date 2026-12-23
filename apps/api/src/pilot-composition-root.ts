@@ -65,7 +65,10 @@ import { hostedCardGateway } from '../../../packages/postgres-provider/src/hoste
 import { hostedCardProvider } from '../../../packages/postgres-provider/src/hosted-card-provider.js';
 import { ObservabilityMetrics } from '../../../packages/observability/src/index.js';
 import { SYSTEM_EXECUTION_PRINCIPAL } from '../../../packages/platform-runtime/src/index.js';
-import { AuthenticatedRequestEntryAdapter } from '../../../packages/runtime/src/request-context.js';
+import {
+  AuthenticatedRequestEntryAdapter,
+  type TrustedRequestContext,
+} from '../../../packages/runtime/src/request-context.js';
 import { AuthenticatedRequestRuntimeEntryAdapter } from '../../../packages/runtime/src/request-runtime-view.js';
 import {
   composeServingGateways,
@@ -159,7 +162,9 @@ export async function createPilotApplication(options: {
   customize?: StaffCustomizeSource & {
     readonly describes?: boolean;
     /** Which kinds are open; absent, `openReviewKinds`. */
-    readonly openKinds?: () => Promise<OpenReviewKinds>;
+    readonly openKinds?: (
+      person: TrustedRequestContext,
+    ) => Promise<OpenReviewKinds>;
   };
   identityCa?: Buffer;
   contactEntry?: boolean;

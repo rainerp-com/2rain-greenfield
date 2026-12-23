@@ -31,6 +31,7 @@ import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '../../../packages/runtime/src/request-runtime-view.js';
+import type { TrustedRequestContext } from '../../../packages/runtime/src/request-context.js';
 import type { SemanticQueryGateway } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import type { StaffDrafting } from './staff-drafting.js';
 import { check } from './staff-protocol.js';
@@ -102,7 +103,9 @@ export interface OpenReviewKinds {
  * so no kind may be a member of a set here. SIGNIN-KINDS-1 replaces the body
  * of this function with its table and nothing else on the page changes.
  */
-export function openReviewKinds(): Promise<OpenReviewKinds> {
+export function openReviewKinds(
+  _person?: TrustedRequestContext,
+): Promise<OpenReviewKinds> {
   const alone = (channel: string) =>
     (STAFF_REVIEWABLE[channel] ?? []).filter((kind) => kind !== 'changeSet');
   return Promise.resolve({
@@ -294,7 +297,10 @@ export function staffCustomize(
     readonly key: Buffer;
     /** Absent, "Describe a change" is not offered and nothing is sent. */
     readonly describe?: () => Promise<DraftingModel>;
-    readonly openKinds?: () => Promise<OpenReviewKinds>;
+    /** Absent, `openReviewKinds`. Asked once per request, for its person. */
+    readonly openKinds?: (
+      person: TrustedRequestContext,
+    ) => Promise<OpenReviewKinds>;
   },
 ) {
   return async (
@@ -358,7 +364,7 @@ export function staffCustomize(
       };
     });
     if (!read) return null;
-    const open = await (options.openKinds ?? openReviewKinds)();
+    const open = await (options.openKinds ?? openReviewKinds)(person);
     const generation = {
       policyEpoch: read.policyEpoch,
       pointerId: view.pointer.pointerId,
