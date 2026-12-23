@@ -357,9 +357,10 @@
       "claim": "The stock engine joins the transaction of the list. The mutant lets it commit by itself; the parts are gone although the last step was refused.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
       "original": "      if (joined) return;\n      committing = true;",
-      "replacement": "      if (joined?.after) return;\n      committing = true;",
+      "replacement": "      if (\n        joined &&\n        (await import('./record-writer-transaction.js')).recordWriterAttempt(\n          this.pool,\n          context,\n        )?.mode !== 'commit'\n      )\n        return;\n      committing = true;",
       "test": {
-        "files": ["test/postgres/step-posting.test.ts"]
+        "files": ["test/postgres/step-posting.test.ts"],
+        "namePattern": "^(?:P4:\\ without\\ the\\ right\\ to\\ issue\\ nothing\\ is\\ taken\\ or\\ drafted,\\ the\\ review\\ says\\ so,\\ and\\ no\\ number\\ is\\ lost)$"
       },
       "kills": [
         {
