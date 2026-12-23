@@ -38,7 +38,7 @@ Their words are stored on the line. Nothing in this range writes an issued line.
 2. A period that is drafted again with another end is quoted as "taken off", though a new line stands for it. The words are quoted, so nothing is lost.
 3. Listed and still true: words of a line taken off by hand are gone unsaid; "007" and "7" are the same when words are kept.
 
-## 5. Join notes (trial merges with RETURN-CREDIT-1 c3f93c66d, which holds most of BATCH-260, and with PART-FOR-JOB-1 9a92a6bd8)
+## 5. Join notes (trial merges with RETURN-CREDIT-1 c3f93c66d, which holds most of BATCH-260, and with PART-FOR-JOB-1 2c129ea17)
 **New, in no note yet**
 - **The stage's own kind is not enough at one place.** `#suppliedFence` first compares the source's revision and only in a second loop asks the stage (`hold`). For Bill lines the source is the order's line, so the stage is found in the second loop. For Collect the source is the record itself: a stage move raises its revision, and the first loop has already said "changed ... use the button again". Ask the hold before `source` for the same record. The refusal also stops at the first bad line: to let `edited`, `removed` and `header` speak first on the whole draft, go through all lines before choosing.
 - **The old migration stays beside the new one.** Git reports rename against rename and leaves both `0255_supplied_quantity_claims.sql` and `0260_...`. Delete 0255. They are no longer equal: 0260 returns `credits` where this branch's 0255 returns `credited_unmeasured`, and the merged code reads only `credits`.
@@ -48,7 +48,7 @@ Their words are stored on the line. Nothing in this range writes an issued line.
 **In the notes, checked against the merged code**
 - `suppliedLineStates` in `asDrafted` (`unbilled-lines-read.ts`) has no `claims`: git is silent, the typecheck is not. Pass `suppliedClaims(view, drafted)`. An empty stand-in compiles, and then every corrected line counts as no longer as drafted: Cancel, the list of unbilled lines and the words before Issue would be wrong.
 - `surface-runtime.ts`: still true. The branch on `openItem.lineSourceChanged` answers with `stoppedOfDraft` and never shows `error.sentence`. Sentence first, then only the words on stage and cancellation. `session.ts` gives the assistant only this packet's sentence.
-- `covered.add` is `unitId` in all three places on RETURN-CREDIT-1's tip: done. A line withdrawn from a cancelled order quotes its words as gone: right.
+- `covered.add` is `unitId` in all four places on RETURN-CREDIT-1's tip: done. A line withdrawn from a cancelled order quotes its words as gone: right.
 - `billing-generate.ts`: keep `replacedCharge` and `chargesFromHandOver`. `open-item-capability-executor.ts`: keep `told`, then this branch's `const mutation = new PostgresTrustService(` without `await`.
 - `lineBillingMember` takes an object `{ total, states }` now: add `words` to it; the taken button passes none. The same clash in `lineBillingDiscounts`, `ai-draft.ts` and `ai-draft-kinds.ts`: `whenStates` AND `billWords`.
 - `g16-linked-reads-s2.test.ts` names files by place: keep both blocks and correct the numbers.
