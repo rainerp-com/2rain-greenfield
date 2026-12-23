@@ -102,7 +102,7 @@ test('what a repair still waits for is told in figures and names only to who may
 
 test('how many people are clocked in is told only to who may read the time', async () => {
   const w = await shared();
-  const { job, unit } = w.TYPES;
+  const { job } = w.TYPES;
   const make = await w.setting('L2');
   const loader = (await make.unit('Loader L2')).recordId;
   const repair = (await make.job('Job L2', loader)).recordId;
