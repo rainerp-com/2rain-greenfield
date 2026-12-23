@@ -228,7 +228,10 @@ test('a lease that runs out in the middle carries no write, and three are the mo
     await w.drain(again);
     const last = (await w.items(scheduleId)).at(-1)!;
     assert.equal(last.state, 'failed');
-    assert.equal(last.reason, 'It was tried three times and never finished.');
+    assert.equal(
+      last.reason,
+      'It was tried three times and never finished. It may have been done all the same: look at the record before you do it by hand.',
+    );
   }));
 
 test('500 records with 3 failing: the other 497 are done, and each failure says why', () =>
@@ -706,7 +709,7 @@ test('a finished item never moves, and the table is out of every login’s reach
       `SELECT p.proname AS name, string_agg(r.rolname, ',' ORDER BY r.rolname) AS to
          FROM pg_proc p JOIN pg_roles r ON r.rolname LIKE 'north_star_%' AND NOT r.rolsuper AND has_function_privilege(r.oid,p.oid,'EXECUTE')
         WHERE p.pronamespace IN ('platform'::regnamespace,'north_star_internal'::regnamespace)
-          AND (p.proname LIKE 'daily\\_%' OR p.proname IN ('standing_work_leased','standing_occurrence_leased','standing_step_guard','standing_write_recorded'))
+          AND (p.proname LIKE 'daily\\_%' OR p.proname IN ('standing_work_leased','standing_occurrence_leased','standing_step_guard','standing_receipt_guard','standing_write_recorded'))
         GROUP BY p.proname ORDER BY 1`,
     );
     assert.deepEqual(
@@ -720,6 +723,7 @@ test('a finished item never moves, and the table is out of every login’s reach
         'daily_items_list',
         'daily_items_signed_in_store',
         'daily_run_lapse',
+        'daily_run_rest',
       ].map((name) => ({ name, to: 'north_star_workflow_worker' })),
     );
   }));
@@ -738,15 +742,20 @@ test('another item’s lease, a stale token and an unleased item carry nothing',
       { ...first, leaseToken: randomUUID() },
       { ...first, itemId: waiting.item },
     ])
-      assert.equal(await dailyWorkIdentity(w.worker, wrong), null);
+      assert.equal(
+        await dailyWorkIdentity(w.worker, wrong),
+        null,
+        'only the current token of a leased item names anybody',
+      );
     assert.equal(
       await port.finish(
         { ...first, leaseToken: randomUUID() },
         { state: 'done', reason: null, result: null },
       ),
-      false,
+      null,
+      'a stale token cannot say how an item ended',
     );
-    assert.equal(await port.lapse(first), null, 'its authority stands');
+    assert.equal(await port.lapse(first, false), null, 'its authority stands');
     // The stop a pause leaves behind is taken away: its state alone refuses too.
     const move = (sql: string) => w.admin.query(sql, [scheduleId]);
     await w.admin.query(
@@ -783,7 +792,7 @@ test('another item’s lease, a stale token and an unleased item carry nothing',
       'a newer yes does not carry an older item',
     );
     assert.equal(await dailyWorkIdentity(w.worker, first), null);
-    assert.equal(await port.lapse(first), 'replaced');
+    assert.equal(await port.lapse(first, false), 'replaced');
     assert.deepEqual(await w.tally(scheduleId), { stopped: 2 });
     assert.equal(
       await w.scheduleState(scheduleId),

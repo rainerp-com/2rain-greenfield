@@ -12,6 +12,10 @@
 --      right, or an owner's Stop, stops the items and pauses that one schedule.
 --
 -- Nothing here is switched on: no kind of work is registered and no host runs one.
+--   4. A run keeps its place in a long list. An item keeps its request and the key it
+--      is sent under, so no item is called failed or stopped before the receipt of
+--      that request was looked for.
+--
 -- The table has no grants. Only the worker login may execute the functions below.
 -- Lock order: 0245's (policy epoch, account, authority, schedule, work). A claim
 -- skips what another transaction holds, so it never waits.
@@ -31,6 +35,8 @@ CREATE TABLE platform.daily_items (
   reason text CHECK (length(reason) BETWEEN 1 AND 500),
   -- The operation's input as first tried; a retry sends the same bytes.
   request jsonb CHECK (octet_length(request::text) <= 65536),
+  -- The key that input is sent under; the receipt of a lost answer is found by it.
+  request_key uuid,
   result jsonb CHECK (jsonb_typeof(result) = 'object' AND octet_length(result::text) <= 4096),
   attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
   lease_token uuid, lease_until timestamptz,
@@ -44,6 +50,7 @@ CREATE TABLE platform.daily_items (
     REFERENCES platform.schedules (tenant_id, environment_id, company_id, schedule_id),
   FOREIGN KEY (tenant_id, environment_id, schedule_id, occurrence_key) REFERENCES platform.schedule_occurrences,
   FOREIGN KEY (tenant_id, environment_id, authority_id) REFERENCES platform.standing_authorities,
+  CONSTRAINT daily_items_request CHECK ((request IS NULL) = (request_key IS NULL)),
   CONSTRAINT daily_items_lease CHECK ((state = 'claimed') = (lease_token IS NOT NULL AND lease_until IS NOT NULL)),
   CONSTRAINT daily_items_finished CHECK ((state IN ('done','nothing','failed','stopped')) = (finished_at IS NOT NULL)),
   CONSTRAINT daily_items_reason CHECK (state NOT IN ('nothing','failed','stopped') OR reason IS NOT NULL)
@@ -60,14 +67,35 @@ ALTER TABLE platform.daily_items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform.daily_items FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON platform.daily_items FROM PUBLIC, north_star_runtime, north_star_workflow_worker;
 
+-- How far a run has looked and how many of its records were listed before. Kept with
+-- the page it belongs to, so a run goes on from there whoever carries it on.
+ALTER TABLE platform.schedule_occurrences
+  ADD COLUMN list_progress jsonb CHECK (jsonb_typeof(list_progress) = 'object' AND octet_length(list_progress::text) <= 200);
+
+-- The accepted write of this very item, if there is one: its step, its key, its own
+-- executor. Null when there is none.
+CREATE FUNCTION north_star_internal.daily_item_receipt(i platform.daily_items) RETURNS jsonb
+LANGUAGE sql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT jsonb_strip_nulls(jsonb_build_object('recordId', r.mutation_result->>'recordId', 'invocationId', r.invocation_id))
+    FROM platform.semantic_operation_receipts r JOIN platform.standing_authorities a
+      ON (a.tenant_id, a.environment_id, a.authority_id) = (r.tenant_id, r.environment_id, i.authority_id)
+    WHERE (r.tenant_id, r.environment_id, r.action_id, r.idempotency_key) = (i.tenant_id, i.environment_id, i.step, i.request_key)
+      AND r.principal_id = coalesce(a.robot_principal_id, a.ai_principal_id)
+$$;
+
+-- Every ending passes here. The write holds the item FOR SHARE until it commits
+-- (`standing_work_leased`), so an ending waits for it and then sees its receipt.
 CREATE FUNCTION north_star_internal.daily_item_final() RETURNS trigger
-LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ DECLARE receipt jsonb; BEGIN
   IF OLD.state IN ('done','nothing','failed','stopped') THEN RAISE EXCEPTION 'daily.itemFinal'; END IF;
-  IF to_jsonb(NEW) - '{state,reason,request,result,attempts,lease_token,lease_until,stop_on_expiry,finished_at}'::text[]
-      IS DISTINCT FROM to_jsonb(OLD) - '{state,reason,request,result,attempts,lease_token,lease_until,stop_on_expiry,finished_at}'::text[]
-    OR (OLD.request IS NOT NULL AND NEW.request IS DISTINCT FROM OLD.request)
+  IF to_jsonb(NEW) - '{state,reason,request,request_key,result,attempts,lease_token,lease_until,stop_on_expiry,finished_at}'::text[]
+      IS DISTINCT FROM to_jsonb(OLD) - '{state,reason,request,request_key,result,attempts,lease_token,lease_until,stop_on_expiry,finished_at}'::text[]
+    OR (OLD.request IS NOT NULL AND (NEW.request, NEW.request_key) IS DISTINCT FROM (OLD.request, OLD.request_key))
     OR (OLD.stop_on_expiry IS NOT NULL AND NEW.stop_on_expiry IS DISTINCT FROM OLD.stop_on_expiry)
     THEN RAISE EXCEPTION 'daily.itemFixed'; END IF;
+  IF NEW.state IN ('nothing','failed','stopped') AND NEW.request_key IS NOT NULL THEN
+    receipt := north_star_internal.daily_item_receipt(NEW);
+    IF receipt IS NOT NULL THEN NEW.state := 'done'; NEW.reason := NULL; NEW.result := receipt; END IF; END IF;
   RETURN NEW; END $$;
 CREATE TRIGGER daily_items_final BEFORE UPDATE ON platform.daily_items
   FOR EACH ROW EXECUTE FUNCTION north_star_internal.daily_item_final();
@@ -113,6 +141,19 @@ CREATE TRIGGER standing_step_guard BEFORE INSERT ON platform.trust_action_invoca
   WHEN (NEW.outcome = 'SUCCEEDED' AND current_setting('north_star.standing_work', true) LIKE 'item:%')
   EXECUTE FUNCTION north_star_internal.standing_step_guard();
 
+-- The receipt of an item's write carries the item's own key: one lease is one accepted
+-- request, the one kept on the row, which names no other record.
+CREATE FUNCTION north_star_internal.standing_receipt_guard() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  IF NOT EXISTS (SELECT FROM platform.daily_items i
+      WHERE (i.tenant_id, i.environment_id, i.step, i.request_key) = (NEW.tenant_id, NEW.environment_id, NEW.action_id, NEW.idempotency_key)
+      AND i.item_id::text = substr(current_setting('north_star.standing_work', true), 6))
+    THEN RAISE EXCEPTION 'standing.otherRequest'; END IF;
+  RETURN NEW; END $$;
+CREATE TRIGGER standing_receipt_guard BEFORE INSERT ON platform.semantic_operation_receipts FOR EACH ROW
+  WHEN (current_setting('north_star.standing_work', true) LIKE 'item:%')
+  EXECUTE FUNCTION north_star_internal.standing_receipt_guard();
+
 -- A run's transaction that holds an accepted write's audit row says so, for the check
 -- at its commit (request-context.ts). The setting is the transaction's own: it goes
 -- when the row goes, a savepoint taken back included.
@@ -137,6 +178,12 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
     WHEN 'paused' THEN 'the schedule was paused.'
     WHEN 'ended' THEN 'the schedule was ended.'
     ELSE 'the schedule was suspended.' END
+$$;
+
+-- What an ending says when a request was sent and no answer to it is known.
+CREATE FUNCTION north_star_internal.daily_unsure(words text, unsure boolean) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT words || CASE WHEN unsure THEN ' It may have been done all the same: look at the record before you do it by hand.' ELSE '' END
 $$;
 
 -- BILL-RUN read, change 15: what waits is stopped now. Work under way may still say
@@ -191,13 +238,15 @@ DECLARE s platform.schedules; a platform.standing_authorities; code text; BEGIN
   RETURN code; END $$;
 
 -- Worker: list records under the leased run. A record already listed today, or still
--- unfinished from another day, is counted and left alone. `last` lets a run that was
--- cut off go on where it stood; an empty list asks only that.
-CREATE FUNCTION platform.daily_items_list(c uuid, schedule uuid, key date, token uuid, operation text, records jsonb)
+-- unfinished from another day, is counted and left alone. `looked` is the last record
+-- looked at, due or not. It is kept in the same transaction, and a run that got further
+-- begins its attempts anew. `last` is that place, for a run that goes on; an empty list
+-- without a place asks only that.
+CREATE FUNCTION platform.daily_items_list(c uuid, schedule uuid, key date, token uuid, operation text, records jsonb, looked uuid)
 RETURNS TABLE (listed integer, already integer, total integer, last uuid)
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  a platform.standing_authorities; BEGIN
+  a platform.standing_authorities; place jsonb; BEGIN
   IF jsonb_typeof(records) IS DISTINCT FROM 'array' OR jsonb_array_length(records) > 500 THEN RAISE EXCEPTION 'daily.listInvalid'; END IF;
   SELECT * INTO a FROM platform.standing_authorities x
     WHERE (x.tenant_id, x.environment_id, x.company_id, x.schedule_id, x.state) = (t, e, c, schedule, 'live');
@@ -211,15 +260,32 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       FROM jsonb_array_elements(records) x ORDER BY 6 ON CONFLICT DO NOTHING;
   GET DIAGNOSTICS listed = ROW_COUNT;
   already := jsonb_array_length(records) - listed;
-  SELECT count(*), (array_agg(i.record_id ORDER BY i.record_id DESC))[1] INTO total, last FROM platform.daily_items i
+  UPDATE platform.schedule_occurrences o SET attempts = 1,
+      list_progress = jsonb_build_object('after', looked, 'already', coalesce((o.list_progress->>'already')::integer, 0) + daily_items_list.already)
+    WHERE (o.tenant_id, o.environment_id, o.company_id, o.schedule_id, o.occurrence_key, o.state, o.lease_token) = (t, e, c, schedule, key, 'claimed', token)
+      AND looked > coalesce((o.list_progress->>'after')::uuid, '00000000-0000-0000-0000-000000000000');
+  SELECT o.list_progress INTO place FROM platform.schedule_occurrences o
+    WHERE (o.tenant_id, o.environment_id, o.schedule_id, o.occurrence_key) = (t, e, schedule, key);
+  already := coalesce((place->>'already')::integer, 0); last := (place->>'after')::uuid;
+  SELECT count(*) INTO total FROM platform.daily_items i
     WHERE (i.tenant_id, i.environment_id, i.schedule_id, i.occurrence_key, i.step) = (t, e, schedule, key, operation);
   RETURN NEXT; END $$;
+
+-- Worker: a run that is not through its list hands its lease back. The next claim goes
+-- on from its place at once.
+CREATE FUNCTION platform.daily_run_rest(c uuid, schedule uuid, key date, token uuid) RETURNS boolean
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  UPDATE platform.schedule_occurrences o SET lease_token = gen_random_uuid(), lease_until = clock_timestamp()
+    WHERE (o.tenant_id, o.environment_id, o.company_id, o.schedule_id, o.occurrence_key, o.state, o.lease_token)
+      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), c, schedule, key, 'claimed', token)
+      AND o.lease_until > clock_timestamp();
+  RETURN FOUND; END $$;
 
 -- Worker: claim one item, in a fixed order (the day, then the record). Due-ness of a
 -- lease is decided as 0143 decides it: a clock may hold the claim back, never push it.
 CREATE FUNCTION platform.daily_item_claim(requested_at timestamptz)
 RETURNS TABLE (company_id uuid, schedule_id uuid, kind text, payload jsonb, occurrence_key date, record_id uuid, step text,
-  because text, request jsonb, item_id uuid, lease_token uuid, attempts integer)
+  because text, request jsonb, receipt jsonb, item_id uuid, lease_token uuid, attempts integer)
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 #variable_conflict use_column
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
@@ -239,7 +305,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     decided := greatest(r.due_floor, now_);
     IF r.stop_on_expiry IS NOT NULL OR r.attempts >= 3 THEN
       UPDATE platform.daily_items i SET state = CASE WHEN r.stop_on_expiry IS NULL THEN 'failed' ELSE 'stopped' END,
-          reason = coalesce(r.stop_on_expiry, 'It was tried three times and never finished.'),
+          reason = north_star_internal.daily_unsure(coalesce(r.stop_on_expiry, 'It was tried three times and never finished.'), i.request_key IS NOT NULL),
           lease_token = NULL, lease_until = NULL, finished_at = decided
         WHERE (i.tenant_id, i.environment_id, i.item_id) = (t, e, r.item_id);
       CONTINUE; END IF;
@@ -250,6 +316,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     company_id := r.company_id; schedule_id := r.schedule_id; kind := r.schedule_kind; payload := r.body;
     occurrence_key := r.occurrence_key; record_id := r.record_id; step := r.step; because := r.because;
     request := r.request; item_id := r.item_id; attempts := r.attempts + 1;
+    receipt := NULL;
+    IF r.request_key IS NOT NULL THEN SELECT north_star_internal.daily_item_receipt(i) INTO receipt FROM platform.daily_items i
+      WHERE (i.tenant_id, i.environment_id, i.item_id) = (t, e, r.item_id); END IF;
     RETURN NEXT; RETURN; END LOOP; END $$;
 
 -- Worker: whom the item it leased acts as and for, while it may act at all.
@@ -264,33 +333,40 @@ DECLARE a platform.standing_authorities; leased text := 'item:' || item::text; B
   RETURN QUERY SELECT a.authority_id, coalesce(a.robot_principal_id, a.ai_principal_id),
     CASE WHEN a.ai_principal_id IS NULL THEN 'robot' ELSE 'aiEmployee' END, a.holder_principal_id, a.company_id, leased; END $$;
 
--- Worker: keep the operation's input as first tried, and hand back what is kept; null
--- when the item is no longer the caller's.
-CREATE FUNCTION platform.daily_item_request(item uuid, token uuid, input jsonb) RETURNS jsonb
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  UPDATE platform.daily_items i SET request = coalesce(i.request, input)
+-- Worker: keep the operation's input as first tried and the key it is sent under, and
+-- hand back what is kept; null when the item is no longer the caller's. An input that
+-- names a record names the item's own.
+CREATE FUNCTION platform.daily_item_request(item uuid, token uuid, input jsonb, key uuid) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ DECLARE kept platform.daily_items; BEGIN
+  UPDATE platform.daily_items i SET request = coalesce(i.request, input), request_key = coalesce(i.request_key, key)
     WHERE (i.tenant_id, i.environment_id, i.item_id, i.state, i.lease_token)
       = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), item, 'claimed', token)
-    RETURNING i.request
-$$;
+    RETURNING i.* INTO kept;
+  IF jsonb_typeof(kept.request) = 'object' AND kept.request ? 'recordId'
+    AND lower(kept.request->>'recordId') IS DISTINCT FROM kept.record_id::text THEN RAISE EXCEPTION 'daily.otherRecord'; END IF;
+  RETURN kept.request; END $$;
 
--- Worker: say how the item ended. Only the holder of the current token does.
-CREATE FUNCTION platform.daily_item_finish(item uuid, token uuid, final_state text, words text, outcome jsonb) RETURNS boolean
-LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+-- Worker: say how the item ended, and hear how it really did (`daily_item_final`). Only
+-- the holder of the current token does; null for anybody else.
+CREATE FUNCTION platform.daily_item_finish(item uuid, token uuid, final_state text, words text, outcome jsonb) RETURNS text
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ DECLARE ended text; BEGIN
   IF final_state IS NULL OR final_state NOT IN ('done','nothing','failed') THEN RAISE EXCEPTION 'daily.finishInvalid'; END IF;
   UPDATE platform.daily_items i SET state = final_state, reason = words, result = outcome,
       lease_token = NULL, lease_until = NULL, finished_at = clock_timestamp()
     WHERE (i.tenant_id, i.environment_id, i.item_id, i.state, i.lease_token)
-      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), item, 'claimed', token);
-  RETURN FOUND; END $$;
+      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), item, 'claimed', token)
+    RETURNING i.state INTO ended;
+  RETURN ended; END $$;
 
 -- Worker: the item it leased was refused. If its authority no longer stands, the item
 -- is stopped with the reason and `daily_lapse` decides the rest. 'lease': the lease
--- ran out or is another's, so nothing is said here. Null: the authority stands.
-CREATE FUNCTION platform.daily_item_lapse(item uuid, token uuid) RETURNS text
+-- ran out or is another's, so nothing is said here. 'done': its authority is gone, but
+-- its receipt is there. Null: the authority stands. `unsure`: the caller has no answer
+-- to the request it sent; an earlier attempt that sent one had none either.
+CREATE FUNCTION platform.daily_item_lapse(item uuid, token uuid, unsure boolean) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  i platform.daily_items; code text; BEGIN
+  i platform.daily_items; code text; ended text; BEGIN
   SELECT * INTO i FROM platform.daily_items x
     WHERE (x.tenant_id, x.environment_id, x.item_id, x.state, x.lease_token) = (t, e, item, 'claimed', token);
   IF NOT FOUND THEN RETURN 'lease'; END IF;
@@ -298,10 +374,13 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   -- Told to stop while it was under way (a pause, even one already over).
   IF code IS NULL AND i.stop_on_expiry IS NOT NULL THEN code := 'stopped'; END IF;
   IF code IS NULL THEN RETURN CASE WHEN i.lease_until <= clock_timestamp() THEN 'lease' END; END IF;
-  UPDATE platform.daily_items x SET state = 'stopped', reason = coalesce(x.stop_on_expiry, north_star_internal.daily_stop_words(code)),
+  UPDATE platform.daily_items x SET state = 'stopped',
+      reason = north_star_internal.daily_unsure(coalesce(x.stop_on_expiry, north_star_internal.daily_stop_words(code)),
+        x.request_key IS NOT NULL AND (unsure OR x.attempts > 1)),
       lease_token = NULL, lease_until = NULL, finished_at = clock_timestamp()
-    WHERE (x.tenant_id, x.environment_id, x.item_id, x.state, x.lease_token) = (t, e, item, 'claimed', token);
-  RETURN CASE WHEN FOUND THEN code ELSE 'lease' END; END $$;
+    WHERE (x.tenant_id, x.environment_id, x.item_id, x.state, x.lease_token) = (t, e, item, 'claimed', token)
+    RETURNING x.state INTO ended;
+  RETURN CASE ended WHEN 'stopped' THEN code WHEN 'done' THEN 'done' ELSE 'lease' END; END $$;
 
 -- Worker: the same for a run it leased that found no authority to act under.
 CREATE FUNCTION platform.daily_run_lapse(c uuid, schedule uuid, key date, token uuid) RETURNS text
@@ -320,9 +399,9 @@ $$;
 
 DO $$ DECLARE fn regprocedure; BEGIN
   FOR fn IN SELECT p.oid::regprocedure FROM pg_proc p WHERE p.pronamespace IN ('platform'::regnamespace, 'north_star_internal'::regnamespace)
-      AND (p.proname LIKE 'daily\_%' OR p.proname IN ('standing_work_leased', 'standing_occurrence_leased', 'standing_step_guard', 'standing_write_recorded')) LOOP
+      AND (p.proname LIKE 'daily\_%' OR p.proname IN ('standing_work_leased', 'standing_occurrence_leased', 'standing_step_guard', 'standing_receipt_guard', 'standing_write_recorded')) LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', fn); END LOOP; END $$;
-GRANT EXECUTE ON FUNCTION platform.daily_items_list(uuid, uuid, date, uuid, text, jsonb), platform.daily_item_claim(timestamptz),
-  platform.daily_item_authority(uuid, uuid), platform.daily_item_request(uuid, uuid, jsonb),
-  platform.daily_item_finish(uuid, uuid, text, text, jsonb), platform.daily_item_lapse(uuid, uuid),
+GRANT EXECUTE ON FUNCTION platform.daily_items_list(uuid, uuid, date, uuid, text, jsonb, uuid), platform.daily_run_rest(uuid, uuid, date, uuid), platform.daily_item_claim(timestamptz),
+  platform.daily_item_authority(uuid, uuid), platform.daily_item_request(uuid, uuid, jsonb, uuid),
+  platform.daily_item_finish(uuid, uuid, text, text, jsonb), platform.daily_item_lapse(uuid, uuid, boolean),
   platform.daily_run_lapse(uuid, uuid, date, uuid), platform.daily_items_signed_in_store() TO north_star_workflow_worker;

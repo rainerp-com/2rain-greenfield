@@ -20,6 +20,7 @@ import {
 import pg, { type Pool } from 'pg';
 
 import {
+  DAILY_LIST_LIMIT_MS,
   DailyWorkRefusal,
   dailyListing,
   drainDailyItems,
@@ -27,6 +28,7 @@ import {
   type DailyAct,
   type DailyDrainOptions,
   type DailyItemsPort,
+  type ItemEnd,
 } from '../../runtime/src/daily-work.js';
 import { personFacingRefusal } from '../../runtime/src/refusal-sentences.js';
 import { requestDeadline } from '../../runtime/src/request-deadline.js';
@@ -128,8 +130,8 @@ export function postgresDailyItemsPort(
         views,
         policy,
       );
-      if (!isItem(work)) return entry.run({}, run);
-      const until = performance.now() + ITEM_LIMIT_MS;
+      const until =
+        performance.now() + (isItem(work) ? ITEM_LIMIT_MS : DAILY_LIST_LIMIT_MS);
       return requestDeadline.run(
         () => {
           const left = Math.ceil(until - performance.now());
@@ -142,14 +144,14 @@ export function postgresDailyItemsPort(
         () => entry.run({}, run),
       );
     },
-    async list(occurrence, operationId, records) {
+    async list(occurrence, operationId, records, looked) {
       return (await one<{
         already: number;
         total: number;
         last: string | null;
       }>(
         occurrence.scope,
-        'SELECT already, total, last FROM platform.daily_items_list($1, $2, $3::date, $4, $5, $6)',
+        'SELECT already, total, last FROM platform.daily_items_list($1, $2, $3::date, $4, $5, $6, $7)',
         [
           occurrence.companyId,
           occurrence.scheduleId,
@@ -159,8 +161,17 @@ export function postgresDailyItemsPort(
           JSON.stringify(
             records.map(({ recordId, because }) => ({ recordId, because })),
           ),
+          looked,
         ],
       ))!;
+    },
+    async rest({ scope, companyId, scheduleId, occurrenceKey, leaseToken }) {
+      await one(scope, 'SELECT platform.daily_run_rest($1, $2, $3::date, $4)', [
+        companyId,
+        scheduleId,
+        occurrenceKey,
+        leaseToken,
+      ]);
     },
     async claim(scope, at) {
       const row = await one<
@@ -170,27 +181,27 @@ export function postgresDailyItemsPort(
       >(
         scope,
         `SELECT company_id AS "companyId", schedule_id AS "scheduleId", kind, payload, occurrence_key::text AS day,
-                record_id AS "recordId", step, because, request, item_id AS "itemId", lease_token AS "leaseToken", attempts
+                record_id AS "recordId", step, because, request, receipt, item_id AS "itemId", lease_token AS "leaseToken", attempts
            FROM platform.daily_item_claim($1)`,
         [at],
       );
       return row ? { scope, ...row } : null;
     },
-    async request(item, input) {
+    async request(item, input, requestKey) {
       return (
         (
           await one<{ request: ImmutableJsonValue }>(
             item.scope,
-            'SELECT platform.daily_item_request($1, $2, $3) AS request',
-            [item.itemId, item.leaseToken, JSON.stringify(input)],
+            'SELECT platform.daily_item_request($1, $2, $3, $4) AS request',
+            [item.itemId, item.leaseToken, JSON.stringify(input), requestKey],
           )
         )?.request ?? null
       );
     },
     async finish(item, end) {
-      return (await one<{ finished: boolean }>(
+      return (await one<{ ended: ItemEnd['state'] | null }>(
         item.scope,
-        'SELECT platform.daily_item_finish($1, $2, $3, $4, $5) AS finished',
+        'SELECT platform.daily_item_finish($1, $2, $3, $4, $5) AS ended',
         [
           item.itemId,
           item.leaseToken,
@@ -198,14 +209,14 @@ export function postgresDailyItemsPort(
           end.reason,
           end.result && JSON.stringify(end.result),
         ],
-      ))!.finished;
+      ))!.ended;
     },
-    async lapse(work) {
+    async lapse(work, unsure) {
       const row = isItem(work)
         ? await one<{ code: string | null }>(
             work.scope,
-            'SELECT platform.daily_item_lapse($1, $2) AS code',
-            [work.itemId, work.leaseToken],
+            'SELECT platform.daily_item_lapse($1, $2, $3) AS code',
+            [work.itemId, work.leaseToken, unsure],
           )
         : await one<{ code: string | null }>(
             work.scope,
@@ -288,6 +299,8 @@ export function dailyWorkRegistration(
     return [
       scheduleWorkRegistration({
         ...options,
+        // Above the run's own limit, which ends its statements first.
+        handlerLimitMs: DAILY_LIST_LIMIT_MS + 15_000,
         kinds: options.works.map((work) =>
           dailyListing(work, port, dailyRefusalWords),
         ),
