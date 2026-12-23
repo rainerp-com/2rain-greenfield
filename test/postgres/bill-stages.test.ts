@@ -27,7 +27,10 @@ import {
 } from '../../packages/customization/src/index.js';
 import { COMPANY, NS, worldOver } from '../agent/agent-world.js';
 import { rentalApplication } from '../helpers/line-totals-fixture.js';
-import { withEphemeralPostgres } from '../helpers/postgres.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
 import {
   BEFORE_BUTTONS,
   BILL,
@@ -198,16 +201,20 @@ let running: Promise<unknown> | undefined;
 /** The file's one database and application, for all its tests. */
 const shop = () =>
   (shared ??= new Promise((ready, failed) => {
-    running = withEphemeralPostgres('bill-stages', async ({ connection }) => {
-      const database = String(connection.database);
-      const x = await open(
-        `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${database}`,
-        database,
-      );
-      ready(x);
-      await new Promise<void>((done) => (finish = done));
-      await x.s.w.close();
-    }).catch(failed);
+    running = withEphemeralPostgres(
+      'bill-stages',
+      async ({ connection }) => {
+        const database = String(connection.database);
+        const x = await open(
+          `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${database}`,
+          database,
+        );
+        ready(x);
+        await new Promise<void>((done) => (finish = done));
+        await x.s.w.close();
+      },
+      LINEAGE_INSTALL_VOLUME,
+    ).catch(failed);
   }));
 after(async () => {
   finish?.();
