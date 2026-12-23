@@ -1018,7 +1018,7 @@ async function handleRequest(
             : 0) +
           (refund ? 3 : 0) +
           (form.previewRefundHeldFor === undefined ? 0 : 1) +
-          (role ? 1 : 0) +
+          (role ? (role.sharedNames ? 2 : 1) : 0) +
           STAFF_APPROVAL_CONTROLS.filter((name) => Object.hasOwn(form, name))
             .length +
           (payable ? payableControls.length : 0) +
@@ -2029,6 +2029,7 @@ const lineControlNames = [
   'previewRefundReview',
   'previewRolePermission',
   'previewRoleReview',
+  'previewRoleSharedNames',
   'previewApprovalReview',
   ...STAFF_APPROVAL_CONTROLS,
 ];
@@ -2356,8 +2357,14 @@ function previewRefund(form: Readonly<Record<string, string>>) {
 function previewRole(form: Readonly<Record<string, string>>) {
   const selected = form.previewRolePermission;
   if (selected === undefined) {
-    return form.previewRoleReview === undefined ? undefined : null;
+    return form.previewRoleReview === undefined &&
+      form.previewRoleSharedNames === undefined
+      ? undefined
+      : null;
   }
+  // SHARED-NAMES-1: one box, sent only when ticked.
+  const names = form.previewRoleSharedNames;
+  if (names !== undefined && names !== 'yes') return null;
   const label = form.previewLabel?.trim();
   const permissionIds = selected.split('\n');
   if (
@@ -2372,7 +2379,7 @@ function previewRole(form: Readonly<Record<string, string>>) {
     )
   )
     return null;
-  return { label, permissionIds };
+  return { label, permissionIds, ...(names && { sharedNames: true }) };
 }
 
 function previewColumns(

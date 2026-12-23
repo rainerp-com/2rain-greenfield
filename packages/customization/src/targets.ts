@@ -142,6 +142,7 @@ import { resolveValidationPath } from '../../canonical-model/src/formula-validat
 import { VALIDATION_NODE_VERSION } from '../../canonical-model/src/formula-validation.js';
 import {
   CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS,
+  isLineEntity,
   isTenantId,
   linkableBuiltInHeader,
   linkTarget,
@@ -333,6 +334,11 @@ export interface CustomizationTargets {
    * TAX-2: document types declareDocumentTax may tax: an open item with lines
    * and a document date, not taxed yet. A credit-side one needs a tax point.
    */
+  /** COST-MANY-1: record types that can collect costs and do not yet. */
+  readonly costObjectTargets?: readonly {
+    readonly entityId: string;
+    readonly label: string;
+  }[];
   readonly journalCostObjectTargets?: readonly {
     operationId: string;
     label: string;
@@ -415,6 +421,8 @@ export interface CustomizationTargets {
     readonly roleKey: string;
     readonly label: string;
     readonly permissions: 'all' | readonly string[];
+    /** SHARED-NAMES-1: the role sees the names every company shares. */
+    readonly sharedNames?: true;
   }[];
   /**
    * APPROVAL-FORM-1: the moves that need an approval now, with the settings
@@ -578,6 +586,29 @@ export function journalCostObjectTargets(definition: {
       },
     ];
   });
+}
+
+/**
+ * COST-MANY-1: the owner-built record types that can still collect costs:
+ * owned by a company, opened by name, and not already collecting them. The
+ * type keeps its place when another one collects costs too.
+ */
+export function costObjectTargets(definition: {
+  readonly costObjects?: readonly unknown[] | undefined;
+  readonly entities?: readonly Json[] | undefined;
+}): { readonly entityId: string; readonly label: string }[] {
+  const collecting = new Set(
+    ((definition.costObjects ?? []) as readonly Json[]).map((c) => c.entityId),
+  );
+  return (definition.entities ?? []).flatMap((entity) =>
+    entity.lifecycle !== 'retired' &&
+    isTenantId(String(entity.entityId)) &&
+    !collecting.has(entity.entityId) &&
+    !isLineEntity(definition as never, String(entity.entityId)) &&
+    linkTarget(definition as never, String(entity.entityId))?.companyOwned
+      ? [{ entityId: String(entity.entityId), label: String(entity.label) }]
+      : [],
+  );
 }
 
 type RecordTypeSource = {
@@ -1572,6 +1603,9 @@ export function customizationTargets(definition: {
         .sort((left, right) => left.label.localeCompare(right.label))
     : [];
   const journalTargets = journalCostObjectTargets(definition);
+  const costTargets = costObjectTargets(
+    definition as Parameters<typeof costObjectTargets>[0],
+  );
   const approvedMoves = (
     (definition.stateMachines ?? []) as readonly Json[]
   ).flatMap((machine) => {
@@ -1670,6 +1704,7 @@ export function customizationTargets(definition: {
     ...(journalTargets.length
       ? { journalCostObjectTargets: journalTargets }
       : {}),
+    ...(costTargets.length ? { costObjectTargets: costTargets } : {}),
     ...(postingTargets.length ? { postingTargets } : {}),
     bookingRules: bookingRuleTargets(definition),
     bookingClasses: bookingClassTargets(definition),
@@ -1736,6 +1771,7 @@ export function customizationTargets(definition: {
                 role.applicationPermissions === 'all'
                   ? ('all' as const)
                   : (role.applicationPermissions as readonly string[]),
+              ...(role.sharedNames === true && { sharedNames: true as const }),
             }),
           ),
         }

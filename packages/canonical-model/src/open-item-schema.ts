@@ -34,6 +34,14 @@ export interface OpenItemDeclaration {
     { readonly relationId: string; readonly amountFieldId: string } | undefined;
   /** A line-less item: the entered, draft-editable amount issue copies. */
   readonly amountFieldId?: string | undefined;
+  /**
+   * CREDIT-PART-1 (opt-in): a customer credit with lines that takes back
+   * lines of one issued invoice: its own required link to the invoice, and
+   * its lines' required link to the invoice line each takes back.
+   */
+  readonly credits?:
+    | { readonly invoiceRelationId: string; readonly lineRelationId: string }
+    | undefined;
   readonly states: OpenItemStates;
   readonly issue: {
     readonly operationId: string;
@@ -171,6 +179,12 @@ export function openItemSchemas(canonicalId: z.ZodType<string>) {
       .strictObject({ relationId: canonicalId, amountFieldId: canonicalId })
       .optional(),
     amountFieldId: canonicalId.optional(),
+    credits: z
+      .strictObject({
+        invoiceRelationId: canonicalId,
+        lineRelationId: canonicalId,
+      })
+      .optional(),
     states: z.strictObject({
       machineId: canonicalId,
       draft: canonicalId,

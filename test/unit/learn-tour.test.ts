@@ -202,7 +202,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // AGEING-STATEMENTS-1 adds Show, on the open accounts page.
     // OWNER-PURCHASE-2 adds one: Preview credit note.
     // APPROVAL-FORM-1, -2: + preview, draft and review of a move's approval.
-    '<button type="submit">': 30,
+    // SHARED-NAMES-1: Search on the names page of a shared record type.
+    '<button type="submit">': 31,
     '<button class="secondary-action" type="submit">': 1,
     // STAFF-APPROVAL-MERGE-1: "Withdraw" a pending review request; a
     // data-changing command owed an anchor (listed by BATCH-248).
@@ -251,7 +252,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="submit" name="\' + name + \'" value="\' + escapeHtml(value) +': 1,
     '<button class="secondary-action" name="lineFill" value="\' + escapeHtml(f': 1,
     // Review the selected balance and amount before the separate confirmation.
-    '<button type="submit" class="primary-action">': 1,
+    // CREDIT-PART-1: + Review held money, one per held amount.
+    '<button type="submit" class="primary-action">': 2,
     // Choose a credit for review, then confirm on a separate page.
     // TASKS-SURVIVE-1: Review again on an expired review.
     // OWNER-REPAIR-1: + Ask for approval, on a move that needs one.

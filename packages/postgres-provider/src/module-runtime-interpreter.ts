@@ -164,7 +164,10 @@ import { readGroupedSnapshotV2 } from './grouped-report-v2.js';
 import { joinOrOpenReadSnapshot } from './request-context.js';
 import { withReportReadSnapshot } from './report-read-snapshot.js';
 import { linkGroupKeySql, linkGroupRoutePredicate } from './link-group.js';
+import type { TrustedRequestContext } from '@north-star/runtime';
 import {
+  commitConfirmedSteps,
+  recordWriterAttempt,
   withRecordRead,
   withRecordWrite,
 } from './record-writer-transaction.js';
@@ -1143,9 +1146,20 @@ export class PostgresModuleRuntimeInterpreter
     return result;
   }
 
+  runTogether<T>(
+    context: TrustedRequestContext,
+    attemptId: string,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    return commitConfirmedSteps(this.pool, context, attemptId, work);
+  }
+
   async recordNonAccepted(
     request: SemanticOperationNonAcceptedRequest,
   ): Promise<void> {
+    // CREDIT-PART-1: a refused step of an all-or-nothing attempt has already
+    // ended their transaction; the gateway records it once that is undone.
+    if (recordWriterAttempt(this.pool, request.context)?.whole) return;
     const actor = await this.actorIssuer.issue(request.context);
     const metadata: EvidenceMetadataInput = Object.freeze({
       operationId: classified('INTERNAL', request.operationId),
@@ -3273,7 +3287,12 @@ export class PostgresModuleRuntimeInterpreter
                 error.message,
                 request.definition.operationId,
               )
-          : error;
+          : // BOOKED-STOCK-1: a declared refusal the database makes at commit.
+            (registeredProviderFailure(
+              error,
+              request.definition.effect.entity.targetId,
+              this.#providerErrorMappings,
+            ) ?? error);
       });
     return Object.freeze({
       kind: 'semanticOperationResult',

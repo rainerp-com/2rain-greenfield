@@ -231,7 +231,10 @@ const lineEntityOf = (relationId: string) =>
   relationId.replace(':relation.', ':entity.').replace(/_parent$/u, '');
 
 /** The document types a button or a price rule of this release bills it to. */
-function billedTo(view: RequestRuntimeView, entityId: string): Set<string> {
+export function billedTo(
+  view: RequestRuntimeView,
+  entityId: string,
+): Set<string> {
   const payload = view.projections.surface.payload as SurfacePayload;
   return new Set([
     ...(payload.documentGenerations ?? []).flatMap(
@@ -354,7 +357,7 @@ function cell(row: SemanticRecordDto, fieldId: string): string | null {
     ? null
     : String(value);
 }
-const money = (units: bigint, scale: number) => {
+export const money = (units: bigint, scale: number) => {
   const [whole, fraction = ''] = unitsDecimal(units).split('.');
   return scale ? `${whole!}.${fraction.padEnd(scale, '0')}` : whole!;
 };

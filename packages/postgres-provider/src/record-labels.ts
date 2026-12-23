@@ -123,20 +123,26 @@ export async function readRecordLabel(
 ): Promise<string> {
   const scope = query.legalEntityScope;
   try {
-    const result = await gateway.invoke(view, {
-      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-      queryId: query.queryId,
-      arguments: {
-        recordId: id,
-        ...(includeArchived ? { includeArchived: true } : {}),
-        ...(scope
-          ? {
-              [scope.operand.parameterId]:
-                scope.cardinality === 'exactlyOne' ? company : [company],
-            }
-          : {}),
+    const result = await gateway.invoke(
+      view,
+      {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: query.queryId,
+        arguments: {
+          recordId: id,
+          ...(includeArchived ? { includeArchived: true } : {}),
+          ...(scope
+            ? {
+                [scope.operand.parameterId]:
+                  scope.cardinality === 'exactlyOne' ? company : [company],
+              }
+            : {}),
+        },
+        // SHARED-NAMES-1: only the title and the code are read from the answer,
+        // and `recordLabel` leaves out one that is not there.
       },
-    });
+      { acceptNamesOnly: true },
+    );
     return recordLabel(
       result.outcome === 'exact'
         ? result.records.find((r) => r.recordId === id)

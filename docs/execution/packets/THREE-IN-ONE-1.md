@@ -27,22 +27,22 @@ Branch `packet/THREE-IN-ONE-1` from `packet/BATCH-253` 3fe4ec9f6 with `claude/ol
 | D3 Invoice one shipment | workaround, **double billing possible** | types the invoice; nothing ties it to the slip, and "Bill lines" afterwards drafts the whole order again (seen: CAD 50 billed, then CAD 50 more) | BILL-TAKEN-1, PRICED-SUPPLY-1 (place marked in the test) |
 | D4 Take a whole shipment back | works, with a trap | back at what it left at, but owed to the customer again until a person closes the order (seen: 7) | a return that asks "send again?" |
 | D5 Take part of a shipment back | blocked | only the whole slip | RETURN-PART-1 (0235) |
-| D6 Money for a return | workaround | release, void, refund, issue: four steps | a credit note for part of an invoice |
+| D6 Money for a return | works | credits the invoice line (never above what was billed), then pays the credit back; the amount is typed (CREDIT-PART-1) | a return offers its credit filled in: RETURN-PART-1 slice 3 |
 | D7 Bank the money received | works since MONEY-TO-BANK-1 (BATCH-255) | a person picks the waiting payments and banks them (`three-in-one-money-in`); in `-together` nobody does, so Bank still ends at -115 there | |
 | R1 Parts to the job at cost | workaround | technician sees item and customer "not shown to you" and cannot prepare the slip; the owner does. Their role must also read purchase orders, receipts and supplier bills | as A1 |
 | R2 Clocked time at a pay rate | works | labour cost and margin on the job, owner only; not posted | |
 | R3 Bill the time | works (HOURS-TO-BILL-1) | "Bill time" on the job drafts each clocked entry at the person's selling rate, up to the next quarter hour; the invoice says who, how long, the rate and the day | correcting a time entry (TIME-CLOCK slice 2) |
-| R4 Profit of a job | partly | margin stays -7.50 after CAD 165 is invoiced | billed lines keep their job link |
-| R5 Cost of a rental or of a unit | blocked | one record type per company can collect cost, and Jobs has it | COST-MANY-1 |
+| R4 Profit of a job | works (COST-MANY-1) | the job shows invoiced, cost and the difference (45.00, 7.50, 37.50); the posted margin still leaves the invoice out, and says so | |
+| R5 Cost of a rental or of a unit | works (COST-MANY-1) | set up by us: an owner cannot yet send for review that a type without lines, such as the unit, collects cost. Each has its own panel; the unit shows its rentals beside its repairs, says which records it counts, and names what it leaves out. The rental names its unit in a required link of its own; a live booking of the unit by a rental that names another is counted in words, an ended one is counted at the unit its rental names | linked records found by the booking |
 | N1 Quote approved by a named role | works | the approver reads price and dates, the customer is "not shown to you" | as A1 |
 | N2 Customer signs | not here | a person presses Agree | SIGNED-MOVE-1, CONTRACT-DRAFT-1 (place marked) |
 | N3 Book the unit | workaround | start and end are typed again; nothing compares them with the order's | take the hours from the order's own dates |
 | N4 Unit is stock; out, back | works | the review names the item and both places | |
 | N5 Bill the time out and a fee | works, **not always the cheapest** | the price rule is followed to the cent, but a hire that crosses a pricing month can cost more than the cheapest mix (claim 5); "From" on the page names the agreed start, not the hand-over | one continuous pricing window for the whole hire (`serviceTerm`, ADR-0083): RATE-START-1; BOOKED-STAGES-1 for stages |
-| N6 Deposit held, used, given back | works | release, void, apply, refund: several steps | one step that releases and voids |
+| N6 Deposit held, used, given back | works | one press releases, voids and applies; the rest is one refund (CREDIT-PART-1) | |
 | N7 Unit in repair, one job | works | still in the pick list, refused at Confirm | leave blocked units out of the list |
 | N8 Unit in repair, **two jobs** | **gap** (`-one-unit`) | job B's "Take unit in" is accepted as "already In repair"; job A returns the unit, and it is booked while job B still says "Unit in repair". By reading, "Back in service" on the unit does the same. A job's plain Open and Close never block its unit | BOOKING-EDGES-1: each record keeps its own hold |
-| N9 **A booked unit looks like free stock** | **gap** (`-one-unit`) | on hand 1, owed 0; a sales order shipped it, and the hand-over then said "not enough" | stock issue and "available" read the bookings |
+| N9 A booked unit is not free stock | works (BOOKED-STOCK-1) | on hand stays 1 and "Held by bookings" says who holds it; a sales order cannot ship it, and the hand-over works (`-one-unit`) | |
 | N10 Several units, or a replacement | workaround | one hand-over per order: "Start a new Rental orders for the next rental" | several hand-overs on one record |
 | N11 Hand-over typed in after the booked time ended | gap | "This booking changed since you opened it", each time (seen) | record a late hand-over, or say what is wrong |
 | N12 Stock recorded more than 7 days late | gap | refused with a code instead of words; no screen changes the 7 days | a sentence, and a company setting |
