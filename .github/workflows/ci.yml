@@ -1238,9 +1238,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Purchasing, receiving and receivables, payables and the order Lists and
-  # pages run beside the Sales and platform specs rather than after them, under
-  # the same bound.
+  # Receiving, receivables and the order Lists and pages run beside the Sales
+  # and platform specs rather than after them, under the same bound.
   # apps/web/playwright.shared.ts decides which job runs a spec, by its file
   # name.
   browser-operations:
@@ -1273,6 +1272,42 @@ jobs:
         with:
           name: reachability-browser-operations-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability/browser-operations.json
+          if-no-files-found: error
+          retention-days: 7
+
+  # BATCH-258: the operations job took 14 to 16.5 of its 20 minutes and was cut
+  # off once on a slow machine (run 51245461750). Purchase orders, supplier
+  # bills and price lists, about half of that time, run here.
+  browser-purchasing:
+    needs: select
+    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    name: Purchasing browser runner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - name: Enable Corepack
+        run: corepack enable
+      - name: Install frozen dependencies
+        run: bash scripts/ci-install.sh
+      - name: Begin executed-file evidence run
+        run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Install Chromium
+        uses: ./.github/actions/install-chromium
+      - name: Run purchasing browser tests
+        run: corepack pnpm test:browser:purchasing
+      - name: Retain purchasing browser executed-file evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: reachability-browser-purchasing-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: test-results/reachability/browser-purchasing.json
           if-no-files-found: error
           retention-days: 7
 
@@ -1644,6 +1679,7 @@ jobs:
       - postgres-inventory-posting
       - browser
       - browser-operations
+      - browser-purchasing
       - browser-inventory
       - browser-surfaces
       - browser-composed

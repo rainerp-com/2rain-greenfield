@@ -1221,6 +1221,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:locale',
     'corepack pnpm test:browser',
     'corepack pnpm test:browser:operations',
+    'corepack pnpm test:browser:purchasing',
     'corepack pnpm test:browser:inventory',
     'corepack pnpm test:browser:surfaces',
     'corepack pnpm test:browser:composed',
@@ -1254,6 +1255,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
   assert.match(workflow, /^ {2}postgres-inventory-counts:$/mu);
   assert.match(workflow, /^ {2}browser:$/mu);
   assert.match(workflow, /^ {2}browser-operations:$/mu);
+  assert.match(workflow, /^ {2}browser-purchasing:$/mu);
   assert.match(workflow, /^ {2}browser-inventory:$/mu);
   assert.match(workflow, /^ {2}browser-surfaces:$/mu);
   assert.match(workflow, /^ {2}browser-composed:$/mu);

@@ -508,6 +508,11 @@ export const reachabilityProducers = [
     'apps/web/playwright.operations.config.ts',
   ),
   playwrightProducer(
+    'browser-purchasing',
+    'test:browser:purchasing',
+    'apps/web/playwright.purchasing.config.ts',
+  ),
+  playwrightProducer(
     'browser-inventory',
     'test:browser:inventory',
     'apps/web/playwright.inventory.config.ts',
