@@ -1,39 +1,50 @@
 # EVERY-LINKED-1 — A finished record stays finished, and a line is billed in shares
 
-Status: IN PROGRESS (design, ready to read; written again after the brief's correction of 21:00Z)
+Status: IN PROGRESS (code final, ready for the code review; gates and controls follow)
 CI tier: pending full
-Branch `packet/EVERY-LINKED-1` from `packet/BATCH-263` (088454c48). Critical: money (what is billed), who may finish a record, locks. Released from the hold by the owner on 2026-12-23 for this gap only. No permission, role, grant to a person, ledger account, tax rule or dependency. Migration 0281, readers 198 (actions) and one of the pages' family.
-Trades: a workshop billing a made-to-order job section by section, a repair shop with a long job, a rental company with a fitting-out before the hire. No industry word is in the code.
+Branch `packet/EVERY-LINKED-1` from `packet/BATCH-263` (088454c48), with `packet/BILLED-CHARGE-1` and `packet/MANY-MAKERS-1` merged. Critical: money, who may finish a record, locks. Released from the hold by the owner on 2026-12-23 for this gap only. No permission, role, grant to a person, ledger account, tax rule or dependency. Migration 0274 (after MANY-MAKERS-1's 0272 and 0273), reader 198 in the actions' and in the pages' family.
+Trades: a workshop that bills a made-to-order job section by section, a repair shop with a long job, a rental company with a fitting-out before the hire. No industry word is in the code.
 
 ## Found first
-- `everyIn` stands (FACTS-1 `linkedHereIn`; GREEN-TAG-1 `linesIn` with "Stage" for lines). `noneIn` can be said by ticking the other stages: not built.
-- Missing after the action: a task saved one moment after Close leaves a closed job with an open task, also when the two race.
-- Money: `BILLING-RULES.md` §3.2 (progress billing with a cap) was designed and read, never built. The Bill button bills a line whole, once. What it bills is already claimed, frozen, fenced, freed by a void, and serialised per record. Shares go into that button, not beside it.
+- "Every linked record is in one of these stages" stands (FACTS-1 `linkedHereIn`; GREEN-TAG-1 `linesIn`): used, not built again. "No record in this stage" is said by ticking the other stages: not built.
+- Missing: a task saved one moment after Close left a closed job with an open task, also when the two race.
+- The Bill button billed a line whole, once. Shares went into that button and its claims, not beside it.
 
-## Part 1: `stays: true` on `linkedHereIn` and `linesIn` (stage of a line), only where the action refuses
-- *Closed* is every stage the record can only come to through this action: not reachable from its first stage once the action's end stage is taken out. The compiler works it out: `stays: { stateFieldId, stateIds }`.
-- Refused: every write that leaves a live linked record or line outside the wanted stages while its record stands in a closed stage: made, reopened, brought back, linked, a line's answer changed. One check, after the write and in its transaction, in the interpreter's writers, so every route meets it.
-- Race: the check reads the record `FOR SHARE`. Closing holds it from its own write to its commit and takes the children `NOWAIT`. Child first: Close sees it or says "Try again". Close first: the child waits, reads Closed, is refused. Closing never waits for a child, so no deadlock.
-- A move whose own required step takes the record out again ("Reopen the task also reopens the job") is left alone.
-- Offered and compiled only where it can be kept: people's own moves only (`guardableMachineIds`), no server writer makes such records (`directlyWrittenEntityIds`), no customer decides them by a link; also when such a writer is added later.
-- The refusal names neither the job nor its stage: the person may not be allowed to read it.
+## Part 1: "Keep it so" on an action's rule (`stays`)
+1. A job is closed only when every task that links to it is Done: the refusal names the first ones and how many more; no task at all does not block, and the form says so. Made by clicking on Customize's own form, refused by clicking Close.
+2. While a job stands in a stage it can only come to through that action, no write brings a task or a line of it outside the wanted stages: made, reopened, brought back, stepped, linked, an answer changed. The compiler works these stages out. The words name neither the job nor its stage.
+3. What was open **before** the rule came is not trapped: it is noted on, moved on, finished.
+4. The writer reads the job `FOR SHARE` after its own write (`FOR NO KEY UPDATE` where its own step writes the job; several jobs in ID order). Close holds the job from its write to its commit. So Close sees the task, or the task waits and is refused.
+5. "Reopen both", which takes the job back in the same press, is let through. An action that goes round the rule to the same stage is said to the approver.
 
-## Part 2: `share` on the Bill button's lines
-`lines: { kind: 'relation', …, share: { percentFieldId, depositFieldId? } }`. The line holds the agreed amount (the amount the button bills), **a percent the person types: "bill up to"**, and, if the owner wants, an agreed deposit in the same currency.
-- **Up to, not "this much more".** The same press twice then bills nothing the second time, and the last bill takes the exact rest.
-- One bill's amount = agreed × percent, to the cent, half a cent up, **less what live bills of this line already charge**. 10,000.00 at 40 % is 4,000.00; at 100 % the next is 6,000.00. 100.00 at 33.33, 66.67 and 100 % is 33.33, 33.34, 33.33.
-- The deposit's share by the same sum: 2,000.00 gives 800.00, then 1,200.00.
-- **Frozen.** The claim of each bill line stores percent, agreed amount, amount and deposit share as they were at the press (0281, columns on the supplied line, never changed after). "Billed so far" is the sum of live claims, never worked out again from the line.
-- **Refused in words:** more than 100 %; a percent below what is billed; an agreed amount changed so that the bills are already more. Raised from 10,000.00 to 12,000.00 at 100 %: the next bill is 8,000.00.
-- A draft takes part: a press again before issue re-drafts that one share. A void frees its percent, amount and deposit share, and the next press bills them again.
-- **The database refuses, for every caller,** under the line's own lock (0262): live shares of a line above 100 %, or above its agreed amount; a line billed in shares and whole or by what was taken.
-- **What the person sees:** on the record, per line: "Billed so far 40 %, CAD 4,000.00. At most 60 % more, CAD 6,000.00. Deposit used 800.00 of 2,000.00." Read under their own rights; else "Not shown to you", never 0. The bill line's text says "40 % (0 to 40 %) of 10,000.00".
+## Part 2: a line billed in shares (`share` on the Bill button's lines)
+1. **The phase is a line** with an agreed amount and, if wanted, an agreed deposit; a phase that is a record of its own carries one line. The percent is typed **at the press** ("up to how many percent"), never on the source line.
+2. A bill takes agreed × percent, half a cent up, less what the live bills of the line charge. 10,000.00: 4,000.00 at 40 %, then 6,000.00 at 100 %. 100.00 at 33.3333, 66.6667 and 100 %: 33.33, 33.34, 33.33. Deposit 2,000.00: 800.00, then 1,200.00.
+3. **Frozen.** Each claim keeps the STEP it billed (40, then 60), where it starts, the agreed amount, its cents and its deposit part; the database refuses any change. So a void in any order gives back exactly its own.
+4. **Never above 100 %, over all buttons and kinds of bill.** What is billed is summed by source line. Under the line's lock (0262) the database refuses a share that does not start where the others end, shares above 100 % or the agreed amount or deposit, and a line billed whole beside shares, in both orders. The supply key keeps its first parts; `share:<bill line>` stands last.
+5. Refused in words: above 100 %, below what is billed, a changed agreed amount or deposit that the bills exceed (never a negative step), a deposit below zero or above the agreed amount.
+6. Between the press and Issue: another percent drafts the same share again; a changed agreed amount, or an amount typed over on the draft, is not issued.
+7. **What is not billed stays in sight:** Close and Issue pages say CAD 6,000.00 after 4,000.00 of 10,000.00; the page of the record says percent, amount, what is left, what is on a draft. Merging two customers sees the line as open until its bills add up. Who may not read every kind of bill the figures come from is told none of them.
+8. **A credit note** gives no share back; the page says "CAD 1,000.00 of it was credited" and that charging it again takes a line of its own.
+9. **The deposit** is a figure on the bill, not a line of it (tax, no new account). **Taking it off is a person's second yes:** Apply on the customer's payment. The page says "deposit to take off this bill CAD 800.00; money really applied to it so far CAD 0.00", and how. Nothing is applied by itself.
+10. **"Bill lines" without a lock is closed** (from the review of BILLED-CHARGE-1): what was billed of a line on an issued invoice cannot change and the line is not archived, for every design; other fields are free; every issued invoice of it is named; a void frees it. A table without a company column is compared too, and a type that cannot be looked at is never "nothing changed".
 
-**The deposit is taken off by the action that exists.** The money a customer paid ahead is a receipt; "Apply" uses 800.00 of it on the first bill. The press works out and freezes the 800.00; a person applies it. A negative line on the bill is refused by the ledger in three places, and whether a deposit lowers the taxed amount is the owner's (tax). So no new account and no posting without a yes.
+## Decisions
+- A second button onto another kind of bill for the same lines stays refused by Customize (MANY-MAKERS-1), except when both bill shares: they add up.
+- Shares are not offered for lines that take stock or for documents with calculated prices.
+- "A total over records a button made" is closed without a second stored figure: the claims are "billed so far".
+- A deposit in another currency cannot be typed: both fields use the record's one currency.
 
-**A total over records a button made:** see the end of the record once part 2 stands: `create` buttons may be narrow enough to allow it; if not, what it needs is written down.
+## Controls (`test/evidence/EVERY-LINKED-1.expected-red.json`)
+PENDING.
 
-**An app without them:** both keys are absent, no byte changes; digests before and after.
+## Gates (sandbox PostgreSQL 16, Node 22.22.2)
+PENDING.
 
-## Silent harm, one control each
-A closed job gets an open task by each route and in both races; a share billed twice by two people; more than 100 %; the last bill a cent off; a void that frees nothing or too much; the figure on a bill changed later; the deposit's share used twice; a crossed company; a stranger told an amount; an older runtime that bills the line whole.
+## Not verified
+Full CI, `check:schema`, the browser specs, three or more companies, a set-link write onto a closed job run end to end (it meets the same check), a phase with more than some tens of bills.
+
+## Test it yourself
+1. `export ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu PATH=/tmp/fakebin:$PATH; node --import tsx --test test/postgres/billed-shares.test.ts` (about four minutes), `billed-shares-money`, `billed-shares-buttons`, `record-stays`.
+2. In Customize, "Bill lines": choose a line amount "in shares, up to a percent typed each time", with a deposit. On a record with a line of 10,000.00 press the button, type 40, confirm: the bill says 4,000.00. Issue it. The record says "Billed so far 40 %". Press again with 100: 6,000.00. Press a third time: nothing is left.
+3. In Customize, "Job waits for every Task record": choose Close, tick Done and "Keep it so". Close a job with an open task: refused, with its name. Finish the task, close, then add a task: refused.

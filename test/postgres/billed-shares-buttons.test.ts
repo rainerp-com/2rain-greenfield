@@ -97,7 +97,7 @@ test(
               ]);
               assert.match(
                 await said(press(p, [], WHOLE_BUTTON)),
-                /Stairs on Quay is already billed on FN-\d+, so it is not billed here\./u,
+                /Stairs on Quay is already billed on the draft share bill of CAD 400\.00 \(it has no number yet\), so it is not billed here\./u,
               );
               const w = await project('Mole', [['Stones', '700']]);
               await press(w, [], WHOLE_BUTTON);
