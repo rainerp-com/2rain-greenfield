@@ -6,9 +6,18 @@ import { setImmediate as nextTurn } from 'node:timers/promises';
 
 import type { Pool } from 'pg';
 
-import { billingEvidenceQuery } from '../../canonical-model/src/billing.js';
+import {
+  billingEvidenceQuery,
+  hasBillingPriceReached,
+} from '../../canonical-model/src/billing.js';
 import { BillingReviewRefusal } from '../../canonical-model/src/billing-evidence.js';
-import { liveCoverage } from '../../canonical-model/src/billing-charge-set.js';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  goneForDays,
+  liveCoverage,
+  unknownCoveragePlans,
+} from '../../canonical-model/src/billing-charge-set.js';
+import { reading } from '../../canonical-model/src/billing-refusals.js';
 import {
   chargeSoFarOf,
   type ChargeSoFar,
@@ -23,17 +32,28 @@ import {
   registeredSemanticQueryFromPinnedView,
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
+import { nextDueWords } from '../../customization/src/rate-price-words.js';
 import {
   bindingRefusal,
   chargeGroup,
-  coverageAfter,
+  isChargeStopped,
+  stoppedSentence,
+  MOST_PERIODS,
+  pressedOnList,
+  untilNothingIsDue,
+  type DraftedPeriod,
   quoteBindings,
   receivableIssue,
+  refuseChargedBefore,
   reviewChargeBinding,
+  storedCharges,
+  type ChargeReviewReads,
   type CoverageRow,
+  type StoredCharge,
   type StoredCoverage,
 } from './billing-generate.js';
-import { billingPlansIn } from './billing-quote.js';
+import { billingPageFacts } from './billing-page-facts.js';
+import { billingPlansIn, upcomingCharge } from './billing-quote.js';
 import { readPageRows } from './charge-page.js';
 import {
   joinOrOpenReadSnapshot,
@@ -60,13 +80,18 @@ const CONCURRENCY = 4;
 /** The most unbilled periods one row is followed through, over all its rules,
  * so one record left unbilled for years cannot hold up the page; past it the
  * row says so. */
-const PERIODS = 60;
+const PERIODS = MOST_PERIODS;
 /** What a page works out: every row's first few periods, then, one row at a
  * time in the page's order, this many more together. A row that finds none
  * left says so: the part worked out by then is never shown. It is no less
  * than one row's own limit, so the record's page never sends anyone on. */
 const PERIODS_OF_EVERY_ROW = 3;
 const PERIODS_SHARED = 120;
+/** `platform.billing_charges_page` reads at most this many plans. */
+const PLANS_OF_ONE_READ = 16;
+/** How long a page works out charges before the rows left say so. A year of
+ * hours that cost nearly a day takes most of a second for one record. */
+const PAGE_MS = 2_000;
 
 interface CatalogQuery {
   readonly queryId: string;
@@ -80,7 +105,10 @@ interface CatalogQuery {
 /** The storage plan of a release, by content hash: it never changes. */
 const storagePlans = new Map<string, Promise<StorageTargetPayloadV1>>();
 
-function storageOf(pool: Pool, view: RequestRuntimeView) {
+export function storageOf(
+  pool: Pool,
+  view: RequestRuntimeView,
+): Promise<StorageTargetPayloadV1> {
   const key = view.release.contentHash;
   const known = storagePlans.get(key);
   if (known) return known;
@@ -146,13 +174,45 @@ function ruleReads(
   ];
 }
 
-const refusedCell = (reason: string): ChargeSoFar => ({
+const refusedCell = (
+  reason: string,
+  kind?: 'later' | 'stopped',
+  leaves?: 'nothing' | 'credit',
+): ChargeSoFar => ({
   status: 'refused',
   reason,
+  ...(kind && { kind }),
+  ...(leaves && { leaves }),
 });
 
+/**
+ * MERGE-RECORDS-1: a refusal that is an answer. In a stage no charge is made in
+ * nothing more is owed; nor for a unit that was back before the agreed start
+ * under a rule that charges from it, except that invoices issued for it have to
+ * be credited. With a second price rule the refusal covers that rule's charge
+ * too, which may be owed, so nothing is known then.
+ */
+export function leftOpen(
+  error: unknown,
+  rules: number,
+  charges: readonly Pick<StoredCharge, 'issued' | 'released'>[],
+): 'nothing' | 'credit' | undefined {
+  if (isChargeStopped(error)) return 'nothing';
+  if (
+    rules > 1 ||
+    !(error instanceof BillingReviewRefusal) ||
+    error.code !== 'billing.returnedBeforeStart'
+  )
+    return undefined;
+  return charges.some((charge) => charge.issued && !charge.released)
+    ? 'credit'
+    : 'nothing';
+}
+
 /** A row's reason, in words a person can read; never an internal message. */
-function reasonOf(error: unknown, rule: string | null): string {
+export function reasonOf(error: unknown, rule: string | null): string {
+  const stopped = stoppedSentence(error);
+  if (stopped !== null) return stopped;
   if (
     error instanceof BillingReviewRefusal &&
     error.code === 'billing.coverageUnknown' &&
@@ -166,46 +226,60 @@ function reasonOf(error: unknown, rule: string | null): string {
   return rule === null ? sentence : `Price rule “${rule}”: ${sentence}`;
 }
 
-/**
- * One Generate drafts one closed period, so a record two periods behind takes
- * two. This follows them all: each next review runs against the coverage the
- * one before would leave, until one would write nothing. A plan billed from
- * one period's meter readings stops at that period: the next one's readings
- * do not exist yet. `onePeriod` admits each next review.
- */
-async function untilNothingIsDue(
-  review: Awaited<ReturnType<typeof reviewChargeBinding>>,
-  onePeriod: () => Promise<void>,
-) {
-  const drafting = [];
-  const reasons: string[] = [];
-  let next: Omit<typeof review, 'against'> = review;
-  for (;;) {
-    const coverage = coverageAfter(next);
-    if (next.set.status === 'draft') {
-      drafting.push(...next.set.lines);
-      reasons.push(...next.reasons.values());
-    }
-    if (
-      !coverage ||
-      review.plan.bindings?.arrearsSource?.kind === 'periodMeter'
-    )
-      return { drafting, reasons };
-    await onePeriod();
-    next = await review.against(coverage);
-  }
+/** Since when a drafted period is due, and why, in words. */
+function dueSince({ due, reviewed }: DraftedPeriod): string | null {
+  if (reviewed.evidence.owed !== undefined)
+    return (
+      due?.quote.timeWindows
+        ?.flatMap((w) => (w.reached ? [w.reached.since] : []))
+        .sort()
+        .at(-1) ?? reviewed.evidence.asOf
+    );
+  if (due?.cycle) return due.cycle.end;
+  const opened =
+    due && 'advance' in due ? due.advance.map((cycle) => cycle.start) : [];
+  return opened.sort()[0] ?? null;
 }
+function whyDue(period: DraftedPeriod): string[] {
+  const { due, plan, reviewed, set, reasons } = period;
+  if (!set.lines.length) return [];
+  const day = reading(plan.bindings!.agreedInterval!.zone);
+  const ended =
+    due?.cycle && reviewed.evidence.owed === undefined
+      ? [`${day(due.cycle.start)} to ${day(due.cycle.end)} has ended.`]
+      : [];
+  return [...ended, ...reasons.values()];
+}
+
 class TooManyPeriodsError extends Error {}
+/** The page's own bound was used up, not the record's. */
+class LaterError extends TooManyPeriodsError {}
 
 /** The bounded work of one page: `row()` counts one row's periods. */
-function pageWork() {
+function pageWork(now: () => number) {
+  const until = now() + PAGE_MS;
+  // The time began before the page's own reads: the first row is always
+  // worked out, so that asking again always gets further.
+  let first: object | null = null;
   let shared = PERIODS_SHARED;
   let turn: Promise<void> = Promise.resolve();
   return {
     row() {
       let periods = 0;
       let release: (() => void) | undefined;
+      const self = {};
       return {
+        /** Before a row's charges are worked out: other people's requests are
+         * served first, and past the page's time it is not begun. */
+        async admit() {
+          await nextTurn();
+          const late = now() > until;
+          first ??= self;
+          if (late && first !== self)
+            throw new LaterError(
+              'The records on this page take too long to work out together. Open this record to see its charge.',
+            );
+        },
         async onePeriod() {
           periods += 1;
           if (periods > PERIODS)
@@ -221,7 +295,7 @@ function pageWork() {
               await before;
             }
             if (shared === 0)
-              throw new TooManyPeriodsError(
+              throw new LaterError(
                 'The records on this page have too many billing periods not billed yet to work out together. Open this record to see its charge.',
               );
             shared -= 1;
@@ -236,7 +310,12 @@ function pageWork() {
   };
 }
 
-export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
+export function chargesSoFar(
+  pool: Pool,
+  queryGateway: SemanticQueryGateway,
+  /** A clock that only goes forward. */
+  now: () => number = () => performance.now(),
+) {
   /** Every read the figure rests on must be the viewer's own to make: asked
    * here, before any is made, so a page never records a denial per row. */
   async function maySee(
@@ -283,6 +362,13 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
         readonly revision: number;
       }[];
       readonly company: string | null;
+      /** "Ready to bill": also since when, why, and what holds it back. */
+      readonly due?: boolean;
+      /** What is not billed, also in a stage that is never billed. */
+      readonly anyStage?: boolean;
+      /** MERGE-RECORDS-1: these records are finished. A refusal also says what
+       * it leaves open, where that is known. */
+      readonly finished?: boolean;
     },
   ): Promise<ChargesSoFar> {
     const { company, records } = input;
@@ -307,13 +393,25 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
         ? ruleReads(view, p.bindings)
         : [],
     );
+    if (!(await maySee(view, [...new Set(reads)], [], company)))
+      return { status: 'withheld' };
+    // Whoever may read the prices but not the invoices gets no figure, only
+    // that too much is billed, where a rule could leave that unsaid.
+    const unseen = !(await maySee(
+      view,
+      [],
+      [found.drafts.documentEntityId, issued.item.lines!.entityId],
+      company,
+    ));
+    // An ordinary list has no place to say it, so nothing is worked out there.
     if (
-      !(await maySee(
-        view,
-        [...new Set(reads)],
-        [found.drafts.documentEntityId, issued.item.lines!.entityId],
-        company,
-      ))
+      unseen &&
+      ((!input.due && records.length > 1) ||
+        !plans.some(
+          (p) =>
+            p.bindings?.drafts?.generateOperationId ===
+              found.drafts.generateOperationId && hasBillingPriceReached(p),
+        ))
     )
       return { status: 'withheld' };
     if (!records.length) return { status: 'read', cells: {} };
@@ -326,59 +424,105 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
       found.quote.sourceEntityId,
     );
     const context = trustedContextForRequestRuntimeView(view);
-    const covered = await withTrustedRequestRead(
-      pool,
-      context,
-      async (client) =>
-        (
-          await client.query<
-            CoverageRow & {
-              record: string;
-              plan: string;
-              state: StoredCoverage;
-            }
-          >('SELECT * FROM platform.billing_charges_page($1,$2,$3,$4)', [
-            company,
-            entity.entityId,
-            [...revisions.keys()],
-            group.map(({ plan }) => plan.id),
-          ])
-        ).rows,
+    /** The page's stored charges under some plans. */
+    const chargesUnder = (planIds: readonly string[]) =>
+      withTrustedRequestRead(
+        pool,
+        context,
+        async (client) =>
+          (
+            await client.query<
+              CoverageRow & {
+                record: string;
+                plan: string;
+                state: StoredCoverage;
+              }
+            >('SELECT * FROM platform.billing_charges_page($1,$2,$3,$4)', [
+              company,
+              entity.entityId,
+              [...revisions.keys()],
+              planIds,
+            ])
+          ).rows,
+      );
+    const drafted = group.map(({ plan }) => plan);
+    const { precondition } =
+      parsePinnedOperationCatalog(view.projections.operation.payload).find(
+        (o) => o.operationId === found.drafts.generateOperationId,
+      ) ?? {};
+    const covered = await chargesUnder(drafted.map((plan) => plan.id));
+    // BILLING-FOLLOWUPS-1: also the charges of plans no longer drafted.
+    const others = unknownCoveragePlans(
+      covered.flatMap((row) => row.state.livePlans),
+      new Set(drafted.map((plan) => plan.id)),
     );
+    for (let k = 0; k < others.length; k += PLANS_OF_ONE_READ)
+      covered.push(
+        ...(await chargesUnder(others.slice(k, k + PLANS_OF_ONE_READ))),
+      );
     const coverageOf = new Map(
       covered.map((row) => [`${row.record} ${row.plan}`, row]),
     );
-    const draftedPlans = new Set(group.map(({ plan }) => plan.id));
-    const work = pageWork();
+    const storedOf = new Map<string, StoredCharge[]>();
+    for (const row of covered)
+      storedOf.set(row.record, [
+        ...(storedOf.get(row.record) ?? []),
+        ...storedCharges(row.state, row.plan),
+      ]);
+    const facts =
+      input.due && !unseen
+        ? await withTrustedRequestRead(pool, context, (client) =>
+            billingPageFacts(
+              client,
+              storage,
+              issued,
+              { tenantId: view.tenantId, environmentId: view.environmentId },
+              {
+                company,
+                entityId: entity.entityId,
+                records: [...revisions.keys()],
+                zone: group[0]!.b.agreedInterval!.zone,
+              },
+            ),
+          )
+        : null;
+    const work = pageWork(now);
     const readRow = async (recordId: string): Promise<ChargeSoFar> => {
       let rule: string | null = null;
       const row = work.row();
+      const charges = storedOf.get(recordId) ?? [];
+      const reads: ChargeReviewReads = {
+        pool,
+        queryGateway,
+        view,
+        storage,
+        issued,
+        entity,
+        company,
+        recordId,
+        expectedRevision: revisions.get(recordId)!,
+        tenantScope: {
+          tenantId: view.tenantId,
+          environmentId: view.environmentId,
+        },
+        days: charges.some((charge) => goneForDays(charge, drafted)),
+        precondition,
+        ...(input.anyStage && { anyStage: true }),
+        // One record by itself is always worked out.
+        ...(records.length > 1 && { admit: row.admit }),
+        onClient: (run) => withTrustedRequestRead(pool, context, run),
+      };
       try {
         // Every rule's first review comes before any row takes its turn: the
         // terms are read once for the page, when all its rows have asked.
         const firsts = [];
+        await refuseChargedBefore(reads, charges, drafted);
         for (const binding of quoteBindings(view, group, recordId, company)) {
           rule = group.length > 1 ? binding.plan.id : null;
           const held = coverageOf.get(`${recordId} ${binding.plan.id}`);
           if (!held) throw new Error('A record has no coverage read');
           const review = await reviewChargeBinding(
-            {
-              pool,
-              queryGateway,
-              view,
-              storage,
-              issued,
-              entity,
-              company,
-              recordId,
-              expectedRevision: revisions.get(recordId)!,
-              tenantScope: {
-                tenantId: view.tenantId,
-                environmentId: view.environmentId,
-              },
-              draftedPlans,
-              onClient: (run) => withTrustedRequestRead(pool, context, run),
-            },
+            reads,
             binding,
             held,
             held.state,
@@ -388,9 +532,17 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
         const reviews = [];
         for (const review of firsts) {
           rule = group.length > 1 ? review.plan.id : null;
+          const { periods, next } = await untilNothingIsDue(
+            review,
+            row.onePeriod,
+            input.due,
+          );
           reviews.push({
             ...review,
-            ...(await untilNothingIsDue(review, row.onePeriod)),
+            next,
+            periods,
+            drafting: periods.flatMap((period) => period.set.lines),
+            reasons: periods.flatMap((period) => [...period.reasons.values()]),
           });
         }
         const first = reviews[0]!;
@@ -402,11 +554,26 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
           )
         )
           throw new Error('billing.sourceChanged');
-        return chargeSoFarOf(
+        // The same answer Generate gives, over every period it would draft.
+        rule = null;
+        await refuseChargedBefore(reads, charges, drafted, {
+          reviews: reviews.map((r) => ({
+            plan: r.plan,
+            quantity: r.quantity,
+            presses: r.presses,
+            runs: r.runs,
+            lines: r.drafting,
+            withdraw: r.set.status === 'draft' ? r.set.withdraw : [],
+          })),
+          current: first.current,
+        });
+        const charge = chargeSoFarOf(
           reviews.map((r) => ({
             live: liveCoverage(r.coverage, r.current).live,
             drafting: r.drafting,
             reasons: r.reasons,
+            ...(r.next && { waits: nextDueWords(r.plan, r.next) }),
+            ...(r.overBilled !== undefined && { overBilled: r.overBilled }),
             currency: r.plan.currency,
             asOf: r.reviewed.evidence.asOf,
             reviewStatus: r.reviewStatus,
@@ -415,8 +582,35 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
               r.plan.schedule.kind === 'onServiceEnd' &&
               !r.due?.cycle &&
               r.coverage.chargeSets.length === 0,
+            upcoming: upcomingCharge(r.plan, r.reviewed.evidence, r.next),
           })),
         );
+        const fact = facts?.get(recordId);
+        if (charge.status !== 'charge' || !fact) return charge;
+        const billed = reviews
+          .flatMap((r) => r.periods)
+          .filter((period) => period.set.lines.length);
+        return {
+          ...charge,
+          due: {
+            ...fact,
+            drafts: fact.drafts.map((draft) => ({
+              ...draft,
+              entityId: found.drafts.documentEntityId,
+            })),
+            zone: group[0]!.b.agreedInterval!.zone,
+            customerId: first.customerId,
+            since:
+              billed.flatMap((period) => dueSince(period) ?? []).sort()[0] ??
+              null,
+            why: billed.flatMap(whyDue),
+            ...(!billed.length &&
+              fact.drafts.length > 0 &&
+              firsts.some(
+                ({ set }) => set.status === 'draft' && set.withdraw.length,
+              ) && { outdated: true as const }),
+          },
+        };
       } catch (error) {
         // A page that lost its snapshot has no figure at all.
         if (
@@ -425,7 +619,17 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
           error instanceof ReadSnapshotScopeError
         )
           throw error;
-        return refusedCell(reasonOf(error, rule));
+        return refusedCell(
+          reasonOf(error, rule),
+          !input.due
+            ? undefined
+            : error instanceof LaterError
+              ? 'later'
+              : isChargeStopped(error)
+                ? 'stopped'
+                : undefined,
+          input.finished ? leftOpen(error, group.length, charges) : undefined,
+        );
       } finally {
         row.done();
       }
@@ -435,6 +639,15 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
       CONCURRENCY,
       readRow,
     );
+    if (unseen) {
+      const overBilled = [...rows].flatMap(([recordId, cell]) =>
+        cell.status === 'charge' && cell.overBilled ? [recordId] : [],
+      );
+      return {
+        status: 'withheld',
+        ...(overBilled.length > 0 && { overBilled }),
+      };
+    }
     return { status: 'read', cells: Object.fromEntries(rows) };
   }
 
@@ -451,6 +664,12 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
       }
       return null;
     },
+    /** The Generate charges that drafts what this record type owes. */
+    generateFor(view: RequestRuntimeView, quoteQueryId: string): string | null {
+      return generateOf(view, quoteQueryId)?.drafts.generateOperationId ?? null;
+    },
+    /** One record's Generate, pressed on a list of several. */
+    pressedOnList,
     read: (
       view: RequestRuntimeView,
       input: Parameters<typeof readPage>[1],

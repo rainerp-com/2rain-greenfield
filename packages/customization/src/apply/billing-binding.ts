@@ -13,6 +13,7 @@
  * Everything is written on a copy and committed only when every check
  * passes, so a refused binding leaves nothing behind.
  */
+import { isDeepStrictEqual } from 'node:util';
 import {
   bindOpenItems,
   draftLinesProblem,
@@ -52,6 +53,10 @@ import {
   type BindRatePlan,
   type RecordedBindingIds,
 } from '../billing-binding.js';
+import {
+  chargeStagesKnown,
+  chargeStagesPrecondition,
+} from '../charge-stages.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { recordComposition } from './editor.js';
 import { addField } from './field.js';
@@ -582,6 +587,10 @@ export function bindRatePlan(
             patch.source.earlyReturn && {
               earlyReturn: patch.source.earlyReturn,
             }),
+          ...(patch.source.kind === 'bookingPossession' &&
+            patch.source.earlyHandOver && {
+              earlyHandOver: patch.source.earlyHandOver,
+            }),
         }
       : { kind: 'agreedInterval' },
   };
@@ -639,6 +648,8 @@ export function bindRatePlan(
       },
     };
     delete generate.precondition;
+    if (patch.stages)
+      generate.precondition = chargeStagesPrecondition(patch.stages);
     workOperations.push(generate);
     // The record Task on the billed type's page: one step bound to the
     // record and its revision, as Customize adds page actions (addLink,
@@ -687,6 +698,36 @@ export function bindRatePlan(
       ],
     });
     require(BILLING_GENERATE_CAPABILITY, ['recordMutation']);
+  }
+  // BOOKED-STAGES-1 (review B2): the one Generate of a record type takes the
+  // stages the newest binding states; one that states none leaves its limit.
+  if (patch.stages) {
+    if (
+      !patch.drafts ||
+      !chargeStagesKnown(work, patch.billedType, patch.stages)
+    )
+      return invalid(
+        `The stages ${billedLabel} can be billed in changed since this was drafted; draft it again.`,
+      );
+    const shared = workOperations.find(
+      (o) => o.operationId === sharedGenerateId,
+    );
+    const limit = chargeStagesPrecondition(patch.stages);
+    if (shared && !isDeepStrictEqual(shared.precondition, limit)) {
+      // A placed button's contract carries the condition of its operation.
+      const placed = rows(work, 'surfaces')
+        .flatMap((s) => rows(s, 'popupActions'))
+        .find(
+          (p) =>
+            p.status !== 'retired' &&
+            (p.target as Json | undefined)?.operationId === sharedGenerateId,
+        );
+      if (placed)
+        return invalid(
+          `A button on ${billedLabel} runs Generate charges, which this change limits to stages. Remove that button first and place it again afterwards.`,
+        );
+      shared.precondition = limit;
+    }
   }
   // 7. Timing, while the version is unbound (checked above).
   if (patch.timing) {

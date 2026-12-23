@@ -1,12 +1,11 @@
-// postgres-suite: postgres-205 (estimate 240 s)
+// postgres-suite: postgres-216 (estimate 240 s)
 /**
  * THREE-IN-ONE-1, one unit wanted by several records at once, in its own copy
- * of the configured company. This file records what happens TODAY; two of its
- * three parts are gaps, not promises:
- *  1. two jobs hold one unit and one gives it back: it is bookable while the
- *     other job still says "Unit in repair" (the fix is BOOKING-EDGES-1's);
- *  2. a booked unit is still free stock: a sales order ships it, and the
- *     customer who booked it cannot be served.
+ * of the configured company. This file records what happens TODAY:
+ *  1. two jobs hold one unit and one gives it back: it stays in repair until
+ *     the other job lets it go too (BOOKING-EDGES-1);
+ *  2. a sales order cannot ship the booked unit (BOOKED-STOCK-1), and the
+ *     customer who booked it is served.
  * When a fix joins, the part it closes goes red here and is rewritten.
  */
 import assert from 'node:assert/strict';
@@ -25,8 +24,9 @@ import {
   quoteRental,
   sell,
   setUpCompany,
-  shipWhole,
   stockOf,
+  twoDays,
+  task,
   withThreeInOne,
 } from '../helpers/three-in-one.js';
 import { APPROVER_ROLE } from '../helpers/three-in-one-setup.js';
@@ -60,9 +60,10 @@ test('one unit, two jobs, a booking and a sale: what each record says today', as
         company,
       });
       await approver.home();
+      const agreed = twoDays();
       const rental = {
         name: 'Rental 1',
-        address: await quoteRental(o, 'Rental 1'),
+        address: await quoteRental(o, 'Rental 1', agreed),
       };
       await agreeRental(o, approver, rental);
       mark('company, stock, unit and an agreed rental');
@@ -86,34 +87,58 @@ test('one unit, two jobs, a booking and a sale: what each record says today', as
         /Loader 1 was already In repair\. Confirming records that; it is not moved again\./u,
       );
       await o.press('Confirm Take unit in');
+      // BOOKING-EDGES-1: both have it now, so it stays until job B lets go.
       await o.visit(jobA.address);
-      await move(o, 'Return unit to service');
+      await o.press('Return unit to service');
+      assert.match(
+        await o.text(),
+        /Loader 1 stays In repair: Jobs Job B still holds it\./u,
+        'job A gave back a unit that job B still has',
+      );
+      await o.press('Confirm Return unit to service');
       await o.visit(jobB.address);
       assert.match(await o.text(), /Job B is Unit in repair\./u);
-      await bookSinceEarlier(shop, UNIT, rental.address);
-      mark('gap: booked while job B still has it');
+      await move(o, 'Return unit to service');
+      await bookSinceEarlier(shop, UNIT, rental.address, agreed[1]);
+      mark('two jobs had the unit; booked once both let it go');
 
-      // 2. The booked unit is the only loader in stock, and a sale ships it.
-      const { onHand, owed } = await stockOf(o, 'Compact loader');
-      assert.deepEqual([onHand, owed], ['1', '0'], 'the booking is not shown');
-      await shipWhole(
-        o,
-        await sell(o, {
-          name: 'Sale 1',
-          item: 'Compact loader',
-          quantity: '1',
-          price: '9000',
-        }),
+      // 2. The booked unit is the only loader in stock: a sale cannot ship it.
+      const stock = async () => {
+        const { onHand, owed } = await stockOf(o, 'Compact loader');
+        return [onHand, owed];
+      };
+      assert.deepEqual(await stock(), ['1', '0'], 'a booking moves no stock');
+      await o.sidebar('Stock by item');
+      assert.match(await o.text(), /Held by bookings/u);
+      const sale = await sell(o, {
+        name: 'Sale 1',
+        item: 'Compact loader',
+        quantity: '1',
+        price: '9000',
+      });
+      await o.visit(sale);
+      await task(o, 'Take order lines from stock');
+      await o.press('Open order lines slip');
+      await o.press('Take from stock');
+      // The refusal is answered as one (422), which the watch would report.
+      const refused = await shop.unwatched(async () => {
+        o.stop();
+        await o.press('Confirm Take from stock');
+        const said = await o.text();
+        await o.home();
+        await o.watch();
+        return said;
+      });
+      assert.match(
+        refused,
+        /This stock is booked, or is out with somebody on a booking, so it is not free to take\. Nothing was moved\./u,
       );
       await o.visit(rental.address);
       await o.press('Hand over Fleet unit');
       await o.press('Review Hand over Fleet unit');
       await o.press('Confirm Hand over Fleet unit');
-      assert.match(
-        await o.text(),
-        /There is not enough of an item at its location for this quantity/u,
-      );
-      mark('gap: the booked unit was sold');
+      assert.match(await o.text(), /Hand over Fleet unit: done/u);
+      mark('the sale was refused and the booked unit handed over');
     },
     { worker: true },
   );

@@ -15,6 +15,7 @@ import {
   move,
   quoteRental,
   task,
+  twoDays,
   wall,
 } from '../helpers/three-in-one.js';
 import {
@@ -87,7 +88,7 @@ test('a returned unit is checked, goes out again with a warning, and is checked 
     );
     const second = {
       name: 'Rental 2',
-      address: await quoteRental(o, 'Rental 2'),
+      address: await quoteRental(o, 'Rental 2', twoDays()),
     };
     await agreeRental(o, approver, second);
     while (wall(0) < opens) await new Promise((r) => setTimeout(r, 500));

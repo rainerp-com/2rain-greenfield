@@ -26,3 +26,27 @@ test('closeInOrder collects a step that throws at once and runs the rest', async
     ['closed badly at once', 'closed badly later'],
   );
 });
+
+// BOOKED-STAGES-1 (review round 2): a control once stood still for half an
+// hour, most likely in a close. A step that never ends is named and left.
+test('closeInOrder names a step that never ends and runs the rest', async () => {
+  const ran: string[] = [];
+  const failures = await closeInOrder(
+    [
+      { closing: 'the database pool', close: () => new Promise(() => {}) },
+      () => new Promise(() => {}),
+      () => {
+        ran.push('closes');
+      },
+    ],
+    20,
+  );
+  assert.deepEqual(ran, ['closes']);
+  assert.deepEqual(
+    failures.map((failure) => (failure as Error).message),
+    [
+      'The fixture waited 0.02 s to close the database pool and went on.',
+      'The fixture waited 0.02 s to close step 2 and went on.',
+    ],
+  );
+});

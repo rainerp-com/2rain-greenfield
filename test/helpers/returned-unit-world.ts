@@ -37,7 +37,7 @@ interface Report {
 
 export async function returnedUnitWorld(
   name: string,
-  release = edgesRelease([], undefined, composeUnstocked()),
+  release = edgesRelease([], undefined, undefined, composeUnstocked()),
 ) {
   const w = await edgesWorld(name, release);
   const { world, TYPES } = w;

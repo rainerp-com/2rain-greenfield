@@ -5,6 +5,8 @@ import type { PoolClient } from 'pg';
 
 import {
   type CARRY_IN_BINDING_VERSION,
+  countsAsCredit,
+  creditUsedFor,
   holdsMoney,
   isOpenItemIssue,
   isOpenItemCarryIn,
@@ -36,13 +38,17 @@ import {
   type RegisteredCapabilityOperationAuthorizationRequest as Preparation,
   type RegisteredCapabilityOperationExecutionRequest as Execution,
   type RegisteredCapabilityOperationExecutor,
+  CashAccountChoiceNeeded,
+  type CashAccountChoice,
   ReceiptCostRefusal,
   type IssueReviewRequest,
   type OperationReview,
   parsePinnedOperationCatalog,
   type SemanticOperationResultEnvelope,
 } from '../../runtime/src/semantic-operation-gateway.js';
+import { writeOwnMove } from './record-holds.js';
 import {
+  registeredQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
   SemanticQueryPolicyDeniedError,
 } from '../../runtime/src/semantic-query-gateway.js';
@@ -65,9 +71,18 @@ import {
 } from './record-creation-occurrences.js';
 import { serviceUseFence } from './service-use-fence.js';
 import {
+  creditedGoodsSummary,
+  supplierCreditRefusal,
+  type CreditedGoods,
+} from './supplier-credit-words.js';
+import {
   isStaffRequest,
   withTrustedRequestTransaction,
 } from './request-context.js';
+import {
+  recordWriterAttempt,
+  withRecordWrite,
+} from './record-writer-transaction.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 
 /**
@@ -97,9 +112,68 @@ const DIGEST = /^[0-9a-f]{64}$/u;
 const AMOUNT = /^(?:0|[1-9]\d{0,19})(?:\.\d{1,18})?$/u;
 const MAXIMUM_APPLICATION_LINES = 100;
 const INVALID = 'openItem.invalidOperation';
+/** MONEY-TO-BANK-1: a posting to cash that several accounts could take. */
+const CASH_ACCOUNT_OPEN =
+  'ledger.ambiguousRole: northstar.ledger:role.cash' as const;
+const cashAccountAdmitted = (value: unknown) =>
+  value === undefined || (typeof value === 'string' && UUID.test(value));
 /** DEPOSIT-HOLD-1 (review B1): a sentence, so every page shows it as is. */
 const HOLD_NOT_VOIDED =
   'Money released from this credit is still booked as held, because its hold is not voided yet. Void that hold first, then use the credit.';
+
+/**
+ * CREDIT-PART-1: the database's refusals of a line credit (0241), in words
+ * that name no record: only the credit being issued and what is left of it.
+ */
+export function creditLineRefusal(error: unknown): string | undefined {
+  const [, key, detail] =
+    /^openItemPost\.(credit[A-Za-z]+)(?:: (.*))?$/u.exec(
+      error instanceof Error ? error.message : '',
+    ) ?? [];
+  if (key === 'creditOverLine') {
+    const [currency = '', left = '', taken = ''] = (detail ?? '').split(' ');
+    return `Only ${currency} ${left} of an invoice line is left to credit, and this credit takes ${taken} of it. Lower the amount, or void an earlier credit first.`;
+  }
+  // Review B1: every credit counts together, in either order.
+  if (key === 'creditOverInvoice') {
+    const [currency = '', left = '', taken = ''] = (detail ?? '').split(' ');
+    return `Credits already take the rest of what this invoice billed: only ${currency} ${left} is left to credit, and this credit takes ${taken}. Lower the amount, or first release an earlier credit from the invoice, or void it.`;
+  }
+  if (key === 'creditUseOverInvoice') {
+    const [currency = '', left = '', taken = ''] = (detail ?? '').split(' ');
+    return `The invoice has credits that already take back lines of it: only ${currency} ${left} of what it billed is left to credit, and this would use ${taken}. Use less, use the credit on another invoice, or refund it.`;
+  }
+  if (key === 'creditAccountRetired')
+    return `The invoice was booked on account ${detail ?? ''}, which is no longer in use, and a credit goes back to that account. Put the account back in use first, or correct the invoice with a journal entry instead.`;
+  return key === undefined ? undefined : CREDIT_REFUSALS[key];
+}
+const CREDIT_REFUSALS: Readonly<Record<string, string>> = {
+  creditInvoiceUnavailable:
+    'The invoice this credit names is not an issued invoice of this company. Choose an issued invoice that is not void.',
+  creditPartyDiffers:
+    'The invoice belongs to another customer. A credit goes to the customer who was billed.',
+  creditCurrencyDiffers:
+    'The invoice is in another currency. A credit is in the currency that was billed.',
+  creditBeforeInvoice:
+    'The credit is dated before the invoice. Give it the invoice’s date or a later one.',
+  creditLineOfAnotherInvoice:
+    'A credit line names a line of another invoice. Every line must take back a line of the invoice this credit names.',
+  creditAmountMissing:
+    'A credit line has no amount to take back. Enter an amount above zero, or remove the line.',
+  creditInvoiceAccounts:
+    'The invoice was booked on more than one account, or on another account than its lines use now, so the books do not say where each line goes back to. Correct it with a journal entry instead.',
+  creditInvoiceNotPosted:
+    'The invoice has no entry in the books to take back. It may have been issued before the books started, so correct it with a journal entry instead.',
+};
+/** CREDIT-PART-1: the credit's own void comes first. */
+const INVOICE_CREDITED =
+  'A credit note takes back lines of this invoice, so voiding the invoice would take the same revenue back twice. Void the credit note first.';
+
+/** CREDIT-PART-1: said at every line credit's review. */
+const CREDIT_KEEPS_BILLED =
+  'The credited lines stay billed: the same work or goods cannot be billed again from their source unless the invoice itself is voided.';
+/** How many credits one review names; the rest are counted in words. */
+const NAMED_CREDITS = 20;
 
 type Entity = StorageTargetPayloadV1['entities'][number];
 type Row = Record<string, unknown>;
@@ -206,6 +280,22 @@ interface ItemStorage {
     readonly parent: string;
     readonly amount: string;
   };
+}
+
+type OpenItemApplyEnds = Pick<
+  Bound<'openItem.apply/v1'>,
+  'application' | 'source' | 'target'
+>;
+
+/** CREDIT-PART-1: one credit note and what it takes off an invoice. */
+interface CountedCredit {
+  readonly entity: string;
+  readonly record: string;
+  readonly amount: string;
+}
+/** One credit note's part on no invoice, and how much of it was paid back. */
+interface UnusedCredit extends CountedCredit {
+  readonly paidBack: string;
 }
 
 interface ItemMove {
@@ -341,6 +431,7 @@ interface Applied {
 
 class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
   readonly capabilityId: string;
+  readonly joinsConfirmedSteps = true;
   readonly #prepared = new WeakMap<Authorization, Prepared>();
   readonly #storage: Storage;
 
@@ -421,12 +512,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               'application',
               ...(lines ? ['lineSetDigest'] : []),
               ...(issue.bindingVersion === 'openItem.issue/v2'
-                ? ['postingDigest']
+                ? ['postingDigest', 'cashAccount']
                 : []),
             ].includes(key),
         ) ||
         typeof args.total !== 'string' ||
         !AMOUNT.test(args.total) ||
+        !cashAccountAdmitted(args.cashAccount) ||
         (lines &&
           (typeof args.lineSetDigest !== 'string' ||
             !DIGEST.test(args.lineSetDigest))) ||
@@ -464,11 +556,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               'total',
               'application',
               'postingDigest',
+              'cashAccount',
               ...(lines ? ['lineSetDigest'] : []),
             ].includes(key),
         ) ||
         typeof args.total !== 'string' ||
         !AMOUNT.test(args.total) ||
+        !cashAccountAdmitted(args.cashAccount) ||
         total === null ||
         total <= 0n ||
         decimal(total, issue.item.scale) !== args.total ||
@@ -513,12 +607,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               'total',
               ...(lines ? ['lineSetDigest'] : []),
               ...(binding.bindingVersion === 'openItem.issue/v2'
-                ? ['postingDigest']
+                ? ['postingDigest', 'cashAccount']
                 : []),
             ].includes(key),
         ) ||
         typeof args.total !== 'string' ||
         !AMOUNT.test(args.total) ||
+        !cashAccountAdmitted(args.cashAccount) ||
         (lines &&
           (typeof args.lineSetDigest !== 'string' ||
             !DIGEST.test(args.lineSetDigest)))
@@ -585,11 +680,15 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     // The company is the STORED company of the source and of every target,
     // never an input (prior rule 3): a principal of one company naming
     // another company's records is decided for the records' company.
-    const company = await withTrustedRequestTransaction(
+    // CREDIT-PART-1: one of several confirmed steps reads in their one
+    // transaction, on what the steps before it wrote, and cannot make that
+    // transaction read only.
+    const joined = recordWriterAttempt(this.context.pool, request.context);
+    const company = await withRecordWrite(
       this.context.pool,
       request.context,
       async (client) => {
-        await client.query('SET TRANSACTION READ ONLY');
+        if (!joined) await client.query('SET TRANSACTION READ ONLY');
         const resolved = await withModuleRuntimeRole(client, async () => {
           const stored = async (item: ItemStorage, ids: readonly string[]) =>
             (
@@ -768,8 +867,11 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         : null);
     if (!this.context.approvalPool || !grant || !human)
       return refused('openItem.approvalRequired');
+    // CREDIT-PART-1: an approval given for several steps at once is bound to
+    // the one transaction they run in (0105), so no step is ever used alone.
+    const attempt = recordWriterAttempt(this.context.pool, request.context);
     await this.context.approvalPool.query(
-      'SELECT platform.open_item_attest_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
+      `SELECT platform.open_item_attest_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12${attempt ? ',$13,$14' : ''})`,
       [
         grant,
         this.capabilityId,
@@ -783,6 +885,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         request.idempotencyKey,
         JSON.stringify(request.input),
         request.channel,
+        ...(attempt ? [attempt.mode, attempt.attemptId] : []),
       ],
     );
     const binding = prepared.binding;
@@ -815,6 +918,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             },
           }
         : undefined;
+    // A combined operation is already one confirmation of its own.
+    if (leg && attempt) return refused();
     if (leg)
       await this.context.approvalPool.query(
         'SELECT platform.open_item_attest_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
@@ -958,7 +1063,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           binding.bindingVersion === 'openItem.void/v1'
         )
           await this.#post(client, request, prepared, grant);
-        for (const move of netMoves(moves))
+        for (const move of netMoves(moves)) {
           await recordTransitions(
             client,
             move.entity,
@@ -968,6 +1073,17 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             move.from,
             move.to,
           );
+          await writeOwnMove(
+            client,
+            request.view,
+            parsePinnedOperationCatalog(
+              request.view.projections.operation.payload,
+            ),
+            { entityId: move.entity.entityId, recordId: move.recordId },
+            request.definition.operationId,
+            false,
+          );
+        }
         const metadata = {
           legalEntityId: {
             classification: 'INTERNAL' as const,
@@ -1403,6 +1519,269 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     return refused('openItem.recordChanged');
   }
 
+  /**
+   * CREDIT-PART-1 (review B1): the credits that already take something off the
+   * invoice, from the plan the confirmation binds, and the part of the
+   * customer's credit notes that is on no invoice, which only warns: also when
+   * it was paid back, because then the money already went out once. Each is named under the
+   * person's own read rights; one they may not read is said without details.
+   */
+  async #creditWarnings(
+    request: IssueReviewRequest,
+    currency: string,
+    used: readonly CountedCredit[],
+    unused: readonly UnusedCredit[],
+  ): Promise<string> {
+    const operations = parsePinnedOperationCatalog(
+      request.view.projections.operation.payload,
+    );
+    const nameOf = async (credit: CountedCredit | UnusedCredit) => {
+      const issue = operations.find(
+        (op) =>
+          'openItem' in op &&
+          isOpenItemIssue(op.openItem) &&
+          op.openItem.item.entityId === credit.entity,
+      );
+      const binding = issue && 'openItem' in issue ? issue.openItem : undefined;
+      const queryId = issue?.readBackQueryId;
+      const query =
+        queryId && registeredQueryFromPinnedView(request.view, queryId);
+      if (!query || !query.legalEntityScope || !isOpenItemIssue(binding))
+        return undefined;
+      // Asked first, so a review writes no denied read into the audit.
+      if (
+        (await this.context.queryGateway.previewEligibility(
+          request.view,
+          query.queryId,
+          request.company,
+        )) !== 'eligible'
+      )
+        return undefined;
+      try {
+        const result = await this.context.queryGateway.invoke(request.view, {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId: query.queryId,
+          arguments: {
+            [query.legalEntityScope.operand.parameterId]: request.company,
+            recordId: credit.record,
+          },
+        });
+        const number = result.records.find(
+          (row) => row.recordId === credit.record,
+        )?.values[binding.item.numberFieldId];
+        const back =
+          'paidBack' in credit
+            ? (units(credit.paidBack, binding.item.scale) ?? 0n)
+            : 0n;
+        const gone =
+          back <= 0n || !('paidBack' in credit)
+            ? ''
+            : back === units(credit.amount, binding.item.scale)
+              ? ', paid back'
+              : `, of which ${currency} ${credit.paidBack} paid back`;
+        return typeof number === 'string' && number !== ''
+          ? `${number} (${currency} ${credit.amount}${gone})`
+          : undefined;
+      } catch (error) {
+        if (error instanceof SemanticQueryPolicyDeniedError) return undefined;
+        throw error;
+      }
+    };
+    const list = async (all: readonly CountedCredit[]) => {
+      const named: string[] = [];
+      for (const credit of all.slice(0, NAMED_CREDITS)) {
+        const name = await nameOf(credit);
+        if (name) named.push(name);
+      }
+      const hidden = all.length - named.length;
+      if (hidden > 0)
+        named.push(
+          `${String(hidden)} ${named.length ? 'more' : hidden === 1 ? 'credit' : 'credits'} not shown here`,
+        );
+      return named.join(', ');
+    };
+    return [
+      ...(used.length
+        ? [
+            `Credits already taken off this invoice: ${await list(used)}. All credits together never take more than it billed.`,
+          ]
+        : []),
+      ...(unused.length
+        ? [
+            `This customer also has credit not used on any invoice: ${await list(unused)}. If it was given for this invoice, do not credit the same amount again.`,
+          ]
+        : []),
+      CREDIT_KEEPS_BILLED,
+    ].join(' ');
+  }
+
+  /**
+   * Every issued, not void credit note of the customer in one currency, for
+   * the part that is on no invoice, whatever its state: free, held for a
+   * record or paid back. One dated before the invoice is named only while some
+   * of it is left to use: a business that bills later can give it first.
+   */
+  async #unusedCredits(
+    client: PoolClient,
+    request: IssueReviewRequest,
+    credits: NonNullable<OpenItemTypeBinding['credits']>,
+    company: string,
+    counterparty: string,
+    currency: string,
+    invoice: string,
+  ): Promise<UnusedCredit[]> {
+    const items = new Map<string, OpenItemTypeBinding>();
+    const uses = new Map<string, OpenItemApplyEnds>();
+    for (const op of parsePinnedOperationCatalog(
+      request.view.projections.operation.payload,
+    )) {
+      const binding = 'openItem' in op ? op.openItem : undefined;
+      if (!binding) continue;
+      if (isOpenItemIssue(binding))
+        items.set(binding.item.entityId, binding.item);
+      const apply =
+        isOpenItemIssueApply(binding) || isOpenItemTargetIssue(binding)
+          ? binding.apply
+          : binding.bindingVersion === 'openItem.apply/v1'
+            ? binding
+            : undefined;
+      if (apply) uses.set(apply.application.entityId, apply);
+    }
+    const billed = this.#storage.entity(credits.invoice.entityId);
+    const found: (UnusedCredit & { readonly day: string })[] = [];
+    for (const item of items.values()) {
+      if (
+        item.direction !== 'receivable' ||
+        item.side !== 'credit' ||
+        !item.posting ||
+        !countsAsCredit(item) ||
+        // A line credit names its own invoice, so it was not given for this one.
+        item.credits
+      )
+        continue;
+      const {
+        table,
+        company: owner,
+        column,
+        counterparty: party,
+      } = this.#storage.item(item);
+      const taken = (what: 'invoice' | 'paidBack') =>
+        [...uses.values()]
+          .filter(
+            ({ source, target }) =>
+              source.entityId === item.entityId &&
+              creditUsedFor(target) === what,
+          )
+          .map(({ application }) => {
+            const entity = this.#storage.entity(application.entityId);
+            return ` + coalesce((SELECT sum(a.${this.#storage.column(entity, application.amountFieldId)})
+              FROM ${this.#storage.table(entity)} a
+             WHERE (a.tenant_id,a.environment_id,a.${this.#storage.relation(entity, application.sourceRelationId)})
+                 =(h.tenant_id,h.environment_id,h.record_id) AND a.archived_at IS NULL),0)`;
+          })
+          .join('');
+      const total = `h.${column(item.totalFieldId)}`;
+      const day = `h.${column(item.posting.documentDateFieldId)}`;
+      const { rows } = await client.query<{
+        record: string;
+        amount: string;
+        paid_back: string;
+        day: string;
+      }>(
+        `SELECT record, amount::text, paid_back::text, day FROM (
+           SELECT h.record_id::text AS record, ${total} - (0${taken('invoice')}) AS amount,
+                  0${taken('paidBack')} AS paid_back, ${day}::text AS day
+             FROM ${table} h
+            WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.${owner}=$3
+              AND h.${party}=$4 AND h.${column(item.currencyFieldId)}=$5
+              AND h.${column(item.stateFieldId)} = ANY($6) AND h.archived_at IS NULL
+              AND (h.${column(item.stateFieldId)} = ANY($8) OR ${day} >= (SELECT i.${this.#storage.column(billed, credits.invoice.documentDateFieldId)}
+                    FROM ${this.#storage.table(billed)} i
+                   WHERE i.tenant_id=$1 AND i.environment_id=$2 AND i.record_id=$7))) c
+          WHERE amount > 0`,
+        [
+          request.context.tenantId,
+          request.context.environmentId,
+          company,
+          counterparty,
+          currency,
+          [item.states.open, item.states.partiallySettled, item.states.settled],
+          invoice,
+          [item.states.open, item.states.partiallySettled],
+        ],
+      );
+      for (const row of rows)
+        found.push({
+          entity: item.entityId,
+          record: row.record,
+          amount: row.amount,
+          paidBack: row.paid_back,
+          day: row.day,
+        });
+    }
+    // The newest first: only so many are named.
+    return found.sort(
+      (left, right) =>
+        right.day.localeCompare(left.day) ||
+        left.record.localeCompare(right.record),
+    );
+  }
+
+  /**
+   * The credits already taken off an invoice, for a review whose plan does not
+   * list them because the books have not started. What limits a credit stays
+   * the database's own count (`open_item_invoice_credits`, 0241).
+   */
+  async #creditsOnInvoice(
+    client: PoolClient,
+    context: IssueReviewRequest['context'],
+    credits: NonNullable<OpenItemTypeBinding['credits']>,
+    company: string,
+    invoice: string,
+    own: string,
+  ): Promise<CountedCredit[]> {
+    const found = new Map<string, CountedCredit>();
+    const scope = [context.tenantId, context.environmentId, company, invoice];
+    type Taken = { record: string; amount: string };
+    for (const creditor of credits.creditors) {
+      const head = this.#storage.entity(creditor.entityId);
+      const line = this.#storage.entity(creditor.lines.entityId);
+      const { rows } = await client.query<Taken>(
+        `SELECT h.record_id::text AS record, sum(l.${this.#storage.column(line, creditor.lines.amountFieldId)})::text AS amount
+           FROM ${this.#storage.table(head)} h JOIN ${this.#storage.table(line)} l
+             ON (l.tenant_id,l.environment_id,l.${this.#storage.relation(line, creditor.lines.relationId)})
+               =(h.tenant_id,h.environment_id,h.record_id)
+          WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.${this.#storage.company(head)}=$3
+            AND h.${this.#storage.relation(head, creditor.invoiceRelationId)}=$4 AND h.record_id<>$5
+            AND h.${this.#storage.column(head, creditor.stateFieldId)} = ANY($6)
+            AND h.archived_at IS NULL AND l.archived_at IS NULL GROUP BY 1 ORDER BY 1`,
+        [...scope, own, creditor.live],
+      );
+      for (const row of rows)
+        found.set(row.record, { entity: creditor.entityId, ...row });
+    }
+    const lined = new Set(found.keys());
+    for (const { application, credit } of credits.uses) {
+      const entity = this.#storage.entity(application.entityId);
+      const source = this.#storage.relation(
+        entity,
+        application.sourceRelationId,
+      );
+      const { rows } = await client.query<Taken>(
+        `SELECT ${source}::text AS record, sum(${this.#storage.column(entity, application.amountFieldId)})::text AS amount
+           FROM ${this.#storage.table(entity)}
+          WHERE tenant_id=$1 AND environment_id=$2 AND ${this.#storage.company(entity)}=$3
+            AND ${this.#storage.relation(entity, application.targetRelationId)}=$4
+            AND ${source}<>$5 AND archived_at IS NULL GROUP BY 1 ORDER BY 1`,
+        [...scope, own],
+      );
+      for (const row of rows)
+        if (!lined.has(row.record))
+          found.set(row.record, { entity: credit.entityId, ...row });
+    }
+    return [...found.values()];
+  }
+
   async #reviewVisibleDraft(
     request: IssueReviewRequest,
   ): Promise<OperationReview | undefined> {
@@ -1431,6 +1810,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       (record) => record.recordId === recordId,
     );
     if (!authorized) return refused('openItem.unavailable');
+    if (!cashAccountAdmitted(request.cashAccount))
+      return refused('openItem.unavailable');
     const application = request.application;
     const reviewSource = async () => {
       if (!target) return undefined;
@@ -1472,6 +1853,17 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       sourceRevision: reviewedSource.sourceRevision,
     };
     const item = this.#storage.item(binding.item);
+    const credits = binding.item.credits;
+    let counted:
+      | {
+          currency: string;
+          used: readonly CountedCredit[];
+          unused: readonly UnusedCredit[];
+        }
+      | undefined;
+    // SUPPLIER-CREDIT-1: said after the review's own transaction, as the reader.
+    let creditedGoods:
+      { goods: CreditedGoods; currency: string; minorUnit: number } | undefined;
     const review = withTrustedRequestTransaction(
       this.context.pool,
       context,
@@ -1522,6 +1914,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                 mapVersion: number;
                 disposition: string;
                 postingDigest: string;
+                otherCredits?: readonly CountedCredit[];
+                returnedGoods?: CreditedGoods;
                 recognition?: {
                   lines: {
                     amount: string;
@@ -1540,12 +1934,62 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                 }[];
               };
             }>(
-              'SELECT platform.open_item_issue_posting_review($1,$2,$3,$4) AS plan',
-              [view.release.releaseId, definition.operationId, recordId, owner],
+              request.cashAccount === undefined
+                ? 'SELECT platform.open_item_issue_posting_review($1,$2,$3,$4) AS plan'
+                : 'SELECT platform.open_item_issue_posting_review($1,$2,$3,$4,$5) AS plan',
+              [
+                view.release.releaseId,
+                definition.operationId,
+                recordId,
+                owner,
+                ...(request.cashAccount === undefined
+                  ? []
+                  : [request.cashAccount]),
+              ],
             )
           ).rows[0]!;
           total = decimal(units(plan.total, scale)!, scale);
           postingDigest = plan.postingDigest;
+          if (credits) {
+            const invoice = String(
+              draft.row[
+                unquote(
+                  this.#storage.relation(
+                    item.entity,
+                    credits.invoiceRelationId,
+                  ),
+                )
+              ],
+            );
+            counted = await withModuleRuntimeRole(client, async () => ({
+              currency,
+              used:
+                plan.otherCredits ??
+                (await this.#creditsOnInvoice(
+                  client,
+                  context,
+                  credits,
+                  owner,
+                  invoice,
+                  recordId,
+                )),
+              unused: await this.#unusedCredits(
+                client,
+                request,
+                credits,
+                owner,
+                String(draft.row[unquote(item.counterparty)]),
+                currency,
+                invoice,
+              ),
+            }));
+          }
+          if (plan.returnedGoods)
+            creditedGoods = {
+              goods: plan.returnedGoods,
+              currency,
+              minorUnit: plan.minorUnit,
+            };
           if (target && (units(total, scale) ?? 0n) <= 0n)
             return refused('openItem.amountInvalid');
           if (target && plan.disposition !== 'posted')
@@ -1701,6 +2145,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                 ? { lineSetDigest: draft.lineSetDigest }
                 : {}),
               ...(postingDigest ? { postingDigest } : {}),
+              ...(postingDigest && request.cashAccount !== undefined
+                ? { cashAccount: request.cashAccount }
+                : {}),
             },
           },
           summary: `Total ${currency} ${total}. ${detail}`.trim(),
@@ -1712,8 +2159,47 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     // Only after the original posting refusal rolled back. No privileged
     // comparison runs on a record GET and no result can reach grant issuance.
     try {
-      return await review;
+      const reviewed = await review;
+      if (!reviewed) return reviewed;
+      if (creditedGoods)
+        return {
+          ...reviewed,
+          summary: `${reviewed.summary} ${await creditedGoodsSummary(
+            this.context.queryGateway,
+            view,
+            company,
+            creditedGoods.goods,
+            creditedGoods.currency,
+            creditedGoods.minorUnit,
+          )}`,
+        };
+      if (!credits || !counted) return reviewed;
+      const { currency, used, unused } = counted;
+      return {
+        ...reviewed,
+        summary: `${reviewed.summary} ${await this.#creditWarnings(request, currency, used, unused)}`,
+        ...(unused.length ? { otherCreditNamed: true as const } : {}),
+      };
     } catch (error) {
+      const credit = creditLineRefusal(error);
+      if (credit) return refused(credit);
+      if (error instanceof Error && error.message === CASH_ACCOUNT_OPEN) {
+        const choices = await withTrustedRequestTransaction(
+          this.context.pool,
+          context,
+          async (client) =>
+            (
+              await client.query<{ choices: CashAccountChoice[] | null }>(
+                'SELECT platform.open_item_cash_choices($1,$2,$3) AS choices',
+                [view.release.releaseId, definition.operationId, company],
+              )
+            ).rows[0]?.choices ?? [],
+        );
+        if (choices.length > 0)
+          throw new CashAccountChoiceNeeded(error.message, choices);
+      }
+      const goods = supplierCreditRefusal(error);
+      if (goods) return refused(goods);
       if (
         !isStaffRequest(context) ||
         !(error instanceof Error) ||
@@ -1786,8 +2272,70 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           )
         )
           return refused(error.message);
+        const credit = creditLineRefusal(error);
+        if (credit) return refused(credit);
+        const goods = supplierCreditRefusal(error);
+        if (goods) return refused(goods);
         throw error;
       });
+  }
+
+  /**
+   * CREDIT-PART-1: before a line credit is issued, the customer, then the
+   * credit and its invoice in record order, as apply locks them. Two credits
+   * of one invoice then run one after the other, and 0241 counts the first
+   * when it checks the second. The stored link is read again under the lock.
+   */
+  async #lockCreditedInvoice(
+    client: PoolClient,
+    request: Execution,
+    prepared: Prepared,
+    binding: OpenItemTypeBinding,
+  ): Promise<void> {
+    const credits = binding.credits;
+    if (!credits) return;
+    const item = this.#storage.item(binding);
+    const link = this.#storage.relation(item.entity, credits.invoiceRelationId);
+    const invoice = this.#storage.entity(credits.invoice.entityId);
+    const scope = [request.context.tenantId, request.context.environmentId];
+    await withModuleRuntimeRole(client, async () => {
+      await this.#counterparty(client, request, item, prepared);
+      const read = async () =>
+        (
+          await client.query<{ invoice: string | null }>(
+            `SELECT ${link}::text AS invoice FROM ${item.table}
+              WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+            [...scope, prepared.recordId],
+          )
+        ).rows[0]?.invoice;
+      const named = await read();
+      if (!named) return refused(CREDIT_REFUSALS.creditInvoiceUnavailable);
+      const locks = [
+        async () => {
+          await this.#lock(
+            client,
+            request,
+            item,
+            prepared.company,
+            prepared.recordId,
+          );
+        },
+        async () => {
+          const held = await client.query(
+            `SELECT 1 FROM ${this.#storage.table(invoice)}
+              WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
+                AND ${this.#storage.company(invoice)}=$4
+              FOR NO KEY UPDATE`,
+            [...scope, named, prepared.company],
+          );
+          if (held.rows.length !== 1)
+            return refused(CREDIT_REFUSALS.creditInvoiceUnavailable);
+        },
+      ];
+      for (const lock of prepared.recordId < named ? locks : locks.reverse())
+        await lock();
+      if ((await read()) !== named) return refused('openItem.recordChanged');
+    });
   }
 
   /**
@@ -2063,6 +2611,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const { scale, states } = binding.item;
     const tax = binding.tax;
     const stateColumn = item.column(binding.item.stateFieldId);
+    await this.#lockCreditedInvoice(client, request, prepared, binding.item);
     // Header lock first; a line writer takes the header FOR SHARE before its
     // line (the parent guard), so the line set is frozen from here on, and
     // no line is ever locked after a header.
@@ -2233,7 +2782,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       line_revision: string;
       counterparty_id: string;
       currency: string;
-      sources: { entityId: string; recordId: string; revision: number }[];
+      // No revision: a source that is only required to be live (clocked time,
+      // whose record moves on while its hours stay as billed).
+      sources: { entityId: string; recordId: string; revision?: number }[];
       use_fences: {
         binding: string;
         queryId: string;
@@ -2288,7 +2839,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         if (
           !current ||
           current.archived ||
-          current.revision !== String(source.revision)
+          (source.revision !== undefined &&
+            current.revision !== String(source.revision))
         )
           changed();
       }
@@ -2391,7 +2943,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const amountColumn = lines.amount;
     const scale = binding.source.scale;
     const scope = [request.context.tenantId, request.context.environmentId];
-    return withModuleRuntimeRole(client, async () => {
+    const written = await withModuleRuntimeRole(client, async () => {
       const counterparty = await this.#counterparty(
         client,
         request,
@@ -2568,6 +3120,22 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         },
       };
     });
+    // CREDIT-PART-1 (review B1): 0241 checks at commit that all credits of an
+    // invoice stay within what it billed. Asked now, while its refusal can be
+    // said in words, then deferred again for a later step's own grant.
+    if (binding.creditors) {
+      await client
+        .query('SET CONSTRAINTS platform.open_item_verify_credits IMMEDIATE')
+        .catch((error: unknown) => {
+          const credit = creditLineRefusal(error);
+          if (credit) return refused(credit);
+          throw error;
+        });
+      await client.query(
+        'SET CONSTRAINTS platform.open_item_verify_credits DEFERRED',
+      );
+    }
+    return written;
   }
 
   /**
@@ -2645,6 +3213,23 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         )) !== 0n
       )
         return refused('openItem.applied');
+      for (const creditor of binding.creditors ?? []) {
+        const credit = this.#storage.entity(creditor.entityId);
+        const live = await client.query(
+          `SELECT 1 FROM ${this.#storage.table(credit)}
+            WHERE tenant_id=$1 AND environment_id=$2 AND archived_at IS NULL
+              AND ${this.#storage.relation(credit, creditor.invoiceRelationId)}=$3
+              AND ${this.#storage.column(credit, creditor.stateFieldId)} = ANY($4)
+            LIMIT 1`,
+          [
+            request.context.tenantId,
+            request.context.environmentId,
+            prepared.recordId,
+            creditor.live,
+          ],
+        );
+        if (live.rows.length) return refused(INVOICE_CREDITED);
+      }
       const zero = decimal(0n, scale);
       const balanceBefore = row[unquote(balanceColumn)];
       const revision = await this.#update(
@@ -2899,7 +3484,8 @@ export interface SuppliedLine {
    * X5-DOCGEN slice 2 (A11): plain line cells copied from the supplier's
    * source, the same field IDs on every line of one supply (null is blank).
    * The supplier's binder refuses amounts, classifications, calculated and
-   * totalled fields; the core refuses a field the line type does not store.
+   * totalled fields (PRICED-SUPPLY-1: except what a priced line computes its
+   * amount from, and what the supplier computed by its rules); the core refuses a field the line type does not store.
    */
   readonly cells?:
     | readonly { readonly fieldId: string; readonly value: string | null }[]
@@ -3017,6 +3603,7 @@ export async function writeSuppliedDraft(
       await withdrawLines(client, lines.table, scope, supply.withdraw);
       return { documentId: null, created: false, lines: [] };
     }
+    await requireLiveNames(client, supply);
     let documentId = supply.documentId;
     const created = documentId === undefined;
     if (documentId === undefined) {
@@ -3085,6 +3672,44 @@ export async function writeSuppliedDraft(
   });
 }
 
+/**
+ * MERGE-RECORDS-1, review round 1: a supplied draft names a customer, and
+ * its lines may name records, that nobody typed now. Each is held live to the
+ * commit, so a merge or an archive of it and this draft never both commit.
+ */
+async function requireLiveNames(client: PoolClient, supply: SuppliedDraft) {
+  const { item } = supply.issue;
+  const named = new Map<string, Set<string>>();
+  const name = (relationId: string, recordId: string | null) => {
+    const target = supply.storage.relations.find(
+      (r) => r.relationId === relationId,
+    )?.targetEntityId;
+    if (target && recordId)
+      named.set(target, (named.get(target) ?? new Set()).add(recordId));
+  };
+  name(item.counterpartyRelationId, supply.counterpartyId);
+  for (const { cells } of supply.lines)
+    for (const { fieldId, value } of cells ?? []) name(fieldId, value);
+  for (const [entityId, ids] of [...named].sort(([a], [b]) =>
+    a < b ? -1 : 1,
+  )) {
+    const entity = supply.storage.entities.find((e) => e.entityId === entityId);
+    if (!entity) return refused('openItem.supplyUnbound');
+    const id = quote(entity.recordIdentity.column);
+    const { rowCount } = await client.query(
+      `SELECT ${id} FROM north_star_module.${quote(entity.physicalTableName)}
+        WHERE tenant_id=$1 AND environment_id=$2 AND ${id}=ANY($3::uuid[])
+          AND ${quote(entity.archive.archivedAtColumn)} IS NULL
+        ORDER BY ${id} FOR SHARE`,
+      [supply.tenantId, supply.environmentId, [...ids]],
+    );
+    if (rowCount !== ids.size)
+      return refused(
+        'This names a customer or another record that was archived or merged into another one, so nothing was drafted. Open that record: restore it, or bill the one that stayed.',
+      );
+  }
+}
+
 /** Withdrawn supplied lines are archived (kept, never deleted). */
 async function withdrawLines(
   client: PoolClient,
@@ -3121,7 +3746,9 @@ export async function recordSuppliedLines(
       readonly sources: readonly {
         readonly entityId: string;
         readonly recordId: string;
-        readonly revision: number;
+        readonly revision?: number;
+        /** HOURS-TO-BILL-1: the clocked entries billed, as they were read. */
+        readonly entries?: Readonly<Record<string, object>>;
       }[];
       readonly useFences: readonly {
         readonly binding: string;
@@ -3230,6 +3857,81 @@ export async function suppliedLineStates(
       },
     ]),
   );
+}
+
+/** BILL-AT-CAP-1: these items as they are stored now, with every line on
+ * them. A supplier never changes a header it wrote, so a later revision is a
+ * person's. `lock` holds the headers still for the write that follows. */
+export async function draftDocumentStates(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  issue: OpenItemIssueBinding,
+  scope: { readonly tenantId: string; readonly environmentId: string },
+  documentIds: readonly string[],
+  lock: boolean,
+): Promise<
+  ReadonlyMap<
+    string,
+    {
+      readonly revision: number;
+      readonly archived: boolean;
+      readonly draft: boolean;
+      readonly lines: readonly {
+        readonly lineId: string;
+        readonly revision: number;
+        readonly archived: boolean;
+      }[];
+    }
+  >
+> {
+  if (!documentIds.length) return new Map();
+  const target = new Storage(storage).item(issue.item);
+  if (!target.lines) return refused('openItem.supplyUnbound');
+  const lines = target.lines;
+  const at = [scope.tenantId, scope.environmentId, [...documentIds]];
+  return withModuleRuntimeRole(client, async () => {
+    const headers = await client.query<{
+      id: string;
+      revision: string;
+      archived: boolean;
+      state: string | null;
+    }>(
+      `SELECT h.record_id::text AS id, h.revision::text, h.archived_at IS NOT NULL AS archived,
+              h.${target.column(issue.item.stateFieldId)}::text AS state
+         FROM ${target.table} h
+        WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.record_id = ANY($3::uuid[])
+        ORDER BY h.record_id${lock ? ' FOR SHARE' : ''}`,
+      at,
+    );
+    const rows = await client.query<{
+      item: string;
+      id: string;
+      revision: string;
+      archived: boolean;
+    }>(
+      `SELECT l.${lines.parent}::text AS item, l.record_id::text AS id, l.revision::text, l.archived_at IS NOT NULL AS archived
+         FROM ${lines.table} l
+        WHERE l.tenant_id=$1 AND l.environment_id=$2 AND l.${lines.parent} = ANY($3::uuid[])`,
+      at,
+    );
+    return new Map(
+      headers.rows.map((header) => [
+        header.id,
+        {
+          revision: Number(header.revision),
+          archived: header.archived,
+          draft: header.state === issue.item.states.draft,
+          lines: rows.rows
+            .filter((line) => line.item === header.id)
+            .map((line) => ({
+              lineId: line.id,
+              revision: Number(line.revision),
+              archived: line.archived,
+            })),
+        },
+      ]),
+    );
+  });
 }
 
 const factory = (kind: Kind): PostgresCapabilityOperationExecutorFactory =>

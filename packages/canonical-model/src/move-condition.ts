@@ -18,10 +18,10 @@ import { z } from 'zod';
 
 /** A lower runtime would let a refused move through. Operation family; next
  * above the base's top, renumbered at merge. */
-export const MOVE_CONDITION_OPERATION_READER = 147;
+export const MOVE_CONDITION_OPERATION_READER = 177;
 /** GREEN-TAG-1: the three conditions on the record's own lines, parts and
  * clocks; a runtime that cannot read them refuses the catalog. */
-export const OWN_WORK_CONDITION_OPERATION_READER = 149;
+export const OWN_WORK_CONDITION_OPERATION_READER = 185;
 
 // The language schemas import this file, so it declares its own ID shape.
 const id = z
@@ -608,6 +608,9 @@ export const MOVE_CONDITION_SENTENCES = Object.freeze({
       .map((b) => `${b.by!}, ${BOOKING_WORDS[b.state]}, ${b.start} to ${b.end}`)
       .join('; ')}${more || seen.length > 3 ? '; and more' : ''}.`;
   },
+  /** A cancelled or archived record lets go of what it has. */
+  left: (heldType: string, title: string | null, state: string | null) =>
+    `${title ? `${heldType} ${title}` : `The linked ${heldType}`} stays ${state ?? 'where it is'} and this record no longer has it. Unless another record has it too, somebody who may brings it back by hand.`,
   /** GREEN-TAG-1: the lines that do not have one of the wanted answers. */
   lines: (
     subject: string,

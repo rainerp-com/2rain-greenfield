@@ -268,6 +268,20 @@ export function purchasingWorkspace(
               },
             ]
           : []),
+        {
+          // LOT-SERIAL-2: one number for the one line; the Receive task above
+          // takes several.
+          inputId: id('input', 'receive_number'),
+          label: 'Lot or serial number',
+          orderKey: 15,
+          type: 'text',
+          required: false,
+          presentation: {
+            kind: 'stockNumbers',
+            quantity: id('input', 'receive_quantity'),
+            item: selected(f('purchase_order_line_item_id')),
+          },
+        },
         // The receipt's paperwork, kept on the receipt; both may stay empty.
         {
           inputId: id('input', 'receive_packing_slip'),
@@ -316,6 +330,7 @@ export function purchasingWorkspace(
             unit_cost: known ? input('cost') : literal(null),
             currency: known ? input('currency') : literal(null),
             reversal_of_movement_id: literal(null),
+            tracking_number: input('number'),
           },
           {
             receipt: stepValue(header, 'recordId'),
@@ -394,6 +409,21 @@ export function purchasingWorkspace(
               datasetId: lines,
               columnId: id('column', 'purchasing_open'),
             },
+          },
+        },
+        {
+          // LOT-SERIAL-2: typed, because the stock is coming in; each number
+          // becomes a receipt line of its own.
+          inputId: id('input', 'receive_lines_numbers'),
+          label: 'Lot or serial numbers',
+          orderKey: 15,
+          type: 'text',
+          required: false,
+          perRow: {},
+          presentation: {
+            kind: 'stockNumbers',
+            quantity: id('input', 'receive_lines_quantity'),
+            item: selected(f('purchase_order_line_item_id')),
           },
         },
         {
@@ -506,6 +536,7 @@ export function purchasingWorkspace(
               unit_cost: known ? input('cost') : literal(null),
               currency: known ? input('currency') : literal(null),
               reversal_of_movement_id: literal(null),
+              tracking_number: input('numbers'),
             },
             {
               receipt: stepValue(header, 'recordId'),
@@ -614,6 +645,8 @@ export function purchasingWorkspace(
             unit_cost: selected(f('goods_receipt_line_unit_cost')),
             currency: selected(f('goods_receipt_line_currency')),
             reversal_of_movement_id: selected(metric('movement')),
+            // What goes back is what came in on that line.
+            tracking_number: selected(f('goods_receipt_line_tracking_number')),
           },
           {
             receipt: stepValue('reversal', 'recordId'),
@@ -712,6 +745,8 @@ export function purchasingWorkspace(
             unit_cost: selected(f('goods_receipt_line_unit_cost')),
             currency: selected(f('goods_receipt_line_currency')),
             reversal_of_movement_id: selected(metric('movement')),
+            // What goes back is what came in on that line.
+            tracking_number: selected(f('goods_receipt_line_tracking_number')),
           },
           {
             receipt: stepValue('supplier_return', 'recordId'),
@@ -1182,6 +1217,14 @@ export function purchasingWorkspace(
             'Unit',
             40,
             f('goods_receipt_line_unit_id'),
+            undefined,
+            'secondary',
+          ),
+          column(
+            'receipt_number',
+            'Lot or serial',
+            45,
+            f('goods_receipt_line_tracking_number'),
             undefined,
             'secondary',
           ),

@@ -46,6 +46,8 @@ import {
 import {
   compileInSandboxWithStepCache,
   createSandboxStepCache,
+  stepCacheHoldsChain,
+  type SandboxStepCache,
   SandboxFailure,
   finalFormulaConflict,
   UPGRADE_CODES_V1,
@@ -139,6 +141,7 @@ import {
   assertAgentOperationsPlannable,
   PersistedReleaseConflict,
   reconcileInventoryScopeToPointer,
+  lockedConnectionAsPool,
   withReleaseScopeLock,
   approveModuleRelease,
   insertModuleReleasePreparation,
@@ -213,7 +216,10 @@ import { workflowAuthoringRules } from './workflow-compile.js';
 import { logicBlockCheckIssues, type LogicBlockCheck } from './logic-block.js';
 import { LogicBlockReleaseRefusal } from './logic-block-runtime.js';
 import type { LogicBlockDefinition } from '@north-star/canonical-model';
-import { LogicBlockDefinitionSchema } from '@north-star/canonical-model';
+import {
+  LogicBlockDefinitionSchema,
+  SHARED_NAMES_PERMISSION_ID,
+} from '@north-star/canonical-model';
 import {
   changedLogicBlockIssues,
   logicBlockUseIssues,
@@ -258,6 +264,8 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS'
   // UNIT-STOCK-2: a unit is out whose way back into stock the change removes.
   | 'CUSTOMIZE_STOCK_UNITS_OUT'
+  | 'CUSTOMIZE_PART_RETURNS_USED'
+  | 'CUSTOMIZE_SUPPLIER_CREDITS_WAITING'
   | 'CUSTOMIZE_NOT_APPROVED'
   | 'REPORT_INDEX_UNAVAILABLE'
   | 'CUSTOMIZE_ALREADY_ACTIVE'
@@ -425,6 +433,8 @@ export interface CustomizationServiceOptions {
   /** The first-party authored package (`app.authored.json`). */
   readonly firstPartyAuthored: Readonly<Record<string, unknown>>;
   readonly sandbox?: SandboxRunnerOptions;
+  /** Test seam (BATCH-257): a store whose size and content a test reads. */
+  readonly stepCache?: SandboxStepCache;
   /** Verification of a candidate runs the same executors serving does. */
   readonly capabilityOperationExecutorFactories?: readonly PostgresCapabilityOperationExecutorFactory[];
   readonly providerErrorMappings?: readonly ModuleProviderErrorMapping[];
@@ -861,6 +871,8 @@ async function undelegablePermission(
   client: pg.PoolClient,
   actor: TrustedRequestContext,
   permissionIds: readonly string[],
+  /** SHARED-NAMES-1: the role sees shared names (0240's author rule). */
+  sharedNames = false,
 ): Promise<string | null> {
   const { rows } = await client.query<{ permission_id: string | null }>(
     `WITH held AS (
@@ -869,7 +881,11 @@ async function undelegablePermission(
          JOIN platform.current_policy_roles r USING (tenant_id, environment_id, role_id)
          JOIN platform.current_policy_permission_grants g USING (tenant_id, environment_id, role_id)
         WHERE (m.tenant_id, m.environment_id, m.principal_id) = ($1, $2, $3)
-          AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL),
+          AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
+          AND (NOT $5::boolean OR m.legal_entity_id IS NULL OR EXISTS (
+            SELECT FROM platform.current_policy_permission_grants mark
+             WHERE (mark.tenant_id, mark.environment_id, mark.role_id) = (r.tenant_id, r.environment_id, r.role_id)
+               AND mark.permission_id = $6 AND mark.revoked_at IS NULL))),
      scope AS (
        SELECT NULL::uuid AS company
        UNION SELECT legal_entity_id FROM held WHERE legal_entity_id IS NOT NULL),
@@ -883,7 +899,14 @@ async function undelegablePermission(
               SELECT FROM missing WHERE missing.company IS NOT DISTINCT FROM scope.company))
        THEN NULL
        ELSE (SELECT min(permission_id COLLATE "C") FROM missing WHERE company IS NULL) END AS permission_id`,
-    [actor.tenantId, actor.environmentId, actor.principalId, permissionIds],
+    [
+      actor.tenantId,
+      actor.environmentId,
+      actor.principalId,
+      permissionIds,
+      sharedNames,
+      SHARED_NAMES_PERMISSION_ID,
+    ],
   );
   return rows[0]?.permission_id ?? null;
 }
@@ -960,6 +983,8 @@ export type DraftOutcome =
       readonly changeSet?: ChangeSetPreview;
       /** SHARED-RECORD-TYPE-1: how each incoming record type was resolved. */
       readonly reuse?: readonly ReuseReport[];
+      /** CONTRACT-DRAFT-1: what the assistant filled in unasked, in words. */
+      readonly assumed?: readonly string[];
       readonly status: 'drafted';
     }
   | {
@@ -1314,6 +1339,8 @@ export interface CustomizationStatus {
     readonly fence: string;
   };
   readonly rollbackAvailable: boolean;
+  /** RETURN-PART-2: why the latest change cannot be rolled back, in words. */
+  readonly rollbackRefused?: string;
   readonly historyUnavailable?: true;
   readonly activeFence: number;
   readonly upgradeRefusal: UpgradeRefusal | null;
@@ -1480,7 +1507,7 @@ export class PostgresCustomizationService {
    * Per instance (one workspace); every returned step is still checked
    * against its record by the caller.
    */
-  readonly #steps = createSandboxStepCache();
+  readonly #steps: SandboxStepCache;
 
   #runtimeContext: TrustedRequestContext | undefined;
 
@@ -1502,6 +1529,7 @@ export class PostgresCustomizationService {
     this.#tip = parseCompiledApplication(
       options.compiledApplication,
     ).application;
+    this.#steps = options.stepCache ?? createSandboxStepCache();
   }
 
   /** Boot stages a replay against the new base, under the same scope lock as
@@ -2251,17 +2279,29 @@ export class PostgresCustomizationService {
           },
         }
       : {};
-    const rollbackAvailable = await this.#rollbackEdge(context, pointer).then(
-      (edge) => !!edge,
+    const reverse = await this.#rollbackEdge(context, pointer).catch(
       (error: unknown) => {
         if (
           error instanceof ReleaseReverseTransitionRefusal ||
           error instanceof CustomizationServiceRefusal
         )
-          return false;
+          return null;
         throw error;
       },
     );
+    const refused =
+      reverse && !('draftingOnly' in this.connection)
+        ? await this.#partReturnsUnread(
+            this.#full().adminPool,
+            context,
+            pointer.releaseId,
+            reverse.targetReleaseId,
+          )
+        : null;
+    const rollback = {
+      rollbackAvailable: !!reverse && !refused,
+      ...(refused && { rollbackRefused: refused.message }),
+    };
     const disclose =
       !actor || (await this.#permissionRoles(context)).length > 0;
     const refusal = disclose
@@ -2303,7 +2343,7 @@ export class PostgresCustomizationService {
       return {
         ...recovery,
         historyUnavailable: true,
-        rollbackAvailable,
+        ...rollback,
         activeFence: pointer.fence,
         activeChain: [],
         patches: [],
@@ -2403,7 +2443,7 @@ export class PostgresCustomizationService {
     return Object.freeze({
       ...recovery,
       activeFence: pointer.fence,
-      rollbackAvailable,
+      ...rollback,
       upgradeRefusal: !disclose
         ? null
         : (refusal.rows[0]?.diagnostic ??
@@ -2627,6 +2667,8 @@ export class PostgresCustomizationService {
           signal,
           actor,
         );
+        if (outcome.status === 'drafted' && drafted.assumed)
+          outcome = { ...outcome, assumed: drafted.assumed };
       }
       return classifyDraftOutcome(outcome);
     };
@@ -3124,6 +3166,29 @@ export class PostgresCustomizationService {
     }
   }
 
+  /**
+   * CUSTOMIZE-OPEN-1: what every draft does first (`#draft`): prove that the
+   * live release's own changes reproduce it. Done before a save, its compiled
+   * steps are found again by their inputs (`#steps`). It writes nothing.
+   * BATCH-257: with more live changes than the store holds it does nothing,
+   * or a save would wait for work it then does again.
+   */
+  async readyToDraft(
+    actor: TrustedRequestContext,
+    releaseId: string,
+  ): Promise<void> {
+    if (!isStaffRequest(actor)) return;
+    const context = await this.#context(actor);
+    const active = await this.#active(context);
+    if (
+      active.releaseId !== releaseId ||
+      !stepCacheHoldsChain(this.#steps, active.chain.length)
+    )
+      return;
+    await this.#assertCurrentBase(context, active);
+    await this.#reproduce(context, active);
+  }
+
   /** The host supplies the generation from the reviewed, signed-in view.
    * This is a staleness check, never an authorization credential. */
   async draftStaffPreview(
@@ -3454,6 +3519,7 @@ export class PostgresCustomizationService {
               client,
               context,
               change.role.applicationPermissions,
+              change.role.sharedNames === true,
             );
             if (missing !== null) throw roleNotDelegable(missing);
           }
@@ -4700,7 +4766,7 @@ export class PostgresCustomizationService {
       }
       try {
         await assertStoredComputationsOnEmptyTables(
-          full.adminPool,
+          admin,
           context,
           parent,
           candidate,
@@ -4716,6 +4782,7 @@ export class PostgresCustomizationService {
       }
       // Before any storage is staged. No staff design removes a link today.
       await this.#refuseStrandedUnits(
+        admin,
         context,
         active.releaseId,
         record.resultingReleaseId,
@@ -4786,7 +4853,7 @@ export class PostgresCustomizationService {
           this.options.providerErrorMappings ?? [],
           this.options.writeInvariants,
           this.options.capabilityOperationExecutorFactories ?? [],
-          full.adminPool,
+          lockedConnectionAsPool(admin),
           this.#evidenceWitness(call, identity.releaseId),
         );
       } catch (error) {
@@ -5296,13 +5363,14 @@ export class PostgresCustomizationService {
       // own probe leftovers (a killed check of it) are not such rows; its
       // check archives them before its scenarios.
       await assertStoredComputationsOnEmptyTables(
-        this.#full().adminPool,
+        admin,
         context,
         parent,
         candidate,
         await this.#ownLeftovers(context, record.resultingReleaseId),
       ).catch(refuseOnLiveRows);
       await this.#refuseStrandedUnits(
+        admin,
         context,
         active.releaseId,
         record.resultingReleaseId,
@@ -5321,7 +5389,7 @@ export class PostgresCustomizationService {
           this.options.providerErrorMappings ?? [],
           this.options.writeInvariants,
           this.options.capabilityOperationExecutorFactories ?? [],
-          this.#full().adminPool,
+          lockedConnectionAsPool(admin),
         ).catch((error: unknown) => {
           if (error instanceof LogicBlockReleaseRefusal)
             throw new CustomizationServiceRefusal(
@@ -5431,7 +5499,7 @@ export class PostgresCustomizationService {
             this.options.providerErrorMappings ?? [],
             this.options.writeInvariants,
             this.options.capabilityOperationExecutorFactories ?? [],
-            this.#full().adminPool,
+            lockedConnectionAsPool(admin),
             this.#evidenceWitness(onVerifier, identity.releaseId),
           ).catch((error: unknown) => {
             if (error instanceof LogicBlockReleaseRefusal)
@@ -5974,6 +6042,14 @@ export class PostgresCustomizationService {
               opened.find(({ permissionId }) => permissionId === missing)!,
             );
         }
+        // RETURN-PART-2: said here; the pointer write asks again (0247).
+        const unread = await this.#partReturnsUnread(
+          admin,
+          context,
+          pointer.releaseId,
+          targetReleaseId,
+        );
+        if (unread) throw unread;
         const target = await this.#identity(context, targetReleaseId);
         await assertExactSwapTriggerEnabled(admin);
         const attemptId = await approveReleaseWithoutStorageTransition(
@@ -6162,14 +6238,44 @@ export class PostgresCustomizationService {
     return pointer;
   }
 
+  /** RETURN-PART-2: returns of a part the release `next` would read as whole
+   * slips, and (BATCH-258) returns to a supplier whose credit it would no
+   * longer show; the refusal to go there, or null. Under the release-scope lock it
+   * reads through the held connection: callers waiting for that lock may have
+   * the whole pool. */
+  async #partReturnsUnread(
+    admin: Pick<pg.PoolClient, 'query'>,
+    context: TrustedRequestContext,
+    live: MintedUuid,
+    next: MintedUuid,
+  ): Promise<CustomizationServiceRefusal | null> {
+    const { rows } = await admin.query<{
+      confirmed: string;
+      waiting: string;
+      entering: boolean;
+      credits: string;
+    }>(
+      `SELECT confirmed::text, waiting::text, entering,
+              north_star_internal.supplier_credits_stranded($1,$2,$4)::text AS credits
+         FROM north_star_internal.part_returns_unread($1,$2,$3,$4)`,
+      [context.tenantId, context.environmentId, live, next],
+    );
+    const { confirmed, waiting, entering, credits } = rows[0]!;
+    return (
+      partReturnsRefusal(Number(confirmed), Number(waiting), entering) ??
+      creditsWaitingRefusal(Number(credits))
+    );
+  }
+
   /** UNIT-STOCK-2: said before anyone approves; the pointer write asks again
    * for every activation and rollback (0224). */
   async #refuseStrandedUnits(
+    admin: pg.PoolClient,
     context: TrustedRequestContext,
     live: MintedUuid,
     next: MintedUuid,
   ) {
-    const { rows } = await this.#full().adminPool.query<{ units: string }>(
+    const { rows } = await admin.query<{ units: string }>(
       'SELECT north_star_internal.booking_stock_stranded($1,$2,$3,$4)::text AS units',
       [context.tenantId, context.environmentId, live, next],
     );
@@ -7522,14 +7628,65 @@ function stockUnitsOutRefusal(
   );
 }
 
+/**
+ * RETURN-PART-2: the design before part returns reads every return as the whole
+ * slip. Going back to it is refused once a return of a part was confirmed, and
+ * while one waits: confirmed under that design it would bring back everything.
+ */
+function partReturnsRefusal(
+  confirmed: number,
+  waiting: number,
+  /** The change brings the return back, after it was rolled back whole. */
+  entering = false,
+): CustomizationServiceRefusal | null {
+  if (confirmed + waiting <= 0) return null;
+  const count = (n: number) => `${String(n)} ${n === 1 ? 'return' : 'returns'}`;
+  if (entering)
+    return new CustomizationServiceRefusal(
+      'CUSTOMIZE_PART_RETURNS_USED',
+      `This change cannot go live as it is. ${count(confirmed + waiting)} from before put goods back line by line, and this design would read each as the whole slip: the record would owe goods the customer still has. Make the change again with “Part of a slip can come back” ticked.`,
+    );
+  return new CustomizationServiceRefusal(
+    'CUSTOMIZE_PART_RETURNS_USED',
+    confirmed > 0
+      ? `This change can no longer be rolled back. ${count(confirmed)} used it to put goods back line by line, and the design before it would read each as the whole slip: the record would owe goods the customer still has, and the rest could not come back. You can keep the change and still put a slip back whole: leave its quantities as they are filled in. A later change can still be made, and rolled back.`
+      : `This change cannot be rolled back yet. ${count(waiting)} with its own quantities ${waiting === 1 ? 'waits' : 'wait'} to be confirmed, and under the design before it ${waiting === 1 ? 'it' : 'each'} would bring back the whole slip. Discard ${waiting === 1 ? 'it' : 'them'}, then roll back. Once one is confirmed, this change stays.`,
+  );
+}
+
+/** BATCH-258: a design without the return to a supplier would show nowhere that
+ * his credit is still expected, and offer no way to enter it. */
+function creditsWaitingRefusal(
+  returns: number,
+): CustomizationServiceRefusal | null {
+  if (returns <= 0) return null;
+  const one = returns === 1;
+  return new CustomizationServiceRefusal(
+    'CUSTOMIZE_SUPPLIER_CREDITS_WAITING',
+    `The design without “Goods can go back to the supplier” cannot be live yet. ${String(returns)} ${one ? 'return waits' : 'returns wait'} for the supplier’s credit, and no page of that design would show ${one ? 'it' : 'them'}. Enter the credit for the goods sent back, or take the goods in again, then try again.`,
+  );
+}
+
 /** The refusal the database raised inside the pointer write, in words with
  * what to do after the return; null for any other error. */
 export function stockUnitsOut(
   error: unknown,
   then?: string,
 ): CustomizationServiceRefusal | null {
-  return error instanceof Error && error.message === 'booking.stockUnitsOut'
-    ? stockUnitsOutRefusal(String((error as { detail?: unknown }).detail), then)
+  if (!(error instanceof Error)) return null;
+  const detail = String((error as { detail?: unknown }).detail);
+  if (error.message === 'stock.partReturnsUsed') {
+    const [confirmed, waiting, entering] = detail.split(' ');
+    return partReturnsRefusal(
+      Number(confirmed),
+      Number(waiting),
+      entering === 'entering',
+    );
+  }
+  if (error.message === 'stock.creditsWaiting')
+    return creditsWaitingRefusal(Number(detail));
+  return error.message === 'booking.stockUnitsOut'
+    ? stockUnitsOutRefusal(detail, then)
     : null;
 }
 

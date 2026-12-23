@@ -1,4 +1,4 @@
-// postgres-suite: postgres-229 (estimate 240 s)
+// postgres-suite: postgres-268 (estimate 240 s)
 /**
  * BOOKING-EDGES-1 on the configured company, clicked: two jobs hold one unit
  * and it comes back only when both let go; the list a rental books from says
@@ -94,10 +94,10 @@ test('a unit two jobs hold waits for both, and a rental sees what it waits for',
         /Close is not possible now\. Fleet units Loader 1 is In repair, not Available\./u,
         'a job closed while its unit was in repair',
       );
-      const dates = [wall(2 * 24 * 60), wall(4 * 24 * 60)] as const;
+      const dates = { starts: wall(2 * 24 * 60), ends: wall(4 * 24 * 60) };
       const rental = {
         name: 'Rental 1',
-        address: await quoteRental(o, 'Rental 1', dates),
+        address: await quoteRental(o, 'Rental 1', [dates.starts, dates.ends]),
       };
       await agreeRental(o, approver, rental);
       mark('two jobs hold the unit, a rental waits');
@@ -136,8 +136,8 @@ test('a unit two jobs hold waits for both, and a rental sees what it waits for',
       const held = await task(o, 'Hold Fleet unit', {
         'Which Fleet units': UNIT,
       });
-      assert.ok(held.includes(words(dates[0])), held);
-      assert.ok(held.includes(words(dates[1])), held);
+      assert.ok(held.includes(words(dates.starts)), held);
+      assert.ok(held.includes(words(dates.ends)), held);
       await task(o, 'Confirm Fleet unit');
       const later = wall(5 * 24 * 60);
       await o.press('Edit');
@@ -148,7 +148,7 @@ test('a unit two jobs hold waits for both, and a rental sees what it waits for',
       const shown = await o.text();
       assert.ok(
         shown.includes(
-          `Fleet unit is booked for ${words(dates[0])} to ${words(dates[1])}, but this Rental orders says ${words(dates[0])} to ${words(later)}. The booking was not moved.`,
+          `Fleet unit is booked for ${words(dates.starts)} to ${words(dates.ends)}, but this Rental orders says ${words(dates.starts)} to ${words(later)}. The booking was not moved.`,
         ),
         `the page did not say the dates differ: ${shown}`,
       );
@@ -160,7 +160,7 @@ test('a unit two jobs hold waits for both, and a rental sees what it waits for',
       await o.press('Send to repair');
       assert.ok(
         (await o.text()).includes(
-          `Loader 1 is booked: Rental orders Rental 1, confirmed, ${words(dates[0])} to ${words(dates[1])}. You can still confirm.`,
+          `Loader 1 is booked: Rental orders Rental 1, confirmed, ${words(dates.starts)} to ${words(dates.ends)}. You can still confirm.`,
         ),
         `nobody said a customer waits: ${await o.text()}`,
       );

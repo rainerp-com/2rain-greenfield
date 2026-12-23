@@ -81,6 +81,7 @@ async function validatePdf(bytes) {
   }
   visit(catalog.Pages(), 0);
   if (!pages) throw new Error('empty PDF');
+  return pages;
 }
 
 // pdf-lib 1.17 dispatches every dictionary/array value through parseObject,
@@ -129,7 +130,7 @@ try {
     if (size > 20 * 1024 * 1024) throw new Error('PDF size');
     chunks.push(chunk);
   }
-  await validatePdf(Buffer.concat(chunks, size));
+  process.stdout.write(String(await validatePdf(Buffer.concat(chunks, size))));
 } catch {
   process.exitCode = 1;
 }

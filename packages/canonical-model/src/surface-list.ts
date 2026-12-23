@@ -1077,7 +1077,22 @@ export function validateSurfaceLists(
                       ]
                     : []),
                 ]
-              : []),
+              : [pick.sentBack, pick.takenBack].flatMap((back) =>
+                  back
+                    ? [
+                        [
+                          back.queryId,
+                          back.entityId,
+                          back.stateFieldId,
+                        ] as const,
+                        [
+                          back.lineQueryId,
+                          back.lineEntityId,
+                          back.quantityFieldId,
+                        ] as const,
+                      ]
+                    : [],
+                )),
           ] as const) {
             const source = read(queryId);
             if (

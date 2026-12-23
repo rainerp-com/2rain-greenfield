@@ -1,61 +1,36 @@
-// postgres-suite: postgres-222 (estimate 230 s)
+// postgres-suite: postgres-238 (estimate 190 s)
 /**
- * THREE-IN-ONE-1, repair: in its own copy of the configured company, a job takes parts off stock at cost, an invited technician clocks
- * time at a pay rate, and the job is billed and paid. All of it on the
- * signed-in staff pages, by two people.
+ * THREE-IN-ONE-1, repair: in its own copy of the configured company, a job
+ * takes parts off stock at cost, confirmed by an invited technician, on the
+ * signed-in staff pages, by two people. The technician's time, the invoice and
+ * the payment are `three-in-one-repair-billed.test.ts`.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { Page } from '@playwright/test';
 
 import { netByRole } from '../helpers/from-blank-journey.js';
 import { stockMovements } from '../helpers/owner-clicks-journey.js';
-import { clockedEntries } from '../helpers/owner-clicks-repair.js';
 import {
-  applyTo,
+  jobWithTechnician,
+  repairPeople,
+} from '../helpers/three-in-one-repair.js';
+import {
   buy,
-  invitePerson,
-  issue,
-  issueDraftInvoice,
-  money,
   move,
-  newItem,
-  newJob,
-  newParty,
-  ownList,
   setUpCompany,
   stockOf,
   takeParts,
-  task,
   trialBalance,
   withThreeInOne,
 } from '../helpers/three-in-one.js';
-import { TECHNICIAN_ROLE } from '../helpers/three-in-one-setup.js';
 
-test('the same company runs a repair job with parts, technician time, invoice and payment', async (t) => {
+test('the same company runs a repair job with parts at cost, taken by a technician', async (t) => {
   await withThreeInOne(
     t,
     async (shop) => {
       const { f, o, mark } = shop;
-      let technicianPage!: Page;
       const company = await setUpCompany(shop, ['job']);
-      await newItem(o, { sku: 'PART-AX19', name: 'Seal kit' });
-      await newItem(o, {
-        sku: 'LABOUR',
-        name: 'Bench work',
-        unit: 'HR',
-        policy: 'Non-stocked',
-      });
-      for (const [number, name] of [
-        ['S-01', 'Supplier A'],
-        ['C-01', 'Customer A'],
-        ['W-01', 'Terry Tech'],
-      ] as const)
-        await newParty(o, number, name);
-      await o.sidebar('Customers and suppliers');
-      await o.open('Terry Tech');
-      const contact = o.record();
-      await o.taskWindow('Add role', { Role: 'Worker' });
+      const contact = await repairPeople(o, true);
       const receipt = await buy(o, {
         name: 'Lot 1',
         item: 'Seal kit',
@@ -64,37 +39,9 @@ test('the same company runs a repair job with parts, technician time, invoice an
       });
       mark('company, items, people and parts');
 
-      const job = await newJob(o, {
-        name: 'Job 1',
-        customer: 'Customer A',
-        parts: '3',
-        charge: '45',
-        labour: '120',
-      });
-      // CAD 36.00 an hour is one cent a second, so the cost can be checked.
-      await task(o, 'Add a pay rate', {
-        Person: 'Terry Tech',
-        'From date (YYYY-MM-DD)': '2026-01-01',
-        'Rate per hour': '36',
-        'Currency (for example CAD)': 'CAD',
-      });
-      const technician = await invitePerson(shop, {
-        name: 'Terry Tech',
-        role: TECHNICIAN_ROLE.name,
+      const { job, technician } = await jobWithTechnician(shop, {
         company,
         contact,
-        onPage: (page) => (technicianPage = page),
-      });
-      mark('job, pay rate and technician');
-
-      // The technician finds the job, clocks time and takes the parts.
-      await technician.home();
-      await technician.sidebar('Jobs');
-      await technician.open('Job 1');
-      await task(technician, 'Clock in as Terry Tech');
-      await new Promise((resolve) => setTimeout(resolve, 2000));
-      await task(technician, 'Clock out as Terry Tech', {
-        Note: 'Fitted three new seals.',
       });
       const slip = await takeParts(o, technician, job.address, {
         quantity: '3',
@@ -102,65 +49,24 @@ test('the same company runs a repair job with parts, technician time, invoice an
       });
       const page = await technician.text();
       assert.doesNotMatch(page, /Customer A|Pay rates|Profit and loss/u);
-      mark('time and parts');
+      mark('job, technician and parts');
 
-      // The owner reads both costs on the job.
-      const entries = await clockedEntries(f);
-      assert.equal(entries.length, 1);
-      const entry = entries[0]!.entry as Record<string, unknown>;
-      assert.deepEqual(
-        [entries[0]!.person, entry.record_id, entry.state],
-        ['Terry Tech', job.record, 'closed'],
-      );
-      const cents = Number(entry.seconds);
-      assert.ok(cents >= 2, 'the clock did not run');
+      // The owner reads what the parts cost on the job.
       await o.visit(job.address);
-      const shown = await o.tables();
-      const rows = (caption: string) =>
-        shown.find((table) => table.caption === caption)?.rows;
-      assert.deepEqual(rows('Margin'), [
-        ['CAD', '0.00', '7.50', '0.00', '7.50', '-7.50'],
-      ]);
-      assert.deepEqual(rows('Labour'), [
-        ['CAD', (cents / 100).toFixed(2), (-(750 + cents) / 100).toFixed(2)],
-      ]);
-
-      // Bill both lines (labour is a typed amount: gap R3), collect, close.
-      await task(o, 'Bill lines');
-      const invoice = await issueDraftInvoice(o, 'Customer A');
-      assert.deepEqual(
-        invoice.rows.map((row) => [row[0], row.at(-2), row.at(-1)]),
-        [
-          ['1100 Accounts receivable', '165.00', ''],
-          ['4000 Revenue', '', '165.00'],
-        ],
-      );
-      await money(o, 'Customer payments', {
-        name: 'Transfer 1',
-        customer: 'Customer A',
-        amount: '165',
-      });
-      await issue(o);
-      await applyTo(o, `${invoice.number} · CAD 165.00`, '165.00');
-      await o.visit(job.address);
-      // Gap R4: the invoiced CAD 165 does not reach the job's own margin.
       assert.deepEqual(
         (await o.tables()).find((table) => table.caption === 'Margin')?.rows,
         [['CAD', '0.00', '7.50', '0.00', '7.50', '-7.50']],
       );
-      await move(o, 'Close');
-      mark('invoiced and paid');
 
+      await move(o, 'Close');
       assert.deepEqual(await stockOf(o, 'Seal kit'), {
         onHand: '7',
         owed: '0',
         value: 'CAD 17.50',
       });
       assert.deepEqual(await trialBalance(o), [
-        ['1050', 'Undeposited funds', '165.00', '0.00'],
         ['1200', 'Inventory', '17.50', '0.00'],
         ['2400', 'Accrued liabilities', '0.00', '25.00'],
-        ['4000', 'Revenue', '0.00', '165.00'],
         ['5000', 'Cost of sales', '7.50', '0.00'],
       ]);
       assert.deepEqual(await stockMovements(f), [
@@ -171,29 +77,8 @@ test('the same company runs a repair job with parts, technician time, invoice an
         accrued_liability: '-2500',
         cost_of_sales: '750',
         inventory_asset: '1750',
-        receivable: '0',
-        revenue: '-16500',
-        undeposited_funds: '16500',
       });
       mark('books and stock agree');
-
-      // The technician's role opens no invoice. The menu names the list; the
-      // list and the invoice's own address both answer with a refusal page.
-      await ownList(o, 'Customer invoices');
-      const list = o.address();
-      await shop.unwatched(async () => {
-        technician.stop();
-        for (const address of [list, invoice.address]) {
-          await technicianPage.goto(address);
-          const shown = await technicianPage.locator('body').innerText();
-          assert.doesNotMatch(
-            shown,
-            /INV-0|165\.00/u,
-            'the technician was shown the invoices',
-          );
-          assert.match(shown, /Company access required/u);
-        }
-      }, false);
     },
     { worker: true },
   );

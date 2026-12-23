@@ -7,7 +7,7 @@
       "file": "packages/postgres-provider/src/document-stock-cost.ts",
       "claim": "Goods taken back come back at exactly what they left at: were the mirrored cost one dollar short, the CAD 17.50 shipment would come back at CAD 16.50 and stock value would be wrong.",
       "original": "        rounded(multiply(fraction(-BigInt(c.minorDelta)), due)) -",
-      "replacement": "        rounded(multiply(fraction(-BigInt(c.minorDelta)), due)) -\n          100n -",
+      "replacement": "        rounded(multiply(fraction(-BigInt(c.minorDelta)), due)) - 100n -",
       "test": {
         "files": ["test/postgres/three-in-one-goods-back.test.ts"],
         "namePattern": "a shipment comes back at what it left at and its money goes back"
@@ -27,13 +27,13 @@
       "original": "  name: 'Technician',\n  permissions: [\n",
       "replacement": "  name: 'Technician',\n  permissions: [\n    'northstar.app:permission.custom_customer_invoices_read',\n",
       "test": {
-        "files": ["test/postgres/three-in-one-repair.test.ts"],
-        "namePattern": "the same company runs a repair job with parts, technician time, invoice and payment"
+        "files": ["test/postgres/three-in-one-repair-billed.test.ts"],
+        "namePattern": "a repair job is billed for its lines and its clocked time, and paid"
       },
       "kills": [
         {
-          "file": "test/postgres/three-in-one-repair.test.ts",
-          "name": "the same company runs a repair job with parts, technician time, invoice and payment",
+          "file": "test/postgres/three-in-one-repair-billed.test.ts",
+          "name": "a repair job is billed for its lines and its clocked time, and paid",
           "expected": "the technician was shown the invoices"
         }
       ]
@@ -132,8 +132,8 @@
       "name": "tio-rental-billed-from-agreed-start",
       "file": "packages/domain/src/billing/arrears.ts",
       "claim": "A rental is billed from the hand-over, not from the agreed start: a unit agreed from day nine and collected on day seven would cost four days (CAD 400.00) instead of two (CAD 200.00).",
-      "original": "        use,\n        plan.serviceUnit,",
-      "replacement": "        { ...use, snapshot: { ...use.snapshot, engagements: use.snapshot.engagements.map((e) => ({ ...e, legs: e.legs.map((l) => ({ ...l, start: evidence.anchor })) })) } },\n        plan.serviceUnit,",
+      "original": "        use,\n        plan.serviceUnit,\n        advance.length",
+      "replacement": "        { ...use, snapshot: { ...use.snapshot, engagements: use.snapshot.engagements.map((e) => ({ ...e, legs: e.legs.map((l) => ({ ...l, start: evidence.anchor })) })) } },\n        plan.serviceUnit,\n        advance.length",
       "test": {
         "files": ["test/postgres/three-in-one-rates.test.ts"],
         "namePattern": "a short rental is billed for the time the unit was out at the cheapest rate"

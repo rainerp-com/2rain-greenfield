@@ -14,6 +14,27 @@ import {
   draftBookableResource,
   draftBookingSlot,
 } from './booking-slot.js';
+import { chargeStagesSentence } from './charge-stages.js';
+import { slotStockTargets } from './booking-slot-stock.js';
+import { draftBookingStates } from './booking-states.js';
+import {
+  contractChoice,
+  contractConsentId,
+  contractConsentRevision,
+  contractMembers,
+  contractSentences,
+  type ContractChoice,
+} from './contract-draft.js';
+import { stateFieldOf } from './guard-move.js';
+import { editableStageLabels } from './signed-terms.js';
+import { draftMoveApproval } from './move-approval-draft.js';
+import { NAMED_APPROVER_WAITS } from './render.js';
+import { CONSENT_REVISION_UNREAD } from './signature-consent.js';
+import {
+  slotExchangeMember,
+  slotExchangeSentence,
+} from './booking-slot-exchange.js';
+import { allowsExchange } from './stocked-booking-draft.js';
 import { openDocument } from './linked-document-draft.js';
 import {
   parseCustomizationPatch,
@@ -22,10 +43,19 @@ import {
   type CustomizationPatch,
 } from './patch.js';
 import { catalogDefinition } from './document-generation-draft.js';
+import { EARLY_START_EFFECTS, type EarlyStart } from './early-start-words.js';
 import {
+  slotStockMembers,
+  stockLinkMembers,
+  type StockLinkNames,
+} from './stocked-booking-draft.js';
+import {
+  EACH_PERIOD_WORDS,
   PRICE_LENGTH_WORDS,
+  PRICE_REACHED_WORDS,
   PRICING_WINDOW_WORDS,
 } from './pricing-window-words.js';
+import { oncePerRelease } from './release-authored.js';
 
 /**
  * RENTAL-FORMS-1: two choices a signed-in owner makes by clicking, each
@@ -34,7 +64,10 @@ import {
  *
  * - `draftBookedRecord`: a record type with a customer, a currency and an
  *   agreed start and end, that books one named record of another type
- *   (existing or new) with Hand over and Return.
+ *   (existing or new) with Hand over and Return. BOOKED-STAGES-1: it may also
+ *   move stock, carry stages with an approval, name up to three amounts, and
+ *   print a contract the customer signs before the Contract action;
+ *   a design without those is the same change, byte for byte, as before.
  * - `draftPriceRule`: one rate plan with one price (for a unit of time, or
  *   once), or with several time prices (RATE-CARD-1), and its named binding on a record type the owner built, drafting
  *   onto an invoice type (existing or new). Several rules may bill one record
@@ -52,7 +85,70 @@ export interface BookedRecordChoice {
   readonly customer: { readonly target: string; readonly label: string };
   /** What is booked: a listed record type, or a new one by its name. */
   readonly booked: { readonly target: string } | { readonly newLabel: string };
+  /** BOOKED-STAGES-1: Hand over and Return also move stock. The names of the
+   * three links the new booked record type gets. */
+  readonly stock?: StockLinkNames;
+  /** Quote, approval, contract and close; booking only at `Contracted`. */
+  readonly stages?: true;
+  /** Who decides Approve, as the approval form of Customize asks it. Absent:
+   * anyone who may approve, but never the person who asks. */
+  readonly approval?: BookedApproval;
+  /** Names of amounts of money, in the record's own currency. */
+  readonly amounts?: readonly string[];
+  /** The document the customer signs; it needs the stages, and the action that
+   * waits is always this design's own Contract. */
+  readonly contract?: ContractChoice;
+  /** UNIT-EXCHANGE-1: the booked one can be exchanged for another. */
+  readonly exchange?: true;
 }
+
+export interface BookedApproval {
+  /** The staff role that approves; absent: anyone who may. */
+  readonly roleKey?: string;
+  readonly requesterMayDecide?: true;
+}
+
+export const MAX_BOOKED_AMOUNTS = 3;
+
+/** The stages a booked record can be given. Each action has its own name, so
+ * the three ways to cancel do too. */
+export const BOOKED_STAGES = Object.freeze({
+  initial: 'Quote',
+  approve: 'Approve',
+  /** The action that makes the agreement, and the one stage that books. */
+  contract: 'Contract',
+  booking: 'Contracted',
+  /** The way back of a contracted record whose dates or terms change. */
+  change: 'Change the contract',
+  states: [
+    { label: 'Quote' },
+    { label: 'Approved', role: 'inProgress', locked: true },
+    { label: 'Contracted', role: 'inProgress', locked: true },
+    { label: 'Closed', role: 'success', locked: true },
+    { label: 'Cancelled', role: 'blocked', locked: true },
+  ],
+  transitions: [
+    { label: 'Approve', from: 'Quote', to: 'Approved' },
+    { label: 'Revise', from: 'Approved', to: 'Quote' },
+    { label: 'Contract', from: 'Approved', to: 'Contracted' },
+    // Refused while the unit is held, confirmed or out (the booking limit).
+    { label: 'Change the contract', from: 'Contracted', to: 'Quote' },
+    { label: 'Close', from: 'Contracted', to: 'Closed' },
+    { label: 'Cancel quote', from: 'Quote', to: 'Cancelled', cancels: true },
+    {
+      label: 'Cancel approved',
+      from: 'Approved',
+      to: 'Cancelled',
+      cancels: true,
+    },
+    {
+      label: 'Cancel contract',
+      from: 'Contracted',
+      to: 'Cancelled',
+      cancels: true,
+    },
+  ],
+} as const);
 
 export const PRICE_UNITS = [
   'hour',
@@ -82,24 +178,33 @@ export const PRICE_UNIT_WORDS: Record<PriceUnit, string> = {
   hour: 'per hour',
   day: 'per day',
   week: 'per week',
-  fourWeek: 'per 4 weeks',
+  fourWeek: 'per 4 weeks (28 days)',
   month: 'per month',
   atStart: 'once, at the start',
   atEnd: 'once, at the end',
 };
 
-export const PRICE_SCHEDULES = ['end', 'days7', 'days28', 'month'] as const;
+export const PRICE_SCHEDULES = [
+  'end',
+  'days28Reached',
+  'days7',
+  'days28',
+  'month',
+] as const;
 export type PriceSchedule = (typeof PRICE_SCHEDULES)[number];
 export const isPriceSchedule = (value: unknown): value is PriceSchedule =>
   PRICE_SCHEDULES.some((schedule) => schedule === value);
 export const PRICE_SCHEDULE_WORDS: Record<PriceSchedule, string> = {
   end: 'Once, when it has ended',
+  days28Reached:
+    'At least every 28 days, and as soon as the 28-day price is reached',
   days7: 'Every 7 days from the start',
   days28: 'Every 28 days from the start',
   month: 'Every month from the start',
 };
 const SCHEDULES = {
   end: { kind: 'onServiceEnd' },
+  days28Reached: { kind: 'fixedDays', days: 28, orWhen: 'priceReached' },
   days7: { kind: 'fixedDays', days: 7 },
   days28: { kind: 'fixedDays', days: 28 },
   month: { kind: 'anniversary', months: 1 },
@@ -128,6 +233,10 @@ export interface PriceRuleChoice {
   /** RATE-CARD-1: more time prices beside `unit`, itself a time price. The
    * billing engine charges the cheapest combination of all of them. */
   readonly also?: readonly TimePriceUnit[];
+  /** RATE-START-1: price each month (without a month price, each 4 weeks) from
+   * the agreed start on its own, not the whole time as one stretch. Read only
+   * for several time prices. */
+  readonly eachPeriod?: boolean;
   readonly schedule: PriceSchedule;
   readonly currency: PriceCurrency;
   readonly customer: string;
@@ -141,6 +250,9 @@ export interface PriceRuleChoice {
   /** With a slot: what an early return bills, to the return or to the agreed
    * end. The binding's own two choices. */
   readonly early?: EarlyReturn;
+  /** EARLY-OUT-1, with a slot: what a hand-over before the agreed start
+   * charges from. Absent is `ask`, what every rule did before the choice. */
+  readonly earlyStart?: EarlyStart;
   readonly invoice:
     | { readonly target: string; readonly roleId?: string }
     | { readonly newLabel: string; readonly prefix: string };
@@ -215,11 +327,8 @@ export function ownBookableTypes(authored: unknown): ReadonlySet<string> {
   );
 }
 
-/** Throws the sentence to show when the choices cannot be drafted. */
-export function draftBookedRecord(
-  authored: unknown,
-  choice: BookedRecordChoice,
-): CustomizationPatch {
+/** The record types, links and fields of the choices, applied. */
+function bookedRecordBase(authored: unknown, choice: BookedRecordChoice) {
   const label = named(choice.label, 'the record type');
   const customer = named(choice.customer.label, 'the customer link');
   const namespace = String(
@@ -240,6 +349,32 @@ export function draftBookedRecord(
       : choice.booked.target;
   if (booked === entity)
     return sentence('Give the record type and what it books different names.');
+  const { stock } = choice;
+  if (stock && !('newLabel' in choice.booked))
+    return sentence(
+      'Stock moves only with a new record type that is booked, because its links to the item and the two places are made with it. Name a new one, or leave stock out.',
+    );
+  // Every role that hands a unit over must move its stock (the compiler's
+  // rule); this design cannot add that to a type somebody else made.
+  if (
+    'target' in choice.booked &&
+    slotStockTargets(authored).some((t) => t.resource === booked && t.linked)
+  )
+    return sentence(
+      `${bookedLabel} already moves stock when it is handed over, so a second record type cannot book it from this form yet.`,
+    );
+  const links = stock && {
+    itemLink: named(stock.itemLink, 'the link to the stock item'),
+    homeLink: named(stock.homeLink, 'the link to where it is kept'),
+    outLink: named(stock.outLink, 'the link to where it is when it is out'),
+  };
+  const amounts = (choice.amounts ?? []).map((name) =>
+    named(name, 'every amount'),
+  );
+  if (amounts.length > MAX_BOOKED_AMOUNTS)
+    return sentence(
+      `Name at most ${String(MAX_BOOKED_AMOUNTS)} amounts of money.`,
+    );
   const field = (local: string) =>
     entity.replace(':entity.', ':field.') + '_' + local;
   const base = [
@@ -254,6 +389,7 @@ export function draftBookedRecord(
           },
         ]
       : []),
+    ...(links ? stockLinkMembers(booked, links) : []),
     {
       kind: 'addRecordType',
       label,
@@ -262,6 +398,11 @@ export function draftBookedRecord(
       fields: [
         { label: 'Name', type: 'text', required: true },
         { label: 'Currency', type: 'currency', required: true },
+        ...amounts.map((name) => ({
+          label: name,
+          type: 'money',
+          currency: { kind: 'stored', fieldLabel: 'Currency' },
+        })),
       ],
     },
     {
@@ -269,6 +410,8 @@ export function draftBookedRecord(
       entity,
       label: customer,
       target: choice.customer.target,
+      // The customer who pays is the one who signs.
+      ...(choice.contract && { recipientScope: 'tenantShared' }),
       required: true,
     },
     ...(['Starts at', 'Ends at'] as const).map((name) => ({
@@ -281,7 +424,84 @@ export function draftBookedRecord(
       zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
     })),
   ];
+  if (choice.contract && !choice.stages)
+    return sentence(
+      'A contract is signed before the Contract action, so it needs the stages. Choose them, or leave the contract out.',
+    );
+  if (choice.approval && !choice.stages)
+    return sentence(
+      'Who approves is part of the stages. Choose them, or leave who approves as it is.',
+    );
+  if (
+    choice.approval?.roleKey !== undefined &&
+    approverLabel(authored, choice.approval.roleKey) === undefined
+  )
+    return sentence(
+      'Choose a listed staff role to approve. A role that does not have all permissions cannot approve a record type that does not exist yet: name it afterwards, with “Approval of a move”.',
+    );
   const before = applied(authored, base).authored;
+  return { before, entity, label, base, booked, bookedLabel, links };
+}
+
+/**
+ * The staff roles that can be named to approve on this form. The compiler
+ * refuses an approver who may not approve or read the record, and a role that
+ * lists its permissions cannot list those of a type that does not exist yet:
+ * only a role with all permissions has them. Any other is named afterwards,
+ * with "Approval of a move".
+ */
+export function bookedApproverRoles(
+  authored: unknown,
+): readonly { readonly roleKey: string; readonly label: string }[] {
+  return (((authored as Json).staffRoles as Json[] | undefined) ?? [])
+    .filter((role) => role.applicationPermissions === 'all')
+    .map((role) => ({
+      roleKey: String(role.roleKey),
+      label: String(role.label),
+    }));
+}
+const approverLabel = (authored: unknown, roleKey: string) =>
+  bookedApproverRoles(authored).find((role) => role.roleKey === roleKey)?.label;
+
+const stagesOf = (entity: string) => ({
+  kind: 'declareLifecycle',
+  entity,
+  initial: BOOKED_STAGES.initial,
+  states: BOOKED_STAGES.states,
+  transitions: BOOKED_STAGES.transitions,
+});
+/** What a contract is drafted over: the record type with its stages. */
+const staged = (before: Json, entity: string) =>
+  applied(before, [stagesOf(entity)]).authored;
+const waiting = (contract: ContractChoice): ContractChoice => ({
+  ...contract,
+  action: BOOKED_STAGES.contract,
+});
+
+/** The consent whose next revision a design with a contract needs from the
+ * server; null when it has no contract. */
+export function bookedConsentId(
+  authored: unknown,
+  choice: BookedRecordChoice,
+): string | null {
+  if (!choice.contract) return null;
+  const { before, entity } = bookedRecordBase(authored, choice);
+  return contractConsentId(
+    staged(before, entity),
+    entity,
+    waiting(choice.contract),
+  );
+}
+
+/** Throws the sentence to show when the choices cannot be drafted. A contract
+ * needs the server's next revision of its consent (`bookedConsentId`). */
+export function draftBookedRecord(
+  authored: unknown,
+  choice: BookedRecordChoice,
+  consentRevision?: number,
+): CustomizationPatch {
+  const { before, entity, label, base, booked, bookedLabel, links } =
+    bookedRecordBase(authored, choice);
   const resources = bookableResourceTargets(before as never);
   const offer = resources.find((r) => r.entityId === booked);
   const resource =
@@ -310,8 +530,98 @@ export function draftBookedRecord(
   );
   // A type made bookable by an earlier change is known to the change chain,
   // not to the release alone: the draft service checks that one on Save.
-  if (!resource) return parsedSet([...base, slot]);
-  return applied(authored, [...base, resource, slot]).patch;
+  const booking = resource ? [resource, slot] : [slot];
+  const moved =
+    links &&
+    slotStockMembers(
+      applied(authored, [...base, ...booking]).authored,
+      slot.slotId,
+      links,
+    );
+  if (moved === null)
+    return sentence(
+      'Give the item link and the two place links three different names.',
+    );
+  if (choice.contract && consentRevision === undefined)
+    return sentence(CONSENT_REVISION_UNREAD);
+  const drafted = [
+    ...base,
+    ...booking,
+    ...(moved ?? []),
+    // After the stock link: an exchange moves what the hand-over moves.
+    ...(choice.exchange ? [slotExchangeMember(slot.slotId, true)] : []),
+    ...(choice.stages
+      ? stageMembers(before, entity, label, slot, choice.approval)
+      : []),
+    ...(choice.contract
+      ? contractMembers(
+          staged(before, entity),
+          entity,
+          waiting(choice.contract),
+          consentRevision!,
+        )
+      : []),
+  ];
+  if (!resource) return parsedSet(drafted);
+  return applied(authored, drafted).patch;
+}
+
+/**
+ * The stages, the approval of Approve, and the limit that lets the booking be
+ * held, confirmed or moved only once contracted, and keeps the record there
+ * while it is. All three are ordinary members; the limit is drafted by the
+ * same function the Customize form uses, over the stages as they will be.
+ */
+function stageMembers(
+  before: Json,
+  entity: string,
+  ownerLabel: string,
+  slot: { readonly slotId: string; readonly choices: { roleLabel: string } },
+  approval: BookedApproval | undefined,
+): readonly unknown[] {
+  const machine = (staged(before, entity).stateMachines as Json[]).find(
+    (m) => (m.entity as Json).targetId === entity,
+  )!;
+  const limit = draftBookingStates(
+    [
+      {
+        slotId: slot.slotId,
+        ownerEntity: entity,
+        ownerLabel,
+        roleLabel: slot.choices.roleLabel,
+        stateField: stateFieldOf(String(machine.machineId)),
+        states: (machine.states as Json[]).map((s) => ({
+          stateId: String(s.stateId),
+          label: String(s.label),
+        })),
+        cancelledOnly: ['Cancelled'],
+        current: null,
+        moves: true,
+        releases: false,
+        canRelease: true,
+      },
+    ],
+    {
+      kind: 'limitBookingStates',
+      bookingStates: {
+        action: 'limit',
+        slotId: slot.slotId,
+        states: [BOOKED_STAGES.booking],
+        release: true,
+      },
+    },
+  );
+  return [
+    stagesOf(entity),
+    draftMoveApproval({
+      entity,
+      action: BOOKED_STAGES.approve,
+      required: true,
+      ...(approval?.roleKey !== undefined && { roleKey: approval.roleKey }),
+      requesterMayDecide: approval?.requesterMayDecide === true,
+    }),
+    ...limit,
+  ];
 }
 
 /** Record types a price rule can bill, and the invoices each may use. */
@@ -323,19 +633,20 @@ export function priceRuleTargets(
 ): readonly PriceRuleTarget[] {
   // The binding's own catalog lists record types once a plan exists, so a
   // plan that is never saved stands in for the one the rule will add.
-  const probe = {
-    ...(authored as Json),
-    billingPlans: [
-      ...(((authored as Json).billingPlans as Json[] | undefined) ?? []),
-      pricePlan({
-        name: 'Offered price',
-        unit: 'day',
-        schedule: 'end',
-        currency: 'CAD',
-      }),
-    ],
-  };
-  const offered = ratePlanBindingTargets(probe);
+  const offered = oncePerRelease(authored, 'priceRuleOffers', () =>
+    ratePlanBindingTargets({
+      ...(authored as Json),
+      billingPlans: [
+        ...(((authored as Json).billingPlans as Json[] | undefined) ?? []),
+        pricePlan({
+          name: 'Offered price',
+          unit: 'day',
+          schedule: 'end',
+          currency: 'CAD',
+        }),
+      ],
+    }),
+  );
   return offered.billedTypes
     .filter((t) => readable.has(t.entityId))
     .map((t) => {
@@ -388,15 +699,39 @@ export function priceRuleUnits(
 
 const pricesFourWeeks = (units: readonly PriceUnit[]) =>
   units.length > 1 && !units.includes('month');
+/** The pricing window a rule states: none for one price and for month by
+ * month, which is what a plan that states none has. */
+const windowOf = (
+  units: readonly PriceUnit[],
+  eachPeriod: boolean | undefined,
+) =>
+  units.length > 1 && !eachPeriod
+    ? 'serviceTerm'
+    : pricesFourWeeks(units)
+      ? 'fourWeek'
+      : undefined;
+
+/** BILL-AT-CAP-1: when a rule is billed if the form leaves it open. A price
+ * for 4 weeks beside others is the usual long price: at least every 28 days,
+ * and as soon as that price is reached. Any other rule: once, at the end. */
+export const usualPriceSchedule = (
+  choice: Pick<PriceRuleChoice, 'unit' | 'also' | 'eachPeriod'>,
+): PriceSchedule =>
+  choice.also?.length &&
+  !choice.eachPeriod &&
+  [choice.unit, ...choice.also].includes('fourWeek')
+    ? 'days28Reached'
+    : 'end';
 
 /** The rate plan of a rule: one component, one money slot for each price.
  * Several time prices state no way to combine them, which is the engine's
- * cheapest combination. Without a month price among them the engine prices
- * 4 weeks at a time, which no week is cut by, instead of a calendar month. */
+ * cheapest combination, over the whole time as one stretch (`serviceTerm`).
+ * Month by month instead, a set without a month price is priced 4 weeks at a
+ * time, which no week is cut by. */
 export function pricePlan(
   choice: Pick<
     PriceRuleChoice,
-    'name' | 'unit' | 'also' | 'schedule' | 'currency'
+    'name' | 'unit' | 'also' | 'eachPeriod' | 'schedule' | 'currency'
   >,
 ) {
   const name = choice.name.trim();
@@ -404,6 +739,7 @@ export function pricePlan(
   // One price keeps the slot name, and so the bytes, it always had.
   const slotOf = (unit: PriceUnit) => (units.length === 1 ? 'price' : unit);
   const fee = choice.unit === 'atStart' || choice.unit === 'atEnd';
+  const pricingWindow = windowOf(units, choice.eachPeriod);
   return {
     schemaVersion: 'v6',
     id: name,
@@ -411,7 +747,7 @@ export function pricePlan(
     currency: choice.currency,
     // The unit a booking of a named record counts.
     serviceUnit: 'each',
-    ...(pricesFourWeeks(units) && { pricingWindow: 'fourWeek' as const }),
+    ...(pricingWindow && { pricingWindow }),
     schedule: SCHEDULES[choice.schedule],
     slots: units.map((unit) => ({
       kind: 'money',
@@ -560,6 +896,15 @@ export function draftPriceRule(
     return sentence(
       `Name the price rule in at most ${String(NAME_LIMIT)} letters, digits and spaces, starting with a letter, such as Daily rate.`,
     );
+  if (
+    choice.schedule === 'days28Reached' &&
+    (priceRuleUnits(choice).length < 2 ||
+      !priceRuleUnits(choice).includes('fourWeek') ||
+      choice.eachPeriod)
+  )
+    return sentence(
+      'Billing as soon as the 28-day price is reached needs a price per 4 weeks (28 days) beside another time price in this rule, priced as one stretch. Add it, or choose another time to bill.',
+    );
   const plans = ((authored as Json).billingPlans as Json[] | undefined) ?? [];
   if (plans.some((p) => slug(String(p.id)) === binding))
     return sentence(
@@ -599,9 +944,12 @@ export function draftPriceRule(
   const base = [...document, planPatch];
   const targets = ratePlanBindingTargets(applied(authored, base).authored);
   // Several prices: the invoice line says which of them made its amount, in
-  // the first plain text field its lines have.
+  // the first plain text field its lines have. So does time charged after an
+  // early hand-over: the line says from when.
+  const earlyStart = (choice.slot && choice.earlyStart) || 'ask';
+  const time = planPatch.ratePlan.components[0]!.kind === 'time';
   const wordsField =
-    planPatch.ratePlan.slots.length > 1
+    planPatch.ratePlan.slots.length > 1 || (time && earlyStart !== 'ask')
       ? targets.invoices.find((i) => i.entityId === invoice.target)
           ?.lineTexts?.[0]?.id
       : undefined;
@@ -622,6 +970,7 @@ export function draftPriceRule(
           kind: 'bookingPossession',
           slotId: choice.slot,
           earlyReturn: { bill: choice.early ?? 'actualEnd' },
+          ...(earlyStart !== 'ask' && { earlyHandOver: earlyStart }),
         }
       : { kind: 'agreedInterval' },
     drafts: {
@@ -672,29 +1021,69 @@ export function matchesBookedRecord(
   const parsed = parseCustomizationPatch(patch);
   if (parsed.status !== 'parsed' || parsed.patch.kind !== 'changeSet')
     return false;
+  // Its parts by what they are, never by place; the rebuild below then
+  // compares the whole change, so nothing found here is trusted.
   const members = parsed.patch.patches;
-  const slot = members.at(-1);
-  const link = members.find((m) => m.kind === 'addLink');
-  const types = members.filter((m) => m.kind === 'addRecordType');
-  const owner = types.at(-1);
+  const exchange = members.some((member) => allowsExchange(member));
+  const slot = members.find((m) => m.kind === 'declareBookingSlot');
+  if (slot?.kind !== 'declareBookingSlot') return false;
+  const ownerId = slot.choices.owner.entityId;
+  const bookedId = slot.choices.resource.entityId;
+  const namespace = ownerId.split(':')[0]!;
+  const typeOf = (entityId: string) =>
+    members
+      .filter((m) => m.kind === 'addRecordType')
+      .find((m) => recordTypeEntityId(namespace, m.label) === entityId);
+  const linksOf = (entityId: string) =>
+    members
+      .filter((m) => m.kind === 'addLink')
+      .filter((m) => m.entity === entityId);
+  const owner = typeOf(ownerId);
+  const booked = typeOf(bookedId);
+  const [customer] = linksOf(ownerId);
   if (
-    slot?.kind !== 'declareBookingSlot' ||
-    link?.kind !== 'addLink' ||
-    owner?.kind !== 'addRecordType' ||
-    types.length > 2 ||
-    (types.length === 1 &&
-      !ownBookableTypes(authored).has(slot.choices.resource.entityId))
+    !owner ||
+    !customer ||
+    (!booked && !ownBookableTypes(authored).has(bookedId))
   )
     return false;
+  const [item, home, out] = linksOf(bookedId);
+  const amounts = owner.fields
+    .filter((f) => f.type === 'money')
+    .map((f) => f.label);
+  const decided = members.find((m) => m.kind === 'requireApproval');
+  const approval = {
+    ...(decided?.approver && { roleKey: decided.approver.roleKey }),
+    ...(decided?.requesterMayDecide && { requesterMayDecide: true as const }),
+  };
+  // Its action is this design's own, so another one cannot be rebuilt.
+  const contract = contractChoice(members);
   return sameChange(authored, patch, () =>
-    draftBookedRecord(authored, {
-      label: owner.label,
-      customer: { target: link.target, label: link.label },
-      booked:
-        types.length === 2
-          ? { newLabel: types[0]!.label }
-          : { target: slot.choices.resource.entityId },
-    }),
+    draftBookedRecord(
+      authored,
+      {
+        label: owner.label,
+        customer: { target: customer.target, label: customer.label },
+        booked: booked ? { newLabel: booked.label } : { target: bookedId },
+        ...(item &&
+          home &&
+          out && {
+            stock: {
+              itemLink: item.label,
+              homeLink: home.label,
+              outLink: out.label,
+            },
+          }),
+        ...(members.some((m) => m.kind === 'declareLifecycle') && {
+          stages: true as const,
+        }),
+        ...(Object.keys(approval).length && { approval }),
+        ...(amounts.length && { amounts }),
+        ...(contract && { contract }),
+        ...(exchange && { exchange: true as const }),
+      },
+      contractConsentRevision(members) ?? undefined,
+    ),
   );
 }
 
@@ -723,7 +1112,10 @@ export function matchesPriceRule(authored: unknown, patch: unknown): boolean {
       record: bind.billedType,
       name: plan.ratePlan.id,
       unit,
-      ...(also.length && { also: also as TimePriceUnit[] }),
+      ...(also.length && {
+        also: also as TimePriceUnit[],
+        eachPeriod: plan.ratePlan.pricingWindow !== 'serviceTerm',
+      }),
       schedule,
       currency: plan.ratePlan.currency,
       customer: bind.roles.customer,
@@ -736,6 +1128,9 @@ export function matchesPriceRule(authored: unknown, patch: unknown): boolean {
         ...(bind.source.earlyReturn && {
           early: bind.source.earlyReturn.bill,
         }),
+        ...(bind.source.earlyHandOver && {
+          earlyStart: bind.source.earlyHandOver,
+        }),
       }),
       invoice:
         document?.kind === 'addRecordType' && item?.kind === 'declareOpenItem'
@@ -743,6 +1138,24 @@ export function matchesPriceRule(authored: unknown, patch: unknown): boolean {
           : { target: drafts.documentType, ...(roleId && { roleId }) },
     }),
   );
+}
+
+/** Who decides Approve, and what the owner still has to do for that. */
+function approvalWords(authored: unknown, approval?: BookedApproval): string {
+  const role =
+    approval?.roleKey === undefined
+      ? undefined
+      : (approverLabel(authored, approval.roleKey) ?? approval.roleKey);
+  const right = `When this goes live only the owner holds the right to approve it: add “Approve ${BOOKED_STAGES.approve}” to a staff role and give the role to the people who approve.`;
+  if (role === undefined)
+    return approval?.requesterMayDecide
+      ? `Approve needs an approval. The person who asks may give it to themself, so no second person has to look. ${right}`
+      : `Approve needs an approval, asked for by one person and given by another. ${right}`;
+  return `Approve needs an approval, given by somebody in the staff role “${role}”. ${
+    approval?.requesterMayDecide
+      ? 'The person who asks may give it to themself, if they hold that role.'
+      : 'The person who asks cannot give it.'
+  } ${NAMED_APPROVER_WAITS}`;
 }
 
 /** What a drafted design would do, for the person who asked for it. The
@@ -762,7 +1175,44 @@ export function bookedRecordSentences(
       ? `Create ${booked}, a list of what can be booked. Each one needs a Name.`
       : `Use the existing ${booked}. Its records stay as they are.`,
     `Each of the ${label} can hold, confirm, hand over and take back one of the ${booked}. One of them cannot be booked twice for the same time.`,
-    'This does not move stock and does not set a price.',
+    ...(choice.amounts?.length
+      ? [
+          `Each of the ${label} can also carry these amounts, in its own currency: ${choice.amounts.map((a) => a.trim()).join(', ')}. A person types them; they charge nothing by themselves.`,
+        ]
+      : []),
+    ...(choice.stages
+      ? [
+          `Each of the ${label} starts as a Quote. ${approvalWords(authored, choice.approval)} Then Contract, then Close. An approved one can go back to Quote with Revise, and any of them can be cancelled before it is closed.`,
+          `${booked} can be held, confirmed or moved only while the record is Contracted. While one is held, confirmed or out, the record cannot be closed or cancelled.`,
+          `The fields of ${label} can be edited only while it is a Quote. To change an approved one, press Revise: it is a Quote again, the approval no longer counts, and it has to be approved again.`,
+          `To change a contracted one, press ${BOOKED_STAGES.change}: it is a Quote again and has to be approved${choice.contract ? ' and signed' : ''} again. That is refused while ${booked} is held, confirmed or out. If the hours really used differ from the record’s own dates, change the record this way once ${booked} is back; only then can those hours be billed. Until it is Contracted again its charges cannot be generated.`,
+          `One can be closed while time is not billed yet or a deposit is still held for it. The confirmation says so; it does not refuse. A closed one can still be billed, a cancelled one never.`,
+          ...(choice.contract
+            ? [
+                `${choice.contract.title.trim()} can be made and sent only while the record is Approved. After Revise, one that was sent can no longer be signed, and one that was signed no longer counts: void that signature before you ask again.`,
+              ]
+            : []),
+        ]
+      : []),
+    ...(choice.contract
+      ? contractSentences(label, waiting(choice.contract))
+      : []),
+    ...(choice.exchange
+      ? [
+          slotExchangeSentence({
+            role: booked,
+            ownerLabel: label,
+            resourceLabel: booked,
+            ...(choice.stock && { movesStock: true as const }),
+          }),
+        ]
+      : []),
+    ...(choice.stock
+      ? [
+          `Each of the ${booked} is one unit of a stock item. It needs a ${choice.stock.itemLink.trim()}, a ${choice.stock.homeLink.trim()} location and an ${choice.stock.outLink.trim()} location. Hand over moves one from the first place to the second, and Return moves it back. An item followed by lot or serial number moves under the Name of the ${booked}, so give each its own number as its Name. The value of stock does not change.`,
+          'This does not set a price.',
+        ]
+      : ['This does not move stock and does not set a price.']),
   ];
 }
 
@@ -792,7 +1242,8 @@ export function priceRuleSentences(
       : [
           `${choice.name.trim()} holds ${String(units.length)} ${choice.currency} prices for the time of each of the ${record}: ${units.slice(0, -1).join(', ')} and ${units.at(-1)!}.`,
           'The cheapest combination of them is charged, so a longer price is used as soon as it costs less than the shorter ones. A started hour, day, week or month counts as a whole one.',
-          PRICING_WINDOW_WORDS[pricesFourWeeks(prices) ? 'fourWeek' : 'month'],
+          PRICING_WINDOW_WORDS[windowOf(prices, choice.eachPeriod) ?? 'month'],
+          ...(choice.eachPeriod ? [EACH_PERIOD_WORDS] : []),
           PRICE_LENGTH_WORDS,
         ]),
     fee
@@ -803,18 +1254,54 @@ export function priceRuleSentences(
     ...(slot
       ? [
           `If it comes back early: ${EARLY_RETURN_WORDS[choice.early ?? 'actualEnd'].toLowerCase()}.`,
+          EARLY_START_EFFECTS[choice.earlyStart ?? 'ask'],
         ]
       : []),
     `When it is billed: ${PRICE_SCHEDULE_WORDS[choice.schedule].toLowerCase()}. Days are counted in ${choice.zone.trim()}.`,
+    ...(choice.schedule === 'days28Reached' ? [PRICE_REACHED_WORDS] : []),
     'newLabel' in choice.invoice
       ? `Create ${invoice} with number prefix ${choice.invoice.prefix}. Issuing it debits receivables and credits revenue.`
       : `Its charges go onto a draft ${invoice}.`,
     `A person presses Generate charges on the record. That drafts every price rule of ${record} onto one ${invoice}, and never the same time or fee twice. Issuing the invoice is a separate step.`,
     ...(units.length > 1 ? [reasonSentence(authored, choice, invoice)] : []),
-    units.length === 1
-      ? 'This sets no price. After it is live, publish the price on one of the records.'
-      : 'This sets no price. After it is live, publish all its prices together on one of the records.',
+    ...chargeStageWords(authored, choice, record),
+    `This sets no price. After it is live, publish ${units.length === 1 ? 'the price' : 'all its prices together'} on one of the records${priceStages(authored, choice.record)}.`,
   ];
+}
+
+/** In which stages its charges are generated, read from the change itself. */
+function chargeStageWords(
+  authored: unknown,
+  choice: PriceRuleChoice,
+  record: string,
+): string[] {
+  const change = draftPriceRule(authored, choice);
+  if (change.kind !== 'changeSet') return [];
+  const made = applied(authored, change.patches).authored;
+  const plan = ((made.billingPlans ?? []) as Json[]).find(
+    ({ id }) => id === choice.name.trim(),
+  );
+  const drafts = (plan?.bindings as Json | undefined)?.drafts;
+  const generate = (made.operations as Json[]).find(
+    (o) => o.operationId === (drafts as Json | undefined)?.generateOperationId,
+  );
+  const said = chargeStagesSentence(
+    made,
+    choice.record,
+    record,
+    String(generate?.label),
+    generate?.precondition,
+  );
+  return said ? [said] : [];
+}
+
+/** A price is published from a record that can still be edited: the price's
+ * own action keeps the record's edit limit. Said only when there is one. */
+function priceStages(authored: unknown, record: string): string {
+  const stages = editableStageLabels(authored as never, record);
+  return stages.length
+    ? ` that is still “${stages.join('” or “')}”; in its other stages no price can be published from it`
+    : '';
 }
 
 /** Where the reason of an amount is written, by the field's own name. */

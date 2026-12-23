@@ -1,8 +1,8 @@
 # THREE-IN-ONE-1 — One configured company sells from stock, repairs and rents, on owner-built record types only
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
-Branch `packet/THREE-IN-ONE-1` from `packet/BATCH-253` 3fe4ec9f6 with `claude/older-controls-254`; since round 1 also `packet/RATE-CARD-1` c5c473640, its fixed tip (merged for the rates). This packet itself is tests and test data only: no product code, migration, reader rung, permission kind, grant, dependency or limit changed. Shards 204 to 212 are provisional.
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51199509367
+Branch `packet/THREE-IN-ONE-1` from `packet/BATCH-253` 3fe4ec9f6 with `claude/older-controls-254`; since round 1 also `packet/RATE-CARD-1` c5c473640, its fixed tip (merged for the rates). This packet itself is tests and test data only: no product code, migration, reader rung, permission kind, grant, dependency or limit changed. Shards 223, 224, 227 to 229 and 233 to 236 (BATCH-255).
 
 ## Start
 - **Exists:** each business alone, clicked from a blank company, and a combined one on the platform's own orders with twelve frozen gaps (COMBINED-BUSINESS-1). **Missing:** all three in ONE company on owner-built types, with books that agree.
@@ -15,40 +15,38 @@ Branch `packet/THREE-IN-ONE-1` from `packet/BATCH-253` 3fe4ec9f6 with `claude/ol
 2. **Distribution (`-distribution`):** 7 received at CAD 2.50, order for 10, 7 shipped, 5 more at 3.10, 3 shipped, two typed invoices (35, 15), one paid. End: 2 on hand, value 6.20, receivable 15.00, cost 26.80. Supplier bill and payment are not run, so CAD 33.00 stays accrued. **Goods back (`-goods-back`):** a paid shipment comes back whole at the 17.50 it left at although a dearer lot came in between; invoice voided, 35 refunded.
 3. **Repair (`-repair`):** 3 parts at CAD 7.50 on the job. The TECHNICIAN clocks in and out and confirms the slip the owner prepared. At CAD 36.00 an hour the job shows the labour of a few clocked seconds to the cent; this cost is on the job only, not in the books. Invoice 165.00, paid. The technician's menu names the invoices, but the list and the invoice both answer with a refusal.
 4. **Rental (`-rental`):** a quote cannot book before it is approved. The APPROVER (named role) approves. A CLERK with the very same permissions in another role is offered no Approve, and the same decision sent without the button is refused; the owner, who asked, is offered none either. Then unit booked, CAD 300 held as owed back, out, back within the hour: one started hour at 25 and the fee once (a second press adds nothing); 50 of the deposit used, 250 given back.
-5. **What a rental costs (`-rates`, `-long-rates`),** 25 an hour, 100 a day, 400 a week, 1,000 a month in one rule, fee of 25 apart: 3 hours 75; agreed from 9 days ago but collected 7 days ago and back early 5 days ago: 200 (from the agreed start it would be 400); agreed two days, back after nine: 600; three weeks from the agreed start: 1,000 (not 1,200). The page says why each time. **Not always the cheapest.** Each pricing month is priced on its own and counts from the AGREED start. A month's hire (30 days) collected 2 days late costs 1,200 instead of 1,000; three weeks collected 19 days late cost 1,500 instead of 1,000; even on time, a hire of 39 days from 20 February costs 1,800 instead of 1,600. Only the 19-day case is tested (RATE-CARD-1); the others were worked out with the engine.
+5. **What a rental costs (`-rates`, `-long-rates`),** 25 an hour, 100 a day, 400 a week, 1,000 a month in one rule, fee of 25 apart: 3 hours 75; agreed from 9 days ago but collected 7 days ago and back early 5 days ago: 200 (from the agreed start it would be 400); agreed two days, back after nine: 600; three weeks from the agreed start: 1,000 (not 1,200). The page says why each time. Since RATE-START-1 (batch 258) the whole time is one stretch counted from the hand-over, so the cheapest mix is charged however late it goes out.
 6. **Repair between two rentals (`-fleet`):** "Take unit in" on the job puts the unit in repair and it cannot be booked until the job returns it. A unit booked earlier and then sent to repair with the unit's own "Send to repair" cannot be handed over.
 
 ## What works and what does not, for this configuration (the old frozen list is untouched)
 | Step | State | What a person sees | Missing generic block, smallest slice |
 |---|---|---|---|
-| A1 Ordinary staff sell, receive, rent, take money | **not tested, probably blocked** | the owner, who holds every permission, did it all. A role given for one company does not see shared items and customers (seen with technician, approver, clerk) | a company role reading shared items and contacts: a permission ruling, yours |
-| D1 Buy, receive at cost | works | supplier bill and payment not run here (STARTER-INSTALL-1 ran them) | |
+| A1 Ordinary staff sell, receive, rent, take money | **not tested, probably blocked** | the owner, who holds every permission, did nearly all; the approver approved the rentals and the technician clocked time and confirmed the parts slip. A role given for one company does not see shared items and customers (seen with technician, approver, clerk) | a company role reading shared items and contacts: a permission ruling, yours |
+| D1 Buy, receive at cost | works | supplier bill and payment run in `three-in-one-money-out` (MONEY-TO-BANK-1) | |
 | D2 Ship part, then the rest | works | types how many; sees what is still owed | |
 | D3 Invoice one shipment | workaround, **double billing possible** | types the invoice; nothing ties it to the slip, and "Bill lines" afterwards drafts the whole order again (seen: CAD 50 billed, then CAD 50 more) | BILL-TAKEN-1, PRICED-SUPPLY-1 (place marked in the test) |
 | D4 Take a whole shipment back | works, with a trap | back at what it left at, but owed to the customer again until a person closes the order (seen: 7) | a return that asks "send again?" |
 | D5 Take part of a shipment back | blocked | only the whole slip | RETURN-PART-1 (0235) |
-| D6 Money for a return | workaround | release, void, refund, issue: four steps | a credit note for part of an invoice |
-| D7 Bank the money received | gap | receipts stay in 1050 Undeposited funds, refunds leave 1010 Bank, so Bank ends below zero (seen: -115) | MONEY-TO-BANK-1 (beside this packet) |
+| D6 Money for a return | works | credits the invoice line (never above what was billed), then pays the credit back; the amount is typed (CREDIT-PART-1) | a return offers its credit filled in: RETURN-PART-1 slice 3 |
+| D7 Bank the money received | works since MONEY-TO-BANK-1 (BATCH-255) | a person picks the waiting payments and banks them (`three-in-one-money-in`); in `-together` nobody does, so Bank still ends at -115 there | |
 | R1 Parts to the job at cost | workaround | technician sees item and customer "not shown to you" and cannot prepare the slip; the owner does. Their role must also read purchase orders, receipts and supplier bills | as A1 |
 | R2 Clocked time at a pay rate | works | labour cost and margin on the job, owner only; not posted | |
-| R3 Bill the time | workaround | the charge is typed | HOURS-TO-BILL-1 |
-| R4 Profit of a job | partly | margin stays -7.50 after CAD 165 is invoiced | billed lines keep their job link |
-| R5 Cost of a rental or of a unit | blocked | one record type per company can collect cost, and Jobs has it | COST-MANY-1 |
+| R3 Bill the time | works (HOURS-TO-BILL-1) | "Bill time" on the job drafts each clocked entry at the person's selling rate, up to the next quarter hour; the invoice says who, how long, the rate and the day | correcting a time entry (TIME-CLOCK slice 2) |
+| R4 Profit of a job | works (COST-MANY-1) | the job shows invoiced, cost and the difference (45.00, 7.50, 37.50); the posted margin still leaves the invoice out, and says so | |
+| R5 Cost of a rental or of a unit | works (COST-MANY-1) | set up by us: an owner cannot yet send for review that a type without lines, such as the unit, collects cost. Each has its own panel; the unit shows its rentals beside its repairs, says which records it counts, and names what it leaves out. The rental names its unit in a required link of its own; a live booking of the unit by a rental that names another is counted in words, an ended one is counted at the unit its rental names | linked records found by the booking |
 | N1 Quote approved by a named role | works | the approver reads price and dates, the customer is "not shown to you" | as A1 |
 | N2 Customer signs | not here | a person presses Agree | SIGNED-MOVE-1, CONTRACT-DRAFT-1 (place marked) |
 | N3 Book the unit | works | the hours come from the order; other hours, and a later change of the dates, are compared on the page | BOOKING-EDGES-1 (`three-in-one-service`) |
 | N4 Unit is stock; out, back | works | the review names the item and both places | |
-| N5 Bill the time out and a fee | works, **not always the cheapest** | the price rule is followed to the cent, but a hire that crosses a pricing month can cost more than the cheapest mix (claim 5); "From" on the page names the agreed start, not the hand-over | one continuous pricing window for the whole hire (`serviceTerm`, ADR-0083): RATE-START-1; BOOKED-STAGES-1 for stages |
-| N6 Deposit held, used, given back | works | release, void, apply, refund: several steps | one step that releases and voids |
-| N7 Repair between rentals | works | the list says which units are not free and why; two jobs on one unit: it waits for both | BOOKING-EDGES-1 |
-| N8 Forgetting "Take unit in" | works | a job does not close while its unit is in repair; "Send to repair" says a customer waits; a job never marked as taking the unit in still leaves it bookable | BOOKING-EDGES-1; the owner chooses refuse or warn |
-| N9 **A booked unit looks like free stock** | **gap** (`-one-unit`) | on hand 1, owed 0; a sales order shipped it, and the hand-over then said "not enough" | stock issue and "available" read the bookings |
+| N6 Deposit held, used, given back | works | one press releases, voids and applies; the rest is one refund (CREDIT-PART-1) | |
+| N7 Unit in repair, one job | works | the list says which units are not free and why | BOOKING-EDGES-1 |
+| N8 Unit in repair, **two jobs** | works (`-one-unit`, `-service`) | the second job reads who has the unit too; it stays In repair until both let go, also by hand. A job does not close while its unit is in repair, and "Send to repair" says a customer waits; the owner chooses refuse or warn | BOOKING-EDGES-1 |
+| N9 A booked unit is not free stock | works (BOOKED-STOCK-1) | on hand stays 1 and "Held by bookings" says who holds it; a sales order cannot ship it, and the hand-over works (`-one-unit`) | |
 | N10 Several units, or a replacement | workaround | one hand-over per order: "Start a new Rental orders for the next rental" | several hand-overs on one record |
 | N11 Hand-over typed in after the booked time ended | gap | "This booking changed since you opened it", each time (seen) | record a late hand-over, or say what is wrong |
 | N12 Stock recorded more than 7 days late | gap | refused with a code instead of words; no screen changes the 7 days | a sentence, and a company setting |
 | N13 The fleet's wear | blocked | a loader stays at CAD 5,000 | depreciation; accounting choice, yours |
-| C1 Role screen | works | no two boxes read the same | BOOKING-EDGES-1 (unit test of the configuration) |
-| C2 A used SKU | works | a sentence that names the field | BOOKING-EDGES-1 |
+| C1, C2 | works | no two boxes of the role screen read the same; a used SKU gets a sentence that names the field | BOOKING-EDGES-1 |
 
 ## Fixtures (everything not done by a person)
 - The configuration is installed as the deployment's own compiled application: the same parser, compiler and release verification, but not sent, reviewed and approved change by change. The two hosting steps (install, owner invitation). Home, Staff, Decisions and handed-over addresses are opened by address.

@@ -157,11 +157,17 @@ export function linkedMoveLine(
   const from = names.state(line.fromStateId);
   const to = names.state(line.toStateId);
   const step = names.step;
+  /** Said where this record then has B together with others. */
+  const shared = line.heldBy?.length
+    ? ` ${cap(stillHeldBy(names.heldBy ?? [null]))}: ${b} comes back when every one of them has let it go.`
+    : '';
   switch (line.outcome) {
     case 'move':
-      return `This will also move ${b} from ${from} to ${to} (${step}), with the same checks as pressing ${step}. ${step}'s own checks run when you confirm.`;
+      return `This will also move ${b} from ${from} to ${to} (${step}), with the same checks as pressing ${step}. ${step}'s own checks run when you confirm.${shared}`;
     case 'alreadyMoved':
-      return `${cap(b)} was already ${to}. Confirming records that; it is not moved again.`;
+      return `${cap(b)} was already ${to}. Confirming records that; it is not moved again.${shared}`;
+    case 'goesOn':
+      return `${cap(b)} stays ${names.state(line.currentStateId)}, not ${to}: it was moved from ${from} in the meantime. Confirming goes on with this record, which still has it.${shared}`;
     case 'stillHeld':
       return `${cap(b)} stays ${names.state(line.currentStateId ?? line.fromStateId)}: ${stillHeldBy(names.heldBy ?? [null])}. Confirming finishes this record's step all the same; ${b} does not move with it.`;
     case 'letGo': {
@@ -172,13 +178,11 @@ export function linkedMoveLine(
         line.stays === 'byHand'
           ? `Somebody who may brings it to ${to} by pressing ${step} on it.`
           : `${names.target} has no action from ${now} to ${to}; whoever manages Customize can add one.`
-      } ${
-        line.keeps
-          ? "Confirming finishes this record's step; this record holds it on until its next one."
-          : "Confirming finishes this record's part, and this record no longer holds it."
-      }`;
+      } Confirming finishes this record's part, and this record no longer holds it.`;
     }
     case 'wrongState':
+      if (line.heldBy?.length)
+        return `${cap(b)} is ${names.state(line.currentStateId)}: ${stillHeldBy(names.heldBy ?? [null])}, so this record can't take it again (${step}). Finish that first.`;
       return `${cap(b)} is ${names.state(line.currentStateId)}, so it can't be moved to ${to} (${step}). Move it back to ${from} first, or ask whoever manages Customize to change this step.`;
     case 'linkEmpty':
       return `This record isn't linked to a ${names.target.toLowerCase()}.`;

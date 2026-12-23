@@ -1,4 +1,4 @@
-// postgres-suite: postgres-227 (estimate 200 s)
+// postgres-suite: postgres-237 (estimate 200 s)
 /**
  * BOOKING-EDGES-1 (N8, N3, C2) on the configured company: a move refused or
  * warned because of the state of a linked record or a waiting booking, the

@@ -27,6 +27,11 @@ import {
   applyCustomizationPatches,
   customPermissionBindings,
 } from '../../packages/customization/src/apply.js';
+import {
+  askedByBlock,
+  bookingRuleTargets,
+  draftResourceStatusChange,
+} from '../../packages/customization/src/booking-rules.js';
 import type { CustomizationPatch } from '../../packages/customization/src/index.js';
 import {
   loadSurfaceComposition,
@@ -56,26 +61,63 @@ export function edgesRelease(
   more: readonly CustomizationPatch[] = [],
   /** Another stage list for the units that cannot be booked. */
   blocked?: readonly string[],
+  /** What no Customize change makes yet, written into the design by hand. */
+  revise?: (authored: Record<string, unknown>) => void,
   company = composeThreeInOne(),
 ) {
   const { base, authored: own, changes } = company;
-  const applied = more.length
-    ? applyCustomizationPatches(base, [
-        ...changes.map((change) => change.patch),
-        ...more,
-      ])
-    : null;
-  if (applied && applied.status !== 'applied')
-    throw new Error(JSON.stringify(applied));
-  const authored = JSON.parse(
-    JSON.stringify(applied ? applied.authored : own),
-    (key, value: unknown) =>
-      blocked &&
-      key === 'values' &&
-      JSON.stringify(value) === JSON.stringify([unitState('in_repair')])
-        ? blocked.map(unitState)
-        : value,
-  ) as typeof own;
+  // BOOKING-EDGES-1 (round 6): the steps first, the list last, as this company
+  // is set up: the steps say nothing, and the list carries the owner's answers.
+  const said = new Set(
+    more.flatMap((change) =>
+      change.kind === 'addLinkedStep' && change.keeps
+        ? [`${change.entity} ${change.action}`]
+        : [],
+    ),
+  );
+  const steps = blocked
+    ? more.map((change) => {
+        if (change.kind !== 'addLinkedStep') return change;
+        const silent = { ...change };
+        delete silent.keeps;
+        return silent;
+      })
+    : more;
+  const make = (...last: readonly CustomizationPatch[]) => {
+    const applied = applyCustomizationPatches(
+      base,
+      [...changes.map((change) => change.patch), ...steps, ...last],
+      undefined,
+      last.length > 0,
+    );
+    if (applied.status !== 'applied') throw new Error(JSON.stringify(applied));
+    return applied.authored as typeof own;
+  };
+  const list = (of: typeof own): CustomizationPatch => {
+    const offers = bookingRuleTargets(of as never);
+    const unit = `${NS}:entity.${TYPES.unit}`;
+    const block = offers.blocks.find((b) => b.resourceEntity === unit)!;
+    const predicate = {
+      fieldId: block.current!.predicate!.fieldId,
+      values: blocked!.map(unitState) as [string, ...string[]],
+    };
+    return {
+      kind: 'changeSet',
+      patches: draftResourceStatusChange(
+        offers,
+        unit,
+        predicate,
+        askedByBlock(block, predicate).map(({ entity, action, link }) => ({
+          entity,
+          action,
+          link,
+          keeps: said.has(`${entity} ${action}`),
+        })),
+      ),
+    } as CustomizationPatch;
+  };
+  const made = more.length || blocked ? make() : own;
+  const authored = structuredClone(blocked ? make(list(made)) : made);
   // Installed as the application's own release, as the company itself is.
   authored.package = base.package;
   // The demo deployment has no staff roles, so any holder of the right to
@@ -175,12 +217,46 @@ export function edgesRelease(
     transitions: { approval?: { approver?: unknown } }[];
   }[])
     for (const move of machine.transitions) delete move.approval?.approver;
+  revise?.(authored as unknown as Record<string, unknown>);
   return nextPlatformRelease(
     readCompiledRelease('apps/web/release/app.compiled'),
     authored,
     customPermissionBindings(authored),
   );
 }
+
+/** “Change the unit” of a record type: no Customize change makes this action
+ * yet, so it is added to the design as `unit-link-later` does. */
+export const withLinkChange =
+  (...links: readonly (readonly [type: string, link: string] | string)[]) =>
+  (authored: Record<string, unknown>) => {
+    const pairs = (
+      typeof links[0] === 'string' ? [links] : links
+    ) as readonly (readonly [string, string])[];
+    const operations = authored.operations as {
+      operationId: string;
+      effect: { entity: unknown; schemaVersion: unknown };
+      precondition?: unknown;
+    }[];
+    for (const [type, link] of pairs) {
+      const update = structuredClone(
+        operations.find((o) => o.operationId === op(`${type}_update`))!,
+      );
+      delete update.precondition;
+      operations.push({
+        ...update,
+        operationId: op(`${type}_set_${link}`),
+        label: 'Change the unit',
+        confirmation: 'humanRequired',
+        effect: {
+          entity: update.effect.entity,
+          kind: 'setRelationEffect',
+          relationId: `${NS}:relation.${type}_${link}`,
+          schemaVersion: update.effect.schemaVersion,
+        },
+      } as (typeof operations)[number]);
+    }
+  };
 
 export async function edgesWorld(name: string, release = edgesRelease()) {
   const { world } = await visitWorld(name, release);
@@ -315,6 +391,8 @@ export function edgesOver(world: World) {
       customer: customer.recordId,
       place: kept.recordId,
       item: stock.recordId,
+      stock: stock.recordId,
+      kept: kept.recordId,
       unit: (name: string, more: Readonly<Record<string, string>> = {}) =>
         world.create(
           TYPES.unit,
@@ -390,11 +468,46 @@ export function edgesOver(world: World) {
         world.runtime.operationMediation.issueInvocation(view, 'UI'),
       ),
     );
+  /** Presses the action `withLinkChange` adds. */
+  const relink = async (
+    action: string,
+    type: string,
+    recordId: string,
+    target: string,
+  ) => {
+    const input = {
+      recordId,
+      expectedRevision: (await world.read(type, recordId)).revision,
+      target,
+    };
+    const { entry, operationGateway, operationMediation } = world.runtime;
+    const done = await entry.run(manager, (view) =>
+      operationGateway.invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+          operationId: op(action),
+          input,
+          idempotencyKey: randomUUID(),
+          confirmationGrant: operationMediation.issueConfirmationGrant(
+            view,
+            op(action),
+            input,
+          ),
+        },
+        operationMediation.issueInvocation(view, 'UI', COMPANY),
+      ),
+    );
+    if (done.outcome !== 'succeeded') throw new Error(JSON.stringify(done));
+  };
+  /** `archive` is an operation of its own, any other name an action. */
   const warnings = (type: string, recordId: string, action: string) =>
     world.runtime.entry.run(manager, (view) =>
       world.runtime.operationGateway.previewMoveWarnings(
         view,
-        op(`${type}_action_${action}`),
+        op(
+          action === 'archive' ? `${type}_archive` : `${type}_action_${action}`,
+        ),
         recordId,
         COMPANY,
       ),
@@ -506,6 +619,7 @@ export function edgesOver(world: World) {
     review,
     confirm,
     state,
+    relink,
     warnings,
     agreedRental,
     book,

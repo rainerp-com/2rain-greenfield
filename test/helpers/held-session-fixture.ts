@@ -100,7 +100,8 @@ export async function signedIn(
   const digest = randomBytes(32);
   await admin.query(
     `INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status)
-     VALUES($1,$2,$3,$4,'Signed in','attended','active')`,
+     VALUES($1,$2,$3,$4,'Signed in','attended','active')
+     ON CONFLICT DO NOTHING`,
     [tenantId, environmentId, principalId, randomBytes(32)],
   );
   await admin.query(

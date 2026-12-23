@@ -14,9 +14,13 @@ import {
   openedRecordTargets,
 } from '../../packages/customization/src/index.js';
 import {
-  companyInitial,
-  composeCompany,
+  bookingRuleTargets,
+  draftResourceStatusChange,
+} from '../../packages/customization/src/booking-rules.js';
+import {
+  composeSteps,
   entity,
+  initialOf,
   link,
   normalized,
   recordType,
@@ -43,17 +47,45 @@ const UNIT_MOVE = {
   clear: `${NS}:operation.${unit}_action_clear_the_note`,
 } as const;
 
-/**
- * A move that also moves the unit it links to. It comes in the change that
- * makes the move: BOOKING-EDGES-1 (round 3) refuses a design in which one
- * stage is reached both with and without the unit, also in between.
- */
-const alsoMoves = (from: string, action: string, operation: string) => ({
+/** A move that also moves the unit it links to; `keeps`: the owner's word on a
+ * step between two stages in which the unit cannot be booked. */
+const alsoMoves = (
+  from: string,
+  action: string,
+  operation: string,
+  keeps?: true,
+) => ({
   kind: 'addLinkedStep',
   entity: entity(from),
   action,
   link: relation(`${from}_fleet_unit`),
   operation,
+  ...(keeps && { keeps }),
+});
+
+/** The stages in which a unit cannot be booked, as the form drafts the list. */
+const stopsBookings = (...stages: readonly [string, ...string[]]): Step => ({
+  name: `Units cannot be booked while ${stages.join(' or ')}`,
+  draft: (authored) => {
+    const offers = bookingRuleTargets(normalized(authored) as never);
+    const block = offers.blocks.find((b) => b.resourceEntity === entity(unit));
+    assert.ok(block?.current?.predicate);
+    return {
+      kind: 'changeSet',
+      patches: draftResourceStatusChange(
+        offers,
+        entity(unit),
+        {
+          fieldId: block.current.predicate.fieldId,
+          values: stages.map((one) => `${NS}:state.${unit}_${one}`) as [
+            string,
+            ...string[],
+          ],
+        },
+        [],
+      ),
+    };
+  },
 });
 
 /** A step that opens a record, chosen by what the form shows. */
@@ -409,11 +441,11 @@ export const RETURNED_UNIT_STEPS: readonly Step[] = [
 
 let composed: ThreeInOne | undefined;
 export const composeReturnedUnit = (): ThreeInOne =>
-  (composed ??= composeCompany([...STEPS, ...RETURNED_UNIT_STEPS]));
+  (composed ??= composeSteps([...STEPS, ...RETURNED_UNIT_STEPS]));
 /** The same company whose units are no stock, for tests without a purchase:
  * its hand-over and Return run the booking engine alone. */
 export const composeUnstocked = (): ThreeInOne =>
-  composeCompany(
+  composeSteps(
     [...STEPS, ...RETURNED_UNIT_STEPS].filter(
       (step) => step.name !== 'Hand over and Return move the unit in stock',
     ),
@@ -424,7 +456,7 @@ export const composeUnstocked = (): ThreeInOne =>
  * the workshop, whose job is opened by an ordinary first move.
  */
 export const composeSecondStop = (): ThreeInOne =>
-  composeCompany([
+  composeSteps([
     ...[...STEPS, ...RETURNED_UNIT_STEPS].filter(
       (step) =>
         ![
@@ -477,6 +509,13 @@ export const composeSecondStop = (): ThreeInOne =>
               },
             ],
           },
+        ]),
+    },
+    stopsBookings('in_repair', 'awaiting_repair'),
+    {
+      name: 'The check passes the unit on, and the job keeps it',
+      draft: () =>
+        set([
           alsoMoves(
             check,
             'Not usable',
@@ -486,6 +525,7 @@ export const composeSecondStop = (): ThreeInOne =>
             job,
             'Open with a queued unit',
             `${NS}:operation.${unit}_action_begin_repair`,
+            true,
           ),
         ]),
     },
@@ -512,7 +552,7 @@ export const composeSecondStop = (): ThreeInOne =>
  */
 export const EXTRA_WORK = `${job}_extra_work`;
 export const composeApprovals = (opened: boolean): ThreeInOne =>
-  composeCompany([
+  composeSteps([
     ...[...STEPS, ...RETURNED_UNIT_STEPS]
       .filter(
         (step) => step.name !== 'Hand over and Return move the unit in stock',
@@ -576,4 +616,4 @@ export const composeApprovals = (opened: boolean): ThreeInOne =>
       }),
     },
   ]);
-export const returnedUnitInitial = () => companyInitial(composeReturnedUnit());
+export const returnedUnitInitial = () => initialOf(composeReturnedUnit());

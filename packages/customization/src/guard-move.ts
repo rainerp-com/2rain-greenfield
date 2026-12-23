@@ -31,7 +31,7 @@ import { z } from 'zod';
 import { VALIDATION_NODE_VERSION } from '../../canonical-model/src/formula-validation.js';
 import { requiredFieldOfRule } from '../../canonical-model/src/formula-validation-bindings.js';
 import { guardableMachineIds } from '../../compiler/src/workflows.js';
-import { settleSignedTerms } from './apply/document.js';
+import { settleEditLimits } from './apply/document.js';
 import { noLongerWaitsWords, signedTermsWords } from './signed-terms.js';
 import {
   type Json,
@@ -699,7 +699,7 @@ function applySignedMove(
       },
     },
   });
-  settleSignedTerms(authored, patch.entity);
+  settleEditLimits(authored, patch.entity);
   return null;
 }
 

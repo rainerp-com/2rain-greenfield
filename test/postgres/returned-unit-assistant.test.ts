@@ -23,7 +23,7 @@ let opened: ReturnType<typeof returnedUnitWorld> | undefined;
 const shared = () =>
   (opened ??= returnedUnitWorld(
     'returned-unit-assistant',
-    edgesRelease([], ['in_repair', 'awaiting_repair'], composeSecondStop()),
+    edgesRelease([], undefined, undefined, composeSecondStop()),
   ));
 after(async () => {
   await (await opened)?.world.close().catch(() => undefined);

@@ -19,6 +19,7 @@ import {
   customizationTargets,
   draftPatchFromRequest,
   draftSlotPeriod,
+  renderReleaseDiff,
   slotPeriodTargets,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
@@ -26,12 +27,14 @@ import { linkedMoveLine } from '../../apps/web/src/linked-step-review.js';
 import { stillHeldBy } from '../../packages/canonical-model/src/linked-step.js';
 import { MOVE_CONDITION_SENTENCES } from '../../packages/canonical-model/src/move-condition.js';
 import {
-  holdStates,
-  holdSteps,
-  mutualWaitProblem,
-  type HoldMove,
+  mutualWaits,
+  stepDoes,
+  stepOutcome,
 } from '../../packages/canonical-model/src/record-hold.js';
 import { billedPeriodWords } from '../../packages/canonical-model/src/billed-period.js';
+import { normalizeApplicationPackage } from '@north-star/canonical-model';
+import { draftResourceBlock } from '../../packages/customization/src/booking-rules.js';
+import { diffSemanticModels } from '../../packages/compiler/src/index.js';
 import { composeThreeInOne, TYPES } from '../helpers/three-in-one-setup.js';
 
 type Row = Record<string, unknown>;
@@ -335,91 +338,52 @@ test('a rule on an action warns or refuses, and is not put on the move that does
   );
 });
 
-test('a cancelled record lets go; one that waits before it gives back still holds', () => {
-  const move = (from: string, to: string, cancels = false) => ({
-    from,
-    to,
-    cancels,
-  });
-  const [take, give] = [move('open', 'in'), move('ready', 'closed')];
-  const moves = [
-    take,
-    move('in', 'ready'),
-    give,
-    move('in', 'cancelled', true),
-    move('cancelled', 'in'),
-  ];
-  assert.deepEqual([...holdStates([take], [give], moves)].sort(), [
-    'in',
-    'ready',
-  ]);
-  assert.deepEqual(holdStates([take], [], moves), []);
-});
+test('what a step does is read from its two stages and the owner’s word, never from the design around it', () => {
+  const stopped = new Set(['out', 'check', 'repair']);
+  const does = (from: string, to: string, keeps = false, cancels = false) =>
+    stepDoes({ from, to, keeps }, cancels, stopped);
+  assert.equal(does('free', 'out'), 'keeps');
+  assert.equal(does('out', 'free'), 'lets');
+  assert.equal(does('out', 'free', true), 'lets');
+  // Between two stopped stages the owner says it; unsaid, it passes it on.
+  assert.equal(does('out', 'check'), 'lets');
+  assert.equal(does('out', 'check', true), 'keeps');
+  assert.equal(does('free', 'sold'), 'other');
+  // A cancelled record has nothing, whatever its step does.
+  assert.equal(does('out', 'check', true, true), 'lets');
+  assert.equal(does('free', 'out', false, true), 'lets');
 
-test('a hold ends with the next step out of the stage it began with, also into another blocked stage', () => {
-  const blocked = new Set(['out', 'repair', 'check']);
-  type Named = HoldMove & { readonly name: string };
-  const read = (
-    /** name, own from > to, and the linked record's from > to by the step. */
-    rows: readonly (readonly [string, string, string, string?, string?])[],
-  ) => {
-    const moves = rows.map(([name, from, to]): Named => ({ name, from, to }));
-    const { takes, gives, states } = holdSteps(
-      rows.flatMap(([, , , from, to], index) =>
-        from && to ? [{ own: moves[index]!, from, to }] : [],
-      ),
-      moves,
-      blocked,
-    );
-    const names = (of: readonly Named[]) => of.map((m) => m.name).sort();
-    return [names(takes), names(gives), [...states].sort()];
-  };
-  // Out, then to a check: the return gives back, though a check blocks too.
-  const hire = ['start', 'agreed', 'hired', 'free', 'out'] as const;
-  const toCheck = ['end', 'hired', 'closed', 'out', 'check'] as const;
-  assert.deepEqual(read([hire, toCheck]), [['start'], ['end'], ['hired']]);
-  // Reopened by a plain move, the closed one still holds nothing.
-  assert.deepEqual(read([hire, toCheck, ['reopen', 'closed', 'hired']]), [
-    ['start'],
-    ['end'],
-    ['hired'],
-  ]);
-  // Out of a hire into repair takes: this type did not put it out.
-  const fromHire = ['take', 'open', 'working', 'out', 'repair'] as const;
-  assert.deepEqual(
-    read([fromHire, ['give', 'working', 'closed', 'repair', 'free']]),
-    [['take'], ['give'], ['working']],
+  const at = (
+    did: 'keeps' | 'lets',
+    state: string,
+    who: { has?: true; had?: true; others?: true } = {},
+    [from, to]: readonly [string, string] = ['out', 'check'],
+  ) =>
+    stepOutcome(did, { from, to }, stopped, {
+      state,
+      has: false,
+      had: false,
+      others: false,
+      ...who,
+    });
+  // Whoever has it goes on, wherever it stands; whoever has not is refused.
+  assert.equal(at('keeps', 'repair', { has: true }), 'goesOn');
+  assert.equal(at('keeps', 'repair', { has: true, others: true }), 'goesOn');
+  assert.equal(at('keeps', 'repair'), 'wrongState');
+  assert.equal(at('keeps', 'free'), 'wrongState');
+  // Two jobs on one machine; not one hire's second step onto another's unit.
+  assert.equal(at('keeps', 'check', { others: true }), 'alreadyMoved');
+  assert.equal(at('keeps', 'check', { others: true, had: true }), 'held');
+  // Letting go is never refused.
+  assert.equal(at('lets', 'free', { has: true }), 'free');
+  assert.equal(at('lets', 'repair', { has: true }), 'elsewhere');
+  assert.equal(at('lets', 'out', { has: true, others: true }), 'stillHeld');
+  assert.equal(
+    at('lets', 'out', { others: true }, ['out', 'free']),
+    'stillHeld',
   );
-  // Also beside an ordinary take, and after the job was opened again.
-  assert.deepEqual(
-    read([
-      ['in', 'open', 'working', 'free', 'repair'],
-      fromHire,
-      ['give', 'working', 'closed', 'repair', 'check'],
-      ['again', 'working', 'open'],
-    ]),
-    [['in', 'take'], ['give'], ['working']],
-  );
-  // A middle step ends one hold and begins the next: held all the way.
-  assert.deepEqual(
-    read([
-      ['in', 'open', 'working', 'free', 'repair'],
-      ['ready', 'working', 'done'],
-      ['test', 'done', 'testing', 'repair', 'check'],
-      ['give', 'testing', 'closed', 'check', 'free'],
-    ]),
-    [
-      ['in', 'test'],
-      ['give', 'test'],
-      ['done', 'testing', 'working'],
-    ],
-  );
-  // What sends it from repair to a check without ever taking it holds nothing.
-  assert.deepEqual(read([['test', 'open', 'closed', 'repair', 'check']]), [
-    ['test'],
-    [],
-    [],
-  ]);
+  // One that has nothing passes it on as it did before holds were stored.
+  assert.equal(at('lets', 'out', { others: true }), 'move');
 });
 
 test('a step that lets go says so, and never that this record has to come back', () => {
@@ -450,9 +414,18 @@ test('a step that lets go says so, and never that this record has to come back',
     "Unit U-1 stays In repair: Job B still holds it. Confirming finishes this record's step all the same; Unit U-1 does not move with it.",
   );
   assert.match(said({ stays: 'noMove' }), /this record no longer holds it\.$/u);
+  assert.equal(
+    said({ outcome: 'wrongState', heldBy: [{ entityId: 'j', recordId: 'b' }] }),
+    "Unit U-1 is In repair: Job B still holds it, so this record can't take it again (Take back). Finish that first.",
+  );
+  const heldBy = [{ entityId: 'j', recordId: 'b' }];
+  assert.equal(
+    said({ outcome: 'goesOn' }),
+    'Unit U-1 stays In repair, not Checking: it was moved from Out in the meantime. Confirming goes on with this record, which still has it.',
+  );
   assert.match(
-    said({ stays: 'noMove', keeps: true }),
-    /Confirming finishes this record's step; this record holds it on until its next one\.$/u,
+    said({ outcome: 'alreadyMoved', heldBy }),
+    / Job B still holds it: Unit U-1 comes back when every one of them has let it go\.$/u,
   );
 });
 
@@ -536,7 +509,7 @@ const things: readonly Edge[] = [
 test('records that would wait for each other for good are refused; a wait that can end is not', () => {
   const ready = (extra: Row = {}): Edge => ['Ready', 'Working', 'Ready', extra];
   const problem = (cases: readonly Edge[], other = things) =>
-    mutualWaitProblem(design(cases, other))?.rule ?? null;
+    mutualWaits(design(cases, other))[0]?.rule ?? null;
   assert.equal(problem([takes, ready(), gives]), null);
   // An earlier move of the holder waits for what only its last one does.
   assert.match(
@@ -589,9 +562,72 @@ test('records that would wait for each other for good are refused; a wait that c
   assert.equal(plain('Open'), null);
 });
 
+/** The company with a check after a repair that the job itself waits for; a
+ * unit waiting for it cannot be booked either. */
+const withCheck = () => {
+  const inRepair = `${NS}:state.${TYPES.unit}_in_repair`;
+  const design = JSON.parse(
+    JSON.stringify(
+      authored(
+        apply(
+          {
+            kind: 'extendLifecycle',
+            entity: `${NS}:entity.${TYPES.unit}`,
+            states: [{ label: 'Awaiting check', role: 'attention' }],
+            transitions: [
+              {
+                label: 'Send to check',
+                from: 'In repair',
+                to: 'Awaiting check',
+              },
+              { label: 'Checked', from: 'Awaiting check', to: 'Available' },
+            ],
+          },
+          {
+            kind: 'extendLifecycle',
+            entity: `${NS}:entity.${TYPES.job}`,
+            states: [{ label: 'In check', role: 'inProgress' }],
+            transitions: [
+              {
+                label: 'Send for check',
+                from: 'Unit in repair',
+                to: 'In check',
+              },
+              { label: 'Check passed', from: 'In check', to: 'Closed' },
+            ],
+          },
+        ),
+      ),
+    ),
+    (key, value: unknown) =>
+      key === 'values' && JSON.stringify(value) === JSON.stringify([inRepair])
+        ? [inRepair, `${NS}:state.${TYPES.unit}_awaiting_check`]
+        : value,
+  ) as Row;
+  design.package = composed.base.package;
+  return design;
+};
+/** What the approver reads about a change of `design`. */
+const approverReads = (design: Row, change: Row) => {
+  const next = authored(
+    applyCustomizationPatches(design, [
+      change as unknown as CustomizationPatch,
+    ]) as ReturnType<typeof apply>,
+  );
+  const [from, to] = [design, { ...next, package: design.package }].map((of) =>
+    normalizeApplicationPackage(structuredClone(of) as never),
+  );
+  return renderReleaseDiff({
+    diff: { changes: diffSemanticModels(from!, to!) } as never,
+    from: from as never,
+    storage: [],
+    to: to as never,
+  }).text;
+};
+
 test('the assistant and the form draft the same two changes from the listed choices', async () => {
   const targets = customizationTargets(composed.authored as never);
-  const assistant = async (kind: string, input: Row) => {
+  const assistant = async (kind: string, input: Row, offered = targets) => {
     const answers = [
       { tool: CHOOSE_CUSTOMIZATION_KINDS_TOOL, input: { kinds: [kind] } },
       { tool: DRAFT_CUSTOMIZATION_TOOL, input: { kind, ...input } },
@@ -617,14 +653,17 @@ test('the assistant and the form draft the same two changes from the listed choi
         },
       },
       'As the owner asked',
-      targets,
+      offered,
     );
     assert.equal(proposal.status, 'parsed', JSON.stringify(proposal));
     return (proposal as { patch: Row }).patch;
   };
-  const form = async (submission: Record<string, string>) => {
+  const screen = async (
+    submission: Record<string, string>,
+    offered = targets,
+  ) => {
     const drafts: Row[] = [];
-    await renderCustomizeScreen(
+    const { html } = await renderCustomizeScreen(
       {
         status: () =>
           Promise.resolve({
@@ -637,7 +676,7 @@ test('the assistant and the form draft the same two changes from the listed choi
             activeReleaseRoot: 'a'.repeat(64),
             patches: [],
           }),
-        targets: () => Promise.resolve(targets),
+        targets: () => Promise.resolve(offered),
         draft: (patch: Row) => {
           drafts.push(patch);
           return Promise.resolve({ status: 'refused', message: 'stop here' });
@@ -646,6 +685,13 @@ test('the assistant and the form draft the same two changes from the listed choi
       '/?customize',
       { action: 'draft', ...submission },
     );
+    return { drafts, html };
+  };
+  const form = async (
+    submission: Record<string, string>,
+    offered = targets,
+  ) => {
+    const { drafts } = await screen(submission, offered);
     assert.equal(drafts.length, 1);
     return drafts[0]!;
   };
@@ -686,5 +732,162 @@ test('the assistant and the form draft the same two changes from the listed choi
       periodAction: 'leavePeriod',
     }),
     dates,
+  );
+  // Round 5: who has the unit after a step between two stopped stages.
+  assert.equal(
+    targets.linkedSteps?.some((t) => t.steps.some((s) => s.asksKeeps)),
+    false,
+    'asked where nothing is to be said',
+  );
+  const further = customizationTargets(withCheck() as never);
+  const step = {
+    entity: `${NS}:entity.${TYPES.job}`,
+    action: 'Send for check',
+    link: `${NS}:relation.${TYPES.job}_fleet_unit`,
+    operation: `${NS}:operation.${TYPES.unit}_action_send_to_check`,
+  };
+  const submitted = {
+    kind: 'addLinkedStep',
+    entity: step.entity,
+    move: step.action,
+    step: `${step.link} ${step.operation}`,
+  };
+  for (const keeps of [true, false]) {
+    const drafted = await assistant(
+      'addLinkedStep',
+      { ...step, keeps },
+      further,
+    );
+    assert.deepEqual(drafted, {
+      kind: 'addLinkedStep',
+      ...step,
+      ...(keeps ? { keeps: true } : {}),
+    });
+    assert.deepEqual(
+      await form({ ...submitted, keeps: keeps ? 'yes' : 'no' }, further),
+      drafted,
+    );
+    const told = approverReads(withCheck(), drafted);
+    assert.ok(
+      told.includes(
+        keeps
+          ? 'After this the jobs still has the fleet units: the fleet units cannot be booked until the jobs lets it go.'
+          : 'After this the jobs no longer has the fleet units: it passes it on as it stands, for whoever may bring it back.',
+      ),
+      told,
+    );
+  }
+  // Unsaid, the form asks before anything is drafted. No later action of the
+  // job moves the unit, so no is proposed: a finished job would keep it.
+  const alone = await screen(submitted, further);
+  assert.equal(alone.drafts.length, 0, 'drafted without the owner’s word');
+  assert.doesNotMatch(
+    alone.html,
+    /value="yes" checked/u,
+    'a finished record is proposed to keep its unit',
+  );
+  assert.match(alone.html, /value="no" checked/u);
+  assert.match(alone.html, /With yes, the Jobs has it until/u);
+  // With “Check passed” bringing it back, yes.
+  const gives = authored(
+    applyCustomizationPatches(withCheck(), [
+      {
+        kind: 'addLinkedStep',
+        ...step,
+        action: 'Check passed',
+        operation: `${NS}:operation.${TYPES.unit}_action_checked`,
+      } as unknown as CustomizationPatch,
+    ]) as ReturnType<typeof apply>,
+  );
+  const asked = await screen(submitted, customizationTargets(gives as never));
+  assert.equal(asked.drafts.length, 0, 'drafted without the owner’s word');
+  assert.match(
+    asked.html,
+    /After this, does this record still have the Fleet units\?/u,
+  );
+  assert.match(asked.html, /value="yes" checked/u);
+  assert.doesNotMatch(asked.html, /value="no" checked/u);
+
+  // Round 6: the list of stages that stop bookings, changed while a step
+  // between two of them is in use: one question for it, then the change.
+  const used = authored(
+    applyCustomizationPatches(withCheck(), [
+      { kind: 'addLinkedStep', ...step } as unknown as CustomizationPatch,
+    ]) as ReturnType<typeof apply>,
+  );
+  const inRepair = `${NS}:state.${TYPES.unit}_in_repair`;
+  const check = `${NS}:state.${TYPES.unit}_awaiting_check`;
+  const narrow = JSON.parse(JSON.stringify(used), (key, value: unknown) =>
+    key === 'values' &&
+    JSON.stringify(value) === JSON.stringify([inRepair, check])
+      ? [inRepair]
+      : value,
+  ) as Row;
+  const offered = customizationTargets(narrow as never);
+  const block = offered.bookingRules!.blocks.find(
+    (one) => one.resourceEntity === entity,
+  )!;
+  const chosen = {
+    kind: 'declareResourceBlock',
+    resourceEntity: entity,
+    statusField: block.current!.predicate!.fieldId,
+    [`status:${inRepair}`]: 'on',
+    [`status:${check}`]: 'on',
+  };
+  const question = await screen(chosen, offered);
+  assert.equal(question.drafts.length, 0, 'the list was drafted unasked');
+  assert.match(
+    question.html,
+    /Send for check on Jobs: After this, does this record still have the Fleet units\?/u,
+  );
+  assert.match(question.html, /name="keeps:0" value="no" checked/u);
+  const answer = {
+    entity: step.entity,
+    action: step.action,
+    link: step.link,
+    keeps: true,
+  };
+  const answeredList = (await form(
+    {
+      ...chosen,
+      'step:0': `${step.entity} ${step.link} ${step.action}`,
+      'keeps:0': 'yes',
+    },
+    offered,
+  )) as { patches: { choices: Row | null }[] };
+  assert.equal(answeredList.patches[0]!.choices, null);
+  assert.deepEqual(answeredList.patches[1]!.choices!.steps, [answer]);
+  // The assistant names the same step; without an answer nothing is drafted.
+  const free = JSON.parse(JSON.stringify(narrow), (key, value: unknown) =>
+    key === 'resourceBlocks' ? undefined : value,
+  ) as Row;
+  const resourceBlock = {
+    action: 'declare',
+    resourceEntity: entity,
+    fieldId: chosen.statusField,
+    values: [inRepair, check],
+  };
+  const byAssistant = await assistant(
+    'declareResourceBlock',
+    { resourceBlock: { ...resourceBlock, steps: [answer] } },
+    customizationTargets(free as never),
+  );
+  assert.deepEqual(
+    byAssistant.choices,
+    answeredList.patches[1]!.choices,
+    'the assistant and the form draft two different changes',
+  );
+  const unanswered = customizationTargets(free as never);
+  assert.throws(
+    () =>
+      draftResourceBlock(unanswered.bookingRules!, {
+        kind: 'declareResourceBlock',
+        resourceBlock,
+      }),
+    /“Send for check” on Jobs .* Say yes or no for it\./u,
+  );
+  await assert.rejects(
+    assistant('declareResourceBlock', { resourceBlock }, unanswered),
+    /"status":"invalid"/u,
   );
 });

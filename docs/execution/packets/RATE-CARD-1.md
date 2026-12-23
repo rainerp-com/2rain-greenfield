@@ -1,8 +1,8 @@
 # RATE-CARD-1 — hourly, daily, weekly and monthly prices in one rule; the cheapest is charged and the bill says why
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
-Branch `packet/RATE-CARD-1` from `packet/BATCH-253` 3fe4ec9f6 with `claude/older-controls-254` merged. Money: Critical. No migration, permission, grant, Customize change kind, AI exception or dependency. One surface reader rung (145, provisional).
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51199509367
+Branch `packet/RATE-CARD-1` from `packet/BATCH-253` 3fe4ec9f6 with `claude/older-controls-254` merged. Money: Critical. No migration, permission, grant, Customize change kind, AI exception or dependency. One surface reader rung (149, provisional).
 
 ## What exists, what was missing, what is built
 - Exists: the engine takes several rates in one time component and charges the cheapest combination (`cover.ts`, `bestCover`). Its arithmetic is unchanged.
@@ -10,14 +10,14 @@ Branch `packet/RATE-CARD-1` from `packet/BATCH-253` 3fe4ec9f6 with `claude/older
 - Built: (1) "Price rule for ..." takes more time prices beside the first, by ticks; (2) the price form takes them all, publishes one revision and lists each; (3) the review, the invoice line and the record name the rates used and why; (4) exact figures on PostgreSQL and a clicked journey.
 
 ## Review round 1 (REVISE d4175e954): what changed
-- **B1.** Several prices without a month price now write `pricingWindow: 'fourWeek'` (ADR-0083; no engine change; one-price rules keep their bytes). My own search over 1 to 120 days finds nothing cheaper for day/week, day/week/4 weeks and hour/day/week/4 weeks. With a month price the form, the preview, the drafter text and the approver say the same sentence: each month is priced on its own. The owner's four prices: largest difference 0.00, from 4 May, 1 April and 10 November. All five prices: at most 300.00 more; 56 days cost 1,900.00.
+- **B1.** Several prices without a month price now write `pricingWindow: 'fourWeek'` (ADR-0083; no engine change; one-price rules keep their bytes). My own search over 1 to 120 days finds nothing cheaper for day/week, day/week/4 weeks and hour/day/week/4 weeks. With a month price the form, the preview, the drafter text and the approver say the same sentence: each month is priced on its own. The owner's four prices: no difference from 4 May, 1 April and 10 November, but after a short month there is one (corrected by RATE-START-1): from 20 February 39 or 40 days cost 1,800.00 against 1,600.00, from 25 February 38 days 1,700.00 against 1,400.00. All five prices: at most 300.00 more; 56 days cost 1,900.00.
 - **One word differs from the ruling, proven by a test:** months count from the **agreed start**, not the hand-over (the engine's anchor). All sentences say "agreed start". See "For the owner", 1.
 - **B2.** "Took over" is said only when the earlier bills are the engine's own price of the time before, without that rate. 9, 10 and 30 days no longer say it; 21 days does.
 - **B3.** The record page says "will be on the bills before this one" for bills that are only worked out; "billed already" is only for stored lines.
 - Small: day and month defined on form and preview; the preview names the text field that takes the reason; "at new prices" when the rate changed in mid-hire; "1 earlier month"; the customer form says the whole set must be typed. Not done: a note when all prices are 0.00.
 
 ## For the owner (nothing changed)
-1. **Handed over later than agreed, the cheapest combination can be missed.** Agreed from 1 April, handed over on the 20th, out exactly three weeks: 1,500.00, not 1,000.00, because the month ends on 1 May as agreed (11 days 800.00, 10 days 700.00). The same can happen with 4-week windows. A way out should be to correct the agreed start before billing; not run. Counting from the hand-over is an engine ruling on time.
+1. **Closed by RATE-START-1 for new rules:** several prices are now priced as one stretch from the hand-over, so three weeks cost 1,000.00 however late they start. The figures of this record hold for "Price each month on its own", and for rules approved before.
 2. A rule with ONE week price has the month edge too: five weeks at 400.00 cost 2,400.00. It must replay, so it stays until the owner decides.
 
 ## Claims
@@ -53,7 +53,7 @@ Branch `packet/RATE-CARD-1` from `packet/BATCH-253` 3fe4ec9f6 with `claude/older
 - Once everything is billed the record page shows no reason; the invoice line does. A rule bound earlier, or with one price, writes no reason.
 
 ## Join notes
-- **THREE-IN-ONE-1** merges this tip once: the record page now says "will be on the bills before this one", and rules say "agreed start". Reader 145 is taken by others: the integrator renumbers.
+- **THREE-IN-ONE-1** merges this tip once: the record page now says "will be on the bills before this one", and rules say "agreed start". Reader 149 (BATCH-255).
 - **BILLING-FOLLOWUPS-1** (c00840d14): its guard is not touched. Merged in a scratch tree, with its migration renumbered 0231: types clean, `rate-card` 11/11 and `billing-price-kind-replaced` 3/3. One conflict by hand, `charge-so-far.ts` `untilNothingIsDue`: keep its typed `drafting` and this packet's `reasons`. The rest is generated (`ci.yml`, `package.json`, `run-matrix.sh`, the producers list).
 - `wordsFieldId` is part of the plan's pricing identity on purpose: 0084 strips only `drafts.lines`, and stripping more needs a migration. The field is chosen with the rule, before any price exists.
 

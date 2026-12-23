@@ -1,4 +1,4 @@
-// postgres-suite: postgres-230 (estimate 200 s)
+// postgres-suite: postgres-247 (estimate 200 s)
 /**
  * BOOKING-EDGES-1, review round 1 (B2): a unit is never stuck. A rental keeps
  * it "Out" and a job keeps it "In repair"; whoever finishes first always lets
@@ -21,12 +21,20 @@ import type { LinkedMoveReviewLine } from '../../packages/runtime/src/semantic-o
 
 const NS = 'northstar.app';
 const entity = (type: string) => `${NS}:entity.${type}`;
-const step = (type: string, action: string, link: string, move: string) => ({
+const step = (
+  type: string,
+  action: string,
+  link: string,
+  move: string,
+  /** The owner's word: after it the record still has the unit. */
+  keeps?: 'keeps',
+) => ({
   kind: 'addLinkedStep',
   entity: entity(type),
   action,
   link: `${NS}:relation.${type}_${link}`,
   operation: op(`${TYPES.unit}_action_${move}`),
+  ...(keeps ? { keeps: true } : {}),
 });
 /** The unit's further stages, a rental that takes the unit out itself, and a
  * job that takes in a unit that is out. */
@@ -82,7 +90,13 @@ const CHANGES = [
       { label: 'Take unit from hire', from: 'Open', to: 'Unit in repair' },
     ],
   },
-  step(TYPES.job, 'Take unit from hire', 'fleet_unit', 'repair_from_hire'),
+  step(
+    TYPES.job,
+    'Take unit from hire',
+    'fleet_unit',
+    'repair_from_hire',
+    'keeps',
+  ),
 ] as unknown as CustomizationPatch[];
 const BLOCKED = ['in_repair', 'out', 'awaiting_check', 'quarantine'];
 

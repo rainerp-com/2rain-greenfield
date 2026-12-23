@@ -1,113 +1,97 @@
 import { compiledMoveConditions, linkedStatesOf } from './move-condition.js';
 
 /**
- * BOOKING-EDGES-1: when a record holds the bookable record it links to, and
- * whether a design makes the two wait for each other for good.
- *
- * Nothing here is declared: the owner said which states of the linked type
- * stop bookings, and which moves take the linked record into such a state and
- * out of it. The state writer reads the compiled moves with the same function
- * (`record-holds.ts`), so the refusal of a design and the hold it is about
- * never disagree.
+ * BOOKING-EDGES-1, round 5: what a linked step does to a hold. A record HAS a
+ * bookable record when that is stored (`platform.record_holds`, migration
+ * 0261), never because of the shape of a design. The state writer, the review
+ * and the check for two records that wait for each other ask these functions.
  */
-export interface HoldMove {
-  readonly from: string;
-  readonly to: string;
-  readonly cancels?: boolean;
-}
-
-/**
- * The states in which a record holds: a taking move leads there and a
- * giving-back move can still be reached. A move that cancels lets go, and a
- * type with no move that gives back never holds anything for good.
- */
-export function holdStates(
-  takes: readonly HoldMove[],
-  gives: readonly HoldMove[],
-  moves: readonly HoldMove[],
-): readonly string[] {
-  if (!takes.length || !gives.length) return [];
-  // A step that ends one hold and begins the next lies inside the hold.
-  const outside = new Set([
-    ...takes.filter((m) => !gives.includes(m)).map((m) => m.from),
-    ...gives.filter((m) => !takes.includes(m)).map((m) => m.to),
-    ...moves.filter((m) => m.cancels).map((m) => m.to),
-  ]);
-  const grow = (from: readonly string[], back: boolean) => {
-    const seen = new Set(from.filter((state) => !outside.has(state)));
-    for (const state of seen)
-      for (const m of moves) {
-        const [here, next] = back ? [m.to, m.from] : [m.from, m.to];
-        if (here === state && !outside.has(next)) seen.add(next);
-      }
-    return seen;
-  };
-  const taken = grow(
-    takes.map((m) => m.to),
-    false,
-  );
-  const canGive = grow(
-    gives.map((m) => m.from),
-    true,
-  );
-  return [...taken].filter((state) => canGive.has(state));
-}
-
-/** One of a type's own moves whose linked step moves the bookable record. */
-export interface HoldStep<M extends HoldMove> {
-  readonly own: M;
+export interface StepEdge {
   /** The linked record's stages the step goes between. */
   readonly from: string;
   readonly to: string;
+  /** The owner's word on a step between two stages that stop bookings. */
+  readonly keeps?: boolean | undefined;
 }
 
 /**
- * Which of a type's steps on one link take the linked record, which give it
- * back, and the states in between. A hold begins with the step that takes the
- * linked record into a stage that stops bookings, and ends with this record's
- * next step that takes it out of THAT stage, whether or not the new stage
- * stops bookings too (out, then to a check). A step between two such stages
- * that no step of this type put the record in is a taking step; one that a
- * later step takes it out of again ends one hold and begins the next.
+ * `keeps`: after the step this record has the other one: it takes it out of
+ * the stages that can be booked, or the owner said it still has it. `lets`:
+ * it has it no longer. `other`: the step has nothing to do with bookings.
  */
-export function holdSteps<M extends HoldMove>(
-  steps: readonly HoldStep<M>[],
-  moves: readonly M[],
-  blocked: ReadonlySet<string>,
-): {
-  readonly takes: readonly M[];
-  readonly gives: readonly M[];
-  readonly states: readonly string[];
-} {
-  const into = steps.filter((s) => blocked.has(s.to));
-  const between = into.filter((s) => blocked.has(s.from));
-  const cancels = moves.filter((m) => m.cancels);
-  const free = new Set([
-    ...into.filter((s) => !blocked.has(s.from)).map((s) => s.own.from),
-    ...steps.filter((s) => !blocked.has(s.to)).map((s) => s.own.to),
-    ...cancels.map((m) => m.to),
-  ]);
-  const stepping = new Set(steps.map((s) => s.own));
-  /** The type's states reached after `step` before it steps again. */
-  const after = (step: HoldStep<M>) => {
-    const seen = new Set(free.has(step.own.to) ? [] : [step.own.to]);
-    for (const state of seen)
-      for (const m of moves)
-        if (m.from === state && !stepping.has(m) && !free.has(m.to))
-          seen.add(m.to);
-    return seen;
-  };
-  const takesOut = (next: HoldStep<M>, step: HoldStep<M>) =>
-    next.from === step.to && after(step).has(next.own.from);
-  const ends = between.filter((s) => into.some((one) => takesOut(s, one)));
-  const takes = into
-    .filter((s) => !ends.includes(s) || steps.some((one) => takesOut(one, s)))
-    .map((s) => s.own);
-  const gives = [
-    ...steps.filter((s) => blocked.has(s.from) && !blocked.has(s.to)),
-    ...ends,
-  ].map((s) => s.own);
-  return { takes, gives, states: holdStates(takes, gives, moves) };
+export type StepDoes = 'keeps' | 'lets' | 'other';
+export function stepDoes(
+  step: StepEdge,
+  /** The record's own move cancels it: whatever it does, it lets go. */
+  cancels: boolean,
+  stopped: ReadonlySet<string>,
+): StepDoes {
+  if (!stopped.has(step.from) && !stopped.has(step.to)) return 'other';
+  return stopped.has(step.to) &&
+    !cancels &&
+    (!stopped.has(step.from) || step.keeps === true)
+    ? 'keeps'
+    : 'lets';
+}
+
+/**
+ * Whether the step takes a linked record anew: only one that starts where it
+ * can be booked. `keeps` alone also says of a step between two stopped stages
+ * that this record still has the one it has. Where a booking exchanged that
+ * one and is over by now, a step that takes begins again with the link; every
+ * other step is about the one the record has (`record_hold_takes`, 0261).
+ */
+export const takesAnew = (
+  does: StepDoes,
+  from: string,
+  stopped: ReadonlySet<string>,
+): boolean => does === 'keeps' && !stopped.has(from);
+
+/** The linked record as it stands when the step is pressed. */
+export interface StepNow {
+  readonly state: string | null;
+  /** This record has it. */
+  readonly has: boolean;
+  /** This record had one over this link before, whether it has it now or not. */
+  readonly had: boolean;
+  /** Other records have it. */
+  readonly others: boolean;
+}
+
+/**
+ * What the step does then. `free`, `stillHeld` and `elsewhere` let go without
+ * the step's own move; `goesOn` keeps it where it is; `held` and `wrongState`
+ * refuse. A record that has the linked one is never refused for where it
+ * stands, so whoever has it can always finish.
+ */
+export function stepOutcome(
+  does: StepDoes,
+  { from, to }: StepEdge,
+  stopped: ReadonlySet<string>,
+  { state, has, had, others }: StepNow,
+):
+  | 'move'
+  | 'alreadyMoved'
+  | 'wrongState'
+  | 'held'
+  | 'goesOn'
+  | 'free'
+  | 'stillHeld'
+  | 'elsewhere' {
+  const at =
+    state === from ? 'move' : state === to ? 'alreadyMoved' : 'wrongState';
+  if (does === 'other' || state === null) return at;
+  if (does === 'keeps') {
+    if (has) return at === 'wrongState' && stopped.has(state) ? 'goesOn' : at;
+    // Two jobs on one machine is real; taking it a second time is not.
+    return had && others ? 'held' : at;
+  }
+  if (at === 'alreadyMoved') return at;
+  if (at !== 'move' && !stopped.has(state)) return 'free';
+  // A record that has nothing to let go moves it between two stopped stages
+  // as it always did; out of them nobody does while another has it.
+  if (others && (has || at !== 'move' || !stopped.has(to))) return 'stillHeld';
+  return at === 'move' ? at : 'elsewhere';
 }
 
 /** The states of a type, by its state field, in which it cannot be booked. */
@@ -152,12 +136,21 @@ interface Wait {
   /** An older guard rule: it also stops the move that brings it there. */
   readonly guard: boolean;
 }
-interface Move extends HoldMove {
+interface Move {
+  readonly from: string;
+  readonly to: string;
+  readonly cancels: boolean;
   readonly label: string;
   /** What the move waits for, by link. */
   readonly waits: ReadonlyMap<string, readonly Wait[]>;
-  readonly step?: { readonly relationId: string; readonly move: string };
+  readonly step?: {
+    readonly relationId: string;
+    readonly move: string;
+    readonly keeps: boolean;
+  };
   readonly id: string;
+  /** Its action was taken off: nobody can press it. */
+  readonly retired: boolean;
 }
 interface Type {
   readonly entityId: string;
@@ -173,11 +166,9 @@ function typeOf(revision: unknown, machine: Json): Type {
   const operations = rows(revision, 'operations').filter(live);
   const moves = rows(machine, 'transitions').map((transition): Move => {
     const id = String(transition.transitionId);
-    const own = operations
-      .filter(
-        (op) => target((op.effect as Json | undefined)?.transition) === id,
-      )
-      .map((op) => String(op.operationId));
+    const isOwn = (op: Json) =>
+      target((op.effect as Json | undefined)?.transition) === id;
+    const own = operations.filter(isOwn).map((op) => String(op.operationId));
     const waits = new Map<string, Wait[]>();
     const add = (relationId: string, wait: Wait) =>
       waits.set(relationId, [...(waits.get(relationId) ?? []), wait]);
@@ -212,12 +203,14 @@ function typeOf(revision: unknown, machine: Json): Type {
       from: target(transition.fromState),
       to: target(transition.toState),
       cancels: transition.meaning === 'cancels',
+      retired: !own.length && rows(revision, 'operations').some(isOwn),
       waits,
       ...(step && moved
         ? {
             step: {
               relationId: String(step.relationId),
               move: target((moved.effect as Json).transition),
+              keeps: step.keeps === true,
             },
           }
         : {}),
@@ -246,17 +239,25 @@ const either = (labels: readonly string[]) =>
     ? (labels[0] ?? '')
     : `${labels.slice(0, -1).join(', ')} or ${labels.at(-1)!}`;
 
+export interface MutualWait {
+  readonly subject: string;
+  readonly rule: string;
+  /** Only the older guard rule waits: such a design may be live already. */
+  readonly older: boolean;
+}
+
 /**
- * Two records of a design that would wait for each other for good, in one
- * sentence naming both changes; null when there are none. One record of each
- * type, linked to each other, is walked through every order of moves: a
- * refusal is a pair from which the holder can never let go although it could
- * if the other did not wait for it, or a move that never comes for the same
- * reason. A dead end that is not mutual (a scrapped unit) is the owner's.
+ * Pairs of records of a design that would wait for each other for good, each
+ * in one sentence naming both changes. The owner's own rules can still do
+ * this: a record that waits for a stage the linked one reaches only when the
+ * record itself lets go. One record of each type, linked to each other, is
+ * walked through every order of moves: a problem is a pair from which the
+ * holder can never let go although it could if the other did not wait for it,
+ * or a move that never comes for the same reason. A dead end that is not
+ * mutual (a scrapped unit) is the owner's.
  */
-export function mutualWaitProblem(
-  revision: unknown,
-): { readonly subject: string; readonly rule: string } | null {
+export function mutualWaits(revision: unknown): readonly MutualWait[] {
+  const found: MutualWait[] = [];
   const machines = rows(revision, 'stateMachines').filter(live);
   const relations = rows(revision, 'relations').filter(live);
   const types = new Map<string, Type>();
@@ -294,14 +295,15 @@ export function mutualWaitProblem(
     );
     for (const reverse of back.length ? back : [null]) {
       const problem = pairProblem(a, b, link, reverse, blocked);
-      if (problem) return problem;
+      if (problem) found.push(problem);
     }
   }
-  return null;
+  return found;
 }
 
-type Pair = readonly [a: string, b: string];
-const keyOf = (pair: Pair) => pair.join('\u0000');
+/** Both stages, and whether the first record has the second. */
+type Pair = readonly [a: string, b: string, has: boolean];
+const keyOf = (pair: Pair) => pair.map(String).join('\u0000');
 
 function pairProblem(
   a: Type,
@@ -309,20 +311,22 @@ function pairProblem(
   link: string,
   reverse: string | null,
   blocked: ReadonlySet<string>,
-): { readonly subject: string; readonly rule: string } | null {
+): MutualWait | null {
   const movedBy = (move: Move) =>
     move.step?.relationId === link
       ? b.moves.find((m) => m.id === move.step!.move)
       : undefined;
-  const { gives, states } = holdSteps(
-    a.moves.flatMap((own) => {
-      const step = movedBy(own);
-      return step ? [{ own, from: step.from, to: step.to }] : [];
-    }),
-    a.moves,
-    blocked,
-  );
-  const holds = new Set(states);
+  const moves = a.moves.filter((move) => !move.retired);
+  const does = (move: Move, step: Move) =>
+    stepDoes(
+      { from: step.from, to: step.to, keeps: move.step!.keeps },
+      move.cancels,
+      blocked,
+    );
+  const gives = moves.filter((move) => {
+    const step = movedBy(move);
+    return step && does(move, step) === 'lets';
+  });
   const unmet = (move: Move, by: string | null, state: string) =>
     (by === null ? [] : (move.waits.get(by) ?? [])).find(
       (wait) => !wait.states.includes(state),
@@ -332,32 +336,38 @@ function pairProblem(
     readonly backWaits?: true;
   }
   /** The pairs one press leads to, each with the move that led there. */
-  const next = ([x, y]: Pair, without: Without) => {
+  const next = ([x, y, has]: Pair, without: Without) => {
     const found: { readonly move: Move; readonly pair: Pair }[] = [];
     const waits = (move: Move, state: string) =>
       !without.backWaits && unmet(move, reverse, state) !== undefined;
     for (const move of a.moves) {
       if (move.from !== x || unmet(move, link, y)) continue;
       const step = movedBy(move);
-      if (!step || y === step.to) {
-        found.push({ move, pair: [move.to, y] });
-      } else if (y === step.from) {
-        if (!waits(step, move.to))
-          found.push({ move, pair: [move.to, step.to] });
-      } else if (gives.includes(move)) found.push({ move, pair: [move.to, y] });
+      if (!step) {
+        found.push({ move, pair: [move.to, y, has && !move.cancels] });
+        continue;
+      }
+      const it = does(move, step);
+      const outcome = stepOutcome(it, step, blocked, {
+        state: y,
+        has,
+        had: has,
+        others: false,
+      });
+      if (outcome === 'wrongState') continue;
+      if (outcome === 'move' && waits(step, move.to)) continue;
+      found.push({
+        move,
+        pair: [move.to, outcome === 'move' ? step.to : y, it === 'keeps'],
+      });
     }
     for (const move of b.moves)
       if (
         move.from === y &&
         !waits(move, x) &&
-        !(
-          !without.holds &&
-          holds.has(x) &&
-          blocked.has(y) &&
-          !blocked.has(move.to)
-        )
+        !(!without.holds && has && blocked.has(y) && !blocked.has(move.to))
       )
-        found.push({ move, pair: [x, move.to] });
+        found.push({ move, pair: [x, move.to, has] });
     return found;
   };
   const walk = (from: readonly Pair[], without: Without) => {
@@ -375,13 +385,13 @@ function pairProblem(
 
   // 1. A holder that can never let go.
   const everyB = [b.initial, ...b.moves.flatMap((m) => [m.from, m.to])];
-  const started = [...new Set(everyB)].map((y): Pair => [a.initial, y]);
+  const started = [...new Set(everyB)].map((y): Pair => [a.initial, y, false]);
   const letsGo = (pair: Pair, without: Without) =>
-    walk([pair], without).pairs.some(([x]) => !holds.has(x));
+    walk([pair], without).pairs.some(([, , has]) => !has);
   for (const pair of walk(started, {}).pairs) {
-    const [x, y] = pair;
-    if (!holds.has(x) || !blocked.has(y) || letsGo(pair, {})) continue;
-    const give = gives.find((m) => !m.cancels) ?? gives[0]!;
+    const [, y, has] = pair;
+    const give = gives.find((m) => !m.cancels) ?? gives[0];
+    if (!give || !has || !blocked.has(y) || letsGo(pair, {})) continue;
     if (letsGo(pair, { holds: true })) {
       const held = walk([pair], {}).pairs;
       const waiting = [...gives, ...a.moves].find((m) =>
@@ -391,6 +401,7 @@ function pairProblem(
       const wait = unmet(waiting, link, y) ?? waiting.waits.get(link)![0]!;
       const own = movedBy(waiting);
       return {
+        older: wait.guard,
         subject: waiting.id,
         rule: `“${waiting.label}” on ${a.label} waits until the linked ${b.label} is ${wanted(b, wait)}, but the linked step of “${give.label}” on ${a.label} is what lets the ${b.label} go from ${b.name(y)}. Neither could ever be done. ${
           wait.guard && own && wait.states.includes(own.to)
@@ -406,6 +417,7 @@ function pairProblem(
     );
     if (wait)
       return {
+        older: wait.guard,
         subject: step.id,
         rule: `“${step.label}” on ${b.label} waits until the linked ${a.label} is ${wanted(a, wait)}, but the linked step of “${give.label}” on ${a.label} does it while the ${a.label} goes to ${a.name(give.to)}. Neither could ever be done. Let the rule wait for ${a.name(give.to)} too, or take the linked step off “${give.label}”.`,
       };
@@ -413,7 +425,7 @@ function pairProblem(
 
   // 2. Two rules that wait for each other from the first day.
   if (reverse === null) return null;
-  const first: Pair[] = [[a.initial, b.initial]];
+  const first: Pair[] = [[a.initial, b.initial, false]];
   const both = walk(first, {}).pressed;
   const alone = walk(first, { backWaits: true }).pressed;
   for (const move of a.moves) {
@@ -422,6 +434,7 @@ function pairProblem(
     const other = b.moves.find((m) => m.waits.has(reverse) && !both.has(m));
     if (!other) continue;
     return {
+      older: wait.guard && other.waits.get(reverse)![0]!.guard,
       subject: move.id,
       rule: `“${move.label}” on ${a.label} waits until the linked ${b.label} is ${wanted(b, wait)}, and “${other.label}” on ${b.label} waits until the linked ${a.label} is ${wanted(a, other.waits.get(reverse)![0]!)}. Neither could ever be done. Change one of the two rules.`,
     };

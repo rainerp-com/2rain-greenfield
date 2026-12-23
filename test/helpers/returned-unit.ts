@@ -20,6 +20,7 @@ import {
   quoteRental,
   setUpCompany,
   task,
+  twoDays,
   withThreeInOne,
   type Shop,
 } from './three-in-one.js';
@@ -79,9 +80,10 @@ export async function readyToRent(shop: Shop, takes: 'job'[] = []) {
 /** A rental agreed, booked and handed over at once. */
 export async function rentOut(shop: Shop, approver: OwnerClicks, name: string) {
   const { o } = shop;
-  const rental = { name, address: await quoteRental(o, name) };
+  const agreed = twoDays();
+  const rental = { name, address: await quoteRental(o, name, agreed) };
   await agreeRental(o, approver, rental);
-  await bookSinceEarlier(shop, UNIT, rental.address);
+  await bookSinceEarlier(shop, UNIT, rental.address, agreed[1]);
   await handOver(o, rental.address);
   return rental;
 }

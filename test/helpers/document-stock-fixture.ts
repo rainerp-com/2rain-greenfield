@@ -246,9 +246,34 @@ export function pricedReceiptFixture(second?: 'declared' | 'posts') {
   return f;
 }
 
+/** SUPPLIER-CREDIT-1: a return that sends part of the priced arrival back. */
+export function addSendBack(f: ReturnType<typeof stockIssueFixture>) {
+  const returned = addFullReturn(f, 'custom_material_slip', true);
+  const { app } = f;
+  const { block } = returned;
+  // The return states no cost of its own.
+  const cost = `northstar.app:field.${returned.name}_line_unit_cost`;
+  app.fields = app.fields.filter((r: Authored) => r.fieldId !== cost);
+  for (const query of app.queries as Authored[])
+    if (Array.isArray(query.selections))
+      query.selections = query.selections.filter(
+        (entry: Authored) => entry.field?.targetId !== cost,
+      );
+  block.bindingVersion = 'documentStock/v8';
+  block.effect = 'sendBack';
+  block.costing = 'actual';
+  block.receiveOperation = f.operation.operationId;
+  delete block.issueOperation;
+  block.roles = {
+    effectiveAt: block.roles.effectiveAt,
+    originalReceipt: block.roles.originalIssue,
+  };
+  return returned;
+}
+
 // A separate issue reads the frozen value of the new stock. Give it its
 // own record ids, transitions and permissions on the same release.
-export function addValuedIssue(app: Authored) {
+export function addValuedIssue(app: Authored, orderOffset = 500) {
   const name = 'custom_material_take';
   const issue = stockIssueFixture(name);
   issue.block.bindingVersion = 'documentStock/v3';
@@ -270,18 +295,49 @@ export function addValuedIssue(app: Authored) {
   ]) {
     for (const row of issue.app[collection] as Authored[]) {
       if (!JSON.stringify(row).includes(name)) continue;
-      if (typeof row.orderKey === 'number') row.orderKey += 500;
+      if (typeof row.orderKey === 'number') row.orderKey += orderOffset;
       app[collection].push(row);
     }
   }
   return { name, block: issue.block, operation: issue.operation };
 }
 
+/** LOT-SERIAL-2: each line of the document can name a lot or serial number. */
+function withLineNumbers({
+  app,
+  block,
+}: Pick<ReturnType<typeof stockIssueFixture>, 'app' | 'block'>) {
+  const unit = (app.fields as Authored[]).find(
+    (f) => f.fieldId === block.roles.unit,
+  )!;
+  const number = structuredClone(unit);
+  number.fieldId =
+    block.header.entity.replace(':entity.', ':field.') + '_line_lot';
+  number.label = 'Lot or serial';
+  number.presence = 'optional';
+  number.orderKey = 52;
+  app.fields.push(number);
+  for (const query of app.queries as Authored[]) {
+    const selection = query.selections?.find(
+      (entry: Authored) => entry.field.targetId === block.roles.unit,
+    );
+    if (query.sourceEntity?.targetId !== number.entity.targetId || !selection)
+      continue;
+    query.selections.push({
+      ...structuredClone(selection),
+      field: { ...selection.field, targetId: number.fieldId },
+      selectionId: selection.selectionId + '_lot',
+      orderKey: 52,
+    });
+  }
+  block.roles.trackingNumber = number.fieldId;
+}
+
 /** The installable fixture keeps the same policy bindings as the renamed document. */
 export function stockIssueApplication(
-  withReturn: boolean | 'part' = false,
+  withReturn: boolean | 'part' | 'partNumbered' = false,
   valued = false,
-  rails = false,
+  rails: boolean | 'returns' = false,
   effect: 'issue' | 'receive' = 'issue',
   /** STOCK-BOOKS-CARRY-2: a priced receipt with two prices; `after` is the
    * application this one replaces on the same tenant. */
@@ -292,7 +348,8 @@ export function stockIssueApplication(
   const { app, block, operation } = priced
     ? pricedReceiptFixture(prices?.second)
     : stockIssueFixture(name);
-  if (effect === 'receive') assert.ok(!withReturn);
+  if (effect === 'receive')
+    assert.ok(!withReturn || (priced && withReturn === 'part'));
   if (effect === 'receive' && !valued) {
     block.bindingVersion = 'documentStock/v4';
     block.effect = effect;
@@ -301,10 +358,15 @@ export function stockIssueApplication(
   app.relations.find(
     (r: Authored) => r.relationId === block.roles.costObject,
   ).targetEntity.targetId = block.header.entity;
-  const fullReturn = withReturn
-    ? addFullReturn({ app, block, operation }, name, withReturn === 'part')
-    : undefined;
-  const take = priced ? addValuedIssue(app) : undefined;
+  const part = withReturn === 'part' || withReturn === 'partNumbered';
+  if (withReturn === 'partNumbered') withLineNumbers({ app, block });
+  const fullReturn =
+    withReturn && priced
+      ? addSendBack({ app, block, operation })
+      : withReturn
+        ? addFullReturn({ app, block, operation }, name, part)
+        : undefined;
+  const take = priced ? addValuedIssue(app, withReturn ? 750 : 500) : undefined;
   if (valued && !priced)
     for (const b of [block, ...(fullReturn ? [fullReturn.block] : [])]) {
       if (b.bindingVersion !== 'documentStock/v7')
@@ -312,7 +374,7 @@ export function stockIssueApplication(
       b.costing = 'movingAverage';
     }
   // RETURN-PART-1: the slip's own record type is where its cost is recorded.
-  if (withReturn === 'part' && valued) {
+  if (part && valued && !priced) {
     app.costObjects = [{ entityId: block.header.entity }];
     block.costObjectLink = block.roles.costObject;
   }
@@ -325,6 +387,16 @@ export function stockIssueApplication(
         'inventory_asset',
       ],
       ['goods_receipt_post', 'goods_receipt', 'receipt', 'accrued_liability'],
+      ...(rails === 'returns'
+        ? [
+            [
+              'goods_receipt_return',
+              'goods_receipt',
+              'receipt',
+              'accrued_liability',
+            ],
+          ]
+        : []),
     ]) {
       app.operations.find(
         (o: Authored) =>
@@ -358,17 +430,20 @@ export function stockIssueApplication(
     JSON.stringify(acknowledgement).replaceAll('bookkeeping_draft', name),
   ) as typeof acknowledgement;
   const copyBindings = <T>(rows: readonly T[]) => {
-    const second = take ?? fullReturn;
-    if (!second) return rows;
-    const copies = rows.flatMap((row) => {
-      const text = JSON.stringify(row);
-      if (
-        !text.includes(name) ||
-        (fullReturn && withReturn !== 'part' && text.includes(name + '_line'))
-      )
-        return [];
-      return [JSON.parse(text.replaceAll(name, second.name)) as T];
-    });
+    const others = [take, fullReturn].flatMap((other) =>
+      other ? [other.name] : [],
+    );
+    const copies = others.flatMap((other) =>
+      rows.flatMap((row) => {
+        const text = JSON.stringify(row);
+        if (
+          !text.includes(name) ||
+          (fullReturn && !part && text.includes(name + '_line'))
+        )
+          return [];
+        return [JSON.parse(text.replaceAll(name, other)) as T];
+      }),
+    );
     return [...rows, ...copies];
   };
   const result = compileApplicationRelease(

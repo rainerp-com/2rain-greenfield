@@ -70,7 +70,7 @@ export function startStaffWorkerProcess(
   };
   review.onClose(async () => {
     await stop();
-  });
+  }, 'the staff worker process');
   return {
     output: () => output,
     stop,

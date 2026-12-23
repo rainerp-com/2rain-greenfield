@@ -2,7 +2,12 @@ import { declareJournalCostObject } from './apply/ledger-cost-object.js';
 import { keepByNameFamilies } from './apply/declare-permission-by-name.js';
 import type { ReplayOrigin } from './upgrade-diagnostics.js';
 import { changeMemberTitle } from './change-member.js';
-import { retiredBookingRules, isBookingRule } from './booking-rules.js';
+import {
+  askingSteps,
+  isBookingRule,
+  retiredBookingRules,
+  undecidedSteps,
+} from './booking-rules.js';
 import { declareBookingRule } from './apply/booking-rule.js';
 import { retiredBookingClasses } from './booking-class.js';
 import { retiredBookableResources } from './booking-slot.js';
@@ -91,7 +96,7 @@ import {
 import { addValidation } from './apply/validation.js';
 import { applyGuardMove } from './guard-move.js';
 import { openedStagesProblem } from '../../canonical-model/src/opened-stages.js';
-import { mutualWaitProblem } from '../../canonical-model/src/record-hold.js';
+import { mutualWaits } from '../../canonical-model/src/record-hold.js';
 import { saveLogicBlock, saveWorkflow } from './apply/workflow.js';
 import {
   applyDescribed,
@@ -196,9 +201,20 @@ export function applyCustomizationPatches(
   const authored = resumed?.authored ?? (structuredClone(base) as Json);
   const previous: SingleCustomizationPatch[] = resumed?.previous ?? [];
   if (applier && !resumed) applier.work.fullReplays += 1;
+  /** BOOKING-EDGES-1: what waited for each other before the last change. */
+  let waitedBefore: ReturnType<typeof mutualWaits> | undefined;
   for (let index = resumed?.length ?? 0; index < patches.length; index += 1) {
     const change = patches[index]!;
     const members = change.kind === 'changeSet' ? change.patches : [change];
+    if (index === patches.length - 1) waitedBefore = mutualWaits(authored);
+    // BOOKING-EDGES-1: which steps asked who has the record before a change
+    // that is being saved; a stored change is replayed as it was accepted.
+    const askedBefore =
+      checkLinksOnLastChange &&
+      index === patches.length - 1 &&
+      members.some((m) => m.kind === 'declareResourceBlock')
+        ? askingSteps(authored)
+        : undefined;
     // SHARED-RECORD-TYPE-1: a "use an existing record type" choice is
     // resolved into ordinary members before drafting; never applied as is.
     if (change.kind === 'changeSet' && change.reuse)
@@ -259,6 +275,18 @@ export function applyCustomizationPatches(
           patchIndex: index,
           ...memberOf(change, memberIndex),
         });
+      const undecided =
+        askedBefore &&
+        isBookingRule(effectivePatch) &&
+        undecidedSteps(askedBefore, authored, effectivePatch);
+      if (undecided)
+        return Object.freeze({
+          status: 'refused' as const,
+          code: 'CUSTOMIZE_BOOKING_RULE_CONFLICT' as const,
+          message: undecided,
+          patchIndex: index,
+          ...memberOf(change, memberIndex),
+        });
       previous.push(effectivePatch);
       // LABOUR-COST-1 (owner ruling 4): a permission minted for a record
       // type given by name only is born given by name only.
@@ -297,8 +325,20 @@ export function applyCustomizationPatches(
         patchIndex: patches.length - 1,
       });
     // BOOKING-EDGES-1: two records that would wait for each other for good,
-    // whichever of the two changes came last; the compiler asks it again.
-    const waiting = mutualWaitProblem(authored);
+    // whichever of the two changes came last; the compiler asks it again. One
+    // that was so before this change stops nothing: it may be live.
+    const waits = mutualWaits(authored);
+    if (waits.length && !waitedBefore)
+      return applyCustomizationPatches(
+        base,
+        patches,
+        origins,
+        checkLinksOnLastChange,
+        recheckHeaderReads,
+      );
+    const waiting = waits.find(
+      (one) => !waitedBefore?.some((before) => before.rule === one.rule),
+    );
     if (waiting)
       return Object.freeze({
         status: 'refused' as const,

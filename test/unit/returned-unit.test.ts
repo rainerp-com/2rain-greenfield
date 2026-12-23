@@ -36,7 +36,7 @@ import {
   RETURNED_UNIT_STEPS,
 } from '../helpers/returned-unit-setup.js';
 import {
-  composeCompany,
+  composeSteps,
   entity,
   field,
   normalized,
@@ -48,7 +48,7 @@ import {
 type Row = Record<string, unknown>;
 const full = composeReturnedUnit();
 /** The same company before its first step opens a record or waits. */
-const bare = composeCompany([
+const bare = composeSteps([
   ...STEPS,
   ...RETURNED_UNIT_STEPS.filter((s) => !/ opens custom_| waits/u.test(s.name)),
 ]);
@@ -311,7 +311,7 @@ test('the form and the assistant open the same further stage for editing', async
   assert.ok(!targets.some((t) => t.entity === entity(rental)));
   assert.match(
     editStageSentences(
-      normalized(composeCompany(STEPS).authored),
+      normalized(composeSteps(STEPS).authored),
       normalized(full.authored),
     ).join('\n'),
     /^Jobs and its lines can also be edited while it is Unit in repair\./u,

@@ -1,3 +1,4 @@
+import { DOCUMENT_SEND_REFUSALS } from '../../canonical-model/src/document-send.js';
 import {
   BOOKING_OWNER_CANCELLED,
   CANCEL_EFFECT_SENTENCES,
@@ -44,6 +45,11 @@ export interface BookingRefusalWords {
   /** BOOKING-TIMES-1: the person stated when it happened. */
   readonly stated?: boolean;
 }
+const sentenceCase = (words: string) =>
+  words.slice(0, 1).toUpperCase() + words.slice(1);
+/** What a step that moves a unit's stock is called in a refusal. */
+const moving = (w: BookingRefusalWords) =>
+  w.verb === 'exchange' ? 'exchanging it for' : 'handing over or returning';
 /** Said by the page before the engine, and by the engine (0059). */
 export const LATE_RECORD_NOTE = 'Recording this late needs a note saying why.';
 
@@ -152,6 +158,18 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
         'Those times do not fit the business calendar. Check Start and End.',
       returnsToEntry: true,
     },
+    // UNIT-EXCHANGE-1: the other unit chosen is the one the booking has.
+    'booking.invalidSwap': {
+      sentence: (w) =>
+        `${w.unit} is the one this booking has already, or this booking has none to exchange. Choose another one.`,
+      returnsToEntry: true,
+    },
+    // BOOKING-EDGES-1: nothing brings the other one to the stage of this record's.
+    'booking.exchangeNoStage': {
+      sentence: (w) =>
+        `${w.unit} cannot take over the stage of the one this record has: no action that can be pressed here goes there from where it stands. Choose another one, or return the first one and book ${w.unit} by itself.`,
+      returnsToEntry: true,
+    },
     // BOOKING-SLOT-2: the hand-over (Start) and the return.
     'booking.invalidStart': {
       sentence: (w) =>
@@ -249,7 +267,7 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
     // UNIT-STOCK-1: a unit that is also stock.
     'booking.stockNotPermitted': {
       sentence: (w) =>
-        `Handing over or returning ${w.unit} also moves its stock, and your role may not move it. Ask whoever manages roles.`,
+        `${sentenceCase(moving(w))} ${w.unit} also moves its stock, and your role may not move it. Ask whoever manages roles.`,
       returnsToEntry: false,
     },
     'booking.stockSameLocation': {
@@ -273,6 +291,17 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
         `${w.unit} does not say where it is when it is out. Nothing was changed. It can be handed over once that link to a Location is filled in.`,
       returnsToEntry: false,
     },
+    // LOT-SERIAL-2: its item is followed by number, and the unit has none.
+    'booking.stockNumberNotLinked': {
+      sentence: (w) =>
+        `The item of ${w.unit} is followed by lot or serial number, and this app does not say which field of it is its own number. Nothing was changed. Ask whoever changes the app to choose that field under “Stock moved” in Customize.`,
+      returnsToEntry: false,
+    },
+    'booking.stockNumberEmpty': {
+      sentence: (w) =>
+        `The item of ${w.unit} is followed by lot or serial number, and ${w.unit} has no number of its own. Nothing was changed. Fill it in first.`,
+      returnsToEntry: false,
+    },
     'booking.stockTransferRequired': {
       sentence: (w) =>
         `${w.unit} is stock, and this step would not have moved its stock. Nothing was changed. Use Hand over or Return on the booking.`,
@@ -286,12 +315,12 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
     // UNIT-STOCK-2: the confirmation is for one item, from one place to another.
     'booking.stockReviewChanged': {
       sentence: (w) =>
-        `What handing over or returning ${w.unit} moves in stock changed after you reviewed it: its item, where it sits or where it goes. Nothing was changed. Review it again before you confirm.`,
+        `What ${moving(w)} ${w.unit} moves in stock changed after you reviewed it: its item, where it sits or where it goes. Nothing was changed. Review it again before you confirm.`,
       returnsToEntry: true,
     },
     'booking.stockReviewRequired': {
       sentence: (w) =>
-        `Handing over or returning ${w.unit} also moves its stock, so the item and both places must be reviewed first. Nothing was changed. Use Hand over or Return on the record.`,
+        `${sentenceCase(moving(w))} ${w.unit} also moves its stock, so the item and both places must be reviewed first. Nothing was changed. Use ${w.verb === 'exchange' ? 'Exchange' : 'Hand over or Return'} on the record.`,
       returnsToEntry: false,
     },
     'booking.stockLinkedRole': {
@@ -445,7 +474,8 @@ export function personFacingRefusal(
     );
     return found ? { code, sentence: found.sentence, details } : null;
   }
-  return null;
+  const send = DOCUMENT_SEND_REFUSALS[code];
+  return send ? { code, sentence: send, details } : null;
 }
 
 /** The verb a booking operation reads as in a sentence. */
@@ -456,6 +486,7 @@ export function bookingVerb(operation: string): string {
         changeInterval: 'change',
         start: 'hand over',
         return: 'return',
+        swap: 'exchange',
       } as Record<string, string>
     )[operation] ?? operation
   );

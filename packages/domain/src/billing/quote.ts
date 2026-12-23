@@ -3,6 +3,7 @@ import {
   BILLING_CYCLE_CALCULATION,
   BILLING_RULES_CALCULATION,
   BILLING_TIMING_CALCULATION,
+  hasBillingPriceReached,
   hasBillingRules,
   hasBillingV5Keys,
   billingPeriods,
@@ -26,14 +27,18 @@ import {
 } from './calendar.js';
 import {
   capValue,
+  continuousCover,
+  continuousMonths,
   durationFloor,
   priceCover,
   timeline,
   type CoverBlock,
+  type MonthDays,
 } from './cover.js';
 import { decimal, Fraction, integer, one, zero } from './fraction.js';
 import {
   bindingTerm,
+  continuousWindow,
   occurrences,
   openedOccurrences,
   owedAdvanceOccurrences,
@@ -53,6 +58,21 @@ import {
 function distinct(ids: readonly string[], kind: string) {
   if (new Set(ids).size !== ids.length)
     throw new Error('Ambiguous ' + kind + ' identity');
+}
+/** The time charged until `asOf`, by any band, and from there on the time that
+ * would be until `through` with the unit in use and nothing pausing it. */
+export function chargedTime(
+  e: BillingQuoteEvidence,
+  through: number,
+): readonly Span[] {
+  const anchor = instant(e.anchor),
+    asOf = instant(e.asOf);
+  return union([
+    ...deriveCoverage(e, anchor, asOf).active,
+    ...exclude(deriveCoverage(e, anchor, Math.max(through, asOf)).eligible, [
+      { start: anchor, end: asOf },
+    ]),
+  ]);
 }
 function deriveCoverage(
   e: BillingQuoteEvidence,
@@ -140,6 +160,9 @@ export interface BillingQuoteLine {
     discountCents: string;
   };
 }
+const sameSpans = (a: readonly Span[], b: readonly Span[]) =>
+  a.length === b.length &&
+  a.every((s, k) => s.start === b[k]!.start && s.end === b[k]!.end);
 const occurrenceId = (...parts: string[]) => JSON.stringify(parts);
 type Component = BillingPlan['components'][number];
 /** B2: a recurring fixed fee declared in advance (calculation v5). */
@@ -194,6 +217,26 @@ function termPin(at: number, selection: ReturnType<typeof selectTable>) {
   };
 }
 
+/** EARLY-OUT-1: a price list that billed a period stays its list when the start
+ * moves, also to a moment before the list applies or after it ended. It is read
+ * at the nearest moment it does apply: what is pinned was chosen already, so
+ * nothing else can be chosen here, and at its own opening nothing changes. */
+function withinValidity(
+  at: number,
+  rows: readonly {
+    readonly effectiveFrom: string;
+    readonly effectiveEnd?: string | undefined;
+  }[],
+) {
+  const from = Math.max(at, ...rows.map((r) => instant(r.effectiveFrom)));
+  return Math.min(
+    from,
+    ...rows.map((r) =>
+      r.effectiveEnd ? instant(r.effectiveEnd) - 1 : Infinity,
+    ),
+  );
+}
+
 export function quoteBillingService(
   planInput: unknown,
   evidenceInput: unknown,
@@ -210,12 +253,15 @@ export function quoteBillingCycle(
   plan: BillingPlan,
   evidence: BillingQuoteEvidence,
   through: string,
+  /** False for amounts alone: the searches behind `timeWindows` are skipped. */
+  explained = true,
 ) {
   return calculate(
     plan,
     { ...evidence, coverageThrough: through },
     undefined,
     planCalculation(plan, BILLING_CYCLE_CALCULATION),
+    explained,
   );
 }
 export function replayBillingQuote(
@@ -256,6 +302,27 @@ export interface RatedWindow {
   readonly billed: RatedCover | null;
   /** Every price this window chose from, by its period. */
   readonly rates: Readonly<Partial<Record<BillingPeriod, string>>>;
+  /** Only under the continuous window (`serviceTerm`): the moment it was
+   * counted from, and what that moment is. */
+  readonly from?: {
+    readonly at: string;
+    readonly kind: 'agreedStart' | 'handOver' | 'firstCharged';
+  };
+  /** Only on a period billed before its end: the period, and the moment from
+   * which its price could no longer change. */
+  readonly reached?: {
+    readonly start: string;
+    readonly end: string;
+    readonly since: string;
+  };
+}
+/** The time so far costs less than the whole period can still cost: it is not
+ * owed before it ends. `from` is the moment it would be, if the time goes on
+ * without a break; null when nothing is charged yet. */
+export class PriceNotReached extends Error {
+  constructor(readonly from: string | null) {
+    super('Billing price of the period is not reached');
+  }
 }
 export interface RatedCover {
   readonly blocks: readonly RatedBlock[];
@@ -277,6 +344,7 @@ function ratedWindow(
   segments: ReturnType<typeof timeline>,
   before: ReturnType<typeof timeline>,
   monthDays: number,
+  lengths: MonthDays,
   values: Readonly<Record<string, string>>,
   cover: ReturnType<typeof priceCover>,
 ): RatedWindow {
@@ -300,7 +368,7 @@ function ratedWindow(
     if (!part.length || !Object.keys(rates).length) return null;
     const { blocks, price } = priceCover(
       part,
-      monthDays,
+      lengths,
       { ...component, rates },
       values,
       { remaining: 100000 },
@@ -354,6 +422,8 @@ function calculate(
   evidenceInput: unknown,
   pinned?: CalendarPin,
   algorithm: CalculationVersion = BILLING_CALCULATION_VERSION,
+  /** Whether each rated window says why it costs what it does. */
+  explained = true,
 ) {
   const { plan, digest: planDigest } = compileRatePlan(planInput);
   const e = BillingQuoteEvidenceSchema.parse(evidenceInput);
@@ -405,9 +475,16 @@ function calculate(
       'Advance billing requires a cycle review and its agreed end',
     );
   const coverageThrough = e.coverageThrough ? instant(e.coverageThrough) : asOf;
-  if (coverageThrough > asOf)
+  // A period owed because its price is reached is rated to its own end.
+  const ahead = e.owed === 'priceReached';
+  if (ahead && (!hasBillingPriceReached(plan) || coverageThrough <= asOf))
+    throw new Error('Billing before the end requires a reached price');
+  if (coverageThrough > asOf && !ahead)
     throw new Error('Billing coverage is not delivered');
-  const through = Math.min(serviceEnd ?? asOf, coverageThrough),
+  const through = Math.min(
+      serviceEnd ?? (ahead ? coverageThrough : asOf),
+      coverageThrough,
+    ),
     periodStart = instant(e.periodStart);
   if (through - anchor > 3660 * 86_400_000)
     throw new Error('Billing service exceeds the calendar horizon');
@@ -499,12 +576,54 @@ function calculate(
   }
   const calendar = new BillingCalendar(anchor, e.zone, pinned),
     coverage = deriveCoverage(e, anchor, through);
-  const windows = pricingWindows(
-    calendar,
-    plan.pricingWindow,
-    through,
-    serviceEnd,
-  );
+  // `serviceTerm`: one window from the first charged moment, on a calendar of
+  // its own that starts there. Invoice cycles stay on the service calendar.
+  // Advance time charges from the agreed start whatever the use.
+  const opening = plan.components.some(isAdvanceTime)
+    ? anchor
+    : coverage.active[0]?.start;
+  const term =
+    plan.pricingWindow === 'serviceTerm' && opening !== undefined
+      ? new BillingCalendar(
+          opening,
+          e.zone,
+          pinned && { ...pinned, boundaries: pinned.pricing ?? [] },
+        )
+      : null;
+  const rating = term ?? calendar;
+  const windowsThrough = (end: number) =>
+    plan.pricingWindow !== 'serviceTerm'
+      ? pricingWindows(calendar, plan.pricingWindow, end, serviceEnd)
+      : term
+        ? continuousWindow(term, end, serviceEnd)
+        : [];
+  const windows = windowsThrough(through);
+  // The prices of the window: those of its opening, or those that already
+  // billed a part of it, also when a correction moved the opening since.
+  if (e.pricedAt && plan.pricingWindow !== 'serviceTerm')
+    throw new Error('Only a continuous pricing window keeps billed prices');
+  const pricedAt = term && (e.pricedAt ? instant(e.pricedAt) : term.start);
+  if (e.pricedAt && !termPins.has(instant(e.pricedAt)))
+    throw new Error('Billed prices require their pinned billing terms');
+  const windowTerms = (at: number) => terms(pricedAt ?? at);
+  const countedFrom: RatedWindow['from'] = term
+    ? {
+        at: iso(term.start),
+        kind:
+          e.basis === 'actual' &&
+          e.bands.some((b) =>
+            b.intervals.some(
+              (s) =>
+                s.id !== committedIntervalId(b.id) &&
+                instant(s.start) === term.start,
+            ),
+          )
+            ? 'handOver'
+            : term.start === anchor
+              ? 'agreedStart'
+              : 'firstCharged',
+      }
+    : undefined;
   const prices = new Map<number, ReturnType<typeof selectTable>>();
   function terms(at: number) {
     let selection = prices.get(at);
@@ -513,6 +632,9 @@ function calculate(
       const publishedThrough = algorithm === legacyCalculation ? at : asOf;
       if (pin) {
         const table = tables.find((t) => t.version === pin.version);
+        // The plan's terms changed since the record was first billed.
+        if (!table)
+          throw new Error('Pinned billing terms are no longer published');
         const assignments = pin.assignment
           ? e.assignments.filter(
               (a) =>
@@ -521,10 +643,10 @@ function calculate(
             )
           : [];
         selection = selectTable(
-          table ? [table] : [],
+          [table],
           e.customerId,
           assignments,
-          at,
+          withinValidity(at, [table, ...assignments]),
           publishedThrough,
         );
         if (digest(termPin(at, selection)) !== digest(pin))
@@ -719,23 +841,86 @@ function calculate(
   // Beside the result, never in its digest: the reasons change no amount.
   const ratedWindows: RatedWindow[] = [];
   let timeRated = false;
+  /**
+   * BILL-AT-CAP-1: from which moment on a band's time costs what the whole
+   * period can cost at most: in use from `asOf` to the end without a pause.
+   * More time never costs less, so equal now means equal at every later
+   * moment, whatever is paused, returned or extended.
+   */
+  const reachOf = (
+    c: TimeComponent,
+    band: (typeof coverage.bands)[number],
+    w: (typeof windows)[number],
+    values: Readonly<Record<string, string>>,
+  ) => {
+    const clipped = (spans: readonly Span[], from: number, to: number) =>
+      spans.flatMap((s) => {
+        const span = {
+          start: Math.max(s.start, from),
+          end: Math.min(s.end, to),
+        };
+        return span.start < span.end ? [span] : [];
+      });
+    const most = union([
+      ...clipped(band.active, anchor, asOf),
+      ...clipped(band.eligible, asOf, through),
+    ]);
+    const segments = timeline(rating, w.day, w.next, most);
+    // Every place a way of the search gets to, and what it cost until there.
+    const ways: { readonly pos: Fraction; readonly price: Fraction }[] = [];
+    const cover = continuousCover(
+      segments,
+      continuousMonths(rating, w.next, most),
+      c,
+      values,
+      { remaining: 100000 },
+      (pos, price) => ways.push({ pos, price }),
+    );
+    // The furthest time that costs less than the whole: any time after it
+    // costs as much.
+    const last = ways.reduce(
+      (far, way) =>
+        way.price.compare(cover.price) < 0 ? far.max(way.pos) : far,
+      zero,
+    );
+    const now = integer(covered(most, anchor, asOf));
+    return {
+      reached: now.compare(last) > 0,
+      /** The search itself, when the time to come is what is charged. */
+      cover: sameSpans(most, band.active) ? cover : null,
+      since: () => {
+        // The moment that much time had been charged.
+        let left = Number(last.n / last.d);
+        for (const span of most) {
+          if (left <= span.end - span.start)
+            return iso(Math.max(span.start + left, periodStart));
+          left -= span.end - span.start;
+        }
+        return iso(periodStart);
+      },
+    };
+  };
+  const waiting: string[] = [];
+  // A rule billed by its reached price is asked at every moment of a period:
+  // its reasons, two more searches, are worked out only for a real charge.
+  const spare = hasBillingPriceReached(plan);
   for (const c of advanceOnly
     ? advanceTime
     : plan.components.filter((c) => c.kind === 'time')) {
     if (e.basis === 'usageOnly')
       throw new Error('Time component requires service intervals');
-    const ahead = isAdvanceTime(c) && advancedThrough > anchor;
+    const inAdvance = isAdvanceTime(c) && advancedThrough > anchor;
     // One commercial quantity carries the agreed floor; several bands would
     // need the agreed quantity of each.
     if (isAdvanceTime(c) && coverage.bands.length !== 1)
       throw new Error('Advance time requires one commercial quantity');
-    const timeThrough = ahead ? Math.max(through, advancedThrough) : through;
+    const timeThrough = inAdvance
+      ? Math.max(through, advancedThrough)
+      : through;
     const timeWindows =
-      timeThrough > through
-        ? pricingWindows(calendar, plan.pricingWindow, timeThrough, serviceEnd)
-        : windows;
+      timeThrough > through ? windowsThrough(timeThrough) : windows;
     for (const band of coverage.bands) {
-      const active = ahead
+      const active = inAdvance
         ? union([...band.active, { start: anchor, end: advancedThrough }])
         : band.active;
       timeRated = true;
@@ -749,21 +934,31 @@ function calculate(
         floorKept = one,
         opening: number | null = null;
       const trace = [];
+      let reach: ReturnType<typeof reachOf> | null = null;
+      let explain: (() => RatedWindow) | null = null;
       for (const w of timeWindows) {
-        const segments = timeline(calendar, w.day, w.next, active);
+        const segments = timeline(rating, w.day, w.next, active);
         if (!segments.length) continue;
-        const t = terms(w.start).table,
+        const t = windowTerms(w.start).table,
           values = t.values;
-        const cover = priceCover(segments, w.monthDays, c, values, budget);
-        if (choosesRates(c))
-          ratedWindows.push(
-            ratedWindow(
+        const lengths = term
+          ? continuousMonths(term, w.next, active)
+          : w.monthDays;
+        if (ahead) {
+          reach = reachOf(c, band, w, values);
+          if (!reach.reached) break;
+        }
+        const cover =
+          reach?.cover ?? priceCover(segments, lengths, c, values, budget);
+        if (explained && choosesRates(c)) {
+          const why = () => ({
+            ...ratedWindow(
               c,
               band,
               segments,
               w.start < periodStart && periodStart < w.end
                 ? timeline(
-                    calendar,
+                    rating,
                     w.day,
                     w.next,
                     active
@@ -775,18 +970,23 @@ function calculate(
                   )
                 : [],
               w.monthDays,
+              lengths,
               values,
               cover,
             ),
-          );
+            ...(countedFrom && { from: countedFrom }),
+          });
+          if (spare) explain = why;
+          else ratedWindows.push(why());
+        }
         const cap = capValue(c, values);
         const floor: Fraction =
           c.minimumScope === 'perEnrollment' && enrollmentFloor !== null
             ? zero
             : durationFloor(
-                calendar,
+                rating,
                 w.day,
-                w.next,
+                term ? null : w.next,
                 w.monthDays,
                 c,
                 values,
@@ -796,7 +996,7 @@ function calculate(
         if (enrollmentFloor === null) {
           enrollmentFloor = cap ? floor.min(cap) : floor;
           floorKept = keep;
-          opening = w.start;
+          opening = pricedAt ?? w.start;
         }
         const gross =
           c.minimumScope === 'perPricingWindow'
@@ -829,6 +1029,11 @@ function calculate(
           })),
         });
       }
+      if (ahead && !reach) throw new PriceNotReached(null);
+      if (reach && !reach.reached) {
+        waiting.push(reach.since());
+        continue;
+      }
       if (c.minimumScope === 'perEnrollment' && enrollmentFloor) {
         total = total.max(enrollmentFloor);
         totalNet = totalNet.max(enrollmentFloor.times(floorKept));
@@ -845,8 +1050,21 @@ function calculate(
           ...(c.discount && { net: totalNet.times(band.quantity) }),
         },
       );
+      // Only a bill that charges something says which prices and since when.
+      if (explain && lines.at(-1)!.differenceCents !== '0')
+        ratedWindows.push({
+          ...explain(),
+          ...(reach && {
+            reached: {
+              start: iso(periodStart),
+              end: iso(through),
+              since: reach.since(),
+            },
+          }),
+        });
     }
   }
+  if (waiting.length) throw new PriceNotReached(waiting.sort().at(-1)!);
   const cycles = occurrences(calendar, plan.schedule, through, serviceEnd);
   // Readings are attributed by possession: each use leg minus pauses, never
   // a held interval after the last return (nothing is used while held), kept
@@ -1094,7 +1312,9 @@ function calculate(
           });
           continue;
         }
-        const t = terms(o.start).table;
+        const t = (basis.kind === 'perCycle' ? terms : windowTerms)(
+          o.start,
+        ).table;
         // Beside readings, the allowance accrues with billed time over the
         // whole period (ruling 2026-11-28): a cycle clipped at the return
         // keeps the floor billed past it, and held time earns its hours. The
@@ -1206,6 +1426,7 @@ function calculate(
       zone: e.zone,
       zoneData: pinned?.zoneData ?? process.versions.tz!,
       boundaries: calendar.boundaries,
+      ...(term && { pricing: term.boundaries }),
     },
     terms: [...termPins.entries()]
       .sort(([a], [b]) => a - b)
@@ -1217,6 +1438,7 @@ function calculate(
     inputDigest: digest({ plan, evidence: e }),
     resultDigest: digest(result),
     ...(ratedWindows.length && { timeWindows: ratedWindows }),
+    ...(pricedAt !== null && { pricedAt: iso(pricedAt) }),
   };
 }
 function prorate(ms: number, o: Occurrence, policy: 'none' | 'activeCoverage') {

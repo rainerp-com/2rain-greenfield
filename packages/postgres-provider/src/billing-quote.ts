@@ -14,8 +14,10 @@ import {
   billingEvidenceQuery,
   hasBillingMeterReadings,
   hasBillingRules,
+  hasBillingServiceTerm,
   hasBillingAdvanceTime,
   hasBillingAmountDiscount,
+  hasBillingPriceReached,
   hasBillingPricing,
   hasBillingTiming,
   type BillingEvidenceQuery,
@@ -37,7 +39,19 @@ import {
   BillingReviewRefusal,
   type BillingQuoteEvidence,
 } from '../../canonical-model/src/billing-evidence.js';
-import { withIssuedStart } from '../../canonical-model/src/billing-refusals.js';
+import {
+  pricesOfBilled,
+  type BilledStart,
+  type BillingCoverage,
+} from '../../canonical-model/src/billing-charge-set.js';
+import { wayToEdit } from '../../runtime/src/way-to-edit.js';
+import type { OwedThrough } from '../../canonical-model/src/billing-cover.js';
+import {
+  billingAnswer,
+  QUANTITY_INVALID,
+  withIssuedStart,
+  withWayToEdit,
+} from '../../canonical-model/src/billing-refusals.js';
 import { quoteBillingService } from '../../domain/src/billing/quote.js';
 import {
   canonicalize,
@@ -61,8 +75,8 @@ import {
   reviewArrearsCharges,
 } from '../../domain/src/billing/arrears.js';
 import {
+  withTrustedRequestCheck,
   withTrustedRequestRead,
-  withTrustedRequestTransaction,
 } from './request-context.js';
 import { pageBatchedRead, readingPage, rowRead } from './charge-page.js';
 
@@ -80,6 +94,9 @@ export function agreedQuantity(
     ? String(value)
     : undefined;
 }
+
+/** A quantity the evidence carries exactly (its schema's own shape). */
+const EXACT_QUANTITY = /^(0|[1-9]\d{0,17})(\.\d{1,9})?$/u;
 
 /** The parent a billed line's roles were read from, as a draft fences it. */
 function parentOf(parent: {
@@ -185,6 +202,10 @@ export interface BillingPriorCoverage {
   readonly periodStart: string;
   readonly allocations: BillingQuoteEvidence['allocations'];
   readonly termPins: NonNullable<BillingQuoteEvidence['termPins']>;
+  /** RATE-START-1: the opening whose prices live time lines were charged at. */
+  readonly pricedAt?: string | undefined;
+  /** EARLY-OUT-1: the starts live lines were counted from, when it moved. */
+  readonly billedFrom?: readonly BilledStart[] | undefined;
 }
 
 type ReadModelRequest = Parameters<SemanticQueryReadModelExecutor>[0];
@@ -202,6 +223,7 @@ export type BillingServiceReview =
       readonly evidence: BillingQuoteEvidence;
       readonly use: ReviewSide['use'];
       readonly period: ReviewSide['period'];
+      readonly owed: OwedThrough | undefined;
       readonly source: {
         readonly entityId: string;
         readonly recordId: string;
@@ -235,7 +257,15 @@ export function billingServiceReview(
 ): Promise<BillingServiceReview> {
   const [, { view, definition, result, arguments: args }, prior, issued] =
     input;
-  const review = () => reviewService(...input);
+  const review = () =>
+    reviewService(...input).catch((error: unknown) => {
+      // BOOKED-STAGES-1: a record its stage locks is first taken back. Said
+      // last, so every refusal that asks for an edit names the way.
+      const row = result.records[0]!;
+      throw withWayToEdit(billingAnswer(error), () =>
+        wayToEdit(view, row.entityId, row.values),
+      );
+    });
   return prior === undefined && issued === undefined
     ? rowRead(
         `review:${view.requestId}:${definition.queryId}:${String(result.records[0]?.recordId)}:${canonicalize(args)}`,
@@ -400,6 +430,7 @@ async function reviewService(
       throw new Error(
         'Billing source identity, currency or interval disagrees',
       );
+    if (!EXACT_QUANTITY.test(quantity)) throw new Error(QUANTITY_INVALID);
     const { plan } = compileRatePlan(p);
     // RUNNING-CHARGE-2: on a page the terms of every row are read in one call
     // (the plan and grant check is the page's, each row's own part is its
@@ -450,44 +481,50 @@ async function reviewService(
     const revision = read.parent
       ? `${String(row.revision)}.${String(read.parent.record.revision)}`
       : String(row.revision);
-    const evidence = BillingQuoteEvidenceSchema.parse({
-      schemaVersion: 'northstar.billing-quote-evidence/v1',
-      tenantId: view.tenantId,
-      environmentId: view.environmentId,
-      companyId: company,
-      serviceId: row.recordId,
-      sourceQueryId: source.queryId,
-      sourceRevision: revision,
-      // The cursor stays the billed record's own revision: a service-use
-      // fence compares it as before.
-      cursor: String(row.revision),
-      release: view.release.contentHash,
-      customerId,
-      currency,
-      serviceUnit: p.serviceUnit,
-      zone: fields.zone,
-      anchor,
-      periodStart: prior?.periodStart ?? anchor,
-      serviceEnd: end,
-      asOf: snapshot.as_of.toISOString(),
-      basis: 'agreed',
-      bands: [
-        {
-          id: row.recordId,
-          quantity,
-          intervals: [{ id: row.recordId, revision, start: anchor, end }],
-        },
-      ],
-      pauses: [],
-      ...(b.meterReadings && {
-        meterReadings: meterReadingsOf(b.meterReadings, row.values, revision),
-      }),
-      usage: [],
-      tables: snapshot.tables,
-      assignments,
-      allocations: prior?.allocations ?? [],
-      ...(prior?.termPins.length && { termPins: prior.termPins }),
-    });
+    const evidenceAt = (
+      prices: Pick<BillingPriorCoverage, 'termPins' | 'pricedAt'> | undefined,
+    ) =>
+      BillingQuoteEvidenceSchema.parse({
+        schemaVersion: 'northstar.billing-quote-evidence/v1',
+        tenantId: view.tenantId,
+        environmentId: view.environmentId,
+        companyId: company,
+        serviceId: row.recordId,
+        sourceQueryId: source.queryId,
+        sourceRevision: revision,
+        // The cursor stays the billed record's own revision: a service-use
+        // fence compares it as before.
+        cursor: String(row.revision),
+        release: view.release.contentHash,
+        customerId,
+        currency,
+        serviceUnit: p.serviceUnit,
+        zone: fields.zone,
+        anchor,
+        periodStart: prior?.periodStart ?? anchor,
+        serviceEnd: end,
+        asOf: snapshot.as_of.toISOString(),
+        basis: 'agreed',
+        bands: [
+          {
+            id: row.recordId,
+            quantity,
+            intervals: [{ id: row.recordId, revision, start: anchor, end }],
+          },
+        ],
+        pauses: [],
+        ...(b.meterReadings && {
+          meterReadings: meterReadingsOf(b.meterReadings, row.values, revision),
+        }),
+        usage: [],
+        tables: snapshot.tables,
+        assignments,
+        allocations: prior?.allocations ?? [],
+        ...(prices?.termPins.length && { termPins: prices.termPins }),
+        ...(prices?.pricedAt &&
+          hasBillingServiceTerm(plan) && { pricedAt: prices.pricedAt }),
+      });
+    let evidence = evidenceAt(prior);
     const target = definition.readModel?.resultFields.explanation;
     if (!target) throw new Error('Missing quote explanation binding');
     const arrears = b.arrearsSource;
@@ -509,37 +546,61 @@ async function reviewService(
       };
       // With prior coverage, periodStart is a checkpoint (s3b fix 1), and
       // a service-use review names the owner cursor it read (fix 2).
-      const side: ReviewSide = {
+      const sideOf = (billedFrom: ReviewSide['billedFrom']): ReviewSide => ({
         checkpoint: prior !== undefined,
+        ...(billedFrom && { billedFrom }),
         ...(issuedFrom !== undefined && { issuedFrom }),
-      };
-      const review = await readArrearsCycle(
-        pool,
-        { view, gateway },
-        plan,
-        evidence,
-        meterRow,
-        arrears,
-        side,
-      ).catch(async (error: unknown) => {
+      });
+      let side = sideOf(prior?.billedFrom);
+      const reviewed = () =>
+        readArrearsCycle(
+          pool,
+          { view, gateway },
+          plan,
+          evidence,
+          meterRow,
+          arrears,
+          side,
+        );
+      const review = await reviewed().catch(async (error: unknown) => {
+        // EARLY-OUT-1, review round 2: this review does not know what is
+        // billed. A start moved to before its prices apply finds none; what is
+        // billed has them, so it is read, only then, and reviewed with it.
+        if (
+          prior === undefined &&
+          error instanceof Error &&
+          error.message === 'Missing effective rate table'
+        ) {
+          const billed = pricesOfBilled(
+            await billedCoverageOf(pool, view, [
+              company,
+              row.entityId,
+              row.recordId,
+              p.id,
+            ]),
+            customerId,
+          );
+          if (!billed) throw error;
+          evidence = evidenceAt(billed);
+          side = sideOf(billed.billedFrom);
+          return reviewed();
+        }
         // Fix round 3 (confirm2 nit): the quote names the start the issued
         // charges were worked out from, as Generate does, read only when a
         // refusal would name a start.
-        if (
-          issuedFrom !== undefined ||
+        throw issuedFrom !== undefined ||
           !(error instanceof BillingReviewRefusal) ||
           error.code !== 'billing.possessionBeforeStart'
-        )
-          throw error;
-        throw withIssuedStart(
-          error,
-          await issuedStartOf(pool, view, [
-            company,
-            row.entityId,
-            row.recordId,
-            p.id,
-          ]),
-        );
+          ? error
+          : withIssuedStart(
+              error,
+              await issuedStartOf(pool, view, [
+                company,
+                row.entityId,
+                row.recordId,
+                p.id,
+              ]),
+            );
       });
       return {
         kind: 'review' as const,
@@ -548,6 +609,7 @@ async function reviewService(
         evidence,
         use: side.use,
         period: side.period,
+        owed: side.owed,
         source: {
           entityId: row.entityId,
           recordId: row.recordId,
@@ -660,9 +722,12 @@ export interface BillingUseFence {
 export interface ReviewSide {
   readonly checkpoint: boolean;
   readonly issuedFrom?: string;
+  readonly billedFrom?: readonly BilledStart[];
   use?: BillingUseFence;
   /** BOOKING-EDGES-1 (N5): when it was really out, for the words only. */
   period?: BilledUse;
+  /** What a due review owed through earlier instants. */
+  owed?: OwedThrough | undefined;
 }
 
 /** BILLING-G8: the billed record's cumulative readings. A pair with either
@@ -691,6 +756,33 @@ function meterReadingsOf(
       ];
     }),
   );
+}
+
+/** MERGE-RECORDS-1: the civil day, in the plan's zone, on which a reviewed
+ * record can next be billed; no day while its end is unknown; null once its
+ * service has ended. `evidence` is what its review left. */
+export function upcomingCharge(
+  plan: Parameters<typeof compileRatePlan>[0],
+  evidence: BillingQuoteEvidence,
+  /** BILL-AT-CAP-1: when the running period's price is reached. */
+  early?: { readonly from: string | null; readonly end: string },
+): { readonly day: string | null } | null {
+  const next = dueArrearsCycle(compileRatePlan(plan).plan, evidence, {
+    upcoming: true,
+  });
+  if (!next) return null;
+  // Billed as soon as its price is reached: only the review knows that day,
+  // and there is none while bills stand for more than the time costs.
+  const at = hasBillingPriceReached(plan)
+    ? (early?.from ?? early?.end ?? null)
+    : next.nextBill;
+  return {
+    day:
+      at &&
+      new Intl.DateTimeFormat('en-CA', { timeZone: evidence.zone }).format(
+        new Date(at),
+      ),
+  };
 }
 
 async function readArrearsCycle(
@@ -755,9 +847,42 @@ async function readArrearsCycle(
       },
     };
   }
-  return reviewArrearsCharges(plan, evidence, undefined, {
-    checkpoint: side.checkpoint,
-  });
+  return reviewArrearsCharges(plan, evidence, undefined, side);
+}
+
+/** What is billed for a record under one plan, and at which prices. */
+async function billedCoverageOf(
+  pool: Pool,
+  view: Parameters<SemanticQueryReadModelExecutor>[0]['view'],
+  [company, entityId, recordId, planId]: readonly [
+    string,
+    string,
+    string,
+    string,
+  ],
+) {
+  const held = await withTrustedRequestRead(
+    pool,
+    trustedContextForRequestRuntimeView(view),
+    async (client) =>
+      (
+        await client.query<{
+          pins_customer: string | null;
+          term_pins: BillingCoverage['termPins'];
+          state: Pick<BillingCoverage, 'lines'>;
+        }>('SELECT * FROM platform.billing_charges_page($1,$2,$3,$4)', [
+          company,
+          entityId,
+          [recordId],
+          [planId],
+        ])
+      ).rows[0]!,
+  );
+  return {
+    termPins: held.term_pins,
+    pinsCustomerId: held.pins_customer,
+    lines: held.state.lines,
+  };
 }
 
 /** The earliest period start of the record's issued, unreleased charge
@@ -805,7 +930,12 @@ async function readServiceUseArrearsCycle(
   source: BillingEvidenceQuery,
   side: ReviewSide = { checkpoint: false },
 ) {
-  if (Date.parse(evidence.asOf) <= Date.parse(evidence.anchor))
+  // Charged from an early hand-over, it may be due before the agreed start:
+  // the review itself then says from when.
+  if (
+    source.earlyHandOver !== 'handOver' &&
+    Date.parse(evidence.asOf) <= Date.parse(evidence.anchor)
+  )
     return { status: 'notDue' as const };
   const found = registeredSemanticQueryFromPinnedView(view, source.queryId);
   const usage = found?.queryType === 'get' ? found : undefined;
@@ -858,6 +988,7 @@ async function readServiceUseArrearsCycle(
       snapshot,
       subjectId: source.subjectId,
       ...(source.earlyReturn && { earlyReturn: source.earlyReturn }),
+      ...(source.earlyHandOver && { earlyHandOver: source.earlyHandOver }),
       ...(side.issuedFrom !== undefined && { issuedFrom: side.issuedFrom }),
       owner: {
         entityId: owner.entityId,
@@ -865,7 +996,7 @@ async function readServiceUseArrearsCycle(
         companyId: evidence.companyId,
       },
     },
-    { checkpoint: side.checkpoint },
+    side,
   );
   // Read after the review accepted the use, so it holds one engagement.
   const legs = snapshot.engagements
@@ -889,7 +1020,7 @@ async function readServiceUseArrearsCycle(
   // The fence holds the use still for the write that follows. A page writes
   // nothing and reads one snapshot, where the use cannot move.
   if (review.status !== 'due' || readingPage()) return review;
-  await withTrustedRequestTransaction(
+  await withTrustedRequestCheck(
     pool,
     trustedContextForRequestRuntimeView(view),
     (client) =>

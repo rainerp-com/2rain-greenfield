@@ -1,4 +1,4 @@
-// postgres-suite: postgres-224 (estimate 270 s)
+// postgres-suite: postgres-229 (estimate 345 s)
 /**
  * THREE-IN-ONE-1, ONE company finishes all three: with one item master, one
  * stock, one invoice series and one set of books, goods are sold and paid, a
@@ -197,8 +197,7 @@ test('one company finishes a sale, a repair and a rental in one stock and one se
         (await o.table()).rows
           .filter((row) => row.includes('Compact loader'))
           .map((row) => row.slice(2, 4))
-          // The list is sorted by item; two places of one item have no order.
-          .sort(),
+          .sort(byPlace),
         [
           ['NORTH', '0'],
           ['OUT', '1'],

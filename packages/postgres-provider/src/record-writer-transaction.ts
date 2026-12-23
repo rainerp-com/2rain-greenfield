@@ -13,6 +13,7 @@ import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 
 import {
   bindWriterChildSession,
+  connectionOf,
   wrapsConnection,
   setTrustedIdentity,
   withIdempotentTransaction,
@@ -21,6 +22,7 @@ import {
   withTrustedRequestTransaction,
   type ReadSnapshotHandle,
   type SnapshotRoleSwitch,
+  type WriterAttemptLimits,
 } from './request-context.js';
 
 type Write<T> = (client: PoolClient) => Promise<T>;
@@ -29,8 +31,20 @@ interface HeldWriter {
   readonly pool: Pool;
   readonly context: TrustedRequestContext;
   readonly client: PoolClient;
+  /** None when a stock posting opened the transaction (`joinRecordWrites`). */
+  readonly attempt?: RecordWriterAttempt;
   active: boolean;
   pending?: Promise<unknown>;
+}
+
+/** The marker of the outer transaction a grant can be bound to (0105). */
+export interface RecordWriterAttempt {
+  readonly mode: RecordWriterMode;
+  readonly attemptId: string;
+  /** Every step or none (`commitConfirmedSteps`): no step has a savepoint of
+   * its own. The posting checks compare a row's writer with the transaction
+   * itself, which a row written under a savepoint would not match. */
+  readonly whole?: true;
 }
 
 const held = new AsyncLocalStorage<HeldWriter>();
@@ -44,6 +58,7 @@ async function runRecordWriterAttempt<T>(
   context: TrustedRequestContext,
   attemptId: string,
   work: Write<T>,
+  whole?: WriterAttemptLimits,
 ): Promise<T> {
   if (held.getStore()) throw new Error('Nested record writer transaction');
   return withTrustedWriterAttempt(
@@ -52,10 +67,15 @@ async function runRecordWriterAttempt<T>(
     mode,
     attemptId,
     async (client) => {
-      const value = await hostWrites(pool, context, client, work);
+      const value = await hostWrites(pool, context, client, work, {
+        mode,
+        attemptId,
+        ...(whole && { whole: true as const }),
+      });
       await checkDeferredWriterConstraints(client, mode);
       return value;
     },
+    whole,
   );
 }
 
@@ -65,8 +85,15 @@ async function hostWrites<T>(
   context: TrustedRequestContext,
   client: PoolClient,
   work: Write<T>,
+  attempt?: RecordWriterAttempt,
 ): Promise<T> {
-  const writer: HeldWriter = { pool, context, client, active: true };
+  const writer: HeldWriter = {
+    pool,
+    context,
+    client,
+    ...(attempt && { attempt }),
+    active: true,
+  };
   try {
     const value = await held.run(writer, () => work(client));
     writer.active = false;
@@ -152,6 +179,44 @@ export async function writerConnection(
   return wrapsConnection(lent, client);
 }
 
+/** MERGE-RECORDS-1: an ordinary record write inside a stock posting's own
+ * transaction, on its connection. The posting opened it, checked its writes
+ * and commits it; the record write joins as any host's child does. */
+export async function joinRecordWrites<T>(
+  pool: Pool,
+  context: TrustedRequestContext,
+  client: PoolClient,
+  work: () => Promise<T>,
+): Promise<T> {
+  // GREEN-TAG-1: a posting that is one part of a host's transaction works on
+  // the host's own connection, lent to it; what joins it joins the host.
+  const host = held.getStore();
+  if (
+    host &&
+    (!host.active ||
+      host.pool !== pool ||
+      host.context !== context ||
+      connectionOf(client) !== host.client)
+  )
+    throw new Error('Nested record writer transaction');
+  const writer: HeldWriter = {
+    pool,
+    context,
+    client: host?.client ?? client,
+    ...(host?.attempt && { attempt: host.attempt }),
+    active: true,
+  };
+  try {
+    const value = await held.run(writer, work);
+    if (writer.pending)
+      throw new Error('Record writer child outlived its transaction callback');
+    return value;
+  } finally {
+    writer.active = false;
+    await writer.pending;
+  }
+}
+
 async function join<T>(
   writer: HeldWriter,
   pool: Pool,
@@ -166,6 +231,7 @@ async function join<T>(
   // SET LOCAL ROLE before the gateway records the denial or reads the next row.
   const runChild = async () => {
     const { client } = writer;
+    if (writer.attempt?.whole) return run(client);
     await client.query('SAVEPOINT record_writer_child');
     try {
       const value = await run(client);
@@ -204,6 +270,7 @@ export async function withRecordWriterChildRequest<T>(
     const child: HeldWriter = {
       pool: parent.pool,
       client: parent.client,
+      ...(parent.attempt && { attempt: parent.attempt }),
       active: true,
       context: trustedContextForRequestRuntimeView(viewForRow),
     };
@@ -246,6 +313,18 @@ export function recordWriterPolicyClient(
   const writer = held.getStore();
   return writer?.active && writer.pool === pool && writer.context === context
     ? writer.client
+    : undefined;
+}
+
+/** The attempt a confirmed step runs in, when it is one of several in one
+ * transaction: its approval is then bound to that transaction alone. */
+export function recordWriterAttempt(
+  pool: Pool,
+  context: TrustedRequestContext,
+): RecordWriterAttempt | undefined {
+  const writer = held.getStore();
+  return writer?.active && writer.pool === pool && writer.context === context
+    ? writer.attempt
     : undefined;
 }
 
@@ -370,4 +449,29 @@ export function commitRecordWrites<T>(
   work: Write<T>,
 ): Promise<T> {
   return runRecordWriterAttempt('commit', pool, context, attemptId, work);
+}
+
+/** CREDIT-PART-1: one person's confirmed steps take row locks other people
+ * may hold for a moment, so they wait longer than an import's rows do. */
+const CONFIRMED_STEPS_LIMITS: WriterAttemptLimits = {
+  statementMs: 10_000,
+  totalMs: 30_000,
+};
+
+/** Several confirmed operations of one person, all or none. */
+export function commitConfirmedSteps<T>(
+  pool: Pool,
+  context: TrustedRequestContext,
+  attemptId: string,
+  work: () => Promise<T>,
+): Promise<T> {
+  assertUuid(attemptId, 'attemptId');
+  return runRecordWriterAttempt(
+    'commit',
+    pool,
+    context,
+    attemptId,
+    () => work(),
+    CONFIRMED_STEPS_LIMITS,
+  );
 }

@@ -123,9 +123,29 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     reason:
       'the original order supplier identifies the counterparty for a receipt payable (posted-charge.ts)',
   },
+  'openItems[].returned.returnRelationId': {
+    class: 'never',
+    reason:
+      'an issued credit names the return whose goods it credits (SUPPLIER-CREDIT-1, open-item-returned-goods.ts)',
+  },
+  'openItems[].returned.lineRelationId': {
+    class: 'never',
+    reason:
+      'an issued credit line names the return line whose quantity it uses (SUPPLIER-CREDIT-1, open-item-returned-goods.ts)',
+  },
   'openItems[].lines.relationId': {
     class: 'never',
     reason: 'the lines of a posted open item (open-item-schema.ts)',
+  },
+  'openItems[].credits.invoiceRelationId': {
+    class: 'never',
+    reason:
+      'an issued credit names the invoice whose lines it takes back (CREDIT-PART-1, open-item-schema.ts)',
+  },
+  'openItems[].credits.lineRelationId': {
+    class: 'never',
+    reason:
+      'an issued credit line names the invoice line whose limit it uses (CREDIT-PART-1, open-item-schema.ts)',
   },
   'openItemApplications[].sourceRelationId': {
     class: 'never',
@@ -155,6 +175,11 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
   // W5, X5 document generation and gathering: the back link is written by
   // the system on the generated record. A gathering (`bill`) target is not in
   // the language yet; its keys stay unclassified until its lander adds them.
+  'documentGenerations[].target.lines.backLinkRelationId': {
+    class: 'never',
+    reason:
+      'a raised line names the line it came from (SUPPLIER-CREDIT-1, document-generation.ts)',
+  },
   'documentGenerations[].target.backLinkRelationId': {
     class: 'never',
     reason: 'written by the system on the generated record (X5 generation)',
@@ -195,6 +220,24 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
   'stateMachines[].transitions[].conditions[].relationId': {
     class: 'emit',
     reason: 'read under the record lock when the move is made (N8)',
+  },
+  // HOURS-TO-BILL-1: the selling rate of clocked time is looked up through
+  // these links at every press; an issued invoice keeps what it was sold at.
+  'documentGenerations[].target.lines.rate.relationId': {
+    class: 'emit',
+    reason: 'the rate is read through the link at each press (docgen-time.ts)',
+  },
+  'documentGenerations[].target.lines.rate.personRelationId': {
+    class: 'emit',
+    reason: 'the rate row of a person is found at each press (docgen-time.ts)',
+  },
+  'documentGenerations[].target.lines.rate.match[].tableKey': {
+    class: 'emit',
+    reason: 'the rate row is matched at each press (docgen-time.ts)',
+  },
+  'documentGenerations[].target.lines.rate.match[].recordKey': {
+    class: 'emit',
+    reason: 'the rate row is matched at each press (docgen-time.ts)',
   },
   // GREEN-TAG-1: a step that also opens a record.
   'operations[].opens.links[].relationId': {

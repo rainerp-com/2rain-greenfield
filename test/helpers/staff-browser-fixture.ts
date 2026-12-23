@@ -1,7 +1,7 @@
 import { PostgresReleaseActivationService } from '../../packages/postgres-provider/src/release-activation-service.js';
 import { withActivationVerifierTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import { approveSubmittedField } from './staff-decision-checks.js';
-import { closeInOrder } from './close-in-order.js';
+import { closeInOrder, type CloseStep } from './close-in-order.js';
 import {
   type DebtLedger,
   fixtureFabricatesReviewer,
@@ -174,7 +174,7 @@ export interface BrowserStaffFixture {
      * rendered before storage reviews were turned off did (an old press).
      */
     offerWithheldReviews?: boolean;
-    onClose: (close: () => Promise<void>) => void;
+    onClose: (close: () => Promise<void>, closing?: string) => void;
     verifier: pg.Pool;
     runtime: pg.Pool;
     approvals: pg.Pool;
@@ -332,6 +332,8 @@ export async function withStaffBrowser<T>(
       compiled: unknown;
       excludePermissions?: readonly string[];
     };
+    /** FILL-FROM-FILE-2: a scripted reader and scanner for every listener. */
+    formFill?: Parameters<typeof createPilotApplication>[0]['formFill'];
     /** TASKS-SURVIVE-3: this many staff ERP processes instead of listeners. */
     erpProcesses?: number;
     /** TASKS-SURVIVE-2: the processes' confirmation grant setting. */
@@ -440,7 +442,7 @@ export async function withStaffBrowser<T>(
       // close has run (and never hides the journey's own failure).
       const closeFailures: unknown[] = [];
       let result: T | undefined;
-      const cleanup: Array<() => Promise<unknown>> = [];
+      const cleanup: CloseStep[] = [];
       try {
         await promisify(execFile)('openssl', [
           'req',
@@ -532,7 +534,10 @@ export async function withStaffBrowser<T>(
           ...connection,
           user: 'north_star_identity',
         });
-        cleanup.push(() => idPool.end());
+        cleanup.push({
+          closing: 'the identity database pool',
+          close: () => idPool.end(),
+        });
         await assertPilotDatabase(idPool, 'north_star_identity', r);
         const identity = new StaffIdentity(idPool, r, randomBytes(32));
         if (!options.deployed) id.on('request', identityHandler(identity));
@@ -551,7 +556,10 @@ export async function withStaffBrowser<T>(
             ...connection,
             user: 'north_star_activation_verifier',
           });
-          cleanup.push(() => verifier.end());
+          cleanup.push({
+            closing: 'the activation verifier database pool',
+            close: () => verifier.end(),
+          });
           // OWNER-JOURNEYS-5: the installer-owned writer and the in-process
           // drafting service open on first use only; a deployed fixture's
           // journey that never asks for them never opens them.
@@ -561,7 +569,10 @@ export async function withStaffBrowser<T>(
             let opened: Promise<T> | undefined;
             return () =>
               (opened ??= open().then((value) => {
-                cleanup.push(() => value.close());
+                cleanup.push({
+                  closing: 'a publishing or drafting service',
+                  close: () => value.close(),
+                });
                 return value;
               }));
           };
@@ -627,13 +638,19 @@ export async function withStaffBrowser<T>(
             ...connection,
             user: 'north_star_runtime',
           });
-          cleanup.push(() => runtime.end());
+          cleanup.push({
+            closing: 'the runtime database pool',
+            close: () => runtime.end(),
+          });
           const approvals = new pg.Pool({
             ...connection,
             user: 'north_star_approval_issuer',
             max: 2,
           });
-          cleanup.push(() => approvals.end());
+          cleanup.push({
+            closing: 'the approval issuer database pool',
+            close: () => approvals.end(),
+          });
           // The staff worker's publishing service, opened as `staff worker`
           // opens it: installer-owned, swap on the verifier login, storage on
           // the checked materializer login.
@@ -782,13 +799,16 @@ export async function withStaffBrowser<T>(
                   } finally {
                     if (cut && key && !options?.seams) {
                       kept.set(key, cut);
-                      cleanup.push(() => cut.close());
+                      cleanup.push({
+                        closing: 'a kept publishing service',
+                        close: () => cut.close(),
+                      });
                     } else if (cut) await cut.close();
                   }
                 }),
               ),
-            onClose: (close) => {
-              cleanup.push(close);
+            onClose: (close, closing = 'what the test opened') => {
+              cleanup.push({ closing, close });
             },
             verifier,
             runtime,
@@ -935,8 +955,11 @@ export async function withStaffBrowser<T>(
           });
         for (let i = 0; i < (options.erpProcesses ?? 0); i++)
           processes.push(await startProcess());
-        cleanup.push(async () => {
-          for (const child of processes) await child.kill();
+        cleanup.push({
+          closing: 'the further ERP processes',
+          close: async () => {
+            for (const child of processes) await child.kill();
+          },
         });
         const erpControl: BrowserStaffFixture['erp'] = processes.length
           ? {
@@ -980,7 +1003,8 @@ export async function withStaffBrowser<T>(
               settings,
               permissions: options.signing,
               debts,
-              onClose: (close) => cleanup.push(close),
+              onClose: (close) =>
+                cleanup.push({ closing: 'a customer signing service', close }),
             }));
           const identityProcess = await startDeployedStaffProcess({
             mode: 'identity',
@@ -995,7 +1019,10 @@ export async function withStaffBrowser<T>(
               ...signing?.settings.identity,
             },
           });
-          cleanup.push(() => identityProcess.stop());
+          cleanup.push({
+            closing: 'the identity process',
+            close: () => identityProcess.stop(),
+          });
           id.on('request', identityProcess.forward);
           deployedErp = await startDeployedStaffProcess({
             mode: 'erp',
@@ -1014,7 +1041,10 @@ export async function withStaffBrowser<T>(
               ...signing?.settings.erp,
             },
           });
-          cleanup.push(() => deployedErp!.stop());
+          cleanup.push({
+            closing: 'the ERP process',
+            close: () => deployedErp!.stop(),
+          });
           await signing?.start();
         }
         for (
@@ -1033,11 +1063,12 @@ export async function withStaffBrowser<T>(
             rateKey,
             identityCa: tls.cert,
             ...(drafting && { drafting }),
+            ...(options.formFill && { formFill: options.formFill }),
             ...(options.assistantModel && {
               assistantModel: options.assistantModel,
             }),
           });
-          cleanup.push(pilot.close);
+          cleanup.push({ closing: 'an ERP instance', close: pilot.close });
           instances.push(pilot.server);
         }
         const [primary, replica, narrowed] = instances;
@@ -1112,14 +1143,20 @@ export async function withStaffBrowser<T>(
         // replaces the journey's error; it fails a passing journey below.
         closeFailures.push(
           ...(await closeInOrder([
-            ...services.map((server) => async () => {
-              server.closeAllConnections();
-              await new Promise<void>((resolve) =>
-                server.close(() => resolve()),
-              );
-            }),
+            ...services.map((server) => ({
+              closing: 'a listener',
+              close: async () => {
+                server.closeAllConnections();
+                await new Promise<void>((resolve) =>
+                  server.close(() => resolve()),
+                );
+              },
+            })),
             ...cleanup.reverse(),
-            () => rm(dir, { recursive: true }),
+            {
+              closing: 'the TLS directory',
+              close: () => rm(dir, { recursive: true }),
+            },
           ])),
         );
       }

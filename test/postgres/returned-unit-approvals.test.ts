@@ -35,7 +35,7 @@ let opened: ReturnType<typeof returnedUnitWorld> | undefined;
 const shared = () =>
   (opened ??= returnedUnitWorld(
     'returned-unit-approvals',
-    edgesRelease([], undefined, design()),
+    edgesRelease([], undefined, undefined, design()),
   ));
 after(async () => {
   await (await opened)?.world.close().catch(() => undefined);

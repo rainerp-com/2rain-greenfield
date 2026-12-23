@@ -6,6 +6,7 @@ import {
   invocationDecisionReadOf,
   trustedContextForCurrentPolicyDecision,
   trustedContextForCurrentPolicySubject,
+  type CurrentPolicyDecision,
   type CurrentPolicyDecisionRequest,
   type CurrentPolicyGateway,
   type CurrentPolicySubject,
@@ -20,9 +21,15 @@ import {
   QUERY_BOUNDARY_PERMISSION_ID,
   type SemanticQueryDenialRecorder,
 } from '../../runtime/src/semantic-query-gateway.js';
+import {
+  SHARED_NAMES_PERMISSION_ID,
+  SHARED_NAMES_RESOURCE_ID,
+  hasSharedName,
+  ITEM_COST_POLICY_INPUT_KIND,
+} from '@north-star/canonical-model';
 import type { Pool, PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
-import { agentDelegationOf } from '@north-star/runtime';
+import { agentDelegationOf, standingAuthorityOf } from '@north-star/runtime';
 
 import {
   POLICY_DECISION_EVIDENCE_VERSION,
@@ -31,6 +38,7 @@ import {
 import {
   failReadSnapshot,
   readSnapshotAcceptsReads,
+  withTrustedRequestCheck,
   withTrustedRequestRead,
   withTrustedRequestTransaction,
   type ReadSnapshotHandle,
@@ -144,7 +152,27 @@ interface GrantRow {
   role_key: string | null;
   legal_entity_id: string | null;
   policy_version: string;
+  /** SHARED-NAMES-1: this same role also carries the shared names mark. */
+  shared_names?: boolean;
 }
+
+const SHARED_NAMES_BINDING = Object.freeze({
+  action: 'read',
+  permissionId: SHARED_NAMES_PERMISSION_ID,
+  resourceId: SHARED_NAMES_RESOURCE_ID,
+} as const satisfies CurrentPolicyPermissionBinding);
+
+/**
+ * SHARED-NAMES-1: the only decision inputs whose refusal may say that the
+ * record's name can be seen. All are reads; an operation, an operation's
+ * eligibility and a capability never are, nor is a figure or a total.
+ */
+const SHARED_NAME_READ_KINDS: ReadonlySet<string> = new Set([
+  'registeredSemanticListReferencePolicyInput',
+  'registeredSemanticListRelationPolicyInput',
+  'registeredSemanticListSearchChildPolicyInput',
+  'registeredSemanticQueryPolicyInput',
+]);
 
 /**
  * AI-EMPLOYEE-S1: managing AI employees (create, assign a role, stop, edit
@@ -227,7 +255,9 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
     });
   }
 
-  async authorize(request: CurrentPolicyDecisionRequest) {
+  async authorize(
+    request: CurrentPolicyDecisionRequest,
+  ): Promise<CurrentPolicyDecision> {
     const context = trustedContextForCurrentPolicyDecision(request);
     const heldRecord = recordCompanyPolicyClient.getStore();
     const lockedClient =
@@ -251,7 +281,10 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
       request.permissionId,
     );
     const agent = agentDelegationOf(context);
-    const reusable = !agent && reusableReadDecision(request.decisionInput);
+    // SCHED-3A: work with nobody present is decided live too, every time.
+    const standing = standingAuthorityOf(context);
+    const reusable =
+      !agent && !standing && reusableReadDecision(request.decisionInput);
     // BATCH-249G (ruling on S1): a decision taken before its invocation's
     // door shares that invocation's one live read of the person's grants --
     // read after the invocation began, in a transaction of its own outside
@@ -260,7 +293,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
     // grant ceiling (a narrowed delegation), never on a record write's held
     // client, and never where a page snapshot answers a read decision today.
     const invocationRead =
-      agent || lockedClient || this.grantCeiling
+      agent || standing || lockedClient || this.grantCeiling
         ? null
         : reusable && readSnapshotAcceptsReads(this.pool)
           ? null
@@ -297,6 +330,13 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
     // live on the same locked client, never on a second pool connection.
     // An AI employee's decisions are always live (never a snapshot's memo):
     // its off switch and the person's grants are read in each decision.
+    // GENERATE-POOL-1: live, but on the connection the caller already holds
+    // where it lent it: Generate decides each read of its quote, and a second
+    // connection for each decision could stand still for everybody.
+    const live =
+      agent || standing
+        ? withTrustedRequestCheck
+        : withTrustedRequestTransaction;
     const transaction =
       reusable && !lockedClient
         ? withTrustedRequestRead
@@ -307,9 +347,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
           ) =>
             lockedClient
               ? run(lockedClient, null)
-              : withTrustedRequestTransaction(pool, trusted, (client) =>
-                  run(client, null),
-                );
+              : live(pool, trusted, (client) => run(client, null));
     const grantRows = async (
       client: PoolClient,
       held: ReadSnapshotHandle | null,
@@ -337,7 +375,15 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
          SELECT permission_grant.role_id AS grant_role_id,
                 role.role_key,
                 membership.legal_entity_id,
-                policy_version.value::text AS policy_version
+                policy_version.value::text AS policy_version,
+                EXISTS (
+                  SELECT FROM platform.current_policy_permission_grants AS mark
+                   WHERE mark.tenant_id = role.tenant_id
+                     AND mark.environment_id = role.environment_id
+                     AND mark.role_id = role.role_id
+                     AND mark.permission_id = $6
+                     AND mark.resource_id = $7
+                     AND mark.revoked_at IS NULL) AS shared_names
            FROM policy_version
            LEFT JOIN platform.current_policy_memberships AS membership
              ON membership.tenant_id = $1
@@ -362,6 +408,8 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
               context.principalId,
               binding.permissionId,
               binding.resourceId,
+              SHARED_NAMES_PERMISSION_ID,
+              SHARED_NAMES_RESOURCE_ID,
             ],
           );
     const evaluate = async (
@@ -369,22 +417,37 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
       client: PoolClient | null,
     ) => {
       const version = policyVersion(result.rows[0]?.policy_version);
+      const liveRows = (rows: readonly GrantRow[]) =>
+        rows.filter(
+          (row) =>
+            row.grant_role_id !== null &&
+            (!this.grantCeiling ||
+              this.grantCeiling(
+                binding,
+                row.grant_role_id,
+                row.legal_entity_id,
+              )) &&
+            (!excluded ||
+              (row.role_key !== null && !excluded.includes(row.role_key))),
+        );
       const membershipsOf = (rows: readonly GrantRow[]) =>
-        rows
-          .filter(
-            (row) =>
-              row.grant_role_id !== null &&
-              (!this.grantCeiling ||
-                this.grantCeiling(
-                  binding,
-                  row.grant_role_id,
-                  row.legal_entity_id,
-                )) &&
-              (!excluded ||
-                (row.role_key !== null && !excluded.includes(row.role_key))),
-          )
-          .map((row) => row.legal_entity_id?.toLowerCase() ?? null);
+        liveRows(rows).map((row) => row.legal_entity_id?.toLowerCase() ?? null);
       const memberships = membershipsOf(result.rows);
+      // COST-HIDDEN-1: an item's cost is one figure for every company, so the
+      // question names none and a refusal says where this read is held. Only
+      // companies the decision itself would allow by name are listed.
+      const askedOfCosts =
+        isRecord(input) &&
+        input.kind === ITEM_COST_POLICY_INPUT_KIND &&
+        scope.legalEntityIds.length === 0;
+      const heldIn = (ids: readonly (string | null)[]) =>
+        askedOfCosts
+          ? {
+              heldLegalEntityIds: Object.freeze(
+                [...new Set(ids.filter((id) => id !== null))].sort(),
+              ),
+            }
+          : {};
       if (agent) {
         if (!client)
           throw new CurrentPolicyBindingError(
@@ -443,6 +506,73 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
           decision: allowed ? ('ALLOW' as const) : ('DENY' as const),
           decisionVersion: CURRENT_POLICY_DECISION_VERSION,
           policyVersion: version,
+          ...(allowed ? {} : heldIn(both ? [company] : [])),
+        });
+      }
+      if (standing) {
+        if (!client)
+          throw new CurrentPolicyBindingError(
+            "scheduled work's decision is read live, never from a shared read",
+          );
+        // SCHED-3A: one SQL function answers the holder's live rights ∩ the
+        // authority's list ∩ its company, while the work is leased. A robot has
+        // no rights of its own; an AI employee needs its own role as well.
+        const operationId =
+          isRecord(input) && typeof input.operationId === 'string'
+            ? input.operationId
+            : null;
+        const { rows } = await client.query<
+          GrantRow & { readonly executor_is_ai: boolean }
+        >(
+          `SELECT grant_role_id, role_key, legal_entity_id, executor_is_ai, $6::text AS policy_version
+             FROM platform.standing_authority_grants($1, $2, $3, $4, $5)`,
+          [
+            standing.holderId,
+            standing.companyId,
+            binding.permissionId,
+            binding.resourceId,
+            operationId,
+            version,
+          ],
+        );
+        const company = standing.companyId.toLowerCase();
+        const holder = membershipsOf(rows);
+        // DAILY-STEP: a record that belongs to no company may be read, never
+        // written, and only by the rule a person is held to: a membership
+        // without a company. A type one company owns is refused by its storage
+        // when no company is named. The list of companies stays closed.
+        const sharedRead =
+          scope.legalEntityIds.length === 0 &&
+          binding.action === 'read' &&
+          isRecord(input) &&
+          input.kind !== 'semanticOperationEligibilityPolicyInput' &&
+          reusableReadDecision(input) &&
+          binding.resourceId !== COMPANY_LIST_QUERY.sourceEntityId &&
+          holder.includes(null);
+        // The person holds it and whoever does the work may use it: in every
+        // company, or in the run's own.
+        const everywhere =
+          rows.every((row) => !row.executor_is_ai) ||
+          memberships.includes(null);
+        const held =
+          holder.length > 0 && (everywhere || memberships.includes(company));
+        const allowed =
+          held &&
+          (everywhere || !sharedRead) &&
+          // A decision that names no company is never taken for a run, except
+          // the gateway's own door, which grants nothing by itself, and a read
+          // of a shared record.
+          (binding.scopeMode === 'membershipOnly' ||
+            sharedRead ||
+            (scope.legalEntityIds.length > 0 &&
+              scope.legalEntityIds.every(
+                (id) => id.toLowerCase() === company,
+              )));
+        return Object.freeze({
+          decision: allowed ? ('ALLOW' as const) : ('DENY' as const),
+          decisionVersion: CURRENT_POLICY_DECISION_VERSION,
+          policyVersion: version,
+          ...(allowed ? {} : heldIn(held ? [company] : [])),
         });
       }
       const global = memberships.includes(null);
@@ -475,10 +605,34 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
             ? global
             : global ||
               scope.legalEntityIds.every((id) => memberships.includes(id));
+      // SHARED-NAMES-1: still a refusal. It says that the record's name may
+      // be seen, when one live role holds both this read and the mark. A
+      // workflow's ceiling is asked for the mark as for any other grant.
+      const namesOnly =
+        !allowed &&
+        binding.action === 'read' &&
+        binding.scopeMode !== 'membershipOnly' &&
+        hasSharedName(binding.resourceId) &&
+        scope.legalEntityIds.length === 0 &&
+        isRecord(input) &&
+        typeof input.kind === 'string' &&
+        SHARED_NAME_READ_KINDS.has(input.kind) &&
+        liveRows(result.rows).some(
+          (row) =>
+            row.shared_names === true &&
+            (!this.grantCeiling ||
+              this.grantCeiling(
+                SHARED_NAMES_BINDING,
+                row.grant_role_id!,
+                row.legal_entity_id,
+              )),
+        );
       return Object.freeze({
         decision: allowed ? ('ALLOW' as const) : ('DENY' as const),
         decisionVersion: CURRENT_POLICY_DECISION_VERSION,
         policyVersion: version,
+        ...(namesOnly ? { namesOnly: true as const } : {}),
+        ...(allowed ? {} : heldIn(memberships)),
       });
     };
     if (sharedGrants) {
@@ -668,6 +822,7 @@ const REUSABLE_READ_DECISION_KINDS: ReadonlySet<string> = new Set([
   'legalEntityReadScopePolicyInput',
   // ADR-0094: a get's on-read total, read under its lines' list query.
   'registeredSemanticDependentReadPolicyInput',
+  ITEM_COST_POLICY_INPUT_KIND,
   'registeredSemanticListFiguresPolicyInput',
   'registeredSemanticListProgressPolicyInput',
   'registeredSemanticListReferencePolicyInput',
@@ -853,7 +1008,17 @@ function snapshotGrantRows(
   role_key: string | null;
   legal_entity_id: string | null;
   policy_version: string;
+  shared_names?: boolean;
 }[] {
+  const marked = new Set(
+    grants
+      .filter(
+        (grant) =>
+          grant.permissionId === SHARED_NAMES_PERMISSION_ID &&
+          grant.resourceId === SHARED_NAMES_RESOURCE_ID,
+      )
+      .map((grant) => grant.roleId),
+  );
   const rows = grants
     .filter(
       (grant) =>
@@ -865,6 +1030,7 @@ function snapshotGrantRows(
       role_key: grant.roleKey,
       legal_entity_id: grant.legalEntityId,
       policy_version: snapshotPolicyVersion,
+      shared_names: marked.has(grant.roleId),
     }));
   return rows.length > 0
     ? rows

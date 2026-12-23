@@ -129,6 +129,7 @@ export {
 export {
   canonicalAuthoredProjection,
   canonicalizeNormalized,
+  isParsedPackage,
   normalizeApplicationPackage,
   parseAuthoredApplicationPackageJson,
   parseNormalizedApplicationPackageJson,
@@ -288,6 +289,7 @@ export type {
 } from './line-totals-schema.js';
 export * from './quantity-entry.js';
 export * from './open-item.js';
+export * from './open-item-returned-goods.js';
 export * from './open-item-detail.js';
 export * from './open-item-history.js';
 export * from './recognition.js';
@@ -300,6 +302,8 @@ export * from './match-variance.js';
 export * from './document-posting.js';
 export * from './line-stock.js';
 export * from './permission-by-name.js';
+export * from './shared-names.js';
+export * from './item-costs.js';
 export * from './structure.js';
 export * from './item-flow.js';
 export * from './posted-delivery.js';
@@ -313,5 +317,7 @@ export * from './link-set-dependents.js';
 export * from './document-posting-engines.js';
 export * from './ledger-document-posting.js';
 export * from './document-generation.js';
+export * from './time-billing.js';
 export * from './header-reads.js';
 export * from './line-pricing.js';
+export * from './priced-supply.js';

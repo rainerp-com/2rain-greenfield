@@ -12,6 +12,7 @@
  *   without it keeps its floor.
  * - The change preview says where the number comes from and who sees it.
  */
+import { withoutNumberInputs } from '../helpers/without-line-numbers.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -28,6 +29,7 @@ import {
   dueNote,
   type ReviewedCharge,
 } from '../../packages/canonical-model/src/billing-running-charge.js';
+import { dueArrearsCycle } from '../../packages/domain/src/billing/arrears.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
 import * as customization from '../../packages/customization/src/index.js';
 import {
@@ -111,6 +113,75 @@ test('the charge so far adds up the engine’s cents, split into billed and not 
     assert.equal(chargeSoFarOf(mixed).status, 'refused');
   assert.equal(centsAmount(-5n), '-0.05');
   assert.equal(centsAmount(123456n), '1234.56');
+});
+
+test('MERGE-RECORDS-1: time that can still bring a charge names the day of its next bill; ended service names none', () => {
+  const zone = 'America/Edmonton';
+  const time = { kind: 'time', id: 'time' };
+  const ask = (
+    schedule: object,
+    evidence: { anchor: string; asOf: string; serviceEnd: string | null },
+    components: object[] = [time],
+  ) => {
+    const next = dueArrearsCycle(
+      { schedule, components } as unknown as Parameters<
+        typeof dueArrearsCycle
+      >[0],
+      { zone, periodStart: evidence.anchor, ...evidence },
+      { upcoming: true },
+    );
+    return next && { day: next.nextBill && next.nextBill.slice(0, 10) };
+  };
+  const every28 = { kind: 'fixedDays', days: 28 };
+  const start = '2026-06-01T06:00:00.000Z';
+  const day20 = '2026-06-21T06:00:00.000Z';
+  const open = { anchor: start, asOf: day20, serviceEnd: null };
+  assert.deepEqual(ask(every28, open), { day: '2026-06-29' });
+  assert.deepEqual(ask({ kind: 'fixedDays', days: 7 }, open), {
+    day: '2026-06-22',
+  });
+  assert.deepEqual(ask({ kind: 'anniversary', months: 1 }, open), {
+    day: '2026-07-01',
+  });
+  // Exactly on a boundary the cycle before it is due now: the next is named.
+  assert.deepEqual(
+    ask(every28, { ...open, asOf: '2026-06-29T06:00:00.000Z' }),
+    { day: '2026-07-27' },
+  );
+  // An end that is known and still ahead closes the cycle it falls in.
+  const agreed = { ...open, serviceEnd: '2026-06-25T06:00:00.000Z' };
+  assert.deepEqual(ask(every28, agreed), { day: '2026-06-25' });
+  assert.deepEqual(ask({ kind: 'onServiceEnd' }, agreed), {
+    day: '2026-06-25',
+  });
+  assert.deepEqual(ask({ kind: 'onServiceEnd' }, open), { day: null });
+  // Before it starts; a fee billed in advance is owed when it does.
+  const ahead = { ...open, asOf: '2026-05-20T06:00:00.000Z' };
+  assert.deepEqual(ask(every28, ahead), { day: '2026-06-29' });
+  const fee = {
+    kind: 'fixed',
+    id: 'fee',
+    occurrence: {
+      kind: 'recurring',
+      cadence: { kind: 'anniversary', months: 1 },
+    },
+    timing: { when: 'advance' },
+  };
+  assert.deepEqual(ask(every28, ahead, [time, fee]), { day: '2026-06-01' });
+  // Ended, at the very instant or before it: what it owes is due by now.
+  for (const serviceEnd of [day20, start.replace('06-01', '06-10')])
+    assert.equal(ask(every28, { ...open, serviceEnd }), null);
+
+  const running = (...upcoming: ({ day: string | null } | null)[]) => {
+    const cell = chargeSoFarOf(upcoming.map((u) => rule({ upcoming: u })));
+    assert.ok(cell.status === 'charge');
+    return cell.running;
+  };
+  assert.equal(running(null, null), undefined);
+  assert.deepEqual(running(null, { day: null }), { nextBill: null });
+  assert.deepEqual(running({ day: '2026-07-01' }, { day: '2026-06-29' }), {
+    nextBill: '2026-06-29',
+  });
 });
 
 const bound = () =>
@@ -265,7 +336,11 @@ test('the canonical model refuses a charge so far column that is not an unsorted
 test('a release with a charge so far column lifts the surface reader; one without keeps its floor; the preview says who sees it', () => {
   const floorOf = (authored: Json) => {
     const { bindings } = billingDraftsAuthored({ member: true });
-    const compiled = compileOpenItems(authored as never, bindings);
+    // LOT-SERIAL-2: without the later rung the shipped number inputs need.
+    const compiled = compileOpenItems(
+      withoutNumberInputs(authored) as never,
+      bindings,
+    );
     assert.equal(
       compiled.status,
       'compiled',

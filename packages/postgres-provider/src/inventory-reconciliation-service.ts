@@ -1,10 +1,12 @@
-import { stockReceiveMembers } from '../../canonical-model/src/inventory-document-posting.js';
+import { stockSendBackMembers } from '../../canonical-model/src/inventory-document-posting.js';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import {
   assertTrustedRequestContext,
   type TrustedRequestContext,
 } from '@north-star/runtime';
 import type { Pool, PoolClient } from 'pg';
+
+import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 
 import {
   aggregateGenerationLockKey,
@@ -84,6 +86,7 @@ export type InventoryReconciliationFindingCodeV1 =
   | 'SOURCE_DOCUMENT_REASON_DIVERGED'
   | 'SOURCE_DOCUMENT_SOURCE_IDENTITY_DIVERGED'
   | 'SOURCE_DOCUMENT_SOURCE_LINE_DIVERGED'
+  | 'SOURCE_DOCUMENT_TRACKING_NUMBER_DIVERGED'
   | 'SOURCE_DOCUMENT_TRANSACTION_LINK_DIVERGED'
   | 'SOURCE_DOCUMENT_TYPE_UNRECOGNIZED'
   | 'SOURCE_DOCUMENT_UNIT_DIVERGED';
@@ -129,6 +132,9 @@ const MOVEMENT_COLUMN_CLASSIFICATION: Readonly<Record<string, string>> =
     inventory_movement_source_type: 'integrity',
     inventory_movement_stock_dimension_set_version:
       'excluded: a command input with no header counterpart',
+    // LOT-SERIAL-2 (ADR-0016 v2): a stock-identity member, compared with the
+    // stock line's number in the one canonical form the movement stores.
+    inventory_movement_tracking_number: 'balance',
     inventory_movement_unit_id: 'balance',
   });
 
@@ -330,6 +336,8 @@ interface ReconciliationStorageBinding {
   readonly transactionLineQuantityColumn: string;
   readonly transactionLineRelationToTransactionColumn: string;
   readonly transactionLineToLocationColumn: string;
+  /** Null for a release from before the tracking member (ADR-0016 v2). */
+  readonly transactionLineTrackingColumn: string | null;
   readonly transactionLineUnitColumn: string;
   readonly transactionPostedState: string;
   readonly transactionReasonCodeColumn: string;
@@ -351,6 +359,7 @@ interface SourceDocumentLineRow {
   readonly lineNumber: string;
   readonly quantity: string;
   readonly toLocationId: string | null;
+  readonly trackingNumber: string | null;
   readonly transactionId: string;
   readonly transactionLineId: string;
   readonly transactionSourceId: string;
@@ -373,6 +382,7 @@ interface LedgerMovementRow {
   readonly sourceId: string;
   readonly sourceLine: string;
   readonly sourceType: string;
+  readonly trackingNumber: string | null;
   readonly transactionLineId: string | null;
   readonly unitId: string;
 }
@@ -909,6 +919,27 @@ export class PostgresInventoryReconciliationService {
             transactionLineId: subjectId,
           },
           observedValue: movement.legalEntityId,
+          severity: 'discrepant',
+          subjectId,
+        });
+      }
+      const declaredNumber = canonicalStockTrackingNumber(
+        line.trackingNumber ?? '',
+      );
+      if ((movement.trackingNumber ?? '') !== declaredNumber) {
+        // Which lot or serial moved is part of the balance's key: the same
+        // quantity under another number is another stock.
+        divergent = true;
+        arm.finding({
+          axis: 'balance',
+          code: 'SOURCE_DOCUMENT_TRACKING_NUMBER_DIVERGED',
+          declaredValue: declaredNumber,
+          detail: {
+            movementId: movement.movementId,
+            transactionId: line.transactionId,
+            transactionLineId: subjectId,
+          },
+          observedValue: movement.trackingNumber ?? '',
           severity: 'discrepant',
           subjectId,
         });
@@ -2117,6 +2148,8 @@ async function selectSourceDocumentSnapshot(
               line.${quoted(binding.transactionLineNumberColumn)}::text
                 AS "lineNumber",
               line.${quoted(binding.transactionLineUnitColumn)}::text AS "unitId",
+              ${binding.transactionLineTrackingColumn ? `line.${quoted(binding.transactionLineTrackingColumn)}::text` : 'NULL::text'}
+                AS "trackingNumber",
               header.${quoted(binding.transactionTypeColumn)}::text
                 AS "transactionType",
               header.${quoted(binding.transactionSourceTypeColumn)}::text
@@ -2153,6 +2186,8 @@ async function selectSourceDocumentSnapshot(
               ${quoted(requiredColumn(movement, 'inventory_movement_location_id'))}::text
                 AS "locationId",
               ${quoted(binding.movementQuantityColumn)}::text AS "quantityDelta",
+              ${movement.columns.has('inventory_movement_tracking_number') ? `${quoted(requiredColumn(movement, 'inventory_movement_tracking_number'))}::text` : 'NULL::text'}
+                AS "trackingNumber",
               ${quoted(requiredColumn(movement, 'inventory_movement_unit_id'))}::text
                 AS "unitId",
               ${quoted(requiredColumn(movement, 'inventory_movement_source_type'))}::text
@@ -2414,7 +2449,7 @@ function resolveReconciliationStorage(
     transactionEntity,
     'inventory_transaction_type',
   );
-  const pins = stockReceiveMembers(movementEntity.entityId.split(':')[0]!);
+  const pins = stockSendBackMembers(movementEntity.entityId.split(':')[0]!);
   const documentTypes = new Map<string, { role: string; negative: boolean }>();
   for (const { block } of target.documentStock?.operations ?? []) {
     // A unit's transfer reconciles as every transfer does.
@@ -2422,7 +2457,10 @@ function resolveReconciliationStorage(
     const role = pins.movement[block.effect],
       type = pins.transaction[block.effect];
     if (movementPostingRole.includes(role) && transactionType.includes(type))
-      documentTypes.set(type, { role, negative: block.effect === 'issue' });
+      documentTypes.set(type, {
+        role,
+        negative: block.effect === 'issue' || block.effect === 'sendBack',
+      });
   }
   // SUPPLIER-RETURN-1: goods sent back leave under their own role and type.
   const returned = (options: readonly string[]) =>
@@ -2541,6 +2579,10 @@ function resolveReconciliationStorage(
       transactionLine,
       'inventory_transaction_line_to_location_id',
     ),
+    transactionLineTrackingColumn:
+      transactionLine.columns.get(
+        'inventory_transaction_line_tracking_number',
+      ) ?? null,
     transactionLineUnitColumn: requiredColumn(
       transactionLine,
       'inventory_transaction_line_unit_id',

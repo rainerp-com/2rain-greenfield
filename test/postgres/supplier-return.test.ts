@@ -1,4 +1,4 @@
-// postgres-suite: postgres-207 (estimate 110 s)
+// postgres-suite: postgres-206 (estimate 110 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -27,6 +27,7 @@ import { actualReceiptBooks } from '../helpers/actual-receipt-books.js';
 import { withStockDocuments } from '../helpers/document-stock-world.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
 import { stockReceipts } from '../helpers/stock-books-fixture.js';
+import { onPoolOfOne } from '../helpers/pool-of-one.js';
 
 const ns = 'northstar.app';
 type Fixture = Parameters<Parameters<typeof withOrderEntryFixture>[0]>[0];
@@ -163,7 +164,9 @@ async function world(f: Fixture) {
     document(order, 'supplier_return', `-${quantity}`, from.unitCost, from);
   const sendBack = async (order: Order, from: Received, quantity: string) => {
     const header = await draftReturn(order, from, quantity);
-    await operate('goods_receipt_return', header, 'manager');
+    await onPoolOfOne('sending goods back', () =>
+      operate('goods_receipt_return', header, 'manager'),
+    );
     return header.recordId;
   };
   const bill = async (order: Order, total: string) => {

@@ -5,6 +5,7 @@ import {
   type OpenItemOperationBinding,
   type OpenItemTypeBinding,
 } from '../../../packages/canonical-model/src/open-item.js';
+import { DOCUMENT_SEND_CAPABILITY } from '../../../packages/canonical-model/src/document-send.js';
 import { LINE_STOCK_DRAFT_CAPABILITY } from '../../../packages/canonical-model/src/line-stock.js';
 import { OpenItemAccountSchema } from '../../../packages/canonical-model/src/schemas.js';
 import type { OpenItemPopulation } from '../../../packages/canonical-model/src/open-item-detail.js';
@@ -421,6 +422,8 @@ export interface CompiledSurfaceDefinition {
   readonly form?: SurfaceForm;
   /** PRICE-FORMS-2: its fields that hold a price rule's stored proposal. */
   readonly priceProposalFieldIds?: readonly string[];
+  /** COST-HIDDEN-1: its fields left out because the person may not see them. */
+  readonly withheldFieldIds?: readonly string[];
   /** A launcher Task's tiles and scan box (surface floor 18). */
   readonly launcher?: SurfaceLauncher;
   readonly recordImport?: ReleasedRecordImport;
@@ -640,9 +643,10 @@ export class SurfaceProjectionError extends Error {
  */
 export function readCompiledSurfaceDataBinding(
   view: RuntimeViewContract.RequestRuntimeView,
-  surface: CompiledSurfaceDefinition,
+  shown: CompiledSurfaceDefinition,
 ): CompiledSurfaceDataBinding {
   assertRequestRuntimeView(view);
+  const surface = compiledFrom.get(shown) ?? shown;
   // Navigation and related-surface lookups ask for many surfaces' bindings on
   // one page; each is resolved once per request view, a refusal included.
   let bindings = bindingsByView.get(view);
@@ -663,6 +667,22 @@ export function readCompiledSurfaceDataBinding(
     bindings.set(surface, { error, status: 'refused' });
     throw error;
   }
+}
+
+/**
+ * COST-HIDDEN-1: a page with fields left out for the person is bound as the
+ * release compiled it: what it may read is the gateway's to decide.
+ */
+const compiledFrom = new WeakMap<
+  CompiledSurfaceDefinition,
+  CompiledSurfaceDefinition
+>();
+export function shownInsteadOf(
+  compiled: CompiledSurfaceDefinition,
+  shown: CompiledSurfaceDefinition,
+): CompiledSurfaceDefinition {
+  if (shown !== compiled) compiledFrom.set(shown, compiled);
+  return shown;
 }
 
 const bindingsByView = new WeakMap<
@@ -860,6 +880,9 @@ function bindSurfaceData(
     // and read back the document they prepare. On that document's own page a
     // bare command could only be refused, whatever its state.
     if (operation.capabilityId === LINE_STOCK_DRAFT_CAPABILITY) continue;
+    // MARK-SENT-1: both sending actions belong to the "Sent" panel, which
+    // supplies the day, way and addressee, or the send that is taken back.
+    if (operation.capabilityId === DOCUMENT_SEND_CAPABILITY) continue;
     // X17-DISPATCH-S3: an exact-set Hold, Confirm or Cancel belongs to the
     // job's Hold resources Task, which supplies the members, calendar and
     // reviewed instants and previews the operation's own grant. A bare command

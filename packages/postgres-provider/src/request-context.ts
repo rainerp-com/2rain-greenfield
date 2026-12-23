@@ -1,4 +1,5 @@
 import type { MintedUuid } from '@north-star/platform-runtime';
+import { noteLostCommit } from '../../runtime/src/operation-fault.js';
 import { requestDeadline } from '../../runtime/src/request-deadline.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 
@@ -7,6 +8,7 @@ import {
   AuthenticationRequiredError,
   AuthenticatedRequestEntryAdapter,
   assertTrustedRequestContext,
+  standingAuthorityOf,
 } from '@north-star/runtime';
 import { Client, type Pool, type PoolClient, type QueryResultRow } from 'pg';
 
@@ -183,6 +185,15 @@ function beginStatement(run: unknown): string {
     : 'BEGIN';
 }
 
+export interface WriterAttemptLimits {
+  readonly statementMs: number;
+  readonly totalMs: number;
+}
+const IMPORT_ATTEMPT_LIMITS: WriterAttemptLimits = {
+  statementMs: 1000,
+  totalMs: 5000,
+};
+
 /** The host chooses the outcome before the first statement. Mark the attempt
  * before giving the callback its connection, outside every child savepoint. */
 export function withTrustedWriterAttempt<T>(
@@ -191,6 +202,7 @@ export function withTrustedWriterAttempt<T>(
   mode: 'commit' | 'rehearsal',
   attemptId: string,
   run: (client: PoolClient) => Promise<T>,
+  limits: WriterAttemptLimits = IMPORT_ATTEMPT_LIMITS,
 ): Promise<T> {
   assertTrustedRequestContext(context);
   return withoutReadSnapshot(() =>
@@ -199,7 +211,8 @@ export function withTrustedWriterAttempt<T>(
       context,
       async (client) => {
         await client.query(
-          "SELECT set_config('lock_timeout','1s',true),set_config('statement_timeout','1s',true)",
+          "SELECT set_config('lock_timeout',$1,true),set_config('statement_timeout',$1,true)",
+          [String(limits.statementMs)],
         );
         await client.query(
           'SELECT platform.begin_record_writer_attempt($1,$2)',
@@ -209,9 +222,81 @@ export function withTrustedWriterAttempt<T>(
       },
       undefined,
       undefined,
-      { writerMode: mode },
+      { writerMode: mode, writerMs: limits.totalMs },
     ),
   );
+}
+
+/**
+ * DAILY-STEP: work with nobody present tried to commit a write without the audit
+ * row of an accepted write. The database guards a run on that row (0245), so a
+ * write without one is outside every guard. The class is refused, not a list of
+ * places. A refusal's own audit row may stand alone.
+ */
+export class UnauditedRunWriteError extends Error {
+  readonly code = 'RUN_WRITE_UNAUDITED' as const;
+  override readonly name = 'UnauditedRunWriteError';
+}
+
+const AUDIT_TABLE = 'platform.trust_action_invocations';
+
+/**
+ * Rows this session wrote, by table, whoever's rights it wrote them with. The
+ * counters may still hold an earlier transaction's rows: compare two reads.
+ */
+async function rowsWritten(
+  client: PoolClient,
+): Promise<ReadonlyMap<string, number>> {
+  const { rows } = await client.query<{ name: string; written: string }>(
+    `SELECT n.nspname||'.'||c.relname AS name, w.written
+       FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+      CROSS JOIN LATERAL (SELECT pg_catalog.pg_stat_get_xact_tuples_inserted(c.oid)
+        +pg_catalog.pg_stat_get_xact_tuples_updated(c.oid)+pg_catalog.pg_stat_get_xact_tuples_deleted(c.oid) AS written) w
+      WHERE c.relkind='r' AND n.nspname !~ '^pg_' AND w.written>0`,
+  );
+  return new Map(rows.map((row) => [row.name, Number(row.written)]));
+}
+
+async function refuseUnauditedRunWrite(
+  client: PoolClient,
+  before: ReadonlyMap<string, number>,
+): Promise<void> {
+  // The usual answers without reading every table: it wrote nothing at all, or
+  // its accepted write is on record (0255 `standing_write_recorded`).
+  const { rows } = await client.query<{ settled: boolean; counted: boolean }>(
+    `SELECT pg_catalog.pg_current_xact_id_if_assigned() IS NULL
+         OR coalesce(current_setting('north_star.standing_recorded', true), '') = 'yes' AS settled,
+       current_setting('track_counts')::boolean AS counted`,
+  );
+  if (rows[0]!.settled) return;
+  if (!rows[0]!.counted)
+    throw new UnauditedRunWriteError(
+      'scheduled work needs track_counts on: its writes cannot be told',
+    );
+  const written = [...(await rowsWritten(client))]
+    .filter(
+      ([name, count]) =>
+        name !== AUDIT_TABLE && count > (before.get(name) ?? 0),
+    )
+    .map(([name]) => name);
+  if (written.length > 0)
+    throw new UnauditedRunWriteError(
+      `scheduled work wrote without an audit row: ${written.sort().join(', ')}`,
+    );
+}
+
+/**
+ * For every transaction that sets the trusted identity and commits by itself:
+ * asked right after the identity is set, it returns what to ask before COMMIT.
+ * Null for a person's request, which sends no statement for it.
+ */
+export async function runWriteCheck(
+  client: PoolClient,
+  context: TrustedRequestContext,
+): Promise<(() => Promise<void>) | null> {
+  if (!standingAuthorityOf(context)) return null;
+  const before = await rowsWritten(client);
+  return () => refuseUnauditedRunWrite(client, before);
 }
 
 async function runTrustedTransaction<T>(
@@ -223,22 +308,31 @@ async function runTrustedTransaction<T>(
   {
     role = 'north_star_runtime',
     writerMode,
+    writerMs = IMPORT_ATTEMPT_LIMITS.totalMs,
     readCommitted,
   }: {
     role?: string;
     writerMode?: 'commit' | 'rehearsal';
+    writerMs?: number;
     readCommitted?: boolean;
   } = {},
 ): Promise<T> {
   const mode = holdsStaffSession(context) ? 'read' : 'write';
   // Before a connection is taken: this wait could never end.
   if (mode === 'write') refuseWaitForItself(context, null);
-  const client = await pool.connect();
-  const write = mode === 'write' ? openStaffWrite(context, client) : null;
+  const client = await connectionFrom(pool);
+  const opened: OpenTransaction = {
+    session: mode === 'write' ? staffSessions.get(context) : undefined,
+    pool,
+    client,
+    outer: openTransactions.getStore(),
+    open: true,
+  };
   let hasPrimaryError = false;
   let primaryError: unknown;
   let result: T | undefined;
   let transactionOpen = false;
+  let committing = false;
   let writerTimer: NodeJS.Timeout | undefined;
   let expired = false;
 
@@ -251,7 +345,7 @@ async function runTrustedTransaction<T>(
           expired = true;
           client.release(true);
         },
-        Math.min(5000, remainingMilliseconds?.() ?? 5000),
+        Math.min(writerMs, remainingMilliseconds?.() ?? writerMs),
       );
     }
     await client.query(
@@ -264,16 +358,18 @@ async function runTrustedTransaction<T>(
       await setTransactionDeadline(client, remainingMilliseconds);
     await assertRuntimeLoginRole(client, role);
     await setTrustedIdentity(client, context, mode);
-    result = await (write
-      ? staffWrites.run(write, () => run(client))
-      : run(client));
+    const settleRun = await runWriteCheck(client, context);
+    result = await openTransactions.run(opened, () => run(client));
+    if (settleRun) await settleRun();
     remainingMilliseconds?.();
     onCommitStart?.();
+    committing = true;
     await client.query(writerMode === 'rehearsal' ? 'ROLLBACK' : 'COMMIT');
     transactionOpen = false;
   } catch (error) {
     hasPrimaryError = true;
     primaryError = error;
+    if (committing && transactionOpen) noteLostCommit(error);
     if (transactionOpen && !expired) {
       try {
         await client.query('ROLLBACK');
@@ -287,7 +383,7 @@ async function runTrustedTransaction<T>(
     }
   }
 
-  if (write) write.open = false;
+  opened.open = false;
   clearTimeout(writerTimer);
   if (expired)
     throw Object.assign(new Error('Record writer deadline exceeded'), {
@@ -329,8 +425,125 @@ export async function withTrustedRequestRead<T>(
   assertTrustedRequestContext(context);
   const snapshot = currentReadSnapshot(pool);
   if (snapshot) return snapshot.join(context, run, role);
-  return withTrustedRequestTransaction(pool, context, (client) =>
-    run(client, null),
+  return withTrustedRequestCheck(pool, context, (client) => run(client, null));
+}
+
+/**
+ * GENERATE-POOL-1: a read that may lock rows while it looks (so it never
+ * joins a page's read-only snapshot) and keeps nothing. Inside
+ * `readsOnHeldConnection` it runs on the connection already held; otherwise
+ * in a transaction of its own. Either way its locks end with it.
+ */
+export function withTrustedRequestCheck<T>(
+  pool: Pool,
+  context: TrustedRequestContext,
+  run: (client: PoolClient) => Promise<T>,
+): Promise<T> {
+  assertTrustedRequestContext(context);
+  const lent = lentConnections.getStore();
+  return lent?.pool === pool && lent.context === context
+    ? readOnLent(lent, run)
+    : withTrustedRequestTransaction(pool, context, run);
+}
+
+/**
+ * GENERATE-POOL-1: the reads `work` makes on `pool` for `context` run on
+ * `client`, whose transaction is open and already carries that identity.
+ * A read that asked the pool instead would wait for a connection that only
+ * another waiting request can give back. Each read is one savepoint, rolled
+ * back when it ends: its role, settings and row locks end with it, as they
+ * did in a transaction of its own, and nothing it wrote could stay.
+ */
+export function readsOnHeldConnection<T>(
+  pool: Pool,
+  context: TrustedRequestContext,
+  client: PoolClient,
+  work: () => Promise<T>,
+): Promise<T> {
+  assertTrustedRequestContext(context);
+  const lent = { pool, context, client, turn: Promise.resolve(), open: true };
+  return withinHeldStaffSession(context, () =>
+    lentConnections.run(lent, work),
+  ).finally(() => {
+    lent.open = false;
+    return lent.turn;
+  });
+}
+interface LentConnection {
+  readonly pool: Pool;
+  readonly context: TrustedRequestContext;
+  readonly client: PoolClient;
+  /** Reads asked for side by side run one after another. */
+  turn: Promise<unknown>;
+  open: boolean;
+}
+const lentConnections = new AsyncLocalStorage<LentConnection>();
+
+function readOnLent<T>(
+  lent: LentConnection,
+  run: (client: PoolClient) => Promise<T>,
+): Promise<T> {
+  const { client, context } = lent;
+  const read = lent.turn.then(async () => {
+    if (!lent.open)
+      throw new ReadSnapshotIntegrityError(
+        'a read outlived the transaction whose connection it was lent',
+      );
+    // A read inside a read (one savepoint in another) starts as the login role.
+    await client.query('SAVEPOINT held_read; SET LOCAL ROLE NONE');
+    let failed = false;
+    try {
+      await verifyHeldStaffSession(client, context);
+      return await lentConnections.run(
+        { ...lent, turn: Promise.resolve() },
+        () => run(client),
+      );
+    } catch (error) {
+      failed = true;
+      throw error;
+    } finally {
+      const undone = client.query(
+        'ROLLBACK TO SAVEPOINT held_read; RELEASE SAVEPOINT held_read',
+      );
+      // The read's own error says what went wrong; a dead connection says so
+      // again at the holder's next statement.
+      await (failed ? undone.catch(() => undefined) : undone);
+    }
+  });
+  lent.turn = read.catch(() => undefined);
+  return read;
+}
+
+/**
+ * GENERATE-POOL-1: a request that already holds a connection of `pool` with
+ * its transaction open waits only this long for another. If everybody who
+ * holds one waits for one, nobody gives one back: the wait must end by itself.
+ */
+export const SECOND_CONNECTION_WAIT_MILLISECONDS = 5_000;
+export class NoSpareConnectionError extends Error {
+  readonly code = 'NO_SPARE_CONNECTION' as const;
+  override readonly name = 'NoSpareConnectionError';
+}
+async function connectionFrom(pool: Pool): Promise<PoolClient> {
+  let held = openTransactions.getStore();
+  while (held && !(held.open && held.pool === pool)) held = held.outer;
+  if (!held) return pool.connect();
+  const asked = pool.connect();
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(resolve, SECOND_CONNECTION_WAIT_MILLISECONDS, null);
+  });
+  const client = await Promise.race([asked, late]).finally(() =>
+    clearTimeout(timer),
+  );
+  if (client) return client;
+  // The pool cannot take the question back: what comes late goes back unused.
+  asked.then(
+    (unused) => unused.release(),
+    () => undefined,
+  );
+  throw new NoSpareConnectionError(
+    'Many people are saving at once. Nothing was changed. Try again.',
   );
 }
 
@@ -758,7 +971,7 @@ class ReadSnapshot {
   }
 
   async #open(context: TrustedRequestContext): Promise<void> {
-    const client = await this.pool.connect();
+    const client = await connectionFrom(this.pool);
     this.#client = client;
     this.#identity = context;
     try {
@@ -950,7 +1163,8 @@ export function staffSessionHandleParameter(
  * environment, person, the staff session handle or null, foreground) and
  * verifies and sets it itself, as the envelope would (the login role, the
  * staff session). An AI employee's context is refused: its envelope names
- * its issuance, which such a call cannot carry.
+ * its issuance, which such a call cannot carry. So is a run's (SCHED-3A):
+ * its envelope names its authority, its work and its lease.
  */
 export async function callTrustedDefiner<R extends QueryResultRow>(
   pool: Pool,
@@ -962,6 +1176,10 @@ export async function callTrustedDefiner<R extends QueryResultRow>(
   if (agentDelegationOf(context))
     throw new UnsafeDatabaseRoleError(
       'a trusted definer call carries no AI employee issuance',
+    );
+  if (standingAuthorityOf(context))
+    throw new UnsafeDatabaseRoleError(
+      'a trusted definer call carries no standing authority',
     );
   const session = staffSessions.get(context);
   refuseWaitForItself(context, null);
@@ -1203,25 +1421,18 @@ const holdsStaffSession = (context: TrustedRequestContext) => {
 };
 
 /**
- * HELD-SESSION-2: the staff transactions open around this call, innermost
- * first. Each holds its person's session row until it ends.
+ * HELD-SESSION-2, GENERATE-POOL-1: the transactions open around this call,
+ * innermost first. Each holds its connection until it ends, and a signed-in
+ * person's write (`session`) holds their session row too.
  */
-interface OpenStaffWrite {
-  readonly session: StaffRequestSession;
+interface OpenTransaction {
+  readonly session: StaffRequestSession | undefined;
+  readonly pool: Pool;
   readonly client: PoolClient;
-  readonly outer: OpenStaffWrite | undefined;
+  readonly outer: OpenTransaction | undefined;
   open: boolean;
 }
-const staffWrites = new AsyncLocalStorage<OpenStaffWrite>();
-function openStaffWrite(
-  context: TrustedRequestContext,
-  client: PoolClient,
-): OpenStaffWrite | null {
-  const session = staffSessions.get(context);
-  return session
-    ? { session, client, outer: staffWrites.getStore(), open: true }
-    : null;
-}
+const openTransactions = new AsyncLocalStorage<OpenTransaction>();
 
 /**
  * A second transaction of the same staff session, asked for from inside the
@@ -1232,9 +1443,11 @@ export class StaffSessionHeldError extends Error {
   readonly code = 'STAFF_SESSION_HELD' as const;
   override readonly name = 'StaffSessionHeldError';
 }
-/** The session's own refusals: they keep their name, never a provider's. */
+/** The session's own refusals, and the pool's: they keep their name, never a
+ * provider's. */
 export function isStaffSessionRefusal(error: unknown): boolean {
   return (
+    error instanceof NoSpareConnectionError ||
     error instanceof StaffSessionHeldError ||
     error instanceof AuthenticationRequiredError
   );
@@ -1249,17 +1462,21 @@ export function wrapsConnection(
   wrapped.set(wrapper, client);
   return wrapper;
 }
+/** The connection itself, where `client` is a lent one. */
+export const connectionOf = (client: PoolClient): PoolClient =>
+  wrapped.get(client) ?? client;
 
 function refuseWaitForItself(
   context: TrustedRequestContext,
   /** The connection that asks; the one already holding the row may ask again. */
   asking: PoolClient | null,
 ): void {
-  const client = asking && (wrapped.get(asking) ?? asking);
+  const client = asking && connectionOf(asking);
   const session = staffSessions.get(context);
   if (!session) return;
-  for (let held = staffWrites.getStore(); held; held = held.outer)
+  for (let held = openTransactions.getStore(); held; held = held.outer)
     if (
+      held.session &&
       held.open &&
       held.client !== client &&
       held.session.tenantId === session.tenantId &&
@@ -1317,19 +1534,28 @@ export async function setTrustedIdentity(
   // environment, and request identity are ambient database context axes.
   // AI-EMPLOYEE-S1: an AI employee's transaction also names its issuance, so
   // SQL can record the asking person where a person of record is owed (0156).
+  // SCHED-3A: work with nobody present names its authority, its work and its
+  // lease, which SQL reads again on every decision and every write (0245).
   const agent = agentDelegationOf(context);
+  const standing = standingAuthorityOf(context);
   await client.query(
     `SELECT set_config('north_star.tenant_id', $1, true),
               set_config('north_star.environment_id', $2, true),
               set_config('north_star.principal_id', $3, true),
               set_config('north_star.request_id', $4, true),
-              set_config('north_star.ai_issuance_id', $5, true)`,
+              set_config('north_star.ai_issuance_id', $5, true),
+              set_config('north_star.standing_authority_id', $6, true),
+              set_config('north_star.standing_work', $7, true),
+              set_config('north_star.standing_lease', $8, true)`,
     [
       context.tenantId,
       context.environmentId,
       context.principalId,
       context.requestId,
       agent?.issuanceId ?? '',
+      standing?.authorityId ?? '',
+      standing?.work ?? '',
+      standing?.leaseToken ?? '',
     ],
   );
 }

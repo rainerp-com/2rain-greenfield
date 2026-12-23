@@ -437,7 +437,7 @@
     {
       "name": "hold-edit-decide-slip-waits",
       "claim": "Orchestrator ruling 3b: the customer decision door's run-time slip check (one call in platform.contact_decide, migration 0203) refuses a customer decision that moves a record out of the take steps while a slip waits, also when an owner's take-step edit stranded the slip outside the take steps. The mutant drops that call; the customer's Approve moves the record to Parts used with the slip still Ready.",
-      "file": "db/migrations/0203_customer_decision_stock_moves.sql",
+      "file": "db/migrations/0261_record_holds.sql",
       "original": "    OR platform.contact_decision_slip_waits(t,e,platform.document_app(t,e,g.release_id),storage,g.entity_id,operation,g.company_id,g.record_id) THEN\n",
       "replacement": "    THEN\n",
       "test": {

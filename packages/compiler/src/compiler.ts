@@ -138,7 +138,7 @@ import {
   WorkflowGrantBindingError,
   WorkflowTriggerBindingError,
 } from './workflows.js';
-import { compileDocuments } from './documents.js';
+import { compileDocuments, lockedStageRefusal } from './documents.js';
 import { requiredFormulaValidationOperationReader } from '../../canonical-model/src/formula-validation-reader.js';
 import {
   hasRecordTemplateBinding,
@@ -208,7 +208,7 @@ import { workLogDeclarationProblem } from '../../canonical-model/src/work-log.js
 import { linkedStepProblem } from './linked-step-admission.js';
 import { guardableMachineIds } from './workflows.js';
 import { openedStagesProblem } from '../../canonical-model/src/opened-stages.js';
-import { mutualWaitProblem } from '../../canonical-model/src/record-hold.js';
+import { mutualWaits } from '../../canonical-model/src/record-hold.js';
 import { moveConditionProblem } from '../../canonical-model/src/move-condition.js';
 import { openedRecordsProblem } from '../../canonical-model/src/opened-record.js';
 import {
@@ -1095,8 +1095,10 @@ function compileApplicationInternal(
       ],
       maximumDiagnostics,
     );
-  // BOOKING-EDGES-1: no record waits for one that waits for it.
-  const mutualWait = mutualWaitProblem(packageRevision);
+  // BOOKING-EDGES-1: no record waits for one that waits for it. A design with
+  // only the older guard rules may be live: Customize refuses a new one, and
+  // the compiler does not stop that company's other changes.
+  const mutualWait = mutualWaits(packageRevision).find((one) => !one.older);
   if (mutualWait)
     return failure(
       [
@@ -1108,6 +1110,23 @@ function compileApplicationInternal(
             mutualWait.subject,
           ),
           rule: mutualWait.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // BOOKED-STAGES-1: a stage that stops edits really stops them.
+  const editedWhileLocked = lockedStageRefusal(packageRevision);
+  if (editedWhileLocked)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.stateMachines.states.editing',
+            editedWhileLocked.subjectId,
+          ),
+          rule: editedWhileLocked.message,
         },
       ],
       maximumDiagnostics,

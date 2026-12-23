@@ -5,7 +5,7 @@
     {
       "name": "ship-books-line-order",
       "claim": "Split the single residual cent by stable line identity when remainders tie.",
-      "file": "db/migrations/0169_document_receipt_books.sql",
+      "file": "db/migrations/0258_merged_stock.sql",
       "original": "ORDER BY eligible DESC,remainder_n DESC,source_line_id)",
       "replacement": "ORDER BY eligible DESC,remainder_n DESC,source_line_id DESC)",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "ship-books-half-up",
       "claim": "Round a half-cent shipment up once.",
-      "file": "db/migrations/0169_document_receipt_books.sql",
+      "file": "db/migrations/0258_merged_stock.sql",
       "original": "div(2*sum(remainder_n) OVER (PARTITION BY bucket)+divisor,2*divisor)",
       "replacement": "div(2*sum(remainder_n) OVER (PARTITION BY bucket),2*divisor)",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "ship-books-final-cent",
       "claim": "The final shipment relieves all remaining cents across its lines.",
-      "file": "db/migrations/0169_document_receipt_books.sql",
+      "file": "db/migrations/0258_merged_stock.sql",
       "original": "-base_minor-CASE WHEN rank<=residual THEN 1 ELSE 0 END",
       "replacement": "-base_minor-CASE WHEN bucket IS NULL AND rank<=residual THEN 1 ELSE 0 END",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "ship-books-quantity",
       "claim": "Refuse even the smallest extra unit beyond funded stock.",
-      "file": "db/migrations/0169_document_receipt_books.sql",
+      "file": "db/migrations/0258_merged_stock.sql",
       "original": "b.capacity>=0 AND d.needed<=b.available",
       "replacement": "b.capacity>=0",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "ship-books-movement-role",
       "claim": "Require the designated expense role on the booked shipment pair.",
-      "file": "db/migrations/0231_document_stock_part_return.sql",
+      "file": "db/migrations/0258_merged_stock.sql",
       "original": "AND x.role_id='northstar.ledger:role.cost_of_sales'",
       "replacement": "AND x.role_id='northstar.ledger:role.expense'",
       "test": {
@@ -90,7 +90,7 @@
     {
       "name": "ship-books-release-day",
       "claim": "Do not draw stock ahead of the business day of a held receipt release.",
-      "file": "db/migrations/0169_document_receipt_books.sql",
+      "file": "db/migrations/0258_merged_stock.sql",
       "original": "AND north_star_internal.ledger_business_day(c,rel.accounting_instant)>",
       "replacement": "AND false AND north_star_internal.ledger_business_day(c,rel.accounting_instant)>",
       "test": {
@@ -107,7 +107,7 @@
     {
       "name": "ship-books-zeroed",
       "claim": "Detect erased cost on both shipment and mirror despite a balanced net asset.",
-      "file": "db/migrations/0231_document_stock_part_return.sql",
+      "file": "db/migrations/0258_merged_stock.sql",
       "original": "JOIN document_totals z ON z.transaction_id=f.transaction_id",
       "replacement": "JOIN document_totals z ON false AND z.transaction_id=f.transaction_id",
       "test": {
@@ -141,9 +141,9 @@
     {
       "name": "ship-books-pool",
       "claim": "Refuse removing a receipt while a later shipment remains outstanding.",
-      "file": "db/migrations/0231_document_stock_part_return.sql",
-      "original": "OR (m.effect IN ('shipment','issue') AND m.reversal_of_movement_id IS NULL",
-      "replacement": "OR (false AND m.effect IN ('shipment','issue') AND m.reversal_of_movement_id IS NULL",
+      "file": "db/migrations/0258_merged_stock.sql",
+      "original": "OR (m.effect IN ('shipment','issue','mergeOut') AND m.reversal_of_movement_id IS NULL",
+      "replacement": "OR (false AND m.effect IN ('shipment','issue','mergeOut') AND m.reversal_of_movement_id IS NULL",
       "test": {
         "files": ["test/postgres/inventory-reconciliation-shipments.test.ts"]
       },
@@ -158,7 +158,7 @@
     {
       "name": "ship-books-held",
       "claim": "Require booked funding even after a shipment reversal restores quantity.",
-      "file": "db/migrations/0231_document_stock_part_return.sql",
+      "file": "db/migrations/0258_merged_stock.sql",
       "original": "AND ((o.disposition='held' AND NOT EXISTS",
       "replacement": "AND ((false AND o.disposition='held' AND NOT EXISTS",
       "test": {
@@ -175,7 +175,7 @@
     {
       "name": "ship-books-tied",
       "claim": "Use the source order when both valued timestamps tie.",
-      "file": "db/migrations/0169_document_receipt_books.sql",
+      "file": "db/migrations/0258_merged_stock.sql",
       "original": "AND m.basis_digest IS NOT NULL AND m.transaction_id<>tx",
       "replacement": "AND m.basis_digest IS NOT NULL AND m.transaction_id<>tx AND (m.effective_at,m.recorded_at)<>(x.effective_at,x.recorded_at)",
       "test": {
@@ -192,7 +192,7 @@
     {
       "name": "ship-books-specific",
       "claim": "Reconciliation names the specific broken pair before considering the whole transaction.",
-      "file": "db/migrations/0231_document_stock_part_return.sql",
+      "file": "db/migrations/0258_merged_stock.sql",
       "original": "WHERE related.transaction_id=f.transaction_id",
       "replacement": "WHERE false AND related.transaction_id=f.transaction_id",
       "test": {

@@ -117,6 +117,11 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
   );
   const move =
     (named?.effect as Json | undefined)?.kind === 'transitionStateEffect';
+  if (patch.keeps && !move)
+    return refusal(
+      'CUSTOMIZE_TARGET_NOT_FOUND',
+      'Only a step that moves the linked record says whether this one still has it.',
+    );
   const stepId = linkedStepId(
     namespaceOf(authored),
     patch.entity,
@@ -132,6 +137,7 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
       time: 'confirmation',
       whenLinkEmpty: 'stop',
       ...(move ? { operationKind: 'move' } : {}),
+      ...(patch.keeps ? { keeps: true } : {}),
     },
   ];
   return null;

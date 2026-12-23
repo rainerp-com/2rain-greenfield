@@ -1,4 +1,4 @@
-// postgres-suite: postgres-221 (estimate 215 s)
+// postgres-suite: postgres-223 (estimate 260 s)
 /**
  * THREE-IN-ONE-1, distribution: a copy of the configured company (sales,
  * repair and rental in one application, owner-built record types only) buys
@@ -13,12 +13,12 @@ import test from 'node:test';
 import { netByRole } from '../helpers/from-blank-journey.js';
 import {
   clickedDocument,
-  companyToday,
   stockMovements,
 } from '../helpers/owner-clicks-journey.js';
 import { minuteAfter } from '../helpers/owner-clicks-distribution.js';
 import {
   applyTo,
+  billShipment,
   buy,
   issue,
   issueDraftInvoice,
@@ -81,7 +81,12 @@ test('one configured company buys, ships in parts, invoices and collects', async
       owed: '3',
       value: '0.00',
     });
-    const billOne = await billShipment(shop, 'Order 1, first shipment', '35');
+    const { record: billOne } = await billShipment(
+      o,
+      'Order 1, first shipment',
+      '35',
+      ITEM + ' to be returned',
+    );
     const shippedAt = Date.now();
     const second = await buy(o, {
       name: 'Lot 2',
@@ -91,7 +96,12 @@ test('one configured company buys, ships in parts, invoices and collects', async
       receivedAt: () => minuteAfter(shippedAt),
     });
     const rest = await ship(shop, '3', 'CAD -9.30');
-    const billTwo = await billShipment(shop, 'Order 1, second shipment', '15');
+    const { record: billTwo } = await billShipment(
+      o,
+      'Order 1, second shipment',
+      '15',
+      ITEM,
+    );
     mark('shipped in two parts and invoiced');
 
     const payment = await money(o, 'Customer payments', {
@@ -180,31 +190,4 @@ async function ship({ o }: Shop, quantity: string, value: string) {
   await o.press('Confirm Take from stock');
   assert.match(await o.text(), /Take from stock complete\./u);
   return slip;
-}
-
-/**
- * PLACE FOR BILL-TAKEN-1 / PRICED-SUPPLY-1: billing exactly what a slip took.
- * Until it joins, "Bill lines" bills the whole order whatever was shipped, so
- * the invoice of one shipment is typed by hand (gap table, row D3).
- */
-async function billShipment({ o }: Shop, name: string, amount: string) {
-  await ownList(o, 'Customer invoices');
-  await o.press('New');
-  await o.fill('Name', name);
-  await o.fill('Currency', 'CAD');
-  await o.fill('Document date', companyToday());
-  await o.choose('Customer', 'Customer', 'Customer A');
-  await o.fill('Line 1 item', ITEM);
-  await o.fill('Line 1 amount', amount);
-  await o.press('Save draft');
-  const record = o.record();
-  const { rows } = await issue(o);
-  assert.deepEqual(
-    rows.map((row) => [row[0], row.at(-2), row.at(-1)]),
-    [
-      ['1100 Accounts receivable', amount + '.00', ''],
-      ['4000 Revenue', '', amount + '.00'],
-    ],
-  );
-  return record;
 }

@@ -23,7 +23,7 @@
     {
       "name": "return-part-over-issued",
       "claim": "The database refuses more back than went out from any writer: without the sum, 6 on 5 out is saved.",
-      "file": "db/migrations/0231_document_stock_part_return.sql",
+      "file": "db/migrations/0246_document_stock_return_place.sql",
       "original": "IF back+NEW.quantity_delta>-src.quantity_delta THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -45,7 +45,7 @@
     {
       "name": "return-part-race",
       "claim": "Two returns at once are judged in turn: without the lock on the original movement both save 4 of 7.",
-      "file": "db/migrations/0231_document_stock_part_return.sql",
+      "file": "db/migrations/0246_document_stock_return_place.sql",
       "original": "(NEW.tenant_id,NEW.environment_id,NEW.company_id,NEW.reversal_of_movement_id) FOR NO KEY UPDATE;",
       "replacement": "(NEW.tenant_id,NEW.environment_id,NEW.company_id,NEW.reversal_of_movement_id);",
       "test": {
@@ -62,7 +62,7 @@
     {
       "name": "return-part-not-a-receipt",
       "claim": "A part return is never booked as a goods receipt: through the general stock journal it would credit the clearing account.",
-      "file": "db/migrations/0231_document_stock_part_return.sql",
+      "file": "db/migrations/0258_merged_stock.sql",
       "original": "entry:=north_star_internal.stock_books_return_part(a.release_id,c,tx,cur,instant,original,'stock.shipmentPartReturn',revision);",
       "replacement": "entry:=north_star_internal.stock_books_write(a.release_id,c,tx,cur,instant,NULL,'stock.shipmentPartReturn',revision);",
       "test": {
@@ -154,7 +154,7 @@
     {
       "name": "return-part-receipt-in-use",
       "claim": "The receipt under parts still out cannot be reversed because one part came back.",
-      "file": "db/migrations/0231_document_stock_part_return.sql",
+      "file": "db/migrations/0258_merged_stock.sql",
       "original": "          AND coalesce((SELECT sum(back.quantity_delta) FROM platform.inventory_movement_facts back\n            WHERE (back.tenant_id,back.environment_id,back.company_id,back.reversal_of_movement_id)=(t,e,c,m.movement_id)),0)<-m.quantity_delta)))",
       "replacement": "          AND NOT EXISTS (SELECT FROM platform.inventory_movement_facts back\n            WHERE (back.tenant_id,back.environment_id,back.company_id,back.reversal_of_movement_id)=(t,e,c,m.movement_id)))))",
       "test": {
@@ -232,7 +232,7 @@
     {
       "name": "return-part-slip-line",
       "claim": "The stock fact of a return names the line of the slip, so everything that sums by that line sees it: the database refuses any other line.",
-      "file": "db/migrations/0231_document_stock_part_return.sql",
+      "file": "db/migrations/0246_document_stock_return_place.sql",
       "original": "src.source_line_entity_id,src.source_line_id)\n      IS DISTINCT FROM (NEW.item_id,NEW.location_id,NEW.base_unit_id,NEW.cost_object_entity_id,NEW.cost_object_record_id,\n        NEW.source_line_entity_id,NEW.source_line_id)",
       "replacement": "src.source_line_entity_id)\n      IS DISTINCT FROM (NEW.item_id,NEW.location_id,NEW.base_unit_id,NEW.cost_object_entity_id,NEW.cost_object_record_id,\n        NEW.source_line_entity_id)",
       "test": {
@@ -288,7 +288,7 @@
     {
       "name": "return-part-whole-unchanged",
       "claim": "A design with whole returns still returns the whole slip: the database compares every movement.",
-      "file": "db/migrations/0231_document_stock_part_return.sql",
+      "file": "db/migrations/0258_merged_stock.sql",
       "original": "WHERE (x.reversal_of_movement_id,x.source_line_id,x.item_id,x.location_id,x.cost_object_entity_id,x.cost_object_record_id,\n          x.base_unit_id,x.quantity_delta)=(src.movement_id,src.source_line_id,src.item_id,src.location_id,src.cost_object_entity_id,\n          src.cost_object_record_id,src.base_unit_id,-src.quantity_delta)",
       "replacement": "WHERE (x.reversal_of_movement_id,x.source_line_id,x.item_id,x.location_id,x.cost_object_entity_id,x.cost_object_record_id,\n          x.base_unit_id)=(src.movement_id,src.source_line_id,src.item_id,src.location_id,src.cost_object_entity_id,\n          src.cost_object_record_id,src.base_unit_id)",
       "test": {

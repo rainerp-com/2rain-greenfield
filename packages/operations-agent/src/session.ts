@@ -16,6 +16,11 @@ import {
 import { readCalendarSelection } from '../../runtime/src/calendar-read.js';
 import type { SurfaceCalendar, SurfaceList } from '@north-star/canonical-model';
 import { templateCreateSurface } from '../../runtime/src/record-template-library.js';
+import {
+  DOCUMENT_SEND_REFUSALS,
+  documentSendNamed,
+  sendIsShown,
+} from '../../canonical-model/src/document-send.js';
 import { personFacingRefusal } from '../../runtime/src/refusal-sentences.js';
 import {
   availablePopups,
@@ -44,6 +49,7 @@ import {
   parsePinnedOperationCatalog,
   requiresIssueReview,
   type OperationReview,
+  letsGoOfOthers,
   evaluateRegisteredOperationPrecondition,
   SEMANTIC_OPERATION_REQUEST_VERSION,
   type RegisteredOperationDefinition,
@@ -132,7 +138,9 @@ export type AgentRuntime = Pick<
   ComposedApplicationRuntime,
   'entry' | 'operationGateway' | 'operationMediation' | 'queryGateway'
 > &
-  Partial<Pick<ComposedApplicationRuntime, 'recordTemplates'>>;
+  Partial<
+    Pick<ComposedApplicationRuntime, 'recordTemplates' | 'documentSends'>
+  >;
 
 export interface PlanForApproval {
   readonly planId: string;
@@ -310,6 +318,19 @@ interface ChildSnapshot {
   readonly rows: readonly (readonly [string, number])[];
 }
 
+/** The sentences an engine committed with; nothing when it said none. */
+export function committedNotes(result: ImmutableJsonValue | undefined): {
+  readonly notes?: readonly string[];
+} {
+  const notes =
+    result && typeof result === 'object' && 'notes' in result
+      ? result.notes
+      : undefined;
+  return Array.isArray(notes) && notes.length
+    ? { notes: notes.filter((n): n is string => typeof n === 'string') }
+    : {};
+}
+
 interface StepResult {
   readonly step: number;
   readonly operationId: string;
@@ -317,6 +338,8 @@ interface StepResult {
   readonly recordId: string | null;
   readonly revision: number | null;
   readonly values?: Readonly<Record<string, ImmutableJsonValue>>;
+  /** PRICED-SUPPLY-1: what the press said (lines left out or taken off). */
+  readonly notes?: readonly string[];
   readonly error?: string;
 }
 
@@ -1664,6 +1687,9 @@ export class OperationsAgentSession {
     // Issue carries the reviewed line-set digest in its grant. The executor
     // verifies that set under the header lock when the person confirms.
     if (requiresIssueReview(view, operation.operationId)) return [];
+    // MARK-SENT-1: it changes no line and reads none; the database checks the
+    // document's revision and state under its lock.
+    if ('documentSend' in operation && operation.documentSend) return [];
     // Exact-set members and their reviewed revisions are the capability input.
     // Booking rechecks them under its diary and endpoint locks.
     if (
@@ -1920,6 +1946,12 @@ export class OperationsAgentSession {
             opening: { ...openingOf(opens), sentence },
           };
       }
+      for (const [index, step] of steps.entries())
+        if (
+          'documentSend' in step.operation &&
+          step.operation.documentSend?.action === 'notSent'
+        )
+          steps[index] = await this.#takeBackStep(view, step);
       for (const [index, step] of steps.entries()) {
         if (!requiresIssueReview(view, step.operation.operationId)) continue;
         // LINKED-STEP S1 (Q10, A6): the assistant cannot confirm a move that
@@ -1964,7 +1996,7 @@ export class OperationsAgentSession {
       // record an earlier step makes is not there to look at yet: that move is
       // looked at when it runs, and stops there if it must be warned of.
       for (const [index, step] of steps.entries())
-        if (warnsBeforeMove(step.operation))
+        if (warnsBeforeMove(catalog.operations, step.operation))
           steps[index] = {
             ...step,
             warnings:
@@ -2568,6 +2600,47 @@ export class OperationsAgentSession {
   }
 
   /**
+   * MARK-SENT-1: the host, not the model, says which recorded send is taken
+   * back, so the person reads it before saying yes; the database compares it
+   * with the standing one.
+   */
+  async #takeBackStep(
+    view: RequestRuntimeView,
+    step: PlanStep,
+  ): Promise<PlanStep> {
+    const args = step.arguments;
+    if (
+      typeof step.recordId !== 'string' ||
+      step.pinnedRevision === null ||
+      !isRecord(args) ||
+      typeof args.reason !== 'string' ||
+      Object.keys(args).length !== 1
+    )
+      throw new ToolInputError(
+        'Name one document you looked up and give arguments {"reason": "why it was not sent after all"}.',
+      );
+    const sendings = await this.#options.runtime.documentSends?.(
+      view,
+      step.entity,
+      [this.#options.companyId],
+      [step.recordId],
+    );
+    const standing = sendings
+      ?.get(step.recordId)
+      ?.sends.find((send) => send.withdrawn === null);
+    if (!standing)
+      throw new ToolInputError(DOCUMENT_SEND_REFUSALS['openItem.sendNone']!);
+    if (!sendIsShown(standing))
+      throw new ToolInputError(
+        DOCUMENT_SEND_REFUSALS['openItem.sendNotShown']!,
+      );
+    return {
+      ...step,
+      arguments: { reason: args.reason, ...documentSendNamed(standing) },
+    };
+  }
+
+  /**
    * OPEN-ITEM-TARGET-AGENT-1: an issue that also applies one existing credit
    * to the draft. The model names only the credit (`arguments.source`), a
    * record it looked up. The host reads the credit's revision under the
@@ -2835,7 +2908,7 @@ export class OperationsAgentSession {
             }
           }
           // BOOKING-EDGES-1: a warning nobody has read stops the move.
-          if (warnsBeforeMove(step.operation)) {
+          if (warnsBeforeMove(pinnedCatalog(view).operations, step.operation)) {
             const unread = (
               await this.#moveWarnings(view, step.operation, recordId)
             ).filter((one) => !step.warnings?.includes(one));
@@ -2922,6 +2995,7 @@ export class OperationsAgentSession {
           ...(result.readBack
             ? { values: compactValues(result.readBack.values) }
             : {}),
+          ...(result.readBack ? committedNotes(result.capabilityResult) : {}),
         });
       } catch (error) {
         stopped = true;
@@ -3359,9 +3433,13 @@ function relationIds(catalog: PinnedCatalog): readonly string[] {
  * replay, `fresh` reads made now (a step missing from it shows no values).
  */
 /** Does the owner want a person warned of something before this move? */
-const warnsBeforeMove = (operation: RegisteredOperationDefinition): boolean =>
-  operation.effect.kind === 'transitionStateEffect' &&
-  operation.effect.conditions?.some((c) => c.otherwise === 'warn') === true;
+const warnsBeforeMove = (
+  catalog: readonly RegisteredOperationDefinition[],
+  operation: RegisteredOperationDefinition,
+): boolean =>
+  letsGoOfOthers(catalog, operation) ||
+  (operation.effect.kind === 'transitionStateEffect' &&
+    operation.effect.conditions?.some((c) => c.otherwise === 'warn') === true);
 const warningsOf = (step: PlanStep | undefined) =>
   step?.warnings?.length ? { warnings: step.warnings } : {};
 

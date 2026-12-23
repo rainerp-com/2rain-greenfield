@@ -1,3 +1,4 @@
+import { standingAuthorityOf } from '@north-star/runtime';
 import type { PostgresCapabilityOperationExecutorFactory } from './capability-operation-executor-factory.js';
 import {
   linkedMoveBypassesRule,
@@ -20,6 +21,7 @@ import {
   applyLineStockHold,
   lineStockHoldIdentities,
 } from './line-stock-hold.js';
+import { closesLinesOf, settleEditedLine } from './line-stock-owed.js';
 import { requireAcyclicStructure } from './structure-guard.js';
 import {
   buildSearchKeyPredicate,
@@ -27,6 +29,18 @@ import {
   searchKeyServesText,
   withinSearchKeyCut as columnWithinSearchKeyCut,
 } from './search-key-predicate.js';
+import { holdNamedRecords, namedRecordIds } from './record-merge-lock.js';
+import { itemMergedSentence } from './inventory-posting-error.js';
+import { stockInBooks } from './record-merge-carry.js';
+import {
+  MERGED_INTO,
+  MERGED_STOCK,
+  activeMerge,
+  carriedOn,
+  finalTargets,
+  readMergeDocuments,
+  standingMerges,
+} from './record-merge-state.js';
 import { pricedCustomer } from '../../runtime/src/priced-customer.js';
 import { DOCGEN_LINE_CAP } from '../../canonical-model/src/document-generation.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
@@ -164,7 +178,10 @@ import { readGroupedSnapshotV2 } from './grouped-report-v2.js';
 import { joinOrOpenReadSnapshot } from './request-context.js';
 import { withReportReadSnapshot } from './report-read-snapshot.js';
 import { linkGroupKeySql, linkGroupRoutePredicate } from './link-group.js';
+import type { TrustedRequestContext } from '@north-star/runtime';
 import {
+  commitConfirmedSteps,
+  recordWriterAttempt,
   withRecordRead,
   withRecordWriterChildRequest,
   writeTogether,
@@ -189,13 +206,30 @@ import {
 } from '@north-star/canonical-model';
 import { declaredDateTimeFields } from './date-time-admission.js';
 import {
+  bindHistoryWriteInvariants,
   bindWriteInvariants,
+  historyWriteInvariantRefusal,
   MODULE_WRITE_INVARIANT_REFUSAL_CODE,
   stateWriteInvariantRefusal,
   validatedWriteInvariantProviders,
+  type HistoryDependentWriteInvariant,
   type ModuleWriteInvariantProvider,
   type StateDependentWriteInvariant,
 } from './module-write-invariants.js';
+
+/**
+ * The state-dependent invariants by entity, carrying the history-dependent
+ * ones (LOT-SERIAL-1) beside them so one bound value threads the writer.
+ */
+type BoundWriteInvariants = ReadonlyMap<
+  string,
+  readonly StateDependentWriteInvariant[]
+> & {
+  readonly history: ReadonlyMap<
+    string,
+    readonly HistoryDependentWriteInvariant[]
+  >;
+};
 import { enqueueAddress } from './address-geocodes.js';
 import {
   DateTimeEntryError,
@@ -262,9 +296,14 @@ import {
 } from './move-approval.js';
 import { assertRecordStateMove } from './record-state-move.js';
 import {
-  holdersOfMove,
-  readRecordHolders,
+  holdLinks,
+  linksThatHold,
+  readHolds,
+  unitNow,
   RECORD_STILL_HELD,
+  writeOwnMove,
+  type HoldLink,
+  type RecordHolder,
 } from './record-holds.js';
 import { unmetConditions, type ConditionNames } from './move-conditions.js';
 import type { OpenedRecordHost } from '../../runtime/src/opened-record-run.js';
@@ -398,6 +437,7 @@ import {
   withReadSnapshot,
   withTrustedRequestRead,
   isStaffSessionRefusal,
+  NoSpareConnectionError,
   verifyHeldStaffSession,
   withTrustedRequestTransaction,
   type ReadSnapshotHandle,
@@ -443,6 +483,8 @@ import {
   isReviewedLinkedMove,
   stillHeldBy,
 } from '../../canonical-model/src/linked-step.js';
+import { documentSendOf } from '../../runtime/src/document-send-operations.js';
+import { carryFault } from '../../runtime/src/operation-fault.js';
 import type { LinkedMoveTarget } from '../../runtime/src/semantic-operation-gateway.js';
 
 const artifactMediaType = 'application/vnd.northstar.canonical+json';
@@ -659,7 +701,7 @@ export class PostgresModuleRuntimeInterpreter
   readonly #writeInvariants: readonly ModuleWriteInvariantProvider[];
   readonly #boundInvariants = new WeakMap<
     StorageTargetPayloadV1,
-    ReadonlyMap<string, readonly StateDependentWriteInvariant[]>
+    BoundWriteInvariants
   >();
   #trust: PostgresTrustService;
   readonly #capabilityFactories: readonly PostgresCapabilityOperationExecutorFactory[];
@@ -782,12 +824,15 @@ export class PostgresModuleRuntimeInterpreter
     return interpreter;
   }
 
-  #boundWriteInvariants(
-    storage: StorageTargetPayloadV1,
-  ): ReadonlyMap<string, readonly StateDependentWriteInvariant[]> {
+  #boundWriteInvariants(storage: StorageTargetPayloadV1): BoundWriteInvariants {
     let bound = this.#boundInvariants.get(storage);
     if (!bound) {
-      bound = bindWriteInvariants(this.#writeInvariants, storage);
+      bound = Object.assign(
+        bindWriteInvariants(this.#writeInvariants, storage),
+        {
+          history: bindHistoryWriteInvariants(this.#writeInvariants, storage),
+        },
+      );
       this.#boundInvariants.set(storage, bound);
     }
     return bound;
@@ -1164,9 +1209,20 @@ export class PostgresModuleRuntimeInterpreter
     return result;
   }
 
+  runTogether<T>(
+    context: TrustedRequestContext,
+    attemptId: string,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    return commitConfirmedSteps(this.pool, context, attemptId, work);
+  }
+
   async recordNonAccepted(
     request: SemanticOperationNonAcceptedRequest,
   ): Promise<void> {
+    // CREDIT-PART-1: a refused step of an all-or-nothing attempt has already
+    // ended their transaction; the gateway records it once that is undone.
+    if (recordWriterAttempt(this.pool, request.context)?.whole) return;
     const actor = await this.actorIssuer.issue(request.context);
     const metadata: EvidenceMetadataInput = Object.freeze({
       operationId: classified('INTERNAL', request.operationId),
@@ -1498,6 +1554,7 @@ export class PostgresModuleRuntimeInterpreter
         error.code === 'MODULE_LEGAL_ENTITY_READ_SCOPE_NOT_FOUND'
       )
         return unavailableProgressResult(request.definition.queryId);
+      if (error instanceof NoSpareConnectionError) throw error;
       throw providerBoundaryFailure(
         error,
         request.definition.sourceEntityId,
@@ -2016,7 +2073,33 @@ export class PostgresModuleRuntimeInterpreter
       request.context,
       async (client) => {
         const storage = await this.#loadPinnedStorageTarget(client, request);
-        const steps = request.definition.effect.linkedSteps ?? [];
+        const own = request.definition.effect;
+        const steps =
+          own.kind === 'transitionStateEffect' ? (own.linkedSteps ?? []) : [];
+        const readable = async (names: ReadonlyMap<string, string>) => {
+          const reads = new Map<string, string>();
+          for (const queryId of names.values()) {
+            const get = registeredSemanticQueryFromPinnedView(
+              request.view,
+              queryId,
+            );
+            if (get) reads.set(get.queryId, get.permissionId);
+          }
+          // Decided on this connection: a signed-in person's session holds one.
+          return withRecordCompanyPolicyClient(
+            this.pool,
+            client,
+            request.context,
+            () =>
+              this.#grantedReads(
+                request.view,
+                reads,
+                request.company,
+                null,
+                new Set(),
+              ),
+          );
+        };
         const looked: { definition: MoveDefinition; recordId: string }[] = [
           { definition: request.definition, recordId: request.recordId },
         ];
@@ -2027,7 +2110,7 @@ export class PostgresModuleRuntimeInterpreter
                 readLinkedRecord(
                   client,
                   storage,
-                  request.definition.effect.entity.targetId,
+                  own.entity.targetId,
                   step,
                   request.recordId,
                 ),
@@ -2055,31 +2138,7 @@ export class PostgresModuleRuntimeInterpreter
         for (const { definition, recordId } of looked) {
           const conditions = conditionsOf(definition, 'warn');
           if (!conditions.length) continue;
-          const reads = new Map<string, string>();
-          for (const queryId of namingReads(
-            request.view,
-            definition,
-          ).values()) {
-            const get = registeredSemanticQueryFromPinnedView(
-              request.view,
-              queryId,
-            );
-            if (get) reads.set(get.queryId, get.permissionId);
-          }
-          // Decided on this connection: a signed-in person's session holds one.
-          const readable = await withRecordCompanyPolicyClient(
-            this.pool,
-            client,
-            request.context,
-            () =>
-              this.#grantedReads(
-                request.view,
-                reads,
-                request.company,
-                null,
-                new Set(),
-              ),
-          );
+          const granted = await readable(namingReads(request.view, definition));
           warnings.push(
             ...(await withModuleRuntimeRole(client, () =>
               unmetConditionsOf(
@@ -2090,14 +2149,109 @@ export class PostgresModuleRuntimeInterpreter
                 recordId,
                 request.company,
                 conditions,
-                readable,
+                granted,
               ),
+            )),
+          );
+        }
+        // BOOKING-EDGES-1: a cancelled or archived record lets go of what it
+        // has; where that is left is said before the yes.
+        for (const link of endedLinks(request.view, request.definition)) {
+          const reads = new Map([
+            [link.entityId, link.readQueryId],
+            [link.heldEntityId, link.heldReadQueryId],
+          ]);
+          warnings.push(
+            ...(await leftWhere(
+              client,
+              storage,
+              request.view.release.releaseId,
+              link,
+              request.recordId,
+              reads,
+              await readable(reads),
             )),
           );
         }
         return warnings;
       },
     );
+  }
+
+  /**
+   * BOOKING-EDGES-1: what the owner's own rules refuse a move for as its
+   * record stands now, by the very checks the state writer makes and in its
+   * words: the older guard rules first, then the conditions of the move. Read
+   * only; the writer asks again under the record's lock.
+   */
+  previewMoveRefusal(
+    request: Parameters<
+      NonNullable<SemanticOperationExecutor['previewMoveRefusal']>
+    >[0],
+  ): Promise<string | null> {
+    const { view, context, definition, recordId, company } = request;
+    return withTrustedRequestTransaction(this.pool, context, async (client) => {
+      const storage = await this.#loadPinnedStorageTarget(client, request);
+      const entity = requiredEntity(storage, definition.effect.entity.targetId);
+      const prior = await withModuleRuntimeRole(client, () =>
+        loadRawRecord(client, entity, recordId, false, [], false, company),
+      );
+      // Gone, archived or another company's: the press says that itself.
+      if (!prior) return null;
+      const press = {
+        context,
+        definition,
+        input: { recordId, expectedRevision: prior.revision },
+        policyVersion: view.entryPolicyVersion,
+        view,
+      } as unknown as SemanticOperationExecutionRequest;
+      const input = {
+        ...parseMutationInput(
+          definition,
+          press.input,
+          view.projections.surface.payload,
+          view.projections.operation.payload,
+        ),
+        editCompany: company,
+      };
+      const readable = await withRecordCompanyPolicyClient(
+        this.pool,
+        client,
+        context,
+        () => this.#authorizeValidationReads(press, input, company),
+      );
+      const rules = validationBindingsFor(press, input).filter((binding) =>
+        binding.rule.boundOperationIds.includes(definition.operationId),
+      );
+      try {
+        await withModuleRuntimeRole(client, async () => {
+          if (rules.length)
+            await requireFormulaValidation(
+              client,
+              press,
+              storage,
+              entity,
+              input,
+              rules,
+              null,
+              readable,
+              prior,
+              undefined,
+              undefined,
+              true,
+            );
+          await requireConditionsMet(client, storage, press, recordId, company);
+        });
+        return null;
+      } catch (error) {
+        if (
+          error instanceof ModuleRuntimeInterpreterError &&
+          error.code === 'MODULE_TRANSITION_GUARD_REFUSED'
+        )
+          return error.message;
+        throw error;
+      }
+    });
   }
 
   /**
@@ -3408,7 +3562,12 @@ export class PostgresModuleRuntimeInterpreter
                 error.message,
                 request.definition.operationId,
               )
-          : error;
+          : // BOOKED-STOCK-1: a declared refusal the database makes at commit.
+            (registeredProviderFailure(
+              error,
+              request.definition.effect.entity.targetId,
+              this.#providerErrorMappings,
+            ) ?? error);
       });
     return Object.freeze({
       kind: 'semanticOperationResult',
@@ -5555,7 +5714,7 @@ async function refreshHeaderTotals(
   line: StorageEntity,
   input: MutationInput,
   verifying: boolean,
-  writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
+  writeInvariants: BoundWriteInvariants,
 ): Promise<readonly BusinessFieldChangeInput[]> {
   const changes: BusinessFieldChangeInput[] = [];
   const catalog = parsePinnedOperationCatalog(
@@ -5644,7 +5803,7 @@ async function refreshOwnTotals(
   header: StorageEntity,
   input: MutationInput,
   verifying: boolean,
-  writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
+  writeInvariants: BoundWriteInvariants,
 ): Promise<readonly BusinessFieldChangeInput[]> {
   const update = parsePinnedOperationCatalog(
     request.view.projections.operation.payload,
@@ -5704,7 +5863,7 @@ async function refreshStoredTotals(
   headerId: string,
   company: string | null,
   verifying: boolean,
-  writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
+  writeInvariants: BoundWriteInvariants,
 ): Promise<readonly BusinessFieldChangeInput[]> {
   const prior = await loadRawRecord(
     client,
@@ -6763,7 +6922,7 @@ async function rederiveHeaderLines(
   headerRecordId: string,
   patch: Readonly<Record<string, ImmutableJsonValue>>,
   verifying: boolean,
-  writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
+  writeInvariants: BoundWriteInvariants,
 ): Promise<readonly BusinessFieldChangeInput[]> {
   // Review N1: a move without arguments carries no header dependents; when a
   // calculation set header fields on it, the lines re-derive as the record
@@ -6870,7 +7029,7 @@ async function rederiveRestoredLine(
   line: StorageEntity,
   input: MutationInput,
   verifying: boolean,
-  writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
+  writeInvariants: BoundWriteInvariants,
 ): Promise<readonly BusinessFieldChangeInput[]> {
   const update = parsePinnedOperationCatalog(
     request.view.projections.operation.payload,
@@ -6952,7 +7111,7 @@ async function rederiveLine(
   company: string | null,
   headerChanged: ReadonlySet<string>,
   verifying: boolean,
-  writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
+  writeInvariants: BoundWriteInvariants,
   onHeader = true,
 ): Promise<readonly BusinessFieldChangeInput[]> {
   const prior = await loadRawRecord(
@@ -6996,6 +7155,7 @@ async function rederiveLine(
   );
   refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
   await updateRecord(client, line, expandDateTimeInputs(line, prepared.input));
+  await settleReturnedLine(client, storage, line, request, input);
   return onHeader
     ? prepared.changes.map((change) =>
         Object.freeze({
@@ -7218,7 +7378,7 @@ async function prepareMutationOnClient(
   input: MutationInput,
   verifying: boolean,
   authorizedValidationReads: ReadonlySet<string>,
-  writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
+  writeInvariants: BoundWriteInvariants,
   authorizeAggregate?: AggregateReadAuthorizer,
 ): Promise<MutationPreparation> {
   const prepared = await prepareMutationBody(
@@ -7274,10 +7434,56 @@ async function prepareMutationBody(
   input: MutationInput,
   verifying: boolean,
   authorizedValidationReads: ReadonlySet<string>,
-  writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
+  writeInvariants: BoundWriteInvariants,
   authorizeAggregate?: AggregateReadAuthorizer,
 ): Promise<MutationPreparation> {
   const kind = request.definition.effect.kind;
+  // MERGE-RECORDS-1: both records are locked in id order and what names the
+  // duplicate is judged before this write locks or changes anything.
+  const merge =
+    kind === 'archiveRecordEffect'
+      ? activeMerge(entity.entityId, input.recordId)
+      : undefined;
+  if (merge) {
+    merge.checked = false;
+    await merge.prepare(client, storage);
+    merge.checked = true;
+  }
+  // MERGE-RECORDS-1: a record named by its id in a text field (the built-in
+  // documents) is held against a merge of it, and must not be merged away.
+  if (!verifying) {
+    const merged = await holdNamedRecords(
+      client,
+      storage,
+      namedRecordIds(
+        entity.columns
+          .filter((c) => c.fieldContract.fieldKind === 'textFieldType')
+          .map((c) => input.patch[c.canonicalFieldId]),
+      ),
+      (read) => asTrustedRuntimeLogin(client, read),
+    );
+    if (merged !== null) {
+      // A line that undoes a stock movement must name the item it moved: the
+      // record that stayed is no way out there.
+      const undoes = entity.columns.some(
+        (c) =>
+          c.canonicalFieldId.endsWith('_reversal_of_movement_id') &&
+          !!input.patch[c.canonicalFieldId],
+      );
+      const company = undoes ? writerCompany(entity, input) : null;
+      throw failure(
+        'MODULE_NAMED_RECORD_MERGED',
+        undoes
+          ? itemMergedSentence(
+              !company || (await stockInBooks(client, company)),
+            )
+          : NAMED_RECORD_MERGED,
+        merged,
+      );
+    }
+  }
+  if (kind === 'restoreRecordEffect' && !verifying)
+    await requireNoMergedStock(client, entity, input.recordId);
   // BOM-3a: a list never contains itself. Every edge write (a line created
   // or restored with its Sub-list set, a Sub-list set later, a list
   // restored) is checked here, in this write's transaction, under the
@@ -7592,6 +7798,14 @@ async function prepareMutationBody(
       input.patch,
       'candidate',
     );
+    await requireHistoryWriteInvariants(
+      writeInvariants,
+      client,
+      entity,
+      input.recordId,
+      null,
+      input.patch,
+    );
     if (bindings.length)
       await requireFormulaValidation(
         client,
@@ -7780,6 +7994,14 @@ async function prepareMutationBody(
       prior.values,
       input.patch,
     );
+    await requireHistoryWriteInvariants(
+      writeInvariants,
+      client,
+      entity,
+      input.recordId,
+      prior.values,
+      input.patch,
+    );
     const rules =
       kind === 'updateRecordEffect'
         ? bindings
@@ -7892,6 +8114,26 @@ async function prepareMutationBody(
               newState: valueState(kind === 'archiveRecordEffect'),
               oldState: valueState(kind !== 'archiveRecordEffect'),
             }),
+            ...(merge
+              ? [
+                  Object.freeze({
+                    classification: 'INTERNAL' as const,
+                    fieldId: MERGED_INTO,
+                    newState: valueState(merge.into),
+                    oldState: valueState(null),
+                  }),
+                ]
+              : []),
+            ...(merge?.stockTransactionId
+              ? [
+                  Object.freeze({
+                    classification: 'INTERNAL' as const,
+                    fieldId: MERGED_STOCK,
+                    newState: valueState(merge.stockTransactionId),
+                    oldState: valueState(null),
+                  }),
+                ]
+              : []),
           ];
   // Releases already exercised before this rule may have archived empty
   // strings. Clear them in the same statement that makes the row live.
@@ -8776,6 +9018,35 @@ function requireStateWriteInvariants(
 }
 
 /**
+ * LOT-SERIAL-1: the capability-declared history-dependent write invariants on
+ * this entity, run in the write's transaction before anything is written.
+ */
+async function requireHistoryWriteInvariants(
+  invariants: BoundWriteInvariants,
+  client: PoolClient,
+  entity: StorageEntity,
+  recordId: string,
+  prior: Readonly<Record<string, ImmutableJsonValue>> | null,
+  patch: Readonly<Record<string, ImmutableJsonValue>>,
+): Promise<void> {
+  const declared = invariants.history.get(entity.entityId);
+  if (!declared) return;
+  const refusal = await historyWriteInvariantRefusal(
+    declared,
+    client,
+    recordId,
+    prior,
+    patch,
+  );
+  if (refusal !== null)
+    throw failure(
+      MODULE_WRITE_INVARIANT_REFUSAL_CODE,
+      refusal,
+      entity.entityId,
+    );
+}
+
+/**
  * LINKED-STEP S1 (note §7): A's change document gains one entry per step --
  * the linked record, the outcome, the booking request key, and who handed
  * over and when -- beside the move's own state change.
@@ -8859,6 +9130,18 @@ function acceptedCommand(
     operationId: classified('INTERNAL', request.definition.operationId),
     requestKind: classified('INTERNAL', requestKind),
   });
+  // SCHED-3A: with nobody present the audit row names the company written to,
+  // so the database can hold it to the authority's own (0245). The owner is
+  // the record's: stored and locked, or the one a create is bound to.
+  const owner =
+    preparation.input.editCompany ?? preparation.input.systemInput?.value;
+  const decidedOn: EvidenceMetadataInput =
+    owner && standingAuthorityOf(request.context)
+      ? Object.freeze({
+          ...metadata,
+          legalEntityId: classified('INTERNAL', owner),
+        })
+      : metadata;
   return Object.freeze({
     actionId: request.definition.operationId,
     causationId,
@@ -8893,7 +9176,7 @@ function acceptedCommand(
       decision: 'ALLOW',
       evaluatorVersion: 'northstar.semantic-gateway-policy-evaluator/v1',
       policyVersion: request.policyVersion,
-      relevantInputs: metadata,
+      relevantInputs: decidedOn,
       schemaVersion: POLICY_DECISION_EVIDENCE_VERSION,
     }),
     releaseContentHash: request.view.release.contentHash,
@@ -9092,6 +9375,31 @@ async function projectProgressSourceEdit(
   return toDto(entity, rawRecord(entity, result.rows[0]!), selections);
 }
 
+/** RETURN-PART-2: a changed order line gives up what its returns had closed
+ * beyond what it still orders; the stored line decides, after the write. */
+async function settleReturnedLine(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  request: SemanticOperationExecutionRequest,
+  input: MutationInput,
+): Promise<void> {
+  const catalog = request.view.projections.operation.payload;
+  if (!closesLinesOf(catalog, entity.entityId)) return;
+  const company =
+    input.editCompany ??
+    writerCompany(entity, input) ??
+    (await readRecordCompany(client, entity, input.recordId));
+  await settleEditedLine(
+    client,
+    storage,
+    catalog,
+    entity.entityId,
+    input.recordId,
+    company,
+  );
+}
+
 async function executeMutationOnClient(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
@@ -9155,6 +9463,14 @@ async function executeMutationOnClient(
         input.editCompany,
       );
       await setArchiveState(client, storage, entity, input, true);
+      await writeOwnMove(
+        client,
+        request.view,
+        parsePinnedOperationCatalog(request.view.projections.operation.payload),
+        { entityId: entity.entityId, recordId: input.recordId },
+        definition.operationId,
+        true,
+      );
       break;
     case 'setRelationEffect':
       await requireExistingParentGuards(
@@ -9211,6 +9527,12 @@ async function executeMutationOnClient(
       );
       break;
   }
+  if (
+    definition.effect.kind === 'updateRecordEffect' ||
+    definition.effect.kind === 'transitionStateEffect' ||
+    definition.effect.kind === 'setRelationEffect'
+  )
+    await settleReturnedLine(client, storage, entity, request, input);
   const record = await loadRawRecord(
     client,
     entity,
@@ -10257,14 +10579,7 @@ async function transitionRecordState(
     input.recordId,
     typeof stored === 'string' ? stored : null,
   );
-  await requireNotHeld(
-    client,
-    storage,
-    entity,
-    request,
-    input.recordId,
-    typeof stored === 'string' ? stored : null,
-  );
+  await requireNotHeld(client, storage, entity, request, input.recordId);
   if (entity.legalEntity) {
     // ADR-0073 A1 (O1): name this move with the company the row was written in.
     const company = (result.rows[0] as { company?: unknown } | undefined)
@@ -10283,6 +10598,17 @@ async function transitionRecordState(
       input.recordId,
       effect.fromStateId,
       effect.toStateId,
+    );
+    // BOOKING-EDGES-1: what it has it still has, unless this cancels it. A
+    // step of its own is written once the linked record moved.
+    await writeOwnMove(
+      client,
+      view,
+      parsePinnedOperationCatalog(view.projections.operation.payload),
+      { entityId: entity.entityId, recordId: input.recordId },
+      definition.operationId,
+      effect.cancels === true &&
+        !effect.linkedSteps?.some((step) => step.operationKind === 'move'),
     );
     // LINKED-STEP S1 (A3): the company this UPDATE returned.
     return company;
@@ -10312,12 +10638,12 @@ function namingReads(
   definition: MoveDefinition,
 ): ReadonlyMap<string, string> {
   const reads = new Map<string, string>();
-  if (definition.effect.kind !== 'transitionStateEffect') return reads;
   const catalog = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   );
-  for (const holder of holdersOfMove(catalog, definition.effect))
-    reads.set(holder.entityId, holder.readQueryId);
+  for (const link of linksThatHold(catalog, definition.effect))
+    reads.set(link.entityId, link.readQueryId);
+  if (definition.effect.kind !== 'transitionStateEffect') return reads;
   const entityId = definition.effect.entity.targetId;
   for (const condition of [
     ...conditionsOf(definition, 'refuse'),
@@ -10468,9 +10794,9 @@ async function requireConditionsMet(
 }
 
 /**
- * BOOKING-EDGES-1: a record two others hold out of service goes back only
- * when both let go. Asked under the row lock this move's UPDATE took, for a
- * press by hand, a linked step, an approved request and a workflow alike.
+ * BOOKING-EDGES-1: a record others hold out of service goes back only when all
+ * let go. Asked under the row lock this move's UPDATE took, for a press by
+ * hand, a linked step, an approved request and a workflow alike.
  */
 async function requireNotHeld(
   client: PoolClient,
@@ -10478,39 +10804,139 @@ async function requireNotHeld(
   entity: StorageEntity,
   request: SemanticOperationExecutionRequest,
   recordId: string,
-  company: string | null,
 ): Promise<void> {
-  const holders = holdersOfMove(
-    parsePinnedOperationCatalog(request.view.projections.operation.payload),
-    request.definition.effect,
+  const { view, definition } = request;
+  const links = linksThatHold(
+    parsePinnedOperationCatalog(view.projections.operation.payload),
+    definition.effect,
+  );
+  const { holders } = await readHolds(
+    client,
+    view.release.releaseId,
+    links,
+    recordId,
+    null,
   );
   if (!holders.length) return;
-  const held = await readRecordHolders(
-    client,
-    storage,
-    holders,
-    recordId,
-    company,
-  );
-  if (!held.length) return;
   const names = recordNames(
     client,
     storage,
-    namingReads(request.view, request.definition),
+    namingReads(view, definition),
     holderReads.get(request) ?? new Set(),
   );
-  const holding = [];
-  for (const one of held) {
-    const title = await names.title(one.entityId, one.recordId);
-    holding.push(title ? `${names.type(one.entityId)} ${title}` : null);
-  }
   const subject =
     (await names.own(entity.entityId, recordId)) || names.type(entity.entityId);
   throw failure(
     RECORD_STILL_HELD,
-    `${subject} stays as it is: ${stillHeldBy(holding)}. Finish that first. Nothing was changed.`,
-    request.definition.operationId,
+    `${subject} stays as it is: ${stillHeldBy(await holderTitles(names, holders))}. Finish that first, or archive it if nothing on it is left to do. Nothing was changed.`,
+    definition.operationId,
   );
+}
+
+/** The links whose holds this write ends, with the held type's own get. A
+ * step of the move itself says in its own line what becomes of its record. */
+function endedLinks(
+  view: SemanticOperationExecutionRequest['view'],
+  { effect }: MoveDefinition,
+): readonly (HoldLink & { readonly heldReadQueryId: string })[] {
+  const steps =
+    effect.kind === 'transitionStateEffect' && effect.cancels === true
+      ? (effect.linkedSteps ?? [])
+      : effect.kind === 'archiveRecordEffect'
+        ? []
+        : null;
+  if (!steps) return [];
+  const catalog = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  return holdLinks(catalog).flatMap((link) => {
+    const held = catalog.find(
+      ({ effect: of }) =>
+        of.kind === 'transitionStateEffect' &&
+        of.entity.targetId === link.heldEntityId,
+    );
+    return held &&
+      link.entityId === effect.entity.targetId &&
+      !steps.some((step) => step.relationId === link.relationId)
+      ? [{ ...link, heldReadQueryId: held.readBackQueryId }]
+      : [];
+  });
+}
+
+/** Where a record is left that `recordId` has and is about to let go. */
+async function leftWhere(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  releaseId: string,
+  link: HoldLink & { readonly heldReadQueryId: string },
+  recordId: string,
+  reads: ReadonlyMap<string, string>,
+  granted: ReadonlySet<string>,
+): Promise<readonly string[]> {
+  const entity = requiredEntity(storage, link.entityId);
+  const column = storage.relations.find(
+    (relation) => relation.relationId === link.relationId,
+  )?.relationColumn;
+  const state = requiredEntity(storage, link.heldEntityId).columns.find(
+    (candidate) => candidate.canonicalFieldId === link.heldStateFieldId,
+  );
+  if (!column || !state) return [];
+  const held = requiredEntity(storage, link.heldEntityId);
+  const linked = await withModuleRuntimeRole(client, () =>
+    client.query<{ id: string | null }>(
+      `SELECT ${quoted(column.physicalName)}::text AS id
+         FROM north_star_module.${quoted(entity.physicalTableName)}
+        WHERE ${quoted(entity.recordIdentity.column)} = $1`,
+      [recordId],
+    ),
+  );
+  if (!linked.rows[0]?.id) return [];
+  // The one it has now, where its booking exchanged the one the link names.
+  const heldId = await unitNow(
+    client,
+    releaseId,
+    { entityId: link.entityId, recordId },
+    link.relationId,
+    link.heldEntityId,
+    linked.rows[0].id,
+    false,
+  );
+  const found = await withModuleRuntimeRole(client, () =>
+    client.query<{ id: string; state: string }>(
+      `SELECT held.${quoted(held.recordIdentity.column)}::text AS id, held.${quoted(state.physicalName)}::text AS state
+         FROM north_star_module.${quoted(held.physicalTableName)} AS held
+        WHERE held.${quoted(held.recordIdentity.column)} = $1`,
+      [heldId],
+    ),
+  );
+  const [at] = found.rows;
+  if (!at) return [];
+  const { holders } = await readHolds(client, releaseId, [link], at.id, null);
+  if (!holders.some((one) => one.recordId === recordId)) return [];
+  return withModuleRuntimeRole(client, async () => {
+    const names = recordNames(client, storage, reads, granted);
+    const title = await names.title(link.heldEntityId, at.id);
+    return [
+      MOVE_CONDITION_SENTENCES.left(
+        names.type(link.heldEntityId),
+        title,
+        title ? names.state(link.heldEntityId, at.state) : null,
+      ),
+    ];
+  });
+}
+
+/** Each holder's type and title, null where this person may not read it. */
+async function holderTitles(
+  names: ConditionNames,
+  holders: readonly RecordHolder[],
+): Promise<readonly (string | null)[]> {
+  const titles = [];
+  for (const one of holders) {
+    const title = await names.title(one.entityId, one.recordId);
+    titles.push(title ? `${names.type(one.entityId)} ${title}` : null);
+  }
+  return titles;
 }
 
 async function setArchiveState(
@@ -10522,7 +10948,10 @@ async function setArchiveState(
 ): Promise<void> {
   if (archive) {
     await lockLifecycleRecord(client, entity, input.recordId);
-    await assertNoActiveDependents(client, storage, entity, input.recordId);
+    // MERGE-RECORDS-1: a merge has judged every record that names this one
+    // (finished history stays, anything open refused) in this transaction.
+    if (!activeMerge(entity.entityId, input.recordId)?.checked)
+      await assertNoActiveDependents(client, storage, entity, input.recordId);
   } else {
     await assertRestorableRelations(client, storage, entity, input.recordId);
   }
@@ -10543,6 +10972,35 @@ async function setArchiveState(
     values,
   );
   requireMutation(result.rowCount);
+}
+
+/** Names no record: the person sees the old name on the page they pressed. */
+const NAMED_RECORD_MERGED =
+  'This names a record that was merged into another one. Nothing was saved. Choose the record that stayed: a search for the old name or code finds it.';
+
+/** A merge that moved stock cannot be taken back by restoring the record. */
+async function requireNoMergedStock(
+  client: PoolClient,
+  entity: StorageEntity,
+  recordId: string,
+): Promise<void> {
+  const documents = await asTrustedRuntimeLogin(client, () =>
+    readMergeDocuments(client, entity.entityId, recordId),
+  );
+  const [merged] = await standingMerges(client, entity, documents);
+  if (
+    merged &&
+    (merged.stockTransactionId !== null ||
+      // Goods that came back since went on to the record that stayed.
+      (await asTrustedRuntimeLogin(client, () =>
+        carriedOn(client, entity.entityId, recordId, merged.revision),
+      )))
+  )
+    throw failure(
+      'MODULE_MERGE_STOCK_MOVED',
+      'This record was merged and its stock moved to the record that stayed, so it cannot be restored.',
+      recordId,
+    );
 }
 
 async function lockLifecycleRecord(
@@ -11025,6 +11483,12 @@ async function executeQueryOnClient(
           figuresPlan,
           searchChildPlans,
           storage,
+          list.query.sending
+            ? notSentPlan(request.view, entity, definition)
+            : null,
+          list.query.search.trim() === ''
+            ? undefined
+            : await mergedRecords(client, entity),
         );
         // Workspace entry reads the company list before the editor asks for
         // its scoped records and calendar. Each returned master row already
@@ -13283,7 +13747,20 @@ type FigureStockPlan = {
   readonly slipState: string;
   readonly taken: string;
 } & (
-  | { readonly direction: 'supply' }
+  | {
+      readonly direction: 'supply';
+      /** SUPPLIER-CREDIT-1: goods sent back, then those taken in again, each
+       * line of which names a line of the document before it. */
+      readonly goodsBack: readonly {
+        readonly header: StorageEntity;
+        readonly line: StorageEntity;
+        readonly state: string;
+        readonly posted: string;
+        readonly parent: string;
+        readonly original: string;
+        readonly quantity: string;
+      }[];
+    }
   | {
       readonly direction: 'demand';
       readonly back: StorageEntity;
@@ -13297,6 +13774,8 @@ type FigureStockPlan = {
         readonly parent: string;
         readonly original: string;
         readonly quantity: string;
+        /** RETURN-PART-2: of it, what the order no longer owes. */
+        readonly closed?: string;
       };
     }
 );
@@ -13655,8 +14134,46 @@ function figurePartsPlanner(
       slipState: state(slip, read.slipStateFieldId, read.takenState),
       taken: read.takenState,
     };
-    if (read.direction === 'supply')
-      return Object.freeze({ ...movement, direction: read.direction });
+    if (read.direction === 'supply') {
+      let before = line;
+      const goodsBack = [read.sentBack, read.takenBack].flatMap((own) => {
+        if (!own) return [];
+        const header = entityOf(own.queryId);
+        const entity = entityOf(own.lineQueryId);
+        if (
+          header.entityId !== own.entityId ||
+          entity.entityId !== own.lineEntityId ||
+          ![header, entity].every(legalEntityReadScopeRequirement)
+        )
+          return invalid(read.operationId);
+        const plan = Object.freeze({
+          header,
+          line: entity,
+          state: state(header, own.stateFieldId, own.postedState),
+          posted: own.postedState,
+          parent: link(
+            own.parentRelationId,
+            entity,
+            header.entityId,
+            'parentScopedChild',
+          ),
+          original: link(own.originalLineRelationId, entity, before.entityId),
+          quantity: column(
+            entity,
+            own.quantityFieldId,
+            ['exactDecimalFieldType'],
+            'a quantity sent back requires a compiled exact decimal',
+          ).physicalName,
+        });
+        before = entity;
+        return [plan];
+      });
+      return Object.freeze({
+        ...movement,
+        direction: read.direction,
+        goodsBack,
+      });
+    }
     // RETURN-PART-1: the return's own lines, each a line of the slip.
     const backLinePlan = (
       own: NonNullable<typeof read.returnLine>,
@@ -13684,6 +14201,14 @@ function figurePartsPlanner(
           ['exactDecimalFieldType'],
           'a returned quantity requires a compiled exact decimal',
         ).physicalName,
+        ...(own.closedFieldId !== undefined && {
+          closed: column(
+            entity,
+            own.closedFieldId,
+            ['exactDecimalFieldType'],
+            'a quantity that is no longer owed requires a compiled exact decimal',
+          ).physicalName,
+        }),
       });
     };
     const back = entityOf(read.returnQueryId);
@@ -14047,7 +14572,31 @@ function figureStockTotalSql(
   const total = `(SELECT coalesce(sum(${quantity}),0)
       ${from}
      WHERE `;
-  if (stock.direction === 'supply') return total + taken() + ')';
+  if (stock.direction === 'supply') {
+    // SUPPLIER-CREDIT-1: what stays of a line is its quantity less what went
+    // back, less in turn what of that came in again.
+    const less = (at: number, original: string): string => {
+      const own = stock.goodsBack[at];
+      if (!own) return '';
+      const header = `figure_goods_back_${String(at)}`,
+        part = `figure_goods_back_line_${String(at)}`;
+      const inner = less(
+        at + 1,
+        qualified(part, own.line.recordIdentity.column),
+      );
+      return ` - (SELECT coalesce(sum(${qualified(part, own.quantity)}${inner}),0)
+          FROM north_star_module.${quoted(own.line.physicalTableName)} AS ${quoted(part)}
+          JOIN north_star_module.${quoted(own.header.physicalTableName)} AS ${quoted(header)}
+            ON ${qualified(header, own.header.recordIdentity.column)} = ${qualified(part, own.parent)}
+         WHERE ${scoped(part, own.line)}
+           AND ${scoped(header, own.header)}
+           AND ${qualified(header, own.state)} = ${parameter(values, own.posted)}::text
+           AND ${qualified(part, own.original)} = ${original})`;
+    };
+    return `(SELECT coalesce(sum(${quantity}${less(0, qualified(line, stock.line.recordIdentity.column))}),0)
+      ${from}
+     WHERE ${taken()})`;
+  }
   const returns =
     () => `north_star_module.${quoted(stock.back.physicalTableName)} AS ${quoted(back)}
           WHERE ${scoped(back, stock.back)}
@@ -14067,9 +14616,13 @@ function figureStockTotalSql(
     () => `FROM north_star_module.${quoted(own.entity.physicalTableName)} AS ${quoted(part)}
             WHERE ${scoped(part, own.entity)}
               AND ${qualified(part, own.parent)} = ${qualified(back, stock.back.recordIdentity.column)}`;
+  // RETURN-PART-2: what is back and no longer owed is not demanded again.
+  const open = own.closed
+    ? `${qualified(part, own.quantity)} - coalesce(${qualified(part, own.closed)},0)`
+    : qualified(part, own.quantity);
   return `(SELECT coalesce(sum(${quantity} - (
          SELECT CASE WHEN bool_or(NOT EXISTS (SELECT 1 ${lines()})) THEN ${quantity}
-             ELSE least(coalesce(sum((SELECT coalesce(sum(${qualified(part, own.quantity)}),0) ${lines()}
+             ELSE least(coalesce(sum((SELECT coalesce(sum(${open}),0) ${lines()}
               AND ${qualified(part, own.original)} = ${qualified(line, stock.line.recordIdentity.column)})),0), ${quantity}) END
            FROM ${returns()})),0)
       ${from}
@@ -14643,6 +15196,60 @@ function searchPredicate(
   return terms.length === 0 ? 'false' : `(${terms.join(' OR ')})`;
 }
 
+/**
+ * MERGE-RECORDS-1: words that match a merged duplicate (its old code, name or
+ * alias) find the record that stayed. Read once, from the few merged rows.
+ */
+function mergedSearchPredicate(
+  entity: StorageEntity,
+  selectedColumns: ReadonlyArray<StorageEntity['columns'][number]>,
+  sourceAlias: string,
+  searchChildren: readonly SearchChildPlan[],
+  readScope: VerifiedLegalEntityReadScope | null,
+  text: string,
+  matchMode: 'exact' | 'prefix' | 'substring',
+  merged: ReadonlyMap<string, string>,
+  values: unknown[],
+): string {
+  const alias = 'table_merged';
+  const sources = parameter(values, [...merged.keys()]);
+  const targets = parameter(values, [...merged.values()]);
+  const scope = legalEntityReadScopeJoinConjunction(
+    entity,
+    readScope,
+    values,
+    alias,
+  );
+  return `${qualified(sourceAlias, entity.recordIdentity.column)} IN (
+        SELECT merge_pair.target FROM unnest(${sources}::uuid[], ${targets}::uuid[]) AS merge_pair(source, target)
+          JOIN north_star_module.${quoted(entity.physicalTableName)} AS ${quoted(alias)}
+            ON ${qualified(alias, entity.recordIdentity.column)} = merge_pair.source
+         WHERE ${searchPredicate(
+           entity,
+           selectedColumns,
+           alias,
+           [],
+           searchChildren,
+           readScope,
+           text,
+           matchMode,
+           values,
+         )}${scope})`;
+}
+
+/** Every merged duplicate of this type with the live record it leads to. */
+async function mergedRecords(
+  client: PoolClient,
+  entity: StorageEntity,
+): Promise<ReadonlyMap<string, string>> {
+  // The role switch must reach the server, never a snapshot's memo.
+  const direct = unmemoised(client);
+  const documents = await asTrustedRuntimeLogin(direct, () =>
+    readMergeDocuments(direct, entity.entityId),
+  );
+  return finalTargets(await standingMerges(client, entity, documents));
+}
+
 function withinSearchKeyCut(
   entity: StorageEntity,
   physicalName: string,
@@ -14651,6 +15258,44 @@ function withinSearchKeyCut(
     entity.columns.find((candidate) => candidate.physicalName === physicalName)
       ?.postgresqlType,
   );
+}
+
+interface NotSentPlan {
+  readonly stateColumn: string;
+  readonly issued: readonly string[];
+}
+
+/**
+ * MARK-SENT-1: what "issued" means for this record type, from its own
+ * released Issue, never from the request. A type nobody sends, and a list
+ * that does not show the document's state, refuse the filter.
+ */
+function notSentPlan(
+  view: SemanticQueryExecutionRequest['view'],
+  entity: StorageEntity,
+  definition: RegisteredQueryDefinition,
+): NotSentPlan {
+  const send = documentSendOf(
+    parsePinnedOperationCatalog(view.projections.operation.payload),
+    entity.entityId,
+  )?.documentSend;
+  const column = entity.columns.find(
+    (candidate) => candidate.canonicalFieldId === send?.stateFieldId,
+  );
+  if (
+    !send ||
+    !column ||
+    !definition.selections.some(({ fieldId }) => fieldId === send.stateFieldId)
+  )
+    throw new SharedListContractError(
+      'LIST_FIELD_NOT_AUTHORIZED',
+      'only a list that shows the state of documents we send can be narrowed to those not sent',
+      entity.entityId,
+    );
+  return Object.freeze({
+    stateColumn: column.physicalName,
+    issued: send.states.issued,
+  });
 }
 
 async function listSharedRecords(
@@ -14667,6 +15312,8 @@ async function listSharedRecords(
   figures: ListFiguresPlan | null = null,
   searchChildren: readonly SearchChildPlan[] | null = null,
   storage: StorageTargetPayloadV1 | null = null,
+  notSent: NotSentPlan | null = null,
+  merged: ReadonlyMap<string, string> = new Map(),
 ): Promise<SemanticQueryResultEnvelope> {
   const sourceAlias = 'table_source';
   const selectedColumns = definition.selections.map((selection) => {
@@ -14718,18 +15365,31 @@ async function listSharedRecords(
     sourceAlias,
   );
   if (list.query.search.trim() !== '') {
+    const own = searchPredicate(
+      entity,
+      selectedColumns,
+      sourceAlias,
+      relationPlans,
+      searchChildren ?? [],
+      readScope,
+      list.query.search,
+      list.query.matchMode,
+      values,
+    );
     predicates.push(
-      searchPredicate(
-        entity,
-        selectedColumns,
-        sourceAlias,
-        relationPlans,
-        searchChildren ?? [],
-        readScope,
-        list.query.search,
-        list.query.matchMode,
-        values,
-      ),
+      merged.size === 0
+        ? own
+        : `(${own} OR ${mergedSearchPredicate(
+            entity,
+            selectedColumns,
+            sourceAlias,
+            searchChildren ?? [],
+            readScope,
+            list.query.search,
+            list.query.matchMode,
+            merged,
+            values,
+          )})`,
     );
   }
   appendQueryFilterPredicates(
@@ -14856,6 +15516,13 @@ async function listSharedRecords(
       `${band.value} = ANY(${parameter(values, [...kept.values])}::text[])`,
     );
   }
+  // MARK-SENT-1: issued, standing, and still waiting (0243 decides). The
+  // row's own company scope above is the only company this reads in.
+  if (notSent)
+    predicates.push(
+      `${qualified(sourceAlias, notSent.stateColumn)} = ANY(${parameter(values, [...notSent.issued])}::text[])`,
+      `NOT EXISTS (SELECT 1 FROM north_star_internal.open_items_not_waiting(${parameter(values, entity.entityId)}) done WHERE done.record_id = ${qualified(sourceAlias, 'record_id')})`,
+    );
   appendListBeforePredicates(
     selectedColumns,
     sourceAlias,
@@ -14977,6 +15644,7 @@ async function listSharedRecords(
       ? { progress: list.query.progress }
       : {}),
     ...(figures && list.query.figures ? { figures: list.query.figures } : {}),
+    ...(notSent && list.query.sending ? { sending: list.query.sending } : {}),
     // Echoed when applied, and when there was no text to apply them to.
     ...(list.query.searchChildren &&
     (searchChildren !== null || list.query.search.trim() === '')
@@ -15562,6 +16230,50 @@ async function matchResolveRecords(
   const recordsById = new Map<string, RawRecord>();
   for (const record of [...identifierMatches, ...advisoryMatches]) {
     recordsById.set(record.recordId, record);
+  }
+  // MERGE-RECORDS-1: a code or name that only a merged duplicate had names the
+  // record that stayed, never the archived one.
+  if (recordsById.size === 0 && !includeArchived) {
+    const merged = await mergedRecords(client, entity);
+    if (merged.size > 0) {
+      const lead = async (authority: 'advisory' | 'identifier') => {
+        const found = new Map<string, RawRecord>();
+        for (const old of await exactFoldedMatches(
+          client,
+          entity,
+          columnsFor(authority),
+          text,
+          true,
+          merged.size + limit,
+          filterPlans,
+          readScope,
+        )) {
+          const target = merged.get(old.recordId);
+          const kept =
+            target === undefined
+              ? null
+              : await loadScopedRawRecord(
+                  client,
+                  entity,
+                  target,
+                  false,
+                  filterPlans,
+                  readScope,
+                );
+          if (kept) found.set(kept.recordId, kept);
+        }
+        return [...found.values()];
+      };
+      const byCode = await lead('identifier');
+      const byName = await lead('advisory');
+      for (const record of [...byCode, ...byName])
+        recordsById.set(record.recordId, record);
+      return {
+        advisoryMatchCount: byName.length,
+        identifierMatchCount: byCode.length,
+        records: [...recordsById.values()].slice(0, limit),
+      };
+    }
   }
   return {
     advisoryMatchCount: advisoryMatches.length,
@@ -17333,19 +18045,19 @@ export async function loadPinnedStorageTarget(
     request.view.projections.operation.payload,
   );
   const guarded =
+    holdLinks(catalog).length > 0 ||
     (request.view.projections.formulaRule !== undefined &&
       parseFormulaValidationBindings(
         request.view.projections.formulaRule.payload,
       ).some((binding) => linkedInGuardShape(binding.rule) !== null)) ||
-    // BOOKING-EDGES-1: so does the refusal of a move another record holds.
+    // BOOKING-EDGES-1: so do these, and a record that others hold.
     catalog.some(
       (operation) =>
         operation.lifecycle !== 'retired' &&
         // GREEN-TAG-1: and of a step whose opened record is refused.
         (operation.opens !== undefined ||
           (operation.effect as { conditions?: unknown }).conditions !==
-            undefined ||
-          holdersOfMove(catalog, operation.effect).length > 0),
+            undefined),
     );
   const dated = validated.entities.some(
     (entity) => dateTimeChecks(entity).length,
@@ -19015,12 +19727,15 @@ function providerBoundaryFailure(
 /** X5-DOCGEN-3 (I2): a refusal of one raised record, prefixed by its line. */
 function namedLineFailure(label: string | undefined, error: unknown): unknown {
   if (!label || !(error instanceof ModuleRuntimeInterpreterError)) return error;
-  return failure(
-    error.code,
-    `${label}: ${error.message}`,
-    error.subjectId,
-    error.details,
-    error.providerMetadata,
+  return carryFault(
+    error,
+    failure(
+      error.code,
+      `${label}: ${error.message}`,
+      error.subjectId,
+      error.details,
+      error.providerMetadata,
+    ),
   );
 }
 
@@ -19092,14 +19807,17 @@ function unregisteredProviderFailure(
   subjectId: string,
 ): ModuleRuntimeInterpreterError {
   const metadata = providerErrorMetadata(error);
-  return failure(
-    'MODULE_PROVIDER_FAILURE',
-    metadata
-      ? `module provider rejected the operation (sqlstate=${metadata.sqlstate} relation=${metadata.relationName ?? 'unknown'} constraint=${metadata.constraintName ?? 'unknown'} column=${metadata.columnName ?? 'unknown'})`
-      : 'module provider rejected the operation',
-    subjectId,
-    Object.freeze({}),
-    metadata,
+  return carryFault(
+    error,
+    failure(
+      'MODULE_PROVIDER_FAILURE',
+      metadata
+        ? `module provider rejected the operation (sqlstate=${metadata.sqlstate} relation=${metadata.relationName ?? 'unknown'} constraint=${metadata.constraintName ?? 'unknown'} column=${metadata.columnName ?? 'unknown'})`
+        : 'module provider rejected the operation',
+      subjectId,
+      Object.freeze({}),
+      metadata,
+    ),
   );
 }
 
