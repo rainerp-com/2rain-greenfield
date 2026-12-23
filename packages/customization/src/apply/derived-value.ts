@@ -18,6 +18,7 @@ import {
   type DerivedValueTerm,
 } from '../derived-value.js';
 import type { SingleCustomizationPatch } from '../patch.js';
+import { placeTotal, totalPlaces } from './place-field.js';
 import {
   type Json,
   type Outcome,
@@ -87,7 +88,42 @@ export function addDerivedValue(
       declaration,
     ];
   };
+  // TOTALS-SHOWN-1: a design drafted before `showOn` names no place, and
+  // replays to the bytes it always had.
+  const place = (fieldId: string, label: string) => {
+    if ('showOn' in value && value.showOn?.length)
+      placeTotal(authored, patch.entity, { fieldId, label }, value.showOn);
+    return null;
+  };
   switch (value.kind) {
+    case 'show': {
+      const total = [
+        ...computed('rollups'),
+        ...computed('derivedTotals'),
+      ].find((entry) => entry.fieldId === byLabel(value.label));
+      if (!total)
+        return refusal(
+          'CUSTOMIZE_TARGET_NOT_FOUND',
+          `No total or derived total of this record is named ${value.label}.`,
+        );
+      const target = {
+        fieldId: String(total.fieldId),
+        label: String(total.label),
+      };
+      const standing = totalPlaces(authored, patch.entity, target.fieldId);
+      if (value.showOn.every((where) => standing.includes(where)))
+        return refusal(
+          'CUSTOMIZE_DUPLICATE_LABEL',
+          `“${target.label}” is already shown there.`,
+        );
+      const missed = placeTotal(authored, patch.entity, target, value.showOn);
+      return missed.length
+        ? refusal(
+            'CUSTOMIZE_LAYOUT_CONFLICT',
+            `“${target.label}” cannot be shown ${missed.map((where) => (where === 'page' ? 'on the record page' : 'in the list')).join(' or ')}: this record type has none of its own, or it already shows as many values as it can. Hide one there first.`,
+          )
+        : null;
+    }
     case 'derived':
     case 'createOnly': {
       if (!tenantField(value.fieldId))
@@ -196,7 +232,7 @@ export function addDerivedValue(
           maximumLines: value.maximumLines ?? DEFAULT_MAXIMUM_LINES,
           materialize: 'onRead',
         });
-        return null;
+        return place(fieldId, value.label);
       }
       if (value.kind === 'total') {
         if (value.relationId === undefined || value.scale !== undefined)
@@ -264,7 +300,7 @@ export function addDerivedValue(
               }
             : {}),
         });
-        return null;
+        return place(fieldId, value.label);
       }
       const expression = resolve(value.expression, value.scale);
       if (missing !== null)
@@ -283,7 +319,7 @@ export function addDerivedValue(
         scale: value.scale,
         ...(value.absentAs ? { absentAs: value.absentAs } : {}),
       });
-      return null;
+      return place(fieldId, value.label);
     }
   }
 }

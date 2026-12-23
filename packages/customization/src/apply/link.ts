@@ -2,12 +2,7 @@ import { changeMemberTitle } from '../change-member.js';
 import { recordLink } from '../../../canonical-model/src/record-expansion.js';
 import {
   MAXIMUM_LINE_RELATIONS,
-  type LayoutDefinition,
 } from '@north-star/canonical-model';
-import {
-  placeAddedLayoutField,
-  reseatAdoptedLayouts,
-} from '../layout-revision.js';
 import type {
   CustomizationPatch,
   SingleCustomizationPatch,
@@ -20,9 +15,9 @@ import {
   linkTarget,
   recordComposition,
 } from './editor.js';
+import { placeAddedField } from './place-field.js';
 import {
   type Json,
-  LIST_COLUMN_DISPLAY_LIMIT,
   type Outcome,
   RECORD_ACTION_DISPLAY_LIMIT,
   RECORD_FIELD_DISPLAY_LIMIT,
@@ -224,7 +219,6 @@ export function addLink(
       'CUSTOMIZE_DUPLICATE_LABEL',
       'This record type already has a link with that name.',
     );
-  const columns = listing.columns as Json[];
   // Display rule (X10): a record type holds any number of links. The list shows
   // at most LIST_COLUMN_DISPLAY_LIMIT columns and the record page at most
   // RECORD_FIELD_DISPLAY_LIMIT entries by default; a link past either stays
@@ -262,8 +256,6 @@ export function addLink(
       RECORD_RELATED_DISPLAY_LIMIT &&
     fields.length < RECORD_FIELD_DISPLAY_LIMIT;
   const actions = composition.actions as Json[];
-  if (showOnPage)
-    fields.push({ ...column, reference: reference(targetLabel.getQueryId) });
   if (showOnPage && actions.length < RECORD_ACTION_DISPLAY_LIMIT)
     actions.push({
       actionId: `${namespace}:action.${idLocal}_open_${slug(patch.label)}`,
@@ -283,16 +275,6 @@ export function addLink(
         record: { source: 'record', field: relationId },
       },
     });
-  if (columns.length < LIST_COLUMN_DISPLAY_LIMIT)
-    columns.push({
-      ...column,
-      orderKey: nextOrder(columns),
-      reference: reference(targetLabel.queryId),
-      relation: true,
-      priority: columns.length,
-      role: 'value',
-      sortable: true,
-    });
   if (form.documentEditor)
     appendEditorLink(
       form.documentEditor as Json,
@@ -305,8 +287,26 @@ export function addLink(
   // the record page may gain its composition with this link (it has none
   // until a link or lifecycle declares one), which changes every field's
   // contract, so its adopted layout is re-seated on the new base.
-  reseatAdoptedLayouts(authored as unknown as LayoutDefinition, detail);
-  placeAddedLayoutField(authored as unknown as LayoutDefinition, relationId);
+  placeAddedField(authored, {
+    fieldId: relationId,
+    reseat: detail,
+    ...(showOnPage && {
+      page: {
+        compositions: [composition],
+        column: { ...column, reference: reference(targetLabel.getQueryId) },
+      },
+    }),
+    list: {
+      declared: listing,
+      column: {
+        ...column,
+        reference: reference(targetLabel.queryId),
+        relation: true,
+        role: 'value',
+        sortable: true,
+      },
+    },
+  });
   return null;
 }
 
@@ -399,22 +399,26 @@ function addLineLink(
         },
       },
     ];
-  const columns = dataset.columns as Json[];
-  columns.push({
-    columnId: `${namespace}:column.${lineLocal}_link_${slug(patch.label)}`,
-    field: relationId,
-    label: patch.label,
-    orderKey: nextOrder(columns),
-    reference: {
-      query: {
-        kind: 'queryReference',
-        schemaVersion: version,
-        targetId: targetLabel.queryId,
-      },
-      labelField: {
-        kind: 'fieldReference',
-        schemaVersion: version,
-        targetId: targetLabel.fieldId,
+  placeAddedField(authored, {
+    fieldId: relationId,
+    rows: {
+      columns: dataset.columns as Json[],
+      column: {
+        columnId: `${namespace}:column.${lineLocal}_link_${slug(patch.label)}`,
+        field: relationId,
+        label: patch.label,
+        reference: {
+          query: {
+            kind: 'queryReference',
+            schemaVersion: version,
+            targetId: targetLabel.queryId,
+          },
+          labelField: {
+            kind: 'fieldReference',
+            schemaVersion: version,
+            targetId: targetLabel.fieldId,
+          },
+        },
       },
     },
   });

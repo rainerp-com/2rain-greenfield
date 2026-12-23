@@ -1243,6 +1243,11 @@ const compositionDataset = z.strictObject({
     })
     .optional(),
   columns: z.array(compositionColumn).min(1).max(30),
+  /**
+   * TOTALS-SHOWN-1: declared columns of the record that show its totals,
+   * standing under these rows in this order. Optional v6 key (ADR-0047 §7).
+   */
+  totals: z.array(CanonicalIdSchema).min(1).max(8).optional(),
 });
 export const SurfaceCompositionSchema = z.strictObject({
   presentation: z
@@ -1796,6 +1801,15 @@ const listColumn = z.strictObject({
    * Optional v6 key (ADR-0047 §7).
    */
   charge: z
+    .strictObject({ query: compositionReference('queryReference') })
+    .optional(),
+  /**
+   * TOTALS-SHOWN-1: the cell is a total (or derived total) of the row's
+   * record, read after paging through the record type's own `get`, so the
+   * list and the record page show one figure under one policy. Its `field`
+   * is that total. Optional v6 key (ADR-0047 §7).
+   */
+  total: z
     .strictObject({ query: compositionReference('queryReference') })
     .optional(),
 });

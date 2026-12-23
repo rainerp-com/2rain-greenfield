@@ -243,6 +243,18 @@ export const AggregateWindowSchema = z.strictObject({
   to: windowEnd.optional(),
 });
 
+/**
+ * TOTALS-SHOWN-1: where people see a total: its record page, and the list of
+ * its record type. Absent on a change drafted before the choice existed.
+ */
+export const TOTAL_PLACES = ['page', 'list'] as const;
+const showOn = z
+  .array(z.enum(TOTAL_PLACES))
+  .max(2)
+  .refine((places) => new Set(places).size === places.length, {
+    message: 'Name each place once.',
+  });
+
 const absentAs = z
   .array(z.strictObject({ fieldId: canonicalId, value: decimal }))
   .min(1)
@@ -289,6 +301,7 @@ export const AddDerivedValueSchema = z.strictObject({
       // counted type's lifecycle; stored as its state IDs). ANDed with where.
       stages: z.array(label).min(1).max(12).optional(),
       window: AggregateWindowSchema.optional(),
+      showOn: showOn.optional(),
     }),
     z.strictObject({
       kind: z.literal('derivedTotal'),
@@ -297,8 +310,11 @@ export const AddDerivedValueSchema = z.strictObject({
       scale: z.int().min(0).max(36),
       precision: z.int().min(1).max(38).optional(),
       absentAs,
+      showOn: showOn.optional(),
     }),
     z.strictObject({ kind: z.literal('createOnly'), fieldId: canonicalId }),
+    // A total that is live already, shown where it is not yet.
+    z.strictObject({ kind: z.literal('show'), label, showOn: showOn.min(1) }),
   ]),
 });
 export type AddDerivedValuePatch = z.infer<typeof AddDerivedValueSchema>;
