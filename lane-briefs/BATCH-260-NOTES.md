@@ -100,3 +100,6 @@ Silent ones: `doneByOwnStep` ignores a step with `whenRefused: 'goOn'` (else a v
 ## GENERAL RULE for 260 and 261
 Read "GENERAL RULE" in ROUND-254.md. At the join of each piece ask: does it make a compile check stricter about something that could be live before it? Then its refusal must apply to the saved change only. Name in your record each piece you looked at.
 ## READ-RIGHT-1 goes into 260, not 261, when its JOIN NOW line comes. FREIGHT-COST-1's `stock_cost_reads`: "may read" accepts any granted plain get; it must ask the query that the type's create reads back (else the bookings right shows names and figures of a booked type).
+
+## For 261, from FACTS-1's third review (reviews/FACTS-1.md on origin/claude/review-FACTS-1, join notes)
+BOOKING-EDGES-1 round 8 removed `holdSteps` and `mutualWaitProblem`: the hold data for FACTS-1's walk is rewritten with `keeps`; an EMPTY stand-in compiles and accepts dead designs, so a test must feed it a real hold. Moves marked `retired` are not given to the walk. `mutualWaits` compares by sentence: keep `older: false`; walk each design once per save. `readQueryId` and `name()` use the type's pinned read. Order of rungs in 261: BOOKING-EDGES-1, GREEN-TAG-1, FACTS-1, STEPS-1, each above everything on the tip. Migration numbers of all of them move: 0257 to 0261 are taken on 259 and 260.
