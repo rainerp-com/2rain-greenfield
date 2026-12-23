@@ -218,3 +218,6 @@ Its one defect (which unit after an exchange with a cancelled booking) is cured 
 5. STEPS-1, several steps over one link: `passedLinks`, `stepOf`, `stagePutBy`, `giveBackAction` read only the first step; the LAST one over the link decides.
 6. FACTS-1 carries older copies of `booking_move_open` (0255, 0256): drop both; one `record_open_clocks`.
 7. Shards 266 to 276 are used on both sides; the snapshot again.
+
+## 262: BOOKING-EDGES-1 has finished at e471bc070
+After c817b71f5 only tests, shards, its record and `test/fixtures/stored-reads/older-designs.json` (533 lines) changed: merge it once more. GREEN-TAG-1's round 4 is code complete at 7724d9f0e, in review: merge it now.
