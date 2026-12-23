@@ -138,7 +138,7 @@ import {
   WorkflowGrantBindingError,
   WorkflowTriggerBindingError,
 } from './workflows.js';
-import { compileDocuments } from './documents.js';
+import { compileDocuments, lockedStageRefusal } from './documents.js';
 import { requiredFormulaValidationOperationReader } from '../../canonical-model/src/formula-validation-reader.js';
 import {
   hasRecordTemplateBinding,
@@ -1108,6 +1108,23 @@ function compileApplicationInternal(
             mutualWait.subject,
           ),
           rule: mutualWait.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // BOOKED-STAGES-1: a stage that stops edits really stops them.
+  const editedWhileLocked = lockedStageRefusal(packageRevision);
+  if (editedWhileLocked)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.stateMachines.states.editing',
+            editedWhileLocked.subjectId,
+          ),
+          rule: editedWhileLocked.message,
         },
       ],
       maximumDiagnostics,

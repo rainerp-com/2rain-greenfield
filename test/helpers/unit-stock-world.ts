@@ -16,6 +16,19 @@ import {
 import { NAMES, openingStock } from '../agent/arrange.js';
 import { statusValue } from './booking-rule-fixture.js';
 
+/** The columns a copied row may carry: a generated one cannot be written. */
+export const writableColumns = async (
+  db: { query: pg.Pool['query'] },
+  table: string,
+) =>
+  (
+    await db.query<{ names: string }>(
+      `SELECT string_agg(quote_ident(attname),',') AS names FROM pg_attribute
+        WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped AND attgenerated=''`,
+      [table],
+    )
+  ).rows[0]!.names;
+
 export type Booking = { bookingId: string; revision: number; state: string };
 
 export async function unitStockWorld(

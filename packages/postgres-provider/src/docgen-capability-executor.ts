@@ -1,3 +1,4 @@
+import { dateTimeWriteAt } from '../../canonical-model/src/date-time-field.js';
 import { createHash } from 'node:crypto';
 
 import type { PoolClient } from 'pg';
@@ -37,6 +38,7 @@ import {
   quoteFulfillmentIdentifier as identifier,
 } from './fulfillment.js';
 import { executeBill, sourceStateFieldId } from './docgen-bill.js';
+import { executeBillTime } from './docgen-time.js';
 import { executeCollect } from './docgen-collect.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { withTrustedRequestTransaction } from './request-context.js';
@@ -274,18 +276,33 @@ function docgenExecutor(
         r.readBackDefinition.sourceEntityId,
       );
       // X5-DOCGEN slice 2: a bill generation drafts invoice lines.
-      if (generation.target.kind === 'bill')
+      if (generation.target.kind === 'bill') {
+        const { lines } = generation.target;
+        // HOURS-TO-BILL-1: the time clocked on the record, not its lines.
+        if (lines.kind === 'time')
+          return executeBillTime(
+            ctx,
+            r,
+            generation,
+            { ...generation.target, lines },
+            storage,
+            company,
+            sourceId,
+            expectedRevision,
+            unbound,
+          );
         return executeBill(
           ctx,
           r,
           generation,
-          generation.target,
+          { ...generation.target, lines },
           storage,
           company,
           sourceId,
           expectedRevision,
           unbound,
         );
+      }
       // BILLABLE-SOURCES-1: a collect generation fills a draft invoice.
       if (generation.target.kind === 'collect')
         return executeCollect(
@@ -433,6 +450,17 @@ function docgenExecutor(
                 [...scope, createOp.operationId, r.idempotencyKey],
               )
             ).rowCount === 1;
+          // SUPPLIER-CREDIT-1: a date and time an owner built is written as a
+          // person in the company's own zone would type this moment.
+          const zone =
+            target.stampFieldIds && /:entity\.custom_/u.test(target.entityId)
+              ? (
+                  await client.query<{ zone: string }>(
+                    'SELECT time_zone AS zone FROM platform.business_calendar_read($1)',
+                    [company],
+                  )
+                ).rows[0]?.zone
+              : undefined;
           const plan = await withModuleRuntimeRole(client, async () => {
             const headerColumns = target.header.map(({ from }) =>
               onLine(from)
@@ -492,6 +520,9 @@ function docgenExecutor(
                 lineColumns.push(
                   `(COALESCE(${needed},0) - COALESCE(${have},0))`,
                 );
+              // SUPPLIER-CREDIT-1: the new line's link to the line it came from.
+              if (target.lines.backLinkRelationId)
+                lineColumns.push('record_id');
               const numberField = docgenLineNumberFieldId(sourceLines.entityId);
               const numbered = sourceLines.columns.some(
                 (c) => c.canonicalFieldId === numberField,
@@ -584,7 +615,14 @@ function docgenExecutor(
             return { values: row.values, lines, each };
           });
           if (!perLine)
-            return { ...plan, replay, replayed: [], planned: [], left: 0 };
+            return {
+              ...plan,
+              zone,
+              replay,
+              replayed: [],
+              planned: [],
+              left: 0,
+            };
           // The plan: lines with no live raised record, in line order.
           const rows = await raisedRows(client);
           const live = await liveTargets(
@@ -613,6 +651,7 @@ function docgenExecutor(
             const line = open[0] ?? plan.each[0];
             return {
               ...plan,
+              zone,
               replay,
               replayed,
               planned: line ? [line] : [],
@@ -626,6 +665,7 @@ function docgenExecutor(
           const planned = open.slice(0, DOCGEN_PER_LINE_CAP);
           return {
             ...plan,
+            zone,
             replay,
             replayed: [],
             planned,
@@ -652,7 +692,9 @@ function docgenExecutor(
         // X5-DOCGEN-3b: the fields a built-in target's module stamps with
         // the press instant (the server's, never the request's).
         for (const fieldId of target.stampFieldIds ?? [])
-          values[fieldId] = pressInstant;
+          values[fieldId] = read.zone
+            ? (dateTimeWriteAt(pressInstant, read.zone) as ImmutableJsonValue)
+            : pressInstant;
         target.header.forEach(({ from, to }, k) => {
           const raw = (onLine(from) ? lineValues?.[k] : read.values[k]) ?? null;
           if (raw === null) return;
@@ -675,6 +717,9 @@ function docgenExecutor(
                 ...target.lines!.map,
                 ...(target.lines!.shortfall
                   ? [{ to: target.lines!.shortfall.toFieldId }]
+                  : []),
+                ...(target.lines!.backLinkRelationId
+                  ? [{ to: target.lines!.backLinkRelationId }]
                   : []),
               ].forEach(({ to }, k) => {
                 const raw = cells[k] ?? null;

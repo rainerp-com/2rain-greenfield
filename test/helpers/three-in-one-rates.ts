@@ -12,6 +12,7 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 
+import { reading } from '../../packages/canonical-model/src/billing-refusals.js';
 import { netByRole } from './from-blank-journey.js';
 import { chargesOf } from './owner-clicks-rental-reads.js';
 import {
@@ -117,7 +118,12 @@ export async function billRentals(
               'Time rates',
               out === from ? from : `${out} (agreed ${from})`,
               `CAD ${(rental.cents / 100).toFixed(2)}`,
-              rental.why,
+              // RATE-START-1: the whole time is one stretch from the hand-over,
+              // and the reason names that moment.
+              rental.why.replace(
+                ': ',
+                `, counted from the hand-over on ${reading('UTC', true)(daysAgo(...rental.out) + 'Z')}: `,
+              ),
             ],
           ],
           'not billed at the cheapest rate for the time it was out',

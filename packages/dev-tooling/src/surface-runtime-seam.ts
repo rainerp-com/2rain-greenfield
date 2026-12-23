@@ -650,6 +650,10 @@ function scanForBypass(
     // FILES-DROPZONE-1: the generic files-field block, rendered only through
     // the component registry's record page and form; no surface authority.
     'apps/web/src/files-fields.ts',
+    // CONTRACT-DRAFT-1: the "Document to sign" controls of the signed-in
+    // Builder form, rendered only through the component registry (by
+    // BOOKED-STAGES-1); no surface authority.
+    'apps/web/src/staff-contract-fields.ts',
     // Ratified 2026-11-17 (CUSTOMIZE slice 3; orchestrator under the owner's
     // standing rule, owner may veto): the local-demo-only Customize screen,
     // served by the app server at /?customize. Not an alternate surface

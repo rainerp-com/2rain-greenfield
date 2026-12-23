@@ -201,6 +201,25 @@ export async function ship(
     { order_line: order.lines[0]! },
   );
   await succeed(world, 'reservation_reserve', reservation);
+  await shipReserved(
+    world,
+    order,
+    reservation.recordId,
+    item,
+    quantity,
+    location,
+  );
+}
+
+/** Ship what one live reservation of the order's first line holds. */
+export async function shipReserved(
+  world: AgentWorld,
+  order: Arranged,
+  reservationId: string,
+  item: string,
+  quantity: string,
+  location: string,
+): Promise<void> {
   const shipment = await world.create(
     'shipment',
     {
@@ -230,7 +249,7 @@ export async function ship(
     {
       shipment: shipment.recordId,
       order_line: order.lines[0]!,
-      reservation: reservation.recordId,
+      reservation: reservationId,
     },
   );
   await succeed(world, 'shipment_post', shipment);

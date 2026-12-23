@@ -1,10 +1,10 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Pool } from 'pg';
+import { parseNormalizedApplicationPackageJson } from '@north-star/canonical-model';
 import {
-  canonicalAuthoredProjection,
-  parseNormalizedApplicationPackageJson,
-} from '@north-star/canonical-model';
-import { savedCustomerCreditRefund } from '@north-star/customization';
+  releaseAuthored,
+  savedCustomerCreditRefund,
+} from '@north-star/customization';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import {
   trustedContextForRequestRuntimeView,
@@ -270,7 +270,7 @@ export function staffRefundDraft(
       // It returns choices only: no terms, token or patch ID. Preview, save
       // and review then repeat every check, and the save reuses the saved
       // patch only when its change is the same byte for byte.
-      const authored = canonicalAuthoredProjection(definition);
+      const authored = releaseAuthored(definition);
       for (const patch of source.saved) {
         const verified = savedCustomerCreditRefund(authored, patch);
         if (!verified) continue;

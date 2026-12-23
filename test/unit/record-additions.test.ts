@@ -236,7 +236,7 @@ test('only what the type does not have is offered; anything else says why', () =
   assert.match(counted.recordCost.why ?? '', /by quantity only/u);
 });
 
-test('costs go to one record type, and the second is told which', () => {
+test('a second record type collects costs too, beside the first', () => {
   const two = grown(plain('Jobs'), plain('Visits'));
   const visits = ns + 'entity.custom_visits';
   assert.equal(recordAdditionOffers(two, visits)!.recordCost.state, 'offered');
@@ -248,12 +248,42 @@ test('costs go to one record type, and the second is told which', () => {
   );
   assert.equal(taken.status, 'applied');
   const { authored } = taken as unknown as { authored: Row };
+  // The journal keeps naming Jobs, so the second type stores nothing new and
+  // travels with a choice that does.
   const offer = recordAdditionOffers(authored, visits)!;
-  assert.deepEqual(offer.recordCost, {
-    state: 'unavailable',
-    why: 'Jobs already collects costs. Only one record type can.',
-  });
+  assert.equal(offer.recordCost.state, 'offered');
+  assert.match(offer.recordCost.why ?? '', /changes no storage/u);
   assert.equal(draft({ recordCost: true }, authored, visits), null);
+  const billed = {
+    recordCost: true,
+    invoice: {
+      ...INVOICE,
+      amount: ns + 'field.custom_visits_lines_charge',
+      customer: ns + 'relation.custom_visits_customer',
+    },
+  };
+  const both = draft(billed, authored, visits)!;
+  assert.deepEqual(
+    both.patches.find((m) => m.kind === 'declareJournalCostObject'),
+    { kind: 'declareJournalCostObject', entityId: visits },
+  );
+  const journal = (of: Row) =>
+    rows(of, 'operations').find((o) =>
+      JSON.stringify(o.documentPosting ?? null).includes('"costObject":{'),
+    );
+  const next = applyCustomizationPatches(
+    authored,
+    [parsed(both)],
+    undefined,
+    true,
+  );
+  assert.equal(next.status, 'applied');
+  const { authored: after } = next as unknown as { authored: Row };
+  assert.deepEqual(rows(after, 'costObjects'), [
+    { entityId: JOBS },
+    { entityId: visits },
+  ]);
+  assert.deepEqual(journal(after), journal(authored));
 });
 
 test('a box that is already there cannot be added twice', () => {

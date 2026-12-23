@@ -14,6 +14,7 @@ import {
   billingEvidenceQuery,
   hasBillingMeterReadings,
   hasBillingRules,
+  hasBillingServiceTerm,
   hasBillingAdvanceTime,
   hasBillingAmountDiscount,
   hasBillingPricing,
@@ -37,7 +38,14 @@ import {
   BillingReviewRefusal,
   type BillingQuoteEvidence,
 } from '../../canonical-model/src/billing-evidence.js';
-import { withIssuedStart } from '../../canonical-model/src/billing-refusals.js';
+import { wayToEdit } from '../../runtime/src/way-to-edit.js';
+import type { OwedThrough } from '../../canonical-model/src/billing-cover.js';
+import {
+  billingAnswer,
+  QUANTITY_INVALID,
+  withIssuedStart,
+  withWayToEdit,
+} from '../../canonical-model/src/billing-refusals.js';
 import { quoteBillingService } from '../../domain/src/billing/quote.js';
 import {
   canonicalize,
@@ -61,8 +69,8 @@ import {
   reviewArrearsCharges,
 } from '../../domain/src/billing/arrears.js';
 import {
+  withTrustedRequestCheck,
   withTrustedRequestRead,
-  withTrustedRequestTransaction,
 } from './request-context.js';
 import { pageBatchedRead, readingPage, rowRead } from './charge-page.js';
 
@@ -80,6 +88,9 @@ export function agreedQuantity(
     ? String(value)
     : undefined;
 }
+
+/** A quantity the evidence carries exactly (its schema's own shape). */
+const EXACT_QUANTITY = /^(0|[1-9]\d{0,17})(\.\d{1,9})?$/u;
 
 /** The parent a billed line's roles were read from, as a draft fences it. */
 function parentOf(parent: {
@@ -185,6 +196,8 @@ export interface BillingPriorCoverage {
   readonly periodStart: string;
   readonly allocations: BillingQuoteEvidence['allocations'];
   readonly termPins: NonNullable<BillingQuoteEvidence['termPins']>;
+  /** RATE-START-1: the opening whose prices live time lines were charged at. */
+  readonly pricedAt?: string | undefined;
 }
 
 type ReadModelRequest = Parameters<SemanticQueryReadModelExecutor>[0];
@@ -202,6 +215,7 @@ export type BillingServiceReview =
       readonly evidence: BillingQuoteEvidence;
       readonly use: ReviewSide['use'];
       readonly period: ReviewSide['period'];
+      readonly owed: OwedThrough | undefined;
       readonly source: {
         readonly entityId: string;
         readonly recordId: string;
@@ -235,7 +249,15 @@ export function billingServiceReview(
 ): Promise<BillingServiceReview> {
   const [, { view, definition, result, arguments: args }, prior, issued] =
     input;
-  const review = () => reviewService(...input);
+  const review = () =>
+    reviewService(...input).catch((error: unknown) => {
+      // BOOKED-STAGES-1: a record its stage locks is first taken back. Said
+      // last, so every refusal that asks for an edit names the way.
+      const row = result.records[0]!;
+      throw withWayToEdit(billingAnswer(error), () =>
+        wayToEdit(view, row.entityId, row.values),
+      );
+    });
   return prior === undefined && issued === undefined
     ? rowRead(
         `review:${view.requestId}:${definition.queryId}:${String(result.records[0]?.recordId)}:${canonicalize(args)}`,
@@ -400,6 +422,7 @@ async function reviewService(
       throw new Error(
         'Billing source identity, currency or interval disagrees',
       );
+    if (!EXACT_QUANTITY.test(quantity)) throw new Error(QUANTITY_INVALID);
     const { plan } = compileRatePlan(p);
     // RUNNING-CHARGE-2: on a page the terms of every row are read in one call
     // (the plan and grant check is the page's, each row's own part is its
@@ -487,6 +510,8 @@ async function reviewService(
       assignments,
       allocations: prior?.allocations ?? [],
       ...(prior?.termPins.length && { termPins: prior.termPins }),
+      ...(prior?.pricedAt &&
+        hasBillingServiceTerm(plan) && { pricedAt: prior.pricedAt }),
     });
     const target = definition.readModel?.resultFields.explanation;
     if (!target) throw new Error('Missing quote explanation binding');
@@ -525,21 +550,19 @@ async function reviewService(
         // Fix round 3 (confirm2 nit): the quote names the start the issued
         // charges were worked out from, as Generate does, read only when a
         // refusal would name a start.
-        if (
-          issuedFrom !== undefined ||
+        throw issuedFrom !== undefined ||
           !(error instanceof BillingReviewRefusal) ||
           error.code !== 'billing.possessionBeforeStart'
-        )
-          throw error;
-        throw withIssuedStart(
-          error,
-          await issuedStartOf(pool, view, [
-            company,
-            row.entityId,
-            row.recordId,
-            p.id,
-          ]),
-        );
+          ? error
+          : withIssuedStart(
+              error,
+              await issuedStartOf(pool, view, [
+                company,
+                row.entityId,
+                row.recordId,
+                p.id,
+              ]),
+            );
       });
       return {
         kind: 'review' as const,
@@ -548,6 +571,7 @@ async function reviewService(
         evidence,
         use: side.use,
         period: side.period,
+        owed: side.owed,
         source: {
           entityId: row.entityId,
           recordId: row.recordId,
@@ -663,6 +687,8 @@ export interface ReviewSide {
   use?: BillingUseFence;
   /** BOOKING-EDGES-1 (N5): when it was really out, for the words only. */
   period?: BilledUse;
+  /** What a due review owed through earlier instants. */
+  owed?: OwedThrough | undefined;
 }
 
 /** BILLING-G8: the billed record's cumulative readings. A pair with either
@@ -755,9 +781,7 @@ async function readArrearsCycle(
       },
     };
   }
-  return reviewArrearsCharges(plan, evidence, undefined, {
-    checkpoint: side.checkpoint,
-  });
+  return reviewArrearsCharges(plan, evidence, undefined, side);
 }
 
 /** The earliest period start of the record's issued, unreleased charge
@@ -865,7 +889,7 @@ async function readServiceUseArrearsCycle(
         companyId: evidence.companyId,
       },
     },
-    { checkpoint: side.checkpoint },
+    side,
   );
   // Read after the review accepted the use, so it holds one engagement.
   const legs = snapshot.engagements
@@ -889,7 +913,7 @@ async function readServiceUseArrearsCycle(
   // The fence holds the use still for the write that follows. A page writes
   // nothing and reads one snapshot, where the use cannot move.
   if (review.status !== 'due' || readingPage()) return review;
-  await withTrustedRequestTransaction(
+  await withTrustedRequestCheck(
     pool,
     trustedContextForRequestRuntimeView(view),
     (client) =>

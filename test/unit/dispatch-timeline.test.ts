@@ -3,6 +3,7 @@ import {
   normalizeApplicationPackage,
   timelineDigest,
 } from '../../packages/canonical-model/src/index.js';
+import { withoutNumberInputs } from '../helpers/without-line-numbers.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -30,7 +31,8 @@ for (const business of businesses)
       BOOKING_TIMELINE_READER,
     );
     const release = parseCompiledApplication(
-      dispatchRelease(authored),
+      // LOT-SERIAL-2: without the later rung the shipped number inputs need.
+      dispatchRelease(withoutNumberInputs(authored)),
     ).application;
     const requirements =
       release.compiled.bundle.releaseManifest.projections.map(

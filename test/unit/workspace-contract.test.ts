@@ -2382,7 +2382,8 @@ test('STOCK-COUNTS: a stock count is entered like a document, its new lines star
   // A line is a product, what was found, and the product's own unit.
   assert.deepEqual(
     editor(source).lineFields.map((value) => value.fieldId),
-    ['item_id', 'physical_quantity', 'unit_id'].map(
+    // LOT-SERIAL-2: and which of its lots or serials was found.
+    ['item_id', 'tracking_number', 'physical_quantity', 'unit_id'].map(
       (local) => `${ns}:field.stock_count_line_${local}`,
     ),
   );

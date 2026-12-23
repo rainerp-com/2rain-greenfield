@@ -158,6 +158,15 @@ test('a credit note never takes cash, stock or the other direction’s account',
       null,
       `a credit note was drafted against ${account}, which nobody may choose here`,
     );
+  // BATCH-255: a credit moves no money, so nothing of it goes to the bank.
+  assert.equal(
+    draftSettlement(base, customerCredit.label, {
+      ...customerCredit,
+      goesTo: 'bank',
+    }),
+    null,
+    'a credit note was drafted straight to the bank account',
+  );
   // Without an account it stays the payment it always was.
   const { creditRole: _none, ...payment } = supplierCredit;
   void _none;

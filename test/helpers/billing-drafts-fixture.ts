@@ -262,6 +262,9 @@ export interface BillingDraftsOptions {
     /** Fix round 3: a Job type with its own Equipment role, a kit Hold from
      * a Job over both roles, and the agreement role's recordExisting. */
     readonly handBuilt?: boolean;
+    /** BOOKED-STOCK-1: the role's exchange (the engine's `swap`), which no
+     * Customize member makes yet, as a hand-built release has it. */
+    readonly exchange?: boolean;
     /** BILLING-MANY-1: a second tracked role on the agreement, Attachment. */
     readonly attachment?: boolean;
     /** LINKED-STEP-S2: a Pickup linked to its agreement, whose Complete also
@@ -368,6 +371,22 @@ export const pickupPatches = () => [
   },
 ];
 const AGREEMENT_ID = `${NS}:entity.custom_agreement`;
+
+/** BOOKED-STOCK-1: the engine's exchange, cloned from the role's hand-over. */
+export const EXCHANGE = operation('agreement_equipment_exchange');
+function addExchangeOperation(authored: Authored) {
+  const operations = authored.operations as Authored[];
+  const start = operations.find(
+    (o) => o.operationId === operation('agreement_equipment_start'),
+  );
+  assert.ok(start, 'missing the hand-over');
+  operations.push({
+    ...start,
+    operationId: EXCHANGE,
+    label: 'Exchange equipment',
+    booking: { ...start.booking, operation: 'swap' },
+  });
+}
 
 /** The hand-built kit Hold and recordExisting, cloned from the members' own
  * operations (the dispatch-definition precedent). */
@@ -523,6 +542,8 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
     bindings = [...bound.permissionBindings];
     if (options.possession?.handBuilt)
       addHandBuiltOperations(bound.authored as Authored);
+    if (options.possession?.exchange)
+      addExchangeOperation(bound.authored as Authored);
     return withPostingMap(bound.authored as Authored, bindings, options);
   }
   bindPlan(authored, bindings, WEEKLY_PLAN, 'agreement', headerInterval);

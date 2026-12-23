@@ -26,6 +26,8 @@ const link = z.strictObject({
   item: id,
   location: id,
   outLocation: id,
+  /** LOT-SERIAL-2: the text field that is the booked record's own number. */
+  trackingNumber: id.optional(),
 });
 export const slotStockChoices = z.strictObject({ stock: link.nullable() });
 export type SlotStockChoices = z.infer<typeof slotStockChoices>;
@@ -38,6 +40,8 @@ export const slotStockDraft = [
     item: id,
     location: id,
     outLocation: id,
+    /** Listed text field; left out, it is the record's name. */
+    trackingNumber: id.optional(),
   }),
   z.strictObject({
     action: z.literal('unlinkStock'),
@@ -153,6 +157,21 @@ function stockLinks(
     }));
 }
 
+/** LOT-SERIAL-2: the booked record's text fields, its name first: one of them
+ * is its own number, under which it leaves and comes back. */
+function ownNumbers(source: unknown, resource: string): StockLink[] {
+  const name = resource.replace(':entity.', ':field.') + '_name';
+  return rows(source, 'fields')
+    .filter(
+      (f) =>
+        active(f) &&
+        target(f.entity) === resource &&
+        (f.fieldType as Row | undefined)?.kind === 'textFieldType',
+    )
+    .map((f) => ({ id: String(f.fieldId), label: String(f.label) }))
+    .sort((a, b) => Number(b.id === name) - Number(a.id === name));
+}
+
 export const SLOT_STOCK_SENTENCES = Object.freeze({
   notTracked: (role: string) =>
     `Stock moves with a hand-over and a return, and “${role}” records neither. Choose a role that tracks them.`,
@@ -168,6 +187,8 @@ export const SLOT_STOCK_SENTENCES = Object.freeze({
     `Choose the link of ${resource} that says which item it is: ${labels.join(', ')}.`,
   notPlace: (resource: string, labels: readonly string[]) =>
     `Choose links of ${resource} to Locations: ${labels.join(', ')}.`,
+  notNumber: (resource: string, labels: readonly string[]) =>
+    `Choose the field of ${resource} that is its own number: ${labels.join(', ')}.`,
   set: (role: string) =>
     `“${role}” is part of a set that is handed over together, and a set does not move stock yet. Take it out of the set first.`,
   reservable: (resource: string) =>
@@ -242,6 +263,8 @@ export interface SlotStockTarget {
   readonly resourceLabel: string;
   readonly items: readonly StockLink[];
   readonly locations: readonly StockLink[];
+  /** Its text fields, its name first (LOT-SERIAL-2). */
+  readonly numbers: readonly StockLink[];
   /**
    * Other roles that also hand this record over. One of them left out would
    * hand it over with no stock moved, so they are linked and unlinked together.
@@ -256,6 +279,7 @@ export interface SlotStockTarget {
     readonly item: string;
     readonly location: string;
     readonly outLocation: string;
+    readonly trackingNumber?: string;
   };
   /** Why it cannot be linked as the app is now, in words. */
   readonly problem?: string;
@@ -293,6 +317,7 @@ export function slotStockTargets(source: unknown): SlotStockTarget[] {
         resourceLabel: labelOf(source, role.resource),
         items: stockLinks(source, role.resource, 'item'),
         locations: stockLinks(source, role.resource, 'location'),
+        numbers: ownNumbers(source, role.resource),
         together: others.map(about),
         ...(linked ? { linked } : {}),
         ...(problem ? { problem } : {}),
@@ -317,7 +342,7 @@ export function slotStockSentence(t: SlotStockTarget): string {
   const also = t.together.length
     ? ` ${t.together.map((r) => `“${r.role}” on ${r.ownerLabel}`).join(' and ')} also ${t.together.length === 1 ? 'hands' : 'hand'} a ${t.resourceLabel} over, so ${t.together.length === 1 ? 'it is' : 'they are'} changed with it.`
     : '';
-  return `When a person confirms Hand over for “${t.role}” on a ${t.ownerLabel}, one of the ${t.resourceLabel}'s item moves in stock from where it sits to where it is when it is out; Return moves it back to where it left from. The confirmation shows the item and both places. The person needs the permission to move this stock as well as the one to hand over. The value of stock does not change.${emptyStockLinks(
+  return `When a person confirms Hand over for “${t.role}” on a ${t.ownerLabel}, one of the ${t.resourceLabel}'s item moves in stock from where it sits to where it is when it is out; Return moves it back to where it left from. The confirmation shows the item and both places. The person needs the permission to move this stock as well as the one to hand over. The value of stock does not change. An item followed by lot or serial number moves under the ${t.resourceLabel}'s own number, so nobody types it twice.${emptyStockLinks(
     t.resourceLabel,
     [...t.items, ...t.locations]
       .filter((l) => l.mayBeEmpty)
@@ -362,6 +387,16 @@ export function draftSlotStock(
       );
     if (choice.location === choice.outLocation)
       throw new Error(SLOT_STOCK_SENTENCES.samePlace);
+    if (
+      choice.trackingNumber !== undefined &&
+      !t.numbers.some((f) => f.id === choice.trackingNumber)
+    )
+      throw new Error(
+        SLOT_STOCK_SENTENCES.notNumber(
+          t.resourceLabel,
+          t.numbers.map((f) => f.label),
+        ),
+      );
   }
   const slots = [t, ...t.together].filter(
     ({ slotId }) =>
@@ -378,6 +413,9 @@ export function draftSlotStock(
               item: choice.item,
               location: choice.location,
               outLocation: choice.outLocation,
+              ...((choice.trackingNumber ?? t.numbers[0]?.id) && {
+                trackingNumber: choice.trackingNumber ?? t.numbers[0]!.id,
+              }),
             },
     });
     return {
@@ -443,6 +481,18 @@ export function applySlotStock(
       );
   if (stock.location === stock.outLocation)
     return refuse(SLOT_STOCK_SENTENCES.samePlace, stock.location);
+  const numbers = ownNumbers(authored, role.resource);
+  if (
+    stock.trackingNumber !== undefined &&
+    !numbers.some((f) => f.id === stock.trackingNumber)
+  )
+    return refuse(
+      SLOT_STOCK_SENTENCES.notNumber(
+        resource,
+        numbers.map((f) => f.label),
+      ),
+      stock.trackingNumber,
+    );
   const engine = INVENTORY_DOCUMENT_POSTING_ENGINE.capabilityId;
   if (
     !rows(authored, 'capabilityRequirements').some(
@@ -454,6 +504,9 @@ export function applySlotStock(
     item: stock.item,
     location: stock.location,
     outLocation: stock.outLocation,
+    ...(stock.trackingNumber !== undefined && {
+      trackingNumber: stock.trackingNumber,
+    }),
   };
   if (held) {
     const block = held.documentPosting as Row;

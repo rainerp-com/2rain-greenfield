@@ -23,7 +23,7 @@
     {
       "name": "booking-eligibility-owner",
       "claim": "A reader must see the work record in its actual company.",
-      "file": "db/migrations/0091_booking_resource_eligibility.sql",
+      "file": "db/migrations/0242_booked_unit_stock.sql",
       "original": "PERFORM north_star_internal.booking_require_permission(t,e,principal,work_company,b->>'ownerReadPermission',b->>'ownerEntity');",
       "replacement": "NULL;",
       "test": {

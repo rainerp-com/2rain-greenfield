@@ -1,3 +1,4 @@
+import { bookedStockRefusal } from './booked-stock-refusal.js';
 import { legacyStockApproval } from './stock-accounting-approval.js';
 import {
   orderStockLinesMatch,
@@ -26,6 +27,8 @@ import {
   fulfillmentBinding,
   fulfillmentColumn,
   fulfillmentLineColumn,
+  optionalFulfillmentLineColumn,
+  storedNumber,
   fulfillmentError,
   fulfillmentOption,
   fulfillmentRelation,
@@ -288,7 +291,10 @@ class FulfillmentCapabilityExecutor implements RegisteredCapabilityOperationExec
         request,
         prepared,
         prepared.route.action,
-      );
+      ).catch((error: unknown) => {
+        // BOOKED-STOCK-1: a reservation of what a booking holds, at commit.
+        throw bookedStockRefusal(error) ?? error;
+      });
     if (
       request.readBackDefinition.sourceEntityId !==
       prepared.route.binding[actionRoles.post].entityId
@@ -464,6 +470,13 @@ class FulfillmentCapabilityExecutor implements RegisteredCapabilityOperationExec
                 quantityDelta: kind === 'initial' ? `-${quantity}` : quantity,
                 reversalOfMovementId: value('reversal_of_movement_id') as
                   string | null,
+                ...((number) =>
+                  number === null ? {} : { trackingNumber: number })(
+                  storedNumber(
+                    row,
+                    optionalFulfillmentLineColumn(binding, 'tracking_number'),
+                  ),
+                ),
               };
             }),
           };

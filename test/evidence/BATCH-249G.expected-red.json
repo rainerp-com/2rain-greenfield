@@ -91,8 +91,8 @@
       "name": "b249g-ai-employee-decisions-stay-live",
       "claim": "An AI employee's decisions are never grouped: each reads its off switch and the person's grants live, one by one (grouped, the shared-read guard refuses the AI's writes and the off-switch proofs fail).",
       "file": "packages/postgres-provider/src/current-policy.ts",
-      "original": "      agent || lockedClient || this.grantCeiling",
-      "replacement": "      lockedClient || this.grantCeiling",
+      "original": "      agent || standing || lockedClient || this.grantCeiling",
+      "replacement": "      standing || lockedClient || this.grantCeiling",
       "test": {
         "files": ["test/postgres/ai-employee.test.ts"]
       },

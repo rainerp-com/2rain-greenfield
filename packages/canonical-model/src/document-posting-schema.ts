@@ -24,6 +24,8 @@ export const STOCK_PRICED_RECEIVE_BINDING_VERSION = 'documentStock/v5' as const;
 export const STOCK_TRANSFER_BINDING_VERSION = 'documentStock/v6' as const;
 /** RETURN-PART-1: a return with its own lines puts back part of an issue. */
 export const STOCK_PART_RETURN_BINDING_VERSION = 'documentStock/v7' as const;
+/** SUPPLIER-CREDIT-1: a return sends part of a priced arrival back. */
+export const STOCK_SEND_BACK_BINDING_VERSION = 'documentStock/v8' as const;
 
 const id = z
   .string()
@@ -57,7 +59,13 @@ const stockTransfer = z.strictObject({
   effect: z.literal('transfer'),
   costing: z.literal('quantityOnly'),
   header: z.strictObject({ entity: id }),
-  roles: z.strictObject({ item: id, location: id, outLocation: id }),
+  roles: z.strictObject({
+    item: id,
+    location: id,
+    outLocation: id,
+    /** LOT-SERIAL-2: the unit's own number, a text field of the unit. */
+    trackingNumber: id.optional(),
+  }),
   options: z.strictObject({}),
   custody: z.strictObject({ slotId: id, out: id, back: id }),
 });
@@ -129,6 +137,37 @@ export const DocumentPostingBinding = z.union([
       /** The return line's required link to the line it puts back. */
       originalLine: id,
       quantity: id,
+      /** RETURN-PART-2: the return line's optional link to another place, one
+       * whose stock is not offered. Empty: where it was taken from. */
+      place: id.optional(),
+    }),
+  }),
+  // SUPPLIER-CREDIT-1: goods go back out of a priced arrival, line by line, in
+  // the line shape of a part return. Item, place, unit, company, cost record and
+  // cost come from the arrival's own movement; the return states no cost.
+  documentPosting.extend({
+    bindingVersion: z.literal(STOCK_SEND_BACK_BINDING_VERSION),
+    effect: z.literal('sendBack'),
+    costing: z.literal('actual'),
+    receiveOperation: id,
+    lines: z.strictObject({
+      entity: id,
+      relation: id,
+      originalLine: id,
+      quantity: id,
+    }),
+  }),
+  // Goods of a billed return come in again, in the same shape.
+  documentPosting.extend({
+    bindingVersion: z.literal(STOCK_SEND_BACK_BINDING_VERSION),
+    effect: z.literal('takeBack'),
+    costing: z.literal('actual'),
+    sendBackOperation: id,
+    lines: z.strictObject({
+      entity: id,
+      relation: id,
+      originalLine: id,
+      quantity: id,
     }),
   }),
   // A fresh inflow is independent of any prior issue. Quantity-only is
@@ -146,7 +185,9 @@ export const DocumentPostingBinding = z.union([
     costing: z.literal('actual'),
     roles: roleMap.refine(
       (roles) =>
-        Object.keys(roles).length === 8 &&
+        // LOT-SERIAL-2: the line's lot or serial number is the one optional role.
+        Object.keys(roles).length ===
+          (Object.hasOwn(roles, 'trackingNumber') ? 9 : 8) &&
         [
           'effectiveAt',
           'quantity',

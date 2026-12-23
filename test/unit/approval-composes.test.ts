@@ -10,6 +10,7 @@
  *
  * A repair order and a customer return are test cases only (rule 17).
  */
+import { withoutLineNumbers } from '../helpers/without-line-numbers.js';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import test from 'node:test';
@@ -253,7 +254,7 @@ test('two owner-built records with a staff approval take stock and compile, in e
     null,
   );
   assert.ok(
-    postingOperationReaderFloors(a).includes(
+    postingOperationReaderFloors(withoutLineNumbers(a)).includes(
       LINE_STOCK_TAKE_IN_OPERATION_READER,
     ),
   );

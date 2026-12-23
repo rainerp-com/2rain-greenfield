@@ -33,10 +33,15 @@ import {
   type TimePriceUnit,
 } from '../../packages/customization/src/index.js';
 import {
+  EACH_PERIOD_WORDS,
   PRICE_LENGTH_WORDS,
   PRICING_WINDOW_WORDS,
 } from '../../packages/customization/src/pricing-window-words.js';
-import { quoteBillingService } from '../../packages/domain/src/billing/quote.js';
+import {
+  quoteBillingCycle,
+  quoteBillingService,
+} from '../../packages/domain/src/billing/quote.js';
+import { owedThrough } from '../../packages/domain/src/billing/running-total.js';
 import { ratePrices } from '../../packages/postgres-provider/src/rate-prices.js';
 import {
   priceRuleExample,
@@ -58,6 +63,9 @@ const draftedPlan = (values: Values) => {
     name: 'Time rates',
     unit: unit!,
     also,
+    // Month by month: the rules approved before RATE-START-1 and still a
+    // choice. One continuous stretch is in rate-start.test.ts.
+    eachPeriod: true,
     schedule: 'end',
     currency: 'CAD',
   });
@@ -169,6 +177,8 @@ function charge(length: number, on: Hire = {}) {
   });
   const total = quote.lines[0]!.entitlementCents;
   return {
+    plan,
+    quote,
     total,
     words: timeChargeWords(plan as never, quote.timeWindows!, {
       before,
@@ -393,7 +403,8 @@ test('with a month price each month is priced on its own, and the words say so',
     '190000',
   );
   // The owner's four prices: no length of 1 to 120 days costs more than its
-  // cheapest combination, from months of 28, 30 and 31 days.
+  // cheapest combination, from these three starts (from 20 February 39 days
+  // cost 200.00 more: a short month followed by some days).
   // None of these stretches crosses a clock change.
   for (const from of [
     FROM_MAY,
@@ -562,6 +573,15 @@ test('a rule with several prices is one plan that the worker rebuilds whole', ()
     draftPriceRule(first.authored, rule()),
   );
   assert.ok(matchesPriceRule(first.authored, several.patch));
+  assert.ok(
+    matchesPriceRule(
+      first.authored,
+      stored(
+        first.authored,
+        draftPriceRule(first.authored, rule({ eachPeriod: true })),
+      ).patch,
+    ),
+  );
   // The order of the ticks is no part of the rule.
   assert.deepEqual(
     draftPriceRule(
@@ -637,15 +657,27 @@ test('the preview says the cheapest combination is charged, with an example the 
     /3 weeks: monthly rate 1,000\.00, cheaper than 3 x 400\.00\./u,
   );
   assert.match(words, /publish all its prices together/u);
-  assert.ok(words.includes(PRICING_WINDOW_WORDS.month), words);
+  // The example is worked out in the window the rule has.
+  assert.match(
+    priceRuleExample(rule({ eachPeriod: true })).join(' '),
+    /3 weeks: monthly rate 1,000\.00, cheaper than 3 x 400\.00\./u,
+  );
+  assert.ok(words.includes(PRICING_WINDOW_WORDS.serviceTerm), words);
+  assert.ok(!words.includes(PRICING_WINDOW_WORDS.month), words);
   assert.ok(words.includes(PRICE_LENGTH_WORDS), words);
+  const months = priceRuleSentences(
+    first.authored,
+    rule({ eachPeriod: true }),
+  ).join('\n');
+  assert.ok(months.includes(PRICING_WINDOW_WORDS.month), months);
+  assert.ok(months.includes(EACH_PERIOD_WORDS), months);
   assert.match(
     words,
     /The same words are written into “Item” on each line of the Visit invoice\./u,
   );
   const weeks = priceRuleSentences(
     first.authored,
-    rule({ also: ['day', 'week'] }),
+    rule({ also: ['day', 'week'], eachPeriod: true }),
   ).join('\n');
   assert.ok(weeks.includes(PRICING_WINDOW_WORDS.fourWeek), weeks);
   assert.ok(!weeks.includes(PRICING_WINDOW_WORDS.month), weeks);
@@ -653,13 +685,15 @@ test('the preview says the cheapest combination is charged, with an example the 
 });
 
 test('the approver and the assistant read the same words about the pricing window', () => {
-  for (const [also, window] of [
-    [['day', 'week', 'month'], 'month'],
-    [['day', 'week'], 'fourWeek'],
+  for (const [also, window, eachPeriod] of [
+    [['day', 'week', 'month'], 'month', true],
+    [['day', 'week'], 'fourWeek', true],
+    [['day', 'week', 'month'], 'serviceTerm', false],
+    [['day', 'week'], 'serviceTerm', false],
   ] as const) {
     const change = stored(
       first.authored,
-      draftPriceRule(first.authored, rule({ also })),
+      draftPriceRule(first.authored, rule({ also, eachPeriod })),
     );
     const { text } = renderReleaseDiff({
       diff: { changes: [] },
@@ -672,11 +706,12 @@ test('the approver and the assistant read the same words about the pricing windo
       `the approver does not read the pricing window: ${text}`,
     );
   }
-  assert.ok(
-    DRAFTER_KINDS.addRatePlanVersion.guidance.includes(
-      PRICING_WINDOW_WORDS.month,
-    ),
-  );
+  for (const window of ['serviceTerm', 'month'] as const)
+    assert.ok(
+      DRAFTER_KINDS.addRatePlanVersion.guidance.includes(
+        PRICING_WINDOW_WORDS[window],
+      ),
+    );
 });
 
 test('the posted ticks round-trip, and only a tick is one', () => {
@@ -686,6 +721,44 @@ test('the posted ticks round-trip, and only a tick is one', () => {
     ...Object.fromEntries(staffDesignControls(choice)),
   };
   assert.deepEqual(staffDesignChoice(form), choice);
+  const months = { ...choice, eachPeriod: true };
+  const posted = {
+    previewBase: form.previewBase,
+    ...Object.fromEntries(staffDesignControls(months)),
+  };
+  assert.deepEqual(staffDesignChoice(posted), months);
+  assert.equal(staffDesignChoice({ ...form, designEachPeriod: 'yes' }), null);
   assert.equal(staffDesignChoice({ ...form, designAlso_week: 'on' }), null);
   assert.equal(staffDesignChoice({ ...form, designAlso_year: '1' }), null);
+});
+
+test('BATCH-255: a total through an earlier day is the same amount, without the searches behind its reasons', () => {
+  const { plan, quote } = charge(38 * DAY);
+  const { evidence } = quote.inputs;
+  const through = (days: number) =>
+    new Date(Date.parse(evidence.anchor) + days * DAY).toISOString();
+  const { componentId, occurrence } = quote.lines[0]!;
+  const owed = owedThrough(plan as never, evidence);
+  for (const [days, cents] of [
+    [7, '40000'],
+    [14, '80000'],
+    [21, '100000'],
+    [28, '100000'],
+  ] as const) {
+    const whole = quoteBillingCycle(plan as never, evidence, through(days));
+    const amounts = quoteBillingCycle(
+      plan as never,
+      evidence,
+      through(days),
+      false,
+    );
+    assert.ok(whole.timeWindows?.length);
+    assert.equal(amounts.timeWindows, undefined);
+    assert.deepEqual(amounts.lines, whole.lines);
+    assert.equal(amounts.resultDigest, whole.resultDigest);
+    assert.equal(
+      owed(componentId, occurrence, Date.parse(through(days))),
+      BigInt(cents),
+    );
+  }
 });

@@ -51,7 +51,7 @@ export function timeline(
 }
 // A cursor is exact cumulative active milliseconds. The same cursor can be reached
 // by different covers, including fractional elapsed positions across a DST day.
-function advance(
+export function advance(
   segments: readonly Segment[],
   pos: Fraction,
   period: BillingPeriod,
@@ -67,6 +67,64 @@ function advance(
     if (!remaining.n) break;
   }
   return { pos, fraction: size.minus(remaining).over(size) };
+}
+/** The charged days of a continuous window (`serviceTerm`), and how long a
+ * month is that begins at a cursor: a pricing window of its own has one
+ * length, here it is the month of the date the cursor's charged day began. */
+export interface ContinuousMonths {
+  /** The charged day a cursor is in, from 0. Two pauses of half a day are one
+   * charged day less, so whole days always lead to whole days. */
+  dayAt(pos: Fraction): number;
+  monthAt(pos: Fraction): number;
+}
+export type MonthDays = number | ContinuousMonths;
+export function continuousMonths(
+  calendar: BillingCalendar,
+  endDay: number,
+  spans: readonly Span[],
+): ContinuousMonths {
+  // Each active local day: its active milliseconds and the charged days
+  // before it, both cumulative.
+  const days: {
+    from: number;
+    end: number;
+    before: Fraction;
+    length: number;
+  }[] = [];
+  /** The local day on which each charged day begins. */
+  const dates: number[] = [];
+  let before = zero;
+  for (let day = 0, end = 0; day < endDay; day++) {
+    const start = calendar.day(day),
+      next = calendar.day(day + 1),
+      active = covered(spans, start, next);
+    if (!active) continue;
+    const length = next - start;
+    days.push({ from: end, end: (end += active), before, length });
+    before = before.plus(integer(active).over(integer(length)));
+    while (integer(dates.length).compare(before) < 0) dates.push(day);
+  }
+  const dayAt = (pos: Fraction) => {
+    const at = Number(pos.n / pos.d);
+    let low = 0,
+      high = days.length - 1;
+    // The first day that ends after the cursor.
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (days[middle]!.end > at) high = middle;
+      else low = middle + 1;
+    }
+    const day = days[low]!;
+    if (day.before.d === 1n && at < day.end) {
+      // A charged day that begins with the local day, the usual case.
+      return Number(day.before.n);
+    }
+    const charged = day.before.plus(
+      pos.minus(integer(day.from)).over(integer(day.length)),
+    );
+    return Math.min(Number(charged.n / charged.d), dates.length - 1);
+  };
+  return { dayAt, monthAt: (pos) => calendar.monthLength(dates[dayAt(pos)]!) };
 }
 interface Path {
   price: Fraction;
@@ -101,10 +159,22 @@ function prorates(
   return shortest && component.partialTime === 'prorateShortestTail';
 }
 
+/** The size of a block of `period` that begins at a cursor, in its measure. */
+function sizeOf(period: BillingPeriod, monthDays: MonthDays) {
+  if (period === 'month' && typeof monthDays !== 'number')
+    return (pos: Fraction) => integer(monthDays.monthAt(pos));
+  const size = integer(
+    period === 'hour'
+      ? 1
+      : periodDays(period, typeof monthDays === 'number' ? monthDays : 0),
+  );
+  return () => size;
+}
+
 function offersOf(
   component: TimeComponent,
   values: Readonly<Record<string, string>>,
-  monthDays: number,
+  monthDays: MonthDays,
 ) {
   return descending.flatMap((period, i) => {
     const ref = component.rates[period];
@@ -114,9 +184,7 @@ function offersOf(
             period,
             i,
             rate: decimal(values[ref]!),
-            size: integer(
-              period === 'hour' ? 1 : periodDays(period, monthDays),
-            ),
+            size: sizeOf(period, monthDays),
           },
         ]
       : [];
@@ -128,7 +196,7 @@ function offersOf(
  * order, so per-billed-period allowances read the same shape. */
 export function priceCover(
   segments: readonly Segment[],
-  monthDays: number,
+  monthDays: MonthDays,
   component: TimeComponent,
   values: Readonly<Record<string, string>>,
   budget: Budget,
@@ -139,6 +207,8 @@ export function priceCover(
     case 'prorate':
       return prorateCover(segments, monthDays, component, values, budget);
     default:
+      if (typeof monthDays !== 'number')
+        return continuousCover(segments, monthDays, component, values, budget);
       return bestCover(segments, monthDays, component, values, budget);
   }
 }
@@ -172,7 +242,7 @@ function fill(
   while (pos.compare(end) < 0) {
     if (--budget.remaining < 0)
       throw new Error('Billing cover state limit exceeded');
-    const next = advance(segments, pos, offer.period, offer.size);
+    const next = advance(segments, pos, offer.period, offer.size(pos));
     const whole = next.fraction.compare(one) === 0;
     if (!whole && !tail) break;
     const charged =
@@ -196,7 +266,7 @@ function fill(
  * them (1 week + 6 days at 100/20 costs 200, not 220). */
 function ladderCover(
   segments: readonly Segment[],
-  monthDays: number,
+  monthDays: MonthDays,
   component: TimeComponent,
   values: Readonly<Record<string, string>>,
   budget: Budget,
@@ -216,7 +286,12 @@ function ladderCover(
     if (last || head.pos.compare(end) === 0) return head;
     const rest = tier(i + 1, head.pos);
     if (capped && rest.price.compare(offer.rate) > 0) {
-      const next = advance(segments, head.pos, offer.period, offer.size);
+      const next = advance(
+        segments,
+        head.pos,
+        offer.period,
+        offer.size(head.pos),
+      );
       return {
         price: head.price.plus(offer.rate),
         blocks: [
@@ -238,7 +313,7 @@ function ladderCover(
  * or 20 a day costs 10/7 x 100 = 142.86; three days costs 3 x 20 = 60. */
 function prorateCover(
   segments: readonly Segment[],
-  monthDays: number,
+  monthDays: MonthDays,
   component: TimeComponent,
   values: Readonly<Record<string, string>>,
   budget: Budget,
@@ -248,7 +323,9 @@ function prorateCover(
   const reached =
     offers.find(
       (o) =>
-        advance(segments, zero, o.period, o.size).fraction.compare(one) === 0,
+        advance(segments, zero, o.period, o.size(zero)).fraction.compare(
+          one,
+        ) === 0,
     ) ?? offers.at(-1)!;
   const { price, blocks } = fill(
     segments,
@@ -289,7 +366,7 @@ export function bestCover(
       throw new Error('Billing cover state limit exceeded');
     let best: Path | undefined;
     for (const offer of offers) {
-      const next = advance(segments, pos, offer.period, offer.size);
+      const next = advance(segments, pos, offer.period, offer.size(pos));
       const price = prorates(component, offer.period, offer === offers.at(-1))
         ? offer.rate.times(next.fraction)
         : offer.rate;
@@ -314,10 +391,158 @@ export function bestCover(
   return { price: winner.price, blocks };
 }
 
+interface Reach {
+  readonly pos: Fraction;
+  readonly price: Fraction;
+  readonly count: number;
+  readonly counts: readonly number[];
+  readonly block: CoverBlock | null;
+  readonly from: Reach | null;
+}
+/** The order of ADR-0083 step 3: price, fewer blocks, longer blocks. */
+function order(a: Reach, b: Reach) {
+  const cost = a.price.compare(b.price) || a.count - b.count;
+  if (cost) return cost;
+  for (let i = 0; i < a.counts.length; i++)
+    if (a.counts[i] !== b.counts[i]) return b.counts[i]! - a.counts[i]!;
+  return 0;
+}
+/** The most started hours a cheapest cover needs. As many as cost a day are
+ * replaced by one day at the end, which reaches as far and is the better
+ * order too, so the best cover never has them. Only while they fit in the
+ * shortest day of the time: dearer days are for the search itself. */
+function mostHours(
+  segments: readonly Segment[],
+  component: TimeComponent,
+  values: Readonly<Record<string, string>>,
+) {
+  const { hour, day } = component.rates;
+  if (!hour || !day) return Infinity;
+  const [price, whole] = [decimal(values[hour]!), decimal(values[day]!)];
+  const shortest = segments
+    .map((s) => s.dayLength)
+    .reduce((a, b) => a.min(b))
+    .over(integer(hourMs));
+  for (let count = 1; integer(count).compare(shortest) <= 0; count++)
+    if (price.times(integer(count)).compare(whole) >= 0) return count - 1;
+  return Infinity;
+}
+/**
+ * The least cover of one continuous window (`serviceTerm`), however long. It
+ * walks the charged days forward. Of two ways to stand on the same charged
+ * day, the one that is further and costs no more can take the same blocks as
+ * the other and ends no earlier: hours, days and weeks keep their order, and
+ * so do months, whose length is that of the day they begin on. So only the
+ * ways that are further or cheaper go on. All the hours of a way
+ * (`mostHours`) fit in one day, so none of them carries it over midnight and
+ * into a month of another length.
+ */
+export function continuousCover(
+  segments: readonly Segment[],
+  months: ContinuousMonths,
+  component: TimeComponent,
+  values: Readonly<Record<string, string>>,
+  budget: Budget,
+  /** Told every place a way gets to and its cost until there. A way that is
+   * left out ends no later than another and costs no less. */
+  onWay?: (pos: Fraction, price: Fraction) => void,
+) {
+  const end = segments.at(-1)?.end ?? zero;
+  const offers = offersOf(component, values, months);
+  const days = new Map<number, Reach[]>();
+  const start: Reach = {
+    pos: zero,
+    price: zero,
+    count: 0,
+    counts: descending.map(() => 0),
+    block: null,
+    from: null,
+  };
+  if (!end.n) return { price: zero, blocks: [] };
+  const hours = component.rates.hour !== undefined;
+  // A block charged for the part used is not the same for both ways.
+  const sameOnly =
+    hours &&
+    offers.some((o) => prorates(component, o.period, o === offers.at(-1)));
+  const hourMost = sameOnly ? Infinity : mostHours(segments, component, values);
+  days.set(0, [start]);
+  const last = months.dayAt(end);
+  let finished: Reach | null = null;
+  for (let day = 0; day <= last; day++) {
+    // Further ways cost more, nearest first: a started hour can stay within
+    // the day and joins those still open.
+    const open = days.get(day) ?? [];
+    for (let at = open.shift(); at; at = open.shift()) {
+      if (--budget.remaining < 0)
+        throw new Error('Billing cover state limit exceeded');
+      for (const offer of offers) {
+        if (offer.period === 'hour' && at.counts[offer.i]! >= hourMost)
+          continue;
+        const next = advance(
+          segments,
+          at.pos,
+          offer.period,
+          offer.size(at.pos),
+        );
+        const price = prorates(component, offer.period, offer === offers.at(-1))
+          ? offer.rate.times(next.fraction)
+          : offer.rate;
+        const total = at.price.plus(price);
+        onWay?.(next.pos, total);
+        const finishes = next.pos.compare(end) === 0;
+        const to = finishes ? -1 : months.dayAt(next.pos);
+        let others = days.get(to);
+        if (!others) days.set(to, (others = []));
+        // The nearest way that is as far or further: the cheapest of those.
+        let k = 0;
+        for (let high = others.length; k < high;) {
+          const middle = (k + high) >> 1;
+          if (others[middle]!.pos.compare(next.pos) < 0) k = middle + 1;
+          else high = middle;
+        }
+        const same = others[k]?.pos.compare(next.pos) === 0;
+        const ahead = finishes
+          ? finished
+          : sameOnly && !same
+            ? null
+            : others[k];
+        // Most ways are dearer than one already found: no way is made of them.
+        if (ahead && ahead.price.compare(total) < 0) continue;
+        const counts = [...at.counts];
+        counts[offer.i] = counts[offer.i]! + 1;
+        const reach: Reach = {
+          pos: next.pos,
+          price: total,
+          count: at.count + 1,
+          counts,
+          block: { period: offer.period, covered: next.fraction, price },
+          from: at,
+        };
+        if (ahead && order(ahead, reach) <= 0) continue;
+        if (finishes) {
+          finished = reach;
+          continue;
+        }
+        let first = k;
+        while (!sameOnly && first && order(others[first - 1]!, reach) >= 0)
+          first--;
+        others.splice(first, k - first + (same ? 1 : 0), reach);
+      }
+    }
+    days.delete(day);
+  }
+  // The last block of some way always reaches the end.
+  const winner: Reach = finished!;
+  const blocks: CoverBlock[] = [];
+  for (let r: Reach | null = winner; r?.block; r = r.from) blocks.push(r.block);
+  return { price: winner.price, blocks: blocks.reverse() };
+}
+
+/** `endDay` null: a continuous window, which any minimum duration fits. */
 export function durationFloor(
   calendar: BillingCalendar,
   day: number,
-  endDay: number,
+  endDay: number | null,
   monthDays: number,
   component: TimeComponent,
   values: Readonly<Record<string, string>>,
@@ -333,14 +558,19 @@ export function durationFloor(
       duration.period === 'hour'
         ? start + duration.count * hourMs
         : calendar.day(
-            day + periodDays(duration.period, monthDays) * duration.count,
+            endDay === null && duration.period === 'month'
+              ? calendar.monthDay(duration.count)
+              : day + periodDays(duration.period, monthDays) * duration.count,
           );
-    if (end > calendar.day(endDay))
+    if (endDay !== null && end > calendar.day(endDay))
       throw new Error('Minimum duration exceeds the pricing window');
+    const span = [{ start, end }];
+    let through = endDay ?? day;
+    if (endDay === null) while (calendar.day(through) < end) through++;
     floor = floor.max(
       priceCover(
-        timeline(calendar, day, endDay, [{ start, end }]),
-        monthDays,
+        timeline(calendar, day, through, span),
+        endDay === null ? continuousMonths(calendar, through, span) : monthDays,
         component,
         values,
         budget,

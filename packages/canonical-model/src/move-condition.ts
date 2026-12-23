@@ -18,10 +18,10 @@ import { z } from 'zod';
 
 /** A lower runtime would let a refused move through. Operation family; next
  * above the base's top, renumbered at merge. */
-export const MOVE_CONDITION_OPERATION_READER = 147;
+export const MOVE_CONDITION_OPERATION_READER = 161;
 /** GREEN-TAG-1: the three conditions on the record's own lines, parts and
  * clocks; a runtime that cannot read them refuses the catalog. */
-export const OWN_WORK_CONDITION_OPERATION_READER = 149;
+export const OWN_WORK_CONDITION_OPERATION_READER = 163;
 
 // The language schemas import this file, so it declares its own ID shape.
 const id = z

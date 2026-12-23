@@ -32,6 +32,9 @@ function ids(namespace: string) {
       // its own or the company's percentage of its reorder-up-to level
       // (CATALOG-EXTRAS).
       inventoryPolicy: `${namespace}:field.item_inventory_policy`,
+      // LOT-SERIAL-1 (ADR-0016 v2): how the item's stock carries a tracking
+      // number -- not at all, per batch (a lot), or per unit (quantity one).
+      tracking: `${namespace}:field.item_tracking`,
       // What the planner reads (BOM-6a): calendar days from ordering to
       // receiving, and the party record id a buy is drafted to first.
       leadTimeDays: `${namespace}:field.item_lead_time_days`,
@@ -77,6 +80,9 @@ function ids(namespace: string) {
       reorderCompany: `${namespace}:option.item_reorder_rule_company`,
       reorderManual: `${namespace}:option.item_reorder_rule_manual`,
       stocked: `${namespace}:option.item_inventory_policy_stocked`,
+      trackingNone: `${namespace}:option.item_tracking_none`,
+      trackingBatch: `${namespace}:option.item_tracking_batch`,
+      trackingUnit: `${namespace}:option.item_tracking_unit`,
     },
     packageId: `${namespace}:package.catalog`,
     relationIds: {
@@ -183,7 +189,11 @@ export function catalogModuleDefinition(
           fieldIds.standardCostEur,
         ]
       : []),
-    ...withExtras([fieldIds.inventoryPolicy, fieldIds.reorderRule]),
+    ...withExtras([
+      fieldIds.inventoryPolicy,
+      fieldIds.reorderRule,
+      fieldIds.tracking,
+    ]),
   ];
   // Everything the planner needs of an item in one read: its levels, its
   // rule, its lead time and its preferred supplier (BOM-6a). A list of its
@@ -436,6 +446,21 @@ export function catalogModuleDefinition(
             [optionIds.nonStocked, 'Non-stocked'],
           ],
           optionIds.stocked,
+        ),
+        // LOT-SERIAL-1: the posting kernel reads this under the item lock and
+        // requires (batch, unit) or refuses (none) a tracking number on every
+        // movement of the item. Unset reads as not tracked.
+        enumField(
+          entityIds.item,
+          fieldIds.tracking,
+          'Tracking',
+          175,
+          [
+            [optionIds.trackingNone, 'Not tracked'],
+            [optionIds.trackingBatch, 'By batch'],
+            [optionIds.trackingUnit, 'By unit'],
+          ],
+          optionIds.trackingNone,
         ),
         // Manual keeps the item's own reorder point; the company rule takes
         // the company's percentage of its reorder-up-to level instead, worked

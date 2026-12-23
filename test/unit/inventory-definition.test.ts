@@ -125,6 +125,8 @@ test('INVENTORY-PARITY: the standalone kernel harness keeps the module it has al
     `${ns}:field.stock_count_count_type`,
     `${ns}:field.stock_count_counting_mode`,
     `${ns}:field.stock_count_line_physical_quantity`,
+    // LOT-SERIAL-2: the number each count line speaks for.
+    `${ns}:field.stock_count_line_tracking_number`,
   ]);
 });
 
@@ -322,10 +324,10 @@ test('X9 compiles a quantity-only issue with its required cost link on either sc
       PROJECTION_FAMILY_IDS.operationCatalog,
     );
     if (name === 'custom_material_slip') {
-      // Pin the composed fixture (re-pinned at TRAIN-10: the draft gained its reversal date; at batch-244: the comparative statements and the three company Tasks; at batch-245: STOCK-ACCOUNT-SETUP-1's stock setup task, the recognition and bank Tasks; at batch-246: the reservation's held-for record and line; at batch-247A: ACCOUNTING-WIRING-1/2's bank Complete Task confirmation, review reference and page inputs, the Match description and the optional intercompany post preview code; at batch-247: the four fixed-asset Tasks; at batch-253: the stock setup task's description).
+      // Pin the composed fixture (re-pinned at TRAIN-10: the draft gained its reversal date; at batch-244: the comparative statements and the three company Tasks; at batch-245: STOCK-ACCOUNT-SETUP-1's stock setup task, the recognition and bank Tasks; at batch-246: the reservation's held-for record and line; at batch-247A: ACCOUNTING-WIRING-1/2's bank Complete Task confirmation, review reference and page inputs, the Match description and the optional intercompany post preview code; at batch-247: the four fixed-asset Tasks; at batch-253: the stock setup task's description; at LOT-SERIAL-2: the tracking member on item, movement and every stock line, and the number inputs of the Tasks; at SUPPLIER-CREDIT-1: the sentences of Put account and Set up chart; at batch-257: the numbers of LOT-SERIAL-2's two readers, 154 and 155).
       assert.equal(
         result.releaseRoot,
-        '9bfcf7187eb0ca4c15a8f9c203ae71d1783088020e505fed719f72b4491490bf',
+        '42512b27882bfca4958fdd11294fa1054f8fe79fc8154e61b47356c474283f05',
       );
     }
     const issued = operations.operations.find(

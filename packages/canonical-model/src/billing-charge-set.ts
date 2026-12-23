@@ -1,8 +1,20 @@
-import type { BillingPlan } from './billing.js';
+import { hasBillingPriceReached, type BillingPlan } from './billing.js';
 import {
   BillingReviewRefusal,
   type BillingQuoteEvidence,
 } from './billing-evidence.js';
+import {
+  coverOf,
+  coverSpans,
+  daysWithin,
+  periodKind,
+  runningCover,
+  spansMeet,
+  uncovered,
+  type BillingCover,
+  type OwedThrough,
+  type Span,
+} from './billing-cover.js';
 import { canonicalizeAndHash } from './canonicalize.js';
 
 const digest = (v: unknown) => canonicalizeAndHash(v).contentHash;
@@ -40,9 +52,20 @@ export interface BillingSourceFence {
    * own counter, so a return or a corrected pickup moves it without moving
    * the billed record's revision. The agreed interval's is the revision. */
   readonly cursor: string;
+  /** The quantity its charges were worked out for: kept with a line, never
+   * compared here (a changed quantity has moved the revision). */
+  readonly quantity?: string | undefined;
   /** For a billed line: its parent (G1 note b: the record ID AND revision). */
   readonly parent?:
     { readonly recordId: string; readonly revision: number } | undefined;
+  /** RATE-START-1: on a drafted time line of a continuous window, the opening
+   * of the pinned prices it was charged at. Kept with the line, never
+   * compared: a line does not go stale by it. */
+  readonly pricedAt?: string | undefined;
+  /** BILL-AT-CAP-1: on a drafted time line of a rule that also bills once its
+   * price is reached. Its periods are shorter than those of the same rule
+   * without that. Kept with the line, never compared. */
+  readonly reached?: true | undefined;
 }
 
 export interface BillingCoverageLine {
@@ -53,6 +76,9 @@ export interface BillingCoverageLine {
   readonly occurrence: string;
   readonly periodStart: string;
   readonly periodEnd: string;
+  /** The days the amount is for (`billing-cover.ts`), never the dates printed
+   * above; null on a line stored before they were kept. */
+  readonly covers: BillingCover | null;
   readonly cents: string;
   readonly issued: boolean;
   readonly released: boolean;
@@ -157,6 +183,13 @@ export function coverageEvidence(
     )
       periodStart = set.cycleEnd;
   }
+  // Time already billed keeps its prices when the first charged moment is
+  // corrected (ADR-0083: under the original rates). An issued line decides; a
+  // draft that is still current was charged at the same prices.
+  const pricedAt = (
+    live.find((l) => l.issued && l.fence.pricedAt) ??
+    live.find((l) => l.fence.pricedAt)
+  )?.fence.pricedAt;
   const cents = new Map<string, bigint>();
   for (const line of live) {
     const k = key(line.componentId, line.occurrence);
@@ -180,11 +213,13 @@ export function coverageEvidence(
     stale: stale.map((line) => line.lineId).sort(),
     termPins,
     customerId,
+    ...(pricedAt && { pricedAt }),
   });
   return {
     periodStart,
     allocations,
     termPins,
+    pricedAt,
     stale: stale.map((line) => line.lineId).sort(),
     revision: coverage.revision,
     digest: stateDigest,
@@ -221,6 +256,8 @@ export interface BillingChargeLine {
   /** The incremental period: from the end already covered by live lines. */
   readonly periodStart: string;
   readonly periodEnd: string;
+  /** The days the amount is for. */
+  readonly covers: BillingCover;
   readonly cents: string;
   readonly currency: string;
   readonly taxClassification: string;
@@ -251,14 +288,20 @@ export type BillingChargeSet =
  * the positive differences only: a negative difference is a credit (s4a),
  * never a negative line, so it refuses the whole Generate and stays visible.
  * Nothing positive and no closed cycle means nothing is written.
+ * BILL-AT-CAP-1: `overBilled` says the review states itself how much too much
+ * is billed. That is shown and nothing is refused, so other charges go on.
  */
 export function chargeSetOf(
   lines: readonly BillingQuoteLine[],
   closedCycle: boolean,
   coverage: BillingCoverage,
   current: BillingSourceFence,
+  service: { readonly start: string; readonly owed: OwedThrough },
+  overBilled = false,
 ): BillingChargeSet {
-  const negative = lines.filter((line) => BigInt(line.differenceCents) < 0n);
+  const negative = overBilled
+    ? []
+    : lines.filter((line) => BigInt(line.differenceCents) < 0n);
   if (negative.length)
     return {
       status: 'refused',
@@ -279,21 +322,47 @@ export function chargeSetOf(
         entry.componentId === line.componentId &&
         entry.occurrence === line.occurrence,
     );
-    // An occurrence is rated cumulatively from its own start, so a period
-    // released before the line's own period is a gap too.
-    const gaps = uncovered(
-      Math.min(
-        Date.parse(line.servicePeriodStart),
-        ...prior.map((entry) => Date.parse(entry.periodStart)),
-      ),
-      Date.parse(line.servicePeriodEnd),
-      prior,
-    );
+    const reviewed = Date.parse(line.servicePeriodStart),
+      to = Date.parse(line.servicePeriodEnd);
+    // Time is one running total from the service start, so any day since then
+    // that no live line covers is a gap, also before the earliest live line
+    // (a voided first week). A fee or a meter is for its own period alone.
+    const running = periodKind(line.occurrence) === 'time';
+    const from = running
+      ? Date.parse(service.start)
+      : Math.min(
+          reviewed,
+          ...prior.map((entry) => Date.parse(entry.periodStart)),
+        );
+    const cover = running
+      ? runningCover({
+          from,
+          reviewed,
+          to,
+          live: prior.map((entry) => ({
+            spans: coverSpans(entry),
+            cents: BigInt(entry.cents),
+          })),
+          difference: BigInt(line.differenceCents),
+          owed: (through) =>
+            service.owed(line.componentId, line.occurrence, through),
+        })
+      : { exact: false, spans: [[reviewed, to] as const] };
+    const printed = () =>
+      uncovered(
+        from,
+        to,
+        prior.map((entry): Span => [
+          Date.parse(entry.periodStart),
+          Date.parse(entry.periodEnd),
+        ]),
+      );
     // The difference fills the periods no live line covers: a new period,
     // or a released one (void, withdrawn) re-billed under its OWN label,
     // never the next period's (design read finding 8). With no uncovered
     // period it corrects covered ones: a supplement of the issued documents
     // among them (ADR-0083); on drafts only, it simply joins the draft.
+    const gaps = cover.exact ? cover.spans : printed();
     const first = gaps[0],
       last = gaps.at(-1);
     if (!first || !last)
@@ -306,12 +375,13 @@ export function chargeSetOf(
         ? new Date(first[0]).toISOString()
         : line.servicePeriodStart,
       periodEnd: last ? new Date(last[1]).toISOString() : line.servicePeriodEnd,
+      covers: coverOf(cover.spans),
       cents: line.differenceCents,
       currency: line.currency,
       taxClassification: line.taxClassification,
     });
   }
-  if (!drafted.length && !closedCycle && !stale.length)
+  if (!drafted.length && (!closedCycle || overBilled) && !stale.length)
     return { status: 'nothingDue' };
   return {
     status: 'draft',
@@ -319,28 +389,6 @@ export function chargeSetOf(
     supplements: [...supplements].sort(),
     withdraw: stale.map((line) => line.lineId).sort(),
   };
-}
-
-/** The parts of [from, to) no live line covers, in order. */
-function uncovered(
-  from: number,
-  to: number,
-  prior: readonly BillingCoverageLine[],
-): [number, number][] {
-  const spans = prior
-    .map((entry) => [
-      Date.parse(entry.periodStart),
-      Date.parse(entry.periodEnd),
-    ])
-    .sort((a, b) => a[0]! - b[0]!);
-  const out: [number, number][] = [];
-  let at = from;
-  for (const [s, e] of spans) {
-    if (s! > at && at < to) out.push([at, Math.min(s!, to)]);
-    if (e! > at) at = e!;
-  }
-  if (at < to) out.push([at, to]);
-  return out;
 }
 
 /**
@@ -376,13 +424,133 @@ export function reusableDraft(
  * round 2: declared is not enough, a rolled back binding leaves its plan
  * declared). A replaced plan would otherwise start with no coverage and bill
  * every period again (ADR-0083: "refuse unknown coverage"). Two plans bound
- * to one record type keep their own coverage.
+ * to one record type keep their own coverage. Their charges are read and
+ * compared by `chargesBilledAgain` (BILLING-FOLLOWUPS-1): a fee whose rule
+ * was rolled back does not stop the record's time.
  */
 export function unknownCoveragePlans(
   livePlanIds: readonly string[],
   boundPlanIds: ReadonlySet<string>,
 ): string[] {
   return [...new Set(livePlanIds)].filter((id) => !boundPlanIds.has(id)).sort();
+}
+
+/** What of a plan says which work it bills. */
+interface PlanWork {
+  readonly id: string;
+  readonly components: readonly (
+    | { readonly id: string; readonly kind: 'time' }
+    | {
+        readonly id: string;
+        readonly kind: 'fixed';
+        readonly occurrence: { readonly kind: string };
+      }
+    | {
+        readonly id: string;
+        readonly kind: 'meter';
+        readonly streamId: string;
+      }
+    | {
+        readonly id: string;
+        readonly kind: 'percentage';
+        readonly base: { readonly componentId: string };
+      }
+  )[];
+}
+
+/** A live charge of the billed record, under the plan that drafted it. */
+export interface PlanCharge {
+  readonly planId: string;
+  readonly componentId: string;
+  readonly occurrence: string;
+}
+
+/**
+ * BILLING-FOLLOWUPS-1: whether `next` bills the work a live charge of another
+ * plan already bills. It is the rule two bindings of one record type are held
+ * to when they are bound (`billedTwiceProblem`): time beside time, the same
+ * meter stream, or a fixed fee with the same component ID; a percentage
+ * follows its base. What a charge billed is read from its own stored
+ * occurrence, which never changes, because the plan that drafted it may be
+ * rolled back or its ID used again for other work. `source` is the charge's
+ * plan while Generate still drafts it; without it a meter's stream is not
+ * known, so any meter counts. An occurrence this does not know always counts.
+ */
+function billsAgain(
+  charge: Pick<PlanCharge, 'componentId' | 'occurrence'>,
+  source: PlanWork | undefined,
+  next: PlanWork,
+): boolean {
+  let parts: unknown;
+  try {
+    parts = JSON.parse(charge.occurrence);
+  } catch {
+    return true;
+  }
+  const [kind, base] = Array.isArray(parts) ? (parts as unknown[]) : [];
+  const own = source?.components.find((c) => c.id === charge.componentId);
+  switch (kind) {
+    case 'time':
+      return next.components.some((c) => c.kind === 'time');
+    case 'meter': {
+      const stream = own?.kind === 'meter' ? own.streamId : undefined;
+      return next.components.some(
+        (c) =>
+          c.kind === 'meter' && (stream === undefined || c.streamId === stream),
+      );
+    }
+    case 'fee':
+    case 'serviceStart':
+    case 'serviceEnd':
+      return next.components.some(
+        (c) => c.kind === 'fixed' && c.id === charge.componentId,
+      );
+    case 'pct': {
+      if (typeof base !== 'string') return true;
+      if (own?.kind === 'percentage')
+        return billsAgain(
+          { componentId: own.base.componentId, occurrence: base },
+          source,
+          next,
+        );
+      // The base's component is not known: any percentage of a fee counts.
+      return (
+        billsAgain({ componentId: '', occurrence: base }, undefined, next) ||
+        next.components.some(
+          (c) =>
+            c.kind === 'percentage' &&
+            next.components.some(
+              (b) => b.id === c.base.componentId && b.kind === 'fixed',
+            ),
+        )
+      );
+    }
+    default:
+      return true;
+  }
+}
+
+/**
+ * The live charges a Generate drafting `drafted` would bill
+ * again, and the drafted plans that would. Every live charge of the record
+ * is given, also those of plans it drafts: a plan ID used again for other
+ * work keeps its earlier charges, which its own review may never compare.
+ */
+export function chargesBilledAgain<Charge extends PlanCharge>(
+  charges: readonly Charge[],
+  drafted: readonly PlanWork[],
+): { readonly charges: Charge[]; readonly by: string[] } | null {
+  const again = new Set<Charge>(),
+    by = new Set<string>();
+  for (const charge of charges) {
+    const source = drafted.find((p) => p.id === charge.planId);
+    for (const next of drafted)
+      if (next.id !== charge.planId && billsAgain(charge, source, next)) {
+        again.add(charge);
+        by.add(next.id);
+      }
+  }
+  return again.size ? { charges: [...again], by: [...by].sort() } : null;
 }
 
 /**
@@ -392,7 +560,8 @@ export function unknownCoveragePlans(
  * rates something: "not due" ends before them, and an advance-only review
  * drops them. Another plan would then bill the same days again. A newer
  * version that keeps its components has none. A component ID used again for
- * another KIND of charge is not seen here: that needs the stored plan version.
+ * another KIND of charge is not seen here; `chargesBilledAgain` and
+ * `periodBilledBefore` read the kind from the charge itself.
  */
 export function unaccountedLines(
   live: readonly BillingCoverageLine[],
@@ -400,4 +569,269 @@ export function unaccountedLines(
 ): BillingCoverageLine[] {
   const rated = new Set(plan.components.map((c) => c.id));
   return live.filter((line) => !rated.has(line.componentId));
+}
+
+/** A charge of a plan, with the days its amount is for. */
+export interface PlanPeriodCharge extends PlanCharge {
+  readonly periodEnd: string;
+  readonly covers: BillingCover | null;
+  /** When a stored line was drafted and, once it is withdrawn or voided, when
+   * it was released: whether two lines ever stood at the same time. */
+  readonly suppliedAt?: string | undefined;
+  readonly releasedAt?: string | null | undefined;
+  /** The quantity it was worked out for. */
+  readonly quantity?: string | undefined;
+  /** The press that drafted a stored line. */
+  readonly pressId?: string | undefined;
+}
+
+/** What a Generate would draft under one plan. */
+export interface DueCharges {
+  readonly planId: string;
+  readonly lines: readonly Omit<PlanPeriodCharge, 'planId'>[];
+  /** The days the record runs on now, and its quantity, as the plan's review
+   * read them. */
+  readonly runs: readonly Span[];
+  readonly quantity?: string | undefined;
+  /** The presses that drafted this plan, as it is now, also without a line. */
+  readonly presses?: ReadonlySet<string> | undefined;
+}
+
+/** Whether a standing charge for days, time or a recurring fee, is one that no
+ * drafted plan bills any more. */
+export function goneForDays(
+  charge: PlanPeriodCharge,
+  drafted: readonly PlanWork[],
+): boolean {
+  const kind = periodKind(charge.occurrence);
+  if (kind === 'other' || charge.releasedAt) return false;
+  const plan = drafted.find((p) => p.id === charge.planId);
+  if (!plan) return true;
+  const own = plan.components.find((c) => c.id === charge.componentId);
+  if (own === undefined) return false;
+  return own.kind === 'percentage'
+    ? !charge.occurrence.startsWith('["pct"')
+    : own.kind === 'fixed'
+      ? kind !== 'fee' || own.occurrence.kind !== 'recurring'
+      : own.kind !== kind;
+}
+
+/**
+ * BILLING-FOLLOWUPS-1 (review B1): the live charges for days, time or a
+ * recurring fee, that no drafted plan bills any more, and that a new charge
+ * for some of the same days, of whatever kind, would bill again. A flat weekly
+ * price that replaced a daily one shares no work with it by `billsAgain`, yet
+ * would bill the week twice. A charge is gone when its plan is not drafted, or
+ * when its component is now of another kind; a component its plan no longer
+ * has is `unaccountedLines`' to refuse. A component whose own charge for days
+ * of the gone one stood while that one stood was billed beside it, so both are
+ * owed and it may go on: also when its line was withdrawn or voided since
+ * (round 2, B2), but never when it was released before the gone charge came
+ * (it was then replaced by it). One press that drafted both shows the same
+ * (round 3, N1): a fee billed in advance is always ahead of the time beside
+ * it, so the two may share no day yet, and a press may have found no time to
+ * add (`presses`). A line this Generate withdraws bills
+ * nothing any more, so it is never the gone charge.
+ *
+ * Round 3, B1: a gone charge for a day the record no longer runs on (its start
+ * or hand-over was corrected since), or for another quantity than it has now,
+ * counts for EVERY day until it is voided.
+ * The rule that drafted it may have set the amount against other days since,
+ * which is stored nowhere. So does such a standing charge of a drafted plan
+ * itself: its total now sets that amount against the days it runs on, also
+ * when nothing is left to draft. `moved` are the gone charges that share no
+ * day with what would be drafted.
+ */
+export function periodBilledBefore<Charge extends PlanPeriodCharge>(
+  stored: readonly Charge[],
+  drafted: readonly PlanWork[],
+  next: readonly DueCharges[],
+  withdrawn: (charge: Charge) => boolean = () => false,
+): {
+  readonly charges: readonly Charge[];
+  readonly moved: readonly Charge[];
+  readonly by: string;
+} | null {
+  const meet = (a: PlanPeriodCharge, b: PlanPeriodCharge) =>
+    spansMeet(coverSpans(a), coverSpans(b));
+  const stoodBeside = (line: Charge, charge: Charge) =>
+    !line.releasedAt ||
+    Date.parse(line.releasedAt) > Date.parse(charge.suppliedAt ?? '');
+  const samePress = (line: Charge, charge: Charge) =>
+    line.pressId !== undefined && line.pressId === charge.pressId;
+  /** A percentage follows its base, which is held to this itself. */
+  const forDays = (line: Pick<PlanPeriodCharge, 'occurrence'>) =>
+    periodKind(line.occurrence) !== 'other' &&
+    !line.occurrence.startsWith('["pct"');
+  const billing = next.flatMap(({ planId, lines, runs, quantity, presses }) => {
+    /** Whether the charge is still for days and a quantity the record has. */
+    const ran = (line: PlanPeriodCharge) =>
+      daysWithin(coverSpans(line), runs) &&
+      sameQuantity(line.quantity, quantity);
+    return [
+      ...lines.map((line) => ({
+        line: { ...line, planId },
+        ran,
+        presses,
+        due: true,
+      })),
+      ...stored
+        .filter(
+          (l) =>
+            l.planId === planId &&
+            !l.releasedAt &&
+            !withdrawn(l) &&
+            !goneForDays(l, drafted),
+        )
+        .map((line) => ({ line, ran, presses, due: false })),
+    ].filter(({ line }) => forDays(line));
+  });
+  const charges: Charge[] = [];
+  const moved: Charge[] = [];
+  let by: string | undefined;
+  for (const charge of stored.filter(
+    (c) => goneForDays(c, drafted) && !withdrawn(c),
+  )) {
+    const again = billing.find(
+      ({ line, ran, presses, due }) =>
+        ((due && meet(charge, line)) || !ran(charge) || (!due && !ran(line))) &&
+        !(charge.pressId !== undefined && presses?.has(charge.pressId)) &&
+        !stored.some(
+          (l) =>
+            l.planId === line.planId &&
+            l.componentId === line.componentId &&
+            periodKind(l.occurrence) === periodKind(line.occurrence) &&
+            (samePress(l, charge) ||
+              (meet(charge, l) && stoodBeside(l, charge))),
+        ),
+    );
+    if (!again) continue;
+    charges.push(charge);
+    if (!billing.some(({ line, due }) => due && meet(charge, line)))
+      moved.push(charge);
+    by ??= again.line.planId;
+  }
+  return by === undefined ? null : { charges, moved, by };
+}
+
+const sameQuantity = (a: string | undefined, b: string | undefined) =>
+  a === b || (a !== undefined && b !== undefined && Number(a) === Number(b));
+
+/** A stored charge line of the record, under the plan that drafted it. */
+export interface RecordCharge extends PlanPeriodCharge {
+  readonly lineId: string;
+  readonly documentId: string;
+  readonly suppliedAt: string;
+  readonly releasedAt: string | null;
+}
+
+/**
+ * BILLING-FOLLOWUPS-1 round 2: the ONE answer to "is any of this billed
+ * already?", asked by Generate, its preview and the charge so far. `stored` is
+ * every charge the record ever had, released ones too, under whatever plan;
+ * `drafted` the plans one Generate drafts together. Before they are reviewed
+ * it compares the work; with what they would draft (`due`) also the days.
+ */
+export function chargedBefore<Charge extends RecordCharge>(
+  stored: readonly Charge[],
+  drafted: readonly PlanWork[],
+  due?: {
+    readonly plans: readonly DueCharges[];
+    readonly withdrawn: ReadonlySet<string>;
+  },
+):
+  | {
+      readonly kind: 'work';
+      readonly charges: readonly Charge[];
+      readonly by: readonly string[];
+    }
+  | {
+      readonly kind: 'days';
+      readonly charges: readonly Charge[];
+      /** Of these, those that share no day with what would be drafted. */
+      readonly moved: readonly Charge[];
+      readonly by: readonly string[];
+    }
+  | null {
+  const again = chargesBilledAgain(
+    stored.filter((charge) => !charge.releasedAt),
+    drafted,
+  );
+  if (again)
+    return {
+      kind: 'work',
+      charges: again.charges,
+      by: again.by,
+    };
+  const before =
+    due &&
+    periodBilledBefore(stored, drafted, due.plans, (charge) =>
+      due.withdrawn.has(charge.lineId),
+    );
+  return before
+    ? {
+        kind: 'days',
+        charges: before.charges,
+        moved: before.moved,
+        by: [before.by],
+      }
+    : null;
+}
+
+/**
+ * RATE-START-1 (review B3): the unreleased time lines drafted while this plan
+ * ID priced its time in the other form. A line of one continuous window keeps
+ * `pricedAt`, a line of any other window never does, so a rule rolled back and
+ * made again under its own name is seen here although its plan and component
+ * IDs are the same. Its prices are other prices: an issued line refuses, a
+ * draft line is drafted again. BILL-AT-CAP-1: a rule that also bills once its
+ * price is reached is another form too. It has price lists of its own, and
+ * the periods it billed can be shorter than those of the rule without it.
+ */
+export function otherFormLines<
+  L extends Pick<BillingCoverageLine, 'componentId' | 'released' | 'fence'>,
+>(
+  lines: readonly L[],
+  plan: {
+    readonly pricingWindow?: string | undefined;
+    readonly schedule?: object | undefined;
+    readonly components: readonly {
+      readonly id: string;
+      readonly kind: string;
+    }[];
+  },
+): L[] {
+  const time = new Set(
+    plan.components.filter((c) => c.kind === 'time').map((c) => c.id),
+  );
+  const reached = hasBillingPriceReached(plan);
+  return lines.filter(
+    (line) =>
+      !line.released &&
+      (plan.pricingWindow === 'serviceTerm'
+        ? time.has(line.componentId) &&
+          (!line.fence.pricedAt || !!line.fence.reached !== reached)
+        : !!line.fence.pricedAt),
+  );
+}
+
+/**
+ * The pins a review may still use. While a line is live, all of them: they
+ * are its prices. With none live, only those of prices this rule has: a pin
+ * from before the rule was made again names a price list it cannot read, and
+ * would refuse the time for good after its invoice was voided.
+ */
+export function usablePins(
+  coverage: BillingCoverage,
+  current: BillingSourceFence,
+  tables: BillingQuoteEvidence['tables'],
+): BillingCoverage['termPins'] {
+  if (liveCoverage(coverage, current).live.length) return coverage.termPins;
+  const known = new Set(
+    tables.map(({ publishedAt, ...table }) => {
+      void publishedAt; // a pin digests the price list without it
+      return digest(table);
+    }),
+  );
+  return coverage.termPins.filter((pin) => known.has(pin.tableDigest));
 }

@@ -15,6 +15,7 @@ import {
   move,
   quoteRental,
   task,
+  twoDays,
   wall,
 } from '../helpers/three-in-one.js';
 import {
@@ -85,9 +86,10 @@ test('a returned unit is checked, goes out again with a warning, and is checked 
       (await o.table('Findings')).rows.map((row) => row.slice(0, 3)),
       [['1', 'Paint is clean', 'Open']],
     );
+    const next = twoDays();
     const second = {
       name: 'Rental 2',
-      address: await quoteRental(o, 'Rental 2'),
+      address: await quoteRental(o, 'Rental 2', next),
     };
     await agreeRental(o, approver, second);
     while (wall(0) < opens) await new Promise((r) => setTimeout(r, 500));
@@ -95,7 +97,7 @@ test('a returned unit is checked, goes out again with a warning, and is checked 
       assert.match(
         await task(o, 'Hold Fleet unit', {
           Start: opens,
-          End: wall(2 * 24 * 60),
+          End: next[1],
           'Which Fleet units': UNIT,
         }),
         CAUTION,

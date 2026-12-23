@@ -166,7 +166,13 @@ export function pinnedCatalog(view: RequestRuntimeView): PinnedCatalog {
     view.projections.operation.payload,
   ).filter(
     (operation) =>
-      operation.lifecycle === 'active' && discovered.has(operation.operationId),
+      operation.lifecycle === 'active' &&
+      // MARK-SENT-1: known to the assistant exactly when its Issue is.
+      discovered.has(
+        'documentSend' in operation && operation.documentSend
+          ? operation.documentSend.issueOperationId
+          : operation.operationId,
+      ),
   );
   const queries = (
     (
@@ -279,6 +285,10 @@ export function describeEffect(
   const effect = (operation as unknown as { effect?: Record<string, unknown> })
     .effect;
   const name = localName(entity);
+  if ('documentSend' in operation && operation.documentSend)
+    return operation.documentSend.action === 'sent'
+      ? `records that a person has already sent one issued ${name} (it sends nothing and posts nothing)`
+      : `takes back the record that one ${name} was sent (it sends nothing and posts nothing)`;
   if ('lineFill' in operation && operation.lineFill)
     return `adds the reviewed template lines to one ${name} record`;
   switch (effect?.kind) {
@@ -385,7 +395,11 @@ export function operationContract(
       ? {
           arguments: returnedUnitBooking(operation)
             ? 'none: the host reads which unit is out on the record'
-            : 'operation-specific arguments object (optional)',
+            : 'documentSend' in operation && operation.documentSend
+              ? operation.documentSend.action === 'sent'
+                ? 'required: {"sentOn": "YYYY-MM-DD", "way": "email" | "post" | "byHand" | "other", "sentTo": "to whom, in words"}; ask the person for what they did not say'
+                : 'required: {"reason": "why it was not sent after all"}; the host adds which recorded send is taken back and shows it to the person'
+              : 'operation-specific arguments object (optional)',
         }
       : {}),
     ...(assigned.size > 0 ? { assignedByServer: [...assigned] } : {}),

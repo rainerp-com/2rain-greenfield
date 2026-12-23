@@ -186,8 +186,8 @@
       "name": "unit-stock-link-adds-no-option",
       "claim": "A role can stop moving stock even when nothing else in the app moves any. If the transfer added options to the stored stock fields, taking it away would ask them to shrink and the change would be refused.",
       "file": "packages/compiler/src/storage.ts",
-      "original": "              ? ['issue']\n              : [];",
-      "replacement": "              ? ['issue']\n              : ['issue'];",
+      "original": "                ? ['issue']\n                : [];",
+      "replacement": "                ? ['issue']\n                : ['issue'];",
       "test": {
         "files": ["test/unit/unit-stock-customize.test.ts"],
         "namePattern": "^(?:changing\\ the\\ links\\,\\ removing\\ them\\ and\\ making\\ them\\ again)$"

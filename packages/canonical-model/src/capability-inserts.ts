@@ -104,6 +104,11 @@ export const CAPABILITY_INSERTS: Readonly<Record<string, CapabilityInsertRow>> =
       'a booking writes platform booking commitments; the host is only read',
       'none',
     ),
+    'northstar.openitem:capability.open_item_send': one(
+      'none',
+      'writes who sent an issued document to a platform table; the document itself is only locked and read',
+      'none',
+    ),
     // ---- inserts through the generic line create (amendment 3) ----
     'northstar.runtime:capability.line-fill': one(
       'none',

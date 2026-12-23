@@ -1,4 +1,8 @@
 import {
+  ciShardJobs,
+  readGeneralShards,
+} from '../../scripts/postgres-shards.mjs';
+import {
   postgresGeneralShardNumbers,
   postgresSuiteFiles,
 } from './postgres-suites.js';
@@ -29,6 +33,12 @@ export const observabilityTestFiles = [
   'test/integration/observability-ci-contract.test.ts',
   'test/postgres/observability-health.test.ts',
 ] as const;
+
+const shardJobs = new Map(
+  ciShardJobs(readGeneralShards(process.cwd())).flatMap(({ job, shards }) =>
+    shards.map((number) => [number, job] as const),
+  ),
+);
 
 export const reachabilityProducers = [
   // CI-SPEED-4: the unit suite runs as parts, one ci.yml `unit` matrix job
@@ -128,10 +138,23 @@ export const reachabilityProducers = [
     'test/unit/open-item-history.test.ts',
     'test/unit/linked-move-approval.test.ts',
     'test/unit/stock-action-meaning.test.ts',
+    'test/unit/locked-stages.test.ts',
+    'test/unit/form-fill.test.ts',
+    'test/unit/billing-dates-orders.test.ts',
+    'test/unit/shared-names.test.ts',
+    'test/unit/cost-many.test.ts',
+    'test/unit/credit-invoice-lines.test.ts',
+    'test/unit/supplier-credit.test.ts',
     'test/unit/customize-open.test.ts',
-    'test/unit/booking-edges.test.ts',
-    'test/unit/returned-unit.test.ts',
-    'test/unit/opened-stages.test.ts',
+    'test/unit/booked-stock.test.ts',
+    'test/unit/draft-head-start.test.ts',
+    'test/unit/stock-tracking-binding.test.ts',
+    'test/unit/line-stock-part-returns.test.ts',
+    'test/unit/rate-start.test.ts',
+    'test/unit/bill-at-cap.test.ts',
+    'test/unit/bill-at-cap-corrected.test.ts',
+    'test/unit/rate-start-search.test.ts',
+    'test/unit/bill-at-cap-drafts.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',
@@ -224,15 +247,25 @@ export const reachabilityProducers = [
     'test/unit/named-approver.test.ts',
     'test/unit/booked-record-draft.test.ts',
     'test/unit/task-sections.test.ts',
+    'test/unit/signed-move.test.ts',
     'test/unit/discovery-step.test.ts',
     'test/unit/new-record-proposal.test.ts',
     'test/unit/take-quantity.test.ts',
     'test/unit/withheld-list-names.test.ts',
     'test/unit/document-part-return.test.ts',
     'test/unit/bill-differences.test.ts',
-    'test/unit/signed-move.test.ts',
     'test/unit/record-invoiced-words.test.ts',
     'test/unit/move-approval-form.test.ts',
+    'test/unit/form-fill-customize.test.ts',
+    'test/unit/file-words.test.ts',
+    'test/unit/three-in-one-setup.test.ts',
+    'test/unit/priced-supply.test.ts',
+    'test/unit/rate-card.test.ts',
+    'test/unit/billing-followups.test.ts',
+    'test/unit/booking-edges-order.test.ts',
+    'test/unit/booking-edges.test.ts',
+    'test/unit/opened-stages.test.ts',
+    'test/unit/returned-unit.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',
@@ -325,14 +358,25 @@ export const reachabilityProducers = [
     'test/unit/staff-drafting-setting.test.ts',
     'test/unit/rate-prices.test.ts',
     'test/unit/app-being-updated.test.ts',
+    'test/unit/contract-draft.test.ts',
     'test/unit/staff-names.test.ts',
     'test/unit/starter-install.test.ts',
     'test/unit/charge-so-far.test.ts',
     'test/unit/postgres-failure-log.test.ts',
-    'test/unit/rate-card.test.ts',
     'test/unit/credit-note-draft.test.ts',
-    'test/unit/booking-edges-order.test.ts',
-    'test/unit/three-in-one-setup.test.ts',
+    'test/unit/form-fill-sheet.test.ts',
+    'test/unit/form-fill-proof.test.ts',
+    'test/unit/bank-deposit-review.test.ts',
+    'test/unit/billing-cover-orders.test.ts',
+    'test/unit/time-billing.test.ts',
+    'test/unit/document-send.test.ts',
+    'test/unit/stock-dimensions.test.ts',
+    'test/unit/stock-tracking-screen.test.ts',
+    'test/unit/rate-start-lengths.test.ts',
+    'test/unit/ready-to-bill.test.ts',
+    'test/unit/bill-at-cap-late.test.ts',
+    'test/unit/rate-other-form.test.ts',
+    'test/unit/bill-at-cap-over.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
@@ -410,10 +454,11 @@ export const reachabilityProducers = [
   // `// postgres-suite: <id>` tag in the file itself (postgres-suites.ts).
   // CI-SPEED-1: so does the set of general shards -- one producer per
   // `postgres-<n>` any tag names, so a new shard is that tag line alone.
+  // BATCH-258: in the CI job that lists the shard, `postgres` or `postgres-b`.
   ...postgresGeneralShardNumbers().map((number) =>
     postgresSuiteProducer(
       `postgres-${String(number)}`,
-      'postgres',
+      shardJobs.get(number) ?? 'postgres',
       `test:postgres:${String(number)}`,
     ),
   ),
@@ -448,6 +493,11 @@ export const reachabilityProducers = [
     'test:postgres:sales',
   ),
   postgresSuiteProducer(
+    'postgres-sales-tasks',
+    'postgres-sales-tasks',
+    'test:postgres:sales-tasks',
+  ),
+  postgresSuiteProducer(
     'postgres-inventory',
     'postgres-inventory',
     'test:postgres:inventory:balances',
@@ -471,6 +521,11 @@ export const reachabilityProducers = [
     'browser-operations',
     'test:browser:operations',
     'apps/web/playwright.operations.config.ts',
+  ),
+  playwrightProducer(
+    'browser-purchasing',
+    'test:browser:purchasing',
+    'apps/web/playwright.purchasing.config.ts',
   ),
   playwrightProducer(
     'browser-inventory',

@@ -15,7 +15,9 @@
  *   re-drafts it.
  * - D15: a line archived after billing: the next press withdraws it and the
  *   invoice issues without it. D15b (N2): a line whose re-draft refuses is
- *   still withdrawn, and the rest of the invoice issues.
+ *   refused by name and stays on its draft, which cannot issue until it is
+ *   corrected (PRICED-SUPPLY-1). D15c (N2): beside such a line, a removed
+ *   line's withdrawal still commits.
  * - D17: a line earned after the invoice day refuses at issue.
  * - D18: Closed (a hold state) after billing still issues; a changed currency
  *   or fenced header field holds it until the next press re-drafts;
@@ -56,6 +58,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { onPoolOfOne } from '../helpers/pool-of-one.js';
 
 const NS = 'northstar.app:';
 const b = DOCGEN_BILL;
@@ -507,7 +510,9 @@ test(
                 ['Labour 1.5 h', 'labour', '135.00', yesterday],
                 ['Warranty clamp', 'parts', '0.00', yesterday],
               ]);
-              const result = await press(rp.id);
+              const result = await onPoolOfOne('billing lines', () =>
+                press(rp.id),
+              );
               assert.equal(result.drafted, 2);
               assert.match(
                 result.notes.join(' '),
@@ -666,7 +671,7 @@ test(
           );
 
           await t.test(
-            'D15b (N2): Kind blanked after billing: the press withdraws the line, names the refused re-draft, and the rest issues',
+            'D15b: Kind blanked after billing: the press refuses by name and the line stays on its draft, which does not issue until it is corrected',
             async () => {
               const rp = await workOrder(
                 'RP-7',
@@ -680,18 +685,61 @@ test(
               await updateLine(rp.lines[0]!, {
                 [f('work_order_lines_kind')]: null,
               });
-              const again = await press(rp.id);
-              assert.equal(again.withdrawn, 1, 'the withdrawal commits');
-              assert.equal(
-                again.drafted,
-                0,
-                'the refused re-draft drafts nothing',
+              const drafted = await invoiceLines(invoice);
+              assert.match(
+                await refusal(rp.id),
+                /Hose on RP-7 has no choice for its posting role\. Hose on RP-7 stays on its open invoice as it was\. That invoice cannot be issued/u,
+              );
+              assert.deepEqual(
+                await invoiceLines(invoice),
+                drafted,
+                'a refused line was taken off its draft',
               );
               assert.match(
-                again.notes.join(' '),
-                /Hose on RP-7 has no choice for its posting role\./u,
+                await issue(invoice, '231.00'),
+                /lineSourceChanged/u,
+                'a draft with a refused line must not issue',
               );
-              assert.equal(await issue(invoice, '141.75'), 'succeeded');
+              await updateLine(rp.lines[0]!, {
+                [f('work_order_lines_kind')]: kind('parts'),
+              });
+              const again = await press(rp.id);
+              assert.deepEqual([again.withdrawn, again.drafted], [1, 1]);
+              assert.equal(await issue(invoice, '231.00'), 'succeeded');
+            },
+          );
+
+          await t.test(
+            'D15c (N2): one line removed and another refused after billing: the removal commits and is named, the refused line stays',
+            async () => {
+              const rp = await workOrder(
+                'RP-7C',
+                [
+                  ['Hose', 'parts', '85.00', yesterday],
+                  ['Labour', 'labour', '135.00', yesterday],
+                ],
+                true,
+              );
+              const invoice = (await press(rp.id)).documentId!;
+              await updateLine(rp.lines[0]!, {
+                [f('work_order_lines_kind')]: null,
+              });
+              succeeded(
+                await world.invoke('custom_work_order_lines_archive', {
+                  recordId: rp.lines[1]!,
+                  expectedRevision: await revision(b.orderLines, rp.lines[1]!),
+                }),
+              );
+              const again = await press(rp.id);
+              assert.deepEqual([again.withdrawn, again.drafted], [1, 0]);
+              assert.match(
+                again.notes.join(' '),
+                /Removed a line of RP-7C from its open invoice\. Hose on RP-7C has no choice for its posting role\. Hose on RP-7C stays on its open invoice/u,
+              );
+              assert.deepEqual(
+                (await invoiceLines(invoice)).map((l) => l.amount),
+                ['85.00'],
+              );
             },
           );
 
@@ -827,7 +875,7 @@ test(
           );
 
           await t.test(
-            'fix round 1 (MONEY tax): a header tax code changed after billing holds the invoice; the next press re-drafts under the new code; a code outside the catalog is named and the withdrawal commits',
+            'fix round 1 (MONEY tax): a header tax code changed after billing holds the invoice; the next press re-drafts under the new code; a code outside the catalog is named and the line stays on its draft',
             async () => {
               const rp = await workOrder(
                 'RP-15',
@@ -853,13 +901,14 @@ test(
               await updateOrder(rp.id, {
                 [f('work_order_tax_code')]: 'gst 5%',
               });
-              const named = await press(rp.id);
-              assert.deepEqual([named.withdrawn, named.drafted], [1, 0]);
               assert.match(
-                named.notes.join(' '),
+                await refusal(rp.id),
                 /Hose on RP-15 has tax code “gst 5%”, which is not a code in the tax catalog\./u,
               );
-              assert.deepEqual(await invoiceLines(invoice), []);
+              assert.deepEqual(
+                (await invoiceLines(invoice)).map((l) => l.tax),
+                ['TEST-EXEMPT'],
+              );
             },
           );
 

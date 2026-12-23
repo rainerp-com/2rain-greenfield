@@ -239,7 +239,11 @@ function validatePng(bytes: Buffer): void {
 
 // The OS address-space limit also covers native buffers and mappings. A worker
 // heap limit alone cannot bound those allocations. prlimit execs the worker in place.
-async function validatePdf(bytes: Buffer, signal?: AbortSignal): Promise<void> {
+/** Refuses an unsafe PDF; answers how many pages a safe one has. */
+export async function validatePdf(
+  bytes: Buffer,
+  signal?: AbortSignal,
+): Promise<number> {
   signal?.throwIfAborted();
   const workerSpecifier = '@north-star/postgres-provider/document-pdf-worker';
   // The production loader resolves from the source twin of a compiled module.
@@ -259,7 +263,7 @@ async function validatePdf(bytes: Buffer, signal?: AbortSignal): Promise<void> {
       '--max-old-space-size=96',
       workerPath,
     ],
-    { stdio: ['pipe', 'ignore', 'ignore'], env: {} },
+    { stdio: ['pipe', 'pipe', 'ignore'], env: {} },
   );
   const stop = () => {
     worker.kill('SIGKILL');
@@ -268,11 +272,15 @@ async function validatePdf(bytes: Buffer, signal?: AbortSignal): Promise<void> {
   const timer = setTimeout(stop, 5000);
   signal?.addEventListener('abort', stop, { once: true });
   try {
-    await new Promise<void>((resolve, reject) => {
+    const pages = await new Promise<number>((resolve, reject) => {
+      let counted = '';
       worker.once('error', reject);
+      worker.stdout.on('data', (chunk: Buffer) => {
+        counted = (counted + chunk.toString('latin1')).slice(0, 8);
+      });
       worker.once('close', (code) =>
         code === 0 && performance.now() < expires
-          ? resolve()
+          ? resolve(Number(counted))
           : reject(new Error('PDF worker refused input')),
       );
       // An early refusal closes the pipe; the worker exit supplies the verdict.
@@ -280,6 +288,7 @@ async function validatePdf(bytes: Buffer, signal?: AbortSignal): Promise<void> {
       worker.stdin.end(bytes);
     });
     signal?.throwIfAborted();
+    return pages;
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', stop);

@@ -8,6 +8,7 @@ import {
 } from './signature-consent.js';
 import {
   consentWords,
+  DEFAULT_SIGNS_AS,
   draftSignatureSlot,
   findSignatureSlot,
   resolveSignatureSlot,
@@ -205,6 +206,8 @@ export type DraftedRequest =
       readonly guided?: ChangeSetSelectionKind;
       /** AI-NEW-RECORD-1: the form choices behind a `linkedDocument` patch. */
       readonly proposal?: LinkedDocumentProposal;
+      /** CONTRACT-DRAFT-1: what the drafter filled in unasked, to be said. */
+      readonly assumed?: readonly string[];
     }
   | { readonly draft: WorkflowDraft; readonly status: 'workflowDraft' }
   | UnsupportedCustomization
@@ -334,20 +337,21 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               target: choice.target,
               label: choice.label,
               direction: choice.direction,
+              ...(choice.goods && { goods: true }),
             }),
           ),
         ]
       : []),
     ...(targets.recordAdditions?.length
       ? [
-          'Existing record types that can gain clocked time, the cost of taken stock or a customer invoice (changeSet selection recordAdditions; target is the ID; "together" boxes need another one with them):',
+          'Existing record types that can gain clocked time, the cost of taken stock, returns of part of a slip, a customer invoice or goods that go back to the supplier (changeSet selection recordAdditions; target is the ID; "together" boxes need another one with them):',
           ...targets.recordAdditions.map((offer) =>
             JSON.stringify({
               target: offer.entityId,
               label: offer.label,
-              ...(['timeEntries', 'recordCost'] as const).reduce(
+              ...(['timeEntries', 'recordCost', 'partReturns'] as const).reduce(
                 (boxes, box) =>
-                  offer[box].state === 'offered'
+                  offer[box]?.state === 'offered'
                     ? {
                         ...boxes,
                         [box]: offer[box].why ? 'together' : 'offered',
@@ -355,6 +359,9 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
                     : boxes,
                 {},
               ),
+              ...(offer.goodsBack?.state === 'offered' && {
+                goodsBack: 'offered',
+              }),
               ...(offer.invoice.state === 'offered' && {
                 invoice: offer.invoice.choices.map(
                   ({ amount, amountLabel, customer, customerLabel }) => ({
@@ -480,6 +487,14 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           'Manual journal operations for a cost object',
           ...targets.journalCostObjectTargets.map(
             (t) => t.label + ' (' + t.operationId + ')',
+          ),
+        ]
+      : []),
+    ...(targets.costObjectTargets?.length
+      ? [
+          'Record types that can collect costs without a manual journal (declareJournalCostObject with kind and entityId alone):',
+          ...targets.costObjectTargets.map(
+            (t) => '- ' + t.entityId + ' — ' + t.label,
           ),
         ]
       : []),
@@ -655,8 +670,23 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
             JSON.stringify({
               billMapping: lineBillingKey(t),
               description: t.description,
+              ...(t.discounts?.length && {
+                billDiscounts: t.discounts.map((d) => ({
+                  into: d.into,
+                  label: d.intoLabel,
+                  from: d.from,
+                  preselected: d.preselected ?? null,
+                })),
+              }),
             }),
           ),
+        ]
+      : []),
+    // HOURS-TO-BILL-1: the Customize screen's clocked-time button choices.
+    ...(targets.timeBilling?.length
+      ? [
+          'Buttons that bill the time clocked on a record (declareDocumentGeneration with label and time: {mapping, rate, rounding: exact or quarterHourUp, detail: entry, person or total, approvedStates?, describe?, roleId? when roles are listed, taxCode? when taxed}); copy mapping and rate exactly:',
+          ...targets.timeBilling.map((t) => JSON.stringify(t)),
         ]
       : []),
     // RATED-SOURCES-1: the Customize screen's collect button choices.
@@ -1244,14 +1274,23 @@ function creditNoteChoices(
   return staffSettlementTargets(
     canonicalAuthoredProjection(catalogDefinition(definition)),
     readable,
-  ).flatMap(({ target, label, direction, recognized }) => {
+  ).flatMap(({ target, label, direction, recognized, goods }) => {
     if (recognized) return [];
     const shown = label
       .replace(/[\p{Cc}\p{Cf}]/gu, '')
       .normalize('NFC')
       .replace(/\s+/gu, ' ')
       .trim();
-    return shown ? [{ target, label: shown, direction }] : [];
+    return shown
+      ? [
+          {
+            target,
+            label: shown,
+            direction,
+            ...(goods && { goods: true as const }),
+          },
+        ]
+      : [];
   });
 }
 
@@ -1298,9 +1337,13 @@ function recordAdditionChoices(
       readable,
     );
     return offer &&
-      [offer.timeEntries, offer.recordCost, offer.invoice].some(
-        ({ state }) => state === 'offered',
-      )
+      [
+        offer.timeEntries,
+        offer.recordCost,
+        offer.partReturns,
+        offer.invoice,
+        offer.goodsBack,
+      ].some((box) => box?.state === 'offered')
       ? [offer]
       : [];
   });
@@ -1502,7 +1545,7 @@ export function kindChoiceSystemPrompt(
       : []),
     ...(targets.recordAdditions?.length
       ? [
-          'Clocked time, the cost of taken stock and a customer invoice for a record type that exists already are drafted as one guided change set: choose declareJournalCostObject and declareOpenItem for them.',
+          'Clocked time, the cost of taken stock and a customer invoice for a record type that exists already are drafted as one guided change set: choose declareJournalCostObject and declareOpenItem for them. So is letting goods of an arrival go back to the supplier: choose declareLifecycle for it.',
         ]
       : []),
     `Record types today: ${targets.recordTypes.map((entity) => entity.label).join(', ') || '(none)'}.`,
@@ -2463,6 +2506,25 @@ function signatureChoice(req: Record<string, unknown>) {
   };
 }
 
+/** What a draft holds that nobody asked for, in words for the person. */
+function assumedWords(input: unknown): readonly string[] {
+  const patches = (input as { patches?: unknown } | null)?.patches;
+  const members: unknown[] =
+    kindOf(input) === 'changeSet' && Array.isArray(patches) ? patches : [input];
+  return members.some((member) => {
+    const req = member as Record<string, unknown> | null;
+    return (
+      kindOf(member) === 'addDocumentField' &&
+      req?.type === 'signature' &&
+      req.capacityLabel === undefined
+    );
+  })
+    ? [
+        `You did not say what the signer signs as, so the draft says “${DEFAULT_SIGNS_AS}”, which fits a person who signs for a company. For a private person, ask again and give the words, such as “Customer”.`,
+      ]
+    : [];
+}
+
 /** The consent IDs this turn's selections need a stored maximum for. */
 function wantedConsentIds(
   input: unknown,
@@ -2754,7 +2816,7 @@ const CHANGE_SET_SELECTION_READERS: Readonly<
       .safeParse(selection);
     if (!request.success)
       return invalid(
-        'selection: use exactly kind, target, label, prefix and applicationLabel with the number prefix in capitals.',
+        'selection: use exactly kind, target, label, prefix, applicationLabel and optionally goesTo, with the number prefix in capitals.',
       );
     // The same builder as the Customize receipt form (draftSettlement for a
     // receivable target), so the reviewed change is the form's change.
@@ -2831,7 +2893,7 @@ const CHANGE_SET_SELECTION_READERS: Readonly<
       .safeParse(selection);
     if (!request.success)
       return invalid(
-        'selection: use only kind, target, timeEntries, recordCost and invoice, as described.',
+        'selection: use only kind, target, timeEntries, recordCost, partReturns, goodsBack and invoice, as described.',
       );
     const { kind: _kind, target, ...boxes } = request.data;
     void _kind;
@@ -2992,6 +3054,7 @@ function readToolInput(
   if (parsed.status === 'unsupported') return parsed;
   if (parsed.status === 'invalid')
     return { issues: parsed.issues, status: 'invalid' };
+  const assumed = assumedWords(input);
   return (
     checkCreateTimeLinks(
       parsed.patch,
@@ -3007,6 +3070,7 @@ function readToolInput(
     ) ?? {
       patch: parsed.patch,
       status: 'parsed',
+      ...(assumed.length ? { assumed } : {}),
     }
   );
 }
