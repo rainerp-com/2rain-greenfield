@@ -73,3 +73,15 @@ When all five are in: push the code ALONE as `merge(BATCH-263): all five pieces 
 
 ## Beside you: LEDGER-ENTRIES-1 (starts 19:25Z on your branch)
 It lets one confirmed transaction write more than one journal entry (ADR-0093 R4), with STEPS-2's list as its first caller. It is NOT part of batch 263: do not wait for it, do not join it. Keep `ledger.oneEntryPerTransaction` and STEPS-2's warning words as they are. Migration 0275 is its number: yours go up to 0274.
+
+## Red in the first full run (51428876372 at 088454c48), 23 December 20:45Z. The owner wants speed: do these now, side by side
+Join review: ACCEPT, nothing blocking (reviews/BATCH-263.md on origin/claude/review-BATCH-263; take its four small points if quick).
+WORK ON packet/BATCH-263-WORK (create it from origin/packet/BATCH-263, push there often). Push packet/BATCH-263 only ONCE, when all of this is cured, as `fix(BATCH-263): the red of the first full run cured, code final`: every push there restarts 330 jobs. No force, no PR.
+A. KNOWN, cured on packet/BATCH-262-WORK or packet/BATCH-262 (merge that branch when its lane has pushed "cured, code final"; do not cure twice): unit tests 205, 206, 208 (catalogue read before the ordinary door), g16-linked-reads-s2, owner-clicks-merge-customer, standing-authority's `stock_cost_additions.principal_id` and price-difference-account come with packet/BATCH-261 62c4a32ad.
+B. NEW, yours. Cure at the cause, never raise a limit or loosen a test:
+ 1. `test/postgres/returned-unit-exchange.test.ts` 4 and 5: after an exchange and the end of the record the SAME unit gets TWO checks (88c3… twice). Treat it as a real fault: who opens the second one, the list of steps, the linked record, or the reader of who has it now? One return, one check, in the database, not only on the page. A test for each way a unit comes back, and a control.
+ 2. `test/postgres/returned-unit-check.test.ts` 10: Confirm Pass does not offer one "Review Pass" (0 found). Find what changed for a check that is moved by its own button.
+ 3. `test/performance/page-budget.test.ts`: purchase order detail 39 statements for 38, sales order detail 59 for 56. The limits stay. Find the new reads (who has it now, one count, rules over lines, clocked in on lines?) and do not ask on a record whose release has none of these parts: an app that has not added a part pays nothing for it.
+ 4. Unit tests 210 (owned gateway sources expose one authority each, closed keys) and 283 (a move that needs an approval is asked for, waited for, never run without it): read whether the code or the test's list is behind; 283 guards an approval: be sure no move runs without its yes.
+C. More jobs may still go red: `gh`-free lanes cannot see them; the orchestrator adds them here.
+Then the 112 controls and the record, as before.
