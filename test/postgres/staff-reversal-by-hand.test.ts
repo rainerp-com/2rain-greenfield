@@ -88,24 +88,32 @@ test('a journal that was to be reversed is reversed by hand, once, and the month
       await t.test(
         'without the right to post journals there is nothing to press',
         async () => {
+          const taken = await books.review(draft);
           await unseatOwner(f.pool, f.realm, JOURNAL_RIGHT.permissionId);
           const page = await visit(journal);
+          const pressed = await visit(
+            journal,
+            press(page.html, { operationId: JOURNAL_POST, recordId: draft }),
+          );
+          const confirmed = await books.press(taken);
+          await ownerHolds(f.pool, f.realm, JOURNAL_RIGHT);
+          assert.notEqual(
+            confirmed,
+            'succeeded',
+            'a review taken before the right was lost still posted',
+          );
+          assert.equal((await books.stored(draft)).length, 1);
           assert.equal(page.status, 200);
           assert.doesNotMatch(
             page.html,
             /data-journal-reversal/u,
             'the reversal is offered to a person who may not post journals',
           );
-          const pressed = await visit(
-            journal,
-            press(page.html, { operationId: JOURNAL_POST, recordId: draft }),
-          );
           assert.doesNotMatch(
             pressed.html,
             /confirmationGrant/u,
             'a person who may not post journals got a reversal to confirm',
           );
-          await ownerHolds(f.pool, f.realm, JOURNAL_RIGHT);
         },
       );
 

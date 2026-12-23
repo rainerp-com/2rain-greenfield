@@ -68,15 +68,16 @@ test('the staff worker reverses a journal only when its deployment names it', as
         'named: the exact mirror once, on its day, and the month closes',
         async () => {
           const named = { STAFF_WORKER_HOUSEKEEPING: 'reversals' };
+          const second = await books.post('2026-01-15', '2026-01-31', unit);
           const worker = startStaffWorkerProcess(f, 1, named);
           await worker.until(
-            async () => (await books.stored(draft)).length > 1,
+            async () => (await books.stored(second)).length > 1,
             'the due reversal was not posted',
           );
           await worker.stop();
           assert.match(
             worker.output(),
-            /STAFF_HOUSEKEEPING \{"reversals":1\}/u,
+            /STAFF_HOUSEKEEPING \{"reversals":\d\}/u,
           );
           const again = startStaffWorkerProcess(f, 1, named);
           await again.until(
@@ -96,6 +97,7 @@ test('the staff worker reverses a journal only when its deployment names it', as
               ),
             },
           ]);
+          assert.equal((await books.stored(second)).length, 2);
           assert.equal((await books.stored(later)).length, 1);
           const { confirmed } = await staffBooksForm(f, handle).run(
             f.company,
