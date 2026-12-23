@@ -42,6 +42,7 @@ import {
   RECEIPT,
   rolePatches,
 } from '../helpers/open-item-fixture.js';
+import { withoutLineNumbers } from '../helpers/without-line-numbers.js';
 
 type Compiled = ReturnType<typeof compileOpenItems>;
 function catalog(compiled: Compiled) {
@@ -76,7 +77,11 @@ function designed(change: Record<string, unknown>) {
   );
   assert.ok(before.status === 'applied', JSON.stringify(before));
   return catalog(
-    compileOpenItems(before.authored as never, before.permissionBindings),
+    // The shipped stock lines name lots and serials, a later reader (155).
+    compileOpenItems(
+      withoutLineNumbers(before.authored) as never,
+      before.permissionBindings,
+    ),
   );
 }
 

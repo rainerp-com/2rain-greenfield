@@ -137,6 +137,7 @@ export const reachabilityProducers = [
     'test/unit/booked-stock.test.ts',
     'test/unit/draft-head-start.test.ts',
     'test/unit/stock-tracking-binding.test.ts',
+    'test/unit/line-stock-part-returns.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',
@@ -463,6 +464,11 @@ export const reachabilityProducers = [
     'postgres-sales',
     'postgres-sales',
     'test:postgres:sales',
+  ),
+  postgresSuiteProducer(
+    'postgres-sales-tasks',
+    'postgres-sales-tasks',
+    'test:postgres:sales-tasks',
   ),
   postgresSuiteProducer(
     'postgres-inventory',

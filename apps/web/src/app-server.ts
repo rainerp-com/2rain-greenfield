@@ -3,6 +3,7 @@ import {
   isStaffLineValueType,
   isStaffLineFormat,
   isStaffStockPlan,
+  takesStaffStock,
   isStaffStockReceipt,
   type StaffLineColumn,
   type StaffLineReference,
@@ -904,6 +905,13 @@ async function handleRequest(
             ...(form.previewOpenApproval === 'yes' && {
               openApproval: true as const,
             }),
+            // RETURN-PART-2: ticked before an action is chosen, it says nothing.
+            ...(form.previewPartReturns === 'yes' &&
+              (stock === 'take' ||
+                stock === 'valued' ||
+                takesStaffStock(stock)) && {
+                partReturns: true as const,
+              }),
             ...(form.previewRecordCost === 'yes' && {
               recordCost: true as const,
             }),
@@ -1029,7 +1037,12 @@ async function handleRequest(
           ))) ||
       // OWNER-REPAIR-1: ticked boxes of a new record with lines. The draft
       // provider refuses a box that does not fit the chosen stock action.
-      ['previewOpenApproval', 'previewRecordCost', 'previewTimeEntries'].some(
+      [
+        'previewOpenApproval',
+        'previewPartReturns',
+        'previewRecordCost',
+        'previewTimeEntries',
+      ].some(
         (box) => form[box] !== undefined && (form[box] !== 'yes' || !document),
       ) ||
       (form.previewProgressRate !== undefined &&
@@ -1063,6 +1076,7 @@ async function handleRequest(
           (form.previewEnteredUnits === undefined ? 0 : 1) +
           (form.previewStockLimit === undefined ? 0 : 1) +
           (form.previewOpenApproval === undefined ? 0 : 1) +
+          (form.previewPartReturns === undefined ? 0 : 1) +
           (form.previewRecordCost === undefined ? 0 : 1) +
           (form.previewTimeEntries === undefined ? 0 : 1) +
           extra.invoiceFields +
@@ -2074,6 +2088,7 @@ const additionControls = [
   'previewAdd',
   'previewAddTime',
   'previewAddCost',
+  'previewAddPartReturns',
   'previewAddBill',
   'previewAddBillPrefix',
   'previewAddBillFrom',
@@ -2107,6 +2122,7 @@ const lineControlNames = [
   'previewEnteredUnits',
   'previewStockLimit',
   'previewOpenApproval',
+  'previewPartReturns',
   'previewRecordCost',
   'previewTimeEntries',
   'previewInvoice',
@@ -2327,7 +2343,7 @@ function previewAdditions(
     !form.previewAdd?.includes(':entity.') ||
     !CanonicalIdSchema.safeParse(form.previewAdd).success ||
     !form.previewLabel ||
-    ['previewAddTime', 'previewAddCost'].some(
+    ['previewAddTime', 'previewAddCost', 'previewAddPartReturns'].some(
       (box) => form[box] !== undefined && form[box] !== 'yes',
     ) ||
     bill === null ||
@@ -2355,6 +2371,7 @@ function previewAdditions(
   const boxes = {
     ...(form.previewAddTime && { timeEntries: true as const }),
     ...(form.previewAddCost && { recordCost: true as const }),
+    ...(form.previewAddPartReturns && { partReturns: true as const }),
     ...(bill &&
       amount &&
       customer && {

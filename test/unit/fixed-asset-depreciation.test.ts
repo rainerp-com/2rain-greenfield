@@ -211,6 +211,15 @@ test('every journal mirror reason code is one the fixed-asset register knows', (
       /'([a-z][A-Za-z]*\.(?:[a-z][A-Za-z]*(?:Void|Mirror|Reverse|Reversal)|void|mirror|reverse|reversal))'/gu,
     ))
       found.add(match[1]!);
+  // MARK-SENT-1 (0243): a refusal's name that ends like a mirror's reason. It
+  // is only ever raised, so no journal carries it.
+  const raised = 'openItem.sendVoid';
+  const sends = readFileSync('db/migrations/0243_open_item_sends.sql', 'utf8');
+  assert.equal(
+    sends.split(`'${raised}'`).length,
+    sends.split(`RAISE EXCEPTION '${raised}'`).length,
+  );
+  assert.ok(found.delete(raised));
   assert.deepEqual([...found].sort(), [...known, ...unguarded].sort());
   const stands = readFileSync(
     'db/migrations/0191_fixed_asset_register.sql',

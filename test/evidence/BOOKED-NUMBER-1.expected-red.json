@@ -5,7 +5,7 @@
     {
       "name": "bn1-booked-number-leaves",
       "claim": "With D-1 and D-2 in the yard and D-2 booked, D-2 does not leave by any movement. Without the check of the number, the count alone is satisfied by D-1 and the booked unit is gone.",
-      "file": "db/migrations/0246_booked_unit_number.sql",
+      "file": "db/migrations/0248_booked_unit_number.sql",
       "original": "IF n IS NOT NULL THEN PERFORM north_star_internal.booking_number_keep",
       "replacement": "IF false THEN PERFORM north_star_internal.booking_number_keep",
       "test": {
@@ -68,7 +68,7 @@
     {
       "name": "bn1-booked-number-reserved",
       "claim": "An order never reserves the very number a booking keeps. Without the check, the order is promised D-2 because D-1 satisfies the count.",
-      "file": "db/migrations/0246_booked_unit_number.sql",
+      "file": "db/migrations/0248_booked_unit_number.sql",
       "original": "IF s.held>0 AND NOT s.turned AND north_star_internal.stock_number_key(made.number)<>'' THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -86,7 +86,7 @@
     {
       "name": "bn1-present-name-of-a-unit-out",
       "claim": "A unit that is out is kept under the number its hand-over moved. Judged by what it is called now, a renamed unit can be taken from where it is out.",
-      "file": "db/migrations/0246_booked_unit_number.sql",
+      "file": "db/migrations/0248_booked_unit_number.sql",
       "original": "    WHERE h.is_out) o WHERE o.number<>'';\n  FOR link IN SELECT value FROM jsonb_array_elements(north_star_internal.booked_stock_plan(t,e,r)->'links') WHERE value->'numbers'<>'[]' LOOP\n    RETURN QUERY EXECUTE format('SELECT DISTINCT h.entity_id,h.record_id,h.item_id,h.location_id,false,k.number\n        FROM jsonb_to_recordset($1) h(entity_id text,record_id uuid,item_id uuid,location_id uuid,is_out boolean)\n        JOIN north_star_module.%1$I u ON (u.tenant_id,u.environment_id,u.legal_entity_id,u.record_id)=($2,$3,$4,h.record_id)\n        CROSS JOIN LATERAL (SELECT north_star_internal.stock_number_key(to_jsonb(u)->>name) FROM jsonb_array_elements_text($5) name) k(number)\n        WHERE NOT h.is_out AND h.entity_id=$6 AND (h.item_id,h.location_id)=(u.%2$I,u.%3$I) AND",
       "replacement": "    WHERE false) o WHERE o.number<>'';\n  FOR link IN SELECT value FROM jsonb_array_elements(north_star_internal.booked_stock_plan(t,e,r)->'links') WHERE value->'numbers'<>'[]' LOOP\n    RETURN QUERY EXECUTE format('SELECT DISTINCT h.entity_id,h.record_id,h.item_id,h.location_id,false,k.number\n        FROM jsonb_to_recordset($1) h(entity_id text,record_id uuid,item_id uuid,location_id uuid,is_out boolean)\n        JOIN north_star_module.%1$I u ON (u.tenant_id,u.environment_id,u.legal_entity_id,u.record_id)=($2,$3,$4,h.record_id)\n        CROSS JOIN LATERAL (SELECT north_star_internal.stock_number_key(to_jsonb(u)->>name) FROM jsonb_array_elements_text($5) name) k(number)\n        WHERE h.entity_id=$6 AND",
       "test": {
@@ -104,7 +104,7 @@
     {
       "name": "bn1-lot-kept-beside-orders",
       "claim": "What is left of a lot covers its booked unit and what orders reserve of it, together. Judged one by one, each still seems covered and the last of the lot leaves.",
-      "file": "db/migrations/0246_booked_unit_number.sql",
+      "file": "db/migrations/0248_booked_unit_number.sql",
       "original": "IF orders AND k->>'number' IS NOT NULL THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -127,7 +127,7 @@
     {
       "name": "bn1-key-keeps-case",
       "claim": "A booked unit called d-2 keeps stock number D-2. With another canonical form in SQL than in the ledger, its number is silently not found.",
-      "file": "db/migrations/0246_booked_unit_number.sql",
+      "file": "db/migrations/0248_booked_unit_number.sql",
       "original": "normalize(upper(btrim(",
       "replacement": "normalize((btrim(",
       "test": {
@@ -173,7 +173,7 @@
     {
       "name": "bn1-work-told-without-right",
       "claim": "Which record a unit is booked for is told only to a person who may read that type of record.",
-      "file": "db/migrations/0246_booked_unit_number.sql",
+      "file": "db/migrations/0248_booked_unit_number.sql",
       "original": "CASE WHEN EXISTS (SELECT FROM platform.current_policy_memberships m",
       "replacement": "CASE WHEN true OR EXISTS (SELECT FROM platform.current_policy_memberships m",
       "test": {

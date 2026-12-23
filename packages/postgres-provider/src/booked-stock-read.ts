@@ -9,7 +9,7 @@
  * database, in one read however many units there are.
  *
  * It decides nothing: the database refuses the movement itself
- * (`booking_stock_keep`, migration 0246).
+ * (`booking_stock_keep`, migration 0248).
  */
 import { BOOKING_AVAILABILITY_BINDING } from '@north-star/canonical-model';
 import { z } from 'zod';
@@ -65,7 +65,7 @@ const HeldNumber = z.object({
   /** The booked-for record, only for a person who may read its type. */
   work: z.object({ entityId: z.string(), recordId: z.uuid() }).optional(),
 });
-/** `booking_stock_shown` (0242, 0246): totals of one type in one company. */
+/** `booking_stock_shown` (0242, 0248): totals of one type in one company. */
 const Held = z.object({
   stock: z.object({
     places: z.array(

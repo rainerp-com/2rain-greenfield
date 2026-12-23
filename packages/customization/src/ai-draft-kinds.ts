@@ -325,7 +325,7 @@ export const DRAFTER_KINDS = {
   declareLineStock: {
     input: LineStockDraft,
     guidance:
-      'Let the lines of a listed record type take parts from stock: lineTable (its listed lines ID), item (the listed Item link on those lines), quantity (a listed number field on the lines, how many are used), optional unit (a listed text or choice field), and location (a listed Location link, on the line or on the record, for where stock comes from). noun is what the lines hold in the business’s own word (default the lines table’s label). A person presses Take on the record and confirms every slip. costing is quantityOnly (the default) or withCost when the target lists it: withCost charges each slip to the record at moving average cost. To let a person enter the quantity in another unit (sell by the case, stock by the each), set unit to the stock unit field and enteredUnits {quantity, unit} to listed enteredQuantities and enteredUnits fields; a Unit conversion then writes quantity and unit in the item’s own stock unit. When the target lists recordsCost, costObjectLink record (only with withCost) also records each take’s cost of sales on the record, so it counts in the record’s profit. Optional hold: on (listed moves, never one back to the start) holds stock for the open lines, releaseOn (listed moves) releases it; only the moves named there hold or release, so list every release explicitly: every move into a state no move leaves must be in releaseOn (suggest the moves back to the start too). Optional takeIn: listed states of the record in which Take and Put back work; the record cannot leave them while a slip waits. Every way from the start into a takeIn state must pass a hold move after its last release move (a Reopen or Resume out of a released step must itself be a hold move); otherwise it is refused naming the way. A declined approval of a move on toward a takeIn state releases the record’s hold while it waits (declining a release move such as a Cancel keeps it), and the next approved move holds again for that record only. When the record’s lifecycle has an approval, takeIn is required and every take step and hold move must be reached only through the approval, unless the owner explicitly allows it in beforeApproval (take: listed states, hold: listed moves); never add those on your own. One per lines table, and only one lines table of a record type may have a hold; a second is refused, so leave its hold out and say so. A target listing adds costObjectLink already takes stock with cost: repeat its listed choices with costing withCost and costObjectLink record, and nothing else (no hold, takeIn or beforeApproval), which is the only change it allows.',
+      'Let the lines of a listed record type take parts from stock: lineTable (its listed lines ID), item (the listed Item link on those lines), quantity (a listed number field on the lines, how many are used), optional unit (a listed text or choice field), and location (a listed Location link, on the line or on the record, for where stock comes from). noun is what the lines hold in the business’s own word (default the lines table’s label). A person presses Take on the record and confirms every slip. costing is quantityOnly (the default) or withCost when the target lists it: withCost charges each slip to the record at moving average cost. To let a person enter the quantity in another unit (sell by the case, stock by the each), set unit to the stock unit field and enteredUnits {quantity, unit} to listed enteredQuantities and enteredUnits fields; a Unit conversion then writes quantity and unit in the item’s own stock unit. When the target lists recordsCost, costObjectLink record (only with withCost) also records each take’s cost of sales on the record, so it counts in the record’s profit. Optional hold: on (listed moves, never one back to the start) holds stock for the open lines, releaseOn (listed moves) releases it; only the moves named there hold or release, so list every release explicitly: every move into a state no move leaves must be in releaseOn (suggest the moves back to the start too). Optional takeIn: listed states of the record in which Take and Put back work; the record cannot leave them while a slip waits. Every way from the start into a takeIn state must pass a hold move after its last release move (a Reopen or Resume out of a released step must itself be a hold move); otherwise it is refused naming the way. A declined approval of a move on toward a takeIn state releases the record’s hold while it waits (declining a release move such as a Cancel keeps it), and the next approved move holds again for that record only. When the record’s lifecycle has an approval, takeIn is required and every take step and hold move must be reached only through the approval, unless the owner explicitly allows it in beforeApproval (take: listed states, hold: listed moves); never add those on your own. One per lines table, and only one lines table of a record type may have a hold; a second is refused, so leave its hold out and say so. A target listing adds costObjectLink already takes stock with cost: repeat its listed choices with costing withCost and costObjectLink record, and nothing else (no hold, takeIn or beforeApproval), which is the only change it allows. partReturns true lets a person say how many of each line come back, whether they are sent again (if not they are no longer owed; the ordered quantity stays), and name a place for goods that are not to be offered again; without it a slip comes back whole. Set it on new lines unless the owner wants only whole slips back, and say so. A target listing adds partReturns already takes stock and puts slips back whole: only when the owner asks for part returns, repeat its listed choices with its listed costing and partReturns true, and nothing else; nothing published changes by itself.',
   },
   addLinkedStep: {
     input: LinkedStepDraft,
@@ -1026,6 +1026,7 @@ const linkedDocumentInput = ([, ...links]: readonly [string, ...string[]]) => {
     progressBaseUnit: z.boolean().optional(),
     progressRateLabel: settlementName.optional(),
     openApproval: z.boolean().optional(),
+    partReturns: z.boolean().optional(),
     recordCost: z.boolean().optional(),
     invoice: z
       .strictObject({
@@ -1066,6 +1067,7 @@ export function linkedDocumentProposal(
     enteredUnits,
     progressBaseUnit,
     openApproval,
+    partReturns,
     recordCost,
     headerReference,
     reference,
@@ -1094,6 +1096,7 @@ export function linkedDocumentProposal(
       ...(progressBaseUnit && { progressBaseUnit: true as const }),
       ...(enteredUnits && { enteredUnits: true as const }),
       ...(openApproval && { openApproval: true as const }),
+      ...(partReturns && { partReturns: true as const }),
       ...(recordCost && { recordCost: true as const }),
       ...(timeEntries && { timeEntries: true as const }),
       ...(invoice && {
@@ -1296,6 +1299,7 @@ export const CHANGE_SET_SELECTIONS = {
           .meta({ description: 'A listed existing record type ID' }),
         timeEntries: z.literal(true).optional(),
         recordCost: z.literal(true).optional(),
+        partReturns: z.literal(true).optional(),
         invoice: z
           .strictObject({
             label: settlementName.meta({
@@ -1324,7 +1328,7 @@ export const CHANGE_SET_SELECTIONS = {
           .optional(),
       }),
     guidance:
-      'To let people clock in and out on a record type that exists already, record the cost of taken stock on it, or bill its lines on a customer invoice, draft {kind: "changeSet", selection: {kind: "recordAdditions", target, timeEntries, recordCost, invoice}} with no patches: target is a listed record type ID; send true only for a listed box the request asks for; invoice names a new invoice type, its number prefix, a listed amount and customer pair and, when payments are asked for, receipt with the payment type, its own prefix and the type that applies it. A box listed as together cannot be drafted alone. Records that exist already keep everything stored on them.',
+      'To let people clock in and out on a record type that exists already, record the cost of taken stock on it, let part of a slip come back (partReturns), or bill its lines on a customer invoice, draft {kind: "changeSet", selection: {kind: "recordAdditions", target, timeEntries, recordCost, partReturns, invoice}} with no patches: target is a listed record type ID; send true only for a listed box the request asks for; invoice names a new invoice type, its number prefix, a listed amount and customer pair and, when payments are asked for, receipt with the payment type, its own prefix and the type that applies it. A box listed as together cannot be drafted alone. Records that exist already keep everything stored on them.',
   },
   /**
    * AI-NEW-RECORD-1: the signed-in Builder's "New record with lines". Only
@@ -1350,7 +1354,7 @@ export const CHANGE_SET_SELECTIONS = {
       'Every record already has a required Name and a required link to the record type the form was opened on, and every line a line number and a required Description: do not add them again. A money column adds one Currency to the record.',
       'headerReference is one more required link on the record (the customer or supplier); reference is one required link on each line (the item). Both name a listed record type ID. columns are up to three more required line fields.',
       'stock needs reference and valueType number or exactDecimal: "take" takes the lines from stock by quantity, "valued" at moving average cost; "supply" plans incoming stock, "demand" outgoing; "demandAndTake" plans outgoing stock and takes it on confirmation, "demandAndTakeWithCost" the same at moving average cost; "receive", "receiveAgainstLines", "receiveAgainstSupply" and "receiveAgainstSupplyWithCost" receive stock and need headerReference and exactDecimal (the last three name the source record type as headerReference).',
-      'timeEntries: people clock in and out on each record. openApproval: opening a record needs an approval (supply, demand and the two demandAndTake actions only). recordCost: the cost of taken stock is recorded on each record (demandAndTakeWithCost only). enteredUnits: lines may be entered in any unit (take, valued or a receive action, exactDecimal). stockLimitLabel names an optional maximum per slip (demandAndTake actions, exactDecimal). progressLabel names a second record type that tracks partial quantities (supply or demand, exactDecimal), with optional progressBaseUnit and progressRateLabel.',
+      'timeEntries: people clock in and out on each record. openApproval: opening a record needs an approval (supply, demand and the two demandAndTake actions only). partReturns: part of a slip can come back, with the question whether it is sent again (take, valued and the two demandAndTake actions only); set it with those actions unless the person wants whole slips only. recordCost: the cost of taken stock is recorded on each record (demandAndTakeWithCost only). enteredUnits: lines may be entered in any unit (take, valued or a receive action, exactDecimal). stockLimitLabel names an optional maximum per slip (demandAndTake actions, exactDecimal). progressLabel names a second record type that tracks partial quantities (supply or demand, exactDecimal), with optional progressBaseUnit and progressRateLabel.',
       'invoice bills the lines: it needs headerReference (the customer), a demandAndTake action and amountLabel naming one money column; its receipt records the customer payment, with another prefix. Leave out everything the person did not ask for.',
     ].join(' '),
   },

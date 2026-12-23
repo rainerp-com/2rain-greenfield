@@ -7,7 +7,7 @@
  *
  * 600 serials of one item at one place, 100 of them booked and 50 of those out.
  * One slip takes 10 free serials away; the same slip is posted in turn under the
- * check of 0242 and of 0246, and the page's list is read with and without it.
+ * check of 0242 and of 0248, and the page's list is read with and without it.
  */
 import console from 'node:console';
 import { readFileSync } from 'node:fs';
@@ -35,7 +35,7 @@ const from = (file: string, name: string) => {
 };
 const checks = {
   'count only (0242)': from('0242_booked_unit_stock.sql', 'booking_stock_keep'),
-  'count and number': from('0246_booked_unit_number.sql', 'booking_stock_keep'),
+  'count and number': from('0248_booked_unit_number.sql', 'booking_stock_keep'),
 };
 const middle = (values: number[]) =>
   values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)]!;

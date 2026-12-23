@@ -10,15 +10,23 @@ import type {
 } from '../../../packages/runtime/src/document-gateway.js';
 import type { OpenItemAccountsResult } from '../../../packages/canonical-model/src/open-item-detail.js';
 import type { BookedStock } from '../../../packages/canonical-model/src/booked-stock.js';
-import type { LineStockFigures } from '../../../packages/canonical-model/src/line-stock.js';
 import { bookedStockWords } from './booked-stock.js';
-import { linePositionWords } from './line-position.js';
 import {
   invoicedWords,
   linkedFiguresWords,
   type RaisedFromRecords,
 } from './record-invoiced.js';
 import type { LinkedFigures } from '../../../packages/canonical-model/src/record-linked-figures.js';
+import {
+  PART_RETURNS_SENTENCE,
+  type LineStockFigures,
+  type SlipStockFigures,
+} from '../../../packages/canonical-model/src/line-stock.js';
+import {
+  linePositionWords,
+  slipPositionWords,
+  type LinePositionWords,
+} from './line-position.js';
 import type { RecordInvoiced } from '../../../packages/canonical-model/src/record-invoiced.js';
 import { DEFAULT_AGE_BANDS } from '../../../packages/canonical-model/src/grouped-aggregate-v2.js';
 import {
@@ -65,6 +73,7 @@ import {
   type ChargeSourceValues,
   type StaffLineReference,
   type StaffInvoiceReceipt,
+  takesStaffStock,
 } from '../../../packages/canonical-model/src/record-members.js';
 import {
   RECOMMENDED_TIME_CLOCK_RULES,
@@ -181,6 +190,7 @@ import {
   type FieldPresenter,
 } from './list-declaration.js';
 import { NAME_NOT_SHOWN } from './withheld-names.js';
+import { PUT_BACK_ACCOUNTS_CAUTION } from '../../../packages/customization/src/existing-record-cautions.js';
 import type { SurfaceList } from '../../../packages/canonical-model/src/index.js';
 import type { SharedListCoverage } from '../../../packages/runtime/src/list-behavior/index.js';
 import type { QueryDiagnosticCode } from './message-catalog.js';
@@ -441,6 +451,7 @@ export type SurfaceDataRenderState =
       readonly records: readonly SemanticRecordDto[];
       readonly chargeSources?: ChargeSourceValues;
       readonly linePosition?: readonly LineStockFigures[];
+      readonly slipPosition?: SlipStockFigures;
       /** REPAIR-EDGES-1: invoiced from this record; raised from which. */
       readonly invoiced?: RecordInvoiced;
       readonly raisedFrom?: RaisedFromRecords;
@@ -527,6 +538,7 @@ export type SurfaceDataRenderState =
           readonly progressBaseUnit?: true;
           readonly stockLimitLabel?: string;
           readonly openApproval?: true;
+          readonly partReturns?: true;
           readonly recordCost?: true;
           readonly timeEntries?: true;
           readonly enteredUnits?: true;
@@ -2703,6 +2715,13 @@ function recordAdditionTerms(
       ? recordCostTerms(offers.label) +
         `<p>On records of ${type} that exist already, only stock taken after this goes live is counted. Slips confirmed before keep the posting they had. With stock accounting, whoever confirms a take must be able to open the record it is for.</p>`
       : '') +
+    (additions.partReturns
+      ? `<p><strong>Part of a slip can come back.</strong> ${escapeHtml(PART_RETURNS_SENTENCE)}</p>` +
+        `<p>Slips of ${type} confirmed before can come back in part too. What is back already stays back.</p>` +
+        (offers.stockCaution && !additions.recordCost
+          ? `<p>${escapeHtml(PUT_BACK_ACCOUNTS_CAUTION)}</p>`
+          : '')
+      : '') +
     (invoice && picked
       ? customerInvoiceTerms({
           invoice: invoice.label,
@@ -2729,7 +2748,13 @@ function recordAdditionForm(
   offers: RecordAdditionOffers,
   given?: RecordAdditions,
 ): string {
-  const { timeEntries: time, recordCost: cost, invoice: bill } = offers;
+  const {
+    timeEntries: time,
+    recordCost: cost,
+    partReturns: parts,
+    invoice: bill,
+  } = offers;
+  const boxes = [time, cost, bill, ...(parts ? [parts] : [])];
   const box = (
     offer: RecordAdditionOffers['timeEntries'],
     name: string,
@@ -2752,13 +2777,14 @@ function recordAdditionForm(
   const present = [
     ...(time.state === 'present' ? ['clocked time'] : []),
     ...(cost.state === 'present' ? ['the cost of taken stock'] : []),
+    ...(parts?.state === 'present' ? ['returns of part of a slip'] : []),
     ...(bill.state === 'present' ? ['billing of its lines'] : []),
   ];
   return (
     (present.length
       ? `<p data-addition-present>${escapeHtml(offers.label)} already has ${present.join(' and ')}.</p>`
       : '') +
-    ([time, cost, bill].some((offer) => offer.state === 'offered')
+    (boxes.some((offer) => offer.state === 'offered')
       ? '<form method="post">'
       : '<div>') +
     `<input type="hidden" name="previewBase" value="${escapeHtml(base)}"><input type="hidden" name="previewLabel" value="${escapeHtml(offers.label)}"><input type="hidden" name="previewAdd" value="${escapeHtml(offers.entityId)}">` +
@@ -2774,6 +2800,14 @@ function recordAdditionForm(
       'Record the cost of taken stock on each record',
       given?.recordCost === true,
     ) +
+    (parts
+      ? box(
+          parts,
+          'previewAddPartReturns',
+          'Part of a slip can come back',
+          given?.partReturns === true,
+        )
+      : '') +
     (bill.state === 'offered'
       ? `<details class="draft-more"${invoice ? ' open' : ''}><summary>Customer invoice for its lines</summary>` +
         '<p>Fill in all three fields to bill each unbilled line at its full amount. Leave all three blank to skip invoicing.</p>' +
@@ -2812,7 +2846,7 @@ function recordAdditionForm(
       : bill.state === 'present'
         ? ''
         : `<p data-addition-unavailable><strong>Customer invoice for its lines:</strong> not possible. ${escapeHtml(bill.why ?? '')}</p>`) +
-    ([time, cost, bill].some((offer) => offer.state === 'offered')
+    (boxes.some((offer) => offer.state === 'offered')
       ? '<button type="submit">Preview additions</button></form>'
       : '</div>')
   );
@@ -2825,6 +2859,7 @@ function recordAdditionControls(additions: RecordAdditions): string {
   return Object.entries({
     previewAddTime: additions.timeEntries && 'yes',
     previewAddCost: additions.recordCost && 'yes',
+    previewAddPartReturns: additions.partReturns && 'yes',
     previewAddBill: invoice?.label,
     previewAddBillPrefix: invoice?.prefix,
     previewAddBillFrom: invoice && `${invoice.amount}|${invoice.customer}`,
@@ -3557,7 +3592,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     : '';
   const stockLimitName = escapeHtml(document?.stockLimitLabel ?? '');
   const stockLimitTerms = stockLimitName
-    ? `<p>Each line requires a positive decimal in <strong>${stockLimitName}</strong>. Each slip takes up to that amount from each line, capped at the quantity still needed. Prepare another slip for the remainder. A return puts back the entire selected slip.</p>`
+    ? `<p>Each line requires a positive decimal in <strong>${stockLimitName}</strong>. Each slip takes up to that amount from each line, capped at the quantity still needed. Prepare another slip for the remainder.${document?.partReturns ? '' : ' A return puts back the entire selected slip.'}</p>`
     : '';
   const progressName = escapeHtml(document?.progressLabel ?? '');
   const progressBaseUnit = document?.progressBaseUnit === true;
@@ -3588,11 +3623,15 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     : '';
   // OWNER-REPAIR-1: what each ticked box adds, in the reviewer's words.
   const openApproval = document?.openApproval === true;
+  const partReturns = document?.partReturns === true;
   const recordCost = document?.recordCost === true;
   const timeEntries = document?.timeEntries === true;
   const optionTerms =
     (openApproval
       ? `<p><strong>Approval to open.</strong> Each <strong>${name}</strong> opens only after someone with permission to approve it says yes. The person who asks cannot approve their own request.${combined ? ' Stock can be taken only while the record is Open, so nothing leaves stock before the approval.' : ''} The approval does not hold back billing: lines can be billed before the record is Open.</p>`
+      : '') +
+    (partReturns
+      ? `<p><strong>Part of a slip can come back.</strong> ${escapeHtml(PART_RETURNS_SENTENCE)}</p>`
       : '') +
     (recordCost ? recordCostTerms(label ?? '') : '') +
     (timeEntries ? timeEntryTerms(label ?? '') : '');
@@ -4170,6 +4209,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             (planning
               ? `<label><input type="checkbox" name="previewOpenApproval" value="yes"${openApproval ? ' checked' : ''}> Opening a record needs an approval</label>`
               : '') +
+            (!stock || takesStaffStock(stock)
+              ? `<label><input type="checkbox" name="previewPartReturns" value="yes"${!stock || partReturns ? ' checked' : ''}> Part of a slip can come back (when lines take stock)</label>`
+              : '') +
             (valuedPlan && recordCostAvailable
               ? `<label><input type="checkbox" name="previewRecordCost" value="yes"${recordCost ? ' checked' : ''}> Record the cost of taken stock on each record</label>`
               : '') +
@@ -4248,6 +4290,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             : '') +
           (openApproval
             ? '<input type="hidden" name="previewOpenApproval" value="yes">'
+            : '') +
+          (partReturns
+            ? '<input type="hidden" name="previewPartReturns" value="yes">'
             : '') +
           (recordCost
             ? '<input type="hidden" name="previewRecordCost" value="yes">'
@@ -5286,20 +5331,25 @@ export function renderLinePosition(
   positions: readonly LineStockFigures[] | undefined,
 ): string {
   return (positions ?? [])
-    .map((position) => {
-      const words = linePositionWords(position);
-      if (!words) return '';
-      const table = words.rows.length
-        ? `<div class="data-table-wrap"><table class="review-pairs" role="table"><thead role="rowgroup"><tr role="row">${words.columns.map((column) => `<th scope="col" role="columnheader">${escapeHtml(column)}</th>`).join('')}</tr></thead><tbody role="rowgroup">${words.rows
-            .map(
-              ({ line, cells }) =>
-                `<tr role="row"><th scope="row" role="rowheader">${escapeHtml(line)}</th>${cells.map((cell, at) => `<td role="cell" data-column-label="${escapeHtml(words.columns[at + 1] ?? '')}">${escapeHtml(cell)}</td>`).join('')}</tr>`,
-            )
-            .join('')}</tbody></table></div>`
-        : '';
-      return `<section class="panel" data-line-position="${words.status}"><h2>${escapeHtml(words.heading)}</h2>${table}${words.notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('')}</section>`;
-    })
+    .map((position) => renderPositionWords(linePositionWords(position)))
     .join('');
+}
+
+/** RETURN-PART-2: the same table for one confirmed slip. */
+export const renderSlipPosition = (slip?: SlipStockFigures | null): string =>
+  renderPositionWords(slipPositionWords(slip));
+
+function renderPositionWords(words: LinePositionWords | null): string {
+  if (!words) return '';
+  const table = words.rows.length
+    ? `<div class="data-table-wrap"><table class="review-pairs" role="table"><thead role="rowgroup"><tr role="row">${words.columns.map((column) => `<th scope="col" role="columnheader">${escapeHtml(column)}</th>`).join('')}</tr></thead><tbody role="rowgroup">${words.rows
+        .map(
+          ({ line, cells }) =>
+            `<tr role="row"><th scope="row" role="rowheader">${escapeHtml(line)}</th>${cells.map((cell, at) => `<td role="cell" data-column-label="${escapeHtml(words.columns[at + 1] ?? '')}">${escapeHtml(cell)}</td>`).join('')}</tr>`,
+        )
+        .join('')}</tbody></table></div>`
+    : '';
+  return `<section class="panel" data-line-position="${words.status}"><h2>${escapeHtml(words.heading)}</h2>${table}${words.notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('')}</section>`;
 }
 
 export function renderChargeSources(sources?: ChargeSourceValues): string {
@@ -5343,6 +5393,7 @@ function renderSections(context: SurfaceComponentContext): string {
         renderRaisedFrom(context) +
         renderBookedStock(context.data.bookedStock) +
         renderLinePosition(context.data.linePosition) +
+        renderSlipPosition(context.data.slipPosition) +
         renderChargeSources(context.data.chargeSources) +
         renderRecordInquirySection(context.data.inquirySection) +
         (context.data.documentsSection ?? '') +

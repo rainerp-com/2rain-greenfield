@@ -39,6 +39,7 @@ import {
 import { DocumentPostingBinding } from '../../canonical-model/src/document-posting.js';
 import {
   LINE_STOCK_DRAFT_CAPABILITY,
+  LINE_STOCK_PUT_BACK_KEYS,
   LINE_STOCK_QUANTITIES,
   LineStockBinding,
 } from '../../canonical-model/src/line-stock.js';
@@ -1144,7 +1145,7 @@ export class SemanticOperationMediationAuthority {
   ): string {
     assertRequestRuntimeView(view);
     // SCHED-3A (BILL-RUN read, change 13): this token is a person's yes, signed
-    // with the process's own key. With nobody present there is none to sign.
+    // with the server's own key. With nobody present there is none to sign.
     if (standingAuthorityOf(trustedContextForRequestRuntimeView(view)))
       throw new SemanticOperationConfirmationRequiredError(operationId);
     const definition = readPinnedOperationCatalog(view).find(
@@ -2453,7 +2454,11 @@ export class SemanticOperationGateway {
         isRegisteredTransitionOperation(definition) ||
         definition.effect.kind === 'setRelationEffect'
       ) {
-        assertClosedOperationArguments(definition, request.input);
+        assertClosedOperationArguments(
+          definition,
+          request.input,
+          operationCatalog,
+        );
       }
       // TASKS-SURVIVE-2 (ruling 4): a stored grant is read here, once.
       await this.mediation.resolveConfirmationGrant(
@@ -3077,6 +3082,7 @@ function parseSemanticOperationRequest(
 function assertClosedOperationArguments(
   definition: RegisteredOperationDefinition,
   value: ImmutableJsonValue,
+  catalog: readonly RegisteredOperationDefinition[],
 ): void {
   const contract = definition.inputContract;
   if (!contract) return;
@@ -3090,6 +3096,20 @@ function assertClosedOperationArguments(
   // name what to take per line. Its executor checks every entry.
   if ('lineStock' in definition && definition.lineStock)
     admitted.add(LINE_STOCK_QUANTITIES);
+  // RETURN-PART-2: the Put back draft of a design whose return has lines of
+  // its own, found by the permission it shares with that design's Take.
+  if (
+    definition.effect.kind === 'registeredCapabilityEffect' &&
+    definition.effect.capability.targetId === LINE_STOCK_DRAFT_CAPABILITY &&
+    !('lineStock' in definition && definition.lineStock) &&
+    catalog.some(
+      (take) =>
+        'lineStock' in take &&
+        take.lineStock?.return.sendAgain !== undefined &&
+        take.permissionId === definition.permissionId,
+    )
+  )
+    for (const key of LINE_STOCK_PUT_BACK_KEYS) admitted.add(key);
   if (Object.keys(value).some((key) => !admitted.has(key))) {
     throw new MalformedSemanticOperationRequestError(
       'semantic operation input contains a key outside its compiled contract',

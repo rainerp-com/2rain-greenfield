@@ -58,6 +58,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { onPoolOfOne } from '../helpers/pool-of-one.js';
 
 const NS = 'northstar.app:';
 const b = DOCGEN_BILL;
@@ -509,7 +510,9 @@ test(
                 ['Labour 1.5 h', 'labour', '135.00', yesterday],
                 ['Warranty clamp', 'parts', '0.00', yesterday],
               ]);
-              const result = await press(rp.id);
+              const result = await onPoolOfOne('billing lines', () =>
+                press(rp.id),
+              );
               assert.equal(result.drafted, 2);
               assert.match(
                 result.notes.join(' '),

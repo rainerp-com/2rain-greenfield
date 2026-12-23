@@ -131,12 +131,13 @@ import {
 } from './booking-task.js';
 import { validationRefusalForOperation } from './validation-refusal.js';
 import {
+  admitsZero,
   asksTakeQuantities,
   offerTakeQuantities,
+  putBackAnswers,
   takeQuantities,
   takeQuantityProblems,
 } from './take-quantities.js';
-import type { LineStockPositionGateway } from './line-position.js';
 import {
   notFree,
   readNumbers,
@@ -159,6 +160,10 @@ import {
   type TracedRecord,
 } from './stock-number-page.js';
 import { canonicalStockTrackingNumber } from '../../../packages/canonical-model/src/stock-tracking.js';
+import type {
+  LineStockPositionGateway,
+  SlipStockPositionGateway,
+} from './line-position.js';
 import { LINE_STOCK_QUANTITIES } from '../../../packages/canonical-model/src/line-stock.js';
 import {
   duration,
@@ -4579,10 +4584,22 @@ async function submitTaskStage(
     // TAKE-QUANTITY-1: one box per line that is still owed stock.
     const boxes = await offerTakeQuantities(
       view,
-      gateways.lineStockPosition,
+      gateways,
       action,
       scope,
       data.record,
+      // RETURN-PART-2: the places this person may read, for goods set aside.
+      (queryId, labelFieldId) =>
+        referenceChoices(
+          view,
+          gateways,
+          scope,
+          {
+            query: { targetId: queryId },
+            labelField: { targetId: labelFieldId },
+          } as Action['inputs'][number],
+          data.record.recordId,
+        ),
       gateways.stockNumbers,
     );
     if (boxes) {
@@ -5142,7 +5159,12 @@ async function submitTaskStage(
           else value = canonical;
         }
       }
-      if (input.type === 'quantity' && value && !POSITIVE_DECIMAL.test(value))
+      if (
+        input.type === 'quantity' &&
+        value &&
+        !POSITIVE_DECIMAL.test(value) &&
+        !admitsZero(current.action, input.inputId, value)
+      )
         fieldErrors.set(input.inputId, 'Enter a positive exact quantity.');
       if (input.required && !value && !fieldErrors.has(input.inputId))
         fieldErrors.set(input.inputId, 'Required.');
@@ -5281,7 +5303,7 @@ async function submitTaskStage(
     }
     for (const [inputId, problem] of await takeQuantityProblems(
       view,
-      gateways.lineStockPosition,
+      gateways,
       current.action,
       current.data.scope,
       current.data.record,
@@ -5657,6 +5679,7 @@ async function submitTaskStage(
         };
       const quantities = takeQuantities(current.action, values);
       if (quantities) object[LINE_STOCK_QUANTITIES] = quantities;
+      Object.assign(object, putBackAnswers(current.action, values));
       return object;
     };
     // TASKS-SURVIVE-1: before the first step, in one statement, the plan,
@@ -6961,6 +6984,8 @@ interface CompositionGateways {
   readonly lineStockPosition?: LineStockPositionGateway;
   /** LOT-SERIAL-2: how items are followed, and the numbers free at a place. */
   readonly stockNumbers?: StockNumbersGateway;
+  /** RETURN-PART-2: what one confirmed slip took and is still out. */
+  readonly slipStockPosition?: SlipStockPositionGateway;
   readonly taskInputReview?: TaskInputReviewGateway;
   readonly taskJournal?: TaskJournalGateway;
   readonly recordApprovals?: RecordApprovalGateway;

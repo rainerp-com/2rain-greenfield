@@ -37,6 +37,7 @@ import {
 import {
   failReadSnapshot,
   readSnapshotAcceptsReads,
+  withTrustedRequestCheck,
   withTrustedRequestRead,
   withTrustedRequestTransaction,
   type ReadSnapshotHandle,
@@ -328,6 +329,13 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
     // live on the same locked client, never on a second pool connection.
     // An AI employee's decisions are always live (never a snapshot's memo):
     // its off switch and the person's grants are read in each decision.
+    // GENERATE-POOL-1: live, but on the connection the caller already holds
+    // where it lent it: Generate decides each read of its quote, and a second
+    // connection for each decision could stand still for everybody.
+    const live =
+      agent || standing
+        ? withTrustedRequestCheck
+        : withTrustedRequestTransaction;
     const transaction =
       reusable && !lockedClient
         ? withTrustedRequestRead
@@ -338,9 +346,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
           ) =>
             lockedClient
               ? run(lockedClient, null)
-              : withTrustedRequestTransaction(pool, trusted, (client) =>
-                  run(client, null),
-                );
+              : live(pool, trusted, (client) => run(client, null));
     const grantRows = async (
       client: PoolClient,
       held: ReadSnapshotHandle | null,

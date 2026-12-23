@@ -4,7 +4,10 @@ import {
 } from './form-fill-services.js';
 import type { StagedDocumentScanner } from '../../../packages/postgres-provider/src/document-content.js';
 import { bookedStockRead } from '../../../packages/postgres-provider/src/booked-stock-read.js';
-import { lineStockPositionRead } from '../../../packages/postgres-provider/src/line-stock-position-read.js';
+import {
+  lineStockPositionRead,
+  slipStockPositionRead,
+} from '../../../packages/postgres-provider/src/line-stock-position-read.js';
 import { registerConfirmationGrantSweep } from '../../../packages/postgres-provider/src/confirmation-grant-store.js';
 import { draftRecordTemplateContent } from '../../../packages/customization/src/record-template-content-draft.js';
 import { CAPABILITY_EXECUTOR_FACTORIES } from './erp-capabilities.js';
@@ -358,6 +361,7 @@ export async function startComposedApplication(
         ratePrices: runtime.ratePrices,
         lineStockPosition: lineStockPositionRead(runtime.queryGateway),
         bookedStock: bookedStockRead(runtime.queryGateway),
+        slipStockPosition: slipStockPositionRead(runtime.queryGateway),
         chargesSoFar: runtime.chargesSoFar,
         documentSends: runtime.documentSends,
         recordInvoiced: runtime.recordInvoiced,

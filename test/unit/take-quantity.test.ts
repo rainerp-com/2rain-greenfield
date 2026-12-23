@@ -229,7 +229,7 @@ test('BATCH-257: a lot typed on Take without how many is refused when the line c
         projections: { operation: { payload: null } },
       } as never,
       // No reader: the line's figures cannot be read at this moment.
-      undefined,
+      {},
       {
         inputs: [{ inputId: 'take-number.line-1' }],
         rows: true,
