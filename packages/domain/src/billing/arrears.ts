@@ -219,9 +219,7 @@ export function reviewArrearsCharges(
       evidence.periodStart = movedPeriodStart(plan, evidence);
   }
   if (options?.billedFrom && evidence.termPins)
-    evidence.termPins = [
-      ...movedTermPins(plan, evidence, options.billedFrom),
-    ];
+    evidence.termPins = [...movedTermPins(plan, evidence, options.billedFrom)];
   // The service end is current here (actual use moved it above).
   const cycle = dueArrearsCycle(plan, evidence, options);
   const timed = plan.components.some(
