@@ -25,24 +25,26 @@ One press may take parts at their cost and issue the customer's invoice in a com
 ## Claims
 1. The deadlock is real, and with the plan it is gone (kernel test, first two cases; L1).
 2. In a transaction with a plan every entry must be in it, read from stored rows: each item of the slip, the series of the invoice's own number, the debit side, no line that bills what was taken. Any other entry gets `ledger.oneEntryPerTransaction`, also when the marker was cleared. Without a plan nothing changed.
-3. After its plan a list waits for nobody: E3.p locks every row of the application the list does not hold, and the list still finishes.
+3. After its plan a list waits for no row of a record, an item, the period, a series or the books: E3.p locks every row of the application the list does not hold, and the list still finishes. What is left is one key every stock movement of the environment takes (0020); its holder has its own rows already.
 4. Both entries or neither, and no number is used up (E5). The same press twice writes each once (E2). Each is undone on its own later (E6). Each is what its own button writes (E1).
 5. Beside freight (its own lock function), a slip by hand, a goods receipt, Issue by hand, Void, Close and the stock period, both sides finish and the database ends nobody (E3, B1 to B4).
 6. A line that got another item meanwhile, or books not free for four seconds: "try again", nothing written (E3.s, E3.w).
-7. Issue by hand of the very draft the list bills onto: only one can go on. Each of the two, when he loses, reads that he may try again (B5). He used to read "Access denied".
+7. Issue by hand of the very draft the list bills onto: the list locks the open draft before every other row, as Bill and Issue do, so the second waits, reads that it changed, and does nothing; the database ends nobody (B5). At the invoice he used to read "Access denied".
 
 ## Decisions
 - One company in a plan; a second is refused by name (`ledger.planOneCompany`). More is LEDGER-ENTRIES-2.
-- Entries are counted, not steps: without stock in the books, or with one entry, a list or its review holds the series and nothing else. An action whose own posting rule posts, and a list with a credit or a supplier's document, take no plan and are as before; Customize still warns of the latter, and the refusal names it.
+- Entries are counted, not steps: without stock in the books, or with one entry, a list or its review holds the series and nothing else. An action whose own posting rule posts, and a list with a credit or a supplier's document, take no plan and are as before; Customize warns of both, and the refusal names it.
 - The policy epoch is not in the plan: whoever changes it waits for no books row.
 - Two document types cannot share a number series: `field-numbering.ts` refuses it, so the card page meets no plan.
 - The number is 0272, not 0275: the migration stream must be contiguous (`loadMigrations`). The integrator moves it behind the last one of batch 263.
-- `lockIssueNumbers` stays for lists without a plan. STEPS-2's control `step-number-series-first` follows the key into the migration.
+- `lockIssueNumbers` stays for lists without a plan; STEPS-2's control `step-number-series-first` now proves it there (B8).
 - Tests moved between shards to stay at 301: three `invoice-words-*` files and `ledger-intercompany`.
 
 ## Listed
-- Customize has no warning for an action with its own posting rule AND posting steps; the press refuses it in words, as before.
-- While a list with two entries or its review runs, nobody else posts in that company. Under posting without a pause it may wait, at most four seconds.
+- Undoing both entries in one press is refused: a void and a put-back are mirrors, which no plan covers (LEDGER-ENTRIES-2).
+- An entry written inside a savepoint is not seen by the check that finds a plan coming late when the marker was also cleared; no product path clears it.
+- `ledger_entry_plans` keeps one row for each such press; nothing cleans it.
+- While such a press runs, nobody else posts in that company. Its review holds the books too, for its own transaction only, which ends before a person reads anything; never while a person reads. Under posting without a pause it may wait, at most four seconds.
 - A transfer by quantity is not raced: this test company has not enabled it. It holds the same rows as the receipt of B4.
 - LOST-UNIT-1 calls `planJournalEntries` itself; the header of `entry-plan.ts` gives the order.
 
