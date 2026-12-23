@@ -707,6 +707,13 @@ export class PostgresMoveApprovalService {
         'MODULE_OPERATION_PRECONDITION_REFUSED',
         'An approval of this action covers the figures it posts; they could not be worked out.',
       );
+    // STEPS-2 (c): whoever approves an invoice reads its lines, so whoever asks
+    // must be able to show them.
+    if (figures?.some(({ issued, lines }) => issued && !lines))
+      throw refuse(
+        'MODULE_OPERATION_PRECONDITION_REFUSED',
+        'An approval of this action covers the lines of the invoice it issues; you may not read them, so somebody who may has to ask.',
+      );
     const effect = target.definition.effect;
     const run: ApprovalWork<string> = async (client, storage, calendar) => {
       const entity = entityOf(storage, effect.entity.targetId);

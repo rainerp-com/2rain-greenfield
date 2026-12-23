@@ -291,6 +291,23 @@ test('for whom, dated when and due when; and each refusal says what to do', asyn
         runtime.entry.run(ben, (view) =>
           approvals.decide(view, approvalId, 'APPROVED', 'Checked'),
         );
+      await assert.rejects(
+        runtime.entry.run(
+          { headers: { cookie: 'northstar-demo-actor=manager' } },
+          async (view) =>
+            approvals.submit(
+              view,
+              `${NS}:operation.custom_work_order_action_settle`,
+              {
+                recordId: id,
+                expectedRevision: await s.revisionOf('work_order', id),
+              },
+              COMPANY,
+            ),
+        ),
+        /covers the lines of the invoice it issues/u,
+        'asked for without the lines an approver has to read',
+      );
       await ask();
       let request = await seen();
       assert.equal(
