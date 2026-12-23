@@ -58,12 +58,11 @@ Branch `packet/INVOICE-WORDS-1`; it holds RETURN-CREDIT-1 2d18ed5a1 (round 5 par
 - Red in round 2 and not run on the join: `-stage-is-no-change`, `-list-says-the-notes`, `-unique-name-not-given`, `-correction-not-lost`, `-carried-words-still-typed`, `-other-numbers-same-amount`, `-unreadable-name`, `-corrected-is-not-touched`, `-kept-for-the-same-claim-only`. `s3b-issue-fence` did not run.
 
 ## Gates of round 3 (sandbox PostgreSQL 16, Chromium, Node 22.22.2)
-- **PostgreSQL on the join 24c500730: 51 files, 269 tests passed, 3 clicked files red.** `owner-clicks-sale` and `-unit-exchange` met a 15 s page timeout while four suites ran side by side; run again on a8b9b9fc1 both are green. **`owner-clicks-add-boxes` is red on plain packet/BATCH-260 (bbdf07244) too:** "a box was offered a second time", since PART-FOR-JOB-1 adds a box that this test does not tick. The batch's to repair.
+- **PostgreSQL on the join 24c500730: 51 files, 269 tests passed, 3 clicked files red.** `owner-clicks-sale` and `-unit-exchange` met a 15 s page timeout while four suites ran side by side; run again on a8b9b9fc1 both are green. **`owner-clicks-add-boxes` is red on plain packet/BATCH-260 (bbdf07244) too:** "a box was offered a second time", most likely the box PART-FOR-JOB-1 adds, which this test does not tick. The batch's to repair.
 - On a8b9b9fc1 (batch 260 as it is now): `invoice-words` 19, `-rates` 1, `-charges` 1, green.
 - Unit on 24c500730: 1,208 + 1,186 + 1,348 passed; one red, the shards were not packed: packed since, green. Compiler and agent: 351 passed; the two compile-time budgets need an idle machine and gave no answer here.
 - Architecture: boundaries pass; live target and hygiene 25 of 26, the matrix-lock test needs real Docker. `tsc`, eslint, prettier, `regen-shared --check` clean.
-- Red first on the reviewed code: `invoice-words-rates`, for the review's reason and for the exchanged unit.
-- **Not run:** hosted CI, the full matrix.
+- Red first on the reviewed code: `invoice-words-rates`, for the review's reason and for the exchanged unit. **Not run:** hosted CI, the full matrix.
 
 ## The join (review round 3, part 2)
 - **Migration:** this branch's copy `0255_supplied_quantity_claims.sql` is deleted; RETURN-CREDIT-1's 0261 is the one. Database snapshots are RETURN-CREDIT-1's, unchanged.
