@@ -59,6 +59,7 @@ import type {
 } from './capability-operation-executor-factory.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
+  recordWriterAttempt,
   withIdempotentRecordWrite,
   withRecordWrite,
 } from './record-writer-transaction.js';
@@ -261,14 +262,21 @@ class TimeCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
     );
     if (result.refused) return refused(result.refused);
     let record: SemanticOperationResultEnvelope['readBack'] = null;
+    // LINE-HOST-1: as a step of another action (STEPS-1) this runs inside that
+    // action's write, which is no snapshot for a total of clocked time: a
+    // record with such a total refused the whole action. The action reads its
+    // own record back; the clock's answer is its decision.
+    const joined = recordWriterAttempt(this.service.pool, request.context);
     try {
-      const read = await this.service.queryGateway.invoke(request.view, {
-        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        queryId: request.readBackDefinition.queryId,
-        arguments: request.authorization.readBackArguments,
-      });
+      const read = joined
+        ? null
+        : await this.service.queryGateway.invoke(request.view, {
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+            queryId: request.readBackDefinition.queryId,
+            arguments: request.authorization.readBackArguments,
+          });
       if (
-        read.outcome === 'exact' &&
+        read?.outcome === 'exact' &&
         read.records[0]?.recordId === command.recordId
       )
         record = read.records[0]!;

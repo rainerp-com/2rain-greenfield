@@ -405,6 +405,10 @@ test('a change that takes one bill of the time off and adds another says that th
     timeClockChangeSentences(bill(from) as never, bill(to) as never).includes(
       words,
     );
-  assert.equal(says('a:operation.one', 'a:operation.two'), true);
+  assert.equal(
+    says('a:operation.one', 'a:operation.two'),
+    true,
+    'the time of lines was left out of a new bill without a word',
+  );
   assert.equal(says('a:operation.one', 'a:operation.one'), false);
 });

@@ -127,6 +127,78 @@
           "expected": "the hours of lines did not raise the query floor"
         }
       ]
+    },
+    {
+      "name": "line-hours-never-promised",
+      "claim": "Hours of lines the server writes itself are never promised on the record: their total is always refused.",
+      "file": "packages/customization/src/line-hours.ts",
+      "original": "    ).has(entityId),",
+      "replacement": "    ).has(''),",
+      "test": {
+        "files": ["test/unit/line-hours-words.test.ts"],
+        "namePattern": "^for every type of lines, the sentence about their hours is true and what it promises works$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-hours-words.test.ts",
+          "name": "for every type of lines, the sentence about their hours is true and what it promises works",
+          "expected": "a promise not kept"
+        }
+      ]
+    },
+    {
+      "name": "line-hours-shown-where-it-stands",
+      "claim": "The record is said to show the hours of its lines only when a page or a list shows them.",
+      "file": "packages/customization/src/line-hours.ts",
+      "original": "        .length > 0,",
+      "replacement": "        .length >= 0,",
+      "test": {
+        "files": ["test/unit/line-hours-words.test.ts"],
+        "namePattern": "^a total that stands nowhere is not said to show the hours, and the form that places it does$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-hours-words.test.ts",
+          "name": "a total that stands nowhere is not said to show the hours, and the form that places it does",
+          "expected": "hours that stand on no page were said to be shown"
+        }
+      ]
+    },
+    {
+      "name": "line-hours-unbilled-said",
+      "claim": "A change that swaps one bill of the time for another still says that the time of lines is not billed.",
+      "file": "packages/customization/src/time-clock.ts",
+      "original": "  return uses(to).some((use) => !before.has(use.operationId));",
+      "replacement": "  return uses(to).length > before.size;",
+      "test": {
+        "files": ["test/unit/line-hours-words.test.ts"],
+        "namePattern": "^a change that takes one bill of the time off and adds another says that the time of lines is not in it$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-hours-words.test.ts",
+          "name": "a change that takes one bill of the time off and adds another says that the time of lines is not in it",
+          "expected": "the time of lines was left out of a new bill without a word"
+        }
+      ]
+    },
+    {
+      "name": "line-hours-leaving-said",
+      "claim": "Who removes a line with hours is told that they leave the total of its record.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "  const hours = line.values[hoursFieldId];",
+      "replacement": "  const hours = null as unknown;",
+      "test": {
+        "files": ["test/postgres/line-host.test.ts"],
+        "namePattern": "^who removes a line reads that its hours leave the record, and it does; without the right to its time no figure is told$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-host.test.ts",
+          "name": "who removes a line reads that its hours leave the record, and it does; without the right to its time no figure is told",
+          "expected": "hours left the record without a word"
+        }
+      ]
     }
   ]
 }

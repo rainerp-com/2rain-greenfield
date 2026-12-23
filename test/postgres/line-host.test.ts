@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import pg from 'pg';
 
+import { lineRemovalWords } from '../../apps/web/src/surface-composition.js';
 import { PostgresCurrentPolicyGateway } from '../../packages/postgres-provider/src/current-policy.js';
 import { COMPANY, NS, type DemoActor } from '../agent/agent-world.js';
 import {
@@ -296,6 +297,51 @@ test('who may not see the time of the lines reads Hidden on the record, never a 
 
 test('who may not read the lines at all reads Hidden too', async () => {
   await hiddenWithout(`${NS}:permission.${TASK}_read`);
+});
+
+test('who removes a line reads that its hours leave the record, and it does; without the right to its time no figure is told', async () => {
+  const at = await world();
+  const { w } = at;
+  const job = await w.record(JOB, 'J-REMOVE');
+  const line = await task(w, job, 'Paint the frame');
+  const other = await task(w, job, 'Sand the frame');
+  const words = (actor: DemoActor, recordId: string) =>
+    w.run(actor, async (view) => {
+      const result = await w.world.runtime.queryGateway.invoke(view, {
+        schemaVersion: 'northstar.semantic-query-request/v1',
+        queryId: GET(TASK),
+        arguments: { recordId, [GET_SCOPE(TASK)]: COMPANY },
+      } as never);
+      return lineRemovalWords(view, result.records[0]!);
+    });
+  await clocked(at, TASK, line, 30);
+  await clocked(at, TASK, other, 15);
+  const said = await words('manager', line);
+  assert.equal(
+    said,
+    '0.50 hours are clocked on this line. Once the line is removed, the Job no longer adds them up. The time entries are kept.',
+    'hours left the record without a word',
+  );
+  const none = await task(w, job, 'Not begun');
+  assert.equal(await words('manager', none), null);
+  const restore = await without(w, w.ben, ENTRIES_PERMISSION(TASK));
+  try {
+    const hidden = await words('buyer', line);
+    assert.match(hidden!, /^You may not see the time of this line\./u);
+    assert.doesNotMatch(hidden!, /[0-9]/u, 'a hidden figure was told');
+    assert.equal(await words('buyer', none), hidden, 'an empty line is told');
+  } finally {
+    await restore();
+  }
+  // What the sentence says is what happens.
+  assert.equal((await read(w, 'manager', JOB, job)).values[JOB_LINES], '0.75');
+  assert.equal((await archive(w, TASK, line)).outcome, 'succeeded');
+  assert.equal((await read(w, 'manager', JOB, job)).values[JOB_LINES], '0.25');
+  const kept = await w.admin.query(
+    'SELECT 1 FROM platform.time_entry_heads WHERE tenant_id=$1 AND record_id=$2',
+    [w.tenant, line],
+  );
+  assert.equal(kept.rowCount, 1);
 });
 
 test('a line of another company never adds to a record', async () => {

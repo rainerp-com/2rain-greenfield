@@ -139,6 +139,24 @@ test('Ana opens a task from the job, clocks in there, writes what was done, and 
     );
     await w.settle();
 
+    // Removing the line: its page and the job's own form say what is lost.
+    const leaving =
+      '6.50 hours are clocked on this line. Once the line is removed, the Job no longer adds them up. The time entries are kept.';
+    await o.visit(address);
+    await page.getByLabel('More record actions').click();
+    assert.ok(
+      (await o.text()).includes(leaving),
+      'who removes a line is not told that its hours leave the record',
+    );
+    await o.visit(record);
+    await o.press('Edit');
+    await o.press('×');
+    await o.press('Save draft');
+    assert.ok(
+      (await o.text()).includes(`Line 1: ${leaving}`),
+      'the form that removes a line does not say that its hours leave',
+    );
+
     // A line without any block has the same way in and back.
     await list('Tool');
     await o.open('Spray gun');
@@ -152,12 +170,32 @@ test('Ana opens a task from the job, clocks in there, writes what was done, and 
       1,
       'the plain page of a line does not lead back',
     );
+    // Lines without hours say nothing; under an archived record a line is
+    // still no record to merge.
+    assert.equal(await page.locator('[data-line-hours-leaving]').count(), 0);
+    const check = o.address();
+    const archived = await w.world.invoke(`${TOOL}_archive`, {
+      recordId: tool,
+      expectedRevision: 1,
+    } as never);
+    assert.equal(archived.outcome, 'succeeded', JSON.stringify(archived));
+    await o.visit(check);
+    assert.equal(
+      await page.locator('[data-merge-duplicate]').count(),
+      0,
+      'a line of an archived record is offered to be merged',
+    );
     // Until a company is chosen a list answers that it needs one (422).
     assert.deepEqual(
       o.problems().filter((problem) => !problem.includes('422')),
       [],
     );
     o.stop();
+  } catch (error) {
+    // What the person saw, for whoever reads a red run.
+    (error as Error).message +=
+      '\n' + o.trace().slice(-8).join('\n') + '\n' + (await o.text());
+    throw error;
   } finally {
     await close();
     await app.close();
