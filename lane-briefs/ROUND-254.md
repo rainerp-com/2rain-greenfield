@@ -210,8 +210,8 @@ Last commit "review round 6 done".
 2. **A bound on `linkedHereIn`**: look first without locks (a record that clearly refuses answers at once); lock only what must be locked; above 500 live linked records the action is refused in words, naming the number only to a person who may read them. Measure 50,000 linked records.
 3. **`countedInFull` asks once for the whole record**, not once for each line, and does not parse the catalog of every release ever activated while the order is locked. Measure 200 lines on a company with 50 releases, before and after.
 4. `partsReads` asks for the read of a return's lines too. The number of people clocked in gets its test and control.
-5. Merge packet/BATCH-258's tip (ac148fb0c or later), then the numbers: readers 161 to 163 of GREEN-TAG-1 are taken: take 179 to 181 provisionally for its three, 174 stays yours. BOOKING-EDGES-1's round 6 will replace the hold files: keep your lines there few and marked (`waitsHere`, B1), and name them in the join notes.
+5. Merge packet/BATCH-258's tip (ac148fb0c or later), then the numbers: readers 161 to 163 of GREEN-TAG-1 are taken: take 183 to 185 provisionally for its three (179 is SERVICE-DUE-1's), 174 stays yours. BOOKING-EDGES-1's round 6 will replace the hold files: keep your lines there few and marked (`waitsHere`, B1), and name them in the join notes.
 Last commit "review round 1 done", with the gate results written.
 For later, not now: a linked step that runs only when its record may already move ("the last visit closes the job"): STEPS-1.
 
-## NUMBERS, further: readers GREEN-TAG-1's three 179 to 181; READ-RIGHT-1 182 if it needs one. Next free 183.
+## NUMBERS, further: SERVICE-DUE-1 holds reader 179; READ-RIGHT-1 182 if it needs one; GREEN-TAG-1's three 183 to 185; FACTS-1 174. Next free 186.
