@@ -322,13 +322,13 @@ test('an owner alone builds and runs a sale by clicking', async (t) => {
         await o.press('Show open balances');
         await o.fill(
           'Document',
-          `Customer A · Order 1 · ${today} · CB-000001 · CAD 33.06`,
+          `Customer A · CAD 33.06 drafted ${today} · CB-000001 · CAD 33.06`,
         );
         await o.fill('Amount to apply (CAD)', '33.06');
         await o.press('Review payment');
         assert.deepEqual(await o.preview(), {
           title: 'Confirm payment application',
-          summary: `Apply CAD 33.06 from RC-000001 to Customer A · Order 1 · ${today} · CB-000001?`,
+          summary: `Apply CAD 33.06 from RC-000001 to Customer A · CAD 33.06 drafted ${today} · CB-000001?`,
           columns: ['Payment available', 'Document balance', 'Amount to apply'],
           rows: [['CAD 33.06', 'CAD 33.06', 'CAD 33.06']],
         });

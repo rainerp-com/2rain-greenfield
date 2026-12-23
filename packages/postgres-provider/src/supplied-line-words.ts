@@ -316,9 +316,10 @@ export async function readableParty(
 
 /**
  * The name of a new draft, so that lists and pickers tell drafts apart before
- * they have a number: the customer, the record it bills and the day. No total:
- * a draft's total moves with its lines, and a name that says an old one would
- * be untrue. Null when the document has no free text field to be called by.
+ * they have a number: the customer, what was drafted and the day. It states
+ * the moment of drafting, so it stays true when the lines change later. It
+ * never names the record that is billed: a person who reads invoices may not
+ * be allowed to read that. Null when the document has no free text field.
  */
 export async function draftName(
   client: PoolClient,
@@ -331,7 +332,10 @@ export async function draftName(
     readonly partyId: string;
     /** What the person pressing may read. */
     readonly partyReadable: boolean;
-    readonly source: string | null;
+    readonly currency: string;
+    /** What was drafted, in cents, without tax. */
+    readonly cents: bigint;
+    readonly taxed: boolean;
     readonly instant: string;
   },
 ): Promise<{ readonly fieldId: string; readonly value: string } | null> {
@@ -364,7 +368,9 @@ export async function draftName(
   ).rows[0]!;
   const short = (text: string | null | undefined) =>
     text ? cutAtWord(text.replace(/\s+/gu, ' ').trim(), NAME_CHARACTERS) : '';
-  const value = [short(named), short(asked.source), day]
+  const digits = asked.cents.toString().padStart(3, '0');
+  const amount = `${asked.currency} ${digits.slice(0, -2)}.${digits.slice(-2)}${asked.taxed ? ' plus tax' : ''}`;
+  const value = [short(named), `${amount} drafted ${day}`]
     .filter((part) => part !== '')
     .join(' · ');
   return value.length <= textLength(document, title)

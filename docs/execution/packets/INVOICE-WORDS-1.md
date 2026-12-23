@@ -16,11 +16,11 @@ Branch `packet/INVOICE-WORDS-1` from `packet/BATCH-256` e785aab0c. Money: Critic
 4. Every refusal of the fence names the line and the way out ("Use “Bill lines” again to put back what is billed"), only to a person who may read the invoice's lines; the message key stays `openItem.lineSourceChanged`.
 5. Pressing the button again keeps typed words when the line bills the same amount, account, tax and copied values; otherwise the new line gets fresh words, because the old ones may be untrue.
 6. A name the person pressing may not read is not copied, and the press says so; a person who may see shared names may copy those. Only text fields can be chosen, so never an amount, a cost or a pay rate.
-7. A draft made by a button with words is named "customer · record · day" in lists and pickers.
+7. A draft made by a button with words has a name in every list and picker: "Acme · CAD 140.00 drafted 2026-12-22". It never names the billed record, which an invoice's reader may not be allowed to open.
 8. Published designs keep their bytes and digests. An owner adds, changes or removes words of a live button under Customize, "Words on the invoice line of a button you already have" (one member, `target.kind: words`; the assistant can too). Its open drafts get the words at the next press; issued invoices never change.
 
 ## Decisions, one line each
-- The draft's name has the billed record instead of the total the brief asked for: a draft's total moves with its lines, so a stored name would soon state a wrong amount.
+- The draft's name states the amount at the moment of drafting ("drafted", "plus tax" on a taxed type), because a draft's total moves with its lines and a stored name must stay true. It is a stored text a person may change, and it stays in front of the number after Issue.
 - Only buttons with words name their drafts, so older designs behave as before.
 - The line's own text is suggested first, as the brief says; if that field holds internal notes the owner should pick another. The page and the approver's text name it.
 - `docgen-time.ts`: the length limit of the time text was read from a place that does not exist and was always 240; it now uses the field's real length.

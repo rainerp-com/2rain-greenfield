@@ -296,7 +296,7 @@ test('an owner installs the starter app and buys, receives and sells on it', asy
         await o.press('Show open balances');
         await o.fill(
           'Document',
-          `Customer A · Sale 1 · ${today} · INV-000001 · CAD 60.00`,
+          `Customer A · CAD 60.00 drafted ${today} · INV-000001 · CAD 60.00`,
         );
         await o.fill('Amount to apply (CAD)', '60');
         await o.press('Review payment');

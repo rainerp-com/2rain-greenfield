@@ -1115,9 +1115,9 @@ export async function executeBill(
               party: partyTypeOf,
               partyId: party!,
               partyReadable,
-              source: readable.has(source.entityId)
-                ? blank(head.cells.name)
-                : null,
+              currency: currency!,
+              cents: lines.reduce((sum, l) => sum + BigInt(l.cents), 0n),
+              taxed: issue.tax !== undefined,
               instant: ctx.currentInstant(),
             }),
           }),

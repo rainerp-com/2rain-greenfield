@@ -340,9 +340,9 @@ test(
                 await bill();
                 await o.press('Confirm Bill lines');
                 assert.match(await o.text(), /Bill lines: done/u);
-                // The list calls the draft by its customer, record and day.
+                // The list calls the draft by its customer, amount and day.
                 await p.goto(list('invoice'));
-                const name = `Acme · Order 1 · ${w.day}`;
+                const name = `Acme · CAD 140.00 drafted ${w.day}`;
                 await o.open(name);
                 const shown = (await o.table('Lines')).rows;
                 assert.deepEqual([...shown].sort(), [
@@ -621,7 +621,7 @@ test(
               ]);
               assert.equal(
                 await w.nameOf(result.documentId),
-                `Order 6 · ${w.day}`,
+                `CAD 140.00 drafted ${w.day}`,
               );
             },
           );
