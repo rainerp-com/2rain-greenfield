@@ -22,6 +22,9 @@ import {
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { stepRequestKey } from '../../runtime/src/step-actions.js';
 import { fulfillmentTable, quoteFulfillmentIdentifier } from './fulfillment.js';
+import { readLinkedState } from './linked-step-runner.js';
+import { stepStockOperation } from './linked-step-stock.js';
+import { auditFieldId } from './module-runtime-interpreter.js';
 import {
   lineStockMachines,
   LineStockStorage,
@@ -46,7 +49,9 @@ export async function readStepPostings(
     if (
       effect.kind === 'transitionStateEffect' &&
       effect.entity.targetId === record.entityId &&
-      effect.linkedSteps?.some(postsItsRecord)
+      effect.linkedSteps?.some(
+        (step) => postsItsRecord(step) || stepStockOperation(view, step),
+      )
     )
       lists.set(operationId, effect.linkedSteps);
   if (!lists.size) return [];
@@ -54,8 +59,17 @@ export async function readStepPostings(
     action: string;
     key: string;
     principal: string;
+    changes: readonly {
+      readonly fieldId?: string;
+      readonly newState?: {
+        readonly value?: {
+          readonly outcome?: string;
+          readonly targetRecordId?: string;
+        };
+      };
+    }[];
   }>(
-    `SELECT d.action_id AS action, r.idempotency_key::text AS key, r.principal_id::text AS principal
+    `SELECT d.action_id AS action, r.idempotency_key::text AS key, r.principal_id::text AS principal, d.changes
        FROM platform.trust_business_change_documents d
        JOIN platform.semantic_operation_receipts r
          ON (r.tenant_id,r.environment_id,r.principal_id,r.release_id,r.release_content_hash,r.action_id,r.change_document_id)
@@ -91,6 +105,24 @@ export async function readStepPostings(
       return rows[0]?.made ?? null;
     };
     const done: StepPosting['posted'][number][] = [];
+    // DELIVER-UNIT-1: a unit this very press handed over or took back with its
+    // stock, while that is still how its booking stands.
+    for (const step of steps.filter((one) => stepStockOperation(view, one))) {
+      const told = press.changes.find(
+        ({ fieldId }) => fieldId === auditFieldId(step.stepId),
+      )?.newState?.value;
+      const kind = told?.outcome;
+      if (
+        (kind === 'handedOver' || kind === 'returned') &&
+        told?.targetRecordId &&
+        (await bookingStands(client, view, step, told.targetRecordId, kind))
+      )
+        done.push({
+          kind,
+          entityId: step.targetEntityId,
+          recordId: told.targetRecordId,
+        });
+    }
     for (const step of steps.filter(postsItsRecord)) {
       const maker = steps.find(({ stepId }) => stepId === step.madeBy);
       const recordId = maker ? await madeBy(maker) : null;
@@ -113,6 +145,33 @@ export async function readStepPostings(
     if (done.length) postings.push({ operationId: press.action, posted: done });
   }
   return postings;
+}
+
+/** The booking is still as the press left it. Read by the engine under the
+ * reader's own right to that record; who has none is told nothing. */
+async function bookingStands(
+  client: PoolClient,
+  view: RequestRuntimeView,
+  step: CompiledLinkedStep,
+  recordId: string,
+  kind: 'handedOver' | 'returned',
+): Promise<boolean> {
+  await client.query('SAVEPOINT step_booking');
+  try {
+    const state = await readLinkedState(
+      client,
+      view.release.releaseId,
+      step,
+      recordId,
+    );
+    return kind === 'handedOver'
+      ? state.live?.state === 'inUse'
+      : !state.live && state.latest?.state === 'returned';
+  } catch {
+    return false;
+  } finally {
+    await client.query('ROLLBACK TO SAVEPOINT step_booking');
+  }
 }
 
 /** Issued and not void: there is something left to undo. */

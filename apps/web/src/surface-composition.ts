@@ -8958,7 +8958,7 @@ export function stepUndoHtml(
     readonly action: string;
     /** In the order they were posted, each named as this person may see it. */
     readonly posted: readonly {
-      readonly kind: 'taken' | 'issued';
+      readonly kind: 'taken' | 'issued' | 'handedOver' | 'returned';
       readonly type: string;
       readonly name: string | null;
     }[];
@@ -8970,6 +8970,11 @@ export function stepUndoHtml(
       const what = name
         ? `${type} ${name}`
         : `${type.toLowerCase()} you cannot see`;
+      // DELIVER-UNIT-1: a booking is undone on the booking, and its stock with it.
+      if (kind === 'handedOver')
+        return `Press Return on the ${what}: the unit comes back into stock where it left from.`;
+      if (kind === 'returned')
+        return `Book it again on the ${what}, or on a new one, and hand it over: a return is not taken back.`;
       return kind === 'issued'
         ? `Void the ${what}, on its own page, or credit it.`
         : `Put the parts back that are still out, from the ${what}.`;

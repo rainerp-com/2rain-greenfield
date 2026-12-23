@@ -38,6 +38,15 @@ export interface LinkedStepNames {
   readonly source: string;
   /** A's move label, lower case ("complete"). */
   readonly move: string;
+  /** DELIVER-UNIT-1: the item and both places its stock moves between, null
+   * where the person may not see one. */
+  readonly stock?: {
+    readonly item: string | null;
+    readonly from: string | null;
+    readonly to: string | null;
+  };
+  /** The booking's own sentence for why this step is refused. */
+  readonly refused?: string;
 }
 
 const targetRef = (names: LinkedStepNames) =>
@@ -53,20 +62,44 @@ export const sameRecord = (target: string) =>
   `Two links of this record name ${target}: this action would move it, and then do another step that needs it as it was before. Change one of the links first.`;
 const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
+/** DELIVER-UNIT-1: nobody confirms a movement they cannot read. */
+export const stockUnseen = (names: LinkedStepNames): boolean =>
+  names.stock !== undefined &&
+  !(names.stock.item && names.stock.from && names.stock.to);
+export const STOCK_UNSEEN =
+  'You cannot see the item or the places this moves stock between, so it cannot be confirmed here. Ask whoever manages roles.';
+
+/** What moves in stock with it, and from when the unit's use counts. */
+function stockWords(
+  { stock, operation }: LinkedStepReviewLine,
+  names: LinkedStepNames,
+): string {
+  if (stock === undefined) return '';
+  if (stock === null)
+    return ' This moves no stock: the unit went out before its role moved stock.';
+  if (stockUnseen(names)) return ` ${STOCK_UNSEEN}`;
+  const returning = operation === 'return';
+  const { item, from, to } = names.stock ?? {};
+  return ` Stock: ${stock.quantity} ${stock.unit} of ${item ?? 'its item'}${stock.number === undefined ? '' : `, number ${stock.number},`} moves from ${from ?? 'its place'} to ${to ?? 'its place'}. Its use ${returning ? 'ends' : 'starts'} at the moment you confirm, and what is charged by its use ${returning ? 'stops' : 'counts from'} then.`;
+}
+
 export function linkedStepLine(
   line: LinkedStepReviewLine,
   names: LinkedStepNames,
 ): string {
   const returning = line.operation === 'return';
+  // DELIVER-UNIT-1: a refusal in the engine's own words, with the names.
+  if (line.message) return `${line.message}${stockWords(line, names)}`;
+  if (names.refused) return names.refused;
   switch (line.outcome) {
     case 'return':
-      return `This will also ${names.step} ${unitRef(names)} on ${targetRef(names)} (all of it that is out), recorded as ${line.viewerName ?? 'you'} when you confirm.`;
+      return `This will also ${names.step} ${unitRef(names)} on ${targetRef(names)} (all of it that is out), recorded as ${line.viewerName ?? 'you'} when you confirm.${stockWords(line, names)}`;
     case 'alreadyReturned':
       return `${cap(unitRef(names))} was already returned on ${targetRef(names)} by ${line.returnedByName ?? 'someone'} at ${minute(line.returnedAt)}. Confirming records that, as ${line.viewerName ?? 'you'}; nothing is returned again.`;
     case 'notOut':
       return `${cap(unitRef(names))} isn't out on ${targetRef(names)} yet, so there is nothing to return.`;
     case 'handOver':
-      return `This will also ${names.step} ${unitRef(names)} on ${targetRef(names)}, recorded as ${line.viewerName ?? 'you'} when you confirm.`;
+      return `This will also ${names.step} ${unitRef(names)} on ${targetRef(names)}, recorded as ${line.viewerName ?? 'you'} when you confirm.${stockWords(line, names)}`;
     case 'alreadyOut':
       return `${cap(unitRef(names))} was already handed over on ${targetRef(names)} by ${line.handedOverByName ?? 'someone'} at ${minute(line.handedOverAt)}. Confirming records that, as ${line.viewerName ?? 'you'}; nothing is handed over again.`;
     case 'notRecorded':
@@ -245,6 +278,10 @@ export function linkedStepSummary(
   /** STEPS-1 (c): the sentence of an engine action's line. */
   actionText?: (line: LinkedActionReviewLine) => string,
 ): { readonly text: string; readonly confirmable: boolean } {
+  // A stock movement the person may not read is told, never confirmed.
+  const confirmable =
+    review.linkedSteps !== undefined &&
+    !review.lines.some((line) => line.stock && stockUnseen(label(line)));
   const said = [
     ...review.lines.map((line) => ({
       stepId: line.stepId,
@@ -279,11 +316,11 @@ export function linkedStepSummary(
           ),
         ),
       ].join(' '),
-      confirmable: review.linkedSteps !== undefined,
+      confirmable,
     };
   return {
     text: said.map(({ text }) => text).join(' '),
-    confirmable: review.linkedSteps !== undefined,
+    confirmable,
   };
 }
 
@@ -321,6 +358,22 @@ export function linkedStepRefusalMessage(error: unknown): string | null {
   const message = (error as { details?: { message?: unknown } }).details
     ?.message;
   return typeof message === 'string' ? message : null;
+}
+
+/** DELIVER-UNIT-1: which step the booking or its stock refused, by the code
+ * that has a sentence. */
+export function linkedStepEngineRefusal(
+  error: unknown,
+): { readonly stepId: string; readonly engineCode: string } | null {
+  const { code, details } = error as {
+    code?: unknown;
+    details?: { stepId?: unknown; engineCode?: unknown };
+  };
+  return code === 'MODULE_LINKED_STEP_REFUSED' &&
+    typeof details?.stepId === 'string' &&
+    typeof details.engineCode === 'string'
+    ? { stepId: details.stepId, engineCode: details.engineCode }
+    : null;
 }
 
 /** A refusal raised at confirm, by its reason (the transaction rolled back). */

@@ -801,6 +801,16 @@ export interface SemanticOperationExecutor {
   ): Promise<void>;
 }
 
+/** A step that opens a record; `linked`: it is a step of this action. */
+interface OpeningStep {
+  readonly step: RegisteredOperationDefinition;
+  readonly opens: OpenedRecordDefinition;
+  readonly linked?: {
+    readonly stepId: string;
+    readonly definition: RegisteredOperationDefinition;
+  };
+}
+
 /** Presentation values and grant arguments are produced by one governed read. */
 const reviewedGrant = Symbol('server-prepared review');
 export interface OperationReview {
@@ -935,6 +945,8 @@ export interface LinkedStepReviewLine {
   readonly stock?: LinkedStepStock | null;
   /** The booking's own code for why it is refused, which has its sentence. */
   readonly engineCode?: string;
+  /** The stock engine's own sentence, when the review ran the step. */
+  readonly message?: string;
 }
 
 /**
@@ -1054,7 +1066,9 @@ export interface LinkedStepPreview {
 export interface StepPosting {
   readonly operationId: string;
   readonly posted: readonly {
-    readonly kind: 'taken' | 'issued';
+    /** DELIVER-UNIT-1: a unit handed over with its stock, or taken back; the
+     * record is the one whose booking it is. */
+    readonly kind: 'taken' | 'issued' | 'handedOver' | 'returned';
     readonly entityId: string;
     readonly recordId: string;
   }[];
@@ -2373,11 +2387,18 @@ export class SemanticOperationGateway {
     recordId: string,
   ): Promise<readonly StepPosting[]> {
     assertRequestRuntimeView(view);
-    const posts = readPinnedOperationCatalog(view).some(
+    const catalog = readPinnedOperationCatalog(view);
+    const stockOf = (id: string) =>
+      linkableBooking(catalog.find((op) => op.operationId === id) as never)
+        ?.stockOperationId;
+    const posts = catalog.some(
       ({ effect }) =>
         effect.kind === 'transitionStateEffect' &&
         effect.entity.targetId === entityId &&
-        postsWhatItMakes(effect.linkedSteps),
+        (postsWhatItMakes(effect.linkedSteps) ||
+          effect.linkedSteps?.some(
+            ({ operationId }) => stockOf(operationId) !== undefined,
+          )),
     );
     if (!posts || !this.executor?.readStepPostings) return [];
     return this.executor.readStepPostings({
@@ -3151,19 +3172,38 @@ export class SemanticOperationGateway {
       (op) => op.operationId === attemptedOperationId(requestInput),
     );
     if (definition?.opens && definition.lifecycle === 'active')
-      return this.#invokeOpening(
-        view,
-        requestInput,
-        invocation,
-        definition,
-        definition.opens,
-      );
+      return this.#invokeOpening(view, requestInput, invocation, {
+        step: definition,
+        opens: definition.opens,
+      });
+    // DELIVER-UNIT-1: a linked Return opens its record with this very press.
+    const linked = definition && this.#linkedOpening(view, definition);
+    if (linked)
+      return this.#invokeOpening(view, requestInput, invocation, linked);
     // STEPS-1 (c): a list with an engine action is one commit around the
     // ordinary door of each. The compiler refuses one that also opens a record.
     const listed = this.#actionListOf(view, requestInput);
     return listed
       ? this.#invokeActionList(view, listed, requestInput, invocation)
       : this.#invokeOne(view, requestInput, invocation);
+  }
+
+  /** DELIVER-UNIT-1: the step of this action that opens a record, if it has
+   * one. The compiler admits one, beside no draft and no approval. */
+  #linkedOpening(
+    view: IssuedRequestRuntimeView,
+    definition: RegisteredOperationDefinition,
+  ): OpeningStep | null {
+    if (definition.lifecycle !== 'active' || !declaresLinkedStep(definition))
+      return null;
+    const catalog = readPinnedOperationCatalog(view);
+    for (const { operationId, operationKind, stepId } of definition.effect
+      .linkedSteps) {
+      const step = catalog.find((op) => op.operationId === operationId);
+      if (operationKind === undefined && step?.opens)
+        return { step, opens: step.opens, linked: { stepId, definition } };
+    }
+    return null;
   }
 
   /**
@@ -3174,17 +3214,28 @@ export class SemanticOperationGateway {
     view: IssuedRequestRuntimeView,
     requestInput: unknown,
     invocation: TrustedSemanticOperationInvocation,
-    definition: RegisteredOperationDefinition,
-    opens: OpenedRecordDefinition,
+    { step: definition, opens, linked }: OpeningStep,
   ): Promise<SemanticOperationResultEnvelope> {
     this.mediation.assertInvocation(view, invocation);
     const host = this.executor?.openedRecords;
+    // What the person pressed: the step itself, or the action that does it.
+    const pressed = linked?.definition ?? definition;
     // Never the step alone: without a host nothing is recorded.
     if (!host)
-      throw new NoSuchRegisteredOperationError(definition.operationId, view);
+      throw new NoSuchRegisteredOperationError(pressed.operationId, view);
     const request = parseSemanticOperationRequest(requestInput);
     const context = trustedContextForRequestRuntimeView(view);
-    const step = definition.label ?? 'This step';
+    const step = pressed.label ?? 'This step';
+    // DELIVER-UNIT-1: the record of the linked booking, as reviewed; the
+    // action's own door verifies the token before anything is written.
+    const reviewed = linked
+      ? ReviewedLinkedSteps.safeParse(
+          isRecord(request.input) ? request.input.linkedSteps : undefined,
+        ).data?.find(({ stepId }) => stepId === linked.stepId)
+      : undefined;
+    // One already back opened its record then, or never will.
+    if (linked && (!reviewed || reviewed.expect !== 'return'))
+      return this.#invokeOne(view, requestInput, invocation);
     // The page names what is opened before the person confirms; the assistant
     // says which record and first move the person's yes covered.
     const named =
@@ -3202,8 +3253,13 @@ export class SemanticOperationGateway {
           view,
           context,
           definition,
-          recordId: String(input.recordId),
-          bookingId: typeof args.bookingId === 'string' ? args.bookingId : null,
+          recordId: reviewed?.targetRecordId ?? String(input.recordId),
+          bookingId:
+            reviewed && 'bookingId' in reviewed
+              ? reviewed.bookingId
+              : typeof args.bookingId === 'string'
+                ? args.bookingId
+                : null,
         };
         const before = await host.before({
           ...asked,
@@ -3330,7 +3386,7 @@ export class SemanticOperationGateway {
         await this.#recordNonAccepted(
           view,
           invocation,
-          definition.operationId,
+          pressed.operationId,
           error instanceof SemanticOperationPolicyDeniedError
             ? 'DENIED'
             : 'FAILED',
@@ -4004,9 +4060,23 @@ export class SemanticOperationGateway {
       if (!known) return { ...told, stopped: error };
       return {
         ...told,
-        lines: review.lines.map((line) =>
-          line.stepId === at ? { ...line, outcome } : line,
-        ),
+        lines: review.lines.map((line) => {
+          const message = (error as { details?: { message?: unknown } }).details
+            ?.message;
+          return line.stepId === at
+            ? {
+                ...line,
+                outcome,
+                // DELIVER-UNIT-1: why, for a unit whose stock moves.
+                ...(line.stock && refused?.linkedStepCode
+                  ? { engineCode: refused.linkedStepCode }
+                  : {}),
+                ...(line.stock && typeof message === 'string'
+                  ? { message }
+                  : {}),
+              }
+            : line;
+        }),
         moveLines: (review.moveLines ?? []).map((line) => {
           const message = (error as { details?: { message?: unknown } }).details
             ?.message;

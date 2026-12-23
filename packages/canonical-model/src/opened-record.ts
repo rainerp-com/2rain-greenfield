@@ -321,6 +321,38 @@ export function openedRecordProblem(
   return null;
 }
 
+/**
+ * DELIVER-UNIT-1: why this action cannot also do a Return that opens a record,
+ * or null. One confirmation opens one record, for a person who confirms the
+ * whole: no draft beside it, no second record, and no approval, whose decider
+ * is told nothing of a record.
+ */
+export function linkedOpeningProblem(
+  revision: unknown,
+  transition: unknown,
+): string | null {
+  const steps = rows(transition, 'linkedSteps');
+  const opens = (operationId: unknown) =>
+    rows(revision, 'operations').some(
+      (op) => active(op) && op.operationId === operationId && opensOf(op),
+    );
+  const move = rows(revision, 'operations').find(
+    (op) =>
+      active(op) &&
+      target((op.effect as Json | undefined)?.transition) ===
+        (transition as Json).transitionId,
+  );
+  if (steps.some(isEngineStep)) return LIST_AND_OPENED_RECORD;
+  if ((transition as Json).approval)
+    return 'An action that needs an approval cannot also do a step that opens a record: whoever approves would not read of it. Take the approval off, or do the step on its own record.';
+  if (
+    opens(move?.operationId) ||
+    steps.filter((step) => opens(step.operationId)).length > 1
+  )
+    return 'One confirmation opens one record. Take one of the two off, or do it from another action.';
+  return null;
+}
+
 /** The first declaration that cannot be run, or a step that would skip one. */
 export function openedRecordsProblem(
   revision: VersionedNormalizedApplicationPackage,
@@ -341,11 +373,15 @@ export function openedRecordsProblem(
   for (const machine of rows(revision, 'stateMachines').filter(active))
     for (const transition of rows(machine, 'transitions'))
       for (const linked of rows(transition, 'linkedSteps'))
-        if (opening.has(String(linked.operationId)))
-          return {
-            subject: String(transition.transitionId),
-            rule: 'A linked step cannot do a step that opens another record.',
-          };
+        if (opening.has(String(linked.operationId))) {
+          // DELIVER-UNIT-1: the Return of a booked unit opens its record in the
+          // same confirmation; a move of the linked record still cannot.
+          const rule =
+            linked.operationKind !== undefined
+              ? 'A linked step cannot do a step that opens another record.'
+              : linkedOpeningProblem(revision, transition);
+          if (rule) return { subject: String(transition.transitionId), rule };
+        }
   for (const link of rows(revision, 'customerLinks')) {
     const purpose = link.purpose as Json | undefined;
     for (const decided of [

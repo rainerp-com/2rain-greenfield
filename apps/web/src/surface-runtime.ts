@@ -4,7 +4,10 @@ import type { RecordSupply } from '../../../packages/canonical-model/src/ordered
 import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
 import type { StockNumbersGateway } from './stock-numbers.js';
 import { dueAgainOf } from '../../../packages/canonical-model/src/due-again.js';
-import { slotBinding, type LiveBookings } from './booking-task.js';
+import { recordTitle, slotBinding, type LiveBookings } from './booking-task.js';
+import { presentedField } from './field-value-format.js';
+import { linkableBooking } from '../../../packages/canonical-model/src/linked-step.js';
+import type { UnitStockRecord } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import {
   bookingEndDay,
   DUE_SHOWS,
@@ -114,6 +117,7 @@ import {
 } from '../../../packages/canonical-model/src/record-template-content.js';
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  linkedStepEngineRefusal,
   linkedStepRefusalMessage,
   linkedStepRefusalReason,
   linkedStepRunLine,
@@ -6865,6 +6869,8 @@ async function submitSurfaceRuntimeIntentInContext(
     moveArguments?: Readonly<
       Record<string, RuntimeViewContract.ImmutableJsonValue>
     >,
+    /** DELIVER-UNIT-1: which step the booking or its stock refused. */
+    refusedAt?: ReturnType<typeof linkedStepEngineRefusal>,
   ) => {
     const company = legalEntitySelectionForSurface(
       binding,
@@ -6920,7 +6926,29 @@ async function submitSurfaceRuntimeIntentInContext(
             own?.effect.kind === 'transitionStateEffect'
               ? own.effect.entity.targetId
               : null;
+          // DELIVER-UNIT-1: the item and both places by name, each under the
+          // person's own read of it, as the booking's own button shows them.
+          const nameOf = async (of: UnitStockRecord) => {
+            const get = registeredSemanticQueryFromPinnedView(view, of.queryId);
+            return get
+              ? await recordTitle(
+                  view,
+                  get,
+                  of.recordId,
+                  company ?? null,
+                  gateways.queryGateway.invoke.bind(gateways.queryGateway),
+                  (fieldId) =>
+                    presentedField(view, fieldId)?.kind === 'textFieldType',
+                ).catch(() => null)
+              : null;
+          };
+          const stock = line.stock && {
+            item: await nameOf(line.stock.item),
+            from: await nameOf(line.stock.from),
+            to: await nameOf(line.stock.to),
+          };
           return {
+            ...(stock ? { stock } : {}),
             unitRole:
               typeof resource === 'string'
                 ? targetLabel(resource)
@@ -6961,6 +6989,33 @@ async function submitSurfaceRuntimeIntentInContext(
           };
         }),
       );
+      // DELIVER-UNIT-1: a refusal of the booking or its stock, with the names.
+      const saidBy = (at: number, code: string): string | null => {
+        const line = prepared.review.lines[at]!;
+        const step = catalog.find((op) => op.operationId === line.operationId);
+        const own = names[at]!;
+        return step && linkableBooking(step as never)?.stockOperationId
+          ? (bookingRefusal(
+              code,
+              line.operation ?? 'start',
+              {
+                unit: own.unitName ?? 'The unit',
+                owner: own.target.toLowerCase(),
+                role: own.unitRole,
+                zone: null,
+                pinnedDeadline: null,
+                verb: line.operation === 'return' ? 'return' : 'hand over',
+                states: null,
+              },
+              Date.now(),
+            )?.sentence ?? null)
+          : null;
+      };
+      const refusedLine = prepared.review.lines.findIndex(
+        ({ stepId }) => stepId === refusedAt?.stepId,
+      );
+      if (refusedAt && refusedLine >= 0)
+        note = saidBy(refusedLine, refusedAt.engineCode) ?? note;
       // LINKED-STEP-MOVE: a move step's line names B, its move and states.
       const moveNames = await Promise.all(
         (prepared.review.moveLines ?? []).map(async (line) => {
@@ -7099,11 +7154,23 @@ async function submitSurfaceRuntimeIntentInContext(
       );
       const summary = linkedStepSummary(
         prepared.review,
-        (line) => names[prepared.review.lines.indexOf(line)]!,
+        (line) => {
+          const at = prepared.review.lines.indexOf(line);
+          const refused = line.engineCode && saidBy(at, line.engineCode);
+          return { ...names[at]!, ...(refused ? { refused } : {}) };
+        },
         (line) => moveNames[(prepared.review.moveLines ?? []).indexOf(line)]!,
         (line) => actionTexts[actionLines.indexOf(line)]!,
       );
-      const text = `${note ? `${note} ` : ''}${summary.text}`;
+      // DELIVER-UNIT-1: a Return done here may open a record, as by hand.
+      const opens = opensSentence(
+        view,
+        prepared.review.lines.flatMap(({ outcome, operationId }) =>
+          outcome === 'return' ? [operationId] : [],
+        ),
+        (entityId) => resourceLabel(view, entityId),
+      );
+      const text = `${note ? `${note} ` : ''}${summary.text}${opens && summary.confirmable ? ` ${opens}` : ''}`;
       // ONE-DOOR-1: the action itself needs an approval and none covers the
       // record and its step as they are: asked for here, never confirmed.
       // STEPS-2: whoever asks for an approval of figures, or uses one, reads
@@ -7381,6 +7448,7 @@ async function submitSurfaceRuntimeIntentInContext(
               Record<string, RuntimeViewContract.ImmutableJsonValue>
             >)
           : undefined,
+        linkedStepEngineRefusal(error),
       );
     if (
       issue &&
