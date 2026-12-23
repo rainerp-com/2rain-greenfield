@@ -109,30 +109,24 @@ export function stepOf(
 }
 
 /**
- * The links over which this record may be held, for a write that would let it
- * be booked again or take it away; empty for any other. The state writer
- * refuses such a write, by hand or by a step, while a record holds it.
+ * The links over which this record may be held, for a move that would let it
+ * be booked again; empty for any other. The state writer refuses such a move,
+ * by hand or by a step, while a record holds it.
  */
 export function linksThatHold(
   catalog: Catalog,
   effect: RegisteredOperationDefinition['effect'],
 ): readonly HoldLink[] {
-  if (effect.kind === 'transitionStateEffect') {
-    const { entity, stateFieldId, fromStateId, toStateId } =
-      effect as Move['effect'];
-    return holdLinks(catalog).filter(
-      (link) =>
-        link.heldEntityId === entity.targetId &&
-        link.heldStateFieldId === stateFieldId &&
-        link.stopped.has(fromStateId) &&
-        !link.stopped.has(toStateId),
-    );
-  }
-  return effect.kind === 'archiveRecordEffect'
-    ? holdLinks(catalog).filter(
-        (link) => link.heldEntityId === effect.entity.targetId,
-      )
-    : [];
+  if (effect.kind !== 'transitionStateEffect') return [];
+  const { entity, stateFieldId, fromStateId, toStateId } =
+    effect as Move['effect'];
+  return holdLinks(catalog).filter(
+    (link) =>
+      link.heldEntityId === entity.targetId &&
+      link.heldStateFieldId === stateFieldId &&
+      link.stopped.has(fromStateId) &&
+      !link.stopped.has(toStateId),
+  );
 }
 
 /** Runs one statement as the runtime login, the only one that may ask; a

@@ -90,7 +90,13 @@ const CHANGES = [
       { label: 'Take unit from hire', from: 'Open', to: 'Unit in repair' },
     ],
   },
-  step(TYPES.job, 'Take unit from hire', 'fleet_unit', 'repair_from_hire', 'keeps'),
+  step(
+    TYPES.job,
+    'Take unit from hire',
+    'fleet_unit',
+    'repair_from_hire',
+    'keeps',
+  ),
 ] as unknown as CustomizationPatch[];
 const BLOCKED = ['in_repair', 'out', 'awaiting_check', 'quarantine'];
 

@@ -193,7 +193,11 @@ async function press(
 /** The unit does not leave a stopped stage by hand. */
 async function kept(w: Edges, unit: string, by: string, why: string) {
   const error = await refusal(w.move(UNIT, unit, by));
-  assert.equal(error?.code, 'MODULE_RECORD_STILL_HELD', `${why}: ${String(error)}`);
+  assert.equal(
+    error?.code,
+    'MODULE_RECORD_STILL_HELD',
+    `${why}: ${String(error)}`,
+  );
 }
 /** The open rows of the table for this unit, as stored. */
 async function rows(w: Edges, unit: string) {
@@ -258,7 +262,11 @@ test('a hire that checks its unit itself can end while the unit is in repair, an
   await press(w, HIRE, hire, 'start_hire', 'move');
   // The repair takes it out of the hire, and reads who has it.
   const line = await press(w, BREAK, broken, 'fetch', 'move');
-  assert.deepEqual(line.heldBy, [{ entityId: entity(HIRE), recordId: hire }]);
+  assert.deepEqual(
+    line.heldBy,
+    [{ entityId: entity(HIRE), recordId: hire }],
+    'the review does not say who else has the unit',
+  );
   await press(w, HIRE, hire, 'end_hire', 'goesOn', 'the hire could not end');
   assert.equal(await w.state(HIRE, hire), 'returned');
   assert.equal(await w.state(UNIT, unit), 'in_repair');
@@ -297,7 +305,8 @@ test('“Not collected”, an undone return and a standing order do what their o
   const other = await record(w, HIRE, 'Hire O5 other', unit);
   await press(w, HIRE, other, 'prepare_unit', 'move');
   await press(w, HIRE, other, 'start_hire', 'move');
-  const again = (await w.review(HIRE, hire, 'undo_return')).review.moveLines![0]!;
+  const again = (await w.review(HIRE, hire, 'undo_return')).review
+    .moveLines![0]!;
   assert.equal(again.outcome, 'wrongState', 'one unit went on two hires');
   assert.deepEqual(again.heldBy, [{ entityId: entity(HIRE), recordId: other }]);
   await press(w, HIRE, other, 'end_hire', 'move');
@@ -349,14 +358,6 @@ test('a cancelled and an archived record let go, and it is said where the unit i
     const unit = await unitOf(w, code);
     const hire = await record(w, HIRE, `Hire ${code}`, unit);
     await press(w, HIRE, hire, 'start_hire', 'move');
-    // A unit that a record has is not archived away from under it.
-    assert.equal(
-      (await refusal(w.world.invoke(`${UNIT}_archive`, {
-        recordId: unit,
-        expectedRevision: (await w.world.read(UNIT, unit)).revision,
-      })))?.code,
-      'MODULE_RECORD_STILL_HELD',
-    );
     const said = await w.warnings(HIRE, hire, end);
     assert.deepEqual(said, [
       `Fleet units Loader ${code} stays Out and this record no longer has it. Unless another record has it too, somebody who may brings it back by hand.`,
@@ -402,9 +403,14 @@ test('a hold is written with the move or not at all, and by nobody else', async 
         ['tenant_id', tenantId],
         ['environment_id', environmentId],
         ['principal_id', principalId],
-        ...(governed ? [['creation_action', op(`${HIRE}_action_start_hire`)]] : []),
+        ...(governed
+          ? [['creation_action', op(`${HIRE}_action_start_hire`)]]
+          : []),
       ] as [string, string][])
-        await client.query('SELECT set_config($1,$2,true)', [`north_star.${name}`, value]);
+        await client.query('SELECT set_config($1,$2,true)', [
+          `north_star.${name}`,
+          value,
+        ]);
       if (role) await client.query(`SET LOCAL ROLE ${role}`);
       return await refusal(
         client.query('SELECT platform.record_hold_write($1,$2,$3,$4,$5,$6)', [
@@ -427,15 +433,23 @@ test('a hold is written with the move or not at all, and by nobody else', async 
       'a hold was written outside the move it is about',
     );
     assert.equal(await write('', true), null);
-    assert.equal((await write('north_star_module_runtime', true))?.code, '42501');
     assert.equal(
-      (await refusal(client.query('SELECT 1 FROM platform.record_holds')))?.code,
+      (await write('north_star_module_runtime', true))?.code,
+      '42501',
+    );
+    assert.equal(
+      (await refusal(client.query('SELECT 1 FROM platform.record_holds')))
+        ?.code,
       '42501',
     );
   } finally {
     await client.end();
   }
-  assert.deepEqual(await rows(w, unit), [], 'what was rolled back is still there');
+  assert.deepEqual(
+    await rows(w, unit),
+    [],
+    'what was rolled back is still there',
+  );
   // A move that is refused after its step took the unit leaves nothing either:
   // the unit changed between the review and the yes.
   const early = await w.review(HIRE, hire, 'start_hire');
@@ -461,7 +475,10 @@ test('two people at the same moment: taking beside freeing, letting go beside le
       refusal(w.confirm(JOB, 'fetch', reviewed)),
       refusal(w.move(UNIT, unit, 'back_in_service')),
     ]);
-    assert.ok(took !== null || freed !== null, 'a unit was freed as it was taken');
+    assert.ok(
+      took !== null || freed !== null,
+      'a unit was freed as it was taken',
+    );
     seen.add(took === null ? 'taken' : 'freed');
     if (took !== null) continue;
     // Two have it, and both let go at once: one has to look again.

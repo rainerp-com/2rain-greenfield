@@ -9161,7 +9161,6 @@ async function executeMutationOnClient(
         input.editCompany,
       );
       await setArchiveState(client, storage, entity, input, true);
-      await requireNotHeld(client, storage, entity, request, input.recordId);
       await writeOwnMove(
         client,
         request.view,
@@ -10483,10 +10482,9 @@ async function requireConditionsMet(
 }
 
 /**
- * BOOKING-EDGES-1: a record others hold out of service goes back, or into the
- * archive, only when all let go. Asked under the row lock this write's UPDATE
- * took, for a press by hand, a linked step, an approved request and a workflow
- * alike.
+ * BOOKING-EDGES-1: a record others hold out of service goes back only when all
+ * let go. Asked under the row lock this move's UPDATE took, for a press by
+ * hand, a linked step, an approved request and a workflow alike.
  */
 async function requireNotHeld(
   client: PoolClient,

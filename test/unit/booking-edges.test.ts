@@ -19,6 +19,7 @@ import {
   customizationTargets,
   draftPatchFromRequest,
   draftSlotPeriod,
+  renderReleaseDiff,
   slotPeriodTargets,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
@@ -31,6 +32,8 @@ import {
   stepOutcome,
 } from '../../packages/canonical-model/src/record-hold.js';
 import { billedPeriodWords } from '../../packages/canonical-model/src/billed-period.js';
+import { normalizeApplicationPackage } from '@north-star/canonical-model';
+import { diffSemanticModels } from '../../packages/compiler/src/index.js';
 import { composeThreeInOne, TYPES } from '../helpers/three-in-one-setup.js';
 
 type Row = Record<string, unknown>;
@@ -353,7 +356,7 @@ test('what a step does is read from its two stages and the owner’s word, never
     did: 'keeps' | 'lets',
     state: string,
     who: { has?: true; had?: true; others?: true } = {},
-    [from, to] = ['out', 'check'] as const,
+    [from, to]: readonly [string, string] = ['out', 'check'],
   ) =>
     stepOutcome(did, { from, to }, stopped, {
       state,
@@ -374,7 +377,10 @@ test('what a step does is read from its two stages and the owner’s word, never
   assert.equal(at('lets', 'free', { has: true }), 'free');
   assert.equal(at('lets', 'repair', { has: true }), 'elsewhere');
   assert.equal(at('lets', 'out', { has: true, others: true }), 'stillHeld');
-  assert.equal(at('lets', 'out', { others: true }, ['out', 'free']), 'stillHeld');
+  assert.equal(
+    at('lets', 'out', { others: true }, ['out', 'free']),
+    'stillHeld',
+  );
   // One that has nothing passes it on as it did before holds were stored.
   assert.equal(at('lets', 'out', { others: true }), 'move');
 });
@@ -555,9 +561,72 @@ test('records that would wait for each other for good are refused; a wait that c
   assert.equal(plain('Open'), null);
 });
 
+/** The company with a check after a repair that the job itself waits for; a
+ * unit waiting for it cannot be booked either. */
+const withCheck = () => {
+  const inRepair = `${NS}:state.${TYPES.unit}_in_repair`;
+  const design = JSON.parse(
+    JSON.stringify(
+      authored(
+        apply(
+          {
+            kind: 'extendLifecycle',
+            entity: `${NS}:entity.${TYPES.unit}`,
+            states: [{ label: 'Awaiting check', role: 'attention' }],
+            transitions: [
+              {
+                label: 'Send to check',
+                from: 'In repair',
+                to: 'Awaiting check',
+              },
+              { label: 'Checked', from: 'Awaiting check', to: 'Available' },
+            ],
+          },
+          {
+            kind: 'extendLifecycle',
+            entity: `${NS}:entity.${TYPES.job}`,
+            states: [{ label: 'In check', role: 'inProgress' }],
+            transitions: [
+              {
+                label: 'Send for check',
+                from: 'Unit in repair',
+                to: 'In check',
+              },
+              { label: 'Check passed', from: 'In check', to: 'Closed' },
+            ],
+          },
+        ),
+      ),
+    ),
+    (key, value: unknown) =>
+      key === 'values' && JSON.stringify(value) === JSON.stringify([inRepair])
+        ? [inRepair, `${NS}:state.${TYPES.unit}_awaiting_check`]
+        : value,
+  ) as Row;
+  design.package = composed.base.package;
+  return design;
+};
+/** What the approver reads about a change of `design`. */
+const approverReads = (design: Row, change: Row) => {
+  const next = authored(
+    applyCustomizationPatches(design, [
+      change as unknown as CustomizationPatch,
+    ]) as ReturnType<typeof apply>,
+  );
+  const [from, to] = [design, { ...next, package: design.package }].map((of) =>
+    normalizeApplicationPackage(structuredClone(of) as never),
+  );
+  return renderReleaseDiff({
+    diff: { changes: diffSemanticModels(from!, to!) } as never,
+    from: from as never,
+    storage: [],
+    to: to as never,
+  }).text;
+};
+
 test('the assistant and the form draft the same two changes from the listed choices', async () => {
   const targets = customizationTargets(composed.authored as never);
-  const assistant = async (kind: string, input: Row) => {
+  const assistant = async (kind: string, input: Row, offered = targets) => {
     const answers = [
       { tool: CHOOSE_CUSTOMIZATION_KINDS_TOOL, input: { kinds: [kind] } },
       { tool: DRAFT_CUSTOMIZATION_TOOL, input: { kind, ...input } },
@@ -583,14 +652,17 @@ test('the assistant and the form draft the same two changes from the listed choi
         },
       },
       'As the owner asked',
-      targets,
+      offered,
     );
     assert.equal(proposal.status, 'parsed', JSON.stringify(proposal));
     return (proposal as { patch: Row }).patch;
   };
-  const form = async (submission: Record<string, string>) => {
+  const screen = async (
+    submission: Record<string, string>,
+    offered = targets,
+  ) => {
     const drafts: Row[] = [];
-    await renderCustomizeScreen(
+    const { html } = await renderCustomizeScreen(
       {
         status: () =>
           Promise.resolve({
@@ -603,7 +675,7 @@ test('the assistant and the form draft the same two changes from the listed choi
             activeReleaseRoot: 'a'.repeat(64),
             patches: [],
           }),
-        targets: () => Promise.resolve(targets),
+        targets: () => Promise.resolve(offered),
         draft: (patch: Row) => {
           drafts.push(patch);
           return Promise.resolve({ status: 'refused', message: 'stop here' });
@@ -612,6 +684,13 @@ test('the assistant and the form draft the same two changes from the listed choi
       '/?customize',
       { action: 'draft', ...submission },
     );
+    return { drafts, html };
+  };
+  const form = async (
+    submission: Record<string, string>,
+    offered = targets,
+  ) => {
+    const { drafts } = await screen(submission, offered);
     assert.equal(drafts.length, 1);
     return drafts[0]!;
   };
@@ -653,4 +732,58 @@ test('the assistant and the form draft the same two changes from the listed choi
     }),
     dates,
   );
+  // Round 5: who has the unit after a step between two stopped stages.
+  assert.equal(
+    targets.linkedSteps?.some((t) => t.steps.some((s) => s.asksKeeps)),
+    false,
+    'asked where nothing is to be said',
+  );
+  const further = customizationTargets(withCheck() as never);
+  const step = {
+    entity: `${NS}:entity.${TYPES.job}`,
+    action: 'Send for check',
+    link: `${NS}:relation.${TYPES.job}_fleet_unit`,
+    operation: `${NS}:operation.${TYPES.unit}_action_send_to_check`,
+  };
+  const submitted = {
+    kind: 'addLinkedStep',
+    entity: step.entity,
+    move: step.action,
+    step: `${step.link} ${step.operation}`,
+  };
+  for (const keeps of [true, false]) {
+    const drafted = await assistant(
+      'addLinkedStep',
+      { ...step, keeps },
+      further,
+    );
+    assert.deepEqual(drafted, {
+      kind: 'addLinkedStep',
+      ...step,
+      ...(keeps ? { keeps: true } : {}),
+    });
+    assert.deepEqual(
+      await form({ ...submitted, keeps: keeps ? 'yes' : 'no' }, further),
+      drafted,
+    );
+    const told = approverReads(withCheck(), drafted);
+    assert.ok(
+      told.includes(
+        keeps
+          ? 'After this the jobs still has the fleet units: the fleet units cannot be booked until the jobs lets it go.'
+          : 'After this the jobs no longer has the fleet units: it passes it on as it stands, for whoever may bring it back.',
+      ),
+      told,
+    );
+  }
+  // Unsaid, the form asks before anything is drafted, and proposes yes: the
+  // job goes on from there.
+  const asked = await screen(submitted, further);
+  assert.equal(asked.drafts.length, 0, 'drafted without the owner’s word');
+  assert.match(
+    asked.html,
+    /After this, does this record still have the Fleet units\?/u,
+  );
+  assert.match(asked.html, /value="yes" checked/u);
+  assert.doesNotMatch(asked.html, /value="no" checked/u);
 });

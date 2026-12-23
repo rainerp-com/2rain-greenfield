@@ -171,9 +171,7 @@ export function isReviewedLinkedMove(
 export function staysWhereItIs(
   outcome: string,
 ): outcome is 'stillHeld' | 'letGo' | 'goesOn' {
-  return (
-    outcome === 'stillHeld' || outcome === 'letGo' || outcome === 'goesOn'
-  );
+  return outcome === 'stillHeld' || outcome === 'letGo' || outcome === 'goesOn';
 }
 
 type Ref = { readonly targetId: string };

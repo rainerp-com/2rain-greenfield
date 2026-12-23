@@ -907,8 +907,7 @@ export interface LinkedStepRun {
 export interface LinkedMoveRun {
   readonly stepId: string;
   readonly targetRecordId: string;
-  readonly outcome:
-    'moved' | 'alreadyMoved' | 'stillHeld' | 'letGo' | 'goesOn';
+  readonly outcome: 'moved' | 'alreadyMoved' | 'stillHeld' | 'letGo' | 'goesOn';
   /** B's accepted command (moved only): its child invocation's evidence. */
   readonly command: AcceptedMutationCommand | null;
 }

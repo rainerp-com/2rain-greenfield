@@ -84,7 +84,13 @@ const CHANGES = [
       },
     ],
   },
-  step(TYPES.job, 'Take unit from hire', 'fleet_unit', 'repair_from_hire', 'keeps'),
+  step(
+    TYPES.job,
+    'Take unit from hire',
+    'fleet_unit',
+    'repair_from_hire',
+    'keeps',
+  ),
   step(TYPES.job, 'Return unit for check', 'fleet_unit', 'send_to_check'),
   // The review's line table: each machine of a rental links to a unit.
   {

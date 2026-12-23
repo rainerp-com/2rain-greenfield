@@ -69,8 +69,7 @@ export function stepOutcome(
     state === from ? 'move' : state === to ? 'alreadyMoved' : 'wrongState';
   if (does === 'other' || state === null) return at;
   if (does === 'keeps') {
-    if (has)
-      return at === 'wrongState' && stopped.has(state) ? 'goesOn' : at;
+    if (has) return at === 'wrongState' && stopped.has(state) ? 'goesOn' : at;
     // Two jobs on one machine is real; taking it a second time is not.
     return had && others ? 'held' : at;
   }
@@ -353,12 +352,7 @@ function pairProblem(
       if (
         move.from === y &&
         !waits(move, x) &&
-        !(
-          !without.holds &&
-          has &&
-          blocked.has(y) &&
-          !blocked.has(move.to)
-        )
+        !(!without.holds && has && blocked.has(y) && !blocked.has(move.to))
       )
         found.push({ move, pair: [x, move.to, has] });
     return found;

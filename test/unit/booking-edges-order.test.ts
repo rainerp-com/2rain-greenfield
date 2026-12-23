@@ -141,7 +141,9 @@ test('a rule that stops the giving-back move itself is refused in either order, 
   );
   const before = chain().slice(0, STEP_AT());
   assert.equal(
-    said(applyCustomizationPatches(composed().base, [...before, always, ...steps])),
+    said(
+      applyCustomizationPatches(composed().base, [...before, always, ...steps]),
+    ),
     after,
   );
   assert.equal(
@@ -162,7 +164,11 @@ const deadEnd = (rule: 'older' | 'newer') => {
           kind: 'guardMove',
           entity: JOB,
           action: 'Close',
-          requires: { kind: 'linkedIn', link: UNIT_LINK, states: ['Available'] },
+          requires: {
+            kind: 'linkedIn',
+            link: UNIT_LINK,
+            states: ['Available'],
+          },
         },
       ]),
     ).formulaRules;
@@ -214,7 +220,10 @@ test('the compiler refuses the dead end too, whatever wrote it; one that could b
   // Only the older kind of rule waits: a company may have it live, from
   // before a record had its unit, and every change compiles its whole design.
   const older = deadEnd('older');
-  assert.doesNotThrow(compile(older), 'a live design blocks every other change');
+  assert.doesNotThrow(
+    compile(older),
+    'a live design blocks every other change',
+  );
   const base = { ...older, package: composed().base.package };
   const other = applyCustomizationPatches(base, [
     {

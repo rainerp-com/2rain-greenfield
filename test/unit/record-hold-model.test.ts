@@ -79,7 +79,10 @@ function drawn(next: (below: number) => number): Design {
         : {
             unit: [unit[from]!, unit[to]!] as const,
             // Out of a free stage into a stopped one always takes.
-            has: !cancels && unit[to] !== FREE && (unit[from] === FREE || has[to]!),
+            has:
+              !cancels &&
+              unit[to] !== FREE &&
+              (unit[from] === FREE || has[to]!),
           }),
     });
   for (let i = 0; i < last; i += 1) add('Next', i, i + 1);
@@ -238,18 +241,27 @@ const has = (rec: Rec, unit = rec.link) =>
 const keyOf = ({ recs, units }: State) =>
   `${recs.map((r) => `${String(r.stage)}${String(r.link)}${String(r.hold)}${r.had ? 'h' : ''}${r.archived ? 'x' : ''}`).join('|')}|${units.join()}`;
 const put = <T>(pair: readonly [T, T], at: number, value: T) =>
-  (at === 0 ? [value, pair[1]] : [pair[0], value]) as unknown as readonly [T, T];
+  (at === 0 ? [value, pair[1]] : [pair[0], value]) as unknown as readonly [
+    T,
+    T,
+  ];
 
 /** Every state two records of these designs can reach, and what is true there. */
-function walk(designs: readonly [Design, Design], count: Record<string, number>) {
+function walk(
+  designs: readonly [Design, Design],
+  count: Record<string, number>,
+) {
   const catalog = compiled(designs);
   const operation = (id: string) =>
     catalog.find((one) => one.operationId === id) as Transition;
-  const asked = new Map<string, ReturnType<typeof moveStepOn> & { has: boolean }>();
+  const asked = new Map<
+    string,
+    ReturnType<typeof moveStepOn> & { has: boolean }
+  >();
   const freed = new Map(
-    BY_HAND.map((pair) => [
-      unitMove(...pair),
-      linksThatHold(catalog, operation(unitMove(...pair)).effect).length > 0,
+    BY_HAND.map(([from, to]) => [
+      unitMove(from, to),
+      linksThatHold(catalog, operation(unitMove(from, to)).effect).length > 0,
     ]),
   );
   const states = new Map<string, State>([[keyOf(START), START]]);
@@ -278,9 +290,16 @@ function walk(designs: readonly [Design, Design], count: Record<string, number>)
       const rec = s.recs[at];
       if (rec.archived) continue;
       const design = designs[at];
-      go(key, { ...s, recs: put(s.recs, at, { ...rec, link: 1 - rec.link }) }, false);
+      go(
+        key,
+        { ...s, recs: put(s.recs, at, { ...rec, link: 1 - rec.link }) },
+        false,
+      );
       if (rec.stage === design.stages - 1)
-        go(key, { ...s, recs: put(s.recs, at, { ...rec, archived: true, hold: -1 }) });
+        go(key, {
+          ...s,
+          recs: put(s.recs, at, { ...rec, archived: true, hold: -1 }),
+        });
       const mine = has(rec);
       const others = has(s.recs[1 - at]!, rec.link);
       const unit = s.units[rec.link]!;
@@ -335,16 +354,25 @@ function walk(designs: readonly [Design, Design], count: Record<string, number>)
         const goes = told.outcome !== 'wrongState';
         const unitNow = told.outcome === 'move' ? m.unit[1] : unit;
         const want = ruled(m, { unit, has: mine, had: rec.had, others });
-        const at_ = () => say(s, `${m.label} by record ${String(at)}: ${JSON.stringify(told)}`);
+        const at_ = () =>
+          say(s, `${m.label} by record ${String(at)}: ${JSON.stringify(told)}`);
         assert.ok(
           !(others && unit !== FREE && goes && unitNow === FREE),
           at_().replace(/^/u, 'a unit was freed while another record has it; '),
         );
-        assert.ok(goes || !mine, `a record that has a unit cannot go on; ${goes || !mine ? '' : at_()}`);
-        if (goes !== want.goes || (want.unit !== '?' && unitNow !== want.unit) || told.has !== m.has)
+        assert.ok(
+          goes || !mine,
+          `a record that has a unit cannot go on; ${goes || !mine ? '' : at_()}`,
+        );
+        if (
+          goes !== want.goes ||
+          (want.unit !== '?' && unitNow !== want.unit) ||
+          told.has !== m.has
+        )
           assert.fail(`not as ruled (${JSON.stringify(want)}); ${at_()}`);
         // Known to the person before the yes.
-        if (goes && m.has && others && !told.heldBy) assert.fail(`who else has it is not said; ${at_()}`);
+        if (goes && m.has && others && !told.heldBy)
+          assert.fail(`who else has it is not said; ${at_()}`);
         if (!goes) continue;
         go(key, {
           units: put(s.units, rec.link, unitNow),
@@ -368,14 +396,23 @@ function walk(designs: readonly [Design, Design], count: Record<string, number>)
   }
   // From every state: each record can finish, each unit can become free.
   for (const [what, done] of [
-    ['record 0 can never finish', (s: State) => s.recs[0].archived || s.recs[0].stage === designs[0].stages - 1],
-    ['record 1 can never finish', (s: State) => s.recs[1].archived || s.recs[1].stage === designs[1].stages - 1],
+    [
+      'record 0 can never finish',
+      (s: State) =>
+        s.recs[0].archived || s.recs[0].stage === designs[0].stages - 1,
+    ],
+    [
+      'record 1 can never finish',
+      (s: State) =>
+        s.recs[1].archived || s.recs[1].stage === designs[1].stages - 1,
+    ],
     ['unit 0 can never become free', (s: State) => s.units[0] === FREE],
     ['unit 1 can never become free', (s: State) => s.units[1] === FREE],
   ] as const) {
     const can = new Set<string>();
     for (const [key, s] of states) if (done(s)) can.add(key);
-    for (const key of can) for (const from of back.get(key) ?? []) can.add(from);
+    for (const key of can)
+      for (const from of back.get(key) ?? []) can.add(from);
     if (can.size !== states.size)
       for (const [key, s] of states)
         if (!can.has(key)) assert.fail(say(s, what));
