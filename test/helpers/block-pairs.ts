@@ -745,7 +745,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'auto',
       'together',
-      'A change of stage starts an automation. Limit: it cannot change one back without a person.',
+      'A change of stage starts an automation. Limit: an automation cannot change a stage itself.',
       CO + 'workflows.ts',
       'export function workflowTransitionTargets(',
     ],
