@@ -38,6 +38,7 @@ import {
   REPORT_EXPORT_PERMISSION,
   reportColumnPermission,
 } from '../../packages/canonical-model/src/declared-report.js';
+import { ITEM_COST_RESULT } from '../../packages/canonical-model/src/item-costs.js';
 import { ReportBodyV4Schema } from '../../packages/canonical-model/src/schemas.js';
 import {
   ReportGrantMissingError,
@@ -266,7 +267,12 @@ const projection = <T extends RequestRuntimeProjectionFamily>(
   semanticDigest: 'c'.repeat(64),
 });
 
-function world(registered: ReturnType<typeof report>) {
+function world(
+  registered: ReturnType<typeof report>,
+  /** The query catalog this release has instead. */
+  catalog: (payload: ImmutableJsonValue) => ImmutableJsonValue = (payload) =>
+    payload,
+) {
   const policy = new ScriptedPolicy();
   const executed: GroupedExecution[] = [];
   const executor: SemanticQueryExecutor = {
@@ -341,7 +347,7 @@ function world(registered: ReturnType<typeof report>) {
           query: projection(
             REQUEST_RUNTIME_PROJECTION_FAMILIES.query,
             'northstar.query-catalog-payload/v0-provisional',
-            queryPayload,
+            catalog(queryPayload),
           ),
           surface: projection(
             REQUEST_RUNTIME_PROJECTION_FAMILIES.surface,
@@ -694,4 +700,61 @@ test('TRAIN-9 pivot link: a row link used by a column must be readable', async (
   );
   assert.equal(await w.listed(true), false);
   assert.equal(w.executed.length, 1);
+});
+
+// COST-HIDDEN-1: the report's own grants do not show what an item costs.
+test('a report that sums an item’s standard cost needs every read of what items cost', async () => {
+  const cost = ns + 'field.item_standard_cost_cad';
+  const asItems = (value: unknown, more: readonly unknown[] = []) => {
+    const renamed = JSON.parse(
+      JSON.stringify(value)
+        .replaceAll(MARGIN, cost)
+        .replaceAll(ns + 'entity.t_bill', ns + 'entity.item'),
+    ) as Record<string, unknown>;
+    return {
+      ...renamed,
+      queries: [...(renamed.queries as unknown[]), ...more],
+    } as unknown as ImmutableJsonValue;
+  };
+  const valued = {
+    ...listQuery(ns + 'query.t_value_get', LIST_READ, ns + 'entity.item', [
+      STATUS,
+    ]),
+    queryType: 'get',
+    maximumResultCount: 1,
+    readModel: {
+      capability: {
+        kind: 'capabilityReference',
+        schemaVersion: 'v6',
+        targetId: 'northstar.inventory:capability.valuation',
+      },
+      binding: 'northstar.inventory:read_model.item_cost',
+      queries: {
+        vendor_bill: {
+          kind: 'queryReference',
+          schemaVersion: 'v6',
+          targetId: ns + 'query.t_supplier_bill_list',
+        },
+      },
+      resultFields: { [ITEM_COST_RESULT]: ns + 'metric.average_cost' },
+    },
+  };
+  const bills = listQuery(
+    ns + 'query.t_supplier_bill_list',
+    ns + 'permission.t_supplier_bill_read',
+    ns + 'entity.t_supplier_bill',
+    [F('supplier')],
+  );
+  const w = world(report(), (payload) => asItems(payload, [valued, bills]));
+  assert.equal((await w.run()).kind, 'page', EVERY_GRANT);
+  w.policy.denied.add(ns + 'permission.t_supplier_bill_read');
+  assert.equal(served(await w.run()), false, 'the cost was summed');
+  assert.equal(await w.listed(), false);
+  assert.equal(
+    served(await w.run({ export: { resultDigest: 'x'.repeat(64) } })),
+    false,
+  );
+  // A release that does not say who may read costs shows them to nobody.
+  const unsaid = world(report(), (payload) => asItems(payload));
+  assert.equal(served(await unsaid.run()), false);
 });

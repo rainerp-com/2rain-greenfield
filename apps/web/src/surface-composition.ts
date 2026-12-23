@@ -1,3 +1,4 @@
+import { itemCostFieldIds } from '../../../packages/runtime/src/item-costs.js';
 import { resolveTypedEntry } from '../../../packages/canonical-model/src/date-time-field.js';
 import { isGenerateCharges } from '../../../packages/canonical-model/src/charge-stages.js';
 import { hoursNotBillable } from './booking-billing-hours.js';
@@ -638,7 +639,9 @@ async function present(
       continue;
     }
     if (record.withheldFieldIds?.includes(column.field)) {
-      cells[column.columnId] = 'Unavailable';
+      cells[column.columnId] = itemCostFieldIds(view).has(column.field)
+        ? NAME_NOT_SHOWN
+        : 'Unavailable';
       continue;
     }
     const value = recordValue(record, column.field);

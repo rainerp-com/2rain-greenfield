@@ -187,6 +187,7 @@ const suiteDefinitions = [
       'test/unit/inventory-costing.test.ts',
       'test/unit/inventory-definition.test.ts',
       'test/unit/inventory-valuation.test.ts',
+      'test/unit/item-costs.test.ts',
       'test/unit/item-flow-customize.test.ts',
       'test/unit/label-key.test.ts',
       'test/unit/labour-cost-routes.test.ts',
