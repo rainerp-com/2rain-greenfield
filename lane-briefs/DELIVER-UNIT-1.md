@@ -11,3 +11,8 @@ NEVER in this public repository: a name, a file or a number of any other product
 STOP AND ASK (push `docs(DELIVER-UNIT-1): STOP, a question`): a new or wider right, a new ledger account, tax, anything that posts or sends without a person's yes.
 NUMBERS: migration 0280 only if needed; reader 197 only if needed. New PostgreSQL files: pack-postgres-shards, then regen-shared.
 Push early and often. Push the code alone as `fix(DELIVER-UNIT-1): code final`; the review starts there. Then gates, controls red, record (at most 80 lines). No PR, never main, never force.
+
+## Rulings on the design read (21:15Z)
+Migration numbers: take the next free number after the ones on your base, without a gap; the join renumbers. The design read is on claude/review-DELIVER-UNIT-1 (line 1 says REVISE only because the script knows no other word: it is GO). Every numbered change there is to be built, plus:
+- The late press: a hand-over starts the hire at the time the ordinary hand-over uses today. If that one lets a person enter the real time, this one does too, by the same rule and right. If not, the page shows the time before the yes and names the way to correct it (packet HIRE-CORRECT-1 builds that). Never a guessed time.
+- LEDGER-ENTRIES-1 joins before you and changes `line-stock-hold.ts` and `module-runtime-interpreter.ts` too: merge packet/LEDGER-ENTRIES-1 now rather than at the end; the unit's stock locks stay first in its plan.
