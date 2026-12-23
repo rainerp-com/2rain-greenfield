@@ -1,7 +1,9 @@
 Verdict: ACCEPT
-17528054f2799b49687a4840b7cda856754b266f
+87ad469e0a4b56357516eec3f801ba813e3aeb2c
 
 # SIGNIN-YES-1, code review round 2 (only the difference since 380e138b0; code final 80a779e5b)
+
+Read at 17528054f; the 6 lines of 87ad469e0 after it were read too: one sentence on an older assertion, and that assertion named as a second kill of `workflow-yes-pushes-nothing-off` (listed twice, the steps use up their own 16 places and the oldest drops out). No product code, nothing weakened.
 
 By reading only: nothing was run. **B1 is closed at its cause. No silent defect of medium or higher severity found in the difference.**
 Two conditions, neither a code change:
