@@ -491,10 +491,17 @@ test('an exchange inside the booking moves the hold to the other unit at its ins
     );
     assert.equal(new Date(ended.at).toISOString(), instant);
     assert.equal(begun.at, ended.at);
-    // It counts by its booking: returned, the unit is nobody's.
+    // Returned, the unit is this record's still, until its own action says
+    // otherwise (round 8); a booking that names another one is no reason.
     await plant(
       "UPDATE platform.booking_commitments SET state='returned', out_quantity=NULL WHERE booking_id=$1",
       [bookingId],
+    );
+    assert.deepEqual(await holders(second), [rental]);
+    await plant(
+      `UPDATE platform.booking_commitments f SET resource_key=d.resource_key, assigned_unit_key=d.resource_key
+         FROM platform.booking_resources d WHERE f.booking_id=$1 AND d.record_id=$2`,
+      [bookingId, first],
     );
     assert.deepEqual(await holders(second), []);
   });

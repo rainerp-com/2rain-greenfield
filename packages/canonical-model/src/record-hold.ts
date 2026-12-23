@@ -34,6 +34,19 @@ export function stepDoes(
     : 'lets';
 }
 
+/**
+ * Whether the step takes a linked record anew: only one that starts where it
+ * can be booked. `keeps` alone also says of a step between two stopped stages
+ * that this record still has the one it has. Where a booking exchanged that
+ * one and is over by now, a step that takes begins again with the link; every
+ * other step is about the one the record has (`record_hold_takes`, 0261).
+ */
+export const takesAnew = (
+  does: StepDoes,
+  from: string,
+  stopped: ReadonlySet<string>,
+): boolean => does === 'keeps' && !stopped.has(from);
+
 /** The linked record as it stands when the step is pressed. */
 export interface StepNow {
   readonly state: string | null;

@@ -6,7 +6,7 @@
  * a hold, an exchange, a due rule or a reading adds its line with its packet.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { globSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import type { DocumentGenerationDeclaration } from '../../packages/canonical-model/src/document-generation.js';
@@ -271,11 +271,22 @@ test('every table has an answer to what a merge does with it', () => {
 });
 
 test('what says it is asked is named where it is read', () => {
-  const sql = readFileSync('db/migrations/0257_merged_records.sql', 'utf8');
+  // The live body: the last migration that states the function whole.
+  const live = globSync('db/migrations/*.sql')
+    .sort()
+    .flatMap((file) => [
+      ...readFileSync(file, 'utf8').matchAll(
+        /CREATE OR REPLACE FUNCTION north_star_internal\.require_record_archivable\([\s\S]*?AS \$\$[\s\S]*?\$\$/gu,
+      ),
+    ]);
+  const sql = live.at(-1)![0];
   for (const [by, tables] of Object.entries(ASKED))
     if (by.endsWith(': `require_record_archivable`'))
       for (const table of tables)
-        assert.ok(sql.includes(table), `0257 does not read ${table}`);
+        assert.ok(
+          sql.includes(table),
+          `the merge's guard does not read ${table}`,
+        );
 });
 
 /** The parts of a design: what a merge does with what each can point at. */

@@ -13,12 +13,18 @@
  * stood free since), and the two must agree in every state. Some moves are the
  * customer's, by a door of its own; some are made by a program or a release
  * that knows no holds, which ends them. (The table is tried on PostgreSQL.)
+ * Round 8: in a walk of its own the first record books its unit, too, and the
+ * booking may exchange it, be returned or be cancelled between any two presses:
+ * the record has the one its booking has now, at the stage its own step put the
+ * first one, until its own step, its end or the next exchange says otherwise.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { takesAnew } from '../../packages/canonical-model/src/record-hold.js';
 import {
   linksThatHold,
+  stagePutBy,
   stepOf,
 } from '../../packages/postgres-provider/src/record-holds.js';
 import { moveStepOn } from '../../packages/postgres-provider/src/linked-step-runner.js';
@@ -131,6 +137,7 @@ function drawn(next: (below: number) => number): Design {
   };
 }
 
+const STOPPED: ReadonlySet<string> = new Set(STAGES.slice(1));
 /** By hand a unit goes round, and here and there across. */
 const BY_HAND = [
   [FREE, 'Out'],
@@ -250,6 +257,17 @@ interface Rec {
   readonly over: boolean;
   readonly had: boolean;
   readonly archived: boolean;
+  /** Its booking, where it has one; the unit booked now, and whether that was
+   * exchanged, so that both units are in its history. */
+  readonly booking?: 'live' | 'returned' | 'cancelled';
+  readonly booked: number;
+  readonly swapped: boolean;
+  /** It has the unit by its booking, not by its link. */
+  readonly byBooking: boolean;
+  /** The stage its own step put the unit it has at; and the row's own word of
+   * that step (`taken_by`). */
+  readonly put: string;
+  readonly takenBy: string;
 }
 interface State {
   readonly recs: readonly [Rec, Rec];
@@ -264,17 +282,56 @@ const START: State = {
     over: false,
     had: false,
     archived: false,
+    booked: 0,
+    swapped: false,
+    byBooking: false,
+    put: '',
+    takenBy: '',
   })) as unknown as [Rec, Rec],
   units: [FREE, FREE],
 };
-const has = (rec: Rec, unit = rec.link) =>
-  !rec.archived && rec.hold === unit && rec.link === unit;
-/** What `record_hold_counts` answers. */
-const tableSays = (rec: Rec, unit = rec.link) =>
-  !rec.archived && rec.row === unit && rec.link === unit && !rec.over;
-const gone = { hold: -1, row: -1, over: false };
+const has = (rec: Rec, unit: number) =>
+  !rec.archived && rec.hold === unit && (rec.byBooking || rec.link === unit);
+/** What `record_hold_counts` answers; `was`: as it answered before round 8,
+ * when a booking that was over ended the hold. */
+const tableSays = (rec: Rec, unit: number, was = false) =>
+  !rec.archived &&
+  rec.row === unit &&
+  !rec.over &&
+  (rec.byBooking
+    ? rec.booked === unit && (!was || rec.booking === 'live')
+    : rec.link === unit);
+/** What `record_unit_now` answers for a step that takes one anew, or not. */
+function linkStandsFor(rec: Rec, anew: boolean): number {
+  const live = rec.booking === 'live';
+  if (tableSays(rec, rec.row) && (!anew || (rec.byBooking && live)))
+    return rec.row;
+  return (live || (rec.booking === 'returned' && !anew)) &&
+    (rec.swapped || rec.booked === rec.link)
+    ? rec.booked
+    : rec.link;
+}
+/** The unit a step is about, by what the owner meant: the one the record has;
+ * one that takes a unit takes the one it books, or signed for. */
+function meant(rec: Rec, takes: boolean): number {
+  const mine = [0, 1].find((unit) => has(rec, unit));
+  if (!takes && mine !== undefined) return mine;
+  const concerns = rec.swapped || rec.booked === rec.link;
+  return concerns &&
+    (rec.booking === 'live' || (rec.booking === 'returned' && !takes))
+    ? rec.booked
+    : rec.link;
+}
+const gone = {
+  hold: -1,
+  row: -1,
+  over: false,
+  byBooking: false,
+  put: '',
+  takenBy: '',
+};
 const keyOf = ({ recs, units }: State) =>
-  `${recs.map((r) => `${String(r.stage)}${String(r.link)}${String(r.hold)}${String(r.row)}${r.over ? 'o' : ''}${r.had ? 'h' : ''}${r.archived ? 'x' : ''}`).join('|')}|${units.join()}`;
+  `${recs.map((r) => `${String(r.stage)}${String(r.link)}${String(r.hold)}${String(r.row)}${r.over ? 'o' : ''}${r.had ? 'h' : ''}${r.archived ? 'x' : ''}${r.booking ? `${r.booking}${String(r.booked)}${r.swapped ? 's' : ''}${r.byBooking ? 'b' : ''}${r.put}` : ''}`).join('|')}|${units.join()}`;
 const put = <T>(pair: readonly [T, T], at: number, value: T) =>
   (at === 0 ? [value, pair[1]] : [pair[0], value]) as unknown as readonly [
     T,
@@ -287,6 +344,9 @@ function walk(
   count: Record<string, number>,
   /** The door as it was: the customer's answer tells the table nothing. */
   forgets = false,
+  /** The first record books its unit; `anew` and `ends`: with the rule as it
+   * was before round 8, for the step or for the hold. */
+  books?: 'as ruled' | 'anew' | 'ends',
 ) {
   const catalog = compiled(designs);
   const operation = (id: string) =>
@@ -301,7 +361,15 @@ function walk(
       linksThatHold(catalog, operation(unitMove(from, to)).effect).length > 0,
     ]),
   );
-  const states = new Map<string, State>([[keyOf(START), START]]);
+  const start: State = books
+    ? {
+        ...START,
+        recs: [{ ...START.recs[0], booking: 'live' }, START.recs[1]],
+      }
+    : START;
+  const states = new Map<string, State>([[keyOf(start), start]]);
+  const says = (rec: Rec, unit: number) =>
+    tableSays(rec, unit, books === 'ends');
   /** Who leads here: by a press that counts for "can finish", or a link change. */
   const back = new Map<string, string[]>();
   const say = (s: State, what: string) =>
@@ -314,10 +382,11 @@ function walk(
       ...(r.row >= 0 && s.units[r.row] === FREE ? { over: true } : {}),
     })) as unknown as State['recs'];
     recs.forEach((r) => {
-      if (tableSays(r) !== has(r))
-        assert.fail(
-          say({ ...s, recs }, 'the table and who has the unit do not agree'),
-        );
+      for (const unit of [0, 1])
+        if (says(r, unit) !== has(r, unit))
+          assert.fail(
+            say({ ...s, recs }, 'the table and who has the unit do not agree'),
+          );
     });
     const next = { ...s, recs };
     const key = keyOf(next);
@@ -330,26 +399,54 @@ function walk(
     count.presses! += 1;
   };
   for (const [key, s] of states) {
-    if (states.size > 60_000) return false;
+    if (states.size > (books ? 30_000 : 60_000)) return false;
     for (const at of [0, 1] as const) {
       const rec = s.recs[at];
       if (rec.archived) continue;
       const design = designs[at];
-      go(
-        key,
-        { ...s, recs: put(s.recs, at, { ...rec, link: 1 - rec.link }) },
-        false,
-      );
+      // Beside a booking only the record that books changes its link.
+      if (!books || at === 0)
+        go(
+          key,
+          { ...s, recs: put(s.recs, at, { ...rec, link: 1 - rec.link }) },
+          false,
+        );
       if (rec.stage === design.stages - 1)
         go(key, {
           ...s,
           recs: put(s.recs, at, { ...rec, ...gone, archived: true }),
         });
-      const mine = tableSays(rec);
-      const others = tableSays(s.recs[1 - at]!, rec.link);
-      const unit = s.units[rec.link]!;
+      if (rec.booking === 'live') {
+        for (const booking of ['returned', 'cancelled'] as const)
+          go(key, { ...s, recs: put(s.recs, at, { ...rec, booking }) });
+        const other = 1 - rec.booked;
+        // Only one that can be booked goes out; the record has it from then
+        // on, where its own step had put the first one.
+        if (s.units[other] === FREE) {
+          const mine = has(rec, rec.booked);
+          const to = stagePutBy(catalog, {
+            operationId: rec.takenBy,
+            relationId: `R${String(at)}.unit`,
+          });
+          if (mine && to !== rec.put)
+            assert.fail(say(s, `the other one goes to ${String(to)}`));
+          const swapped = { ...rec, booked: other, swapped: true };
+          if (!mine) go(key, { ...s, recs: put(s.recs, at, swapped) });
+          else if (operation(unitMove(FREE, rec.put)))
+            go(key, {
+              units: put(s.units, other, rec.put),
+              recs: put(s.recs, at, {
+                ...swapped,
+                hold: other,
+                row: other,
+                over: false,
+                byBooking: true,
+              }),
+            });
+        }
+      }
       for (const m of design.moves) {
-        if (m.from !== rec.stage) continue;
+        if (m.from !== rec.stage || (books && m.by === 'older')) continue;
         const moved = { ...rec, stage: m.to };
         if (!m.unit) {
           const untold =
@@ -372,6 +469,20 @@ function walk(
           });
           continue;
         }
+        const takes = m.unit[0] === FREE;
+        const of = linkStandsFor(
+          rec,
+          books === 'anew'
+            ? m.has === true
+            : takesAnew(m.has ? 'keeps' : 'lets', m.unit[0], STOPPED),
+        );
+        if (of !== meant(rec, takes && m.has === true))
+          assert.fail(
+            say(s, `${m.label} moves unit ${String(of)}, not the one it has`),
+          );
+        const mine = says(rec, of);
+        const others = says(s.recs[1 - at]!, of);
+        const unit = s.units[of]!;
         const ask = [at, m.label, unit, mine, rec.had, others].join();
         let told = asked.get(ask);
         if (!told) {
@@ -434,11 +545,18 @@ function walk(
           assert.fail(`who else has it is not said; ${at_()}`);
         if (!goes) continue;
         go(key, {
-          units: put(s.units, rec.link, unitNow),
+          units: put(s.units, of, unitNow),
           recs: put(s.recs, at, {
             ...moved,
             ...(told.has
-              ? { hold: rec.link, row: rec.link, over: false }
+              ? {
+                  hold: of,
+                  row: of,
+                  over: false,
+                  byBooking: of !== rec.link,
+                  put: m.unit[1],
+                  takenBy: `R${String(at)}.${m.label}`,
+                }
               : gone),
             had: rec.had || told.has,
           }),
@@ -448,7 +566,7 @@ function walk(
     for (const unit of [0, 1] as const)
       for (const [from, to] of BY_HAND) {
         if (s.units[unit] !== from) continue;
-        const someone = s.recs.some((r) => tableSays(r, unit));
+        const someone = s.recs.some((r) => says(r, unit));
         const refused = freed.get(unitMove(from, to))! && someone;
         if (from !== FREE && to === FREE && refused !== someone)
           assert.fail(say(s, 'a held unit was freed by hand'));
@@ -500,3 +618,31 @@ test('a door that moves a record and does not tell the table is found', () => {
       walk([drawn(next), drawn(next)], count, true);
   }, /the table and who has the unit do not agree/u);
 });
+
+test('a booking that exchanges the unit, is returned or is cancelled between any two presses: every step moves the one the record has, and only its own step lets go of it', () => {
+  const next = numbers(20261224);
+  const count = { pairs: 0, tooLarge: 0, states: 0, presses: 0 };
+  // A booking makes a design many times as large, so the designs are small.
+  const small = (stages: number): Design => {
+    const design = drawn(next);
+    return design.stages <= stages ? design : small(stages);
+  };
+  for (let i = 0; i < 150; i += 1)
+    if (walk([small(4), small(3)], count, false, 'as ruled')) count.pairs += 1;
+    else count.tooLarge += 1;
+  console.log(`# ${JSON.stringify(count)}`);
+  assert.ok(count.pairs > 100, JSON.stringify(count));
+});
+
+for (const [was, found] of [
+  ['anew', /not the one it has/u],
+  ['ends', /the table and who has the unit do not agree/u],
+] as const)
+  test(`the rule as it was is found (${was})`, () => {
+    const next = numbers(20261224);
+    const count = { pairs: 0, tooLarge: 0, states: 0, presses: 0 };
+    assert.throws(() => {
+      for (let i = 0; i < 40; i += 1)
+        walk([drawn(next), drawn(next)], count, false, was);
+    }, found);
+  });

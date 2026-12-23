@@ -38,6 +38,7 @@ import {
 } from './record-holds.js';
 import {
   stepOutcome,
+  takesAnew,
   type StepDoes,
   type StepNow,
 } from '../../canonical-model/src/record-hold.js';
@@ -471,9 +472,7 @@ export function moveStepOn(
 }
 
 /** The record this step moves: the one A's link names, or, once A's booking
- * exchanged that one, the one A has now (`unitNow`). Only a step that starts
- * where B can be booked takes one anew: `keeps` alone also says of a step
- * between two stopped stages that A still has what it has. */
+ * exchanged that one, the one A has now (`unitNow`). */
 async function moveTargetNow(
   client: PoolClient,
   view: LinkedStepPreviewRequest['view'],
@@ -497,7 +496,7 @@ async function moveTargetNow(
     step.relationId,
     step.targetEntityId,
     linkedId,
-    does === 'keeps' && !stopped.has(target.definition.effect.fromStateId),
+    takesAnew(does, target.definition.effect.fromStateId, stopped),
   );
 }
 

@@ -314,6 +314,23 @@ test('a booking cancelled after an exchange: the rent goes on with the other one
   assert.equal(await w.state(TRAILER, first), 'available');
 });
 
+test('returned before the rent starts: it starts with the loader it signed for, and goes on with that one', async () => {
+  const w = await shared();
+  const [first, second] = await trailers(w, 'K');
+  const rent = await booked(w, RENT, 'Rent K', first);
+  await rent.exchange(second);
+  await rent.handOver();
+  await rent.giveBack();
+  assert.deepEqual(await rent.act('start'), [first, 'move']);
+  await endsWith(
+    w,
+    rent,
+    first,
+    'the rent moved the loader of a booking that is over, not the one it has',
+  );
+  assert.equal(await w.state(TRAILER, second), 'available');
+});
+
 test('the other one goes where the rent’s own action put the first, not where the first is now', async () => {
   const w = await shared();
   const [first, second, third] = await trailers(w, 'D', {}, 3);
@@ -331,7 +348,11 @@ test('the other one goes where the rent’s own action put the first, not where 
   // The hold keeps that action through an exchange, too.
   await w.move(TRAILER, second, 'take_to_repair');
   await rent.exchange(third!);
-  assert.equal(await w.state(TRAILER, third!), 'out');
+  assert.equal(
+    await w.state(TRAILER, third!),
+    'out',
+    'after one exchange the hold no longer says where the rent had it',
+  );
   await rent.giveBack();
   await endsWith(w, rent, third!, 'the rent ended with another loader');
 });
@@ -345,10 +366,6 @@ test('where no action leads there, or only one that cannot be pressed here, the 
     const [first, second] = await trailers(w, code);
     const rent = await started(w, code, first);
     assert.deepEqual(await rent.act(action), [first, 'move']);
-    const stage = await rent.stage(second);
-    assert.equal(stage?.toStateId, state(reached));
-    assert.equal(stage?.operationId, null);
-    assert.equal(stage?.notHere, notHere);
     assert.equal(
       await rent.exchange(second).then(
         () => 'exchanged',
@@ -357,6 +374,10 @@ test('where no action leads there, or only one that cannot be pressed here, the 
       'booking.exchangeNoStage',
       'the rent was given a loader its own next action cannot move',
     );
+    const stage = await rent.stage(second);
+    assert.equal(stage?.toStateId, state(reached));
+    assert.equal(stage?.operationId, null);
+    assert.equal(stage?.notHere, notHere);
     assert.equal(await w.state(TRAILER, second), 'available');
     assert.equal((await holds(w, first)).at(-1)!.until, null);
   }
@@ -366,7 +387,7 @@ test('of two actions that lead there, the one this person may press', async () =
   const w = await shared();
   const [first, second] = await trailers(w, 'G');
   const rent = await started(w, 'G', first);
-  await w.without(`${TRAILER}_hand_out`, async () => {
+  await w.without(`${TRAILER}_action_hand_out`, async () => {
     const stage = await rent.stage(second);
     assert.deepEqual(
       [stage?.operationId, stage?.denied],
@@ -428,7 +449,7 @@ for (const [code, link, said] of [
   [
     'J',
     'insurance',
-    'Trailers cannot hand out yet: it needs the linked Papers to be Passed.',
+    'Loader J2 cannot hand out yet: Papers Insurance J is Open, not Passed.',
   ],
 ] as const)
   test(`an exchange that a rule refuses says the rule’s own words in the review, and at the press if it is met only then (${link})`, async () => {
