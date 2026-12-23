@@ -232,7 +232,7 @@
         {
           "file": "test/unit/work-plan-read.test.ts",
           "name": "the diary is read only as far as the plan reaches, and each hour counts once",
-          "expected": "2"
+          "expected": "'a',\\n\\+ +4"
         }
       ]
     }
