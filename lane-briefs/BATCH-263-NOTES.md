@@ -16,3 +16,6 @@
 3. HAS-NOW-1 finds clocks on lines but says "on this record": name the line. `mustGiveBack` leaves out holds of parts for bookings only, NOT for clocks: keep it so.
 4. A clock step of STEPS-1/STEPS-2 can reach a line over a link: test it or refuse it in words.
 5. Shards 286 to 288 collide with 262, HOLDS-HOME-1 and QUANTITY-1. Read by hand: `surface-composition.ts`, `customize-screen.ts`, `targets.ts`, `render.ts`, the provider's `time-clock.ts`, `block-pairs.ts`, `line-totals.ts` (QUANTITY-1 edits it too).
+
+## From 262's join review
+262 gets one more code commit ("join review done, code final"): merge it as soon as it stands. STEPS-2: a new outcome word goes into the catalogue AND the family check in one commit (a missing word made every press of three outcomes impossible). If a list may ever move one link twice or hold an exchange, `passedLinks`, `stagePutBy`, `holdLinks`, `pairProblem` ask the LAST step. HAS-NOW-1 reads holds through `record_hold_counts` and `unitNow`, never through the link. A new way to open a record asks "already open" and says who gets the unit in all three cases. Migrations from 0269, readers from 192.
