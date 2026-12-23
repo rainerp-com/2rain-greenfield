@@ -26,12 +26,21 @@ import {
   type LineAnswers,
   type MoveConditionDefinition,
 } from '../../canonical-model/src/move-condition.js';
+import { mutualWaitUnchecked } from '../../canonical-model/src/record-hold.js';
 import { z } from 'zod';
 
 import { VALIDATION_NODE_VERSION } from '../../canonical-model/src/formula-validation.js';
 import { requiredFieldOfRule } from '../../canonical-model/src/formula-validation-bindings.js';
 import { guardableMachineIds } from '../../compiler/src/workflows.js';
 import { settleEditLimits } from './apply/document.js';
+import {
+  CountedRequirement,
+  LinkedHereRequirement,
+  recordFactCondition,
+  recordFactOffers,
+  recordFactSentence,
+  type RecordFactOffers,
+} from './record-fact-draft.js';
 import { noLongerWaitsWords, signedTermsWords } from './signed-terms.js';
 import {
   type Json,
@@ -88,6 +97,9 @@ export const GuardMovePatch = z.strictObject({
     z.strictObject({ kind: z.literal('partsTaken') }),
     /** GREEN-TAG-1: nobody is clocked in on the record. */
     z.strictObject({ kind: z.literal('clocksStopped') }),
+    /** FACTS-1: the records that link here, and a count of the lines. */
+    LinkedHereRequirement,
+    CountedRequirement,
     signedRequirement,
   ]),
   /** BOOKING-EDGES-1: what happens otherwise; absent, the move is refused. */
@@ -242,7 +254,7 @@ export interface GuardMoveLink {
   readonly states: readonly { stateId: string; label: string }[];
 }
 /** The drafter catalog (note §2.4): moves and linked lifecycles per type. */
-export interface GuardMoveTarget {
+export interface GuardMoveTarget extends RecordFactOffers {
   readonly entityId: string;
   readonly label: string;
   readonly moves: readonly GuardMoveMove[];
@@ -385,12 +397,14 @@ export function guardMoveTargets(source: Source): GuardMoveTarget[] {
     const parts = takeOperationOf(source, entityId) !== null;
     const clocks = isClockedType(source, entityId);
     const signatures = moves.length ? signaturesOf(source, entityId) : [];
+    const facts = moves.length ? recordFactOffers(source, entityId) : {};
     return moves.length &&
       (links.length ||
         booked ||
         lineAnswers.length ||
         parts ||
         clocks ||
+        Object.keys(facts).length ||
         signatures.length)
       ? [
           {
@@ -409,6 +423,7 @@ export function guardMoveTargets(source: Source): GuardMoveTarget[] {
             ...(parts ? { parts: true as const } : {}),
             ...(clocks ? { clocks: true as const } : {}),
             linkedLifecycles: links,
+            ...facts,
             ...(signatures.length ? { signatures } : {}),
           },
         ]
@@ -715,6 +730,9 @@ function ownCondition(
 ): MoveConditionDefinition | string {
   const type = entityLabel(source, entityId);
   switch (requires.kind) {
+    case 'linkedHereIn':
+    case 'countedInFull':
+      return recordFactCondition(source, entityId, type, requires, otherwise);
     case 'notBooked':
       return isBookedType(source, entityId)
         ? { kind: 'notBooked', otherwise }
@@ -769,6 +787,14 @@ export function signedGuardField(rule: {
     : null;
 }
 
+/** Which link or count a condition asks about, where it names one. */
+const askedOf = (one: MoveConditionDefinition) =>
+  'relationId' in one
+    ? one.relationId
+    : one.kind === 'countedInFull'
+      ? one.measureId
+      : '';
+
 /**
  * BOOKING-EDGES-1: writes the condition on every move into the same stage, as
  * the guard rule does. A move whose own linked step brings the linked record
@@ -796,9 +822,7 @@ function addMoveCondition(
     if (
       had.some(
         (one) =>
-          one.kind === condition.kind &&
-          ('relationId' in one ? one.relationId : '') ===
-            ('relationId' in condition ? condition.relationId : ''),
+          one.kind === condition.kind && askedOf(one) === askedOf(condition),
       )
     )
       return invalid(
@@ -832,6 +856,8 @@ export function moveConditionSentence(
     condition.otherwise === 'warn'
       ? 'warns the person, who may still confirm,'
       : 'is refused';
+  if (condition.kind === 'linkedHereIn' || condition.kind === 'countedInFull')
+    return recordFactSentence(source, entityId, type, moves, condition);
   if (condition.kind === 'notBooked')
     return `${moves} on ${type} ${ends} while the ${type} is booked (held, confirmed or handed over).`;
   if (condition.kind === 'partsTaken')
@@ -874,6 +900,10 @@ export function moveConditionSentence(
   ].join(' ');
 }
 
+/** FACTS-1: said to the approver, never left out. */
+export const MUTUAL_WAIT_UNCHECKED =
+  'Not checked: whether actions of these record types could wait for each other for good. There are too many rules and linked steps between them to follow. Try each action once with two open records before you rely on it.';
+
 /** The conditions a change adds or takes off, in words (render.ts). */
 export function moveConditionLines(from: Source, to: Source): string[] {
   const listed = (source: Source) => {
@@ -914,7 +944,24 @@ export function moveConditionLines(from: Source, to: Source): string[] {
   const before = listed(from);
   const said = (one: { actions: string[]; itself: string[] } | undefined) =>
     JSON.stringify([one?.actions, one?.itself]);
-  return [...listed(to)].flatMap(([key, one]) =>
+  /** FACTS-1: a rule or a linked step changed, and there are too many. */
+  const waits = (source: Source) =>
+    JSON.stringify(
+      (source.stateMachines ?? [])
+        .filter((machine) => machine.lifecycle !== 'retired')
+        .flatMap((machine) =>
+          ((machine.transitions ?? []) as Row[]).map((move) => [
+            move.transitionId,
+            move.conditions ?? [],
+            move.linkedSteps ?? [],
+          ]),
+        ),
+    );
+  const unchecked =
+    waits(from) !== waits(to) && mutualWaitUnchecked(to)
+      ? [MUTUAL_WAIT_UNCHECKED]
+      : [];
+  const lines = [...listed(to)].flatMap(([key, one]) =>
     said(before.get(key)) === said(one)
       ? []
       : [
@@ -927,6 +974,7 @@ export function moveConditionLines(from: Source, to: Source): string[] {
           ),
         ],
   );
+  return [...lines, ...unchecked];
 }
 
 /**

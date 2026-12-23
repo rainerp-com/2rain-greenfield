@@ -1,3 +1,4 @@
+import { recordFactForms, recordFactSubmission } from './record-fact-forms.js';
 import type { StaffNameList, StaffTransport } from './staff-names-screen.js';
 import type { StockTrackingSettings } from './stock-tracking-settings.js';
 import { TOTAL_PLACES } from '../../../packages/customization/src/derived-value.js';
@@ -5895,6 +5896,8 @@ export function ownWorkSubmission(
   target: GuardMoveTarget,
   form: CustomizeScreenSubmission,
 ): GuardMovePatch['requires'] | null {
+  const fact = recordFactSubmission(target, form);
+  if (fact) return fact;
   if (form.requires === 'partsTaken' && target.parts)
     return { kind: 'partsTaken' };
   if (form.requires === 'clocksStopped' && target.clocks)
@@ -5950,6 +5953,16 @@ export function ownWorkForms(target: GuardMoveTarget): string[] {
           ),
         ]
       : []),
+    // FACTS-1: the records that link here, and a count of the lines.
+    ...recordFactForms(target).map(
+      ({ legend, about, requires, given: [name, value], ask, boxes }) =>
+        form(
+          legend,
+          about,
+          requires,
+          `<input type="hidden" name="${name}" value="${escapeHtml(value)}">${ask ? `<p>${escapeHtml(ask)}</p>` : ''}${boxes.map((box) => `<label><input type="checkbox" name="${escapeHtml(box.name)}"${box.value ? ` value="${box.value}"` : ''}> ${escapeHtml(box.label)}</label>`).join(' ')}`,
+        ),
+    ),
   ];
 }
 

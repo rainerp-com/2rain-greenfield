@@ -212,7 +212,7 @@ import { stockCostDeclarationProblem } from '../../canonical-model/src/stock-cos
 import { linkedStepProblem } from './linked-step-admission.js';
 import { guardableMachineIds } from './workflows.js';
 import { openedStagesProblem } from '../../canonical-model/src/opened-stages.js';
-import { mutualWaits } from '../../canonical-model/src/record-hold.js';
+import { pairWaits } from '../../canonical-model/src/record-hold.js';
 import { moveConditionProblem } from '../../canonical-model/src/move-condition.js';
 import { openedRecordsProblem } from '../../canonical-model/src/opened-record.js';
 import {
@@ -1136,7 +1136,7 @@ function compileApplicationInternal(
   // BOOKING-EDGES-1: no record waits for one that waits for it. A design with
   // only the older guard rules may be live: Customize refuses a new one, and
   // the compiler does not stop that company's other changes.
-  const mutualWait = mutualWaits(packageRevision).find((one) => !one.older);
+  const mutualWait = pairWaits(packageRevision).find((one) => !one.older);
   if (mutualWait)
     return failure(
       [

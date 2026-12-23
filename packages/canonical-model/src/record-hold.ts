@@ -1,4 +1,12 @@
 import { compiledMoveConditions, linkedStatesOf } from './move-condition.js';
+import type { RingHold } from './record-wait-states.js';
+import {
+  manyWaitProblem,
+  TOO_MANY_WAITS,
+  waitsHere,
+  type RingStep,
+  type WaitProblem,
+} from './record-wait-ring.js';
 
 /**
  * BOOKING-EDGES-1, round 5: what a linked step does to a hold. A record HAS a
@@ -148,6 +156,8 @@ interface Move {
     readonly move: string;
     readonly keeps: boolean;
   };
+  /** FACTS-1: every linked move of the action, in its order. */
+  readonly steps: readonly RingStep[];
   readonly id: string;
   /** Its action was taken off: nobody can press it. */
   readonly retired: boolean;
@@ -179,6 +189,8 @@ function typeOf(revision: unknown, machine: Json): Type {
     ) ?? [])
       if (c.kind === 'linkedIn' && c.otherwise === 'refuse')
         add(c.relationId, { states: c.stateIds, guard: false });
+      else if (c.kind === 'linkedHereIn' && c.otherwise === 'refuse')
+        add(waitsHere(c.relationId), { states: c.stateIds, guard: false });
     for (const rule of rows(revision, 'formulaRules')) {
       if (
         !live(rule) ||
@@ -193,10 +205,19 @@ function typeOf(revision: unknown, machine: Json): Type {
       const shape = linkedStatesOf(rule.predicate);
       if (shape) add(shape.relationId, { states: shape.stateIds, guard: true });
     }
-    const step = rows(transition, 'linkedSteps').find(
-      (one) => one.operationKind === 'move',
-    );
-    const moved = operations.find((op) => op.operationId === step?.operationId);
+    const steps = rows(transition, 'linkedSteps').flatMap((one): RingStep[] => {
+      const moved = operations.find((op) => op.operationId === one.operationId);
+      return one.operationKind === 'move' && moved
+        ? [
+            {
+              relationId: String(one.relationId),
+              move: target((moved.effect as Json).transition),
+              ...(one.keeps === true ? { keeps: true as const } : {}),
+              ...(one.whenRefused === 'goOn' ? { goesOn: true as const } : {}),
+            },
+          ]
+        : [];
+    });
     return {
       id,
       label: String(transition.label),
@@ -205,14 +226,9 @@ function typeOf(revision: unknown, machine: Json): Type {
       cancels: transition.meaning === 'cancels',
       retired: !own.length && rows(revision, 'operations').some(isOwn),
       waits,
-      ...(step && moved
-        ? {
-            step: {
-              relationId: String(step.relationId),
-              move: target((moved.effect as Json).transition),
-              keeps: step.keeps === true,
-            },
-          }
+      steps,
+      ...(steps[0]
+        ? { step: { ...steps[0], keeps: steps[0].keeps === true } }
         : {}),
     };
   });
@@ -239,6 +255,26 @@ const either = (labels: readonly string[]) =>
     ? (labels[0] ?? '')
     : `${labels.slice(0, -1).join(', ')} or ${labels.at(-1)!}`;
 
+/** GREEN-TAG-1: over which links a record that a step opens has the linked
+ * one from its first stage on, as `holdLinks` finds them in a release. */
+function openedLinks(revision: unknown): ReadonlySet<string> {
+  return new Set(
+    rows(revision, 'operations')
+      .filter(live)
+      .flatMap((operation) => {
+        const opens = operation.opens as Json | undefined;
+        return opens
+          ? [
+              ...rows(opens, 'header').map((one) => one.to),
+              ...rows(opens, 'links')
+                .filter((one) => one.to === 'booked')
+                .map((one) => one.relationId),
+            ].map((link) => `${String(opens.entityId)} ${String(link)}`)
+          : [];
+      }),
+  );
+}
+
 export interface MutualWait {
   readonly subject: string;
   readonly rule: string;
@@ -257,6 +293,34 @@ export interface MutualWait {
  * mutual (a scrapped unit) is the owner's.
  */
 export function mutualWaits(revision: unknown): readonly MutualWait[] {
+  const { pairs, many } = waitsOf(revision, true);
+  return many && many !== TOO_MANY_WAITS
+    ? [...pairs, { ...many, older: false }]
+    : pairs;
+}
+/**
+ * The pairs alone, for the compiler, which judges recorded changes again at
+ * every compile. FACTS-1's rule over many records is asked by Customize, of
+ * the change that is being saved: so it can still be made stricter later
+ * without locking a company out of its own design.
+ */
+export const pairWaits = (revision: unknown): readonly MutualWait[] =>
+  waitsOf(revision, false).pairs;
+/** The first of them, for whoever needs one sentence. */
+export const mutualWaitProblem = (revision: unknown): MutualWait | null =>
+  mutualWaits(revision)[0] ?? null;
+/** FACTS-1: the design has more rules and steps between its record types than
+ * are followed, so whether they wait for each other for good is not known. */
+export const mutualWaitUnchecked = (revision: unknown): boolean =>
+  waitsOf(revision, true).many === TOO_MANY_WAITS;
+
+function waitsOf(
+  revision: unknown,
+  many: boolean,
+): {
+  readonly pairs: readonly MutualWait[];
+  readonly many: WaitProblem | null | typeof TOO_MANY_WAITS;
+} {
   const found: MutualWait[] = [];
   const machines = rows(revision, 'stateMachines').filter(live);
   const relations = rows(revision, 'relations').filter(live);
@@ -298,7 +362,41 @@ export function mutualWaits(revision: unknown): readonly MutualWait[] {
       if (problem) found.push(problem);
     }
   }
-  return found;
+  if (!many) return { pairs: found, many: null };
+  // FACTS-1 (B1): a rule over many records that waits for itself. An action
+  // that was taken off is pressed by nobody.
+  const pressed = new Map<string, Type>();
+  const ofMany = (entityId: string) => {
+    const own = pressed.get(entityId) ?? type(entityId);
+    if (own && !pressed.has(entityId))
+      pressed.set(entityId, {
+        ...own,
+        moves: own.moves.filter((move) => !move.retired),
+      });
+    return pressed.get(entityId);
+  };
+  const opened = openedLinks(revision);
+  return {
+    pairs: found,
+    many: manyWaitProblem(revision, ofMany, (own, to, link): RingHold => {
+      const blocked = blockedStatesOf(
+        rows(revision, 'operations'),
+        to.entityId,
+        type(to.entityId)!.stateField,
+      );
+      return {
+        blocked,
+        opened: opened.has(`${own.entityId} ${link}`),
+        does: (move, step, edge) =>
+          stepDoes(
+            { from: edge.from, to: edge.to, keeps: step.keeps },
+            move.cancels === true,
+            blocked,
+          ),
+        outcome: (does, edge, now) => stepOutcome(does, edge, blocked, now),
+      };
+    }),
+  };
 }
 
 /** Both stages, and whether the first record has the second. */

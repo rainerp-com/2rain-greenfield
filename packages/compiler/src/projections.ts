@@ -2,7 +2,11 @@ import {
   bindDueAgain,
   declaresDueAgain,
 } from '../../canonical-model/src/due-again.js';
-import { compiledMoveConditions } from '../../canonical-model/src/move-condition.js';
+import {
+  compiledMoveConditions,
+  doneByOwnStep,
+  type MoveConditionDefinition,
+} from '../../canonical-model/src/move-condition.js';
 import { STATEMENT_SURFACE_READER } from '../../canonical-model/src/customer-statement.js';
 import { namedDrafts } from '../../canonical-model/src/line-words.js';
 import {
@@ -1627,6 +1631,8 @@ function compiledCapabilityEffect(
 function resolvedEffect(
   effect: NormalizedApplicationPackage['operations'][number]['effect'],
   packageRevision: NormalizedApplicationPackage,
+  /** FACTS-1: the package as written, with its counts and read models. */
+  original: unknown,
 ): unknown {
   if (effect.kind !== 'transitionStateEffect') return effect;
   const machine = packageRevision.stateMachines.find((candidate) =>
@@ -1642,7 +1648,23 @@ function resolvedEffect(
     packageRevision,
     machine,
     transition,
+    original,
   );
+  // A condition that is declared and not compiled would let the move through.
+  const declared = (
+    (transition as { conditions?: readonly MoveConditionDefinition[] })
+      .conditions ?? []
+  ).filter(
+    (condition) => !doneByOwnStep(packageRevision, transition, condition),
+  );
+  // A retired type makes no move, and its conditions are not checked either.
+  if (
+    machine.lifecycle !== 'retired' &&
+    declared.length !== (conditions?.length ?? 0)
+  )
+    throw new Error(
+      `a condition of ${transition.transitionId} could not be compiled`,
+    );
   return {
     // CANCEL-EFFECTS-1: a move the owner marked as cancelling says so in its
     // compiled effect, so the writer refuses a cancellation that would leave
@@ -1835,6 +1857,7 @@ function operationCatalogPayload(
                 ...(resolvedEffect(
                   operation.effect,
                   packageRevision,
+                  original,
                 ) as object),
               }
             : capabilityDeclarations.operations.has(operation.operationId) &&
@@ -1843,7 +1866,7 @@ function operationCatalogPayload(
                   operation.effect,
                   capabilityDeclarations.operations.get(operation.operationId)!,
                 )
-              : resolvedEffect(operation.effect, packageRevision),
+              : resolvedEffect(operation.effect, packageRevision, original),
         ),
         ...(progress.status === 'bound' &&
           progress.operations.has(operation.operationId) && {

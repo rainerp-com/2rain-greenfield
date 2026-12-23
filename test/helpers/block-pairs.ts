@@ -411,9 +411,9 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'rule',
       'together',
-      'A rule follows one named link. Limit: “every record that links here” only as a count of them, by their fields and not their stage, and no form offers it.',
-      CU + 'guard-move.ts',
-      'relationIds: [link.link],',
+      'An action waits for the stage of the record it links to, or of every record that links here. Limit: at most 500 of these at once, and a rule by which two of them would wait for each other for good is refused.',
+      'packages/canonical-model/src/record-fact.ts',
+      'export const MAX_LINKED_HERE = 500;',
     ],
     [
       'approval',
@@ -674,7 +674,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'rule',
       'together',
-      'A rule holds an action until it is true. Limit: the form offers a linked stage or a signature; the record’s own fields only in a typed change.',
+      'A rule holds an action until it is true. Limit: the form offers the stage of a linked record or of all that link here, the record’s own lines, parts, clocks and count, or a signature; the record’s own fields only in a typed change.',
       CU + 'guard-move.ts',
       'export function applyGuardMove(',
     ],
@@ -750,10 +750,10 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     ],
     [
       'time',
-      'silent',
-      'People can clock in on a closed or cancelled record; only an archived one is refused, and closing does not end an open clock.',
-      'db/migrations/0133_time_entries.sql',
-      'timeClock.recordArchived',
+      'together',
+      'A clock still running on a finished or cancelled record is said in its Time list and in the person’s own. Limit: it stops nothing and is not ended by itself; people can still clock in there.',
+      'packages/canonical-model/src/record-fact.ts',
+      'Still running on a finished record',
     ],
     [
       'paper',
@@ -829,9 +829,10 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     ],
     [
       'count',
-      'silent',
-      '"Close only when everything is received" cannot be asked.',
-      ...GUARD_KINDS,
+      'together',
+      '"Close only when everything is received": an action waits until nothing is left to count on any line. Limit: what cannot be known refuses.',
+      T + 'record-facts-linked.test.ts',
+      'an order closes only when its receipts counted everything',
     ],
     [
       'raise',
@@ -2051,13 +2052,12 @@ export const CAUSES = {
   },
   now: {
     label: 'No shared record of who has a thing now',
-    pairs: ['link+booking', 'stage+time', 'booking+cost', 'booking+time'],
+    pairs: ['link+booking', 'booking+cost', 'booking+time'],
   },
   quantity: {
     label:
       'Taken, billed, credited and returned are counted in separate places',
     pairs: [
-      'rule+count',
       'booking+count',
       'stock+price',
       'count+raise',
@@ -2144,6 +2144,8 @@ export const CHOICES = {
     linesIn: ['line+rule', 'stage+rule'],
     partsTaken: ['rule+stock'],
     clocksStopped: ['rule+time'],
+    linkedHereIn: ['link+rule', 'stage+rule'],
+    countedInFull: ['rule+count'],
   },
   /** What the owner can say about one action of a lifecycle. */
   'action carries': {
@@ -2159,6 +2161,8 @@ export const CHOICES = {
     linesIn: ['line+rule', 'stage+rule'],
     partsTaken: ['rule+stock'],
     clocksStopped: ['rule+time'],
+    linkedHereIn: ['link+rule', 'stage+rule'],
+    countedInFull: ['rule+count'],
   },
   /** What a linked step does to the linked record or its booking. */
   'linked step does': {

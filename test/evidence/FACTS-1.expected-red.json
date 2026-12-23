@@ -1,0 +1,546 @@
+{
+  "version": 1,
+  "packet": "FACTS-1",
+  "entries": [
+    {
+      "name": "facts-open-visit-lets-go",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "claim": "A job does not close while a record that links to it is unfinished: were the unmet ones not looked for, it would close with work open.",
+      "original": "  const open = `COALESCE(${state} <> ALL($2::text[]), true)`;\n",
+      "replacement": "  const open = `COALESCE(${state} <> ALL($2::text[]) AND false, true)`;\n",
+      "test": {
+        "files": ["test/postgres/record-facts-linked.test.ts"],
+        "namePattern": "a job with an open visit does not close; it does when every visit is finished"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-facts-linked.test.ts",
+          "name": "a job with an open visit does not close; it does when every visit is finished",
+          "expected": "the job closed while one visit is still open"
+        }
+      ]
+    },
+    {
+      "name": "facts-reopened-at-the-same-moment",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "claim": "A visit another connection is reopening is waited for: without the locks the job would close on what the visit said before.",
+      "original": "  const locks = condition.otherwise === 'refuse';\n",
+      "replacement": "  const locks = condition.otherwise !== 'refuse';\n",
+      "test": {
+        "files": ["test/postgres/record-facts-linked.test.ts"],
+        "namePattern": "a visit reopened, or added, at the same moment does not slip past the rule"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-facts-linked.test.ts",
+          "name": "a visit reopened, or added, at the same moment does not slip past the rule",
+          "expected": "the job closed while its visit was being reopened"
+        }
+      ]
+    },
+    {
+      "name": "facts-added-at-the-same-moment",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "claim": "A visit another connection is adding cannot be seen yet; only the lock on the job itself finds it.",
+      "original": "    if (locks)\n      await client.query(",
+      "replacement": "    if (locks && !given.recordId)\n      await client.query(",
+      "test": {
+        "files": ["test/postgres/record-facts-linked.test.ts"],
+        "namePattern": "a visit reopened, or added, at the same moment does not slip past the rule"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-facts-linked.test.ts",
+          "name": "a visit reopened, or added, at the same moment does not slip past the rule",
+          "expected": "the job closed while a visit was being added to it"
+        }
+      ]
+    },
+    {
+      "name": "facts-hidden-visit-named",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "claim": "Names and stages of the records that link here are told only to a person who may read them.",
+      "original": "      if (!may || found.elsewhere_unmet) return say(null);\n",
+      "replacement": "      if (found.elsewhere_unmet) return say(null);\n",
+      "test": {
+        "files": ["test/postgres/record-facts-linked.test.ts"],
+        "namePattern": "who may not read the visits is told no name, number, stage or type"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-facts-linked.test.ts",
+          "name": "who may not read the visits is told no name, number, stage or type",
+          "expected": "a visit was told to a person who may not read visits"
+        }
+      ]
+    },
+    {
+      "name": "facts-hidden-figure-told",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "claim": "What is not taken from stock is a figure of the lines and slips: a person without those reads is told that something waits, not how much.",
+      "original": "  return figure && held(figure)\n",
+      "replacement": "  return figure\n",
+      "test": {
+        "files": ["test/postgres/record-facts.test.ts"],
+        "namePattern": "what a repair still waits for is told in figures and names only to who may read them"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-facts.test.ts",
+          "name": "what a repair still waits for is told in figures and names only to who may read them",
+          "expected": "a figure was told without"
+        }
+      ]
+    },
+    {
+      "name": "facts-hidden-item-named",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "claim": "An item is named only to a person who may read items.",
+      "original": "  const mayName = held(item);\n",
+      "replacement": "  const mayName = item.length > 0;\n",
+      "test": {
+        "files": ["test/postgres/record-facts.test.ts"],
+        "namePattern": "what a repair still waits for is told in figures and names only to who may read them"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-facts.test.ts",
+          "name": "what a repair still waits for is told in figures and names only to who may read them",
+          "expected": "an item was named to a person who may not read items"
+        }
+      ]
+    },
+    {
+      "name": "facts-hidden-line-named",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "claim": "Which line has which answer is told only to a person who may read the lines.",
+      "original": "  if (!names.mayRead(condition.readQueryId))\n    return hidden(\n      MOVE_CONDITION_SENTENCES.linesHidden(",
+      "replacement": "  if (!condition.readQueryId)\n    return hidden(\n      MOVE_CONDITION_SENTENCES.linesHidden(",
+      "test": {
+        "files": ["test/postgres/record-facts.test.ts"],
+        "namePattern": "what a repair still waits for is told in figures and names only to who may read them"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-facts.test.ts",
+          "name": "what a repair still waits for is told in figures and names only to who may read them",
+          "expected": "a line’s answer was told"
+        }
+      ]
+    },
+    {
+      "name": "facts-order-closes-short",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "claim": "An order does not close while a line has something left to receive.",
+      "original": "    left!.remaining === '0' ||",
+      "replacement": "    left!.remaining !== '' ||",
+      "test": {
+        "files": ["test/postgres/record-facts-linked.test.ts"],
+        "namePattern": "an order closes only when its receipts counted everything, and what is left is a figure for who may read it"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-facts-linked.test.ts",
+          "name": "an order closes only when its receipts counted everything, and what is left is a figure for who may read it",
+          "expected": "the order closed with goods still to come"
+        }
+      ]
+    },
+    {
+      "name": "facts-not-known-is-not-nothing",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "claim": "What remains is not known without the reads it rests on, and not known never counts as nothing left.",
+      "original": "    left: answers?.[line.id] ?? null,\n",
+      "replacement": "    left: answers?.[line.id] ?? { remaining: '0', unit: '' },\n",
+      "test": {
+        "files": ["test/postgres/record-facts-linked.test.ts"],
+        "namePattern": "an order closes only when its receipts counted everything, and what is left is a figure for who may read it"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-facts-linked.test.ts",
+          "name": "an order closes only when its receipts counted everything, and what is left is a figure for who may read it",
+          "expected": "without the right to read the receipts the order closed"
+        }
+      ]
+    },
+    {
+      "name": "facts-old-bytes",
+      "file": "packages/canonical-model/src/record-fact.ts",
+      "claim": "A design written before the table compiles to the same bytes, so its releases and approvals stay what they were.",
+      "original": "    compile: (_revision, _entityId, c) => ({ ...c }),\n    reads: (_c, entityId, catalogs) => clocksRead(entityId, catalogs),",
+      "replacement": "    compile: (_revision, entityId, c) => ({ ...c, entityId }),\n    reads: (_c, entityId, catalogs) => clocksRead(entityId, catalogs),",
+      "test": {
+        "files": ["test/unit/record-facts.test.ts"],
+        "namePattern": "the five older facts compile to the bytes they had before the table"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-facts.test.ts",
+          "name": "the five older facts compile to the bytes they had before the table",
+          "expected": "an old design compiles to other bytes"
+        }
+      ]
+    },
+    {
+      "name": "facts-condition-lost-in-the-release",
+      "file": "packages/compiler/src/projections.ts",
+      "claim": "A condition the owner approved is in the release or there is no release: compiled from the lowered package, a count would vanish and the move go through.",
+      "original": "    transition,\n    original,\n  );",
+      "replacement": "    transition,\n    packageRevision,\n  );",
+      "test": {
+        "files": ["test/unit/record-facts.test.ts"],
+        "namePattern": "a release carries both new facts whole, on its own reader rung"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-facts.test.ts",
+          "name": "a release carries both new facts whole, on its own reader rung",
+          "expected": "could not be compiled"
+        }
+      ]
+    },
+    {
+      "name": "facts-running-clock-unsaid",
+      "file": "packages/canonical-model/src/record-fact.ts",
+      "claim": "A clock left running on a finished job is said, on the job and in the person's own list: unsaid, its hours grow until somebody bills or pays them.",
+      "original": "  return moves.some((move) => move.fromStateId === stage) ? null : 'finished';\n",
+      "replacement": "  return null;\n",
+      "test": {
+        "files": ["test/postgres/record-facts-linked.test.ts"],
+        "namePattern": "a clock left running on a closed job is said on the job and in the person’s own list"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-facts-linked.test.ts",
+          "name": "a clock left running on a closed job is said on the job and in the person’s own list",
+          "expected": "a clock runs on a closed job and nothing says so"
+        }
+      ]
+    },
+    {
+      "name": "facts-last-of-many",
+      "file": "packages/canonical-model/src/record-wait-states.ts",
+      "claim": "Finishing a visit closes the job and the job waits for every visit: with two open visits neither can ever be finished. Judged by one visit alone, the design would be accepted.",
+      "original": "every(does, move.to, other)",
+      "replacement": "every(does, move.to)",
+      "test": {
+        "files": ["test/unit/record-facts.test.ts"],
+        "namePattern": "a job that waits for every visit, and a visit that closes the job, are refused in either order"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-facts.test.ts",
+          "name": "a job that waits for every visit, and a visit that closes the job, are refused in either order",
+          "expected": "two visits could never be finished, and it was accepted"
+        }
+      ]
+    },
+    {
+      "name": "facts-whole-and-parts",
+      "file": "packages/canonical-model/src/record-wait-ring.ts",
+      "claim": "A whole that waits for its parts and parts that wait for the whole never close; a type linked to itself is looked at too.",
+      "original": "      return source && to ? [{ id, source, to }] : [];\n",
+      "replacement": "      return source && to && source !== to ? [{ id, source, to }] : [];\n",
+      "test": {
+        "files": ["test/unit/record-facts.test.ts"],
+        "namePattern": "a whole that waits for its parts and parts that wait for the whole are refused in either order"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-facts.test.ts",
+          "name": "a whole that waits for its parts and parts that wait for the whole are refused in either order",
+          "expected": "a part and its whole wait for each other, and it was accepted"
+        }
+      ]
+    },
+    {
+      "name": "facts-ring-of-three",
+      "file": "packages/canonical-model/src/record-wait-ring.ts",
+      "claim": "A visit that waits for its bill, a bill that waits for the job and a job that waits for every visit are found by the same walk, however many record types lie between.",
+      "original": "          const found = follow(need.on, one, next);\n",
+      "replacement": "          const found = path.length ? null : follow(need.on, one, next);\n",
+      "test": {
+        "files": ["test/unit/record-wait-ring.test.ts"],
+        "namePattern": "a chain over three types with one link of many is refused by the same walk"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-wait-ring.test.ts",
+          "name": "a chain over three types with one link of many is refused by the same walk",
+          "expected": "three records that wait for each other were accepted"
+        }
+      ]
+    },
+    {
+      "name": "facts-many-not-held",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "claim": "One action never holds more than 500 linked records still: without the bound a customer with 50,000 orders stops everybody who works on one of them.",
+      "original": "  if (before.live > MAX_LINKED_HERE)\n",
+      "replacement": "  if (before.live < 0)\n",
+      "test": {
+        "files": ["test/postgres/record-facts-many.test.ts"],
+        "namePattern": "more than 500 linked records are refused in words; an open one among 50,000 is found without holding any"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-facts-many.test.ts",
+          "name": "more than 500 linked records are refused in words; an open one among 50,000 is found without holding any",
+          "expected": "more records than one action can look at were held for it"
+        }
+      ]
+    },
+    {
+      "name": "facts-looks-before-it-holds",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "claim": "An open record is found and named without holding any of the others.",
+      "original": "  if (before.told || condition.otherwise !== 'refuse') return before.told;\n",
+      "replacement": "  if (condition.otherwise !== 'refuse') return before.told;\n",
+      "test": {
+        "files": ["test/postgres/record-facts-many.test.ts"],
+        "namePattern": "more than 500 linked records are refused in words; an open one among 50,000 is found without holding any"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-facts-many.test.ts",
+          "name": "more than 500 linked records are refused in words; an open one among 50,000 is found without holding any",
+          "expected": "an open visit was not found before the others were held"
+        }
+      ]
+    },
+    {
+      "name": "facts-many-counted-for-a-stranger",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "claim": "How many records link here is told only to a person who may read them.",
+      "original": "    return before.may\n",
+      "replacement": "    return before.live\n",
+      "test": {
+        "files": ["test/postgres/record-facts-many.test.ts"],
+        "namePattern": "more than 500 linked records are refused in words; an open one among 50,000 is found without holding any"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-facts-many.test.ts",
+          "name": "more than 500 linked records are refused in words; an open one among 50,000 is found without holding any",
+          "expected": "how many visits there are was told to a person who may not read them"
+        }
+      ]
+    },
+    {
+      "name": "facts-people-counted-for-a-stranger",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "claim": "How many people are clocked in is told only to a person who may read the time of the record.",
+      "original": "  const told = read && names.mayRead(read.queryId) ? clocks : null;\n",
+      "replacement": "  const told = read ? clocks : null;\n",
+      "test": {
+        "files": ["test/postgres/record-facts.test.ts"],
+        "namePattern": "how many people are clocked in is told only to who may read the time"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-facts.test.ts",
+          "name": "how many people are clocked in is told only to who may read the time",
+          "expected": "how many people work on a job was told to a person who may not read its time"
+        }
+      ]
+    },
+    {
+      "name": "facts-return-lines-not-asked",
+      "file": "packages/canonical-model/src/record-fact.ts",
+      "claim": "What is left to take rests on the lines of a return of part of a slip: who may not read them is told no figure.",
+      "original": "    ...(postingOf(binding.return.returnOperation)?.lines\n",
+      "replacement": "    ...(postingOf(binding.return.returnOperation)?.none\n",
+      "test": {
+        "files": ["test/unit/record-facts.test.ts"],
+        "namePattern": "what is left to take rests on the lines of a return too, where it has any"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-facts.test.ts",
+          "name": "what is left to take rests on the lines of a return too, where it has any",
+          "expected": "a figure that rests on return lines is told without the right to read them"
+        }
+      ]
+    },
+    {
+      "name": "facts-earlier-release-not-asked",
+      "file": "db/migrations/0267_progress_remaining_record.sql",
+      "claim": "Asked for a whole record, a count still needs every read an earlier release of this company declared for it.",
+      "original": "      IF read_permissions IS NULL OR EXISTS (SELECT FROM jsonb_array_elements_text(read_permissions) permission_id\n        WHERE NOT ",
+      "replacement": "      IF read_permissions IS NULL OR EXISTS (SELECT FROM jsonb_array_elements_text(read_permissions) permission_id\n        WHERE false AND NOT ",
+      "test": {
+        "files": ["test/postgres/record-facts-many.test.ts"],
+        "namePattern": "what is left on 200 lines is asked once, and an earlier release still says who may be told"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-facts-many.test.ts",
+          "name": "what is left on 200 lines is asked once, and an earlier release still says who may be told",
+          "expected": "a figure was told that an earlier release kept from this person"
+        }
+      ]
+    },
+    {
+      "name": "facts-record-count-forgets-returns",
+      "file": "db/migrations/0267_progress_remaining_record.sql",
+      "claim": "Asked for a whole record, each line has the figure it has when asked alone: goods given back are off what may be billed.",
+      "original": "-coalesce(sum(a.quantity) FILTER (WHERE given ? a.measure_id),0) AS capped",
+      "replacement": " AS capped",
+      "test": {
+        "files": ["test/postgres/progress-record-remaining.test.ts"],
+        "namePattern": "every line of a record reads the same asked at once as asked alone"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/progress-record-remaining.test.ts",
+          "name": "every line of a record reads the same asked at once as asked alone",
+          "expected": "a line asked with its whole record reads otherwise than asked alone"
+        }
+      ]
+    },
+    {
+      "name": "facts-cancelled-is-not-finished",
+      "file": "packages/canonical-model/src/record-wait-states.ts",
+      "claim": "Two begun visits can never both be finished although one could be cancelled and planned again: a cancelling move is no way to finish.",
+      "original": "if (move.from !== at || (move.cancels && !way.cancels)) continue;",
+      "replacement": "if (move.from !== at) continue;",
+      "test": {
+        "files": ["test/unit/record-facts.test.ts"],
+        "namePattern": "a stage that is come out of again does not help two begun visits to finish"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-facts.test.ts",
+          "name": "a stage that is come out of again does not help two begun visits to finish",
+          "expected": "two begun visits could never be finished, because one can be planned again"
+        }
+      ]
+    },
+    {
+      "name": "facts-one-could-before",
+      "file": "packages/canonical-model/src/record-wait-states.ts",
+      "claim": "Finish closes the job, Close waits for every visit and Finish is allowed only while the job is open: one of two visits could finish without the rule and none with it. Asked only of designs in which both could, it would be accepted.",
+      "original": "many < 2 && many < this.#howMany(move, start, false)",
+      "replacement": "many < 2 && this.#howMany(move, start, false) === 2",
+      "test": {
+        "files": ["test/unit/record-facts.test.ts"],
+        "namePattern": "a rule on the action itself does not hide that two can never finish"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-facts.test.ts",
+          "name": "a rule on the action itself does not hide that two can never finish",
+          "expected": "nobody could ever finish one of two, and it was accepted"
+        }
+      ]
+    },
+    {
+      "name": "facts-once-reached",
+      "file": "packages/canonical-model/src/record-wait-states.ts",
+      "claim": "A machine that was free once is not free now: counted as already there, two begun repairs that can never be closed would be accepted.",
+      "original": "if (!does || at === does.to) continue;",
+      "replacement": "if (!does || at === does.to || does.to === this.to.initial) continue;",
+      "test": {
+        "files": ["test/unit/record-facts.test.ts"],
+        "namePattern": "a machine that goes round, free, in repair and free again, does not help two begun repairs"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-facts.test.ts",
+          "name": "a machine that goes round, free, in repair and free again, does not help two begun repairs",
+          "expected": "two begun repairs of one machine could never be closed"
+        }
+      ]
+    },
+    {
+      "name": "facts-second-step-unread",
+      "file": "packages/canonical-model/src/record-hold.ts",
+      "claim": "Every linked move of an action is looked at: read only the first, and a ring hides in the second.",
+      "original": "      steps,\n",
+      "replacement": "      steps: steps.slice(0, 1),\n",
+      "test": {
+        "files": ["test/unit/record-wait-ring.test.ts"],
+        "namePattern": "a step that may stay undone is no wait, and every step of an action is read"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-wait-ring.test.ts",
+          "name": "a step that may stay undone is no wait, and every step of an action is read",
+          "expected": "the second step of an action was not looked at"
+        }
+      ]
+    },
+    {
+      "name": "facts-too-many-is-said",
+      "file": "packages/canonical-model/src/record-hold.ts",
+      "claim": "A design with too many rules to follow is never passed in silence: the approver reads that it was not checked.",
+      "original": "  waitProblem(revision) === TOO_MANY_WAITS;",
+      "replacement": "  waitProblem(revision) === undefined;",
+      "test": {
+        "files": ["test/unit/record-wait-ring.test.ts"],
+        "namePattern": "a design with too many rules between its types stops at the counted work, and the approver reads so"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-wait-ring.test.ts",
+          "name": "a design with too many rules between its types stops at the counted work, and the approver reads so",
+          "expected": "a design nobody followed to the end was passed"
+        }
+      ]
+    },
+    {
+      "name": "facts-archived-and-over-held",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "claim": "An archived record that is over is never held: 49,500 of them would stop everybody who works on one.",
+      "original": "          : `${live} OR ${open}`,",
+      "replacement": "          : `${live} OR ${open} OR true`,",
+      "test": {
+        "files": ["test/postgres/record-facts-many.test.ts"],
+        "namePattern": "more than 500 linked records are refused in words; an open one among 50,000 is found without holding any"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-facts-many.test.ts",
+          "name": "more than 500 linked records are refused in words; an open one among 50,000 is found without holding any",
+          "expected": "an archived visit that is over was held for the job"
+        }
+      ]
+    },
+    {
+      "name": "facts-archived-and-open-let-go",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "claim": "An unfinished visit that somebody is bringing back at this moment is waited for.",
+      "original": "          : `${live} OR ${open}`,",
+      "replacement": "          : `${live} OR (${open} AND false)`,",
+      "test": {
+        "files": ["test/postgres/record-facts-many.test.ts"],
+        "namePattern": "an archived visit that is not over is held still, so that it is not brought back meanwhile"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-facts-many.test.ts",
+          "name": "an archived visit that is not over is held still, so that it is not brought back meanwhile",
+          "expected": "the job closed while an unfinished visit was being brought back"
+        }
+      ]
+    },
+    {
+      "name": "facts-value-for-a-stranger",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "claim": "What stands in the way is told as a value only to a person who may read it, as the sentence is.",
+      "original": "      ? tells(sentence, condition.sourceEntityId, unmet, seen)\n      : hidden(sentence);",
+      "replacement": "      ? tells(sentence, condition.sourceEntityId, unmet, seen)\n      : tells(sentence, condition.sourceEntityId, unmet);",
+      "test": {
+        "files": ["test/unit/record-fact-values.test.ts"],
+        "namePattern": "a person who may not read them gets no value at all"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-fact-values.test.ts",
+          "name": "a person who may not read them gets no value at all",
+          "expected": "a value was told to a person who may not read the visits"
+        }
+      ]
+    }
+  ]
+}

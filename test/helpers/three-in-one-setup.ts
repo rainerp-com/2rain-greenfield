@@ -828,3 +828,6 @@ export function initialOf(
     ),
   };
 }
+/** The names FACTS-1 uses for the same two steps. */
+export const composeCompany = composeSteps;
+export const companyInitial = (company: ThreeInOne) => initialOf(company);

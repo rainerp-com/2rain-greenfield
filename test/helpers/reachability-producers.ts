@@ -163,6 +163,7 @@ export const reachabilityProducers = [
     'test/unit/taken-billing.test.ts',
     'test/unit/booking-edges-order.test.ts',
     'test/unit/opened-stages.test.ts',
+    'test/unit/record-facts.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',
@@ -285,6 +286,7 @@ export const reachabilityProducers = [
     'test/unit/record-read-query.test.ts',
     'test/unit/booking-edges.test.ts',
     'test/unit/returned-unit.test.ts',
+    'test/unit/record-wait-ring.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',
@@ -406,6 +408,8 @@ export const reachabilityProducers = [
     'test/unit/return-credit.test.ts',
     'test/unit/invoice-words.test.ts',
     'test/unit/record-hold-model.test.ts',
+    'test/unit/record-fact-values.test.ts',
+    'test/unit/record-wait-truth.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

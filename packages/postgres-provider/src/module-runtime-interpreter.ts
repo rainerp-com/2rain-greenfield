@@ -319,6 +319,8 @@ import {
   type RecordHolder,
 } from './record-holds.js';
 import { unmetConditions, type ConditionNames } from './move-conditions.js';
+import { factCatalogs } from './record-facts.js';
+import { recordFactReads } from '../../canonical-model/src/record-fact.js';
 import type { OpenedRecordHost } from '../../runtime/src/opened-record-run.js';
 import {
   aheadOfOpening,
@@ -10758,28 +10760,9 @@ function namingReads(
     ...conditionsOf(definition, 'refuse'),
     ...conditionsOf(definition, 'warn'),
   ])
-    if (condition.kind === 'linkedIn')
-      reads.set(condition.targetEntityId, condition.readQueryId);
-    else if (condition.kind === 'linesIn')
-      reads.set(condition.lineEntityId, condition.readQueryId);
-    else if (condition.kind === 'notBooked')
-      for (const operation of catalog) {
-        const b = (
-          operation as {
-            booking?: {
-              ownerEntity?: string;
-              resourceEntity?: string;
-              memberEntity?: string;
-            };
-          }
-        ).booking;
-        if (
-          operation.lifecycle !== 'retired' &&
-          b?.ownerEntity &&
-          (b.resourceEntity === entityId || b.memberEntity === entityId)
-        )
-          reads.set(b.ownerEntity, operation.readBackQueryId);
-      }
+    // FACTS-1: each fact names the reads its sentence rests on.
+    for (const read of recordFactReads(condition, entityId, factCatalogs(view)))
+      reads.set(read.of, read.queryId);
   return reads;
 }
 

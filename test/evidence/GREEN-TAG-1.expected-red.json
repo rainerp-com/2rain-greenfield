@@ -22,7 +22,7 @@
     },
     {
       "name": "gt-failed-line-lets-go",
-      "file": "packages/postgres-provider/src/move-conditions.ts",
+      "file": "packages/postgres-provider/src/record-facts.ts",
       "claim": "A line that must pass and has no good answer stops the release: were only its presence asked, the unit would be hired out past a failed line.",
       "original": "  const unmet = rows.filter((row) => !row.met);",
       "replacement": "  const unmet = rows.filter((row) => !row.met && row.answer === null);",
@@ -94,7 +94,7 @@
     },
     {
       "name": "gt-parts-not-asked",
-      "file": "packages/postgres-provider/src/move-conditions.ts",
+      "file": "packages/postgres-provider/src/record-facts.ts",
       "claim": "A repair does not finish while parts it asked for are not taken: the cost would be missing and the work unfinished.",
       "original": "      (one.status.kind === 'toTake' || one.status.kind === 'toPutBack')",
       "replacement": "      one.status.kind === 'toPutBack'",
@@ -112,10 +112,10 @@
     },
     {
       "name": "gt-running-clock-let-through",
-      "file": "packages/postgres-provider/src/move-conditions.ts",
+      "file": "packages/postgres-provider/src/record-facts.ts",
       "claim": "A repair does not finish while somebody is clocked in on it.",
-      "original": "      if (clocks > 0)\n",
-      "replacement": "      if (clocks > 1)\n",
+      "original": "  if (clocks === 0) return null;\n",
+      "replacement": "  if (clocks <= 1) return null;\n",
       "test": {
         "files": ["test/postgres/returned-unit-repair.test.ts"],
         "namePattern": "a unit that is not usable is repaired, and the repair lets it go when its own work is settled"
