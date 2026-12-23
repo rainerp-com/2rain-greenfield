@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/GENERATE-POOL-1` from `packet/BATCH-256` `d8c936bb3`. Critical by effect (Generate charges, approval). No migration, permission, grant, table, setting, dependency, pool size or AI exception. Stops: none.
+Branch `packet/GENERATE-POOL-1` from `packet/BATCH-256`, its tip `696149f3f` merged in. Critical by effect (Generate charges, approval). No migration, permission, grant, table, setting, dependency, pool size or AI exception. Stops: none.
 
 ## What existed, and what was wrong
 - The staff server has ONE pool of **6** runtime connections (`openStaffRuntimePool`, `pilot-composition-root.ts`) with no limit on the wait for one. The demo composition has 6 too.
@@ -34,7 +34,8 @@ Found by (a) a scan of the syntax tree for a pool, gateway or policy call inside
 | Bill time, bill lines, raise a document | 1 | yes | plan read first, then one transaction |
 | Create, edit, move, fill lines, linked moves | 1 | yes | permission is decided on the held connection (HELD-SESSION-2) |
 | Ledger: post, close, recognize, two companies | 1 | yes | one transaction each |
-| Attachments, imports, clock, work log | 1 | yes | decided on the held connection, or joined |
+| Attachments, clock, work log | 1 | yes | decided on the held connection |
+| Import of a file | 1 + 1 approval | yes | rows are joined on one connection; the attestation as above |
 | Workflow worker, sweeps, schedules | 1 | yes | their own pools; the workflow pools give up after 5 s |
 | A page, and entering a request | 1; entry 2 side by side | yes | the two entry reads do not wait for each other |
 | A refused read (audit row) | 1 + 1 evidence | yes | its own pool of 2, which never asks for a runtime connection |
@@ -43,7 +44,11 @@ Found by (a) a scan of the syntax tree for a pool, gateway or policy call inside
 `gp1-second-connection`, `gp1-wait-without-end`, `gp1-ended-session-drafts` (silent: 210.00 drafted for an ended session), `gp1-read-keeps-its-locks`, `gp1-approval-asks-elsewhere`. Also red and restored: `hs2-wait-for-itself`, beside a line that moved. For the orchestrator: the other controls on the changed files (`HELD-SESSION-2`, `BILLING-FOLLOWUPS-1`, `BILLING-MANY-1`, `BATCH-251L`); all still name live text.
 
 ## Gates (Node 22.22.2, sandbox PostgreSQL 16, zone data `zone-data/icu`)
-@@GATES@@
+- PostgreSQL on the merged tip, 16 files, 137 passed, 0 failed: `generate-pool`, `approve-together`, `pool-of-one` (new, 11), `billing-drafts`, `billing-binding-possession`, `billing-many-possession`, `billing-many-bindings`, `billing-binding-rollback`, `charge-so-far-possession`, `time-billing`, `docgen-bill`, `document-stock-issue`, `supplier-return`, `held-session`, `staff-signin`, `staff-deposit-settlement`.
+- The recorder's 48 files: 46 passed. `staff-deposit-settlement` failed before the merge of the newer base, which corrects that test, and passes after it. `inventory-stock-counts` was cut off by the recorder's own 25 minutes, its ten finished tests green; not run again to the end.
+- `onPoolOfOne` runs: Generate (plain and by possession), issue, void, hold, confirm, hand over, bill time, bill lines, receive, send back, post stock, order, reserve, ship, invoice, payment.
+- Typecheck, eslint and prettier on touched files, `regen-shared --check`, `pack-postgres-shards --check`, `expected-red validate`; unit and architecture files of the touched parts: 186 of 187, before the merge 195 of 199. The failures call `docker ps`, which this sandbox has not.
+- The controls ran before the base was merged; the lines they change did not move.
 
 ## Not verified
 - Full CI. Six people in six browsers on a running staff server: the presses go through the real operation gateway, demo and signed-in, on a pool of the staff server's size.
