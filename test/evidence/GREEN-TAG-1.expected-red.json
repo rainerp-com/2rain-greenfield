@@ -437,7 +437,7 @@
     {
       "name": "gt-exchange-before-the-hand-over",
       "file": "packages/postgres-provider/src/opened-records.ts",
-      "claim": "An exchange before the hand-over brings nothing back, so it opens no check of a unit that was never out.",
+      "claim": "An exchange before the hand-over brings nothing back, so it opens no check: asked for one all the same, the exchange itself would be refused for the check of a unit that was never out.",
       "original": "      live?.state === 'inUse' &&\n      live.bookingId === request.bookingId &&\n",
       "replacement": "      live?.bookingId === request.bookingId &&\n",
       "test": {
@@ -448,7 +448,7 @@
         {
           "file": "test/postgres/returned-unit-exchange.test.ts",
           "name": "the unit that comes back in an exchange gets its check, and the record ends with a check of the one it has (no stock)",
-          "expected": "a check was opened for a unit that was never out"
+          "expected": "was not recorded, because it also opens a Loan checks record"
         }
       ]
     },
