@@ -1,7 +1,7 @@
 # GENERATE-POOL-1 — people who press a confirmed action at one moment never wait for each other for ever
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51266147224
 Branch `packet/GENERATE-POOL-1` from `packet/BATCH-256`, its tip `696149f3f` merged in. Critical by effect (Generate charges, approval). No migration, permission, grant, table, setting, dependency, pool size or AI exception. Stops: none.
 
 ## What existed, and what was wrong

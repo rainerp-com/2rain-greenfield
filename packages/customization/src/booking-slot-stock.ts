@@ -86,8 +86,13 @@ interface TrackedRole {
   readonly resource: string;
   readonly start: Row;
   readonly back: Row;
+  /** UNIT-EXCHANGE-1: its Exchange, which then moves the stock of both. */
+  readonly exchange?: Row;
 }
 const bookingOf = (op: Row) => op.booking as Row | undefined;
+/** The operations of a role that move stock when it is linked. */
+const movers = (role: TrackedRole) =>
+  [role.start, role.back, role.exchange].filter((op) => op !== undefined);
 /** Every tracked role of single records: its Hand over and its Return. */
 function trackedRoles(source: unknown): TrackedRole[] {
   const ops = rows(source, 'operations').filter(
@@ -106,6 +111,11 @@ function trackedRoles(source: unknown): TrackedRole[] {
           bookingOf(op)!.slotId === b.slotId &&
           bookingOf(op)!.operation === 'return',
       );
+      const exchange = ops.find(
+        (op) =>
+          bookingOf(op)!.slotId === b.slotId &&
+          bookingOf(op)!.operation === 'swap',
+      );
       return back
         ? [
             {
@@ -114,6 +124,7 @@ function trackedRoles(source: unknown): TrackedRole[] {
               resource: String(b.resourceEntity),
               start,
               back,
+              ...(exchange && { exchange }),
             },
           ]
         : [];
@@ -448,7 +459,7 @@ export function applySlotStock(
   if (!stock) {
     if (!held) return refuse(SLOT_STOCK_SENTENCES.notLinked(name));
     held.lifecycle = 'retired';
-    for (const op of [role.start, role.back]) delete bookingOf(op)!.stock;
+    for (const op of movers(role)) delete bookingOf(op)!.stock;
     return null;
   }
   const ids = slotStockIds(slotId);
@@ -579,7 +590,7 @@ export function applySlotStock(
       },
     },
   });
-  for (const op of [role.start, role.back])
+  for (const op of movers(role))
     bookingOf(op)!.stock = { operationId: ids.operationId };
   return null;
 }

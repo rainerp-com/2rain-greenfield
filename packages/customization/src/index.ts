@@ -116,6 +116,15 @@ export {
   type SlotStockTarget,
 } from './booking-slot-stock.js';
 export {
+  SLOT_EXCHANGE_SENTENCES,
+  draftSlotExchange,
+  slotExchangeIds,
+  slotExchangeRevision,
+  slotExchangeSentence,
+  slotExchangeTargets,
+  type SlotExchangeTarget,
+} from './booking-slot-exchange.js';
+export {
   BOOKING_SLOT_REFUSALS,
   availabilityIds,
   bookableResourceTargets,

@@ -1,7 +1,7 @@
 # RETURN-PART-2 — A person puts back part of a slip, says whether it is sent again, and sets damaged goods aside
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51266147224
 Base `packet/BATCH-254` a7000a33c; joined in BATCH-257. Slice 3 of design RETURN-PART-1. Critical: two migrations and the posting kernel. Migrations (0237 and 0238 on this branch) `0246_document_stock_return_place`, `0247_part_return_rollback`, reader rung 156 (147 on this branch), shards 254 to 256.
 
 ## Review round 1 (REVISE 77dd066f9): both defects were right, reproduced on PostgreSQL first
