@@ -48,3 +48,10 @@ Docs, one architecture test and its data; no product code. Its test asks for the
 - Later pieces that write the line fence keep `startedAt` or `agreedAt`, and `reached` (RETURN-CREDIT-1, BILL-TAKEN-1).
 - After the join run the `eo`, `rs1` and BILL-AT-CAP-1 controls, and `bs1-hours-not-warned`.
 THE LIST for 259 is at most: COST-HIDDEN-1, DAILY-STEP, UNIT-EXCHANGE-1, EARLY-OUT-1, MERGE-RECORDS-1, BOOKED-NUMBER-1, RETURN-CREDIT-1 (with BILL-TAKEN-1), BLOCK-GAPS-1. Each joins when it has its JOIN NOW line; when 258 is on main and the rest is not ready within an hour, close with what you have.
+
+## HAPPENED-1 0782c319c: ACCEPT (round 1, nothing to fix). JOIN NOW; it takes UNIT-EXCHANGE-1's place, which came with batch 258
+- Migration: next free of yours. With the file name change also: one control of HAPPENED-1, the 18 controls of TIME-CLOCK-1, a comment in `time-clock.ts`. It restates `time_apply` (0133) plus one line.
+- Reader 172, surface family. **A runtime accepts every rung up to its highest**: at your end every surface rung in the tree must be real, and every packet that joins in a LATER batch takes rungs above your highest (say your highest in the record).
+- By hand: `ci.yml`, `package.json`, `reachability-producers.ts`, the count in `expected-red-live-target.test.ts` (add both). `block-pairs.ts`: time+auto and stock+auto, as its record says; BLOCK-GAPS-1 is already in your branch.
+- Put this one sentence into what the approver reads for a clock start: a follow-up made at clock-out tells its readers that somebody left that record, and when, not who.
+THE LIST for 259 is now: COST-HIDDEN-1, DAILY-STEP, EARLY-OUT-1, BLOCK-GAPS-1 (in), HAPPENED-1 (join now), MERGE-RECORDS-1, BOOKED-NUMBER-1, RETURN-CREDIT-1 with BILL-TAKEN-1 (each when its line comes). Closed after these.
