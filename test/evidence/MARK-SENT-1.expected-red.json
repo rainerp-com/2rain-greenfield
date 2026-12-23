@@ -108,8 +108,8 @@
       "name": "carried-in-counts-as-not-sent",
       "claim": "A document taken over from an old system is not on Issued, not sent.",
       "file": "db/migrations/0237_open_item_sends.sql",
-      "original": "      AND c.mode = 'create' $$;",
-      "replacement": "      AND c.mode = 'create' AND false $$;",
+      "original": "      AND c.mode = 'create'",
+      "replacement": "      AND c.mode = 'create' AND false",
       "test": {
         "files": ["test/postgres/document-sends-carried.test.ts"]
       },
