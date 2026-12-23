@@ -97,7 +97,7 @@ test(
   async (t) => {
     await withHires(
       'bill-at-cap-credited',
-      [HIRES],
+      [{ ...HIRES, exchange: true }],
       false,
       async (hires) => {
         const { app, pool, world, hire, customer } = hires;
@@ -281,6 +281,42 @@ test(
                 [permission],
               );
             }
+          },
+        );
+
+        await t.test(
+          'one tool exchanged for another inside a period billed at its price: billed as one stretch',
+          async () => {
+            // The right to exchange is given by name, never by itself.
+            await pool.query(
+              `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+               SELECT tenant_id,environment_id,role_id,$2,resource_id FROM platform.current_policy_permission_grants
+                WHERE permission_id=$1 AND revoked_at IS NULL`,
+              ['start', 'exchange'].map(
+                (verb) => `${NS}permission.${HIRES.local}_tools_${verb}`,
+              ),
+            );
+            const on = await hire(HIRES, AGREED, 90);
+            const back = await on.out(null);
+            await back.exchange(5 * DAY);
+            await on.elapsed(REACHED - HOUR);
+            await on.generate();
+            assert.deepEqual(await ready.standing(on), []);
+            await on.elapsed(REACHED);
+            await on.generate();
+            await back.exchange(20 * DAY);
+            await back(30 * DAY);
+            await on.elapsed(30 * DAY + HOUR);
+            // One press bills one period, with or without an exchange.
+            let presses = 0;
+            while (!/Nothing new to charge\./u.test(await on.generate()))
+              assert.ok(++presses < 5, 'every press bills something');
+            // 1,000.00 for 28 days and two more days at 100.00.
+            assert.deepEqual(
+              (await ready.standing(on)).map((l) => l.cents),
+              ['100000', '20000'],
+              'an exchange changed what the time costs',
+            );
           },
         );
 

@@ -443,6 +443,7 @@ import {
   type LinkedStepRun,
 } from './linked-step-runner.js';
 import { documentSendOf } from '../../runtime/src/document-send-operations.js';
+import { carryFault } from '../../runtime/src/operation-fault.js';
 import { isReviewedLinkedMove } from '../../canonical-model/src/linked-step.js';
 import type { LinkedMoveTarget } from '../../runtime/src/semantic-operation-gateway.js';
 
@@ -18787,12 +18788,15 @@ function providerBoundaryFailure(
 /** X5-DOCGEN-3 (I2): a refusal of one raised record, prefixed by its line. */
 function namedLineFailure(label: string | undefined, error: unknown): unknown {
   if (!label || !(error instanceof ModuleRuntimeInterpreterError)) return error;
-  return failure(
-    error.code,
-    `${label}: ${error.message}`,
-    error.subjectId,
-    error.details,
-    error.providerMetadata,
+  return carryFault(
+    error,
+    failure(
+      error.code,
+      `${label}: ${error.message}`,
+      error.subjectId,
+      error.details,
+      error.providerMetadata,
+    ),
   );
 }
 
@@ -18864,14 +18868,17 @@ function unregisteredProviderFailure(
   subjectId: string,
 ): ModuleRuntimeInterpreterError {
   const metadata = providerErrorMetadata(error);
-  return failure(
-    'MODULE_PROVIDER_FAILURE',
-    metadata
-      ? `module provider rejected the operation (sqlstate=${metadata.sqlstate} relation=${metadata.relationName ?? 'unknown'} constraint=${metadata.constraintName ?? 'unknown'} column=${metadata.columnName ?? 'unknown'})`
-      : 'module provider rejected the operation',
-    subjectId,
-    Object.freeze({}),
-    metadata,
+  return carryFault(
+    error,
+    failure(
+      'MODULE_PROVIDER_FAILURE',
+      metadata
+        ? `module provider rejected the operation (sqlstate=${metadata.sqlstate} relation=${metadata.relationName ?? 'unknown'} constraint=${metadata.constraintName ?? 'unknown'} column=${metadata.columnName ?? 'unknown'})`
+        : 'module provider rejected the operation',
+      subjectId,
+      Object.freeze({}),
+      metadata,
+    ),
   );
 }
 

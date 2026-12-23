@@ -854,6 +854,13 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
     return (await this.#gateway(args[0])).previewNamesOnly(...args);
   }
 
+  // COST-HIDDEN-1: the same.
+  override async previewWithheldFields(
+    ...args: Parameters<SemanticQueryGateway['previewWithheldFields']>
+  ): ReturnType<SemanticQueryGateway['previewWithheldFields']> {
+    return (await this.#gateway(args[0])).previewWithheldFields(...args);
+  }
+
   override async previewEligibility(
     ...args: Parameters<SemanticQueryGateway['previewEligibility']>
   ): ReturnType<SemanticQueryGateway['previewEligibility']> {

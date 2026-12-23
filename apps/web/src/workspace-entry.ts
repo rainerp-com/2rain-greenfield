@@ -6,6 +6,7 @@ import {
 import {
   registeredSemanticQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
+  type SemanticQueryExecutionContext,
   type SemanticQueryGateway,
   type SemanticRecordDto,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
@@ -465,21 +466,27 @@ export async function workspaceGet(
   getQueryId: string,
   scope: string | null,
   recordId: string,
+  /** COST-HIDDEN-1: what the read is for, where it starts a line's price. */
+  purpose?: Pick<SemanticQueryExecutionContext, 'itemCostStartsPriceOf'>,
 ): Promise<SemanticRecordDto | null> {
   const definition = registeredSemanticQueryFromPinnedView(view, getQueryId);
   if (!definition || definition.queryType !== 'get')
     throw new Error('Declared get unavailable');
-  const result = await gateway.invoke(view, {
-    schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-    queryId: getQueryId,
-    arguments: {
-      recordId,
-      includeArchived: false,
-      ...(definition.legalEntityScope
-        ? { [definition.legalEntityScope.operand.parameterId]: scope }
-        : {}),
+  const result = await gateway.invoke(
+    view,
+    {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: getQueryId,
+      arguments: {
+        recordId,
+        includeArchived: false,
+        ...(definition.legalEntityScope
+          ? { [definition.legalEntityScope.operand.parameterId]: scope }
+          : {}),
+      },
     },
-  });
+    purpose,
+  );
   if (result.outcome === 'not-found') return null;
   if (result.outcome !== 'exact' || result.records.length !== 1)
     throw new Error('Selected record unavailable');

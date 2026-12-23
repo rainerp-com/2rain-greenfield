@@ -24,6 +24,10 @@ import {
 } from './priced-bill-copies.js';
 import { emptyStockLinks } from './booking-slot-stock.js';
 import { approvedStepSentences } from './approved-step-words.js';
+import {
+  slotExchangeSentence,
+  slotExchangeTargets,
+} from './booking-slot-exchange.js';
 import { relationLabels } from './relation-labels.js';
 import { formulaText } from './formula-text.js';
 import type { DerivedValueTerm } from './derived-value.js';
@@ -123,11 +127,13 @@ import type {
   ValidationPredicate,
 } from '../../canonical-model/src/formula-validation.js';
 import type { ReleaseDiffEnvelope } from '@north-star/compiler';
+import { EARLY_START_EFFECTS } from './early-start-words.js';
 import {
   PRICE_REACHED_WORDS,
   PRICING_WINDOW_WORDS,
 } from './pricing-window-words.js';
 import { sharedNamesOpens } from './shared-name-words.js';
+import { workflowStartWords } from './workflow-start-words.js';
 
 /**
  * The plain-language release diff an approver reads (plan §11.9 item 9). It is
@@ -649,6 +655,7 @@ export function renderReleaseDiff(input: {
   for (const sentence of stockActionStopSentences(from, to))
     lines.push(sentence);
   for (const sentence of unitStockSentences(from, to)) lines.push(sentence);
+  for (const sentence of slotExchangeSentences(from, to)) lines.push(sentence);
   // BOM-3a: lines that can contain another list (declareStructure).
   for (const sentence of structureSentences(from, to)) lines.push(sentence);
   // BOM-5: lines that count toward stock planning (declareItemFlow).
@@ -1234,7 +1241,8 @@ export function renderReleaseDiff(input: {
     );
     if (
       previous?.bodyDigest === workflow.bodyDigest &&
-      JSON.stringify(previous.grants) === JSON.stringify(workflow.grants)
+      JSON.stringify(previous.grants) === JSON.stringify(workflow.grants) &&
+      JSON.stringify(previous.trigger) === JSON.stringify(workflow.trigger)
     )
       continue;
     const operations = workflow.grants.operations.map((operationId) =>
@@ -1245,7 +1253,7 @@ export function renderReleaseDiff(input: {
       ),
     );
     const summary = [
-      `${previous ? 'Updates' : 'Adds'} workflow “${workflow.workflowId}”. A posted goods receipt starts it.`,
+      `${previous ? 'Updates' : 'Adds'} workflow “${workflow.workflowId}”. ${workflowStartWords(workflow.trigger, to)}`,
       ...(operations.length
         ? [`Operations it may request: ${operations.join(', ')}.`]
         : []),
@@ -1262,7 +1270,9 @@ export function renderReleaseDiff(input: {
       )
     )
       lines.push(
-        `Removes workflow “${workflow.workflowId}” from future receipt events.`,
+        typeof workflow.trigger === 'string'
+          ? `Removes workflow “${workflow.workflowId}” from future receipt events.`
+          : `Removes workflow “${workflow.workflowId}”. Nothing starts it from now on.`,
       );
   }
   lines.push(
@@ -2552,6 +2562,8 @@ function billingBindingSentence(
           ? `An early return still bills to the agreed end${term}.`
           : `An early return bills to the return${term}.`,
     );
+    if (possession.earlyHandOver)
+      parts.push(EARLY_START_EFFECTS[possession.earlyHandOver]);
   }
   // The labels the actions carry, so the approver reads the real buttons.
   const action = (id: string, usual: string) =>
@@ -3382,6 +3394,29 @@ function unitStockSentences(from: DiffDefinition, to: DiffDefinition) {
       );
     }
   return out;
+}
+
+/** UNIT-EXCHANGE-1: a booking role whose booked record can now be exchanged, or
+ * no longer; the approver reads the form's own sentence. */
+function slotExchangeSentences(from: DiffDefinition, to: DiffDefinition) {
+  const allowed = (def: DiffDefinition) =>
+    new Map(
+      slotExchangeTargets(def)
+        .filter((t) => t.allowed)
+        .map((t) => [t.slotId, t]),
+    );
+  const [before, after] = [allowed(from), allowed(to)];
+  return [
+    ...[...after]
+      .filter(([slotId]) => !before.has(slotId))
+      .map(([, t]) => slotExchangeSentence(t)),
+    ...[...before]
+      .filter(([slotId]) => !after.has(slotId))
+      .map(
+        ([, t]) =>
+          `The ${t.resourceLabel} booked for “${t.role}” on a ${t.ownerLabel} can no longer be exchanged. One that is out stays out, and its return works as before.`,
+      ),
+  ];
 }
 
 /** RETURN-PART-2: the return this take uses states its own lines. */

@@ -2,6 +2,7 @@ import { COMPANY_ACCESS_INDEX } from '@north-star/canonical-model';
 
 import { applyCustomizationPatches } from './apply.js';
 import { recordTypeEntityId, slug } from './apply/shared.js';
+import { slotExchangeMember } from './booking-slot-exchange.js';
 import { draftSlotStock, slotStockTargets } from './booking-slot-stock.js';
 import {
   bookableResourceTargets,
@@ -28,6 +29,8 @@ export interface StockedBookingChoice {
   /** BOOKING-TIMES-1: days a hand-over or return may be recorded late, as the
    * booking role itself takes it. Absent: the same day only. */
   readonly lateDays?: number;
+  /** UNIT-EXCHANGE-1: the booked one can be exchanged for another. */
+  readonly exchange?: true;
 }
 export const STOCKED_BOOKING_LINKS = Object.freeze({
   itemLink: 'Stock item',
@@ -164,6 +167,7 @@ export function draftStockedBooking(
     const stock = slotStockMembers(roles, slot.slotId, choice);
     if (!stock) return null;
     patches.push(...stock);
+    if (choice.exchange) patches.push(slotExchangeMember(slot.slotId, true));
   } catch {
     // Two links of one name, or a name the forms refuse: not a design.
     return null;
@@ -171,16 +175,25 @@ export function draftStockedBooking(
   return { kind: 'changeSet', patches } as CustomizationPatch;
 }
 
+/** Whether a member lets a booked record be exchanged. */
+export const allowsExchange = (
+  member: { readonly kind: string } | undefined,
+): member is SlotExchangeMember =>
+  member?.kind === 'addBookingSlotTasks' &&
+  !!(member as { choices?: { exchange?: unknown } }).choices?.exchange;
+type SlotExchangeMember = ReturnType<typeof slotExchangeMember>;
+
 /** The named choices of such a change, to rebuild it from (never its IDs). */
 export function stockedBookingTerms(
   patches: readonly { readonly kind: string }[],
 ): { readonly label: string; readonly choice: StockedBookingChoice } | null {
+  const exchange = allowsExchange(patches[8]);
   const [record, item, home, out, owner] = patches as readonly {
     readonly kind: string;
     readonly label?: string;
   }[];
   if (
-    patches.length !== 8 ||
+    patches.length !== (exchange ? 9 : 8) ||
     record?.kind !== 'addRecordType' ||
     owner?.kind !== 'addRecordType' ||
     ![item, home, out].every((l) => l?.kind === 'addLink') ||
@@ -199,6 +212,7 @@ export function stockedBookingTerms(
       homeLink: String(home!.label),
       outLink: String(out!.label),
       ...(lateDays && { lateDays }),
+      ...(exchange && { exchange }),
     },
   };
 }

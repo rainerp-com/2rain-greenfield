@@ -41,7 +41,11 @@ import {
 } from './document-stock-custody.js';
 import { bookedStockRefusal } from './booked-stock-refusal.js';
 import { currentPolicyVersionOf } from './current-policy.js';
-import { setTrustedIdentity } from './request-context.js';
+import {
+  carryFault,
+  noteLostCommit,
+} from '../../runtime/src/operation-fault.js';
+import { runWriteCheck, setTrustedIdentity } from './request-context.js';
 import { recordCreations } from './record-creation-occurrences.js';
 import {
   applyLineStockHoldRelief,
@@ -1251,18 +1255,120 @@ export class PostgresInventoryPostingService {
     actor: TrustedActorEnvelope,
     request: UnitTransferRequest,
   ): Promise<InventoryPostingResultV1 & { booking: CustodyBookingResult }> {
+    const posted = await this.#post(
+      context,
+      actor,
+      request,
+      this.#unitPosting(request),
+    );
+    return posted.booking
+      ? { ...posted, booking: posted.booking }
+      : unavailable();
+  }
+
+  /**
+   * UNIT-EXCHANGE-1: one confirmed exchange of a booked unit that is stock. The
+   * other unit goes out with the booking event, then the first one comes back,
+   * in ONE transaction: both transfers and the event, or nothing. In this order
+   * the other unit must be in stock by itself; what comes back never stands in
+   * for it. `back` is null when the first unit left without moving stock.
+   */
+  async postUnitExchange(
+    context: TrustedRequestContext,
+    actor: TrustedActorEnvelope,
+    out: UnitTransferRequest,
+    back: UnitTransferRequest | null,
+  ): Promise<CustodyBookingResult> {
+    const halves = back ? [out, back] : [out];
+    if (
+      halves.some(
+        (half, i) =>
+          half.subject.phase !== (i === 0 ? 'out' : 'back') ||
+          half.booking.exchanges === undefined ||
+          half.subject.company !== out.subject.company ||
+          half.subject.bookingId !== out.subject.bookingId,
+      )
+    )
+      return unavailable();
+    const postings = halves.map((half) => this.#unitPosting(half));
+    // The stock locks of both, before either does anything else.
+    const identities = postings.flatMap((posting) =>
+      plannedMovements(posting, this.mintUuid).map((movement) =>
+        stockIdentity(context, out.subject.company, movement),
+      ),
+    );
+    const client = await this.pool.connect();
+    let transactionOpen = false;
+    let committing = false;
+    try {
+      await client.query('BEGIN');
+      transactionOpen = true;
+      const posted = await this.#post(
+        context,
+        actor,
+        out,
+        postings[0]!,
+        undefined,
+        { client, identities },
+      );
+      const booking = posted.booking ?? unavailable();
+      if (back)
+        await this.#post(context, actor, back, postings[1]!, undefined, {
+          client,
+          identities,
+          after: {
+            booking,
+            requestId: back.idempotencyKey,
+            correlationId: posted.trust.correlationId,
+          },
+        });
+      // Each half has asked what work with nobody present must answer, and
+      // nothing is written after the second. The deferred checks
+      // (booking_stock_paired, 0254) speak here.
+      committing = true;
+      await client.query('COMMIT');
+      transactionOpen = false;
+      return booking;
+    } catch (error) {
+      if (committing && transactionOpen) noteLostCommit(error);
+      if (transactionOpen)
+        try {
+          await client.query('ROLLBACK');
+        } catch (rollbackError) {
+          throw new AggregateError(
+            [translateInventoryPostingError(error), rollbackError],
+            'unit exchange and rollback both failed',
+          );
+        }
+      throw error instanceof CustodyBookingRefused ||
+        error instanceof CustodyImageChanged
+        ? error
+        : (unitBookingRefusal(error) ?? translateInventoryPostingError(error));
+    } finally {
+      try {
+        await client.query('RESET ROLE');
+        await client.query('RESET ALL');
+      } finally {
+        client.release();
+      }
+    }
+  }
+
+  #unitPosting(request: UnitTransferRequest): UnitTransferPosting {
     const custody = this.registration.custody;
+    const { exchanges, operationId } = request.booking;
     if (
       !custody ||
       this.registration.capabilityId !== INVENTORY_POSTING_CAPABILITY_ID ||
       this.registration.releaseId !== request.releaseId ||
-      custody.block.custody[request.subject.phase] !==
-        request.booking.operationId
+      (exchanges === undefined
+        ? custody.block.custody[request.subject.phase] !== operationId
+        : custody.block.custody.slotId !== exchanges)
     )
       return unavailable();
     const { line } = request.image;
     const transactionId = request.subject.transactions[request.subject.phase];
-    const posted = await this.#post(context, actor, request, {
+    return {
       postingRole: 'transfer',
       family: this.#familyFor('document_stock'),
       unit: request,
@@ -1287,6 +1393,7 @@ export class PostgresInventoryPostingService {
               this.#binding.transactionLine.entityId,
               request.subject.bookingId,
               request.subject.phase,
+              request.subject.leg,
             ),
             unitId: line.unitId,
             ...documentLineNumber(line),
@@ -1302,10 +1409,7 @@ export class PostgresInventoryPostingService {
         stockDimensionSetVersion: 'v1',
         transactionId,
       },
-    });
-    return posted.booking
-      ? { ...posted, booking: posted.booking }
-      : unavailable();
+    };
   }
 
   async postAdjustment(
@@ -1628,6 +1732,22 @@ export class PostgresInventoryPostingService {
     admission: PostingAdmission,
     received: ParsedPosting,
     approval?: LegacyStockApproval,
+    /**
+     * UNIT-EXCHANGE-1: a transaction the caller opened, commits and rolls back,
+     * and the stock it locks. `after`: the posting before this one of the same
+     * action. Its booking event is applied already, and one outbox batch names
+     * what one request created (0070), so this one is a request of its own, as
+     * each row of a record writer is, under the same correlation.
+     */
+    joined?: {
+      readonly client: PoolClient;
+      readonly identities: readonly ReturnType<typeof stockIdentity>[];
+      readonly after?: {
+        readonly booking: CustodyBookingResult;
+        readonly requestId: string;
+        readonly correlationId: string;
+      };
+    },
   ): Promise<InventoryPostingResultV1 & { booking?: CustodyBookingResult }> {
     assertTrustedRequestContext(context);
     assertTrustedActorEnvelope(actorEnvelope);
@@ -1649,11 +1769,26 @@ export class PostgresInventoryPostingService {
     const identities = movements.map((movement) =>
       stockIdentity(context, parsed.legalEntityId, movement),
     );
-    const client = await this.pool.connect();
+    const client = joined?.client ?? (await this.pool.connect());
     let transactionOpen = false;
+    let committing = false;
+    let settleRun: Awaited<ReturnType<typeof runWriteCheck>> = null;
+    // DAILY-STEP: every way out of this transaction that keeps what it wrote.
+    // For work with nobody present it asks what every other request
+    // transaction asks; for a person it is the COMMIT alone. In a transaction the
+    // caller opened (UNIT-EXCHANGE-1) it asks here too, and the caller commits.
+    const commit = async () => {
+      if (settleRun) await settleRun();
+      if (joined) return;
+      committing = true;
+      await client.query('COMMIT');
+      transactionOpen = false;
+    };
     try {
-      await client.query('BEGIN');
-      transactionOpen = true;
+      if (!joined) {
+        await client.query('BEGIN');
+        transactionOpen = true;
+      }
       // The baseline for the observed write set. Taken INSIDE the transaction
       // because these counters are not reset at transaction boundaries and the
       // pool hands out reused connections; see `moduleWriteCounters`.
@@ -1672,7 +1807,13 @@ export class PostgresInventoryPostingService {
       // Fulfillment takes these same locks before serializing stock on replay.
       await assertRuntimeLogin(client);
       await setTrustedIdentity(client, context);
-      await acquireStockIdentityLocks(client, identities);
+      settleRun = await runWriteCheck(client, context);
+      await acquireStockIdentityLocks(client, joined?.identities ?? identities);
+      if (joined?.after)
+        await client.query(
+          "SELECT set_config('north_star.request_id',$1,true)",
+          [joined.after.requestId],
+        );
       await acquirePostingRequestKeyLock(
         client,
         context,
@@ -1812,7 +1953,7 @@ export class PostgresInventoryPostingService {
         // Ruling K1, amendment A: the booking engine runs BEFORE the kernel
         // takes the policy epoch or any module row, so its own order (diary,
         // then owner and unit rows) is the only order anyone takes them in.
-        booking = await applyUnitBooking(client, u);
+        booking = joined?.after?.booking ?? (await applyUnitBooking(client, u));
         await lockReviewedStockPolicy(
           client,
           context,
@@ -1867,8 +2008,7 @@ export class PostgresInventoryPostingService {
           await verifyDocumentFacts(client, posting, replay);
         if (isUnitTransfer(posting))
           await verifyUnitFacts(client, posting, replay);
-        await client.query('COMMIT');
-        transactionOpen = false;
+        await commit();
         return booking ? { ...replay, booking } : replay;
       }
 
@@ -2007,8 +2147,7 @@ export class PostgresInventoryPostingService {
           inputDigest,
           naturalReplay,
         );
-        await client.query('COMMIT');
-        transactionOpen = false;
+        await commit();
         return replay;
       }
 
@@ -2544,8 +2683,7 @@ export class PostgresInventoryPostingService {
           inputDigest,
           racedReplay,
         );
-        await client.query('COMMIT');
-        transactionOpen = false;
+        await commit();
         return replay;
       }
 
@@ -2670,7 +2808,10 @@ export class PostgresInventoryPostingService {
         coverage,
       );
       await resetModuleRole(client);
-      const ids = mintEvidenceIds(this.mintUuid);
+      const ids = {
+        ...mintEvidenceIds(this.mintUuid),
+        ...(joined?.after && { correlationId: joined.after.correlationId }),
+      };
       const resultWithoutTrust = {
         capabilityId: this.registration.capabilityId,
         capabilityVersion: this.registration.capabilityVersion,
@@ -2738,7 +2879,9 @@ export class PostgresInventoryPostingService {
       }
       const trust = await persistAcceptedEvidence(
         client,
-        context,
+        joined?.after
+          ? { ...context, requestId: joined.after.requestId }
+          : context,
         actorEnvelope.actor,
         posting,
         this.registration,
@@ -2758,10 +2901,10 @@ export class PostgresInventoryPostingService {
         result,
         action,
       );
-      await client.query('COMMIT');
-      transactionOpen = false;
+      await commit();
       return booking ? { ...result, booking } : result;
     } catch (error) {
+      if (committing && transactionOpen) noteLostCommit(error);
       if (transactionOpen) {
         try {
           await client.query('ROLLBACK');
@@ -2821,11 +2964,13 @@ export class PostgresInventoryPostingService {
           )
         : refusal;
     } finally {
-      try {
-        await client.query('RESET ROLE');
-        await client.query('RESET ALL');
-      } finally {
-        client.release();
+      if (!joined) {
+        try {
+          await client.query('RESET ROLE');
+          await client.query('RESET ALL');
+        } finally {
+          client.release();
+        }
       }
     }
   }
@@ -4282,16 +4427,18 @@ export function documentStockCompanionId(
   });
 }
 
-/** UNIT-STOCK-1: one derived transaction (and line) per booking and phase. */
+/** UNIT-STOCK-1: one derived transaction (and line) per booking and phase, and
+ * per leg when an exchange took the unit out (UNIT-EXCHANGE-1). */
 export function unitTransferCompanionId(
   binding: CustodyBinding,
   entity: string,
   bookingId: string,
   phase: CustodyPhase,
+  leg: number | null,
 ) {
   return deriveInventoryPostingCompanionId({
     capabilityId: binding.block.engine,
-    familyId: `document_stock|${binding.header.entityId}|${phase}`,
+    familyId: `document_stock|${binding.header.entityId}|${phase}${leg === null ? '' : `|${String(leg)}`}`,
     companionFamilyId: entity,
     sourceRecordId: bookingId,
   });
@@ -12598,10 +12745,13 @@ export function translateInventoryPostingError(error: unknown): unknown {
     );
   }
   if (code) {
-    return postingError(
-      'INVENTORY_POSTING_STORAGE_REJECTED',
-      `PostgreSQL rejected inventory posting (${code})`,
-      { sqlstate: code },
+    return carryFault(
+      error,
+      postingError(
+        'INVENTORY_POSTING_STORAGE_REJECTED',
+        `PostgreSQL rejected inventory posting (${code})`,
+        { sqlstate: code },
+      ),
     );
   }
   return error;

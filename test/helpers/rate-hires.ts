@@ -19,11 +19,14 @@ import {
 import { resolveTypedEntry } from '../../packages/canonical-model/src/date-time-field.js';
 import {
   applyCustomizationPatches,
+  bookingStatesTargets,
   draftBookedRecord,
+  draftBookingStates,
   draftPriceRule,
   draftSettlement,
   pricePlan,
   type CustomizationPatch,
+  type EarlyStart,
   type PriceRuleChoice,
   type TimePriceUnit,
 } from '../../packages/customization/src/index.js';
@@ -55,10 +58,16 @@ export interface HireRule {
   readonly prices: readonly string[];
   /** Month by month from the agreed start, whatever the other rules are. */
   readonly eachPeriod?: boolean;
+  /** EARLY-OUT-1: what an early hand-over charges from. */
+  readonly earlyStart?: EarlyStart;
+  /** Booked only once it is contracted, by a stage of its own. */
+  readonly contracted?: boolean;
   /** What an early return bills; the time until the return unless said. */
   readonly early?: PriceRuleChoice['early'];
   /** A second rule of the same record: one amount, due when it is back. */
   readonly fee?: string;
+  /** UNIT-EXCHANGE-1: the booked one can be exchanged for another. */
+  readonly exchange?: true;
   /** Its price rule goes live in a release of its own, which `remake`
    * rolls back. Never for the first type, whose rule brings the invoice. */
   readonly later?: true;
@@ -170,8 +179,29 @@ async function openHires(
             label: type.label,
             customer: { target: NS + 'entity.party', label: 'Customer' },
             booked: { newLabel: type.tools },
+            ...(type.exchange && { exchange: true as const }),
           }),
         );
+        if (type.contracted) {
+          add({
+            kind: 'declareLifecycle',
+            entity: `${NS}entity.${type.local}`,
+            initial: 'Quote',
+            states: [{ label: 'Quote' }, { label: 'Contracted' }],
+            transitions: [
+              { label: 'Contract', from: 'Quote', to: 'Contracted' },
+            ],
+          } as unknown as CustomizationPatch);
+          const [limit] = draftBookingStates(bookingStatesTargets(authored), {
+            kind: 'limitBookingStates',
+            bookingStates: {
+              action: 'limit',
+              slotId: `${NS}slot.${type.local}_${slotOf(type)}`,
+              states: ['Contracted'],
+            },
+          });
+          add(limit!);
+        }
         const rule: PriceRuleChoice = {
           record: `${NS}entity.${type.local}`,
           name: type.rule,
@@ -187,6 +217,7 @@ async function openHires(
           zone: ZONE,
           slot: `${NS}slot.${type.local}_${slotOf(type)}`,
           early: type.early ?? 'actualEnd',
+          ...(type.earlyStart && { earlyStart: type.earlyStart }),
           invoice:
             type === types[0]
               ? { newLabel: 'Hire invoice', prefix: 'HI' }
@@ -401,6 +432,13 @@ async function openHires(
         },
         relations: { [`${NS}relation.${type.local}_customer`]: party },
       });
+      if ('contracted' in type && type.contracted) {
+        const done = await world.invoke(`${type.local}_action_contract`, {
+          recordId,
+          expectedRevision: (await world.read(type.local, recordId)).revision,
+        });
+        assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+      }
       const url = new URL('/', app.baseUrl);
       url.searchParams.set('surface', `${NS}surface.${type.local}_detail`);
       url.searchParams.set('record', recordId);
@@ -438,6 +476,33 @@ async function openHires(
           revision: number;
         };
       };
+      const unit = async () =>
+        create(`custom_${slotOf(type)}_create`, {
+          legalEntityId: COMPANY,
+          relations: {},
+          values: { [`${NS}field.custom_${slotOf(type)}_name`]: 'One' },
+        });
+      const ref = (b: { bookingId: string; revision: number }) => ({
+        bookingId: b.bookingId,
+        bookingRevision: b.revision,
+      });
+      /** One tool held and confirmed, not handed over yet. */
+      const book = async (booked = agreedDays, late = 0) => {
+        const resourceId = await unit();
+        // A unit goes out within its booking, so an early one is booked early.
+        const from = after(starts, Math.min(late, 0));
+        await clock(instant(from) - HOUR);
+        const held = await step('hold', {
+          resourceId,
+          quantity: '1',
+          interval: {
+            kind: 'time',
+            start: from,
+            end: after(starts, booked * DAY),
+          },
+        });
+        return step('confirm', ref(held));
+      };
       /** One tool out for exactly `length`, and back unless open;
        * handed over `late` after the agreed start. */
       const out = async (
@@ -445,37 +510,28 @@ async function openHires(
         booked = agreedDays,
         late = 0,
       ) => {
-        const unit = await create(`custom_${slotOf(type)}_create`, {
-          legalEntityId: COMPANY,
-          relations: {},
-          values: { [`${NS}field.custom_${slotOf(type)}_name`]: 'One' },
-        });
-        await clock(instant(starts) - HOUR);
-        const held = await step('hold', {
-          resourceId: unit,
-          quantity: '1',
-          interval: {
-            kind: 'time',
-            start: starts,
-            end: after(starts, booked * DAY),
-          },
-        });
-        const ref = (b: { bookingId: string; revision: number }) => ({
-          bookingId: b.bookingId,
-          bookingRevision: b.revision,
-        });
-        const confirmed = await step('confirm', ref(held));
+        const confirmed = await book(booked, late);
         await clock(instant(starts) + late);
-        const started = await step('start', {
+        let current = await step('start', {
           ...ref(confirmed),
           reason: null,
         });
         const back = async (length: number) => {
           await clock(instant(starts) + late + length);
-          await step('return', { ...ref(started), reason: null });
+          await step('return', { ...ref(current), reason: null });
+        };
+        /** Another one for the one that is out, `length` after the hand-over. */
+        const exchange = async (length: number) => {
+          const other = await unit();
+          await clock(instant(starts) + late + length);
+          current = await step('exchange', {
+            ...ref(current),
+            replacementResourceId: other,
+            reason: null,
+          });
         };
         if (length !== null) await back(length);
-        return back;
+        return Object.assign(back, { exchange });
       };
       /** Another agreed end, as the record's own form changes it. */
       const extend = async (days: number) => {
@@ -493,8 +549,7 @@ async function openHires(
       const launch = {
         compositionAction: `${NS}action.${type.local}_billing_generate`,
       };
-      /** The confirmation of Generate charges, seen but not pressed yet. */
-      const prepare = async () => {
+      const seen = async () => {
         const task = await post(launch);
         const taskToken = /name="taskToken" value="([^"]+)"/u.exec(
           task.html,
@@ -505,6 +560,26 @@ async function openHires(
           taskToken,
           taskStage: 'prepare',
         });
+        return { taskToken, shown };
+      };
+      /** Generate charges pressed where it is refused: what the page says. */
+      const refused = async () => {
+        const { shown } = await seen();
+        assert.doesNotMatch(shown.html, /name="preparedId"/u);
+        return words(shown.html);
+      };
+      /** Another agreed start, as the record's own form changes it. */
+      const startAt = async (civil: string) => {
+        const done = await world.invoke(`${type.local}_update`, {
+          recordId,
+          expectedRevision: (await world.read(type.local, recordId)).revision,
+          patch: { [`${NS}field.${type.local}_starts_at`]: value(civil) },
+        });
+        assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+      };
+      /** The confirmation of Generate charges, seen but not pressed yet. */
+      const prepare = async () => {
+        const { taskToken, shown } = await seen();
         const preparedId = /name="preparedId" value="([^"]+)"/u.exec(
           shown.html,
         )?.[1];
@@ -529,7 +604,7 @@ async function openHires(
         return shown;
       };
       /** The invoice lines of this hire, in the order drafted. */
-      const lines = async () =>
+      const lines = async (on: string | null = null) =>
         (
           await pool.query<{
             cents: string;
@@ -542,8 +617,8 @@ async function openHires(
                     s.document_id::text AS invoice
              FROM platform.billing_charge_lines l
              JOIN platform.billing_charge_sets s USING (tenant_id,environment_id,charge_set_id)
-            WHERE s.service_record=$1 ORDER BY l.period_start, l.line_id`,
-            [recordId],
+            WHERE s.service_record=$1 AND ($2::uuid IS NULL OR s.document_id=$2) ORDER BY l.period_start, l.line_id`,
+            [recordId, on],
           )
         ).rows;
       const reasons = async () => {
@@ -563,18 +638,25 @@ async function openHires(
        * functions: the form that makes these record types offers no action
        * for it, so no page can be asked.
        */
-      const correct = async (moved: { start?: number; end?: number }) => {
+      const correct = async (moved: {
+        start?: number;
+        end?: number;
+        /** Only the first hand-over: an exchange after it stays where it was. */
+        first?: true;
+      }) => {
         await clock(Date.now());
         await pool.query(
           `DO $$ DECLARE prior platform.booking_commitments; fact platform.booking_commitments;
-             ev platform.booking_use_revisions; seen platform.booking_receipts; i platform.trust_action_invocations; at_time timestamptz := now(); BEGIN
+             ev platform.booking_use_revisions; seen platform.booking_receipts; i platform.trust_action_invocations; at_time timestamptz := now(); earliest timestamptz; BEGIN
              SELECT f.* INTO STRICT prior FROM platform.booking_commitments f
                JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key) WHERE o.record_id='${recordId}';
              SELECT b.* INTO STRICT seen FROM platform.booking_receipts b JOIN platform.booking_history h USING (tenant_id,environment_id,receipt_id)
                WHERE h.booking_id=prior.booking_id AND h.revision=prior.revision;
              SELECT * INTO STRICT i FROM platform.trust_action_invocations v WHERE v.invocation_id=seen.receipt_id;
              UPDATE platform.booking_commitments SET revision=revision+1 WHERE booking_id=prior.booking_id RETURNING * INTO STRICT fact;
-             FOR ev IN SELECT * FROM north_star_internal.booking_current_evidence(prior) WHERE evidence_kind IN ('use','assignment') LOOP
+             SELECT min(effective_start) INTO earliest FROM north_star_internal.booking_current_evidence(prior) WHERE evidence_kind='use';
+             FOR ev IN SELECT * FROM north_star_internal.booking_current_evidence(prior) WHERE evidence_kind IN ('use','assignment')
+               AND (${String(!moved.first)} OR effective_start=earliest) LOOP
                ev.effective_start := ev.effective_start + interval '${String(moved.start ?? 0)} milliseconds';
                ev.effective_end := ev.effective_end + interval '${String(moved.end ?? 0)} milliseconds';
                PERFORM north_star_internal.booking_write_evidence(fact,ev,at_time); END LOOP;
@@ -597,7 +679,7 @@ async function openHires(
         ).rows[0]!.id;
       const issue = async () => {
         const id = await invoice();
-        const total = (await lines()).reduce((all, l) => all + +l.cents, 0);
+        const total = (await lines(id)).reduce((all, l) => all + +l.cents, 0);
         // The company's business day, never the UTC date.
         const { tenantId, environmentId } = app.runtime.identity;
         const today = (
@@ -616,7 +698,7 @@ async function openHires(
         });
         assert.equal(dated.outcome, 'succeeded', JSON.stringify(dated));
         const drafted = await Promise.all(
-          (await lines()).map(({ line }) =>
+          (await lines(id)).map(({ line }) =>
             world.read('custom_hire_invoice_lines', line),
           ),
         );
@@ -654,7 +736,11 @@ async function openHires(
         recordId,
         get,
         post,
+        unit,
+        book,
         out,
+        startAt,
+        refused,
         extend,
         elapsed,
         prepare,

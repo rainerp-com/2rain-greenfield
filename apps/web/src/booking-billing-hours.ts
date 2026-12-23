@@ -61,13 +61,21 @@ export function hoursNotBillable(
         source?.kind === 'evidenceQuery' &&
         source.subjectId === slotId &&
         Object.hasOwn(record.values, agreed.startFieldId)
-        ? [{ agreed, toAgreedEnd: source.earlyReturn?.bill === 'agreedEnd' }]
+        ? [
+            {
+              agreed,
+              // EARLY-OUT-1: a rule that says what an early hand-over charges
+              // from bills it; `earlyChargeNotice` says from when.
+              refusesEarly: source.earlyHandOver === undefined,
+              toAgreedEnd: source.earlyReturn?.bill === 'agreedEnd',
+            },
+          ]
         : [];
     },
   );
-  const early = plans.find(({ agreed }) => {
+  const early = plans.find(({ agreed, refusesEarly }) => {
     const start = momentOf(record.values[agreed.startFieldId]);
-    return start !== null && hours.start < start;
+    return refusesEarly && start !== null && hours.start < start;
   });
   const other = plans.find(({ agreed, toAgreedEnd }) => {
     const end = momentOf(record.values[agreed.endFieldId]);

@@ -155,6 +155,7 @@ export const reachabilityProducers = [
     'test/unit/bill-at-cap-corrected.test.ts',
     'test/unit/rate-start-search.test.ts',
     'test/unit/bill-at-cap-drafts.test.ts',
+    'test/unit/approved-linked-step.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',
@@ -262,7 +263,13 @@ export const reachabilityProducers = [
     'test/unit/priced-supply.test.ts',
     'test/unit/rate-card.test.ts',
     'test/unit/billing-followups.test.ts',
-    'test/unit/approved-linked-step.test.ts',
+    'test/unit/item-costs.test.ts',
+    'test/unit/daily-work.test.ts',
+    'test/unit/unit-exchange-customize.test.ts',
+    'test/unit/unit-exchange-page.test.ts',
+    'test/unit/early-out-cap.test.ts',
+    'test/unit/early-out-moved.test.ts',
+    'test/unit/early-out.test.ts',
     'test/unit/record-move-after.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
@@ -375,6 +382,9 @@ export const reachabilityProducers = [
     'test/unit/bill-at-cap-late.test.ts',
     'test/unit/rate-other-form.test.ts',
     'test/unit/bill-at-cap-over.test.ts',
+    'test/unit/early-out-earlier.test.ts',
+    'test/unit/early-out-sums.test.ts',
+    'test/unit/workflow-happened.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
