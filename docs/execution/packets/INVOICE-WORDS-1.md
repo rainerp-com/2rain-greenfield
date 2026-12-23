@@ -33,6 +33,8 @@ Branch `packet/INVOICE-WORDS-1` from `packet/BATCH-256` e785aab0c; at the end it
 - Two lanes of this ID built the same fixes at the same time; both sets of tests are kept.
 - Ruling 4's test (corrected words, goods back, the line taken off: quoted once, truthfully) stands in `bill-taken-credits` on this base; the merge itself waits, see Join notes.
 
+- **Review round 3 (REVISE at 2e185492a) is a new lane's:** words that name another machine stay under a rule of several prices, because its own words name only rates; and both tests of a changed link write it without a change document. Nothing of it is changed here.
+
 ## Decisions, one line each
 - Only buttons with words name their drafts, so older designs, and "Bill what was taken", behave as before.
 - Two texts named alike are suggested as words only when one is the first text of its line; two "Serial" fields are not.
@@ -56,8 +58,11 @@ Branch `packet/INVOICE-WORDS-1` from `packet/BATCH-256` e785aab0c; at the end it
 - These eleven ran on the trial join, whose code of this packet is the same. Not run again: `-amount-is-a-claim`, `-every-revision-told`, `-removed-line-said`, `-line-named-to-readers-only`, `-rule-reads-it`, `-sentence-on-the-page`, `-reader-rung`, `-field-filled-once`, `-fresh-when-the-button-says-another`, `-a-copy-is-a-claim`, `-name-in-its-own-field`, `-taken-line-by-its-slip`. `validate`: OK, 5,666 entries.
 
 ## Gates (sandbox PostgreSQL 16, Chromium, Node 22.22.2)
-Running on 8555b7f45; results follow in this section.
-
+- **PostgreSQL, all on the final code (8555b7f45): 20 files, 104 tests, 0 failed.** `invoice-words` 18, `-charges` 1, `-link` 1, `time-billing` 12, `-invoice-type` 1, `bill-taken` 23, `-drafts` 1, `-credits` 12, `-credits-walk` 2, `builder-line-billing` 4, `ready-to-bill` 13, `-refusals` 8, `three-in-one-rental` 1, `-repair-billed` 1, `-together` 1, and the clicked `owner-clicks-sale`, `-repair`, `-distribution`, `-add-boxes`, `-return-credit`, 1 each.
+- Red first on the reviewed code: the new cases of `invoice-words`, `-charges` and `ready-to-bill`, each for the review's reason.
+- `tsc` 0 errors, production build 0, eslint and prettier clean on touched files, `regen-shared --check` current. Database of `ready-to-bill`: 123 MB; the others not measured.
+- Unit files touched: `invoice-words` 13, `g16-linked-reads-s2` 29, `ready-to-bill` 8, all green. The three whole unit parts, compiler, agent and architecture are still running; a first run of the three parts side by side was killed by the sandbox for lack of memory and does not count.
+- **Not run:** hosted CI, the full matrix, the other `three-in-one` files, the twelve controls named above.
 
 ## Join notes (tried in the sandbox with RETURN-CREDIT-1 924abe6fe and BATCH-259 up to BOOKED-NUMBER-1; not pushed)
 - It typechecked and all controls still found their text; `invoice-words` (18) and `invoice-words-charges` (1) were green there. By hand: keep `replacedCharge` AND `chargesFromHandOver` (`billing-generate.ts`); both comments of `plain-refusals.ts`; `const mutation = new PostgresTrustService(` (no `await`) after that branch's `told` (`open-item-capability-executor.ts`); the row "A line a button drafted" of the kernel note; their migration number and their side of every derived file, then `regen-shared --after-merge`.
