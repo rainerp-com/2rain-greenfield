@@ -6,6 +6,7 @@ import {
 } from '../../canonical-model/src/linked-step.js';
 import { blockedStatesOf } from '../../canonical-model/src/record-hold.js';
 import { isTenantId } from './apply/shared.js';
+import { approvedStepSentence } from './approved-step-words.js';
 import { relationLabels } from './relation-labels.js';
 
 /**
@@ -54,6 +55,8 @@ export interface LinkedStepMove {
    * the form propose that the record keeps it: a closed hire keeps nothing.
    */
   readonly movesLater?: readonly string[];
+  /** ONE-DOOR-1: the move needs an approval, which then covers the step too. */
+  readonly needsApproval?: true;
 }
 
 export interface LinkedStepChoice {
@@ -234,8 +237,8 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
       // Rules 1 (no argument may rewrite the link), 6 and 7, and a move a
       // person confirms.
       return t.linkedSteps === undefined &&
-        t.approval === undefined &&
         !rows(t, 'argumentFields').length &&
+        !rows(t.approval, 'argumentFields').length &&
         ops.length === 1 &&
         ops[0]!.confirmation === 'humanRequired' &&
         !decided.has(String(ops[0]!.operationId))
@@ -245,6 +248,9 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
               from: stateLabel(t.fromState),
               to: stateLabel(t.toState),
               ...(later.length ? { movesLater: later } : {}),
+              ...(t.approval === undefined
+                ? {}
+                : { needsApproval: true as const }),
             },
           ]
         : [];
@@ -579,5 +585,5 @@ export function linkedStepSentence(
   step: LinkedStepChoice,
   keeps = false,
 ): string {
-  return `When a person moves a ${target.label} by ${move.action} (${move.from} to ${move.to}), the same confirmation also does ${step.operationLabel} on the ${step.targetLabel} its ${step.linkLabel} link names, recorded when they confirm. If the link is empty, the move stops.${step.needsApproval ? ` ${step.operationLabel} needs its own approval: without one that covers the ${step.targetLabel} as it is, neither record moves.` : ''}${step.asksKeeps ? ` ${keepsSentence(target.label, step.targetLabel, keeps)}` : ''}`;
+  return `When a person moves a ${target.label} by ${move.action} (${move.from} to ${move.to}), the same confirmation also does ${step.operationLabel} on the ${step.targetLabel} its ${step.linkLabel} link names, recorded when they confirm. If the link is empty, the move stops.${step.needsApproval ? ` ${step.operationLabel} needs its own approval: without one that covers the ${step.targetLabel} as it is, neither record moves.` : ''}${move.needsApproval ? ` ${approvedStepSentence(target.label, move.action, step.targetLabel)}` : ''}${step.asksKeeps ? ` ${keepsSentence(target.label, step.targetLabel, keeps)}` : ''}`;
 }

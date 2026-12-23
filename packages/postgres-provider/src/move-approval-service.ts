@@ -62,11 +62,24 @@ import {
   rowImage,
   stagedChangeApplication,
 } from './move-approval.js';
+import { approvalLinkedSteps, approvedSteps } from './approval-linked-step.js';
+import {
+  approvalStepsReadable,
+  type ApprovalLinkedStep,
+} from '../../runtime/src/approval-linked-step.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 
 export type MoveApprovalDecisionOutcome =
-  'decided' | 'notDecidable' | 'selfRefused' | 'alreadyDecided' | 'stale';
+  | 'decided'
+  | 'notDecidable'
+  | 'selfRefused'
+  | 'alreadyDecided'
+  | 'stale'
+  // ONE-DOOR-1: the action's step changes a record this person may not read,
+  // or one that could not be read just now.
+  | 'linkedReadRequired'
+  | 'readUnavailable';
 
 const refuse = (code: string, message: string) =>
   new ModuleRuntimeInterpreterError(code, message);
@@ -241,7 +254,9 @@ async function resolvedMoveArgumentsDigest(
   authorizeCompany: (company: ImmutableJsonValue) => Promise<unknown>,
 ): Promise<string> {
   const patch = moveDateTimeArguments(entity, input.arguments);
-  if (!Object.keys(patch).length) return approvalArgumentsDigest('move', input);
+  const steps = approvedSteps(definition);
+  if (!Object.keys(patch).length)
+    return approvalArgumentsDigest('move', input, undefined, steps);
   const company = entity.legalEntity
     ? undefined
     : await authorizedDateTimeWorkingCompany(
@@ -266,7 +281,7 @@ async function resolvedMoveArgumentsDigest(
     company ?? null,
     recordCompany,
   );
-  return approvalArgumentsDigest('move', input, resolved.patch);
+  return approvalArgumentsDigest('move', input, resolved.patch, steps);
 }
 
 interface ApprovalReview {
@@ -499,7 +514,16 @@ export class PostgresMoveApprovalService {
               readRefused: state,
             };
       if (!reviewedLine || row.valuesHidden) {
-        requests.push(row);
+        // ONE-DOOR-1: the step the action also does, as this reader may know it.
+        const definition = row.valuesHidden
+          ? undefined
+          : operations.find(
+              ({ operationId }) => operationId === row.operationId,
+            );
+        const linkedSteps = definition
+          ? await this.#linkedSteps(view, context, definition, row)
+          : [];
+        requests.push(linkedSteps.length ? { ...row, linkedSteps } : row);
         continue;
       }
       // Older proposals may hold a cached label but no reference IDs.
@@ -599,6 +623,22 @@ export class PostgresMoveApprovalService {
         run(client, storage, calendar),
       );
     });
+  }
+
+  /** ONE-DOOR-1: the linked steps of an approved move, under the caller's reads. */
+  #linkedSteps(
+    view: RequestRuntimeView,
+    context: TrustedRequestContext,
+    definition: RegisteredOperationDefinition,
+    record: { readonly recordId: string; readonly companyId: string | null },
+  ): Promise<readonly ApprovalLinkedStep[]> {
+    return approvalLinkedSteps(
+      (run) => this.#begin(view, context, false, run),
+      view.principalId === context.principalId ? this.queries : undefined,
+      view,
+      definition,
+      record,
+    );
   }
 
   /** The caller's own authority, evaluated first (X3). */
@@ -1058,6 +1098,17 @@ export class PostgresMoveApprovalService {
         'MODULE_CHANGE_APPROVAL_APPLY_REQUIRED',
         'A proposed change is approved by applying it.',
       );
+    // ONE-DOOR-1: whoever approves an action approves the step it also does,
+    // so they must be able to read the linked record. Asked before this
+    // transaction; a link changed since then changes the record's image, so
+    // the decision below is stale.
+    const steps =
+      input.decision === 'APPROVED' && approvedSteps(target.definition).length
+        ? await this.#linkedSteps(view, context, target.definition, {
+            recordId: input.recordId,
+            companyId: input.companyId ?? null,
+          })
+        : [];
     const run: ApprovalWork<MoveApprovalDecisionOutcome> = async (
       client,
       storage,
@@ -1077,6 +1128,19 @@ export class PostgresMoveApprovalService {
         target.approval.deciderPermissionId,
       );
       if (narrowing.deny) return 'notDecidable';
+      if (!approvalStepsReadable(steps))
+        // Authority first (X3): a stranger is told nothing of the step.
+        return (await this.#callerHolds(
+          client,
+          target.approval.deciderPermissionId,
+          target.approval.deciderResourceId,
+          record.company,
+          narrowing,
+        ))
+          ? steps.some(({ access }) => access === 'policy')
+            ? 'linkedReadRequired'
+            : 'readUnavailable'
+          : 'notDecidable';
       const image = await moveApprovalImage(
         client,
         storage,
@@ -1108,7 +1172,12 @@ export class PostgresMoveApprovalService {
                 // checks that the decider supplied the same resolved input.
                 async () => undefined,
               )
-            : approvalArgumentsDigest(target.kind, reviewedInput);
+            : approvalArgumentsDigest(
+                target.kind,
+                reviewedInput,
+                undefined,
+                approvedSteps(target.definition),
+              );
       } catch (error) {
         if (
           error instanceof ModuleRuntimeInterpreterError &&

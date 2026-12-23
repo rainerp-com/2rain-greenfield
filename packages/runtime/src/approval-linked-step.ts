@@ -1,0 +1,73 @@
+import type { RegisteredOperationDefinition } from './semantic-operation-gateway.js';
+
+/**
+ * ONE-DOOR-1 (b): an action that needs an approval may also do a linked step.
+ * What is approved is then the record as it is AND the step. This is what the
+ * person who decides is told of the step, on every page that offers Approve.
+ *
+ * - `read`: they may read the linked record: it is named.
+ * - `policy`, `unavailable`: they may not, or it could not be read just now:
+ *   told that there is one, never which one, and Approve is refused.
+ * - `empty`: the record is linked to nothing now, so the action would stop.
+ */
+export interface ApprovalLinkedStep {
+  /** The design's facts: the step's action and the record type it acts on. */
+  readonly operationId: string;
+  readonly targetEntityId: string;
+  readonly access: 'read' | 'policy' | 'unavailable' | 'empty';
+  /** Only when `read`. */
+  readonly targetRecordId?: string;
+  /** Its display name under the reader's own read, when it has one. */
+  readonly name?: string;
+}
+
+/** Whether these steps leave the reader free to approve. */
+export function approvalStepsReadable(
+  steps: readonly Pick<ApprovalLinkedStep, 'access'>[] | undefined,
+): boolean {
+  return (steps ?? []).every(
+    ({ access }) => access === 'read' || access === 'empty',
+  );
+}
+
+export const APPROVAL_STEP_READ_REQUIRED_SENTENCE =
+  'This action also changes a linked record that you may not read, so you cannot approve it. You can decline it; someone who may read both records approves it.';
+export const APPROVAL_STEP_READ_UNAVAILABLE_SENTENCE =
+  'This action also changes a linked record that could not be read just now, so it cannot be approved. Try again in a moment, or decline it.';
+
+/** Why Approve is not offered, or null when the steps do not stand in the way. */
+export function approvalStepRefusal(
+  steps: readonly Pick<ApprovalLinkedStep, 'access'>[] | undefined,
+): string | null {
+  if (approvalStepsReadable(steps)) return null;
+  return steps!.some(({ access }) => access === 'policy')
+    ? APPROVAL_STEP_READ_REQUIRED_SENTENCE
+    : APPROVAL_STEP_READ_UNAVAILABLE_SENTENCE;
+}
+
+/** One step in words, for the person who decides. */
+export function approvalStepSentence(
+  step: ApprovalLinkedStep,
+  operations: readonly RegisteredOperationDefinition[],
+  words: {
+    /** The linked record type's name ("Visit"). */
+    readonly target: string;
+    readonly state: (stateId: string) => string;
+  },
+): string {
+  const operation = operations.find(
+    ({ operationId }) => operationId === step.operationId,
+  );
+  const does = `“${operation?.label ?? 'A step'}”`;
+  const target = words.target;
+  if (step.access === 'empty')
+    return `This action also does ${does} on the ${target} it links to. It is linked to none now, so the action stops until it is, and then needs a new approval.`;
+  if (step.access !== 'read')
+    return `This action also does ${does} on a linked ${target} that ${step.access === 'policy' ? 'you may not read' : 'could not be read just now'}. Your approval would cover that too.`;
+  const effect = operation?.effect;
+  const from =
+    effect?.kind === 'transitionStateEffect'
+      ? `, from ${words.state(effect.fromStateId)} to ${words.state(effect.toStateId)}`
+      : '';
+  return `This action also does ${does} on ${target} ${step.name ?? step.targetRecordId}${from}, in the same confirmation: both are done, or neither. Your approval covers this step. A later change of the ${target} does not end your approval; the ${target}'s own checks run when the action is confirmed.`;
+}

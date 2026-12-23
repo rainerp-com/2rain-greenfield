@@ -39,6 +39,15 @@ export const LINKED_STEP_RETURN_OPERATION_READER = 108;
  */
 export const LINKED_STEP_KEEPS_OPERATION_READER = 178;
 
+/**
+ * ONE-DOOR-1 (b): a move that needs an approval may also do a linked step; the
+ * step is part of what is approved. A runtime below this rung would refuse the
+ * catalog, or bind an approval that says nothing of the step, so a release
+ * declaring both is refused below it. Operation family; provisional, renumbered
+ * at merge.
+ */
+export const LINKED_STEP_APPROVAL_OPERATION_READER = 173;
+
 /** The one refusal code family a step raises (`linkedStep.<reason>`). */
 export const LINKED_STEP_REFUSALS = [
   'linkEmpty',
@@ -238,6 +247,23 @@ export function declaresKeptLink(definition: unknown): boolean {
         machine.lifecycle !== 'retired' &&
         machine.transitions?.some((transition) =>
           transition.linkedSteps?.some((step) => step.keeps === true),
+        ),
+    )
+  );
+}
+
+/** ONE-DOOR-1 (b): does any active move need an approval and do a step? */
+export function declaresApprovedLinkedStep(definition: unknown): boolean {
+  const machines = (definition as Partial<StepSource> | null)?.stateMachines;
+  return (
+    Array.isArray(machines) &&
+    machines.some(
+      (machine: StepSource['stateMachines'][number]) =>
+        machine.lifecycle !== 'retired' &&
+        machine.transitions?.some(
+          (transition) =>
+            transition.approval !== undefined &&
+            transition.linkedSteps !== undefined,
         ),
     )
   );
@@ -449,10 +475,17 @@ export function compiledLinkedSteps(revision: StepSource): {
         refuse(subject, 'A move does one linked step.');
         continue;
       }
-      if (transition.approval !== undefined) {
+      // ONE-DOOR-1 (b): an approval covers the record and the step. Values the
+      // asker enters are a third thing to approve: still refused with a step.
+      if (
+        transition.approval !== undefined &&
+        (transition.argumentFields !== undefined ||
+          (record(transition.approval) &&
+            transition.approval.argumentFields !== undefined))
+      ) {
         refuse(
           subject,
-          'A move that needs an approval cannot also do a linked step.',
+          'A move that needs an approval and asks for values cannot also do a linked step yet.',
         );
         continue;
       }

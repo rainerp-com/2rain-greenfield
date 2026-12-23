@@ -1,0 +1,207 @@
+{
+  "version": 1,
+  "packet": "BATCH-260",
+  "entries": [
+    {
+      "name": "batch-260-cancelled-lines-hold-customer",
+      "file": "packages/postgres-provider/src/record-merge-owed.ts",
+      "claim": "The join of MERGE-RECORDS-1 and BILL-LINES-STAGE-1: a button that names no stages never bills a cancelled record, so its lines are not open. Without the rule the merge of its customer is refused for ever, for lines that no press can bill.",
+      "original": "            .map((term) => term + ' AND ')\n",
+      "replacement": "            .map((term) => '((' + term + ') OR true) AND ')\n",
+      "test": {
+        "files": ["test/postgres/bill-stages.test.ts"],
+        "namePattern": "^a cancelled record that no button bills any more lets its customer merge away"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-stages.test.ts",
+          "name": "a cancelled record that no button bills any more lets its customer merge away; a finished one that is not billed does not",
+          "expected": "lines of a cancelled record block its customer for ever"
+        }
+      ]
+    },
+    {
+      "name": "batch-260-cancelled-time-holds-customer",
+      "file": "packages/postgres-provider/src/record-merge-owed.ts",
+      "claim": "The same for clocked time: “Bill time” without chosen stages never bills a cancelled record, so the hours on it do not hold its customer.",
+      "original": "    at.push(...neverCancelled(release, entity, generation, 'o', bind));\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bill-stages.test.ts"],
+        "namePattern": "^a cancelled record that no button bills any more lets its customer merge away"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-stages.test.ts",
+          "name": "a cancelled record that no button bills any more lets its customer merge away; a finished one that is not billed does not",
+          "expected": "time on a cancelled record blocks its customer for ever"
+        }
+      ]
+    },
+    {
+      "name": "batch-260-finished-taken-for-cancelled",
+      "file": "packages/postgres-provider/src/record-merge-owed.ts",
+      "claim": "Silent loss of money: only a cancelled stage ends the billing. If every last stage did, a closed record that was never billed would merge away with its customer, and nobody could bill it any more.",
+      "original": "    .filter(({ cancelled }) => cancelled)\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bill-stages.test.ts"],
+        "namePattern": "^a cancelled record that no button bills any more lets its customer merge away"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-stages.test.ts",
+          "name": "a cancelled record that no button bills any more lets its customer merge away; a finished one that is not billed does not",
+          "expected": "a closed record that was never billed was taken for finished"
+        }
+      ]
+    },
+    {
+      "name": "batch-260-empty-draft-called-issuable",
+      "file": "apps/web/src/bill-stage-words.ts",
+      "claim": "A cancelled record whose only line on the draft was changed or taken off: the press takes it off and drafts nothing, so the person must not be told to issue what is left.",
+      "original": "  const empty = !dead && !left && changed.length > 0;\n",
+      "replacement": "  const empty = false;\n",
+      "test": {
+        "files": ["test/unit/bill-stage-issue-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-stage-issue-words.test.ts",
+          "name": "a cancelled record whose only line was taken off is not told to issue an empty draft",
+          "expected": "Nothing is left on this draft to issue"
+        }
+      ]
+    },
+    {
+      "name": "batch-260-cancelled-overbilled-hidden",
+      "file": "packages/postgres-provider/src/charge-so-far.ts",
+      "claim": "Silent loss of money: a contract billed for more than it owes and then cancelled is charged nothing more, but its customer is owed a credit. Without the second question the customer merges away without a word.",
+      "original": "input.finished && isChargeStopped(error) && stillIssued(charges)",
+      "replacement": "input.finished && false && stillIssued(charges)",
+      "test": {
+        "files": ["test/postgres/merge-running-time.test.ts"],
+        "namePattern": "contract that was billed"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/merge-running-time.test.ts",
+          "name": "a contract that was billed too much and then cancelled still has to be credited",
+          "expected": "a cancelled contract hides the credit its customer is owed"
+        },
+        {
+          "file": "test/postgres/merge-running-time.test.ts",
+          "name": "a contract that was billed too much is finished once the credit is given, cancelled or closed",
+          "expected": "overBilled"
+        }
+      ]
+    },
+    {
+      "name": "batch-260-fixed-amount-hidden",
+      "file": "packages/postgres-provider/src/charge-so-far.ts",
+      "claim": "A price rule may charge a fixed or metered amount beside its time. The refusal of the time says nothing about that amount, so it must not be read as nothing owed.",
+      "original": "  return own.every(({ kind }) => kind === 'time') ? 1 : own.length + 1;",
+      "replacement": "  return own.length ? 1 : 1;",
+      "test": {
+        "files": ["test/unit/merge-owed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/merge-owed.test.ts",
+          "name": "a rule that charges something beside its time is not answered by the refusal of the time",
+          "expected": "a fixed amount beside the time is hidden"
+        }
+      ]
+    },
+    {
+      "name": "batch-260-credit-taken-for-a-cost",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "claim": "Only a supplier's bill brings a cost to a record. Were a supplier's credit asked the same question, the one that undoes a double cost would be refused, and the record would keep 32.00 too much.",
+      "original": "    if (item.direction !== 'payable' || item.side !== 'debit') return null;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/part-for-record-cost.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: what is bought for a record costs it once$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-for-record-cost.test.ts",
+          "name": "PART-FOR-JOB-1: what is bought for a record costs it once",
+          "expected": "would cost Job 1 a second time"
+        }
+      ]
+    },
+    {
+      "name": "batch-260-bill-reviewed-before-costs-twice",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "claim": "The question is asked again under the bill's lock: an item that came to be kept in stock between the review and the yes would else cost the record twice, and nobody would be told.",
+      "original": "    if (twice) return refused(costedTwiceWords(twice));\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/part-for-record-cost.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: what is bought for a record costs it once$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-for-record-cost.test.ts",
+          "name": "PART-FOR-JOB-1: what is bought for a record costs it once",
+          "expected": "a bill reviewed before its item was kept in stock costs the job twice"
+        }
+      ]
+    },
+    {
+      "name": "batch-260-returns-told-without-right",
+      "file": "packages/postgres-provider/src/ordered-for-read.ts",
+      "claim": "What came and what is still to order rests on the returns to the supplier. Who may not read those is told neither figure, and sees the rest.",
+      "original": "        if (!supply.returnsRead)\n",
+      "replacement": "        if (supply.lines.length < 0)\n",
+      "test": {
+        "files": ["test/postgres/part-for-record-sent-back.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: what goes back to the supplier is no longer held for its line, and is short or still to come$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-for-record-sent-back.test.ts",
+          "name": "who may not see the returns",
+          "expected": "who may not see the returns is told what rests on them, or nothing at all"
+        }
+      ]
+    },
+    {
+      "name": "batch-260-credit-given-still-owed",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "claim": "A credit that was given settles what was issued too much, and only as far as it goes. Were any credit taken for all of it, 800.00 still owed to the customer would merge away.",
+      "original": "        -BigInt(line.differenceCents) <=\n",
+      "replacement": "        1n <=\n",
+      "test": {
+        "files": ["test/postgres/merge-running-time.test.ts"],
+        "namePattern": "^a contract that was billed too much is finished once the credit is given, cancelled or closed$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/merge-running-time.test.ts",
+          "name": "a contract that was billed too much is finished once the credit is given, cancelled or closed",
+          "expected": "cancel_contract: 800.00 that is still owed to the customer is hidden"
+        }
+      ]
+    },
+    {
+      "name": "batch-260-credit-settles-running-time",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "claim": "While time still runs a credit settles nothing: later time may cost what was issued, and taking the line for settled would leave it unbilled without a word.",
+      "original": "    serviceEnd === null ||\n    Date.parse(serviceEnd) > Date.parse(asOf) ||\n",
+      "replacement": "    (serviceEnd !== null && Date.parse(serviceEnd) > Infinity) ||\n",
+      "test": {
+        "files": ["test/unit/merge-owed.test.ts"],
+        "namePattern": "^a credit settles what was issued too much only when no time is left to charge$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/merge-owed.test.ts",
+          "name": "a credit settles what was issued too much only when no time is left to charge",
+          "expected": "time that still runs would never be billed after a credit"
+        }
+      ]
+    }
+  ]
+}

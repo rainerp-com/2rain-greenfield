@@ -109,6 +109,7 @@ import {
 } from './apply.js';
 import { authoringRuleLines } from './authoring-rules.js';
 import { calculatedDisplayDraft } from './calculated-display-draft.js';
+import { withTotalPlaces } from './derived-value.js';
 import {
   addressFieldMember,
   documentFieldMembers,
@@ -341,7 +342,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       : []),
     ...(targets.recordAdditions?.length
       ? [
-          'Existing record types that can gain clocked time, the cost of taken stock, returns of part of a slip, a customer invoice or goods that go back to the supplier (changeSet selection recordAdditions; target is the ID; "together" boxes need another one with them):',
+          'Existing record types that can gain clocked time, the cost of taken stock, returns of part of a slip, ordering for their lines, a customer invoice or goods that go back to the supplier (changeSet selection recordAdditions; target is the ID; "together" boxes need another one with them):',
           ...targets.recordAdditions.map((offer) =>
             JSON.stringify({
               target: offer.entityId,
@@ -356,6 +357,11 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
                     : boxes,
                 {},
               ),
+              ...(offer.orderedOn?.state === 'offered' && {
+                orderedOn: offer.orderedOn.choices.map(
+                  ({ recordType, label }) => ({ recordType, label }),
+                ),
+              }),
               ...(offer.goodsBack?.state === 'offered' && {
                 goodsBack: 'offered',
               }),
@@ -368,6 +374,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
                     customerLabel,
                   }),
                 ),
+                ...(offer.invoice.stages && {
+                  stages: offer.invoice.stages.map(({ label, cancelled }) => ({
+                    label,
+                    ...(cancelled && { cancelled }),
+                  })),
+                }),
               }),
             }),
           ),
@@ -623,7 +635,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       : []),
     ...(targets.linkedSteps?.length
       ? [
-          'Linked step targets (addLinkedStep): a record type, its moves a person confirms, and the steps on the record a link names (link and operation IDs):',
+          'Linked step targets (addLinkedStep): a record type, its moves a person confirms (needsApproval: its approval then covers the step too), and the steps on the record a link names (link and operation IDs):',
           ...targets.linkedSteps.map((o) => JSON.stringify(o)),
         ]
       : []),
@@ -648,11 +660,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
     // AI-BUILDER-PARITY-1: the Customize screen's billing button choices.
     ...(targets.lineBilling?.length
       ? [
-          "Billing buttons that draft a separate invoice from a record's lines (declareDocumentGeneration with label and billMapping):",
+          "Billing buttons that draft a separate invoice from a record's lines (declareDocumentGeneration with label and billMapping; whenStates optionally lists the stages it is billed in, from stages):",
           ...targets.lineBilling.map((t) =>
             JSON.stringify({
               billMapping: lineBillingKey(t),
               description: t.description,
+              ...(t.stages && { stages: t.stages }),
               ...(t.discounts?.length && {
                 billDiscounts: t.discounts.map((d) => ({
                   into: d.into,
@@ -668,7 +681,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
     // HOURS-TO-BILL-1: the Customize screen's clocked-time button choices.
     ...(targets.timeBilling?.length
       ? [
-          'Buttons that bill the time clocked on a record (declareDocumentGeneration with label and time: {mapping, rate, rounding: exact or quarterHourUp, detail: entry, person or total, approvedStates?, describe?, roleId? when roles are listed, taxCode? when taxed}); copy mapping and rate exactly:',
+          'Buttons that bill the time clocked on a record (declareDocumentGeneration with label, whenStates? (from stages: the stages it is billed in; never with approvedStates) and time: {mapping, rate, rounding: exact or quarterHourUp, detail: entry, person or total, approvedStates?, describe?, roleId? when roles are listed, taxCode? when taxed}); copy mapping and rate exactly:',
           ...targets.timeBilling.map((t) => JSON.stringify(t)),
         ]
       : []),
@@ -763,6 +776,15 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ...targets.childLifecycles.map(
             (offer) =>
               `- ${offer.entityId} — ${offer.label}: ${offer.stages.join(', ')}`,
+          ),
+        ]
+      : []),
+    ...(targets.unshownTotals?.length
+      ? [
+          'Totals that exist and are not shown everywhere they could be (addDerivedValue value { kind: "show", label, showOn }):',
+          ...targets.unshownTotals.map(
+            ({ entityId, label, missing }) =>
+              `- ${entityId} — "${label}": not on ${missing.join(', ')}`,
           ),
         ]
       : []),
@@ -1330,6 +1352,7 @@ function recordAdditionChoices(
         offer.timeEntries,
         offer.recordCost,
         offer.partReturns,
+        offer.orderedOn,
         offer.invoice,
         offer.goodsBack,
       ].some((box) => box?.state === 'offered')
@@ -2076,6 +2099,10 @@ function convertMember(
       prior,
     });
   switch (kindOf(input)) {
+    // TOTALS-SHOWN-1: a total the request says nothing more about is seen,
+    // as the forms' two boxes are ticked until a person clears them.
+    case 'addDerivedValue':
+      return [withTotalPlaces(req)];
     case 'declareLineFill':
       return [lineFillMember(req, local())];
     case 'addValidation':
@@ -2851,7 +2878,7 @@ const CHANGE_SET_SELECTION_READERS: Readonly<
       .safeParse(selection);
     if (!request.success)
       return invalid(
-        'selection: use only kind, target, timeEntries, recordCost, partReturns, goodsBack and invoice, as described.',
+        'selection: use only kind, target, timeEntries, recordCost, partReturns, orderedOn, goodsBack and invoice, as described.',
       );
     const { kind: _kind, target, ...boxes } = request.data;
     void _kind;
@@ -2864,6 +2891,13 @@ const CHANGE_SET_SELECTION_READERS: Readonly<
       )
     )
       return invalid('selection: invoice uses a listed amount and customer.');
+    if (
+      boxes.orderedOn &&
+      !offer.orderedOn?.choices.some(
+        (c) => c.recordType === boxes.orderedOn?.recordType,
+      )
+    )
+      return invalid('selection: orderedOn uses a listed order type.');
     // The same builder as the Customize form, so the saved proposal opens in
     // it and the reviewed change is the form's change.
     const change = draftRecordAdditions(

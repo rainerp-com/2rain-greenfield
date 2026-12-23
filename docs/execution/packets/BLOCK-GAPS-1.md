@@ -1,7 +1,7 @@
 # BLOCK-GAPS-1 — Are the blocks as general as they can be? Every pair of blocks answered, the causes, and a test that keeps it so
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by batch 259; full CI green there)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51330596446
 Branch `packet/BLOCK-GAPS-1` from `packet/BATCH-258` 73b99c129. Design packet: one note, one test and its data. No product code, migration, permission, role, grant, reader rung, change kind, dependency or AI exception. Critical by path: none.
 
 ## Start

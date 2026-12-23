@@ -9,7 +9,7 @@
  * true` takes the step off (as `requireApproval` takes approval off with
  * `required: false`). Every admission rule (single stored link, unit or pool
  * Hand over or Return on the linked type, one company, no shared ownership tree, no
- * mutual steps, no approval on the action, one step) is the compiler's, with
+ * mutual steps, no approval that asks for values, one step) is the compiler's, with
  * its own sentence; this member only places or removes the declaration.
  */
 import type { SingleCustomizationPatch } from '../patch.js';

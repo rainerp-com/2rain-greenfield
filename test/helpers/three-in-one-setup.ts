@@ -803,12 +803,25 @@ export function composeThreeInOne(steps: readonly Step[] = STEPS): ThreeInOne {
 }
 
 /** The compiled application, for `withStaffBrowser({ initial })`. */
-export function threeInOneInitial(steps: readonly Step[] = STEPS) {
-  return initialOf(composeThreeInOne(steps));
+export function threeInOneInitial(
+  steps: readonly Step[] = STEPS,
+  place?: (authored: Row) => void,
+) {
+  const made = composeThreeInOne(steps);
+  if (!place) return initialOf(made);
+  const authored = structuredClone(made.authored);
+  place(authored);
+  return initialOf({ ...made, authored }, place);
 }
-export function initialOf({ authored, changes }: ThreeInOne) {
+export function initialOf(
+  { authored, changes }: ThreeInOne,
+  place?: (authored: Row) => void,
+) {
   return {
     authored,
-    compiled: installableRelease(changes.map((change) => change.patch)),
+    compiled: installableRelease(
+      changes.map((change) => change.patch),
+      place,
+    ),
   };
 }

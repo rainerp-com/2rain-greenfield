@@ -421,8 +421,8 @@
       "name": "hold-edit-rides-hold-writers-late-hold",
       "claim": "HOLD-WRITERS-1 commit f7dacdf2 (rides with HOLD-EDIT-1, orchestrator ruling 3c): saving a hold whose moves a customer decision link already makes is refused when the hold is saved, in the words compile gives. The mutant saves it; the hold is applied and only compile would catch the package.",
       "file": "packages/customization/src/apply/line-stock.ts",
-      "original": "          ) === 'stock',\n",
-      "replacement": "          ) === 'stock' && Date.now() < 0,\n",
+      "original": "          customerDecisionStaffOnly(work, recordType, String(operationId)) ===\n          'stock',\n",
+      "replacement": "          customerDecisionStaffOnly(work, recordType, String(operationId)) ===\n            'stock' && Date.now() < 0,\n",
       "test": {
         "files": ["test/unit/hold-writers.test.ts"]
       },

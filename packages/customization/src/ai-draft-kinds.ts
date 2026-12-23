@@ -1,3 +1,4 @@
+import { PLANNED_STAGE_LABELS } from './bill-stage-words.js';
 import { CustomerLinkDrafterInput } from './customer-link.js';
 import { LINE_TABLE_LIMIT } from './apply/shared.js';
 import { TemplateBindingChoicesSchema } from './record-template-binding.js';
@@ -318,7 +319,7 @@ export const DRAFTER_KINDS = {
   declareDocumentGeneration: {
     input: DocumentGenerationDrafterInput,
     guidance:
-      "Add a button on a listed record type (raiseFrom) that creates a record of another listed type (creates): a project phase raising a work order. backLink is a listed link on the new record that points back. copy lists {from, to} pairs from the listed header copies (every required one must be filled); copyLines optionally copies one listed line table into another with its listed copies. whenStates optionally limits the button to listed states. repeat once (the default) creates one record per source record; eachPress creates another on every press. label is the button name. A person presses it; it never names an amount or an ID that was not listed. To bill a record's lines onto a separate invoice draft instead, set only label and billMapping, a listed billing key copied exactly; where the listed mapping has billDiscounts, also set billDiscounts: one {into, from} for each listed discount field, from a listed value of the lines or null for none. Never guess which discount is the customer's: when the request does not say, ask. To bill the time people clocked on a record (Clock in, Clock out) at a selling rate per hour, set only label and time from the listed clocked-time targets: rate is a listed selling rate (a number of the record, of a record it links to, or of a rate table you built, by person or not), never a pay rate; rounding exact, or quarterHourUp for each time entry; detail entry or person names people on the customer's invoice, total does not; approvedStates bills only time that ended before the record entered one of them. To collect every open billable record of listed record types onto a draft invoice for its customer and period (time, parts, deliveries, rentals, trips: one line each, billed once), set only label and collect from the listed collect targets: the quantity is any listed number of the record, stored or calculated (a formula of addDerivedValue: days with a minimum, a meter reading's difference, hours), and the price is a listed number, a listed linked price, or a price formula {expression, lookups?}: an expression in the formula language's number terms (field, decimalLiteral, arithmetic, least, greatest, round, conditional, as in addDerivedValue) over listed numbers of the record and the values of up to 2 lookups in a listed rate table (rows of a record type you built): {table, value, from?, on?, match?}, value the row's price, from where each band starts (the row with the largest from at or below on, default the quantity; without from exactly one row must match), match up to 2 listed keys such as a zone or a rate sheet; the expression reads a lookup as { kind: 'field', fieldId: its value }, and a listed linked price as { kind: 'path', relationIds: [its via], fieldId } (a customer's discount, read from the customer when the button is pressed). A band, a zone, a weight break or a customer rate is a lookup, never a separate kind. The amount is quantity x price, rounded once half to even; a draft follows the rate table until it is issued, and an issued invoice never reprices.",
+      "Add a button on a listed record type (raiseFrom) that creates a record of another listed type (creates): a project phase raising a work order. backLink is a listed link on the new record that points back. copy lists {from, to} pairs from the listed header copies (every required one must be filled); copyLines optionally copies one listed line table into another with its listed copies. whenStates optionally limits the button to listed states. repeat once (the default) creates one record per source record; eachPress creates another on every press. label is the button name. A person presses it; it never names an amount or an ID that was not listed. To bill a record's lines onto a separate invoice draft instead, set only label and billMapping, a listed billing key copied exactly; where the listed mapping has billDiscounts, also set billDiscounts: one {into, from} for each listed discount field, from a listed value of the lines or null for none. Never guess which discount is the customer's: when the request does not say, ask. With label and billMapping or time, whenStates optionally lists the listed stages in which the record is billed; left out, it is billed in every stage except a cancelled one (listed with cancelled true). Choose stages only when the request says so. To bill the time people clocked on a record (Clock in, Clock out) at a selling rate per hour, set only label and time (and whenStates) from the listed clocked-time targets: rate is a listed selling rate (a number of the record, of a record it links to, or of a rate table you built, by person or not), never a pay rate; rounding exact, or quarterHourUp for each time entry; detail entry or person names people on the customer's invoice, total does not; approvedStates bills only time that ended before the record entered one of them. To collect every open billable record of listed record types onto a draft invoice for its customer and period (time, parts, deliveries, rentals, trips: one line each, billed once), set only label and collect from the listed collect targets: the quantity is any listed number of the record, stored or calculated (a formula of addDerivedValue: days with a minimum, a meter reading's difference, hours), and the price is a listed number, a listed linked price, or a price formula {expression, lookups?}: an expression in the formula language's number terms (field, decimalLiteral, arithmetic, least, greatest, round, conditional, as in addDerivedValue) over listed numbers of the record and the values of up to 2 lookups in a listed rate table (rows of a record type you built): {table, value, from?, on?, match?}, value the row's price, from where each band starts (the row with the largest from at or below on, default the quantity; without from exactly one row must match), match up to 2 listed keys such as a zone or a rate sheet; the expression reads a lookup as { kind: 'field', fieldId: its value }, and a listed linked price as { kind: 'path', relationIds: [its via], fieldId } (a customer's discount, read from the customer when the button is pressed). A band, a zone, a weight break or a customer rate is a lookup, never a separate kind. The amount is quantity x price, rounded once half to even; a draft follows the rate table until it is issued, and an issued invoice never reprices.",
   },
   addBookingSlotTasks: {
     input: BookingSlotTasksDraft,
@@ -1047,6 +1048,15 @@ const linkedDocumentInput = ([, ...links]: readonly [string, ...string[]]) => {
           description: 'The label of one money column',
         }),
         prefix: numberPrefix,
+        stages: z
+          .array(z.enum(PLANNED_STAGE_LABELS))
+          .min(1)
+          .max(PLANNED_STAGE_LABELS.length)
+          .optional()
+          .meta({
+            description:
+              'Only when asked: bill lines only while the record is in one of these; left out, in every stage except Cancelled',
+          }),
         receipt: z
           .strictObject({
             label: settlementName,
@@ -1116,6 +1126,11 @@ export function linkedDocumentProposal(
           label: invoice.label,
           amountLabel: invoice.amountLabel,
           prefix: invoice.prefix,
+          ...(invoice.stages && {
+            stages: PLANNED_STAGE_LABELS.filter((label) =>
+              invoice.stages!.includes(label),
+            ),
+          }),
           ...(invoice.receipt && { receipt: invoice.receipt }),
         },
       }),
@@ -1312,6 +1327,14 @@ export const CHANGE_SET_SELECTIONS = {
         timeEntries: z.literal(true).optional(),
         recordCost: z.literal(true).optional(),
         partReturns: z.literal(true).optional(),
+        orderedOn: z
+          .strictObject({
+            recordType: z.string().meta({
+              description: 'A listed order type ID of that record type',
+            }),
+            expected: z.literal(true).optional(),
+          })
+          .optional(),
         goodsBack: z
           .strictObject({
             label: settlementName.meta({
@@ -1335,6 +1358,10 @@ export const CHANGE_SET_SELECTIONS = {
             customer: z
               .string()
               .meta({ description: 'The customer ID listed with it' }),
+            stages: z.array(settlementName).min(1).max(12).optional().meta({
+              description:
+                'Only when asked: listed stage labels to bill in; left out, every stage except a cancelled one',
+            }),
             receipt: z
               .strictObject({
                 label: settlementName.meta({
@@ -1351,7 +1378,7 @@ export const CHANGE_SET_SELECTIONS = {
           .optional(),
       }),
     guidance:
-      'To let people clock in and out on a record type that exists already, record the cost of taken stock on it, let part of a slip come back (partReturns), or bill its lines on a customer invoice, draft {kind: "changeSet", selection: {kind: "recordAdditions", target, timeEntries, recordCost, partReturns, invoice}} with no patches: target is a listed record type ID; send true only for a listed box the request asks for; invoice names a new invoice type, its number prefix, a listed amount and customer pair and, when payments are asked for, receipt with the payment type, its own prefix and the type that applies it. A box listed as together cannot be drafted alone. Records that exist already keep everything stored on them. To let goods of an arrival go back to the supplier, send only goodsBack with two new names, on a type that lists it; nothing else goes with it.',
+      'To let people clock in and out on a record type that exists already, record the cost of taken stock on it, let part of a slip come back (partReturns), let what its lines are short of be ordered for them (orderedOn: a listed order type as recordType, with expected true for a date the order is expected on), or bill its lines on a customer invoice, draft {kind: "changeSet", selection: {kind: "recordAdditions", target, timeEntries, recordCost, partReturns, orderedOn, invoice}} with no patches: target is a listed record type ID; send true only for a listed box the request asks for; invoice names a new invoice type, its number prefix, a listed amount and customer pair, only when the request says in which stages to bill, stages (listed stage labels; left out, every stage except a cancelled one) and, when payments are asked for, receipt with the payment type, its own prefix and the type that applies it. A box listed as together cannot be drafted alone. Records that exist already keep everything stored on them. To let goods of an arrival go back to the supplier, send only goodsBack with two new names, on a type that lists it; nothing else goes with it.',
   },
   /**
    * AI-NEW-RECORD-1: the signed-in Builder's "New record with lines". Only

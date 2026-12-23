@@ -3,6 +3,7 @@ import type {
   VersionedNormalizedApplicationPackage,
 } from './schemas.js';
 import { CanonicalModelError, diagnostic } from './diagnostics.js';
+import { totalFieldsOf } from './surface-list.js';
 import { pickerEligibilityProblem } from './picker-eligibility.js';
 import { compiledApprovalBindings } from './move-approval.js';
 import { MAXIMUM_LINE_RELATIONS } from './line-rows.js';
@@ -148,10 +149,11 @@ export function validateSurfaceCompositions(
         model.languageVersion === 'v6' &&
         ownerQuery?.queryType === 'get'
       ) {
-        for (const total of model.rollups ?? []) {
-          if (total.entityId === ownerQuery.sourceEntity.targetId)
-            fields.add(total.fieldId);
-        }
+        for (const total of totalFieldsOf(
+          model,
+          ownerQuery.sourceEntity.targetId,
+        ))
+          fields.add(total);
       }
       // LINE-ROWS-1: a dataset row's own to-one link (a line's unit), shown
       // as the label its target's List joins under that List's policy.
@@ -234,6 +236,45 @@ export function validateSurfaceCompositions(
       }
     };
     columns(composition.fields, surface.dataSource.targetId, true);
+    // TOTALS-SHOWN-1: totals under a dataset are declared columns of the
+    // record that show its totals, each in one place on the page.
+    const under = composition.children.flatMap((child) => child.totals ?? []);
+    if (under.length) {
+      const totals = totalFieldsOf(
+        model,
+        String(recordQuery?.sourceEntity.targetId),
+      );
+      const shown = composition.presentation;
+      unique(
+        [
+          ...under,
+          ...(shown
+            ? [
+                shown.header.title,
+                ...shown.header.subtitle,
+                ...shown.header.facts,
+                ...(shown.header.status ? [shown.header.status] : []),
+                ...(shown.print?.totals ?? []),
+                ...(shown.blocks ?? []).flatMap((block) => block.columns),
+              ]
+            : []),
+        ],
+        surface.surfaceId,
+      );
+      if (
+        composition.children.some(
+          (child) => child.totals && child.presentation?.rail,
+        ) ||
+        under.some((id) => {
+          const column = composition.fields.find((c) => c.columnId === id);
+          return !column || !totals.has(column.field);
+        })
+      )
+        fail(
+          surface.surfaceId,
+          'totals under a dataset are declared columns that show totals of the record',
+        );
+    }
     // The record's get states at most four related records per read.
     if (
       new Set(

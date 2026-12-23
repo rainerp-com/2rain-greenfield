@@ -941,33 +941,44 @@ export async function reviewChargeBinding(
     const due = outcome.status === 'due' ? outcome : undefined;
     // Too much is billed so far: it is said, and nothing more is billed here.
     const overBilled = 'overBilled' in outcome ? outcome.overBilled : undefined;
+    const credited = (of: (line: BillingCoverageLine) => boolean) =>
+      o.onClient((client) =>
+        creditedOnLines(
+          client,
+          storage,
+          (
+            view.projections.operation.payload as {
+              readonly operations: unknown;
+            }
+          ).operations,
+          { ...tenantScope, company },
+          item.entityId,
+          liveCoverage(coverage, current).live.flatMap((line) =>
+            line.issued && of(line) ? [line.lineId] : [],
+          ),
+        ),
+      );
     // While time goes on the next bills still take all of it off, so a credit
     // changes nothing there; once it has ended, a credit is what settles it.
     const tooMuch =
       overBilled && !overBilled.goesOn
-        ? stillTooMuch(
-            overBilled,
-            await o.onClient((client) =>
-              creditedOnLines(
-                client,
-                storage,
-                (
-                  view.projections.operation.payload as {
-                    readonly operations: unknown;
-                  }
-                ).operations,
-                { ...tenantScope, company },
-                item.entityId,
-                liveCoverage(coverage, current).live.flatMap((line) =>
-                  line.issued ? [line.lineId] : [],
-                ),
-              ),
-            ),
-          )
+        ? stillTooMuch(overBilled, await credited(() => true))
         : overBilled;
+    // BATCH-260: the same for a rule that does not say it itself: a line that
+    // is too high is settled by the credits given for it.
+    const over = overBilled ? [] : tooHighAtTheEnd(reviewed.evidence, due);
+    let settled = over.length > 0;
+    for (const line of over)
+      settled &&=
+        -BigInt(line.differenceCents) <=
+        (await credited(
+          ({ componentId, occurrence }) =>
+            componentId === line.componentId && occurrence === line.occurrence,
+        ));
     // A re-reviewed cycle is already checkpointed (fix 1).
     const closed =
       !overBilled &&
+      !settled &&
       !!due?.cycle &&
       Date.parse(due.cycle.end) > Date.parse(prior.periodStart);
     const set = chargeSetOf(
@@ -980,7 +991,7 @@ export async function reviewChargeBinding(
         // Not known: the line then covers every day of its total.
         owed: (o.days && reviewed.owed) || (() => null),
       },
-      overBilled !== undefined,
+      settled || overBilled !== undefined,
     );
     if (set.status === 'refused') refused('billing.negativeDifference');
     return {
@@ -1017,6 +1028,32 @@ export async function reviewChargeBinding(
   };
   await o.admit?.();
   return { ...(await against(coverage)), against };
+}
+/**
+ * BATCH-260: the lines for which more was issued than the whole service costs,
+ * once it has ended and its last period is the one reviewed. Before that there
+ * are none: later time may still cost what was issued, so a credit settles
+ * nothing yet and Generate goes on refusing.
+ */
+export function tooHighAtTheEnd<
+  Line extends { readonly differenceCents: string },
+>(
+  { serviceEnd, asOf }: Pick<BillingQuoteEvidence, 'serviceEnd' | 'asOf'>,
+  due:
+    | {
+        readonly cycle: { readonly end: string } | null;
+        readonly quote: { readonly lines: readonly Line[] };
+      }
+    | undefined,
+): readonly Line[] {
+  if (
+    !due?.cycle ||
+    serviceEnd === null ||
+    Date.parse(serviceEnd) > Date.parse(asOf) ||
+    Date.parse(due.cycle.end) < Date.parse(serviceEnd)
+  )
+    return [];
+  return due.quote.lines.filter((line) => BigInt(line.differenceCents) < 0n);
 }
 /**
  * RATE-CARD-1: which rates each time charge used and why, by component and

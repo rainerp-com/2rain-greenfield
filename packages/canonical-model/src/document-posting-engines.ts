@@ -54,12 +54,14 @@ import {
   hasLineStock,
   hasLineStockHold,
   hasLineStockHoldHistory,
+  hasLineStockOrderedOn,
   hasLineStockReturnChoices,
   hasLineStockTakeIn,
   hasLineStockLimit,
   LINE_STOCK_HOLD_OPERATION_READER,
   LINE_STOCK_TAKE_IN_OPERATION_READER,
   LINE_STOCK_HOLD_HISTORY_OPERATION_READER,
+  LINE_STOCK_ORDERED_ON_OPERATION_READER,
   LINE_STOCK_RETURN_CHOICE_OPERATION_READER,
   LINE_STOCK_LIMIT_OPERATION_READER,
   LINE_STOCK_OPERATION_READER,
@@ -120,9 +122,11 @@ import {
   LINE_PRICING_OPERATION_READER,
 } from './line-pricing.js';
 import {
+  declaresApprovedLinkedStep,
   declaresKeptLink,
   declaresLinkedMove,
   declaresLinkedSteps,
+  LINKED_STEP_APPROVAL_OPERATION_READER,
   LINKED_STEP_KEEPS_OPERATION_READER,
   LINKED_STEP_MOVE_OPERATION_READER,
   LINKED_STEP_OPERATION_READER,
@@ -300,6 +304,8 @@ export function postingOperationReaderFloors(
     declared.push(LINE_STOCK_HOLD_HISTORY_OPERATION_READER);
   if (hasLineStockReturnChoices(revision))
     declared.push(LINE_STOCK_RETURN_CHOICE_OPERATION_READER);
+  if (hasLineStockOrderedOn(revision))
+    declared.push(LINE_STOCK_ORDERED_ON_OPERATION_READER);
   // TIME-CLOCK: a runtime below rung 104 would run a clock without its rules.
   if (hasTimeClock(revision)) declared.push(TIME_CLOCK_OPERATION_READER);
   // LABOUR-COST-2: an Add a pay rate needs a reader of the setRate binding.
@@ -316,6 +322,9 @@ export function postingOperationReaderFloors(
   // BOOKING-EDGES-1: a runtime below rung 178 would let go of a kept record.
   if (declaresKeptLink(revision))
     declared.push(LINKED_STEP_KEEPS_OPERATION_READER);
+  // ONE-DOOR-1: a runtime below rung 173 knows no approval that covers a step.
+  if (declaresApprovedLinkedStep(revision))
+    declared.push(LINKED_STEP_APPROVAL_OPERATION_READER);
   // LINK-SET-LATER S1: a runtime below rung 106 cannot read a set operation.
   if (declaresSetRelation(revision))
     declared.push(SET_RELATION_OPERATION_READER);
