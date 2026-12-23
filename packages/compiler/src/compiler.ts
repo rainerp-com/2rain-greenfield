@@ -135,6 +135,7 @@ import {
 } from './conformance.js';
 import { compilerDiagnostic, finalizeDiagnostics } from './diagnostics.js';
 import { billingBindingProblem } from './billing.js';
+import { documentEmailProblem } from '../../canonical-model/src/document-email.js';
 import { dueAgainProblem } from '../../canonical-model/src/due-again.js';
 import { documentGenerationProblems } from '../../canonical-model/src/document-generation.js';
 import {
@@ -784,6 +785,23 @@ function compileApplicationInternal(
             dueProblem.subject,
           ),
           rule: dueProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // SEND-MAIL-1: the same check Customize apply calls.
+  const emailProblem = documentEmailProblem(packageRevision);
+  if (emailProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.documentEmails',
+            emailProblem.subject,
+          ),
+          rule: emailProblem.message,
         },
       ],
       maximumDiagnostics,

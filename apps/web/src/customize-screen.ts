@@ -7653,6 +7653,8 @@ export function renderChangeKindForm(
         return `<label>${h(field.label)} <select name="${h(field.name)}"${field.required ? ' required' : ''}><option value="">Choose…</option>${options
           .map((o) => `<option value="${h(o.value)}">${h(o.label)}</option>`)
           .join('')}</select></label>`;
+      if (field.control === 'textarea')
+        return `<label>${h(field.label)} <textarea name="${h(field.name)}" rows="8"${field.required ? ' required' : ''}${field.maxLength ? ` maxlength="${field.maxLength}"` : ''}></textarea></label>`;
       return `<label>${h(field.label)} <input name="${h(field.name)}"${field.required ? ' required' : ''}${field.maxLength ? ` maxlength="${field.maxLength}"` : ''}></label>`;
     })
     .join('');

@@ -1,4 +1,8 @@
 import {
+  bindDocumentEmails,
+  declaresDocumentEmail,
+} from '../../canonical-model/src/document-email.js';
+import {
   bindDueAgain,
   declaresDueAgain,
 } from '../../canonical-model/src/due-again.js';
@@ -1166,6 +1170,17 @@ export function lowerBaseProjectionPayloads(
         STOCK_NUMBERS_SURFACE_READER,
         surface.requiredRuntimeCapability.minimumVersion,
       ),
+    };
+  }
+  // SEND-MAIL-1: what may be sent by email, resolved, rides the operation
+  // catalog: the operation is worked out from it, and the database reads it.
+  if (declaresDocumentEmail(verificationPackageRevision)) {
+    const catalog = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.operationCatalog,
+    )!;
+    catalog.payload = {
+      ...(catalog.payload as object),
+      documentEmails: bindDocumentEmails(verificationPackageRevision),
     };
   }
   // SERVICE-DUE-1: the resolved readings and rules ride the surface manifest;

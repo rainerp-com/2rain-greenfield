@@ -128,7 +128,9 @@ import {
   type CurrentPolicyGateway,
   type ImmutableJsonValue,
 } from './request-runtime-view.js';
+import type { DocumentEmailBinding } from '../../canonical-model/src/document-email.js';
 import type { DocumentSendOperationBinding } from '../../canonical-model/src/document-send.js';
+import { documentEmailOperations } from './document-email-operations.js';
 import { documentSendOperations } from './document-send-operations.js';
 import { carryFault } from './operation-fault.js';
 import type { RequestRuntimeView as IssuedRequestRuntimeView } from './request-runtime-view.js';
@@ -294,6 +296,8 @@ export interface RegisteredCapabilityOperationDefinition extends RegisteredOpera
    * from the type's own Issue when the catalog is read.
    */
   readonly documentSend?: DocumentSendOperationBinding;
+  /** SEND-MAIL-1: "Send by email". Worked out in the same way. */
+  readonly documentEmail?: DocumentEmailBinding;
   readonly effect: {
     readonly capability: {
       readonly kind: string;
@@ -4939,6 +4943,7 @@ function parseOperationCatalogPayload(
       ...(Object.hasOwn(payload, 'documentTemplatePointers')
         ? ['documentTemplatePointers']
         : []),
+      ...(Object.hasOwn(payload, 'documentEmails') ? ['documentEmails'] : []),
     ],
     (message) => new MalformedPinnedOperationCatalogError(message),
   );
@@ -4967,7 +4972,12 @@ function parseOperationCatalogPayload(
     operationIds.add(operation.operationId);
     operations.push(operation);
   }
-  for (const operation of documentSendOperations(operations)) {
+  for (const operation of [
+    ...documentSendOperations(operations),
+    ...(payload.documentEmails === undefined
+      ? []
+      : documentEmailOperations(payload.documentEmails, operations)),
+  ]) {
     if (operationIds.has(operation.operationId))
       throw new MalformedPinnedOperationCatalogError(
         'a released operation uses the identity of a derived one',

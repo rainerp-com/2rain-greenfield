@@ -1619,6 +1619,21 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_other_bill'),
   },
+  // SEND-MAIL-1: a retired record type identifies it.
+  declareDocumentEmail: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    change: {
+      kind: 'declareDocumentEmail',
+      entity: id('entity.custom_repair_order'),
+      template: id('template.custom_repair_order'),
+      customer: id('relation.custom_repair_order_customer'),
+      subject: 'Repair {number}',
+      words: 'Attached.',
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
+  },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 
 test('booking rules replay active and retired over label edits, a new field and a list arrangement', async () => {

@@ -12,6 +12,7 @@
  * matches a generated id when their slugs are equal or one contains the other.
  */
 // Kept free of the database world so unit tests can read the cases.
+import { EMAIL, quoteTypes } from '../helpers/document-email-changes.js';
 import { DUE, dueTypes } from '../helpers/due-changes.js';
 import type { RatePlanPrices } from './rate-plan-pricing.js';
 import {
@@ -133,7 +134,7 @@ export type Expectation =
     }
   | {
       /** SERVICE-DUE-1: the meter a record type reads, or what is due again. */
-      readonly outcome: 'meterReading' | 'dueAgain';
+      readonly outcome: 'meterReading' | 'dueAgain' | 'documentEmail';
       readonly entity: string;
       /** Drafted member keys and the value each must have. */
       readonly parts: Readonly<Record<string, string | readonly string[]>>;
@@ -926,6 +927,27 @@ export const BUILD_CASES: readonly BuildCase[] = [
         soonDays: '14',
         doneStates: [DUE.state('job_done')],
         doneDay: DUE.field('job_done_on'),
+      },
+    },
+  },
+  // SEND-MAIL-1: a quote goes to its client by email, after a person's yes.
+  {
+    id: 'EM01',
+    split: 'test',
+    category: 'follow-up',
+    base: [{ kind: 'changeSet', patches: quoteTypes() }],
+    request:
+      'We want to email a Quote to its Client from the app once it is offered, with the Quote PDF attached. The address is the Email of the Client. Start with the subject "Quote" and its number, and a short greeting with the client’s name.',
+    expect: {
+      outcome: 'documentEmail',
+      entity: EMAIL.quote,
+      parts: {
+        template: EMAIL.quoteTemplate,
+        customer: EMAIL.quoteClient,
+        address: EMAIL.address,
+        action: EMAIL.quoteFinal,
+        stages: [EMAIL.quoteState('offered')],
+        subject: 'Quote {number}',
       },
     },
   },
@@ -3687,6 +3709,7 @@ export function scoredKinds(c: BuildCase): readonly string[] {
   if (e.outcome === 'journalCostObject') return ['declareJournalCostObject'];
   if (e.outcome === 'meterReading') return ['addMeterReading'];
   if (e.outcome === 'dueAgain') return ['declareDue'];
+  if (e.outcome === 'documentEmail') return ['declareDocumentEmail'];
   if (e.outcome === 'openItemPosting') return ['declareOpenItemPosting'];
   if (e.outcome === 'postingRule') return ['addPostingRule'];
   if (e.outcome === 'postingRuleEnded') return ['endPostingRule'];
@@ -4092,12 +4115,19 @@ export const WORKFLOW_CONDITION_CASES: readonly BuildCase[] = [
 
 /** SERVICE-DUE-1: whether an accepted change is the requested one, part by part. */
 export function dueDraftProblem(
-  expect: Extract<Expectation, { outcome: 'meterReading' | 'dueAgain' }>,
+  expect: Extract<
+    Expectation,
+    { outcome: 'meterReading' | 'dueAgain' | 'documentEmail' }
+  >,
   accepted: unknown,
 ): string | null {
   const member = accepted as Readonly<Record<string, unknown>> | null;
   const kind =
-    expect.outcome === 'meterReading' ? 'addMeterReading' : 'declareDue';
+    expect.outcome === 'meterReading'
+      ? 'addMeterReading'
+      : expect.outcome === 'documentEmail'
+        ? 'declareDocumentEmail'
+        : 'declareDue';
   if (member?.kind !== kind || member.entity !== expect.entity)
     return `The accepted change is not one ${kind} on the requested record type.`;
   const wrong = Object.entries(expect.parts).filter(

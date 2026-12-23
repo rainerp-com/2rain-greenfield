@@ -688,6 +688,23 @@ function normalizeParsed(
           }))
           .sort((left, right) => compareCodeUnits(left.id, right.id)),
       }),
+    // SEND-MAIL-1: emitted only when declared, so omission keeps every byte.
+    ...(authored.languageVersion === 'v6' &&
+      authored.documentEmails && {
+        documentEmails: authored.documentEmails
+          .map((email) => ({
+            ...email,
+            ...(email.final && {
+              final: {
+                ...email.final,
+                stateIds: sortedStrings(email.final.stateIds),
+              },
+            }),
+          }))
+          .sort((left, right) =>
+            compareCodeUnits(left.entityId, right.entityId),
+          ),
+      }),
     // POSTING-RULES-1: emitted only when declared, so omission keeps every byte.
     ...(authored.languageVersion === 'v6' &&
       authored.postingRules && {
