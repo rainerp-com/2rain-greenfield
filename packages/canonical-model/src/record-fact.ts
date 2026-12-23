@@ -3,6 +3,7 @@ import type {
   MoveConditionDefinition,
 } from './move-condition.js';
 
+import { PROGRESS_REMAINING_CAPABILITY } from './progress-reader.js';
 import { TIME_ENTRIES_READ_CAPABILITY } from './time-clock.js';
 
 /**
@@ -213,6 +214,133 @@ export function linkedStateSource(
     stateIds: rows(machine, 'states').map((s) => String(s.stateId)),
     readQueryId: String(get.queryId),
   };
+}
+
+/** Another record type that links to this one and has stages. */
+export interface LinkedHere {
+  readonly relationId: string;
+  readonly sourceEntityId: string;
+  readonly label: string;
+  readonly stateFieldId: string;
+  readonly states: readonly { readonly id: string; readonly label: string }[];
+  readonly readQueryId: string;
+}
+/** Lines of the record are not among them: `linesIn` looks at those. */
+export function linkedHereOf(
+  revision: unknown,
+  entityId: string,
+): LinkedHere[] {
+  const owned = (of: string) => {
+    const entity = rows(revision, 'entities').find((e) => e.entityId === of);
+    return active(entity) && entity.companyOwnership === 'entityOwned';
+  };
+  if (!owned(entityId)) return [];
+  return rows(revision, 'relations').flatMap((r) => {
+    if (
+      !active(r) ||
+      r.cardinality !== 'manyToOne' ||
+      r.ownership === 'parentScopedChild' ||
+      target(r.targetEntity) !== entityId
+    )
+      return [];
+    const sourceEntityId = target(r.sourceEntity);
+    const machine = rows(revision, 'stateMachines').find(
+      (m) => active(m) && target(m.entity) === sourceEntityId,
+    );
+    const get = getOf(revision, sourceEntityId);
+    return machine && get && owned(sourceEntityId)
+      ? [
+          {
+            relationId: String(r.relationId),
+            sourceEntityId,
+            label: labelOf(revision, sourceEntityId),
+            stateFieldId: stateFieldIdOf(machine),
+            states: rows(machine, 'states').map((s) => ({
+              id: String(s.stateId),
+              label: String(s.label),
+            })),
+            readQueryId: String(get.queryId),
+          },
+        ]
+      : [];
+  });
+}
+const labelOf = (revision: unknown, entityId: string) =>
+  String(
+    rows(revision, 'entities').find((e) => e.entityId === entityId)?.label ??
+      entityId,
+  );
+
+/** A count of the lines of a record type (a progress measure) that can say
+ * what is left on each. */
+export interface LineCount {
+  readonly measureId: string;
+  readonly relationId: string;
+  readonly lineEntityId: string;
+  readonly numberFieldId?: string;
+  readonly remainingQueryId: string;
+  readonly readQueryIds: readonly string[];
+  readonly linesLabel: string;
+  readonly countedBy: string;
+}
+export function lineCountsOf(revision: unknown, entityId: string): LineCount[] {
+  const links = rows(revision, 'progressLinks');
+  const by = (chosen: readonly Json[]) => [
+    ...new Set(
+      chosen.map((l) => labelOf(revision, String(l.targetHeaderType))),
+    ),
+  ];
+  return rows(revision, 'progressMeasures').flatMap((measure) => {
+    const relation = rows(revision, 'relations').find(
+      (r) => active(r) && r.relationId === measure.sourceParentRelation,
+    );
+    if (target(relation?.targetEntity) !== entityId) return [];
+    const remaining = rows(revision, 'queries').find((q) => {
+      const model = q.readModel as Json | undefined;
+      return (
+        active(q) &&
+        model?.binding === measure.id &&
+        target(model?.capability) === PROGRESS_REMAINING_CAPABILITY
+      );
+    });
+    const queries = (remaining?.readModel as Json | undefined)?.queries as
+      Json | undefined;
+    const lineEntityId = String(measure.sourceLineType);
+    const number = rows(revision, 'fields').find(
+      (f) =>
+        active(f) &&
+        target(f.entity) === lineEntityId &&
+        String(f.fieldId).endsWith('_line_number'),
+    );
+    const counting = by(
+      links.filter((l) => l.measureId === measure.id && l.kind !== 'reduce'),
+    );
+    const cap = measure.cap as Json | undefined;
+    const of =
+      cap?.kind === 'link'
+        ? by(
+            links.filter((l) =>
+              (cap.linkIds as readonly unknown[]).includes(l.id),
+            ),
+          )
+        : [];
+    return remaining && queries && counting.length
+      ? [
+          {
+            measureId: String(measure.id),
+            relationId: String(relation!.relationId),
+            lineEntityId,
+            ...(number ? { numberFieldId: String(number.fieldId) } : {}),
+            remainingQueryId: String(remaining.queryId),
+            readQueryIds: [
+              ...new Set(Object.values(queries).map(target)),
+            ].sort(),
+            linesLabel: labelOf(revision, lineEntityId),
+            countedBy: `${counting.join(', ')}${of.length ? ` (of what ${of.join(', ')} counted)` : ''}`,
+          },
+        ]
+      : [];
+  });
 }
 
 type Kind = MoveConditionDefinition['kind'];
@@ -455,6 +583,65 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
         : 'only a record type people clock in on can wait for the clocks',
     compile: (_revision, _entityId, c) => ({ ...c }),
     reads: (_c, entityId, catalogs) => clocksRead(entityId, catalogs),
+  },
+  /** Every record that links to this one is in one of these stages. */
+  linkedHereIn: {
+    problem: (revision, entityId, condition) => {
+      const from = linkedHereOf(revision, entityId).find(
+        (one) => one.relationId === condition.relationId,
+      );
+      return from &&
+        condition.stateIds.every((id) => from.states.some((s) => s.id === id))
+        ? null
+        : 'a condition on what links here names the link of a record type with states that the same company owns and people can read, and states of that type';
+    },
+    compile: (revision, entityId, c) => {
+      const from = linkedHereOf(revision, entityId).find(
+        (one) => one.relationId === c.relationId,
+      );
+      return from
+        ? {
+            kind: c.kind,
+            relationId: c.relationId,
+            sourceEntityId: from.sourceEntityId,
+            sourceStateFieldId: from.stateFieldId,
+            stateIds: [...c.stateIds],
+            ...(c.whenNone ? { whenNone: c.whenNone } : {}),
+            readQueryId: from.readQueryId,
+            otherwise: c.otherwise,
+          }
+        : null;
+    },
+    reads: (c) => [{ of: c.sourceEntityId, queryId: c.readQueryId }],
+  },
+  /** Nothing is left of what a count of the record's lines measures. */
+  countedInFull: {
+    problem: (revision, entityId, condition) =>
+      lineCountsOf(revision, entityId).some(
+        (one) => one.measureId === condition.measureId,
+      )
+        ? null
+        : 'a condition on a count names a count of the lines of this record type that can say what is left',
+    compile: (revision, entityId, c) => {
+      const count = lineCountsOf(revision, entityId).find(
+        (one) => one.measureId === c.measureId,
+      );
+      return count
+        ? {
+            kind: c.kind,
+            relationId: count.relationId,
+            lineEntityId: count.lineEntityId,
+            ...(count.numberFieldId
+              ? { numberFieldId: count.numberFieldId }
+              : {}),
+            remainingQueryId: count.remainingQueryId,
+            readQueryIds: [...count.readQueryIds],
+            countedBy: count.countedBy,
+            otherwise: c.otherwise,
+          }
+        : null;
+    },
+    reads: (c) => c.readQueryIds.map((queryId) => ({ of: queryId, queryId })),
   },
 };
 

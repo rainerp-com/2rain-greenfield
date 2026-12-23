@@ -10,8 +10,10 @@ import {
 import {
   declaresMoveConditions,
   declaresOwnWorkConditions,
+  declaresRecordFacts,
   MOVE_CONDITION_OPERATION_READER,
   OWN_WORK_CONDITION_OPERATION_READER,
+  RECORD_FACT_OPERATION_READER,
 } from './move-condition.js';
 import { OPENED_RECORD_OPERATION_READER } from './opened-record-schema.js';
 import { declaresOpenedRecords } from './opened-record.js';
@@ -295,6 +297,9 @@ export function postingOperationReaderFloors(
   // or make a step and leave out the record it opens.
   if (declaresOwnWorkConditions(revision))
     declared.push(OWN_WORK_CONDITION_OPERATION_READER);
+  // FACTS-1: a lower runtime would close a record whose linked work is open.
+  if (declaresRecordFacts(revision))
+    declared.push(RECORD_FACT_OPERATION_READER);
   if (declaresOpenedRecords(revision))
     declared.push(OPENED_RECORD_OPERATION_READER);
   // CANCEL-EFFECTS-1: a runtime below rung 131 would let a cancelling move

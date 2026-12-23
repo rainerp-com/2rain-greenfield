@@ -83,6 +83,10 @@ import { TimeClockRulesPatch, TimeEntriesPatch } from './time-clock.js';
 import { WorkLogPatch } from './work-log.js';
 import { GuardMovePatch, SignedMoveMember } from './guard-move.js';
 import {
+  asksFactElsewhere,
+  RECORD_FACT_ELSEWHERE,
+} from './record-fact-draft.js';
+import {
   DeclareDocumentGenerationSchema,
   recordGenerationIds,
 } from './document-generation.js';
@@ -1140,12 +1144,14 @@ export function parseCustomizationPatch(
             : { kind: String(memberInput) },
         ),
       }),
-      issues: Object.freeze(
-        parsed.error.issues.map(
+      issues: Object.freeze([
+        // FACTS-1: in words before the schema's own.
+        ...(asksFactElsewhere(input) ? [RECORD_FACT_ELSEWHERE] : []),
+        ...parsed.error.issues.map(
           (issue) =>
             `${issue.path.length > 0 ? `${issue.path.join('.')}: ` : ''}${issue.message}`,
         ),
-      ),
+      ]),
       status: 'invalid' as const,
     });
   }

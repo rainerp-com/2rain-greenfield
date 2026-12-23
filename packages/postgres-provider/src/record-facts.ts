@@ -4,7 +4,7 @@
  * and without it when a person is only warned. The server decides with its own
  * reads; what the sentence tells follows the person's.
  */
-import type { PoolClient } from 'pg';
+import type { PoolClient, QueryResultRow } from 'pg';
 
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
@@ -21,6 +21,7 @@ import {
 } from '../../canonical-model/src/record-fact.js';
 import { LineStockBinding } from '../../canonical-model/src/line-stock.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import { ModuleRuntimeInterpreterError } from './module-runtime-interpreter.js';
 import { LineStockStorage, lineStockMachines } from './line-stock-guard.js';
 import { readTakePosition } from './line-stock-draft.js';
 
@@ -393,6 +394,181 @@ const linkedFact: Answer<'linkedIn'> = async ({
   );
 };
 
+/** The refusal of a fact that cannot be decided at this moment. */
+const busy = (subject: string) =>
+  new ModuleRuntimeInterpreterError(
+    'MODULE_TRANSITION_GUARD_REFUSED',
+    MOVE_CONDITION_SENTENCES.busy(subject),
+  );
+
+/**
+ * FACTS-1: reads the records that hang on this one so that the answer is still
+ * true when the move commits. A move that is refused locks first: this record
+ * against a new one that links to it (its foreign key asks for a key lock),
+ * then the ones that are there, archived ones too, in ID order. It never waits:
+ * a linked step holds the other record and waits for this one, so waiting here
+ * would be a deadlock. A warning only looks.
+ */
+async function hangingOn<R extends QueryResultRow>(
+  { client, storage, given, condition }: Asked<CompiledMoveCondition>,
+  relationId: string,
+  sourceEntityId: string,
+  columns: (
+    of: Storage['entities'][number],
+    column: (fieldId: string) => string,
+  ) => string,
+): Promise<readonly (R & { readonly id: string })[]> {
+  const own = storage.entities.find((e) => e.entityId === given.entityId);
+  const source = storage.entities.find((e) => e.entityId === sourceEntityId);
+  const link = storage.relations.find(
+    (r) =>
+      r.relationId === relationId &&
+      r.sourceEntityId === sourceEntityId &&
+      r.targetEntityId === given.entityId,
+  );
+  if (!own || !source || !link)
+    throw new Error(`move condition ${relationId} has no storage`);
+  const column = (fieldId: string) => {
+    const found = source.columns.find((c) => c.canonicalFieldId === fieldId);
+    if (!found) throw new Error(`move condition ${fieldId} has no storage`);
+    return `s.${q(found.physicalName)}`;
+  };
+  const locks = condition.otherwise === 'refuse';
+  const here = `tenant_id = north_star_internal.trusted_tenant_id()
+          AND environment_id = north_star_internal.trusted_environment_id()`;
+  try {
+    if (locks)
+      await client.query(
+        `SELECT 1 FROM north_star_module.${q(own.physicalTableName)}
+          WHERE ${here} AND ${q(own.recordIdentity.column)} = $1
+          FOR UPDATE NOWAIT`,
+        [given.recordId],
+      );
+    const { rows } = await client.query<
+      R & { readonly id: string; readonly archived: boolean }
+    >(
+      `SELECT s.${q(source.recordIdentity.column)}::text AS id,
+              s.${q(source.archive.archivedAtColumn)} IS NOT NULL AS archived,
+              ${columns(source, column)}
+         FROM north_star_module.${q(source.physicalTableName)} s
+        WHERE ${here} AND s.${q(link.relationColumn.physicalName)} = $1
+        ORDER BY s.${q(source.recordIdentity.column)}
+        ${locks ? 'FOR SHARE NOWAIT' : ''}`,
+      [given.recordId],
+    );
+    return rows.filter((row) => !row.archived);
+  } catch (error) {
+    if ((error as { code?: unknown }).code === '55P03')
+      throw busy(given.subject);
+    throw error;
+  }
+}
+
+/** Every record that links here is in one of the wanted stages. */
+const linkedHereFact: Answer<'linkedHereIn'> = async (asked) => {
+  const { given, condition, names } = asked;
+  const rows = await hangingOn<{ state: string; company: string | null }>(
+    asked,
+    condition.relationId,
+    condition.sourceEntityId,
+    (of, column) =>
+      `${column(condition.sourceStateFieldId)}::text AS state,
+              ${of.legalEntity ? `s.${q(of.legalEntity.column)}::text` : 'NULL::text'} AS company`,
+  );
+  const unmet = rows.filter((row) => !condition.stateIds.includes(row.state));
+  if (!unmet.length && (rows.length || condition.whenNone)) return null;
+  const say = (
+    seen: Parameters<typeof MOVE_CONDITION_SENTENCES.linkedHere>[3],
+    more = 0,
+  ) =>
+    MOVE_CONDITION_SENTENCES.linkedHere(
+      given.subject,
+      names.type(condition.sourceEntityId),
+      condition.stateIds.map((id) => names.state(condition.sourceEntityId, id)),
+      seen,
+      more,
+    );
+  if (
+    !names.mayRead(condition.readQueryId) ||
+    unmet.some((row) => row.company !== given.company)
+  )
+    return say(null);
+  const seen: { title: string | null; state: string }[] = [];
+  for (const row of unmet.slice(0, 3))
+    seen.push({
+      title: await names.title(condition.sourceEntityId, row.id),
+      state: names.state(condition.sourceEntityId, row.state),
+    });
+  return say(seen, unmet.length - seen.length);
+};
+
+/** Nothing is left to count on any line, by the one reader of what remains. */
+const countedFact: Answer<'countedInFull'> = async (asked) => {
+  const { client, given, condition, names } = asked;
+  const lines = await hangingOn<{ number: string | null }>(
+    asked,
+    condition.relationId,
+    condition.lineEntityId,
+    (_of, column) =>
+      `${condition.numberFieldId ? `${column(condition.numberFieldId)}::text` : 'NULL::text'} AS number`,
+  );
+  const may = condition.readQueryIds.every(names.mayRead);
+  if (!lines.length)
+    return may
+      ? MOVE_CONDITION_SENTENCES.countedNone(given.subject, condition.countedBy)
+      : MOVE_CONDITION_SENTENCES.countUnknown(given.subject, false);
+  const { rows } = await asRuntime(client, () =>
+    client.query<{
+      id: string;
+      answer: { remaining: string; unit: string } | null;
+    }>(
+      `SELECT line::text AS id,
+              platform.progress_remaining($1,$2,$3,$4,line) AS answer
+         FROM unnest($5::uuid[]) AS line`,
+      [
+        given.releaseId,
+        given.view.pointer.fence,
+        condition.remainingQueryId,
+        given.company,
+        lines.map((line) => line.id),
+      ],
+    ),
+  );
+  const answers = new Map(rows.map((row) => [row.id, row.answer]));
+  const counted = lines.map((line, index) => ({
+    number: line.number ?? String(index + 1),
+    left: answers.get(line.id) ?? null,
+  }));
+  // Not known is never "nothing left".
+  if (counted.some((line) => line.left === null))
+    return MOVE_CONDITION_SENTENCES.countUnknown(given.subject, may);
+  const open = counted.flatMap(({ number, left }) =>
+    left!.remaining === '0' || left!.remaining.startsWith('-')
+      ? []
+      : [{ number, remaining: left!.remaining, unit: left!.unit }],
+  );
+  if (!open.length) return null;
+  return may
+    ? MOVE_CONDITION_SENTENCES.counted(
+        given.subject,
+        condition.countedBy,
+        open.sort((a, b) => Number(a.number) - Number(b.number)),
+      )
+    : MOVE_CONDITION_SENTENCES.countUnknown(given.subject, false);
+};
+
+/** The reader of what remains is granted to the runtime login, not to the role
+ * a record is written in; that role is taken up again before the next write. */
+async function asRuntime<T>(
+  client: PoolClient,
+  run: () => Promise<T>,
+): Promise<T> {
+  await client.query('RESET ROLE');
+  const result = await run();
+  await client.query('SET LOCAL ROLE north_star_module_runtime');
+  return result;
+}
+
 /** One answer for each fact of `RECORD_FACTS`; the compiler asks for it. */
 export const RECORD_FACT_ANSWERS: { readonly [K in Kind]: Answer<K> } = {
   linkedIn: linkedFact,
@@ -400,4 +576,6 @@ export const RECORD_FACT_ANSWERS: { readonly [K in Kind]: Answer<K> } = {
   linesIn: linesFact,
   partsTaken: partsFact,
   clocksStopped: clocksFact,
+  linkedHereIn: linkedHereFact,
+  countedInFull: countedFact,
 };

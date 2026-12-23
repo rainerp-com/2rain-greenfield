@@ -813,12 +813,18 @@ function applyRefusal(
         observed: outcome.message,
       };
     }
-    const link = requires.kind === 'linkedIn' ? requires.link : undefined;
+    const link = 'link' in requires ? requires.link : undefined;
     const relation = (target.relations as Member[] | undefined)?.find(
       (r) => link !== undefined && r.relationId === link,
     );
     const linked = relation
-      ? String((relation.targetEntity as Member).targetId)
+      ? String(
+          (
+            relation[
+              requires.kind === 'linkedHereIn' ? 'sourceEntity' : 'targetEntity'
+            ] as Member
+          ).targetId,
+        )
       : undefined;
     const retired = [patch.entity, linked].find(
       (entityId) =>

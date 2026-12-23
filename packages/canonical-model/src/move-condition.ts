@@ -26,7 +26,11 @@ export {
  * - `linesIn` (GREEN-TAG-1): every line of a line table, or every line marked
  *   by a yes/no field, has one of the named answers in a choice field;
  * - `partsTaken` (GREEN-TAG-1): what the lines ask for was taken from stock;
- * - `clocksStopped` (GREEN-TAG-1): nobody is clocked in on this record.
+ * - `clocksStopped` (GREEN-TAG-1): nobody is clocked in on this record;
+ * - `linkedHereIn` (FACTS-1): every record that links to this one is in one of
+ *   the named states;
+ * - `countedInFull` (FACTS-1): nothing is left of what a count of the record's
+ *   lines measures.
  *
  * It sits on the move, beside `cancels` and its linked step, and the single
  * state writer decides it under the record's lock for every route. The older
@@ -39,6 +43,8 @@ export const MOVE_CONDITION_OPERATION_READER = 161;
 /** GREEN-TAG-1: the three conditions on the record's own lines, parts and
  * clocks; a runtime that cannot read them refuses the catalog. */
 export const OWN_WORK_CONDITION_OPERATION_READER = 163;
+/** FACTS-1: the records that link here, and a count of the lines. */
+export const RECORD_FACT_OPERATION_READER = 174;
 
 // The language schemas import this file, so it declares its own ID shape.
 const id = z
@@ -76,6 +82,22 @@ export const MoveConditionDefinition = z.discriminatedUnion('kind', [
   }),
   z.strictObject({ kind: z.literal('partsTaken'), otherwise }),
   z.strictObject({ kind: z.literal('clocksStopped'), otherwise }),
+  z.strictObject({
+    kind: z.literal('linkedHereIn'),
+    /** The other record type's single stored link to this one. */
+    relationId: id,
+    /** States of that other type. */
+    stateIds: z.array(id).min(1).max(12),
+    /** A record nothing links to passes; absent, it does not. */
+    whenNone: z.literal('allow').optional(),
+    otherwise,
+  }),
+  z.strictObject({
+    kind: z.literal('countedInFull'),
+    /** The count: a progress measure over a line table of the record. */
+    measureId: id,
+    otherwise,
+  }),
 ]);
 export type MoveConditionDefinition = z.infer<typeof MoveConditionDefinition>;
 
@@ -120,6 +142,30 @@ export const CompiledMoveCondition = z.discriminatedUnion('kind', [
     otherwise,
   }),
   z.strictObject({ kind: z.literal('clocksStopped'), otherwise }),
+  z.strictObject({
+    kind: z.literal('linkedHereIn'),
+    relationId: id,
+    sourceEntityId: id,
+    sourceStateFieldId: id,
+    stateIds: z.array(id).min(1).max(12),
+    whenNone: z.literal('allow').optional(),
+    /** The other type's own get: who may read it may be told its names. */
+    readQueryId: id,
+    otherwise,
+  }),
+  z.strictObject({
+    kind: z.literal('countedInFull'),
+    /** The lines' link to this record. */
+    relationId: id,
+    lineEntityId: id,
+    numberFieldId: id.optional(),
+    /** The reader of what remains on one line, and every read it rests on. */
+    remainingQueryId: id,
+    readQueryIds: z.array(id).min(1).max(40),
+    /** What counts the lines, for the sentence. */
+    countedBy: z.string().min(1).max(200),
+    otherwise,
+  }),
 ]);
 export type CompiledMoveCondition = z.infer<typeof CompiledMoveCondition>;
 export const CompiledMoveConditions = z
@@ -150,6 +196,18 @@ export const declaresOwnWorkConditions = (revision: unknown): boolean =>
       ),
   );
 
+/** FACTS-1: does any move look at what links here, or at a count? */
+export const declaresRecordFacts = (revision: unknown): boolean =>
+  rows(revision, 'stateMachines').some(
+    (machine) =>
+      active(machine) &&
+      rows(machine, 'transitions').some((t) =>
+        conditionsOf(t).some((c) =>
+          ['linkedHereIn', 'countedInFull'].includes(c.kind),
+        ),
+      ),
+  );
+
 /**
  * Why a declared condition cannot be decided, or null. `guardable` is the
  * compiler's census of machines only a person's generic move moves.
@@ -169,11 +227,13 @@ export function moveConditionProblem(
         conditions.length > MAX_MOVE_CONDITIONS ||
         new Set(
           conditions.map((c) =>
-            c.kind === 'linkedIn'
-              ? `${c.relationId}:${c.otherwise}`
+            c.kind === 'linkedIn' || c.kind === 'linkedHereIn'
+              ? `${c.kind === 'linkedIn' ? '' : 'here:'}${c.relationId}:${c.otherwise}`
               : c.kind === 'linesIn'
                 ? `${c.relationId}:${c.fieldId}`
-                : c.kind,
+                : c.kind === 'countedInFull'
+                  ? c.measureId
+                  : c.kind,
           ),
         ).size !== conditions.length
       )
@@ -281,6 +341,9 @@ export function compiledMoveConditions(
   revision: unknown,
   machine: { readonly entity: { readonly targetId: string } },
   transition: { readonly conditions?: unknown },
+  /** FACTS-1: the package before the compiler lowers it, for the facts that
+   * read its counts and read models; the older ones keep their source. */
+  original: unknown = revision,
 ): CompiledMoveCondition[] | undefined {
   const conditions = conditionsOf(transition as Json).filter(
     (condition) => !doneByOwnStep(revision, transition, condition),
@@ -288,7 +351,9 @@ export function compiledMoveConditions(
   if (!conditions.length) return undefined;
   return conditions.flatMap((c) => {
     const compiled = RECORD_FACTS[c.kind].compile(
-      revision,
+      c.kind === 'linkedHereIn' || c.kind === 'countedInFull'
+        ? original
+        : revision,
       machine.entity.targetId,
       c as never,
     );
@@ -384,6 +449,48 @@ export const MOVE_CONDITION_SENTENCES = Object.freeze({
     many === 1 || many === null
       ? `Someone is still clocked in on ${subject}.`
       : `${String(many)} people are still clocked in on ${subject}.`,
+  /** FACTS-1: the records that link here and are in another state. `seen` is
+   * null for a person who may not read them: then nothing about them is told. */
+  linkedHere: (
+    subject: string,
+    linkedType: string,
+    wanted: readonly string[],
+    seen:
+      | readonly { readonly title: string | null; readonly state: string }[]
+      | null,
+    more: number,
+  ) =>
+    seen === null
+      ? `${subject} waits for something you cannot see.`
+      : seen.length === 0
+        ? `No ${linkedType} record links to ${subject} yet, and one that is ${either(wanted)} has to.`
+        : `${seen.map((one) => `${linkedType} ${one.title ?? 'without a name'} is ${one.state}`).join(', ')}${more ? `, and ${String(more)} more` : ''}. Every ${linkedType} record that links to ${subject} must be ${either(wanted)}.`,
+  /** FACTS-1: the lines on which something is left to count. */
+  counted: (
+    subject: string,
+    countedBy: string,
+    lines: readonly {
+      readonly number: string;
+      readonly remaining: string;
+      readonly unit: string;
+    }[],
+  ) =>
+    `${subject} is not counted in full by ${countedBy}: ${lines
+      .slice(0, 5)
+      .map((one) => `line ${one.number} has ${one.remaining} ${one.unit} left`)
+      .join(', ')}${lines.length > 5 ? ', and more' : ''}.`,
+  /** Nothing to count at all is not "in full". */
+  countedNone: (subject: string, countedBy: string) =>
+    `${subject} has no line that ${countedBy} could count.`,
+  /** What remains is read with the person's own rights, so without them it is
+   * not known, and not known is never "nothing left". */
+  countUnknown: (subject: string, may: boolean) =>
+    may
+      ? `Whether everything on ${subject} is counted could not be worked out: a line has no quantity or no unit.`
+      : `You may not see everything that decides whether ${subject} is counted in full. Ask somebody who may.`,
+  /** FACTS-1: somebody holds what the fact is about at this very moment. */
+  busy: (subject: string) =>
+    `Something that belongs to ${subject} is being changed by somebody else at this moment. Nothing was changed. Try again.`,
   refused: (move: string, fact: string) =>
     `${move} is not possible now. ${fact} Nothing was changed.`,
   warned: (fact: string) => `${fact} You can still confirm.`,

@@ -168,6 +168,9 @@ interface Type {
   readonly name: (stateId: string) => string;
 }
 
+/** FACTS-1: the same link, asked from the record it points to. */
+const waitsHere = (relationId: string) => `here:${relationId}`;
+
 function typeOf(revision: unknown, machine: Json): Type {
   const entityId = target(machine.entity);
   const operations = rows(revision, 'operations').filter(live);
@@ -188,6 +191,8 @@ function typeOf(revision: unknown, machine: Json): Type {
     ) ?? [])
       if (c.kind === 'linkedIn' && c.otherwise === 'refuse')
         add(c.relationId, { states: c.stateIds, guard: false });
+      else if (c.kind === 'linkedHereIn' && c.otherwise === 'refuse')
+        add(waitsHere(c.relationId), { states: c.stateIds, guard: false });
     for (const rule of rows(revision, 'formulaRules')) {
       if (
         !live(rule) ||
@@ -282,6 +287,8 @@ export function mutualWaitProblem(
           target(r.targetEntity) === a.entityId,
       )
       .map((r) => String(r.relationId));
+    if (b.moves.some((m) => m.waits.has(waitsHere(link))))
+      back.push(waitsHere(link));
     if (
       !a.moves.some((m) => m.waits.has(link)) &&
       !b.moves.some((m) => back.some((r) => m.waits.has(r)))
