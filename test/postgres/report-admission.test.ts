@@ -257,6 +257,93 @@ test('release admission refuses an analysed report or a named measure whose rele
   );
 });
 
+// TOTALS-SHOWN-1: the repository's own check, apart from the compiler's.
+test('release admission refuses a shown total below its reader rung, and the rung without a shown total', async (t) => {
+  const { SHOWN_TOTAL_SURFACE_READER } =
+    await import('../../packages/canonical-model/src/constants.js');
+  const ORDER = 'northstar.app:entity.custom_order';
+  const orders = (showOn: readonly string[]) =>
+    compileReportFixture([
+      {
+        kind: 'changeSet',
+        patches: [
+          {
+            kind: 'addRecordType',
+            label: 'Order',
+            companyOwnership: 'entityOwned',
+            fields: [{ label: 'Name', type: 'text', required: true }],
+          },
+          {
+            kind: 'addLineTable',
+            entity: ORDER,
+            label: 'Lines',
+            fields: [
+              { label: 'What', type: 'text', required: true },
+              { label: 'Hours', type: 'decimal', scale: 2, required: true },
+            ],
+          },
+          {
+            kind: 'addDerivedValue',
+            schemaVersion: 'v6',
+            entity: ORDER,
+            value: {
+              kind: 'total',
+              label: 'All hours',
+              relationId: 'northstar.app:relation.custom_order_lines_parent',
+              aggregandFieldId: 'northstar.app:field.custom_order_lines_hours',
+              showOn,
+            },
+          },
+        ],
+      } as unknown as CustomizationPatch,
+    ]);
+  const context = await contextFor(requestEntry(), 'session-a');
+  const pool = new pg.Pool();
+  t.after(() => pool.end());
+  t.mock.method(pool, 'connect', () => {
+    throw new Error('A disagreeing candidate reached the staging transaction');
+  });
+  for (const [showOn, floor, reason] of [
+    [['page'], SHOWN_TOTAL_SURFACE_READER - 1, 'a total on the page'],
+    [['list'], SHOWN_TOTAL_SURFACE_READER - 1, 'a total in the list'],
+    [[], SHOWN_TOTAL_SURFACE_READER, 'the rung with no total shown'],
+  ] as const) {
+    const { compiled, normalizedDefinitionBytes: bytes } = await orders(showOn);
+    const repository = new PostgresImmutableReleaseRepository(pool);
+    t.mock.method(repository, 'getAppPackageRevision', async () => ({
+      ...revisionCommand(context, revisionA, bytes),
+      createdAt: '2026-12-23T00:00:00.000Z',
+    }));
+    const stage = (compiledRelease: CompileSuccess) =>
+      repository.stageTenantReleaseCandidate(context, {
+        appPackageRevisionId: revisionA,
+        compiledRelease,
+        createdBy: context.principalId,
+        environmentId: context.environmentId,
+        releaseId: releaseA,
+        tenantId: context.tenantId,
+      });
+    // As compiled, nothing before the staging transaction refuses it.
+    await assert.rejects(
+      stage(compiled),
+      /reached the staging transaction/u,
+      reason,
+    );
+    await assert.rejects(
+      stage(
+        rewriteProjectionPayload(
+          compiled,
+          PROJECTION_FAMILY_IDS.surfaceManifest,
+          () => {},
+          floor,
+        ),
+      ),
+      { code: 'SHOWN_TOTAL_READER_MISMATCH' },
+      reason,
+    );
+  }
+});
+
 function rewriteProjectionPayload(
   compiled: CompileSuccess,
   familyId: string,

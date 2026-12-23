@@ -100,14 +100,19 @@ export function logicalSuffix(
     : '(no listed currency)';
 }
 
-type Measured = CompiledLogicalField | 'number';
+/** What a figure counts in. `unknown`: it cannot be told, so nothing is said. */
+type Measured = CompiledLogicalField | 'number' | 'unknown';
+interface PinnedRollup {
+  readonly fieldId: string;
+  readonly operator?: string;
+  readonly source?: string;
+  readonly aggregandFieldId?: string;
+  /** ROLLUPS-S1: the total this one adds, in place of `aggregandFieldId`. */
+  readonly aggregandTotal?: PinnedRollup;
+}
 /** The totals of one pinned query, as far as their measure depends on them. */
 export interface PinnedTotals {
-  readonly rollups?: readonly {
-    readonly fieldId: string;
-    readonly operator?: string;
-    readonly aggregandFieldId?: string;
-  }[];
+  readonly rollups?: readonly PinnedRollup[];
   readonly derivedTotals?: readonly {
     readonly fieldId: string;
     readonly expression: DerivedTerm;
@@ -117,23 +122,41 @@ export interface PinnedTotals {
 /**
  * TOTALS-SHOWN-1: what each total, or formula over totals, is measured in: the
  * currency or unit of the values it adds up, as each of them reads on its own
- * page. A count, a ratio and anything else without one measure is a number;
- * a currency is never guessed.
+ * page, through every total between them. A count, clocked time and a ratio
+ * are numbers. A currency is never guessed: where the measure of one value
+ * cannot be told, neither can that of anything worked out from it.
+ *
+ * `measureOf` answers for a stored field: its logical kind, `number` for a
+ * plain one, or undefined when this release does not say.
  */
 export function measuresOfTotals(
   queries: readonly PinnedTotals[],
-  logicalOf: (fieldId: string) => CompiledLogicalField | undefined,
+  measureOf: (fieldId: string) => CompiledLogicalField | 'number' | undefined,
 ): ReadonlyMap<string, Measured> {
   const found = new Map<string, Measured>();
   const of = (id: string): Measured => {
-    const logical = found.get(id) ?? logicalOf(id);
-    return typeof logical === 'object' &&
-      (logical.logicalType === 'money' || logical.logicalType === 'quantity')
-      ? logical
+    const measure = found.get(id) ?? measureOf(id) ?? 'unknown';
+    return typeof measure === 'string' ||
+      measure.logicalType === 'money' ||
+      measure.logicalType === 'quantity'
+      ? measure
       : 'number';
   };
-  const either = (left: DerivedTerm, right: DerivedTerm): Measured => {
-    const [a, b] = [term(left), term(right)];
+  const ofRollup = (total: PinnedRollup): Measured => {
+    if (total.operator === 'count' || total.source === 'timeEntries')
+      return 'number';
+    if (!total.aggregandTotal)
+      return total.aggregandFieldId ? of(total.aggregandFieldId) : 'unknown';
+    const inner = ofRollup(total.aggregandTotal);
+    // The inner amount reads a stored currency on ITS record, not on this one.
+    return typeof inner === 'object' &&
+      inner.logicalType === 'money' &&
+      inner.currency?.kind !== 'fixed'
+      ? 'unknown'
+      : inner;
+  };
+  const either = (a: Measured, b: Measured): Measured => {
+    if (a === 'unknown' || b === 'unknown') return 'unknown';
     if (a === 'number') return b;
     return b !== 'number' && b.logicalType === 'money' ? b : a;
   };
@@ -144,13 +167,18 @@ export function measuresOfTotals(
       case 'round':
         return term(value.operand);
       case 'conditional':
-        return either(value.then, value.else);
+        return either(term(value.then), term(value.else));
       case 'least':
       case 'greatest':
-        return either(value.left, value.right);
+        return either(term(value.left), term(value.right));
       case 'arithmetic': {
-        if (value.operator !== 'divide') return either(value.left, value.right);
         const [left, right] = [term(value.left), term(value.right)];
+        if (
+          value.operator !== 'divide' ||
+          left === 'unknown' ||
+          right === 'unknown'
+        )
+          return either(left, right);
         // Money by a quantity is a price; like by like is a plain number.
         return right === 'number' ||
           (left !== 'number' && left.logicalType !== right.logicalType)
@@ -162,13 +190,7 @@ export function measuresOfTotals(
     }
   };
   for (const { rollups = [], derivedTotals = [] } of queries) {
-    for (const total of rollups)
-      found.set(
-        total.fieldId,
-        total.operator === 'count' || !total.aggregandFieldId
-          ? 'number'
-          : of(total.aggregandFieldId),
-      );
+    for (const total of rollups) found.set(total.fieldId, ofRollup(total));
     // In evaluation order: each reads the ones before it.
     for (const total of derivedTotals)
       found.set(total.fieldId, term(total.expression));
@@ -190,10 +212,13 @@ function totalMeasure(
     // from a partial view (a preview) has none and shows plain values.
     const payload = view.projections.query?.payload as unknown as
       { readonly queries?: readonly PinnedTotals[] } | undefined;
-    measures = measuresOfTotals(
-      payload?.queries ?? [],
-      (id) => presentedField(view, id)?.logical,
-    );
+    measures = measuresOfTotals(payload?.queries ?? [], (id) => {
+      const field = presentedField(view, id);
+      // Money whose currency the page does not know is not a plain number.
+      return field?.kind === 'moneyFieldType'
+        ? field.logical
+        : field && (field.logical ?? 'number');
+    });
     totalMeasures.set(view, measures);
   }
   return measures.get(fieldId);
@@ -206,7 +231,7 @@ export function totalText(
   record: { readonly values: Readonly<Record<string, unknown>> },
 ): string {
   // A plain number stays as it was worked out ("0.0" hours).
-  if (measure === 'number') return value;
+  if (typeof measure === 'string') return value;
   // The rows added up read their currency on this record, their header.
   const suffix = logicalSuffix(measure, record, record);
   const shown =

@@ -127,6 +127,78 @@
           "expected": "showOn"
         }
       ]
+    },
+    {
+      "name": "totals-shown-total-of-totals",
+      "claim": "A percent over a total of totals is a number: were the inner total's currency not followed, half would read as fifty dollars and the amount itself would lose its currency.",
+      "file": "apps/web/src/field-value-format.ts",
+      "original": "    const inner = ofRollup(total.aggregandTotal);\n",
+      "replacement": "    const inner: Measured = 'number';\n",
+      "test": {
+        "files": ["test/unit/totals-shown.test.ts"],
+        "namePattern": "^compiled: a total of totals keeps its currency, and a share, a percent and a count have none$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/totals-shown.test.ts",
+          "name": "compiled: a total of totals keeps its currency, and a share, a percent and a count have none",
+          "expected": "12,345\\.00 CAD"
+        }
+      ]
+    },
+    {
+      "name": "totals-shown-measure-unknown",
+      "claim": "Where the measure of one value cannot be told, a figure worked out from it names no currency instead of a guessed one.",
+      "file": "apps/web/src/field-value-format.ts",
+      "original": "?? measureOf(id) ?? 'unknown'",
+      "replacement": "?? measureOf(id) ?? 'number'",
+      "test": {
+        "files": ["test/unit/totals-shown.test.ts"],
+        "namePattern": "^where one value’s measure cannot be told, nothing worked out from it names a currency$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/totals-shown.test.ts",
+          "name": "where one value’s measure cannot be told, nothing worked out from it names a currency",
+          "expected": "50\\.00 CAD"
+        }
+      ]
+    },
+    {
+      "name": "totals-shown-place-lost",
+      "claim": "The approver reads which place a later change takes away: without it a total leaves the list and the text only says that it stands on the page.",
+      "file": "packages/customization/src/render.ts",
+      "original": "...(oldLists.length && !lists.length ? ['in the list'] : []),",
+      "replacement": "...(oldLists.length && !lists.length ? [] : []),",
+      "test": {
+        "files": ["test/unit/totals-shown.test.ts"],
+        "namePattern": "^the approver reads which place a total loses, on the page or in the list$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/totals-shown.test.ts",
+          "name": "the approver reads which place a total loses, on the page or in the list",
+          "expected": "no longer in the list"
+        }
+      ]
+    },
+    {
+      "name": "totals-shown-release-floor",
+      "claim": "The release repository itself refuses a release that shows a total and claims a reader below it, whatever the compiler said.",
+      "file": "packages/postgres-provider/src/release-repository.ts",
+      "original": "      ? surfaceFloor < SHOWN_TOTAL_SURFACE_READER\n",
+      "replacement": "      ? surfaceFloor < 0\n",
+      "test": {
+        "files": ["test/postgres/report-admission.test.ts"],
+        "namePattern": "^release admission refuses a shown total below its reader rung, and the rung without a shown total$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/report-admission.test.ts",
+          "name": "release admission refuses a shown total below its reader rung, and the rung without a shown total",
+          "expected": "SHOWN_TOTAL_READER_MISMATCH"
+        }
+      ]
     }
   ]
 }

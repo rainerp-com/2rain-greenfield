@@ -35,11 +35,17 @@ import {
 } from '../../packages/customization/src/layout-revision.js';
 import { renderCustomizeScreen } from '../../apps/web/src/customize-screen.js';
 import {
+  displayFieldValue,
   measuresOfTotals,
   totalText,
 } from '../../apps/web/src/field-value-format.js';
 import { readListTotals } from '../../apps/web/src/surface-runtime.js';
 import { withListTotals } from '../../apps/web/src/component-registry.js';
+import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
+import {
+  AuthenticatedRequestRuntimeEntryAdapter,
+  type RequestRuntimeView,
+} from '../../packages/runtime/src/request-runtime-view.js';
 import { SemanticQueryPolicyDeniedError } from '../../packages/runtime/src/semantic-query-gateway.js';
 import {
   chainPatchedAuthored,
@@ -47,12 +53,19 @@ import {
   FREIGHT,
   LINE_AMOUNT,
 } from '../helpers/derived-chains-fixture.js';
+import { ratioDraft } from '../../packages/customization/src/ratio-draft.js';
 import {
   basePatches,
+  compileWorkOrders,
   LINK,
   o,
   ORDER,
+  v,
+  VISIT,
+  workOrderAuthored,
 } from '../helpers/filtered-aggregates-fixture.js';
+import { projectionPayload } from '../compiler/helpers.js';
+import { m, MATERIALS_PARENT } from '../helpers/rollups-nested-fixture.js';
 import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import {
   type Authored,
@@ -229,6 +242,37 @@ test('a live total shown nowhere is placed without being made again, to the same
   );
 });
 
+test('the approver reads which place a total loses, on the page or in the list', () => {
+  const shown = applied(base, total(BOTH));
+  const without = (change: (authored: Row) => void) => {
+    const copy = structuredClone(shown);
+    change(copy);
+    normalizeApplicationPackage(copy as never);
+    return words(shown, copy);
+  };
+  const offPage = (authored: Row) => {
+    pageOf(authored).fields.pop();
+    delete pageOf(authored).children[0].totals;
+  };
+  const offList = (authored: Row) => void listOf(authored).columns.pop();
+  assert.match(
+    without(offList),
+    /“Order total” stands on the “[^”]+” page, under “Lines”\. It is no longer in the list\./u,
+  );
+  assert.match(
+    without(offPage),
+    /“Order total” stands in the “[^”]+” list[^.]+\. It is no longer on the page\./u,
+  );
+  assert.match(
+    without((authored) => {
+      offPage(authored);
+      offList(authored);
+    }),
+    /“Order total” is shown on no page and in no list any more/u,
+  );
+  assert.doesNotMatch(words(base, shown), /no longer/u);
+});
+
 test('the form and the assistant’s tool input make the same change', async () => {
   const targets = customizationTargets(normalizeApplicationPackage(base));
   let drafted: unknown;
@@ -400,6 +444,225 @@ test('money reads in the record’s own currency, a formula in the currency of i
   assert.equal(shown('each', '925.00', 'CAD'), '925.00 CAD');
   assert.equal(shown('lines', '2', 'CAD'), '2');
   assert.equal(shown('share', '0.50', 'CAD'), '0.50');
+});
+
+/** Runs over an issued view of a compiled design, as a page or a list does. */
+async function overCompiled(
+  compiled: CompileResult,
+  body: (view: RequestRuntimeView) => void,
+) {
+  assert.ok(compiled.status === 'compiled', JSON.stringify(compiled));
+  const identity = {
+    tenantId: 'c1000000-0000-4000-8000-000000000001',
+    environmentId: 'c2000000-0000-4000-8000-000000000002',
+    principalId: 'c3000000-0000-4000-8000-000000000003',
+  };
+  const of = (familyId: string) => ({
+    ...compiled.bundle.releaseManifest.projections.find(
+      (reference) => reference.familyId === familyId,
+    ),
+    payload: projectionPayload(compiled, familyId),
+  });
+  await new AuthenticatedRequestRuntimeEntryAdapter(
+    new AuthenticatedRequestEntryAdapter(() => Promise.resolve(identity)),
+    {
+      load: () =>
+        Promise.resolve({
+          ...identity,
+          pointer: { fence: 1, pointerId: 'test-pointer' },
+          projections: {
+            agent: of(PROJECTION_FAMILY_IDS.agentDiscovery),
+            catalog: of(PROJECTION_FAMILY_IDS.semanticModel),
+            operation: of(PROJECTION_FAMILY_IDS.operationCatalog),
+            query: of(PROJECTION_FAMILY_IDS.queryCatalog),
+            surface: of(PROJECTION_FAMILY_IDS.surfaceManifest),
+          },
+          release: {
+            contentHash: compiled.releaseRoot,
+            releaseId: 'test-release',
+          },
+        } as never),
+    },
+    {
+      authorize: () => Promise.reject(new Error('no right is asked for here')),
+      readCurrentVersion: () =>
+        Promise.resolve({ policyVersion: 'test-policy' }),
+    },
+  ).run({ headers: {} }, (view) => Promise.resolve(body(view)));
+}
+
+test('compiled: a total of totals keeps its currency, and a share, a percent and a count have none', async () => {
+  // Work orders, the visits and expenses that link to them, and each visit's
+  // materials.
+  const money = (label: string, code: string) => ({
+    label,
+    type: 'money',
+    currency: { kind: 'fixed', code },
+    required: true,
+  });
+  const add = (entity: string, value: Row) => ({
+    kind: 'addDerivedValue',
+    schemaVersion: 'v6',
+    entity,
+    value: { showOn: ['page', 'list'], ...value },
+  });
+  const sum = (entity: string, label: string, relationId: string, id: string) =>
+    add(entity, { kind: 'total', label, relationId, aggregandFieldId: id });
+  const EXPENSE = 'northstar.app:entity.custom_expense';
+  const patches = [
+    {
+      kind: 'addRecordType',
+      label: 'Expense',
+      companyOwnership: 'entityOwned',
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        money('Fee', 'CAD'),
+      ],
+    },
+    { kind: 'addLink', entity: EXPENSE, label: 'Work order', target: ORDER },
+    {
+      kind: 'addLineTable',
+      entity: VISIT,
+      label: 'Lines',
+      fields: [
+        { label: 'Item', type: 'text', required: true },
+        money('Cost', 'CAD'),
+        money('Duty', 'USD'),
+      ],
+    },
+    sum(VISIT, 'Material cost', MATERIALS_PARENT, m('cost')),
+    sum(VISIT, 'Duties', MATERIALS_PARENT, m('duty')),
+    add(VISIT, {
+      kind: 'total',
+      label: 'Items',
+      relationId: MATERIALS_PARENT,
+      operator: 'count',
+    }),
+    sum(ORDER, 'All material', LINK, v('material_cost')),
+    sum(ORDER, 'All duties', LINK, v('duties')),
+    sum(ORDER, 'All items', LINK, v('items')),
+    sum(
+      ORDER,
+      'Fees',
+      'northstar.app:relation.custom_expense_work_order',
+      'northstar.app:field.custom_expense_fee',
+    ),
+  ];
+  const built = workOrderAuthored({ aggregates: false, patches });
+  const target = customizationTargets(
+    normalizeApplicationPackage(built),
+  ).validationTargets!.find(({ entityId }) => entityId === ORDER)!;
+  // As the form "Divide one value by another" drafts them.
+  const ratio = (label: string, over: [string, string], percent: boolean) =>
+    ratioDraft(target, {
+      label,
+      numerator: o(over[0]),
+      denominator: o(over[1]),
+      places: '2',
+      percent,
+      showOn: ['page', 'list'],
+    });
+  const value = (label: string) => ({ kind: 'value', label });
+  const plus = (label: string, left: string, right: string) =>
+    add(ORDER, {
+      kind: 'derivedTotal',
+      label,
+      scale: 2,
+      expression: {
+        kind: 'arithmetic',
+        operator: 'add',
+        left: value(left),
+        right: value(right),
+      },
+    });
+  const design = applied(
+    built,
+    ratio('Fee share', ['fees', 'all_material'], false),
+    ratio('Fee percent', ['fees', 'all_material'], true),
+    ratio('Per item', ['all_material', 'all_items'], false),
+    plus('Fees and material', 'Fees', 'All material'),
+  );
+  await overCompiled(compileWorkOrders(design), (view) => {
+    const shown = (fieldId: string, figure: string) =>
+      displayFieldValue(
+        view,
+        { recordId: 'r', values: { [fieldId]: figure } } as never,
+        fieldId,
+        figure,
+      );
+    for (const [fieldId, figure, text] of [
+      [v('material_cost'), '12345.00', '12,345.00 CAD'],
+      [o('all_material'), '12345.00', '12,345.00 CAD'],
+      [o('all_duties'), '12345.00', '12,345.00 USD'],
+      [o('all_items'), '7', '7'],
+      [o('fees'), '6172.50', '6,172.50 CAD'],
+      [o('fee_share'), '0.50', '0.50'],
+      [o('fee_percent'), '50.00', '50.00'],
+      [o('per_item'), '1763.57', '1,763.57 CAD'],
+      [o('fees_and_material'), '18517.50', '18,517.50 CAD'],
+    ] as const)
+      assert.equal(shown(fieldId, figure), text, fieldId);
+  });
+
+  // Two currencies are never worked into one figure, by form or by change.
+  assert.throws(
+    () => ratio('Mixed', ['all_duties', 'all_material'], false),
+    /same currency/u,
+  );
+  const mixed = applyCustomizationPatches(design, [
+    CustomizationPatchSchema.parse(plus('Mixed', 'All duties', 'All material')),
+  ]);
+  assert.notEqual(
+    mixed.status === 'applied'
+      ? compileWorkOrders(mixed.authored as Row).status
+      : 'refused',
+    'compiled',
+  );
+});
+
+test('where one value’s measure cannot be told, nothing worked out from it names a currency', () => {
+  const cad = {
+    logicalType: 'money',
+    currency: { kind: 'fixed', currencyCode: 'CAD' },
+  };
+  const stored = {
+    logicalType: 'money',
+    currency: { kind: 'stored', fieldId: 'currency', codes: ['CAD', 'USD'] },
+  };
+  const field = (fieldId: string) => ({ kind: 'field', fieldId }) as const;
+  const measures = measuresOfTotals(
+    [
+      {
+        rollups: [
+          { fieldId: 'fees', aggregandFieldId: 'fee' },
+          { fieldId: 'dark', aggregandFieldId: 'on no page' },
+          {
+            fieldId: 'theirs',
+            aggregandTotal: { fieldId: 'inner', aggregandFieldId: 'amount' },
+          },
+        ],
+        derivedTotals: [
+          {
+            fieldId: 'share',
+            expression: {
+              kind: 'arithmetic',
+              operator: 'divide',
+              left: field('fees'),
+              right: field('dark'),
+              scale: 2,
+            },
+          },
+        ],
+      },
+    ],
+    (id) =>
+      ({ fee: cad as never, amount: stored as never, currency: 'number' })[id],
+  );
+  const shown = (id: string) =>
+    totalText(measures.get(id)!, '50.00', { values: { currency: 'USD' } });
+  assert.equal(shown('fees'), '50.00 CAD');
+  for (const id of ['dark', 'theirs', 'share'])
+    assert.equal(shown(id), '50.00', id);
 });
 
 test('a list cannot show another type’s total, a line’s value, or more rows than it reads', () => {
