@@ -1,6 +1,6 @@
 # EARLY-OUT-1 — a unit picked up before the agreed start is billed without waiting for it to come back
 
-Status: STOP (review round 2 is answered; the last gates are running)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/EARLY-OUT-1` from `packet/BATCH-256` with `packet/RATE-START-1` 48c013864, and since round 2 `packet/BATCH-258` 18f22d472 merged (its later tip, with UNIT-EXCHANGE-1, is for the join). Review round 3: ACCEPT at d7f9cfcad; since then only controls, 258's test repairs and this record. For batch 259. Money: Critical. No migration, permission, grant, Customize change kind, AI exception or dependency. Surface reader 165; shards 266 and 267 (273 to 275 in the lane).
 
@@ -61,7 +61,7 @@ Branch `packet/EARLY-OUT-1` from `packet/BATCH-256` with `packet/RATE-START-1` 4
 
 ## Controls (`test/evidence/EARLY-OUT-1.expected-red.json`, 21)
 `eo1-hour-before-start-charged`, `eo2-start-not-moved`, `eo2-refusals-left-out`, `eo3-old-rule-clamped`, `eo4-no-choice-becomes-a-choice`, `eo5-moved-months-priced-anew`, `eo6-old-reader-admits`, `eo7-approver-not-told`, `eo8-rule-remade-with-other-start`, `eo9-start-not-kept-with-line`, `eo10-line-silent`, `eo11-only-the-first-start-carried`, `eo12-agreed-start-edited-prices-anew`, `eo13-billed-period-loses-its-checkpoint`, `eo14-two-prices-guessed`, `eo15-early-hours-untold`. New: `eo16-new-month-at-old-price` (B1), `eo17-carried-price-not-applied-yet` (B2), `eo18-reached-line-without-its-start` (shows a refusal said aloud, "counted it from another start", not billing that stops in silence), `eo19-too-much-from-other-start`, `eo20-hours-said-not-billable`.
-@@CONTROLS@@
+All 21 red and restored in the sandbox at b1640731f, whose code is this one's; `eo12` has a new text (the start is gathered elsewhere now). Red and restored after the join too: all 11 of RATE-START-1, all 21 of BILL-AT-CAP-1 and `bs1-hours-not-warned`.
 
 ## Gates (round 2, joined with BATCH-258; Node 22.22.2, sandbox PostgreSQL 16)
 - PostgreSQL, 67 files, 350 passed, 0 failed: `early-out-earlier` 5 (new), `early-out-moves`, `early-out`, `booked-stages*`, `bill-at-cap*`, `ready-to-bill*`, `rate-*`, every `billing-*`, `charge-so-far*`, `generate-pool`, `pool-of-one`, `customer-price-form`, `time-billing*`, `rated-sources`, `builder-line-billing`, `rental-invoice-journey`, `staff-stored-charge`, `engine-role-binding`, `build-eval-rate-plans`, `narrow-screens-charges`, `booking-times`, `booking-slot-tracked`, `-ui-tasks`, `owner-clicks-rental`, `-rate-card`, `-bill-at-cap`, `-booked-stages`, `three-in-one-rental`, `-rates`, `-long-rates`, `-together`, `-money-in`. After they started, one comment moved and 258's test repairs came in.
