@@ -634,7 +634,11 @@ test(
       await t.test(
         'said to a person who may not see the amount, and before a later stage',
         async () => {
-          const said = (from: 'contracted' | 'cancelled', to: string) =>
+          const said = (
+            from: 'quote' | 'approved' | 'contracted' | 'cancelled',
+            to: string,
+            reason?: string,
+          ) =>
             f.app.runtime.entry.run({}, (view) => {
               // As another design would: Cancelled leads on to a stage Filed.
               const operation = structuredClone(
@@ -666,7 +670,17 @@ test(
                 } as never,
                 {
                   quoteFor: () => id(`query.${visit}_get`),
-                  read: () => Promise.resolve({ status: 'withheld' }),
+                  read: (_, { records: [row] }) =>
+                    Promise.resolve(
+                      reason === undefined
+                        ? { status: 'withheld' }
+                        : ({
+                            status: 'read',
+                            cells: {
+                              [row!.recordId]: { status: 'refused', reason },
+                            },
+                          } as never),
+                    ),
                 },
                 {
                   entityId: id('entity.' + visit),
@@ -690,6 +704,17 @@ test(
             'contracted: nothing',
           );
           assert.equal(await said('cancelled', 'file'), 'cancelled: nothing');
+          // A quote or an approved record could still have come to be billed.
+          for (const from of ['quote', 'approved'] as const) {
+            assert.equal(
+              await said(from, 'cancel_' + from),
+              `${from}: Whether everything is billed is not shown to you. After this nothing more can be billed for this record. You can still confirm.`,
+            );
+            assert.equal(
+              await said(from, 'cancel_' + from, 'Its hours differ.'),
+              `${from}: What is not billed yet could not be worked out: Its hours differ. After this nothing more can be billed for this record. You can still confirm.`,
+            );
+          }
         },
       );
 

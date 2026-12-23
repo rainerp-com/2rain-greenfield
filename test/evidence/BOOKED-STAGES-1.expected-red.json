@@ -529,7 +529,7 @@
     },
     {
       "name": "bs1-cancelled-unbilled-untold",
-      "claim": "Cancelling a record with time not billed says that it can no longer be billed (silent harm: used time lost by one press).",
+      "claim": "Cancelling a contracted record with an amount not billed tells the person to generate and issue it first, never that this can wait until after (silent harm: used time lost by following the advice).",
       "file": "apps/web/src/move-unbilled-warning.ts",
       "original": "    ? 'Generate charges first and issue the invoice.'",
       "replacement": "    ? 'Generate charges first, or after this.'",

@@ -10,6 +10,9 @@ import { wayToEdit } from '../../../packages/runtime/src/way-to-edit.js';
 const NOTHING_MORE =
   'After this nothing more can be billed for this record: not time that falls due later, and not a draft invoice that is not issued yet.';
 
+/** The same for a record not billed where it stands (a quote cancelled). */
+const BILLING_ENDS = 'After this nothing more can be billed for this record.';
+
 /**
  * BOOKED-STAGES-1: what a person reads when they confirm a move that ends the
  * billing of a record: one after which no action leaves (Close, Cancel), or
@@ -92,7 +95,16 @@ export async function moveUnbilledWarning(
   if (!read)
     return `Whether everything is billed could not be shown. Check the charges before you go on.${lost ? ' ' + NOTHING_MORE : ''}`;
   const charge = read.status === 'read' ? read.cells[recordId] : undefined;
-  if (!charge) return lost ? said('') : undefined;
+  // Not billed where it stands, but it still could have come to such a stage.
+  const over = !lost && after?.deadEnd === true;
+  if (!charge)
+    return lost
+      ? said('')
+      : over
+        ? said(
+            `Whether everything is billed is not shown to you. ${BILLING_ENDS}`,
+          )
+        : undefined;
   if (charge.status === 'refused') {
     const editable = (state: string) =>
       wayToEdit(view, entityId, { [effect.stateFieldId]: state });
@@ -101,7 +113,7 @@ export async function moveUnbilledWarning(
       editable(effect.toStateId)?.length === 0 &&
       editable(effect.fromStateId)?.length !== 0;
     return said(
-      `What is not billed yet could not be worked out: ${charge.reason}${locked ? ' After this the record can no longer be changed; if it has to be changed to be billed, do that first.' : ''}`,
+      `What is not billed yet could not be worked out: ${charge.reason}${over ? ' ' + BILLING_ENDS : ''}${locked ? ' After this the record can no longer be changed; if it has to be changed to be billed, do that first.' : ''}`,
     );
   }
   if (/^0(?:\.0+)?$/u.test(charge.unbilled) || charge.unbilled.startsWith('-'))
