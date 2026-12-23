@@ -114,8 +114,8 @@
       "name": "totals-kept-posted-stage-seen",
       "claim": "A posted document’s stage is moved without the parent lock a stage total needs: the move its posting declares is seen, and the total by stage refused.",
       "file": "packages/canonical-model/src/filtered-aggregates.ts",
-      "original": "        postedStateField(operation) === machine.stateField.fieldId),",
-      "replacement": "        postedStateField(operation) === null),",
+      "original": "      postedStateField(operation) === machine.stateField.fieldId,",
+      "replacement": "      postedStateField(operation) === null,",
       "test": {
         "files": ["test/unit/totals-kept.test.ts"],
         "namePattern": "^TOTALS\\-KEPT\\-1: a receipt’s stage is moved by its posting, so a total by stage is refused in words$"

@@ -613,16 +613,22 @@ export function aggregateStageField(
   const moves = new Set(
     machine.transitions.map((transition) => transition.transitionId),
   );
-  const mover = revision.operations.find(
+  const declared = revision.operations.find(
     (operation) =>
       operation.lifecycle === 'active' &&
       operation.effect.kind === 'registeredCapabilityEffect' &&
-      ((operation.effect.transitions ?? []).some((transition) =>
+      (operation.effect.transitions ?? []).some((transition) =>
         moves.has(transition.targetId),
-      ) ||
-        // TOTALS-KEPT-1: the one move a posted document declares.
-        postedStateField(operation) === machine.stateField.fieldId),
+      ),
   );
+  // TOTALS-KEPT-1: the one move a posted document declares.
+  const poster = revision.operations.find(
+    (operation) =>
+      operation.lifecycle === 'active' &&
+      operation.effect.kind === 'registeredCapabilityEffect' &&
+      postedStateField(operation) === machine.stateField.fieldId,
+  );
+  const mover = declared ?? poster;
   const entity = revision.entities.find(
     (entry) => entry.entityId === childEntityId,
   );
@@ -636,11 +642,7 @@ export function aggregateStageField(
     ...(mover && mover.effect.kind === 'registeredCapabilityEffect'
       ? { movedBy: mover.effect.capability.targetId }
       : {}),
-    ...(mover && postedStateField(mover) === machine.stateField.fieldId
-      ? {
-          postedBy: operationWords(mover),
-        }
-      : {}),
+    ...(poster ? { postedBy: operationWords(poster) } : {}),
   });
 }
 
