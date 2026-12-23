@@ -26,6 +26,11 @@ import {
   staffLineReferenceTargets,
 } from '../../packages/customization/src/index.js';
 import {
+  plainRefusalSentence,
+  STOCK_HELD,
+} from '../../apps/web/src/plain-refusals.js';
+import { InventoryPostingError } from '../../packages/postgres-provider/src/inventory-posting-error.js';
+import {
   offerNotice,
   purposeWords,
   readOrderFor,
@@ -405,4 +410,16 @@ test('PART-FOR-JOB-1: the words say what is hidden, late, free or gone', () => {
   );
   assert.equal(readOrderFor('x~not-a-record'), null);
   assert.equal(readOrderFor(null), null);
+  // Taking what is held is refused in words, a full shelf otherwise is not.
+  const held = (message: string) =>
+    plainRefusalSentence(
+      new InventoryPostingError('FULFILLMENT_RESERVATION_SHORTAGE', message),
+    );
+  assert.equal(
+    held(
+      'Stock-reducing posting would consume inventory held by live reservations',
+    ),
+    STOCK_HELD,
+  );
+  assert.equal(held('Number 7 is held by a live reservation'), null);
 });

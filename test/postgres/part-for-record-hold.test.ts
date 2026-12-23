@@ -7,11 +7,13 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 import {
+  entity,
   JOB,
   partForRecordWorld,
   withOrderingFor,
@@ -207,26 +209,55 @@ test(
 
           await t.test('cancel and receive at the same moment', async () => {
             const hose = await w.item('HOSE');
-            for (let round = 0; round < 6; round += 1) {
-              const j = await w.job(`Race ${String(round)}`, [[hose, '3']]);
-              const o = await w.order(`Order R${String(round)}`, [
-                { item: hose, quantity: '3', for: j.lines[0]! },
-              ]);
-              const truck = await w.arrival(
-                `Truck R${String(round)}`,
-                o.recordId,
-                [{ item: hose, quantity: '3', origin: o.lines[0]!, cost: '4' }],
+            const j = await w.job('Race', [[hose, '3']]);
+            const o = await w.order('Order R', [
+              { item: hose, quantity: '3', for: j.lines[0]! },
+            ]);
+            const truck = await w.arrival('Truck R', o.recordId, [
+              { item: hose, quantity: '3', origin: o.lines[0]!, cost: '4' },
+            ]);
+            // The receipt reads what it needs, then waits to write its stock;
+            // the cancellation starts while it waits.
+            const balance = w.table(entity('posted_stock_balance')).name;
+            const blocker = await pool.connect();
+            let cancelled = false;
+            const waiting = async (n: number) => {
+              for (let i = 0; !cancelled; i += 1) {
+                const { rows } = await pool.query<{ n: number }>(
+                  `SELECT count(*)::int AS n FROM pg_stat_activity
+                    WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+                );
+                if (rows[0]!.n >= n) return;
+                assert.ok(i < 400, 'the sessions never queued');
+                await sleep(25);
+              }
+            };
+            let both: Promise<unknown>[] = [];
+            try {
+              await blocker.query('BEGIN');
+              await blocker.query(`LOCK TABLE ${balance} IN SHARE MODE`);
+              both = [w.receive(truck)];
+              await waiting(1);
+              both.push(
+                w.move(JOB, j.recordId, 'cancel').finally(() => {
+                  cancelled = true;
+                }),
               );
-              await Promise.all([
-                w.receive(truck),
-                w.move(JOB, j.recordId, 'cancel'),
-              ]);
-              assert.equal(
-                await w.heldFor(j.lines[0]!),
-                0,
-                'a part stays held for a job cancelled at the same moment',
-              );
+              await waiting(2);
+              await blocker.query('COMMIT');
+            } catch (error) {
+              await blocker.query('ROLLBACK').catch(() => undefined);
+              throw error;
+            } finally {
+              blocker.release();
+              await Promise.allSettled(both);
             }
+            await Promise.all(both);
+            assert.equal(
+              await w.heldFor(j.lines[0]!),
+              0,
+              'a part stays held for a job cancelled at the same moment',
+            );
           });
         } finally {
           await w.runtime.close();

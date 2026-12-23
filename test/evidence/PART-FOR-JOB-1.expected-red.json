@@ -35,11 +35,6 @@
           "file": "test/postgres/part-for-record-hold.test.ts",
           "name": "a cancelled job lets go, and gets no more",
           "expected": "a part was held for a cancelled job"
-        },
-        {
-          "file": "test/postgres/part-for-record-hold.test.ts",
-          "name": "cancel and receive at the same moment",
-          "expected": "a part stays held for a job cancelled at the same moment"
         }
       ]
     },
@@ -112,6 +107,11 @@
           "file": "test/postgres/part-for-record-pages.test.ts",
           "name": "short lines, step by step",
           "expected": "what is ordered already is offered to be ordered again"
+        },
+        {
+          "file": "test/postgres/part-for-record-pages.test.ts",
+          "name": "what a person may not read is not told",
+          "expected": "a figure the person may not read is shown"
         }
       ]
     },

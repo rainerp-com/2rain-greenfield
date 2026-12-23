@@ -267,7 +267,11 @@ test('an owner orders a part for a job by clicking and the job gets it', async (
         await o.press('Take from stock');
         const refused = await o.pressRefused('Confirm Take from stock');
         t.diagnostic('taking what is held: ' + refused);
-        assert.match(refused, /reserved|held/iu);
+        assert.match(
+          refused,
+          /There is not enough free stock for this: what is left is held for other records\. Nothing was changed\./u,
+          'the refusal does not say that the stock is held',
+        );
         const slipPage = o.address();
         clock.mark('received and held');
 
