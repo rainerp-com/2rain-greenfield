@@ -986,7 +986,7 @@ test('INVOICE-WORDS-1: a line edited by hand is said before the stage of its rec
 test('INVOICE-WORDS-1: a changed customer is said before the stage of its record', async () => {
   const x = await shop();
   const { s } = x;
-  const other = await s.made('party', { number: 'C-78', name: 'Account B' });
+  const other = await s.made('party', { number: 'C-H', name: 'Account H' });
   /** Written by the test: no page changes the customer of an invoice. */
   const customerIs = (invoice: string, customer: string) =>
     s.w.admin.query(
