@@ -59,12 +59,15 @@ export const makingJobs = (base: Json): Json =>
     },
   ].reduce<Json>((release, patch) => changed(release, patch), base);
 
-export const finishDesign = (application?: unknown): Json => {
-  const base = makingJobs(withBills(withOrderingFor(false, application)));
-  const costed = changed(base, {
+/** The same design without finished goods. */
+export const finishBase = (application?: unknown): Json =>
+  changed(makingJobs(withBills(withOrderingFor(false, application))), {
     kind: 'declareStockCosts',
     entity: entity(OUTSIDE),
   });
+
+export const finishDesign = (application?: unknown): Json => {
+  const costed = finishBase(application);
   const change = draftRecordAdditions(costed, entity(JOB), {
     finishedGoods: {
       label: CHOICE.label,
