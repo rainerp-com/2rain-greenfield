@@ -60,7 +60,8 @@ test(
         const books = await hireInvoices({ app, pool, world });
         const p = await preparing({ app, pool });
         try {
-          const ann = await p.owner();
+          // Ann holds the same rights in every company; her run is in one.
+          const ann = await p.owner(null);
           const { scheduleId } = await p.setUp(ann, UNITS.local);
           const cents = async (record: string) =>
             (await p.standing(record)).map((l) => [l.from, l.to, l.cents]);
@@ -219,6 +220,7 @@ test(
               await p.list(scheduleId, '2026-12-20');
               const tried: string[] = [];
               const refusals: string[] = [];
+              const facts: string[] = [];
               await p.drain(async (view, request) => {
                 if (tried.length) return p.act(view, request);
                 for (const operationId of [
@@ -252,6 +254,10 @@ test(
                 ])
                   refusals.push(await p.recordAs(view, action, line!.invoice));
                 refusals.push(await p.publishAs(view));
+                facts.push(
+                  await p.factsAs(view, p.company),
+                  await p.factsAs(view, randomUUID()),
+                );
                 return p.act(view, request);
               });
               assert.deepEqual(
@@ -264,10 +270,16 @@ test(
                 ],
                 'the database lets a run do more than draft',
               );
+              assert.deepEqual(
+                facts,
+                ['done', 'insufficient_privilege'],
+                'a run reads the charges of another company',
+              );
               assert.equal(tried.length, 3);
               assert.ok(
-                tried.every((name) =>
-                  /ConfirmationRequired|PolicyDenied/u.test(name),
+                tried.every(
+                  (name) =>
+                    name === 'SemanticOperationConfirmationRequiredError',
                 ),
                 tried.join(),
               );

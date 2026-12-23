@@ -1699,9 +1699,11 @@ function generateExecutor(
               .filter((l) => !l.issued && !l.released)
               .map((l) => l.documentId),
           );
-          // One binding keeps its own refusal; of several, it is named.
+          // One binding keeps its own refusal; of several, it is named. For a
+          // run it always is: an error without words would be tried again as a
+          // fault of the machinery (`operationFaultOf`).
           const named = (error: unknown, planId: string) =>
-            bindings.length > 1 ? bindingRefused(error, planId) : error;
+            bindings.length > 1 || run ? bindingRefused(error, planId) : error;
           await refuseChargedBefore(reads, allLines, drafted);
           const charges: Awaited<ReturnType<typeof reviewChargeBinding>>[] = [];
           for (const [k, binding] of bindings.entries())

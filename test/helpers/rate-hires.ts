@@ -335,7 +335,7 @@ async function openHires(
     const ship = async (patches: readonly CustomizationPatch[]) => {
       if (!patches.length) return;
       const change = await opened.service.draft(
-        { kind: 'changeSet', patches },
+        patches.length === 1 ? patches[0]! : { kind: 'changeSet', patches },
         'visualBuilder',
       );
       assert.ok(change.status === 'drafted', JSON.stringify(change));

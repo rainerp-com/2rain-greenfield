@@ -5646,7 +5646,7 @@ async function readyToCheck(
     const tick = route.mayIssue && !route.alone && !later;
     if (tick) ticks += 1;
     rows.push(
-      `<tr>${route.mayIssue && !route.alone ? readyCell('Issue', tick ? `<input type="checkbox" name="${TICK}${documentId}" value="1" aria-label="Issue the invoice of ${escapeHtml(customer)}, ${escapeHtml(totalWords(charges))}">` : '') : ''}` +
+      `<tr>${route.mayIssue && !route.alone ? readyCell('Issue', tick ? `<label><input type="checkbox" name="${TICK}${documentId}" value="1" aria-label="Issue the invoice of ${escapeHtml(customer)}, ${escapeHtml(totalWords(charges))}">Issue</label>` : '') : ''}` +
         readyCell(
           'Customer',
           linked(pageOf(binding.query.sourceEntityId, documentId), customer),

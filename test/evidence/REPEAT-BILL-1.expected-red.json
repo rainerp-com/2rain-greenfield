@@ -1,0 +1,279 @@
+{
+  "version": 1,
+  "packet": "REPEAT-BILL-1",
+  "entries": [
+    {
+      "name": "rb1-price-list-by-itself",
+      "claim": "A new price list reaches a running record only when a person says so on it (silent harm: 300.00 a month where 250.00 was agreed).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "      pin.tableDigest !== last.tableDigest &&\n",
+      "replacement": "      false &&\n",
+      "test": {
+        "files": ["test/unit/ready-to-check.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ready-to-check.test.ts",
+          "name": "preparing stops at the first period that is a person’s to decide",
+          "expected": "a new price list reaches a running record by itself"
+        }
+      ]
+    },
+    {
+      "name": "rb1-invoiced-months-again",
+      "claim": "What was invoiced is never billed again at a new quantity (silent harm: January and February once more at three units).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "          line.fence.quantity !== quantity,\n",
+      "replacement": "          false,\n",
+      "test": {
+        "files": ["test/unit/ready-to-check.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ready-to-check.test.ts",
+          "name": "preparing stops at the first period that is a person’s to decide",
+          "expected": "invoiced months are billed again at a new quantity"
+        }
+      ]
+    },
+    {
+      "name": "rb1-periods-on-one-draft",
+      "claim": "Each missed period has a draft of its own (harm: two months on one invoice nobody asked for).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "    const end = endOf(supply);\n",
+      "replacement": "    const end = Math.min(0, endOf(supply));\n",
+      "test": {
+        "files": ["test/unit/ready-to-check.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ready-to-check.test.ts",
+          "name": "one invoice for each period, oldest first; two rules of one period share it",
+          "expected": "deep-equal"
+        },
+        {
+          "file": "test/unit/ready-to-check.test.ts",
+          "name": "a renewed period goes onto its own draft again, never onto another period’s",
+          "expected": "a period is put on the draft of another one"
+        }
+      ]
+    },
+    {
+      "name": "rb1-renewed-on-another-draft",
+      "claim": "A renewed period goes onto its own draft (silent harm: February billed on January’s invoice, with January’s date).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "  a.componentId === b.componentId &&\n  Date.parse(a.periodEnd) === Date.parse(b.periodEnd);",
+      "replacement": "  a.componentId === b.componentId;",
+      "test": {
+        "files": ["test/unit/ready-to-check.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ready-to-check.test.ts",
+          "name": "a renewed period goes onto its own draft again, never onto another period’s",
+          "expected": "a period is put on the draft of another one"
+        }
+      ]
+    },
+    {
+      "name": "rb1-one-sum-of-two-currencies",
+      "claim": "The review gives a total for each currency (silent harm: CAD and USD added into one figure a person says yes to).",
+      "file": "apps/web/src/ready-to-check.ts",
+      "original": "    totals.set(currency, (totals.get(currency) ?? 0n) + BigInt(cents));",
+      "replacement": "    totals.set('CAD', (totals.get('CAD') ?? 0n) + BigInt(cents));",
+      "test": {
+        "files": ["test/unit/ready-to-check.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ready-to-check.test.ts",
+          "name": "two currencies are two totals, never one sum",
+          "expected": "deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "rb1-prices-lost",
+      "claim": "Prices published before the change was added stand (silent harm: a running agreement is billed no more).",
+      "file": "packages/canonical-model/src/billing-normalization.ts",
+      "original": "  delete drafts.prepared;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/declare-prepared-bills-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-prepared-bills-customize.test.ts",
+          "name": "prices already published stay: neither the pricing plan nor its digest moves",
+          "expected": "the prices of the rule would be lost"
+        }
+      ]
+    },
+    {
+      "name": "rb1-signed-in-host-open",
+      "claim": "A store people sign in to never starts the run (harm: drafts made with nobody watching before the owner’s yes).",
+      "file": "packages/postgres-provider/src/prepared-bills.ts",
+      "original": "signInItem1Closed: false",
+      "replacement": "signInItem1Closed: true",
+      "test": {
+        "files": ["test/unit/daily-work.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/daily-work.test.ts",
+          "name": "off 1: one kind of daily work exists, and only the local demo names it",
+          "expected": "did not match"
+        }
+      ]
+    },
+    {
+      "name": "rb1-voided-billed-again",
+      "claim": "A voided invoice is not billed again by itself (silent harm: a wrong bill made again every morning).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "            if (fact.hold && !press?.again) refused(fact.hold);",
+      "replacement": "            if (fact.hold && press && !press.again) refused(fact.hold);",
+      "test": {
+        "files": ["test/postgres/prepared-bills-safety.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/prepared-bills-safety.test.ts",
+          "name": "an invoice that was voided is not billed again by itself",
+          "expected": "a voided invoice is billed again by itself"
+        },
+        {
+          "file": "test/postgres/prepared-bills-safety.test.ts",
+          "name": "REPEAT-BILL-1: never twice, never over a person’s work, never more than the owner may",
+          "expected": "subtest"
+        }
+      ]
+    },
+    {
+      "name": "rb1-persons-draft-renewed",
+      "claim": "A draft a person made is never changed by the run (silent harm: a person’s invoice replaced overnight).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "rows.flatMap((row) => (row.prepared ? [row.line] : []))",
+      "replacement": "rows.map((row) => row.line)",
+      "test": {
+        "files": ["test/postgres/prepared-bills-safety.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/prepared-bills-safety.test.ts",
+          "name": "a draft a person changed, or made, is never touched; the reason is said",
+          "expected": "a run changes a draft that is a person’s"
+        },
+        {
+          "file": "test/postgres/prepared-bills-safety.test.ts",
+          "name": "REPEAT-BILL-1: never twice, never over a person’s work, never more than the owner may",
+          "expected": "subtest"
+        }
+      ]
+    },
+    {
+      "name": "rb1-run-enters-a-price",
+      "claim": "The database refuses a run that enters a price (silent harm: prices changed by nobody).",
+      "file": "db/migrations/0272_prepared_bills.sql",
+      "original": "THEN RAISE EXCEPTION 'standing.needsAPerson'; END IF;",
+      "replacement": "THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/prepared-bills-safety.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/prepared-bills-safety.test.ts",
+          "name": "a run may do nothing else that a person confirms: no issue, no price",
+          "expected": "the database lets a run do more than draft"
+        },
+        {
+          "file": "test/postgres/prepared-bills-safety.test.ts",
+          "name": "REPEAT-BILL-1: never twice, never over a person’s work, never more than the owner may",
+          "expected": "subtest"
+        }
+      ]
+    },
+    {
+      "name": "rb1-run-in-another-company",
+      "claim": "A run answers for its one company (silent harm: another company’s charges read and drafted).",
+      "file": "db/migrations/0272_prepared_bills.sql",
+      "original": "      WHERE a.company_id=company AND x->>'operation' IS NULL\n",
+      "replacement": "      WHERE x->>'operation' IS NULL\n",
+      "test": {
+        "files": ["test/postgres/prepared-bills-safety.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/prepared-bills-safety.test.ts",
+          "name": "a run may do nothing else that a person confirms: no issue, no price",
+          "expected": "a run reads the charges of another company"
+        },
+        {
+          "file": "test/postgres/prepared-bills-safety.test.ts",
+          "name": "REPEAT-BILL-1: never twice, never over a person’s work, never more than the owner may",
+          "expected": "subtest"
+        }
+      ]
+    },
+    {
+      "name": "rb1-prices-lost-in-sql",
+      "claim": "The database leaves the same word out of the plan a price stands for (silent harm: every published price refused after the change).",
+      "file": "db/migrations/0272_prepared_bills.sql",
+      "original": " #- '{bindings,drafts,prepared}'",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/prepared-bills-release.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/prepared-bills-release.test.ts",
+          "name": "the price published before it stands, and February is prepared at it",
+          "expected": "deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "rb1-later-period-first",
+      "claim": "A later period of a record is not issued when an earlier one was refused (harm: March in the books, January not).",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "records.some((record) => stopped.has(record))",
+      "replacement": "records.some((record) => stopped.has(record)) && false",
+      "test": {
+        "files": ["test/postgres/ready-to-check.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-to-check.test.ts",
+          "name": "a person prepares what is due: one draft for each period, once, whoever presses again",
+          "expected": "An earlier period of the same record was not issued"
+        },
+        {
+          "file": "test/postgres/ready-to-check.test.ts",
+          "name": "REPEAT-BILL-1: a person checks the prepared drafts and issues several with one yes",
+          "expected": "subtest"
+        }
+      ]
+    },
+    {
+      "name": "rb1-drafts-read-by-anybody",
+      "claim": "Only somebody who may read the prices here reads the prepared drafts (harm: customers’ amounts shown to anybody signed in).",
+      "file": "db/migrations/0272_prepared_bills.sql",
+      "original": "  IF NOT north_star_internal.prepared_bills_readable(released, company, generate) THEN RAISE insufficient_privilege; END IF;\n  IF lim IS NULL",
+      "replacement": "  IF lim IS NULL",
+      "test": {
+        "files": ["test/postgres/ready-to-check.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-to-check.test.ts",
+          "name": "nothing ticked, a made up field, another company",
+          "expected": "somebody without the prices reads the prepared drafts"
+        },
+        {
+          "file": "test/postgres/ready-to-check.test.ts",
+          "name": "REPEAT-BILL-1: a person checks the prepared drafts and issues several with one yes",
+          "expected": "subtest"
+        }
+      ]
+    }
+  ]
+}

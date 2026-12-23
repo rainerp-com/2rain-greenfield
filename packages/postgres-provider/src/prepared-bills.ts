@@ -275,7 +275,8 @@ function whyListed(
 ): string | null {
   if (!charge) return null;
   if (charge.status === 'refused')
-    return charge.kind === 'stopped' || charge.reason.includes(NOT_BEGUN)
+    return charge.kind === 'stopped' ||
+      charge.reason.toLowerCase().includes(NOT_BEGUN)
       ? null
       : `revision ${String(revision)}, cannot be worked out`;
   return isDue(charge) ? causeOf(revision, charge) : null;

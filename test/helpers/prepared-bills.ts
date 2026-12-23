@@ -56,8 +56,10 @@ export async function preparing({ app, pool }: Pick<Hires, 'app' | 'pool'>) {
   const { tenantId, environmentId } = app.runtime.identity;
   const scope = { tenantId, environmentId };
   const desk = decisionDesk(connection, scope);
+  /** Signed in, in the owner's seat; without a role of its own when undefined. */
+  const stranger = () => signedIn(pool, scope);
   const owner = async (company: string | null = COMPANY) => {
-    const person = await signedIn(pool, scope);
+    const person = await stranger();
     await giveRole(pool, scope, person.principalId, ROLE, company);
     return person;
   };
@@ -213,6 +215,32 @@ export async function preparing({ app, pool }: Pick<Hires, 'app' | 'pool'>) {
           ]),
       ),
     );
+  /** What stands behind one company's charges, asked as the run. */
+  const factsAs = (view: RequestRuntimeView, company: string) =>
+    said(
+      withTrustedRequestTransaction(
+        runtime,
+        trustedContextForRequestRuntimeView(view),
+        (client) =>
+          client.query('SELECT * FROM platform.billing_page_facts($1,$2,$3)', [
+            company,
+            'northstar.app:entity.any',
+            [randomUUID()],
+          ]),
+      ),
+    );
+  /** The prepared drafts, asked of the database by a person. */
+  const linesAs = async (person: SignedInOwner, local: string) => {
+    const release = await view(async (v) => v.release.releaseId);
+    return said(
+      withTrustedRequestTransaction(runtime, person.context, (client) =>
+        client.query(
+          'SELECT * FROM platform.billing_prepared_lines($1,$2,$3,NULL,25,0)',
+          [release, COMPANY, generateOf(local)],
+        ),
+      ),
+    );
+  };
   let days = 0;
   /** One whole day of one schedule; each call is a day later. */
   const run = async (scheduleId: string) => {
@@ -265,6 +293,7 @@ export async function preparing({ app, pool }: Pick<Hires, 'app' | 'pool'>) {
     worker,
     desk,
     owner,
+    stranger,
     work,
     items,
     act,
@@ -277,6 +306,8 @@ export async function preparing({ app, pool }: Pick<Hires, 'app' | 'pool'>) {
     standing,
     recordAs,
     publishAs,
+    factsAs,
+    linesAs,
     async close() {
       await desk.close();
       await Promise.all([runtime.end(), worker.end()]);

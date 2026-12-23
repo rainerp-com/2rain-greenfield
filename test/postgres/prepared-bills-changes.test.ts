@@ -61,20 +61,11 @@ test(
           const { scheduleId } = await p.setUp(ann, UNITS.local);
           const cents = async (record: string) =>
             (await p.standing(record)).map((l) => [l.from, l.to, l.cents]);
-          const own = await hire(
-            UNITS,
-            '2026-01-01T00:00',
-            HALF_YEAR,
-            await customer('Own price'),
-          );
-          const other = await hire(UNITS, '2026-01-01T00:00', HALF_YEAR);
           const ends = await hire(UNITS, '2026-01-01T00:00', HALF_YEAR);
-          await own.elapsed(since('2026-04-01'));
+          await ends.elapsed(since('2026-04-01'));
           await p.run(scheduleId);
-          for (const on of [own, other, ends])
-            for (const line of await p.standing(on.recordId))
-              await books.issue(line, '2026-04-01', '250');
-
+          for (const line of await p.standing(ends.recordId))
+            await books.issue(line, '2026-04-01', '250');
           await t.test(
             'the end moves to 10 May after March: April and the May that had begun, then nothing',
             async () => {
@@ -90,6 +81,19 @@ test(
               );
             },
           );
+
+          const own = await hire(
+            UNITS,
+            '2026-01-01T00:00',
+            HALF_YEAR,
+            await customer('Own price'),
+          );
+          const other = await hire(UNITS, '2026-01-01T00:00', HALF_YEAR);
+          await own.elapsed(since('2026-04-01'));
+          await p.run(scheduleId);
+          for (const on of [own, other])
+            for (const line of await p.standing(on.recordId))
+              await books.issue(line, '2026-04-01', '250');
 
           // From April on: 300.00 on the base list, 275.00 for one customer.
           await publish(other, '300', undefined, '2026-04-01');

@@ -285,6 +285,12 @@ test(
           await t.test(
             'nothing ticked, a made up field, another company',
             async () => {
+              assert.equal(await p.linesAs(ann, UNITS.local), 'done');
+              assert.equal(
+                await p.linesAs(await p.stranger(), UNITS.local),
+                'insufficient_privilege',
+                'somebody without the prices reads the prepared drafts',
+              );
               assert.match(
                 words((await post({ checkPress: 'review' })).html),
                 /Tick the invoices to issue first/u,
