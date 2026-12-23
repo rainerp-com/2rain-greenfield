@@ -14,6 +14,12 @@ import type {
   RecordMergeAnswer,
 } from '../../packages/postgres-provider/src/record-merge.js';
 import { landingWords, mergeEffects } from '../../apps/web/src/record-merge.js';
+import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
+import {
+  renderRecordApprovals,
+  returnShown,
+  withLandingNotice,
+} from '../../apps/web/src/surface-runtime.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { withStockDocuments } from '../helpers/document-stock-world.js';
 import { partReturns } from '../helpers/part-return-world.js';
@@ -206,6 +212,11 @@ test('a part and then the rest come back under the old part and go on to the one
   await p.agrees('after all of it left again');
 });
 
+const recordUrl = (surface: string, recordId: string) =>
+  new URL(
+    `http://localhost/?${new URLSearchParams({ surface, record: recordId }).toString()}`,
+  );
+
 test('the person reads where the goods come in before they confirm', async () => {
   const [old, kept] = [await p.newItem(), await p.newItem()];
   await buy(old, [['2', '5']]);
@@ -245,6 +256,53 @@ test('the person reads where the goods come in before they confirm', async () =>
   );
   // Its page and whoever approves it say where they go.
   assert.deepEqual(await landing(), [{ from: oldName, into: keptName }]);
+  const pages = await w.runtime.entry.run(w.manager, async (view) => {
+    const surface = readCompiledSurfaceManifest(view).surfaces.find(
+      (one) =>
+        one.surfaceRole === 'record' &&
+        returnShown(view, recordUrl(one.surfaceId, document.recordId)),
+    );
+    const plainPage = { statusCode: 200, html: '<main><h1>Return</h1></main>' };
+    const shown =
+      surface &&
+      returnShown(view, recordUrl(surface.surfaceId, document.recordId));
+    return {
+      shown: shown && { ...shown, company: COMPANY },
+      page: await withLandingNotice(
+        view,
+        plainPage as never,
+        document,
+        w.runtime.recordMerges as never,
+      ),
+      approvals: renderRecordApprovals(
+        view,
+        [
+          {
+            approvalId: randomUUID(),
+            kind: 'move',
+            recordId: document.recordId,
+            recordType: document.entityId,
+            companyId: COMPANY,
+            operationId: w.f.fullReturn!.operation.operationId,
+            requestedBy: 'somebody',
+            input: null,
+            status: 'PENDING',
+            decidedBy: null,
+            decisionReason: null,
+          },
+        ],
+        null,
+        await w.runtime.recordMerges.landing(view, [document]),
+      ),
+    };
+  });
+  assert.deepEqual(pages.shown, document, 'its page does not know it');
+  for (const { html } of [pages.page, pages.approvals])
+    assert.ok(
+      html.includes('data-lands-as') &&
+        html.includes('When they are put back, they come in as'),
+      'whoever opens or approves the return does not read where it lands',
+    );
   assert.match(
     landingWords((await landing())!),
     /was merged into .+ after these goods went out\. When they are put back, they come in as /u,
