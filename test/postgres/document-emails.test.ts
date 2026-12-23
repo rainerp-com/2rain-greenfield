@@ -1,4 +1,4 @@
-// postgres-suite: postgres-1 (estimate 150 s)
+// postgres-suite: postgres-303 (estimate 150 s)
 /**
  * SEND-MAIL-1 on PostgreSQL: a fee note goes to its customer by email, after a
  * person's yes (test cases only). The pages are pressed as a browser presses
@@ -128,10 +128,11 @@ test(
               assert.equal((await w.page(at, confirm)).status, 303);
               assert.equal((await w.outbox(id)).length, 1);
               await w.work();
-              assert.deepEqual((await w.outbox(id))[0]!.events, [
-                'handing',
-                'notSent:noMailService',
-              ]);
+              assert.deepEqual(
+                (await w.outbox(id))[0]!.events,
+                ['handing', 'notSent:noMailService'],
+                'the stand-in said an email was sent',
+              );
               assert.deepEqual(
                 await w.sends(id),
                 [],
@@ -287,7 +288,11 @@ test(
               const voided = await stopped('voided', (id) =>
                 w.move('fee_note', id, 'void'),
               );
-              assert.deepEqual(voided.events, ['stopped:documentStage']);
+              assert.deepEqual(
+                voided.events,
+                ['stopped:documentStage'],
+                'a voided document was handed over',
+              );
               assert.match(
                 (await w.page(w.path('fee_note', voided.id))).html,
                 /Stopped before it was handed over\. The document was voided/u,
@@ -299,6 +304,7 @@ test(
                   )
                 ).events,
                 ['stopped:addressChanged'],
+                'an email went to an address the customer no longer has',
               );
               assert.deepEqual(
                 (
@@ -333,7 +339,11 @@ test(
               await w.send(w.path('fee_note', waits));
               const other = testSender(undefined, 'realService');
               await w.work(other.sender);
-              assert.deepEqual(other.handed, []);
+              assert.deepEqual(
+                other.handed,
+                [],
+                'an email approved for no mail service went out through a real one',
+              );
               assert.deepEqual((await w.outbox(waits))[0]!.events, [
                 'stopped:senderChanged',
               ]);
@@ -384,7 +394,11 @@ test(
               await w.send(there);
               await w.work();
               const late = await w.page(there, w.formOf(early.html, 'confirm'));
-              assert.equal(late.status, 422);
+              assert.equal(
+                late.status,
+                422,
+                'a second email was approved by somebody who did not see the first',
+              );
               assert.match(
                 late.html,
                 /Another email of this document was approved/u,
@@ -542,7 +556,11 @@ test(
               assert.equal(await direct(), 'written');
               const person = 'openItem.emailPerson';
               for (const channel of ['AGENT', 'API', 'WORKFLOW'])
-                assert.equal(await direct({ channel }), person, channel);
+                assert.equal(
+                  await direct({ channel }),
+                  person,
+                  `an email was approved through ${channel}, not by a person on the page`,
+                );
               assert.equal(await direct({ human: randomUUID() }), person);
               assert.equal(
                 await direct({

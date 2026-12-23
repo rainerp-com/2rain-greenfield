@@ -101,6 +101,8 @@ export const quoteTypes = () => [
   {
     kind: 'extendLifecycle',
     entity: EMAIL.quote,
+    states: [],
+    transitions: [],
     editableIn: ['Draft', 'Offered'],
   },
   pdfLayout(

@@ -23,7 +23,11 @@ import {
 } from '../../canonical-model/src/document-email.js';
 import { DOCUMENT_EMAIL_CAPABILITY } from '../../canonical-model/src/document-send.js';
 import { mayReadAddressee } from '../../runtime/src/document-send-operations.js';
-import type { MailSender } from '../../runtime/src/mail-sender.js';
+import type {
+  MailAnswer,
+  MailSender,
+  OutgoingEmail,
+} from '../../runtime/src/mail-sender.js';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
@@ -285,21 +289,22 @@ export function registerDocumentEmailWork(
               );
               continue;
             }
-            let answer: Awaited<ReturnType<MailSender['send']>>;
+            const email: OutgoingEmail = {
+              messageId: next.messageId,
+              to: next.to,
+              subject: next.subject,
+              words: next.words,
+              file: {
+                name: next.fileName,
+                contentType: next.contentType,
+                digest: next.digest,
+                bytes: Buffer.from(next.bytes, 'base64'),
+              },
+            };
+            let answer: MailAnswer;
             try {
               answer = await sender.send(
-                {
-                  messageId: next.messageId,
-                  to: next.to,
-                  subject: next.subject,
-                  words: next.words,
-                  file: {
-                    name: next.fileName,
-                    contentType: next.contentType,
-                    digest: next.digest,
-                    bytes: Buffer.from(next.bytes, 'base64'),
-                  },
-                },
+                email,
                 AbortSignal.timeout(SENDER_LIMIT_SECONDS * 1000),
               );
             } catch (error) {

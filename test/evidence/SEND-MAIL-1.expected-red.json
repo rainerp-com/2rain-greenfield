@@ -3,19 +3,274 @@
   "packet": "SEND-MAIL-1",
   "entries": [
     {
-      "name": "declare-document-email-first-party-refused",
-      "claim": "declareDocumentEmail never writes onto a record type the owner did not build.",
-      "file": "packages/customization/src/apply/declare-document-email.ts",
-      "original": "    !isTenantId(String(entity.entityId))\n  )",
-      "replacement": "    (!isTenantId(String(entity.entityId)) && false)\n  )",
+      "name": "email-handed-over-again",
+      "claim": "An email whose answer was lost is never handed over a second time.",
+      "file": "packages/postgres-provider/src/document-email.ts",
+      "original": "              // It may have gone: said as unknown when its time is over.\n",
+      "replacement": "              await sender\n                .send(email, AbortSignal.timeout(1000))\n                .catch(() => undefined);\n",
+      "test": {
+        "files": ["test/postgres/document-emails.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-emails.test.ts",
+          "name": "a worker that dies after handing over: unknown, never a second time; a late answer still counts",
+          "expected": "a message whose answer was lost was handed over again"
+        }
+      ]
+    },
+    {
+      "name": "email-approved-by-a-machine",
+      "claim": "Only a person who acts on the page says yes: no assistant, AI employee, automation or standing run, whatever the settings.",
+      "file": "db/migrations/0272_document_emails.sql",
+      "original": "    RAISE EXCEPTION 'openItem.emailPerson'; END IF;",
+      "replacement": "    NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/document-emails.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-emails.test.ts",
+          "name": "straight to the writer: only the person who acts, the right company, this file and these words",
+          "expected": "an email was approved through AGENT, not by a person on the page"
+        }
+      ]
+    },
+    {
+      "name": "email-of-another-company",
+      "claim": "A person whose right to issue is in another company cannot send the document.",
+      "file": "db/migrations/0272_document_emails.sql",
+      "original": "doc.company,target->>'permission',target->>'resource',target->'excluded') THEN\n    RAISE EXCEPTION 'openItem.emailNotPermitted'",
+      "replacement": "doc.company,target->>'permission',target->>'resource',target->'excluded') AND false THEN\n    RAISE EXCEPTION 'openItem.emailNotPermitted'",
+      "test": {
+        "files": ["test/postgres/document-emails.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-emails.test.ts",
+          "name": "straight to the writer: only the person who acts, the right company, this file and these words",
+          "expected": "a person of company B sent company A's document"
+        }
+      ]
+    },
+    {
+      "name": "email-second-unseen",
+      "claim": "Whoever says yes has seen how many emails of the document there were.",
+      "file": "db/migrations/0272_document_emails.sql",
+      "original": "  IF sent_before IS DISTINCT FROM (args->>'earlier')::integer\n",
+      "replacement": "  IF false\n",
+      "test": {
+        "files": ["test/postgres/document-emails.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-emails.test.ts",
+          "name": "two people at once: one email, and the second is told",
+          "expected": "a second email was approved by somebody who did not see the first"
+        }
+      ]
+    },
+    {
+      "name": "email-of-a-voided-document",
+      "claim": "A document voided between the yes and the handing over is not sent.",
+      "file": "db/migrations/0272_document_emails.sql",
+      "original": "THEN 'documentStage'",
+      "replacement": "AND false THEN 'documentStage'",
+      "test": {
+        "files": ["test/postgres/document-emails.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-emails.test.ts",
+          "name": "voided, archived, another address, another customer, marked as sent, right lost: stopped by name",
+          "expected": "a voided document was handed over"
+        }
+      ]
+    },
+    {
+      "name": "email-to-an-old-address",
+      "claim": "An address that changed on the customer after the yes stops the email.",
+      "file": "db/migrations/0272_document_emails.sql",
+      "original": "        OR party.address IS DISTINCT FROM m.to_address) THEN 'addressChanged'",
+      "replacement": "        ) THEN 'addressChanged'",
+      "test": {
+        "files": ["test/postgres/document-emails.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-emails.test.ts",
+          "name": "voided, archived, another address, another customer, marked as sent, right lost: stopped by name",
+          "expected": "an email went to an address the customer no longer has"
+        }
+      ]
+    },
+    {
+      "name": "email-through-another-service",
+      "claim": "An email goes only through the sender the person was told of.",
+      "file": "db/migrations/0272_document_emails.sql",
+      "original": "  ELSIF with_sender IS DISTINCT FROM m.sender THEN",
+      "replacement": "  ELSIF false THEN",
+      "test": {
+        "files": ["test/postgres/document-emails.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-emails.test.ts",
+          "name": "voided, archived, another address, another customer, marked as sent, right lost: stopped by name",
+          "expected": "an email approved for no mail service went out through a real one"
+        }
+      ]
+    },
+    {
+      "name": "email-stand-in-says-sent",
+      "claim": "The stand-in never says that an email was sent, so no document is marked as sent by it.",
+      "file": "packages/runtime/src/mail-sender.ts",
+      "original": "      outcome: 'notSent',\n      reason: 'noMailService',\n      reference: createHash",
+      "replacement": "      outcome: 'sent',\n      reference: createHash",
+      "test": {
+        "files": ["test/postgres/document-emails.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-emails.test.ts",
+          "name": "the person reads the address, the words and the PDF; the yes puts exactly that in the outbox",
+          "expected": "the stand-in said an email was sent"
+        }
+      ]
+    },
+    {
+      "name": "email-error-text-in-the-log",
+      "claim": "No log line holds an address or a word of an email, also when the mail service quotes one.",
+      "file": "packages/postgres-provider/src/document-email.ts",
+      "original": "  return `name=${said(name)} code=${said(code)}`;",
+      "replacement": "  return String(error) + said(name) + said(code);",
+      "test": {
+        "files": ["test/postgres/document-emails.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-emails.test.ts",
+          "name": "no log line, audit row or confirmation holds an address, a subject or a word",
+          "expected": "DOCUMENT_EMAIL_NO_ANSWER"
+        }
+      ]
+    },
+    {
+      "name": "email-old-amount-approved",
+      "claim": "A line that changed since the page was made is refused at the yes, although the document itself did not change.",
+      "file": "db/migrations/0272_document_emails.sql",
+      "original": "entity,record,NOT statement)\n     IS DISTINCT FROM true THEN",
+      "replacement": "entity,record,false)\n     IS DISTINCT FROM true THEN",
+      "test": {
+        "files": ["test/postgres/document-email-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-email-kinds.test.ts",
+          "name": "a line that changes after the page or after the yes: the old amount never goes",
+          "expected": "a quote of 400.00 was approved after its line became 450.00"
+        }
+      ]
+    },
+    {
+      "name": "email-old-amount-sent",
+      "claim": "A line that changed after the yes stops the email.",
+      "file": "db/migrations/0272_document_emails.sql",
+      "original": "      IF (SELECT platform.document_generated_allowed(v.generated_source,v.release_id,m.company_id::text,m.entity_id,m.record_id,true)",
+      "replacement": "      IF (SELECT platform.document_generated_allowed(v.generated_source,v.release_id,m.company_id::text,m.entity_id,m.record_id,false)",
+      "test": {
+        "files": ["test/postgres/document-email-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-email-kinds.test.ts",
+          "name": "a line that changes after the page or after the yes: the old amount never goes",
+          "expected": "a quote of 450.00 went out after its line became 500.00"
+        }
+      ]
+    },
+    {
+      "name": "email-without-its-passkey",
+      "claim": "Where people sign in, an email waits for the passkey of the person who said yes.",
+      "file": "db/migrations/0272_document_emails.sql",
+      "original": "WHERE mode = 'pilot') $$;",
+      "replacement": "WHERE false) $$;",
+      "test": {
+        "files": ["test/postgres/document-email-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-email-kinds.test.ts",
+          "name": "where people sign in, the yes waits for the same person’s passkey, on exactly those terms",
+          "expected": "an email went out before it was signed with a passkey"
+        }
+      ]
+    },
+    {
+      "name": "reminder-of-an-old-amount",
+      "claim": "A reminder whose amount was paid or part paid after the yes is not sent.",
+      "file": "db/migrations/0272_document_emails.sql",
+      "original": "doc.owed IS DISTINCT FROM m.reminder_owed THEN",
+      "replacement": "false THEN",
+      "test": {
+        "files": ["test/postgres/document-email-reminders.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-email-reminders.test.ts",
+          "name": "part paid between the page, the yes and the handing over: the old amount never goes",
+          "expected": "a reminder of 50.00 went out when 40.00 was still to pay"
+        }
+      ]
+    },
+    {
+      "name": "reminder-sent-twice",
+      "claim": "One document gets one reminder for each chosen day.",
+      "file": "db/migrations/0272_document_emails.sql",
+      "original": "       OR north_star_internal.document_reminded(t,e,entity,record) >= (args->'reminder'->>'days')::integer) THEN",
+      "replacement": "       ) THEN",
+      "test": {
+        "files": ["test/postgres/document-email-reminders.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-email-reminders.test.ts",
+          "name": "one yes sends one reminder with what is still to pay; it leaves the list",
+          "expected": "one reminder was sent twice"
+        }
+      ]
+    },
+    {
+      "name": "statement-already-replaced",
+      "claim": "A statement that was corrected after the yes is not sent.",
+      "file": "db/migrations/0272_document_emails.sql",
+      "original": "      THEN 'replaced' ELSE",
+      "replacement": "      AND false THEN 'replaced' ELSE",
+      "test": {
+        "files": ["test/postgres/document-email-reminders.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-email-reminders.test.ts",
+          "name": "a statement goes to its own customer as it was issued, until a corrected one replaces it",
+          "expected": "a statement went out after a corrected one was issued"
+        }
+      ]
+    },
+    {
+      "name": "email-address-list",
+      "claim": "What is typed is one address, never a list.",
+      "file": "packages/canonical-model/src/document-email.ts",
+      "original": "value.length <= EMAIL_ADDRESS_MAXIMUM && EMAIL_ADDRESS.test(value);",
+      "replacement": "value.length <= EMAIL_ADDRESS_MAXIMUM && /\\S@\\S/u.test(value);",
       "test": {
         "files": ["test/unit/declare-document-email-customize.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/declare-document-email-customize.test.ts",
-          "name": "declareDocumentEmail refuses a record type the owner did not build",
-          "expected": "\\+ 'applied'"
+          "name": "one address, one subject line, and values that are not read as names",
+          "expected": "accepted as one address"
         }
       ]
     }

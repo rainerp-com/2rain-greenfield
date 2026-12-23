@@ -1,4 +1,4 @@
-// postgres-suite: postgres-1 (estimate 150 s)
+// postgres-suite: postgres-302 (estimate 150 s)
 /**
  * SEND-MAIL-1 on PostgreSQL, the other documents: a quote without an Issue,
  * whose lines can still change; a credit note; the change itself published by
@@ -402,7 +402,7 @@ test(
                 await w.work(sender);
                 await w.work(sender);
                 assert.equal(handed.length, 1);
-                assert.equal(handed[0]!.messageId, email!.id);
+                assert.equal(handed.at(0)?.messageId, email!.id);
                 // Approved again and never signed: replaced by the next yes.
                 assert.equal((await w.send(at)).status, 303);
                 assert.equal((await w.send(at)).status, 303);
