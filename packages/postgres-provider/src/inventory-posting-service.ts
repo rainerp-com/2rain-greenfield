@@ -1759,12 +1759,12 @@ export class PostgresInventoryPostingService {
       // Fulfillment takes these same locks before serializing stock on replay.
       await assertRuntimeLogin(client);
       await setTrustedIdentity(client, context);
+      await acquireStockIdentityLocks(client, joined?.identities ?? identities);
       if (joined?.after)
         await client.query(
           "SELECT set_config('north_star.request_id',$1,true)",
           [joined.after.requestId],
         );
-      await acquireStockIdentityLocks(client, joined?.identities ?? identities);
       await acquirePostingRequestKeyLock(
         client,
         context,

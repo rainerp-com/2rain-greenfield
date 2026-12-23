@@ -935,11 +935,11 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       null,
       { replacement: request.replacementResourceId },
     );
-    if (!found) return refused();
-    const { binding } = found;
-    const moves = found.moves.filter((m) => m.image);
+    const moves = found?.moves.filter((m) => m.image) ?? [];
     const exchange = request.definition.booking?.operation === 'swap';
-    if (!moves.length) return found.inUse || exchange ? null : refused();
+    if (!found || !moves.length)
+      return found && (found.inUse || exchange) ? null : refused();
+    const { binding } = found;
     const storage = this.service.projection(PROJECTION_FAMILY_IDS.storageTarget)
       .payload as StorageTargetPayloadV1;
     const reads = storage.documentStock?.operations.find(
