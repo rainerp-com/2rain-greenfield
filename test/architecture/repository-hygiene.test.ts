@@ -150,6 +150,8 @@ const suiteDefinitions = [
       'test/unit/declare-labour-cost-customize.test.ts',
       'test/unit/declare-permission-by-name-customize.test.ts',
       'test/unit/declare-stock-costs-customize.test.ts',
+      'test/unit/delivered-unit-customize.test.ts',
+      'test/unit/delivered-unit-words.test.ts',
       'test/unit/derived-chains.test.ts',
       'test/unit/derived-value-member.test.ts',
       'test/unit/dev-environment.test.ts',

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-182 (estimate 200 s)
+// postgres-suite: postgres-302 (estimate 300 s)
 /**
  * DELIVER-UNIT-1: completing a delivery also hands over the unit its booking
  * has, and that unit is stock: the job, the hire and the stock move in one
