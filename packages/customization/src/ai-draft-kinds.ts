@@ -63,7 +63,10 @@ import {
   DocumentTemplateDraftSchema,
   DocumentTemplateRetireDraftSchema,
 } from './document-template-draft.js';
-import { PRICING_WINDOW_WORDS } from './pricing-window-words.js';
+import {
+  PRICE_REACHED_WORDS,
+  PRICING_WINDOW_WORDS,
+} from './pricing-window-words.js';
 
 /**
  * What the AI drafter accepts for each patch kind, and the description of it
@@ -339,6 +342,8 @@ export const DRAFTER_KINDS = {
       PRICING_WINDOW_WORDS.serviceTerm +
       ' Only when the business asks for new prices to count from the next month on, or for each month on its own: leave pricingWindow out with a month price, set it to fourWeek without one, and tell the person: ' +
       PRICING_WINDOW_WORDS.month +
+      ' For several time prices the usual long price is fourWeek (28 days), before the calendar month, and with it the usual schedule is {kind: "fixedDays", days: 28, orWhen: "priceReached"}: invoice at least every 28 days, and as soon as the 28-day price is reached. Use orWhen only beside a fourWeek price; it needs serviceTerm, several time prices in the only component, and no cap, minimum, discount, metered use or advance billing. Tell the person: ' +
+      PRICE_REACHED_WORDS +
       ' A cap can be a multiple of a rate ({rate, times}). A fee charged per seat, desk or unit sets perQuantity.',
   },
   addRecordType: {

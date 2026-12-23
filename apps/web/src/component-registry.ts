@@ -260,6 +260,7 @@ import {
 import {
   EACH_PERIOD_WORDS,
   PRICE_LENGTH_WORDS,
+  PRICE_REACHED_WORDS,
   PRICING_WINDOW_WORDS,
 } from '../../../packages/customization/src/pricing-window-words.js';
 import { postingRoleLabel } from '../../../packages/customization/src/open-item-posting.js';
@@ -600,6 +601,8 @@ export type SurfaceDataRenderState =
       readonly chargeSoFar?: string;
       /** MARK-SENT-1: whether this issued document was sent. */
       readonly documentSent?: string;
+      /** BILL-AT-CAP-1: the address of this list's "Ready to bill" page. */
+      readonly readyToBill?: string;
       readonly bookingSetActions?: string;
       /** LINKED-STEP S1 (note §7): the linked hand-overs this record shows. */
       readonly linkedStepRuns?: string;
@@ -2581,7 +2584,7 @@ function priceRuleForm(
       PRICE_UNITS.map((unit) => [unit, PRICE_UNIT_WORDS[unit]]),
       values.designUnit ?? 'day',
     )}</select></label>` +
-    `<fieldset><legend>More time prices in this rule (optional)</legend><p>With several, the cheapest combination is charged: a month price is used for three weeks when it costs less than three week prices. ${escapeHtml(PRICING_WINDOW_WORDS.serviceTerm)} ${escapeHtml(PRICE_LENGTH_WORDS)}</p>${TIME_PRICE_UNITS.map(
+    `<fieldset><legend>More time prices in this rule (optional)</legend><p>With several, the cheapest combination is charged: a price for 4 weeks (28 days), the usual long price, is used for three weeks when it costs less than three week prices. ${escapeHtml(PRICING_WINDOW_WORDS.serviceTerm)} ${escapeHtml(PRICE_LENGTH_WORDS)}</p>${TIME_PRICE_UNITS.map(
       (unit) =>
         `<label><input type="checkbox" name="${alsoControl(unit)}" value="1"${values[alsoControl(unit)] ? ' checked' : ''}>Also ${escapeHtml(PRICE_UNIT_WORDS[unit])}</label>`,
     ).join(
@@ -2605,9 +2608,17 @@ function priceRuleForm(
         )}</select></label>`
       : '<input type="hidden" name="designEarly" value="actualEnd">') +
     `<label>When it is billed<select name="designSchedule">${designOptions(
-      PRICE_SCHEDULES.map((key) => [key, PRICE_SCHEDULE_WORDS[key]]),
+      [
+        [
+          '',
+          'As usual for these prices: with a price per 4 weeks beside others, at least every 28 days and as soon as the 28-day price is reached; else once, when it has ended',
+        ],
+        ...PRICE_SCHEDULES.map(
+          (key) => [key, PRICE_SCHEDULE_WORDS[key]] as const,
+        ),
+      ],
       values.designSchedule,
-    )}</select></label>` +
+    )}</select></label><p>${escapeHtml(PRICE_REACHED_WORDS)}</p>` +
     pick('Who pays', 'designCustomer', rule.customers) +
     pick('Record currency', 'designCurrencyField', rule.currencies) +
     pick(
@@ -7347,7 +7358,7 @@ function declaredStatusRole(
 export const chargeSplit = (
   charge: Extract<ChargeSoFar, { readonly status: 'charge' }>,
 ) =>
-  `${moneyText(charge.billed)} billed, ${moneyText(charge.unbilled)} not yet billed${charge.atEnd === null ? '' : `. ${atEndNote(charge)}`}`;
+  `${moneyText(charge.billed)} billed, ${moneyText(charge.unbilled)} not yet billed${charge.atEnd === null ? '' : `. ${atEndNote(charge)}`}${charge.overBilled ? `. ${charge.overBilled.join(' ')}` : ''}`;
 
 /**
  * RUNNING-CHARGE: the List as this page shows it -- a charge column the viewer

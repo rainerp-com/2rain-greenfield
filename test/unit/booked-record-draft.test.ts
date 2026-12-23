@@ -45,6 +45,7 @@ import {
   priceRuleSentences,
   priceRuleTargets,
   serializeRelease,
+  usualPriceSchedule,
   type BookedRecordChoice,
   type CustomizationPatch,
   type DraftingModel,
@@ -193,7 +194,10 @@ test('a record type, customer or invoice the person cannot read is not offered',
 test('every price unit and schedule becomes a valid plan with one price, and the unit reads back', () => {
   for (const [unit, schedule] of [
     ...PRICE_UNITS.map((unit) => [unit, 'end'] as const),
-    ...PRICE_SCHEDULES.map((schedule) => ['day', schedule] as const),
+    // One price has no cheapest combination to reach (BILL-AT-CAP-1).
+    ...PRICE_SCHEDULES.filter((s) => s !== 'days28Reached').map(
+      (schedule) => ['day', schedule] as const,
+    ),
   ]) {
     const choice = rule({ unit, schedule });
     const drafted = stored(
@@ -1090,4 +1094,47 @@ test('parity: the AI drafter drafts the same price rules, with the same settings
     );
     assert.deepEqual(asRecorded(ai), asRecorded(form));
   }
+});
+
+test('BILL-AT-CAP-1: a 4-week price beside others is billed as soon as it is reached, and only then', () => {
+  const { authored } = first;
+  assert.throws(
+    () => draftPriceRule(authored, rule({ schedule: 'days28Reached' })),
+    /beside another time price/u,
+  );
+  // Several prices without one for 28 days: no such price can be reached.
+  assert.throws(
+    () =>
+      draftPriceRule(
+        authored,
+        rule({ also: ['week', 'month'], schedule: 'days28Reached' }),
+      ),
+    /needs a price per 4 weeks \(28 days\)/u,
+  );
+  const several = rule({
+    also: ['week', 'fourWeek'],
+    schedule: 'days28Reached',
+  });
+  assert.throws(
+    () => draftPriceRule(authored, { ...several, eachPeriod: true }),
+    /priced as one stretch/u,
+  );
+  const drafted = draftPriceRule(authored, several);
+  assert.ok(matchesPriceRule(authored, stored(authored, drafted).patch));
+  assert.match(JSON.stringify(drafted), /"days":28,"orWhen":"priceReached"/u);
+  const words = priceRuleSentences(authored, several).join('\n');
+  assert.match(
+    words,
+    /at least every 28 days, and as soon as the 28-day price/u,
+  );
+  assert.match(words, /gives nothing back/u);
+  assert.match(
+    words,
+    /billed then instead of at its end, also before an agreed end/u,
+  );
+  assert.match(words, /a late hand-over does not hold its price back/u);
+  assert.equal(usualPriceSchedule(several), 'days28Reached');
+  assert.equal(usualPriceSchedule({ ...several, eachPeriod: true }), 'end');
+  assert.equal(usualPriceSchedule(rule({ also: ['week', 'month'] })), 'end');
+  assert.equal(usualPriceSchedule(rule()), 'end');
 });

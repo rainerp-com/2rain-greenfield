@@ -60,6 +60,60 @@
           "expected": "a design that shows no waiting credit went live"
         }
       ]
+    },
+    {
+      "name": "batch-258-credit-not-taken-off",
+      "file": "packages/postgres-provider/src/billing-credited.ts",
+      "claim": "Once a hire has ended, what credit notes already took back is no longer asked for (silent harm: the page asks for the same credit again, and the customer is credited twice).",
+      "original": "  const left = BigInt(over.cents) - credited;",
+      "replacement": "  const left = BigInt(over.cents) - 0n * credited;",
+      "test": {
+        "files": ["test/postgres/bill-at-cap-credited.test.ts"],
+        "namePattern": "BATCH-258: too much billed beside credit notes, the list without invoices, and the press on one connection"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-at-cap-credited.test.ts",
+          "name": "a hire that ended: credits lower what is too much, and end it",
+          "expected": "does not say 300.00"
+        }
+      ]
+    },
+    {
+      "name": "batch-258-list-worked-out-and-dropped",
+      "file": "packages/postgres-provider/src/charge-so-far.ts",
+      "claim": "An ordinary list works out no charge it then hides from a person who may not see invoices (every page of such a list would cost the work of a page of charges).",
+      "original": "      ((!input.due && records.length > 1) ||",
+      "replacement": "      ((input.due && records.length > 1) ||",
+      "test": {
+        "files": ["test/postgres/bill-at-cap-credited.test.ts"],
+        "namePattern": "BATCH-258: too much billed beside credit notes, the list without invoices, and the press on one connection"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-at-cap-credited.test.ts",
+          "name": "a list works out no charge for a person who may not see invoices",
+          "expected": "charges are worked out and then dropped"
+        }
+      ]
+    },
+    {
+      "name": "batch-258-press-asks-for-a-second-connection",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "claim": "\"Ready to bill\" reads every further period on the connection its press holds (as many presses at one moment as the pool has connections would all stand still).",
+      "original": "                    await readsOnHeldConnection(\n                      ctx.pool,",
+      "replacement": "                    await readsOnHeldConnection(\n                      {} as Pool,",
+      "test": {
+        "files": ["test/postgres/bill-at-cap-credited.test.ts"],
+        "namePattern": "BATCH-258: too much billed beside credit notes, the list without invoices, and the press on one connection"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-at-cap-credited.test.ts",
+          "name": "\"Ready to bill\" is pressed on a pool of one connection",
+          "expected": "stood still"
+        }
+      ]
     }
   ]
 }
