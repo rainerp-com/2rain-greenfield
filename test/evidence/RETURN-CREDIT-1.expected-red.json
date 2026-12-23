@@ -507,6 +507,24 @@
           "expected": "This credit cannot be voided yet"
         }
       ]
+    },
+    {
+      "name": "return-credit-merge-taken-finished",
+      "file": "packages/postgres-provider/src/record-merge-owed.ts",
+      "claim": "A finished order with goods out that no issued bill holds is not merged away as if nothing were owed.",
+      "original": "'::text),0)>0 AND NOT',",
+      "replacement": "'::text),0)<0 AND NOT',",
+      "test": {
+        "files": ["test/postgres/merge-taken.test.ts"],
+        "namePattern": "^goods taken and not billed keep a customer from being merged away$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/merge-taken.test.ts",
+          "name": "goods taken and not billed keep a customer from being merged away",
+          "expected": "taken and not billed was taken for finished"
+        }
+      ]
     }
   ]
 }
