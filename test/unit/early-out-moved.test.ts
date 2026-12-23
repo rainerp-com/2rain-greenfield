@@ -44,7 +44,14 @@ function move(hire: Hire, by: 'handOver' | 'agreed', start: number) {
 
 for (const [kind, prices, eachPeriod] of KINDS)
   test(`${kind}: a start moved a second time, further or back, asks nothing more for billed time`, () => {
-    for (const early of ['handOver', 'agreedStart', 'ask'] as const)
+    // Charged from the hand-over, the agreed start is the start when the unit
+    // went out on time, so an ordinary edit of it moves that rule too.
+    for (const [early, by] of [
+      ['handOver', 'handOver'],
+      ['handOver', 'agreed'],
+      ['agreedStart', 'agreed'],
+      ['ask', 'agreed'],
+    ] as const)
       for (const [first, second, third] of [
         [-60, -70, -80],
         [-60, -70, -60],
@@ -52,7 +59,6 @@ for (const [kind, prices, eachPeriod] of KINDS)
         [0, 30, -30],
         [-60, -3 * 1440, -60],
       ] as const) {
-        const by = early === 'handOver' ? early : 'agreed';
         const out = by === 'handOver' ? START + first * MIN : START;
         const hire = new Hire(
           { prices, schedule: 'days28', early, eachPeriod },
@@ -94,7 +100,7 @@ for (const [kind, prices, eachPeriod] of KINDS)
         whole.pressAll(through + HOUR);
         assert.ok(
           hire.billed <= Math.max(before, whole.billed),
-          `billed time was priced again: ${String(hire.billed)} for ${String(whole.billed)}, ${JSON.stringify([early, first, second, third])}`,
+          `billed time was priced again: ${String(hire.billed)} for ${String(whole.billed)}, ${JSON.stringify([early, by, first, second, third])}`,
         );
       }
   });
