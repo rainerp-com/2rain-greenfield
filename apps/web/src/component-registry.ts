@@ -189,7 +189,11 @@ import {
   renderFillButton,
   type CompositionData,
 } from './surface-composition.js';
-import type { LineRecord } from './line-record.js';
+import {
+  isRecordLine,
+  lineRemovalWords,
+  type LineRecord,
+} from './line-record.js';
 import { randomUUID } from 'node:crypto';
 
 import {
@@ -6570,8 +6574,13 @@ function renderLifecycleForm(
   const operation = (context.operations ?? []).find(
     (binding) => binding.intent === intent,
   );
+  // LINE-HOST-1: the hours a removed line takes out of its record's total.
+  const leaving =
+    operation && intent === 'archive'
+      ? lineRemovalWords(context.view, record)
+      : null;
   return operation
-    ? `<form class="lifecycle-action" method="post" action="${escapeHtml(surfaceHref(context.surface, record.recordId, record.archived, context))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(record.recordId)}"><input type="hidden" name="expectedRevision" value="${record.revision}"><button class="secondary-action" type="submit" data-action-id="${escapeHtml(operation.operationId)}">${escapeHtml(operation.label)}</button></form>`
+    ? `${leaving ? `<p class="hint" data-line-hours-leaving>${escapeHtml(leaving)}</p>` : ''}<form class="lifecycle-action" method="post" action="${escapeHtml(surfaceHref(context.surface, record.recordId, record.archived, context))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(record.recordId)}"><input type="hidden" name="expectedRevision" value="${record.revision}"><button class="secondary-action" type="submit" data-action-id="${escapeHtml(operation.operationId)}">${escapeHtml(operation.label)}</button></form>`
     : '';
 }
 
@@ -6593,7 +6602,7 @@ function mergeLink(
 ): string {
   // LINE-HOST-1: a line is not merged; its record is.
   return !record.archived &&
-    !lineOfPage(context) &&
+    !isRecordLine(context.view, record.entityId) &&
     surfaceSupportsRuntimeIntent(
       context.view,
       context.surface,

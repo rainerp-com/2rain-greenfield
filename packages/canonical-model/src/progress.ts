@@ -74,6 +74,51 @@ export function declaresProgress(value: unknown): boolean {
   );
 }
 
+/**
+ * The record types whose quantities other records count: the lines a measure
+ * reads with their record, and the documents its links count them on.
+ */
+export function progressTypes(
+  revision: Pick<Revision, 'relations'> & {
+    readonly progressMeasures?:
+      | readonly {
+          readonly sourceLineType: string;
+          readonly sourceParentRelation: string;
+        }[]
+      | undefined;
+    readonly progressLinks?:
+      | readonly {
+          readonly targetHeaderType: string;
+          readonly targetLineType: string;
+        }[]
+      | undefined;
+  },
+): ReadonlySet<string> {
+  return new Set([
+    ...(revision.progressMeasures ?? []).flatMap((measure) => {
+      const parent = revision.relations.find(
+        (r) => r.relationId === measure.sourceParentRelation,
+      );
+      return [
+        measure.sourceLineType,
+        ...(parent ? [parent.targetEntity.targetId as string] : []),
+      ];
+    }),
+    ...(revision.progressLinks ?? []).flatMap((l) => [
+      l.targetHeaderType,
+      l.targetLineType,
+    ]),
+  ]);
+}
+
+/** LINE-HOST-1: why such a type takes no clock and no work log. */
+export const PROGRESS_HOST_SENTENCES = {
+  clock: (label: string) =>
+    `People cannot clock in on ${label} yet: other records count the quantities of ${label}, and such a record type takes no clock.`,
+  log: (label: string) =>
+    `${label} cannot have a work log yet: other records count the quantities of ${label}, and such a record type takes no work log.`,
+} as const;
+
 export function bindProgress(
   revision: Revision,
   scoped?: (relationId: string) => boolean,
@@ -593,10 +638,7 @@ export function bindProgress(
         measure.id,
         'A chained cap cannot depend on itself.',
       );
-  const governedTypes = new Set([
-    ...sourceTypes,
-    ...links.flatMap((l) => [l.targetHeaderType, l.targetLineType]),
-  ]);
+  const governedTypes = progressTypes(revision);
   // SUPPLIER-CREDIT-1: a button that makes a new draft of another record type
   // goes through that type's own create and writes nothing on this record.
   const raises = new Set(
@@ -621,12 +663,21 @@ export function bindProgress(
     if (
       (readBack && governedTypes.has(readBack.sourceEntity.targetId)) ||
       (permission && governedTypes.has(permission.resource.targetId))
-    )
+    ) {
+      const on = op.timeClock?.entityId ?? op.workLog?.entityId;
+      const label = String(
+        revision.entities.find((e) => e.entityId === on)?.label ?? on,
+      );
       return refuse(
         '$.operations',
         op.operationId,
-        'A capability writer of a progress record requires a posting seat with the progress block.',
+        op.timeClock
+          ? PROGRESS_HOST_SENTENCES.clock(label)
+          : op.workLog
+            ? PROGRESS_HOST_SENTENCES.log(label)
+            : 'A capability writer of a progress record requires a posting seat with the progress block.',
       );
+    }
   }
   return { status: 'bound', operations };
 }

@@ -8,6 +8,8 @@ import {
   TIME_ENTRY_BINDING_VERSION,
   TimeClockRulesSchema,
   blockHost,
+  PROGRESS_HOST_SENTENCES,
+  progressTypes,
   canonicalize,
 } from '@north-star/canonical-model';
 import { z } from 'zod';
@@ -89,6 +91,8 @@ export const RECOMMENDED_TIME_CLOCK_RULES: TimeClockRulesChoices =
 export const TIME_CLOCK_SENTENCES = {
   notOffered:
     'Time entries need a company-owned record type you built, or its lines.',
+  /** Known by the design's own quantities, never by a name. */
+  counted: PROGRESS_HOST_SENTENCES.clock('{Type}'),
   declared: '{Type} already records time.',
   pageFull:
     'The {Type} page already shows {count} actions; time entries need 2 more.',
@@ -212,6 +216,10 @@ function hasBlock(source: Catalog, entityId: string) {
   );
 }
 
+/** Whether other records count this type's quantities (`progressTypes`). */
+const isCounted = (source: Catalog, entityId: string) =>
+  progressTypes(source as never).has(entityId);
+
 /** Record types offered for "Add to this record type: Time entries". */
 export function timeEntriesTargets(source: Catalog) {
   return source.entities.flatMap((entity) => {
@@ -223,6 +231,7 @@ export function timeEntriesTargets(source: Catalog) {
         entityId,
         label: String(entity.label),
         ...(host.parent && { lineOf: host.parent.label }),
+        ...(isCounted(source, entityId) && { counted: true as const }),
         declared: hasBlock(source, entityId),
       },
     ];
@@ -264,6 +273,8 @@ export function draftTimeEntries(
   if (!blockHost(source, entityId))
     throw new Error(TIME_CLOCK_SENTENCES.notOffered + ' (' + entityId + ')');
   const words = { Type: labelOf(source, entityId) };
+  if (isCounted(source, entityId))
+    throw new Error(timeClockMessage('counted', words));
   if (
     hasBlock(source, entityId) ||
     members(previousChain).some(
@@ -325,6 +336,8 @@ export function applyTimeEntries(
   const words = { Type: labelOf(source, entityId) };
   const host = blockHost(source, entityId);
   if (!host) return { cause: 'notOffered', subject: entityId, words };
+  if (isCounted(source, entityId))
+    return { cause: 'counted', subject: entityId, words };
   if (
     hasBlock(source, entityId) ||
     previous.some((p) => p.kind === 'addTimeEntries' && p.entityId === entityId)
@@ -596,7 +609,8 @@ function newUseOfTime(
   to: TimeDesign,
   entityId: string,
 ): boolean {
-  const uses = (design: TimeDesign) => [
+  // By identity: a change that takes one use off and adds another is new.
+  const uses = (design: TimeDesign): readonly Row[] => [
     ...(design.operations ?? []).filter(
       (operation) =>
         (operation.timeClock as Row | undefined)?.operation === 'setRate' &&
@@ -613,7 +627,8 @@ function newUseOfTime(
       },
     ),
   ];
-  return uses(to).length > uses(from).length;
+  const before = new Set(uses(from).map((use) => use.operationId));
+  return uses(to).some((use) => !before.has(use.operationId));
 }
 interface TimeDesign {
   readonly operations?: readonly Row[];

@@ -160,3 +160,68 @@ export async function loadLineRecord(
   }
   return null;
 }
+
+/** Whether rows of this type are lines of a record, whoever is reading. */
+export const isRecordLine = (
+  view: RequestRuntimeView,
+  entityId: string,
+): boolean =>
+  readCompiledSurfaceManifest(view).surfaces.some(
+    (surface) =>
+      surface.lifecycle === 'active' &&
+      surface.surfaceRole === 'record' &&
+      surface.composition?.children.some(
+        (child) =>
+          isLineTable(child) &&
+          registeredSemanticQueryFromPinnedView(view, child.query.targetId)
+            ?.sourceEntityId === entityId,
+      ),
+  );
+
+/** The record that adds up the clocked hours of these lines, by its name. */
+function hoursAddedOn(view: RequestRuntimeView, lineEntityId: string) {
+  for (const surface of readCompiledSurfaceManifest(view).surfaces) {
+    if (surface.lifecycle !== 'active' || surface.surfaceRole !== 'record')
+      continue;
+    const get = registeredSemanticQueryFromPinnedView(
+      view,
+      surface.dataSourceQueryId,
+    );
+    const total =
+      get?.queryType === 'get'
+        ? get.rollups?.find(
+            (one) =>
+              one.source === undefined &&
+              one.lineEntityId === lineEntityId &&
+              one.aggregandTotal?.source === 'timeEntries',
+          )
+        : undefined;
+    if (total)
+      return {
+        record: surface.label.replace(/ detail$/iu, ''),
+        hoursFieldId: total.aggregandTotal!.fieldId,
+      };
+  }
+  return null;
+}
+
+/**
+ * What the person who removes this line is told about its hours: the record
+ * stops adding them up, and the entries stay. Null when no record adds them
+ * or the line has none; a person who may not see the time reads no figure.
+ */
+export function lineRemovalWords(
+  view: RequestRuntimeView,
+  line: SemanticRecordDto,
+): string | null {
+  const added = hoursAddedOn(view, line.entityId);
+  if (!added) return null;
+  const { record, hoursFieldId } = added;
+  const after = `Once the line is removed, the ${record} no longer adds them up. The time entries are kept.`;
+  const hours = line.values[hoursFieldId];
+  if (line.withheldFieldIds?.includes(hoursFieldId))
+    return `You may not see the time of this line. If hours are clocked on it: ${after[0]!.toLowerCase()}${after.slice(1)}`;
+  return typeof hours === 'string' && /[1-9]/u.test(hours)
+    ? `${hours} hours are clocked on this line. ${after}`
+    : null;
+}

@@ -24,7 +24,7 @@ import type { TimelineViewTarget } from './timeline-view-revision.js';
 import { CHANGE_KINDS, changeKindTargets } from './change-kinds/index.js';
 import { templateFieldIds } from '../../canonical-model/src/document-template-schema.js';
 import { customerDecisionStaffOnly } from '../../canonical-model/src/line-stock.js';
-import { clockedLines, type ClockedLines } from './line-hours.js';
+import { clockedLines, lineHours, type ClockedLines } from './line-hours.js';
 import {
   timeEntriesChange,
   timeEntriesTargets,
@@ -203,6 +203,10 @@ export interface TimeEntriesOffer {
   readonly declared: boolean;
   /** LINE-HOST-1: the record these are lines of, by name. */
   readonly lineOf?: string;
+  /** What that record says about their hours, before a clock is on them. */
+  readonly lines?: ClockedLines;
+  /** Other records count its quantities, so it takes no clock. */
+  readonly counted?: true;
   /** The block (and the recommended rules when none exist), drafted now. */
   readonly change: CustomizationPatch | null;
 }
@@ -1983,7 +1987,9 @@ function timeClockOffers(definition: unknown): {
         } catch {
           change = null;
         }
-      return { ...target, change };
+      const own =
+        target.lineOf === undefined ? null : lineHours(source, target.entityId);
+      return { ...target, ...(own && { lines: own }), change };
     }),
     timeClockRules: rules
       ? {

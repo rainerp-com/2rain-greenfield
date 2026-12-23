@@ -8,6 +8,8 @@ import {
   WORK_LOG_READ_CAPABILITY,
   WorkLogRulesSchema,
   blockHost,
+  PROGRESS_HOST_SENTENCES,
+  progressTypes,
   lineParent,
   canonicalize,
   duplicateWorkLogKinds,
@@ -87,6 +89,8 @@ export interface WorkLogDraftInput {
 /** The plain refusal sentences (§5.1), with the type's label filled in. */
 export const WORK_LOG_SENTENCES = {
   notOffered: 'A work log needs a company-owned record type you built.',
+  /** Known by the design's own quantities, never by a name. */
+  counted: PROGRESS_HOST_SENTENCES.log('{Type}'),
   declared: '{Type} already has a work log.',
   pageFull:
     'The {Type} page already shows {count} actions; a work log needs 1 more.',
@@ -184,6 +188,10 @@ function hasBlock(source: Catalog, entityId: string) {
   );
 }
 
+/** Whether other records count this type's quantities (`progressTypes`). */
+const isCounted = (source: Catalog, entityId: string) =>
+  progressTypes(source as never).has(entityId);
+
 /** Record types offered for "Add to this record type: Work log". */
 export function workLogTargets(source: Catalog) {
   return source.entities.flatMap((entity) => {
@@ -195,6 +203,7 @@ export function workLogTargets(source: Catalog) {
         entityId,
         label: String(entity.label),
         ...(host.parent && { lineOf: host.parent.label }),
+        ...(isCounted(source, entityId) && { counted: true as const }),
         declared: hasBlock(source, entityId),
       },
     ];
@@ -240,6 +249,8 @@ export function draftWorkLog(
   if (!blockHost(source, entityId))
     throw new Error(WORK_LOG_SENTENCES.notOffered + ' (' + entityId + ')');
   const words = { Type: labelOf(source, entityId) };
+  if (isCounted(source, entityId))
+    throw new Error(workLogMessage('counted', words));
   if (
     hasBlock(source, entityId) ||
     members(previousChain).some(
@@ -290,6 +301,8 @@ export function applyWorkLog(
   const words = { Type: labelOf(source, entityId) };
   const host = blockHost(source, entityId);
   if (!host) return { cause: 'notOffered', subject: entityId, words };
+  if (isCounted(source, entityId))
+    return { cause: 'counted', subject: entityId, words };
   if (
     hasBlock(source, entityId) ||
     previous.some((p) => p.kind === 'addWorkLog' && p.entityId === entityId)
