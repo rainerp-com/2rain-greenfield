@@ -291,6 +291,7 @@ export class DocumentStockExecutor {
             image.lines,
             image.part?.positions,
             image.original?.transaction,
+            request.recordId,
           ),
         ),
       );

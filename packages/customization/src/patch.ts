@@ -150,7 +150,14 @@ const declareLifecycle = z.strictObject({
       /** MAKE-STOCK-1: the goods were made on the record `costObject` names,
        * and take their cost from it: its link to what it makes, and how many. */
       gathers: z
-        .strictObject({ item: canonicalId, quantity: canonicalId })
+        .strictObject({
+          item: canonicalId,
+          quantity: canonicalId,
+          /** The document's own number: for how many the cost so far was. */
+          usedFor: canonicalId,
+          /** The "Add cost to stock" whose right a finish asks for too. */
+          addCost: canonicalId,
+        })
         .optional(),
       /** INVENTORY-FOR-CUSTOM-APPS-1: the clerk enters quantity, unit and
        * price per that unit here; quantity, unit and unitCost above become

@@ -213,6 +213,11 @@ export const DocumentPostingBinding = z.union([
       item: id,
       /** Its own number of how many it makes, in the item's stock unit. */
       quantity: id,
+      /** This document's optional number: for how many the cost so far was
+       * used. Empty: for all that are still to finish. */
+      usedFor: id,
+      /** "Add cost to stock" of a bill type: a finish asks for its right too. */
+      addCost: id,
     }),
   }),
 ]);

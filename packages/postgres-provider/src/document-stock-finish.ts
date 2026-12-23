@@ -3,7 +3,7 @@
  * works the figures out from the journal (`stock_finish_review`); this asks it
  * in the review and again under the locks, and says its refusals in words.
  */
-import type { PoolClient } from 'pg';
+import { escapeIdentifier, type PoolClient } from 'pg';
 import {
   stockFinishSentence,
   type FinishPlan,
@@ -36,6 +36,8 @@ export async function readGatheredCost(
   proposed: readonly CostMovement[],
   lines: readonly DocumentStockLine[],
   original: string | undefined,
+  /** The document that finishes, or takes out again. */
+  document: string,
 ): Promise<GatheredCost> {
   const [line] = lines;
   const [movement] = proposed;
@@ -47,12 +49,13 @@ export async function readGatheredCost(
   await client.query('SAVEPOINT stock_finish_read');
   try {
     const { rows } = await client.query<{ plan: GatheredCost | null }>(
-      'SELECT north_star_internal.stock_finish_review($1,$2,$3,$4,$5,$6,$7,$8) AS plan',
+      'SELECT north_star_internal.stock_finish_review($1,$2,$3,$4,$5,$6,$7,$8,$9) AS plan',
       [
         binding.dependencies.operationId,
         company,
         releaseId,
         binding.gathered === 'undo' ? original : null,
+        document,
         line.costId,
         line.itemId,
         line.quantity,
@@ -68,4 +71,25 @@ export async function readGatheredCost(
     await client.query('ROLLBACK TO SAVEPOINT stock_finish_read');
     return refused(message);
   }
+}
+
+/**
+ * The record finished goods are made on, before the item rows: its link to
+ * what it makes and how many stay as read, and an entry that names it meets
+ * no lock of this transaction. Shared, because every entry that names a record
+ * takes it so, without waiting.
+ */
+export async function lockFinishedRecord(
+  client: PoolClient,
+  binding: DocumentStockBinding,
+  scope: { readonly tenantId: string; readonly environmentId: string },
+  company: string,
+  lines: readonly DocumentStockLine[],
+): Promise<void> {
+  if (!binding.gathered || !lines[0]) return;
+  await client.query(
+    `SELECT 1 FROM north_star_module.${escapeIdentifier(binding.cost.target.physicalTableName)}
+      WHERE (tenant_id,environment_id,legal_entity_id,record_id)=($1,$2,$3,$4) FOR SHARE`,
+    [scope.tenantId, scope.environmentId, company, lines[0].costId],
+  );
 }

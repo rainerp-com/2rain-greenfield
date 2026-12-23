@@ -19,6 +19,8 @@ export interface FinishedGoodsChoice {
   readonly item: string;
   /** The record's own number of how many it makes, in the item's stock unit. */
   readonly quantity: string;
+  /** "Add cost to stock" of a supplier bill: a finish asks for its right too. */
+  readonly addCost: string;
 }
 
 const of = (entity: string, kind: string, suffix: string) =>
@@ -39,26 +41,26 @@ const at = (entity: string, label: string) => ({
   required: true,
   zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
 });
-const document = (entity: string, label: string, extra: unknown[]) => [
+const NUMBER = { type: 'exactDecimal', precision: 29, scale: 9 } as const;
+const document = (
+  entity: string,
+  label: string,
+  own: unknown[],
+  extra: unknown[],
+) => [
   {
     kind: 'addRecordType',
     label,
     companyOwnership: 'entityOwned',
     companyAccessIndex: COMPANY_ACCESS_INDEX,
-    fields: [{ label: 'Name', type: 'text', required: true }],
+    fields: [{ label: 'Name', type: 'text', required: true }, ...own],
   },
   {
     kind: 'addLineTable',
     entity,
     label: 'Lines',
     fields: [
-      {
-        label: 'Quantity',
-        type: 'exactDecimal',
-        precision: 29,
-        scale: 9,
-        required: true,
-      },
+      { label: 'Quantity', ...NUMBER, required: true },
       { label: 'Unit', type: 'text', required: true },
       ...extra,
     ],
@@ -82,6 +84,8 @@ const lifecycle = (entity: string, state: string, stock: unknown) => ({
 
 /** The label of the link from finished goods to the record that made them. */
 export const MADE_ON = 'Made on';
+/** Empty means: for all that are still to finish. */
+export const USED_FOR = 'Cost so far was for how many';
 export const FINISH_LINES = {
   item: 'Item',
   place: 'Stock location',
@@ -122,9 +126,12 @@ export function finishedGoodsMembers(
     to: of(undoLine, 'field', name),
   });
   return [
-    ...document(entity, choice.label.trim(), [
-      { label: FINISH_LINES.serial, type: 'text' },
-    ]),
+    ...document(
+      entity,
+      choice.label.trim(),
+      [{ label: USED_FOR, type: 'decimal', scale: 4 }],
+      [{ label: FINISH_LINES.serial, type: 'text' }],
+    ),
     link(entity, MADE_ON, record),
     link(line, FINISH_LINES.item, namespace + ':entity.item'),
     link(line, FINISH_LINES.place, namespace + ':entity.location'),
@@ -139,10 +146,15 @@ export function finishedGoodsMembers(
         location: of(line, 'relation', slug(FINISH_LINES.place)),
         costObject: of(entity, 'relation', slug(MADE_ON)),
         trackingNumber: of(line, 'field', slug(FINISH_LINES.serial)),
-        gathers: { item: choice.item, quantity: choice.quantity },
+        gathers: {
+          item: choice.item,
+          quantity: choice.quantity,
+          usedFor: of(entity, 'field', slug(USED_FOR)),
+          addCost: choice.addCost,
+        },
       },
     }),
-    ...document(undo, choice.undoLabel.trim(), []),
+    ...document(undo, choice.undoLabel.trim(), [], []),
     link(undo, 'Finish', entity),
     link(undoLine, 'Finished line', line),
     undone,

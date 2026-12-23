@@ -10,7 +10,6 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 import { finishWorld, FINISHED, IDS } from '../helpers/finish-world.js';
-import { field, ns } from '../helpers/part-for-record-designs.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 
@@ -35,10 +34,9 @@ test(
             await assert.rejects(w.putIn(document), words);
             assert.deepEqual(await w.ledger(), before);
             assert.equal(
-              (await w.world.read(FINISHED, document)).values[
-                field(`${FINISHED}_state`)
-              ],
-              `${ns}state.${FINISHED}_ready`,
+              (await w.world.read(FINISHED, document)).revision,
+              2,
+              'the refused document moved',
             );
           };
           const confirmed = async (operationId: string, id: string) =>
@@ -78,7 +76,9 @@ test(
               /makes another item/u,
             );
             await refused(
-              w.finished(job.recordId, frame, '1', { at: w.now(172_800_000) }),
+              w.finished(job.recordId, frame, '1', {
+                at: w.instant(172_800_000),
+              }),
               /A cost of this record is dated \d{4}-\d\d-\d\d\. Date the finish/u,
             );
           });

@@ -92,6 +92,7 @@ import type { Pool, PoolClient } from 'pg';
 
 import { INVENTORY_CONTRACT_V1 } from '../../domain/src/inventory/contracts.js';
 import { stockCostSentence } from '../../canonical-model/src/stock-cost.js';
+import { lockFinishedRecord } from './document-stock-finish.js';
 import { stockFinishSentence } from '../../canonical-model/src/stock-finish.js';
 import {
   canonicalStockTrackingNumber,
@@ -2521,6 +2522,14 @@ export class PostgresInventoryPostingService {
             incoming.request.image.lines.map((line) => line.id),
           )
         : null;
+      if (isDocumentPosting(posting))
+        await lockFinishedRecord(
+          client,
+          posting.binding,
+          context,
+          posting.request.company,
+          posting.request.image.lines,
+        );
       const trackingModes = await assertPostingMasters(
         client,
         this.registration.storageTarget,
@@ -2552,6 +2561,7 @@ export class PostgresInventoryPostingService {
           posting.request.image.lines,
           posting.request.image.part?.positions,
           posting.request.image.original?.transaction,
+          posting.request.recordId,
         );
         if (locked.digest !== posting.request.image.costDigest) return stale();
         costPlan = canonicalize(locked.costs);

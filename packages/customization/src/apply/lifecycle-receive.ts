@@ -214,6 +214,24 @@ export function receiveLifecycleStock(
       return invalid(
         'Choose the record’s own link to the item it makes, and its own number of how many.',
       );
+    if (
+      !fields.some(
+        (f) =>
+          f.fieldId === gathers.usedFor &&
+          target(f.entity) === header &&
+          f.lifecycle !== 'retired' &&
+          (f.fieldType as Json).kind === 'exactDecimalFieldType',
+      ) ||
+      !list(authored, 'operations').some(
+        (o) =>
+          o.operationId === gathers.addCost &&
+          o.lifecycle !== 'retired' &&
+          (o.stockCost as Json | undefined)?.act === 'add',
+      )
+    )
+      return invalid(
+        'Let the costs of a supplier bill be added to stock first: a finish asks for that right too.',
+      );
     if (!list(authored, 'costObjects').some((c) => c.entityId === source))
       return invalid(
         'Let costs be recorded on the record first: finished goods take their cost from it.',

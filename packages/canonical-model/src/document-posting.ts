@@ -492,6 +492,18 @@ export function documentPostingDeclarationProblem(
           type?.kind !== 'integerFieldType')
       )
         return refuse('gathers');
+      const used = pkg.fields.find((f) => f.fieldId === b.gathers.usedFor);
+      const adds = pkg.operations.find(
+        (o) => o.operationId === b.gathers.addCost,
+      ) as { lifecycle: string; stockCost?: { act?: string } } | undefined;
+      if (
+        used?.lifecycle !== 'active' ||
+        used.entity.targetId !== header.entityId ||
+        (used.fieldType as { kind: string }).kind !== 'exactDecimalFieldType' ||
+        adds?.lifecycle !== 'active' ||
+        adds.stockCost?.act !== 'add'
+      )
+        return refuse('gathers');
     }
     // ME-3a: one to four kinds, strictly sorted, each a declared kind (the
     // cost object keeps X21's company-owned rule), each a stored to-one link

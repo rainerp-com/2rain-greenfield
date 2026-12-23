@@ -347,9 +347,10 @@ export async function readStockCosts(
   proposed: CostMovement[],
   releaseId: string,
   lines: readonly DocumentStockLine[],
-  positions?: ReadonlyMap<string, BackPosition>,
+  positions: ReadonlyMap<string, BackPosition> | undefined,
   /** The transaction the goods of a return came in with. */
-  original?: string,
+  original: string | undefined,
+  document: string,
 ) {
   const { snapshot, inputsForBook } = await readCostBook(
     client,
@@ -369,6 +370,7 @@ export async function readStockCosts(
         proposed,
         lines,
         original,
+        document,
       )
     : undefined;
   if (gathered) snapshot.gathered = gathered.digest;

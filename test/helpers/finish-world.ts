@@ -5,6 +5,7 @@ import {
   finishedGoodsIds,
   finishedGoodsMembers,
 } from '../../packages/customization/src/finished-goods-draft.js';
+import { stockCostsIds } from '../../packages/customization/src/apply/declare-stock-costs.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
   changed,
@@ -33,6 +34,7 @@ export const CHOICE = {
   undoLabel: 'Finish undone',
   item: relation(`${JOB}_makes`),
   quantity: field(`${JOB}_how_many`),
+  addCost: stockCostsIds(entity(OUTSIDE), 'add').operationId,
 };
 export const FINISHED = 'custom_finished_goods';
 export const UNDONE = 'custom_finish_undone';
@@ -80,6 +82,7 @@ export async function finishWorld(
   const b = await partForRecordBooks(w, pool);
   await b.books.enable(IDS.finish);
   await b.books.enable(IDS.undoFinish);
+  await b.books.enable(STOCK.returnOperationId);
 
   /** Goods on the shelf: each item, how many, at what cost each. */
   const shelf = async (
@@ -89,18 +92,18 @@ export async function finishWorld(
       'Shelf',
       entries.map(([item, quantity, rate]) => ({ item, quantity, rate })),
     );
-    await w.receive(
-      await w.arrival(
-        'Shelf truck',
-        order.recordId,
-        entries.map(([item, quantity, cost], k) => ({
-          item,
-          quantity,
-          cost,
-          origin: order.lines[k]!,
-        })),
-      ),
+    const truck = await w.arrival(
+      'Shelf truck',
+      order.recordId,
+      entries.map(([item, quantity, cost], k) => ({
+        item,
+        quantity,
+        cost,
+        origin: order.lines[k]!,
+      })),
     );
+    await w.receive(truck);
+    return truck;
   };
   /** An open job that makes `count` of `makes` out of `parts`. */
   const making = async (
@@ -133,6 +136,15 @@ export async function finishWorld(
     await w.confirmTake(slip);
     return slip;
   };
+  /** This moment, to the millisecond, by the company's own clock. */
+  const instant = (ago = 0) => {
+    const at = new Date(Date.now() - ago);
+    const local = at.toLocaleString('sv-SE', { timeZone: 'America/Edmonton' });
+    return {
+      schemaVersion: 'northstar.date-time-value/v1',
+      civil: `${local.replace(' ', 'T')}.${String(at.getMilliseconds()).padStart(3, '0')}`,
+    };
+  };
   /** Finished goods of `job`, ready to go into stock. */
   const finished = async (
     job: string,
@@ -142,11 +154,18 @@ export async function finishWorld(
       serial?: string;
       at?: ReturnType<typeof w.now>;
       place?: string;
+      usedFor?: string;
     } = {},
   ) => {
     const { recordId } = await w.world.create(
       FINISHED,
-      { name: 'Finish', finished_at: more.at ?? w.now() },
+      {
+        name: 'Finish',
+        finished_at: more.at ?? instant(),
+        ...(more.usedFor && {
+          cost_so_far_was_for_how_many: more.usedFor,
+        }),
+      },
       { made_on: job },
     );
     await w.world.create(
@@ -183,7 +202,7 @@ export async function finishWorld(
     const [line] = await w.linesOf(FINISHED, finish);
     const { recordId } = await w.world.create(
       UNDONE,
-      { name: 'Undo', taken_out_at: at ?? w.now(0) },
+      { name: 'Undo', taken_out_at: at ?? instant() },
       { finish },
     );
     await w.world.create(
@@ -225,10 +244,15 @@ export async function finishWorld(
     }
   };
   /** "Add cost to stock" on an issued bill, for the goods of one document. */
-  const addToStock = (bill: string, amount: string, document: string) =>
+  const addToStock = (
+    bill: string,
+    amount: string,
+    document: string,
+    line = 0,
+  ) =>
     scoped(async (db) => {
       const { rows } = await db.query<{ id: string }>(
-        'SELECT movement_id::text AS id FROM platform.inventory_movement_facts WHERE source_record_id=$1',
+        'SELECT movement_id::text AS id FROM platform.inventory_movement_facts WHERE source_record_id=$1 ORDER BY quantity_delta DESC',
         [document],
       );
       const of = [
@@ -236,7 +260,7 @@ export async function finishWorld(
         COMPANY,
         entity(OUTSIDE),
         bill,
-        JSON.stringify({ amount, split: 'quantity', receipts: rows[0]!.id }),
+        JSON.stringify({ amount, split: 'quantity', receipts: rows[line]!.id }),
       ];
       const { plan } = (
         await db.query<{
@@ -273,6 +297,32 @@ export async function finishWorld(
     await w.posted(`${ns}operation.${OUTSIDE}_action_issue`, id);
     return id;
   };
+  /** That bill, void: the exact mirror of its entry, as its page writes it. */
+  const voidBill = (id: string) =>
+    scoped(async (db) => {
+      const { rows } = await db.query<{ entry: string; day: string }>(
+        "SELECT entry_id AS entry,accounting_date::text AS day FROM platform.ledger_entries WHERE record_id=$1 AND reason_code='openItem.issue'",
+        [id],
+      );
+      await db.query(
+        `SELECT north_star_internal.ledger_write_entry($1,$2,'posting',$3,'CAD',NULL,$4,$5)`,
+        [
+          person[3],
+          COMPANY,
+          JSON.stringify({ civil: rows[0]!.day }),
+          JSON.stringify({
+            sourceTypeId: entity(OUTSIDE),
+            recordId: id,
+            sourceHeaderRevision: 9,
+            sourceLineSetVersion: 1,
+            ruleId: 'test:bill',
+            ruleVersion: 1,
+            reasonCode: 'openItem.void',
+          }),
+          rows[0]!.entry,
+        ],
+      );
+    });
   /** Everything a slip took, put back. */
   const putBack = async (slip: string) => {
     const { recordId } = w.succeeded(
@@ -312,8 +362,8 @@ export async function finishWorld(
     undone,
     outside,
     outsideBill,
-    voidBill: (id: string) =>
-      w.posted(`${ns}operation.${OUTSIDE}_action_void`, id),
+    voidBill,
+    instant,
     putBack,
     addToStock,
     scoped,

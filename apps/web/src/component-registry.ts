@@ -1,3 +1,4 @@
+import { finishStandingWords } from '../../../packages/canonical-model/src/stock-finish.js';
 import {
   hasWords,
   waitingWords,
@@ -5668,6 +5669,13 @@ function renderCostObjectProfitAndLoss(
   return (
     '<section class="panel"><h2>Profit and loss</h2>' +
     body +
+    (record?.finishedGoods
+      ? '<div class="finished-goods">' +
+        finishStandingWords(record.finishedGoods)
+          .map((words) => '<p>' + escapeHtml(words) + '</p>')
+          .join('') +
+        '</div>'
+      : '') +
     invoiced +
     renderLabourCost(record) +
     linked +

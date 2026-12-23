@@ -14,6 +14,26 @@ export interface FinishAccount {
   readonly share: string;
 }
 
+/** An entry that names the record and is no cost of what it makes. */
+export interface FinishOther {
+  readonly entry: number;
+  readonly currency: string;
+  readonly scale: number;
+  readonly amount: string;
+}
+
+/** What a record's page says of the goods it makes. */
+export type FinishStanding =
+  | { readonly status: 'withheld' }
+  | {
+      readonly status: 'available';
+      readonly planned: string;
+      readonly finished: string;
+      /** Cost that stands on the record and is in no finished goods. */
+      readonly held: readonly Omit<FinishOther, 'entry'>[];
+      readonly other: readonly FinishOther[];
+    };
+
 export interface FinishPlan {
   readonly act: 'finish';
   readonly digest: string;
@@ -26,6 +46,11 @@ export interface FinishPlan {
   readonly held: string;
   readonly amount: string;
   readonly left: string;
+  /** For how many the cost so far was: as the person says, or `remaining`. */
+  readonly usedFor: string;
+  /** Items of the record's own list that were taken less than it needs. */
+  readonly short: number;
+  readonly other: readonly FinishOther[];
   readonly date: string;
   readonly accounts: readonly FinishAccount[];
 }
@@ -59,6 +84,12 @@ export function finishMoney(
 export const FINISH_HOURS =
   'Hours of your own staff are not in this cost: they are not in the books.';
 
+/** What names the record and stays where it is, entry by entry. */
+export const finishOther = (other: readonly FinishOther[]): string =>
+  `Not counted, because it is no part taken and no supplier bill: ${other
+    .map((o) => `${finishMoney(o.amount, o)} (entry ${String(o.entry)})`)
+    .join(', ')}. It stays where it is booked.`;
+
 /** What a person reads before finished goods go into stock. */
 export function finishSentence(
   plan: FinishPlan,
@@ -69,8 +100,8 @@ export function finishSentence(
   },
 ): string {
   const money = (minor: string) => finishMoney(minor, plan);
-  const last = plan.quantity === plan.remaining;
-  const several = plan.planned !== plan.quantity;
+  const last = plan.quantity === plan.usedFor;
+  const several = plan.remaining !== plan.quantity;
   return [
     `${plan.quantity} ${words.item} into ${words.place} at ${money(plan.amount)}.`,
     `${words.record} holds ${money(plan.held)} of cost.`,
@@ -78,14 +109,48 @@ export function finishSentence(
       ? []
       : last
         ? [
-            `These are the last ${plan.quantity} of ${plan.planned}, so they take all that is left.`,
+            `You say this cost was for these ${plan.quantity} only, so they take all of it; ${plan.remaining} were still to finish.`,
           ]
         : [
-            `These are ${plan.quantity} of the ${plan.remaining} still to finish, so they take that share of it; ${money(plan.left)} stays for the rest.`,
+            `This cost counts for ${plan.usedFor} of the ${plan.remaining} still to finish, and these are ${plan.quantity} of them; ${money(plan.left)} stays on ${words.record}.`,
           ]),
+    ...(!several && plan.planned !== plan.quantity
+      ? [
+          `These are the last ${plan.quantity} of ${plan.planned}, so they take all that is left.`,
+        ]
+      : []),
+    ...(plan.short > 0
+      ? [
+          `${plan.short === 1 ? '1 item' : `${String(plan.short)} items`} of its list ${plan.short === 1 ? 'was' : 'were'} taken less than the list needs${several ? ': if the parts so far were not for all that are still to finish, say for how many on this document' : ''}.`,
+        ]
+      : []),
+    ...(plan.other.length ? [finishOther(plan.other)] : []),
     `Debit inventory ${money(plan.amount)}; credit ${plan.accounts.map((a) => `${a.label} (${a.code}) ${money(a.share)}`).join(', ')}, on ${words.record}.`,
     FINISH_HOURS,
   ].join(' ');
+}
+
+/** What a record's page says of the goods it makes, a sentence each. */
+export function finishStandingWords(
+  standing: FinishStanding,
+): readonly string[] {
+  if (standing.status !== 'available')
+    return ['What its finished goods cost is not shown to you.'];
+  const { planned, finished, held, other } = standing;
+  const all = planned === finished;
+  const amounts = held.map((h) => finishMoney(h.amount, h)).join(' and ');
+  return [
+    `${finished} of ${planned} finished and in stock.`,
+    ...(amounts
+      ? [
+          all
+            ? `${amounts} did not go into the finished goods: it came in or was put back after the last of them. It stays in cost of sales and expense on this record. A cost from a supplier bill can be put on what is still in stock with “Add cost to stock” on that bill.`
+            : `${amounts} of cost stands on this record and is in no finished goods yet.`,
+        ]
+      : ['No cost stands on this record beside the finished goods.']),
+    ...(other.length ? [finishOther(other)] : []),
+    FINISH_HOURS,
+  ];
 }
 
 /** What a person reads before finished goods are taken out again. */
@@ -129,8 +194,12 @@ const SENTENCES: Readonly<Record<string, string>> = Object.freeze({
     'Stock of this item left after these goods were finished, and took a part of their cost with it. Put that stock back first, or leave the finish as it is.',
   undoLeavesLess:
     'Without the cost of these goods, what is left of this item would be worth less than nothing, now or on a day since. Leave the finish as it is.',
+  costRight:
+    'This needs two rights: to put goods into stock on this document, and to add a cost of a supplier bill to stock. You do not hold both here. Ask the person who gives rights, or let somebody who has both do it.',
+  movedSince:
+    'Goods of this item were moved to another place after these were finished, for example out on hire, and are not back. Bring them back first: nothing says which of them these are.',
   costInStock:
-    'This cost is already in stock: goods made on the record took it. Take those goods out of stock again first (undo the finish), then do this, then finish again.',
+    'This cost is already in stock: goods made on the record it names took it. Take those goods out of stock again first (undo the finish), then do this, then finish again. If they are gone already, enter what the supplier gives back as a credit note without naming that record.',
 });
 
 /** The sentence for a refusal the ledger names `stockFinish.<reason>`, or null. */
@@ -143,6 +212,10 @@ export function stockFinishSentence(message: string): string | null {
       return `All ${detail} of this record are already finished. If more were made, raise the number on the record first.`;
     case 'tooMany':
       return `Only ${detail} are still to finish on this record. Finish at most that many, or raise the number on the record first.`;
+    case 'usedFor': {
+      const [least = '', most = ''] = detail.split(' ');
+      return `Say that the cost so far was for at least ${least} and at most ${most}: at least what you finish now, at most what is still to finish. Leave it empty for all of them.`;
+    }
     case 'currencies':
       return `The cost of this record stands in more than one currency (${detail}), so it cannot be put on one item.`;
     case 'beforeCost':
