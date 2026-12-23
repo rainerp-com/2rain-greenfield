@@ -146,7 +146,7 @@ import {
 import { runThenCleanup } from './run-then-cleanup.js';
 import { lineStockBindings } from '../../canonical-model/src/line-stock.js';
 import { quantityEntries } from '../../canonical-model/src/quantity-entry.js';
-import { fulfillmentBinding } from './fulfillment.js';
+import { stockHoldBinding } from './fulfillment.js';
 import {
   archiveInDependencyOrder,
   cleanupReports,
@@ -2426,7 +2426,7 @@ class SemanticVerificationExecutor {
     let reservation: string | null = null;
     try {
       reservation =
-        fulfillmentBinding(this.#storage)?.reservation.entityId ?? null;
+        stockHoldBinding(this.#storage)?.reservation.entityId ?? null;
     } catch {
       reservation = null;
     }
