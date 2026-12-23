@@ -2,7 +2,7 @@
 
 Status: PARTIAL (built on 261; 262 to be merged)
 CI tier: pending full
-Branch `packet/HOLDS-HOME-1` from `packet/BATCH-261` (merged again at `1d16fd43a`). Critical: stock figures, one read-only migration, **0270** (0263 on its own branch). No reader, permission, grant, role, change kind or AI exception.
+Branch `packet/HOLDS-HOME-1` from `packet/BATCH-261` (merged again at `1d16fd43a`); `packet/BATCH-262` merged at `06f7fbf35` (all four pieces, before its review's repairs). Critical: stock figures, one read-only migration, **0270** (0269 on its own branch). No reader, permission, grant, role, change kind or AI exception.
 
 ## What exists, what was missing, the slice
 - **Exists:** "Hold stock" on an owner's lines writes the supplied reservation rows (`line-stock-hold.ts`). Everything that read them asked `fulfillmentBinding`, which answers "nothing" when there is no built-in shipment.
@@ -13,14 +13,14 @@ Branch `packet/HOLDS-HOME-1` from `packet/BATCH-261` (merged again at `1d16fd43a
 ## What changed
 - `fulfillment.ts`: `stockHoldBinding` finds hold, balance, movement, posted balance, item, place and company. `fulfillmentBinding` builds on the same parts. With a shipment the answer IS the shipping binding, so what was shipped of a hold still counts. One of the two types without the other, two of one, or a balance that does not name its hold is refused. The link to an order line is optional.
 - Moved, one commit each: `line-stock-hold.ts` and `fulfillment-lifecycle.ts` (without the link every hold is an owner's), the reservation's own Release (`fulfillment-capability-executor.ts`), `release-verification-service.ts`, `stock-numbers-read.ts`, the check and the rebuild (the shipped half stays, where there are shipments), `inventory-posting-service.ts`, `reserved-unit-refusal.ts` (without sales orders the hold's own number).
-- **0270** restates `arrival_holds_stranded` of 0260. Red before: `22004: null values cannot be formatted as an SQL identifier` when "ordered for" was taken off; now the usual sentence.
+- **0270** (0269 on its own branch) restates `arrival_holds_stranded` of 0260. Red before: `22004: null values cannot be formatted as an SQL identifier` when "ordered for" was taken off; now the usual sentence.
 - Looked at, nothing to change: 0242 and 0259 (they find the holds by the ending of the ID and use no order link), `inventory-write-invariants.ts`, `reservation-line-figures.ts`.
 - **Lists:** without purchase or sales orders their figure is left out with its column and out of each total, never 0; "Suggested" then reads "Suggested (reorder up to less projected)". On order and Committed come with the first owner-built flow of that direction (`apply/item-flow.ts`). No filter named such a figure.
 
 ## The exit list (`test/architecture/built-in-orders-exit.test.ts`), may only become shorter
-- **11 of the 30 steps** of the three-in-one company can be taken without the two modules, and what is left compiles; **19 fail**.
-- All 19 come from ONE wire, the average cost, which names goods receipts and vendor bills. Sales orders fail for it too, not for the price finder as the design supposed. Its two reads and its page go as well.
-- **Without the sales module alone all 30 steps work and the company compiles**, a test of its own. Sales can go before purchasing, once the price finder and the customer's page have a home.
+- **10 of the 33 steps** of the three-in-one company can be taken without the two modules, and what is left compiles; **23 fail**.
+- All 23 come from ONE wire, the average cost, which names goods receipts and vendor bills. Sales orders fail for it too, not for the price finder as the design supposed. Its two reads and its page go as well.
+- **Without the sales module alone all 33 steps work and the company compiles**, a test of its own. Sales can go before purchasing, once the price finder and the customer's page have a home.
 - The price finder is on the list by a change of its own ("one supplied catalog with dated prices"); the customer's page by `party_credit_get`.
 - The holds themselves: their pages stand under Sales orders and their list adds what was shipped. The experiment mends these by hand.
 
@@ -41,10 +41,11 @@ It gives nobody anything while both modules are there and changes the shipped ap
 - Hosted CI, a real model call, a browser. A release without EITHER module was compiled, not installed: receipts at cost need the vendor bills, so the PostgreSQL tests take out sales only.
 - A company whose reservations were partly shipped and whose release then loses its shipments: such a hold counts in full and the check reports it. By ADR-0066 that is a re-baseline.
 
-## For the join (262)
-- `lineStockHoldIdentities` is untouched, and so is STEPS-1's place in `release-verification-service.ts`; only the import and one line of `#stockHolds` changed there. `HoldColumns.orderLine` is now `own`, a ready piece of SQL: a branch that adds `AND ${cols.orderLine} IS NULL` must write `${cols.own}`.
-- Joined in batch 263 as 0270, with its snapshot, the control `rollback-counts-every-hold` and this record. The three files' shard (286) too.
-- HAS-NOW-1 in `inventory-posting-service.ts`: `binding.holds` for holds, `binding.fulfillment` only for shipments.
+## For the integrator
+- `HoldColumns.orderLine` is now `own`, a ready piece of SQL: a branch that adds `AND ${cols.orderLine} IS NULL` must write `${cols.own}`. `lineStockHoldIdentities` and STEPS-1's place in `release-verification-service.ts` are untouched.
+- HAS-NOW-1 in `inventory-posting-service.ts`: `binding.holds` for holds, `binding.fulfillment` only for shipments. A later restatement of `arrival_holds_stranded` starts from 0270.
+- **262's own, not touched here:** its `package.json` lists `approved-linked-step` and `record-move-after` in two unit parts, so `test-reachability` ("covers every unit file once") is red on 262 too.
+- A join that adds a step to the three-in-one company may add its line to the exit list, with the wire; a packet may not.
 
 ## Test it yourself
 1. Nothing looks different. On a job whose lines take stock, press the step that holds: Stock by item shows Reserved up and Available down, as before.

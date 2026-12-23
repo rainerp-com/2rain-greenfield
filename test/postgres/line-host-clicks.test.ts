@@ -1,4 +1,4 @@
-// postgres-suite: postgres-300 (estimate 180 s)
+// postgres-suite: postgres-303 (estimate 180 s)
 /**
  * LINE-HOST-1 by clicking, in a real browser on the running application: a
  * person opens one line from its record, clocks in there, writes what they
