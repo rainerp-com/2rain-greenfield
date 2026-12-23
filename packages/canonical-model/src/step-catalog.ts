@@ -45,8 +45,8 @@ export interface StepCatalogEntry {
   readonly does: string;
   readonly already?: string;
   /**
-   * The action takes the revision of the record it drafts from, so a list
-   * cannot also move that linked record.
+   * The action takes the revision of the record it drafts from: as the steps
+   * before it left that record.
    */
   readonly takesRevision?: true;
   /** STEPS-1 (d): it may stay undone, if the owner says so; then it reads so. */

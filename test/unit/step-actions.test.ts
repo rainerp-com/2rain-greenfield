@@ -201,7 +201,7 @@ test('what is stored: an action step without a link acts on the record itself, a
   );
 });
 
-test('a design is refused in words where the button could not work, or the draft would come from a moving record', () => {
+test('a design is refused in words where the button could not work; a draft may come from a record the list moved', () => {
   assert.equal(
     compiled(withSteps({ entity: REPAIR, action: 'Done', operation: MAKE }))
       .problem?.rule,
@@ -223,8 +223,9 @@ test('a design is refused in words where the button could not work, or the draft
           operation: MAKE,
         },
       ),
-    ).problem?.rule,
-    'A list of steps cannot move a linked record and also make a draft from it.',
+    ).problem,
+    null,
+    'a draft from the stage the list moves the job to is refused',
   );
   // “Start the visit: move the job to In progress and clock me in.”
   const start = withSteps(

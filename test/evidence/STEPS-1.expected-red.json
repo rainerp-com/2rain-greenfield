@@ -527,6 +527,65 @@
           "expected": "All of it is done together"
         }
       ]
+    },
+    {
+      "name": "step-edges-own-change-is-no-change",
+      "claim": "What the steps before changed on a record is no change by somebody else. The mutant asks an engine action with the reviewed revision; a list that raises its own order’s total, or approves an order and bills it, then never gets a yes.",
+      "file": "packages/postgres-provider/src/step-draft.ts",
+      "original": "    )?.revision ?? null\n",
+      "replacement": "    )?.revision && reviewedRevision\n",
+      "test": {
+        "files": ["test/postgres/step-edges.test.ts"],
+        "namePattern": "^(?:E9:\\ a\\ step\\ may\\ change\\ the\\ record\\ a\\ later\\ step\\ drafts\\ from;\\ the\\ same\\ press\\ again\\ makes\\ nothing|E11:\\ approve\\ the\\ order,\\ then\\ bill\\ its\\ lines,\\ both\\ on\\ the\\ order\\ one\\ link\\ names)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-edges.test.ts",
+          "name": "E9: a step may change the record a later step drafts from; the same press again makes nothing",
+          "expected": "what the list itself changed counts as another person’s change"
+        },
+        {
+          "file": "test/postgres/step-edges.test.ts",
+          "name": "E11: approve the order, then bill its lines, both on the order one link names",
+          "expected": "an order that the list approved cannot be billed by it"
+        }
+      ]
+    },
+    {
+      "name": "step-edges-changed-by-another",
+      "claim": "A linked record that another person changed since the review is refused, asked once under its lock. The mutant does not ask.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "    if (now.revision !== reviewed.targetRevision)\n",
+      "replacement": "    if (now.revision < 0)\n",
+      "test": {
+        "files": ["test/postgres/step-edges.test.ts"],
+        "namePattern": "^(?:E10:\\ a\\ change\\ by\\ another\\ person\\ between\\ the\\ review\\ and\\ the\\ yes\\ is\\ refused,\\ and\\ nothing\\ happens)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-edges.test.ts",
+          "name": "E10: a change by another person between the review and the yes is refused, and nothing happens",
+          "expected": "a record changed by somebody else was drafted from"
+        }
+      ]
+    },
+    {
+      "name": "step-edges-this-press-only",
+      "claim": "Only this very press done before is not compared again: its action, its person, its key. The mutant takes any receipt under the key.",
+      "file": "packages/postgres-provider/src/step-draft.ts",
+      "original": "r.idempotency_key,r.action_id,r.principal_id)=($1,$2,$3,$4,$5)\n",
+      "replacement": "r.idempotency_key)=($1,$2,$3) AND $4::text<>$5::text\n",
+      "test": {
+        "files": ["test/postgres/step-edges.test.ts"],
+        "namePattern": "^(?:E12:\\ another\\ action\\ under\\ the\\ same\\ key\\ is\\ not\\ this\\ press\\ done\\ before:\\ the\\ draft\\ is\\ still\\ compared)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-edges.test.ts",
+          "name": "E12: another action under the same key is not this press done before: the draft is still compared",
+          "expected": "an amount that nobody was shown was billed"
+        }
+      ]
     }
   ]
 }

@@ -13,6 +13,9 @@
  *   Swap        Complete 1. Start the First job, 2. Pause the Second job
  *   Load        Post     1. Start the Job, if it can, 2. make a Docket; Post
  *                        counts its lines against the Plan's
+ *   Errand      Complete 1. Finish the Call, 2. make a Docket from its Tour,
+ *                        which stores the hours of its finished Calls
+ *   Handoff     Complete 1. Approve the Order, 2. bill the Order's lines
  */
 import assert from 'node:assert/strict';
 
@@ -204,7 +207,66 @@ export function edgesBefore(base: Row): Row {
     },
     type('Docket'),
     type('Follow up'),
-    ...docgenBillTypes().patches,
+    // An order may also be approved, which does no step of its own.
+    ...docgenBillTypes().patches.map((patch) =>
+      patch.kind === 'declareLifecycle' && patch.entity === ORDER
+        ? {
+            ...patch,
+            transitions: [
+              ...((patch as { transitions?: readonly Row[] }).transitions ??
+                []),
+              { from: 'Open', to: 'Done', label: 'Approve' },
+            ],
+          }
+        : patch,
+    ),
+    type('Tour', { label: 'Hours done', type: 'decimal', scale: 2 }),
+    {
+      kind: 'addLineTable',
+      entity: entity('tour'),
+      label: 'Calls',
+      fields: [
+        { label: 'Address', type: 'text' },
+        { label: 'Hours', type: 'decimal', scale: 2, required: true },
+      ],
+    },
+    {
+      kind: 'declareLifecycle',
+      entity: entity('tour_lines'),
+      initial: 'Planned',
+      states: [{ label: 'Planned' }, { label: 'Done' }],
+      transitions: [{ from: 'Planned', to: 'Done', label: 'Finish' }],
+    },
+    {
+      kind: 'addDerivedValue',
+      schemaVersion: 'v6',
+      entity: entity('tour'),
+      value: {
+        kind: 'total',
+        label: 'Hours of calls done',
+        relationId: rel('tour_lines_parent'),
+        operator: 'sum',
+        aggregandFieldId: field('tour_lines_hours'),
+        stages: ['Done'],
+      },
+    },
+    {
+      kind: 'addDerivedValue',
+      schemaVersion: 'v6',
+      entity: entity('tour'),
+      value: {
+        kind: 'derived',
+        fieldId: field('tour_hours_done'),
+        expression: { kind: 'value', label: 'Hours of calls done' },
+      },
+    },
+    type('Errand'),
+    link(entity('errand'), 'Call', entity('tour_lines')),
+    link(entity('errand'), 'Tour', entity('tour')),
+    open(entity('errand')),
+    type('Handoff'),
+    link(entity('handoff'), 'Order', ORDER),
+    open(entity('handoff')),
     link(ORDER, 'Job', JOB),
     type('Trip'),
     link(entity('trip'), 'Visit', visitId),
@@ -251,6 +313,7 @@ export function edgesBefore(base: Row): Row {
     link(entity('docket'), 'Order', ORDER),
     link(entity('docket'), 'Load', entity('load')),
     link(entity('docket'), 'Job', JOB),
+    link(entity('docket'), 'Tour', entity('tour')),
     type(
       'Request',
       { label: 'Supplier', type: 'text', required: true },
@@ -298,6 +361,7 @@ export function edgesBefore(base: Row): Row {
     { ...bill, target: { ...target, lines: billed } },
     docket('Make order docket', ORDER, 'work_order_name', rel('docket_order')),
     docket('Make job docket', JOB, 'job_name', rel('docket_job')),
+    docket('Make tour docket', entity('tour'), 'tour_name', rel('docket_tour')),
     raise('Raise purchase', 'purchase_order', 'supplier'),
     raise('Raise sale', 'sales_order', 'customer'),
     docket('Make load docket', entity('load'), 'load_name', rel('docket_load')),
@@ -342,6 +406,30 @@ export function edgeSteps(before: Row): CustomizationPatch[] {
     step(swap, 'Complete', op('job_action_pause'), rel('swap_second_job')),
     step(load, 'Post', start, rel('load_job'), 'goOn'),
     step(load, 'Post', buttonOf(before, 'Make load docket')),
+    step(
+      entity('errand'),
+      'Complete',
+      op('tour_lines_action_finish'),
+      rel('errand_call'),
+    ),
+    step(
+      entity('errand'),
+      'Complete',
+      buttonOf(before, 'Make tour docket'),
+      rel('errand_tour'),
+    ),
+    step(
+      entity('handoff'),
+      'Complete',
+      op('work_order_action_approve'),
+      rel('handoff_order'),
+    ),
+    step(
+      entity('handoff'),
+      'Complete',
+      DOCGEN_BILL.operation,
+      rel('handoff_order'),
+    ),
   ];
 }
 

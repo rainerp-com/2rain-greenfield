@@ -122,6 +122,7 @@ import {
   type ReviewedLinkedAction,
   type ReviewedStep,
 } from '../../canonical-model/src/linked-step.js';
+import { STEP_CATALOG } from '../../canonical-model/src/step-catalog.js';
 import {
   actionInput,
   actionKind,
@@ -614,10 +615,22 @@ export interface SemanticOperationExecutor {
     readonly context: TrustedRequestContext;
     readonly step: CompiledLinkedStep;
     readonly requestKey: string;
-    /** The key of the press that carries the list. */
-    readonly pressKey: string;
+    /** The press that carries the list: its key and its action. */
+    readonly press: { readonly key: string; readonly operationId: string };
     readonly result: SemanticOperationResultEnvelope;
   }): Promise<StepDraft>;
+  /**
+   * STEPS-1: the revision of the record an engine action drafts from, as the
+   * steps before it left it; for a repeated press, the one it was asked with.
+   */
+  stepRevision?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly step: CompiledLinkedStep;
+    readonly recordId: string;
+    readonly reviewedRevision: number;
+    readonly requestKey: string;
+  }): Promise<number | null>;
   /**
    * STEPS-1 (c): runs one step of `runTogether`'s work under a request of its
    * own, in the same transaction and without a savepoint.
@@ -2502,7 +2515,8 @@ export class SemanticOperationGateway {
       : executor?.runTogether?.bind(executor);
     const readStepDraft = executor?.readStepDraft?.bind(executor);
     const withStepRequest = executor?.withStepRequest?.bind(executor);
-    if (!together || !readStepDraft || !withStepRequest)
+    const stepRevision = executor?.stepRevision?.bind(executor);
+    if (!together || !readStepDraft || !withStepRequest || !stepRevision)
       throw new NoSuchRegisteredOperationError(definition.operationId, view);
     this.mediation.assertInvocation(view, invocation);
     const request = parseSemanticOperationRequest(requestInput);
@@ -2542,22 +2556,29 @@ export class SemanticOperationGateway {
               throw new StepActionRefusal('stale', step);
             if (!operation || !kind)
               throw new StepActionRefusal('refused', step);
+            const requestKey = attemptIdOf([
+              request.idempotencyKey,
+              step.stepId,
+            ]);
             const input = actionInput(
               kind,
               told,
-              step.relationId === undefined
-                ? (result.readBack?.revision ?? null)
-                : told.targetRevision,
+              STEP_CATALOG[kind].takesRevision
+                ? await stepRevision({
+                    view,
+                    context,
+                    step,
+                    recordId: told.targetRecordId,
+                    reviewedRevision: told.targetRevision,
+                    requestKey,
+                  })
+                : null,
             );
             if (!input)
               throw new StepActionRefusal(
                 kind === 'clockOut' ? 'notOut' : 'unavailable',
                 step,
               );
-            const requestKey = attemptIdOf([
-              request.idempotencyKey,
-              step.stepId,
-            ]);
             let made: SemanticOperationResultEnvelope;
             try {
               made = await withStepRequest(
@@ -2605,7 +2626,10 @@ export class SemanticOperationGateway {
               context,
               step,
               requestKey,
-              pressKey: request.idempotencyKey,
+              press: {
+                key: request.idempotencyKey,
+                operationId: definition.operationId,
+              },
               result: made,
             });
             if (rehearse) await rehearse(step, made, draft);

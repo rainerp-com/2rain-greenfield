@@ -451,6 +451,7 @@ import {
 import {
   LinkedStepRefusalError,
   checkActionStep,
+  checkReviewedRevisions,
   prepareLinkedSteps,
   previewLinkedSteps,
   readActionTarget,
@@ -469,7 +470,7 @@ import {
   isReviewedLinkedMove,
 } from '../../canonical-model/src/linked-step.js';
 import { actionKind, stepRequestId } from '../../runtime/src/step-actions.js';
-import { readStepDraft } from './step-draft.js';
+import { readStepDraft, stepRevision } from './step-draft.js';
 import {
   billedLineRecords,
   lockConflict,
@@ -1231,6 +1232,22 @@ export class PostgresModuleRuntimeInterpreter
     return withConfirmedStepRequest(view, requestId, run);
   }
 
+  /** STEPS-1: the revision an engine action of the list is asked with. */
+  stepRevision(
+    request: Parameters<
+      NonNullable<SemanticOperationExecutor['stepRevision']>
+    >[0],
+  ): Promise<number | null> {
+    return withRecordWrite(this.pool, request.context, async (client) =>
+      stepRevision(
+        client,
+        await this.#loadPinnedStorageTarget(client, request),
+        request,
+        (run) => withModuleRuntimeRole(client, run),
+      ),
+    );
+  }
+
   /** STEPS-1 (c): what an engine action of the list drafted, in its transaction. */
   async readStepDraft(
     request: Parameters<
@@ -1255,7 +1272,7 @@ export class PostgresModuleRuntimeInterpreter
           operationId: step.operationId,
           kind,
           requestKey: request.requestKey,
-          pressKey: request.pressKey,
+          press: request.press,
           result: request.result,
         },
         (run) => withModuleRuntimeRole(client, run),
@@ -3059,7 +3076,7 @@ export class PostgresModuleRuntimeInterpreter
               withModuleRuntimeRole(client, run);
             const moved = movedCompanies.get(request) ?? null;
             // STEPS-1 (c): before any step writes, each record an engine
-            // action will draft from is the one, and as it was, when reviewed.
+            // action will draft from is the one that was reviewed.
             for (const { compiled, reviewed } of linkedPlan.steps)
               if (isReviewedLinkedAction(reviewed))
                 await checkActionStep(
@@ -3274,8 +3291,8 @@ export class PostgresModuleRuntimeInterpreter
                     },
                     linkedPlan.steps,
                   );
-                  await under(async () =>
-                    lockStepRecords(client, storage, request.context, [
+                  await under(async () => {
+                    await lockStepRecords(client, storage, request.context, [
                       ...records,
                       ...(await billedLineRecords(
                         client,
@@ -3284,8 +3301,13 @@ export class PostgresModuleRuntimeInterpreter
                         request.context,
                         linkedPlan.steps,
                       )),
-                    ]),
-                  );
+                    ]);
+                    await checkReviewedRevisions(
+                      client,
+                      storage,
+                      linkedPlan.steps,
+                    );
+                  });
                 }
               : undefined),
         async (client) => {

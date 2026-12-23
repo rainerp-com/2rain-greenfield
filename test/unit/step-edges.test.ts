@@ -155,9 +155,9 @@ test('a button is not a step where the list has moved the linked record out of i
     step(VISIT, 'Start', TAKE, slipOn),
   ];
   const same = said(from, list(rel('visit_job')));
-  assert.equal(
-    same[0],
-    'This step’s button does not work in the stage this list moves the linked record to.',
+  assert.match(
+    String(same[0]),
+    /does not work in the stage this list moves the linked record to\. Take that move or this step off the list, or do this step from an action of the linked record\.$/u,
     'a slip that can never be made is accepted',
   );
   assert.equal(same[1], same[0]);

@@ -623,21 +623,19 @@ export function stepListProblem(
     said.add(act);
     if (family === 'action') {
       acted = true;
-      if (acts && moved.has(link ?? '') && STEP_CATALOG[acts].takesRevision)
-        return 'A list of steps cannot move a linked record and also make a draft from it.';
       // The stage the record is in by then: where the list, or for the record
       // itself its own action, has moved it.
       const stage = link === undefined ? ownStage : moved.get(link);
       if (stateIds && stage && !stateIds.includes(stage))
         return link === undefined
           ? 'This step’s button does not work in the stage the action leads to.'
-          : 'This step’s button does not work in the stage this list moves the linked record to.';
+          : 'This step’s button does not work in the stage this list moves the linked record to. Take that move or this step off the list, or do this step from an action of the linked record.';
       if (stateIds && !stage && link !== undefined) {
         const left = (open.get(link) ?? stateIds).filter((id) =>
           stateIds.includes(id),
         );
         if (!left.length)
-          return 'Two steps of this list never work in the same stage of the linked record.';
+          return 'Two steps of this list never work in the same stage of the linked record. Take one of them off, or do it from another action.';
         open.set(link, left);
       }
       // One person has one open entry at most (0256).

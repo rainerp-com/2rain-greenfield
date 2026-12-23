@@ -32,7 +32,6 @@ import type {
   SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import type { TrustedActorEnvelope } from '../../platform-runtime/src/trust/contracts.js';
-import { actionKind } from '../../runtime/src/step-actions.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import { buildBookingCommand } from './booking-capability-executor.js';
 
@@ -784,22 +783,6 @@ function stoppedLine(
   }
 }
 
-/** An engine action that is asked of the record as it is then, whatever it was. */
-function takesRecordAsMoved(
-  step: CompiledLinkedStep,
-  request: LinkedStepPreviewRequest,
-): boolean {
-  if (stepFamily(step) !== 'action') return false;
-  const { projections } = request.view;
-  const kind = actionKind(
-    step,
-    parsePinnedOperationCatalog(projections.operation.payload),
-    (projections.surface.payload as { documentGenerations?: unknown })
-      .documentGenerations,
-  );
-  return kind !== null && !STEP_CATALOG[kind].takesRevision;
-}
-
 /**
  * Review (note §3.1): read-only. Reads A, its stored link and what each step
  * acts on, and returns the display lines; the reviewed steps only when every
@@ -830,8 +813,8 @@ export async function previewLinkedSteps(
   };
   let revision = 0;
   const acts = new Set<string>();
-  // The records this list will have moved: a later step that was reviewed on
-  // such a record as it is now would find it changed, every time.
+  // The records this list will have moved: a later move or hand-over that was
+  // reviewed on such a record as it is now would find another stage.
   const moved = new Set<string>();
   for (const step of steps) {
     const a = await withModuleRole(() =>
@@ -856,7 +839,8 @@ export async function previewLinkedSteps(
       told.reviewed &&
       target &&
       moved.has(target) &&
-      !takesRecordAsMoved(step, request)
+      // An engine action takes the record as it is by then.
+      family !== 'action'
     )
       told = stoppedLine(step, target, 'sameRecord');
     if (told.moveLine?.outcome === 'move') moved.add(target!);
@@ -1156,11 +1140,11 @@ export async function runLinkedMove(
     b.company !== movedCompany
   )
     throw refuse('unavailable');
-  // R1 analog: the same revision and the same outcome as reviewed. The
-  // writer is handed the reviewed revision, never B's live one (fix round 1
-  // item 8), so a change after this read refuses there too.
-  const expectedRevision = reviewed.targetRevision;
-  if (b.revision !== expectedRevision) throw refuse('stale');
+  // R1 analog: the same outcome as reviewed. That B is as it was reviewed was
+  // asked under its lock before the press wrote anything
+  // (`checkReviewedRevisions`); since then only this press can have changed
+  // it, such as an order whose total counts the line a step before moved.
+  const expectedRevision = b.revision;
   const reached = linkedMoveOutcome(target, b.state);
   const undone = (reason: LinkedStepRefusal, message?: string) => ({
     stepId: step.stepId,
@@ -1248,8 +1232,7 @@ export async function runLinkedMove(
 
 /**
  * STEPS-1 (c): in A's transaction, before an engine action runs: the record it
- * acts on is the one A's link names now, in A's company, exactly as reviewed.
- * The pressed record itself was compared by its own write.
+ * acts on is the one A's link names now, in A's company.
  */
 export async function checkActionStep(
   client: PoolClient,
@@ -1282,8 +1265,31 @@ export async function checkActionStep(
     throw new LinkedStepRefusalError('stale', step.stepId);
   if (!b || movedCompany === null || b.company !== movedCompany)
     throw new LinkedStepRefusalError('unavailable', step.stepId);
-  if (step.relationId !== undefined && b.revision !== reviewed.targetRevision)
-    throw new LinkedStepRefusalError('stale', step.stepId);
+}
+
+/**
+ * STEPS-1: once, when every record of the list is locked and nothing is
+ * written yet: each linked record is as the person reviewed it. What the
+ * press itself changes afterwards is no change by somebody else.
+ */
+export async function checkReviewedRevisions(
+  client: PoolClient,
+  storage: StorageLike,
+  steps: readonly Pick<PreparedLinkedStep, 'compiled' | 'reviewed'>[],
+): Promise<void> {
+  for (const { compiled, reviewed } of steps) {
+    // The pressed record itself is compared by its own write.
+    if (compiled.relationId === undefined) continue;
+    const now = await readActionTarget(
+      client,
+      storage,
+      compiled,
+      reviewed.targetRecordId,
+    );
+    if (!now) throw new LinkedStepRefusalError('unavailable', compiled.stepId);
+    if (now.revision !== reviewed.targetRevision)
+      throw new LinkedStepRefusalError('stale', compiled.stepId);
+  }
 }
 
 /**

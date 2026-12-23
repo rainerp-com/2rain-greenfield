@@ -16,9 +16,11 @@ import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import { documentGenerationSchemas } from '../../canonical-model/src/document-generation.js';
 import { CanonicalIdSchema } from '../../canonical-model/src/schemas.js';
+import type { CompiledLinkedStep } from '../../canonical-model/src/linked-step.js';
 import type { StepActionKind } from '../../canonical-model/src/step-catalog.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import {
+  digestOperationInput,
   parsePinnedOperationCatalog,
   type SemanticOperationResultEnvelope,
   type StepDraft,
@@ -28,6 +30,7 @@ import {
   quoteFulfillmentIdentifier as identifier,
 } from './fulfillment.js';
 import { lineStockMachines } from './line-stock-guard.js';
+import { readActionTarget } from './linked-step-runner.js';
 
 const NOTHING = 'nothing drafted';
 const digestOf = (value: unknown) =>
@@ -103,20 +106,27 @@ export async function readStepDraft(
     readonly operationId: string;
     readonly kind: StepActionKind;
     readonly requestKey: string;
-    /** The key of the press that carries the list. */
-    readonly pressKey: string;
+    /** The press that carries the list: its key and its action. */
+    readonly press: { readonly key: string; readonly operationId: string };
     readonly result: SemanticOperationResultEnvelope;
   },
   withModuleRole: <T>(run: () => Promise<T>) => Promise<T>,
 ): Promise<StepDraft> {
   const { stepId } = request;
-  // The press was carried out before: its draft is a person's to change since,
-  // and is no longer what was shown.
+  // This very press (its action, its person and its key) was carried out
+  // before: its draft is a person's to change since, and is no longer what was
+  // shown. Another action under the same key says nothing of this one.
   const again = await client.query<{ done: boolean }>(
     `SELECT EXISTS (SELECT FROM platform.semantic_operation_receipts r
-              WHERE (r.tenant_id,r.environment_id,r.idempotency_key)=($1,$2,$3)
+              WHERE (r.tenant_id,r.environment_id,r.idempotency_key,r.action_id,r.principal_id)=($1,$2,$3,$4,$5)
                 AND r.xmin<>pg_current_xact_id()::xid) AS done`,
-    [view.tenantId, view.environmentId, request.pressKey],
+    [
+      view.tenantId,
+      view.environmentId,
+      request.press.key,
+      request.press.operationId,
+      view.principalId,
+    ],
   );
   if (again.rows[0]!.done)
     return { stepId, entityId: null, recordIds: [], digest: '', before: true };
@@ -199,4 +209,61 @@ export async function readStepDraft(
     recordIds,
     digest: digestOf({ kind: request.kind, ...drafted }),
   };
+}
+
+/** How far one press can raise the revision of a record it also drafts from:
+ * its steps, and the totals each of them refreshes. */
+const RAISED_AT_MOST = 256;
+
+/**
+ * STEPS-1: the revision an engine action is asked with: the record as it is by
+ * then, whatever the steps before it changed. That nobody else changed it since
+ * the review was asked under its lock (`checkReviewedRevisions`), and its lock
+ * is held. The same press again asks with the revision it had: its receipt
+ * keeps only a digest of what was sent, so the revision is found by it.
+ */
+export async function stepRevision(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  request: {
+    readonly view: RequestRuntimeView;
+    readonly step: CompiledLinkedStep;
+    readonly recordId: string;
+    readonly reviewedRevision: number;
+    readonly requestKey: string;
+  },
+  withModuleRole: <T>(run: () => Promise<T>) => Promise<T>,
+): Promise<number | null> {
+  const { view, step, recordId, reviewedRevision } = request;
+  const sent = await client.query<{ digest: string }>(
+    `SELECT input_digest AS digest FROM platform.semantic_operation_receipts
+      WHERE (tenant_id,environment_id,idempotency_key,principal_id)=($1,$2,$3,$4)`,
+    [view.tenantId, view.environmentId, request.requestKey, view.principalId],
+  );
+  if (sent.rows.length) {
+    const digests = new Set(sent.rows.map(({ digest }) => digest));
+    for (let raised = 0; raised <= RAISED_AT_MOST; raised += 1) {
+      const expectedRevision = reviewedRevision + raised;
+      const digest = digestOperationInput({ recordId, expectedRevision });
+      if (
+        digests.has(digest) ||
+        // A raised record's receipt binds the press's own input.
+        digests.has(
+          digestOperationInput({
+            pressOperationId: step.operationId,
+            pressInputDigest: digest,
+          }),
+        )
+      )
+        return expectedRevision;
+    }
+    return null;
+  }
+  return (
+    (
+      await withModuleRole(() =>
+        readActionTarget(client, storage, step, recordId),
+      )
+    )?.revision ?? null
+  );
 }

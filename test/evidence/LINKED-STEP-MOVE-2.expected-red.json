@@ -60,8 +60,8 @@
       "name": "linked-changed-record",
       "claim": "A linked record changed after the review is not moved. The mutant takes the revision from the live row instead of the review; M-T4b then sees the changed visit moved.",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
-      "original": "  const expectedRevision = reviewed.targetRevision;\n",
-      "replacement": "  const expectedRevision = b.revision;\n",
+      "original": "    if (now.revision !== reviewed.targetRevision)\n",
+      "replacement": "    if (now.revision < 0)\n",
       "test": {
         "files": ["test/postgres/linked-step-move.test.ts"],
         "namePattern": "^(?:M\\-T4b: the visit edited after the review \\(same state, new revision\\) \\-> stale, nothing moved)$"

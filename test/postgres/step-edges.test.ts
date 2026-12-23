@@ -318,6 +318,123 @@ test('E7: two links that name one record, with two different moves: the review s
   );
 });
 
+/** An errand on one call of a tour, which stores the hours of finished calls. */
+const errand = async (label: string) => {
+  const w = await world();
+  const tour = await w.create('tour', { name: label });
+  const call = await w.create(
+    'tour_lines',
+    { line_number: '1', hours: '3' },
+    { parent: tour },
+  );
+  const id = await w.create('errand', { name: label }, { call, tour });
+  const dockets = () =>
+    w.count(
+      `SELECT count(*) AS n FROM platform.trust_action_invocations
+        WHERE outcome='SUCCEEDED' AND action_id='northstar.app:operation.custom_docket_create'`,
+    );
+  return { w, tour, call, id, dockets };
+};
+
+test('E9: a step may change the record a later step drafts from; the same press again makes nothing', async () => {
+  const { w, tour, call, id, dockets } = await errand('E9');
+  const reviewed = await w.revisionOf('tour', tour);
+  const before = await dockets();
+  const prepared = await w.review('errand', 'complete', id);
+  assert.ok(
+    prepared.grant,
+    `what the list itself changed counts as another person’s change: ${JSON.stringify(prepared.review)}`,
+  );
+  const key = randomUUID();
+  for (const time of ['first', 'second']) {
+    const { outcome, why } = await w.confirm(
+      'errand',
+      'complete',
+      prepared,
+      key,
+    );
+    assert.equal(outcome, 'done', `${time}: ${String(why)}`);
+  }
+  assert.ok(
+    (await w.revisionOf('tour', tour)) > reviewed,
+    'the total of the tour did not change it: this scene proves nothing',
+  );
+  assert.equal(await w.stateOf('tour_lines', call), 'done');
+  assert.equal(await dockets(), before + 1);
+});
+
+test('E10: a change by another person between the review and the yes is refused, and nothing happens', async () => {
+  const { w, tour, call, id, dockets } = await errand('E10');
+  const before = await dockets();
+  const prepared = await w.review('errand', 'complete', id);
+  assert.ok(prepared.grant, JSON.stringify(prepared.review));
+  await w.press('tour', 'update', tour, {
+    patch: { [edge.field('tour_name')]: 'E10 by somebody else' },
+  });
+  const { outcome } = await w.confirm('errand', 'complete', prepared);
+  assert.deepEqual(
+    [
+      outcome,
+      await w.stateOf('errand', id),
+      await w.stateOf('tour_lines', call),
+      await dockets(),
+    ],
+    ['MODULE_LINKED_STEP_REFUSED:stale', 'open', 'planned', before],
+    'a record changed by somebody else was drafted from',
+  );
+});
+
+test('E11: approve the order, then bill its lines, both on the order one link names', async () => {
+  const w = await world();
+  const order = await w.order('E11', await w.job('J-E11'), ['40', '2.5']);
+  const id = await w.create('handoff', { name: 'E11' }, { order: order.id });
+  const prepared = await w.review('handoff', 'complete', id);
+  assert.ok(
+    prepared.grant,
+    `an order that the list approved cannot be billed by it: ${JSON.stringify(prepared.review)}`,
+  );
+  const key = randomUUID();
+  for (const time of ['first', 'second']) {
+    const { outcome, why } = await w.confirm(
+      'handoff',
+      'complete',
+      prepared,
+      key,
+    );
+    assert.equal(outcome, 'done', `${time}: ${String(why)}`);
+  }
+  assert.equal(await w.stateOf('work_order', order.id), 'done');
+  assert.equal(await w.billed(order.lines), 2);
+});
+
+test('E12: another action under the same key is not this press done before: the draft is still compared', async () => {
+  const w = await world();
+  const order = await w.order('E12', await w.job('J-E12'), ['10']);
+  const prepared = await w.review('work_order', 'finish', order.id);
+  const key = randomUUID();
+  await w.world.invoke(
+    'custom_docket_create',
+    {
+      recordId: randomUUID(),
+      legalEntityId: COMPANY,
+      values: { [edge.field('docket_name')]: 'Same key' },
+      relations: {},
+    },
+    { idempotencyKey: key },
+  );
+  await w.world.invoke('custom_work_order_lines_update', {
+    recordId: order.lines[0]!,
+    expectedRevision: 1,
+    patch: { [edge.field('work_order_lines_amount')]: '9999' },
+  });
+  const { outcome } = await w.confirm('work_order', 'finish', prepared, key);
+  assert.deepEqual(
+    [outcome, await w.billed(order.lines)],
+    ['MODULE_LINKED_STEP_REFUSED:stale', 0],
+    'an amount that nobody was shown was billed',
+  );
+});
+
 test('E8: an automation that hears a job start runs once for each of the two jobs of one list', async () => {
   const w = await world();
   const { databaseUrl, tenantSlug, runtime } = w.world;
