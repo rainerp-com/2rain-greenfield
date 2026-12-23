@@ -159,7 +159,6 @@ test('PRICE-KIND-1: an owner sets the prices of a size, leaves the day price out
           await o.sidebar(name);
           await o.press('New');
           await o.fill('Name', title);
-          await o.fill('Currency', 'CAD');
           await o.choose('Location', 'North', 'North depot');
           await link?.();
           await o.fill('Line 1 description', line);
