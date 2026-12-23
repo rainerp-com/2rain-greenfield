@@ -98,10 +98,10 @@
     },
     {
       "name": "sk1-reviewer-not-told",
-      "file": "packages/postgres-provider/src/customization-service.ts",
+      "file": "packages/postgres-provider/src/release-diff-binding.ts",
       "claim": "The text a reviewer signs says that the assistant helped to write the change.",
-      "original": "  if (!record.assistantHelped) return binding;\n",
-      "replacement": "  if (record) return binding;\n",
+      "original": "  if (!helped) return binding;\n",
+      "replacement": "  if (helped || !helped) return binding;\n",
       "test": {
         "files": ["test/postgres/staff-assistant-spending.test.ts"],
         "namePattern": "every call to the AI provider is counted against the company limit first, and a change the assistant helped to write says so"
