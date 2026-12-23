@@ -65,6 +65,10 @@ import {
   type DocumentGenerationTarget,
 } from './document-generation-draft.js';
 import {
+  slotPeriodTargets,
+  type SlotPeriodTarget,
+} from './booking-slot-period.js';
+import {
   slotStockTargets,
   type SlotStockTarget,
 } from './booking-slot-stock.js';
@@ -230,6 +234,7 @@ export interface CustomizationTargets {
   readonly bookingSlotTasks?: readonly BookingSlotTasksTarget[];
   /** UNIT-STOCK-2: tracked booking roles, and what stock each moves or could. */
   readonly bookingSlotStock?: readonly SlotStockTarget[];
+  readonly bookingSlotPeriods?: readonly SlotPeriodTarget[];
   /** UNIT-EXCHANGE-1: tracked booking roles, and whether each can exchange. */
   readonly bookingSlotExchange?: readonly SlotExchangeTarget[];
   /**
@@ -2013,6 +2018,7 @@ function formOffers(definition: unknown): {
   documentGenerations?: readonly DocumentGenerationTarget[];
   bookingSlotTasks?: readonly BookingSlotTasksTarget[];
   bookingSlotStock?: readonly SlotStockTarget[];
+  bookingSlotPeriods?: readonly SlotPeriodTarget[];
   bookingSlotExchange?: readonly SlotExchangeTarget[];
 } {
   // A catalog that cannot be read hides only its own forms, so the rest of
@@ -2089,6 +2095,11 @@ function formOffers(definition: unknown): {
     () => slotStockTargets(definition),
     [],
   );
+  const bookingSlotPeriods = safe(
+    'booking role dates',
+    () => slotPeriodTargets(definition),
+    [],
+  );
   const bookingSlotExchange = safe(
     'booking role exchange',
     () => slotExchangeTargets(definition),
@@ -2102,6 +2113,7 @@ function formOffers(definition: unknown): {
     ...(documentGenerations.length ? { documentGenerations } : {}),
     ...(bookingSlotTasks.length ? { bookingSlotTasks } : {}),
     ...(bookingSlotStock.length ? { bookingSlotStock } : {}),
+    ...(bookingSlotPeriods.length ? { bookingSlotPeriods } : {}),
     ...(bookingSlotExchange.length ? { bookingSlotExchange } : {}),
     ...(linkedSteps.length ? { linkedSteps } : {}),
     ...(removals.length ? { linkedStepRemovals: removals } : {}),

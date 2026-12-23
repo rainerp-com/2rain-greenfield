@@ -36,17 +36,17 @@ Branch `packet/THREE-IN-ONE-1` from `packet/BATCH-253` 3fe4ec9f6 with `claude/ol
 | R5 Cost of a rental or of a unit | works (COST-MANY-1) | set up by us: an owner cannot yet send for review that a type without lines, such as the unit, collects cost. Each has its own panel; the unit shows its rentals beside its repairs, says which records it counts, and names what it leaves out. The rental names its unit in a required link of its own; a live booking of the unit by a rental that names another is counted in words, an ended one is counted at the unit its rental names | linked records found by the booking |
 | N1 Quote approved by a named role | works | the approver reads price and dates, the customer is "not shown to you" | as A1 |
 | N2 Customer signs | not here | a person presses Agree | SIGNED-MOVE-1, CONTRACT-DRAFT-1 (place marked) |
-| N3 Book the unit | workaround | start and end are typed again; nothing compares them with the order's | take the hours from the order's own dates |
+| N3 Book the unit | works | the hours come from the order; other hours, and a later change of the dates, are compared on the page | BOOKING-EDGES-1 (`three-in-one-service`) |
 | N4 Unit is stock; out, back | works | the review names the item and both places | |
 | N6 Deposit held, used, given back | works | one press releases, voids and applies; the rest is one refund (CREDIT-PART-1) | |
-| N7 Unit in repair, one job | works | still in the pick list, refused at Confirm | leave blocked units out of the list |
-| N8 Unit in repair, **two jobs** | **gap** (`-one-unit`) | job B's "Take unit in" is accepted as "already In repair"; job A returns the unit, and it is booked while job B still says "Unit in repair". By reading, "Back in service" on the unit does the same. A job's plain Open and Close never block its unit | BOOKING-EDGES-1: each record keeps its own hold |
+| N7 Unit in repair, one job | works | the list says which units are not free and why | BOOKING-EDGES-1 |
+| N8 Unit in repair, **two jobs** | works (`-one-unit`, `-service`) | the second job reads who has the unit too; it stays In repair until both let go, also by hand. A job does not close while its unit is in repair, and "Send to repair" says a customer waits; the owner chooses refuse or warn | BOOKING-EDGES-1 |
 | N9 A booked unit is not free stock | works (BOOKED-STOCK-1) | on hand stays 1 and "Held by bookings" says who holds it; a sales order cannot ship it, and the hand-over works (`-one-unit`) | |
 | N10 Several units, or a replacement | workaround | one hand-over per order: "Start a new Rental orders for the next rental" | several hand-overs on one record |
 | N11 Hand-over typed in after the booked time ended | gap | "This booking changed since you opened it", each time (seen) | record a late hand-over, or say what is wrong |
 | N12 Stock recorded more than 7 days late | gap | refused with a code instead of words; no screen changes the 7 days | a sentence, and a company setting |
 | N13 The fleet's wear | blocked | a loader stays at CAD 5,000 | depreciation; accounting choice, yours |
-| C1, C2 | gap | the role screen shows three boxes "Rental orders read (Rental orders)"; a used SKU has no plain sentence | name the price rule on its reads; a sentence |
+| C1, C2 | works | no two boxes of the role screen read the same; a used SKU gets a sentence that names the field | BOOKING-EDGES-1 |
 
 ## Fixtures (everything not done by a person)
 - The configuration is installed as the deployment's own compiled application: the same parser, compiler and release verification, but not sent, reviewed and approved change by change. The two hosting steps (install, owner invitation). Home, Staff, Decisions and handed-over addresses are opened by address.

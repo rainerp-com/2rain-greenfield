@@ -12,7 +12,10 @@ import {
   type BookingStatesTarget,
 } from '../../../packages/customization/src/booking-states.js';
 import {
+  askedByBlock,
+  proposesToKeep,
   draftResourcePlanChange,
+  draftResourceStatusChange,
   type BookingRuleTargets,
 } from '../../../packages/customization/src/booking-rules.js';
 import {
@@ -29,6 +32,8 @@ import {
   draftLinkedStep,
   draftLinkedStepRemoval,
   linkedStepRemovalSentence,
+  keepsQuestion,
+  keepsSentence,
   linkedStepSentence,
   type LinkedStepRemoval,
   type LinkedStepTarget,
@@ -83,6 +88,11 @@ import {
   draftBookableResource,
   draftBookingSlot,
 } from '../../../packages/customization/src/booking-slot.js';
+import {
+  draftSlotPeriod,
+  slotPeriodSentence,
+  type SlotPeriodTarget,
+} from '../../../packages/customization/src/booking-slot-period.js';
 import {
   draftSlotStock,
   slotStockSentence,
@@ -276,6 +286,7 @@ interface CustomizationTargets {
   readonly documentGenerations?: ServiceTargets['documentGenerations'];
   readonly bookingSlotTasks?: ServiceTargets['bookingSlotTasks'];
   readonly bookingSlotStock?: ServiceTargets['bookingSlotStock'];
+  readonly bookingSlotPeriods?: ServiceTargets['bookingSlotPeriods'];
   readonly bookingSlotExchange?: ServiceTargets['bookingSlotExchange'];
   readonly bookableResources?: ServiceTargets['bookableResources'];
   readonly bookingOwners?: ServiceTargets['bookingOwners'];
@@ -1069,6 +1080,12 @@ export async function renderCustomizeScreen(
           }
           const targets = (await loadTargets()).linkedSteps ?? [];
           const member = linkedStepSubmission(submission);
+          const question = linkedStepQuestion(targets, member);
+          if (question)
+            return page(
+              'One question first',
+              `${pageHeading('One question first', 'Nothing is drafted yet')}${question}${backLink()}`,
+            );
           const step = draftLinkedStep(targets, member);
           const target = targets.find((t) => t.entityId === step.entity)!;
           return drafted(
@@ -1080,6 +1097,7 @@ export async function renderCustomizeScreen(
                 target.steps.find(
                   (x) => x.link === step.link && x.operation === step.operation,
                 )!,
+                step.keeps === true,
               ),
             )}</p></section>`,
           );
@@ -1372,6 +1390,31 @@ export async function renderCustomizeScreen(
         }
         if (
           submission.kind === 'addBookingSlotTasks' &&
+          submission.periodAction
+        )
+          return drafted(
+            await service.draft(
+              draftSlotPeriod(
+                (await loadTargets()).bookingSlotPeriods ?? [],
+                submission.periodAction === 'leavePeriod'
+                  ? {
+                      action: 'leavePeriod',
+                      slotId: String(submission.slotId ?? ''),
+                    }
+                  : {
+                      action: 'takePeriod',
+                      slotId: String(submission.slotId ?? ''),
+                      start: String(submission.periodStart ?? ''),
+                      end: String(submission.periodEnd ?? ''),
+                    },
+              ),
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
+        if (
+          submission.kind === 'addBookingSlotTasks' &&
           submission.stockAction
         ) {
           const members = draftSlotStock(
@@ -1468,6 +1511,8 @@ export async function renderCustomizeScreen(
             (m) => m.operationId === submission.operationId,
           );
           const message = String(submission.message ?? '').trim();
+          // BOOKING-EDGES-1 (N8): refuse or warn, and the record's own bookings.
+          const warn = submission.otherwise === 'warn';
           // SIGNED-MOVE-1: the same rule, waiting for a listed signature slot.
           if (submission.signature !== undefined) {
             const signature = target?.signatures?.find(
@@ -1496,6 +1541,8 @@ export async function renderCustomizeScreen(
                   entity: target.entityId,
                   action: move.label,
                   requires: { kind: 'signed', field: signature.field },
+                  // The change itself refuses a warning that waits.
+                  ...(warn ? { otherwise: 'warn' } : {}),
                   ...(message ? { message } : {}),
                 },
                 'visualBuilder',
@@ -1503,6 +1550,19 @@ export async function renderCustomizeScreen(
               `<section class="panel" aria-label="Rule on an action preview"><ul>${words.map((w) => `<li>${escapeHtml(w)}</li>`).join('')}</ul></section>`,
             );
           }
+          if (submission.notBooked && target?.booked && move)
+            return drafted(
+              await service.draft(
+                {
+                  kind: 'guardMove',
+                  entity: target.entityId,
+                  action: move.label,
+                  requires: { kind: 'notBooked' },
+                  ...(warn ? { otherwise: 'warn' } : {}),
+                },
+                'visualBuilder',
+              ),
+            );
           const link = target?.linkedLifecycles.find(
             (l) => l.link === submission.link,
           );
@@ -1513,6 +1573,26 @@ export async function renderCustomizeScreen(
             return page(
               'Not drafted',
               `${pageHeading('This change cannot be drafted')}<p>Choose an action and at least one stage.</p>${backLink()}`,
+            );
+          const allowed = submission.whenEmpty === 'allow' || warn;
+          if (allowed)
+            return drafted(
+              await service.draft(
+                {
+                  kind: 'guardMove',
+                  entity: target.entityId,
+                  action: move.label,
+                  requires: {
+                    kind: 'linkedIn',
+                    link: link.link,
+                    states: stages.map((state) => state.label),
+                    whenEmpty: 'allow',
+                  },
+                  ...(warn ? { otherwise: 'warn' } : {}),
+                  ...(message ? { message } : {}),
+                },
+                'visualBuilder',
+              ),
             );
           const words = [
             guardMovePreview(
@@ -1586,15 +1666,35 @@ export async function renderCustomizeScreen(
           let members: ReturnType<typeof draftResourcePlanChange>;
           try {
             if (!targets) throw new Error('No resource can carry a plan.');
-            // A status block on the resource stays: the plan is declared
-            // beside it, and retiring the plan keeps it (review fix).
-            members = draftResourcePlanChange(
-              targets,
-              String(submission.resourceEntity ?? ''),
-              submission.planAction === 'retire'
-                ? undefined
-                : resourcePlanFrom(submission),
-            );
+            // BOOKING-EDGES-1: the statuses that stop bookings, its own form.
+            if (submission.statusField !== undefined) {
+              const block = targets.blocks.find(
+                (t) => t.resourceEntity === submission.resourceEntity,
+              );
+              const said = resourceStatusFrom(submission, block);
+              const question =
+                block && resourceStatusQuestion(submission, block, said);
+              if (question)
+                return page(
+                  'One question first',
+                  `${pageHeading('One question first', 'Nothing is drafted yet')}${question}${backLink()}`,
+                );
+              members = draftResourceStatusChange(
+                targets,
+                String(submission.resourceEntity ?? ''),
+                said.predicate,
+                said.given,
+              );
+            } else
+              // A status block on the resource stays: the plan is declared
+              // beside it, and retiring the plan keeps it (review fix).
+              members = draftResourcePlanChange(
+                targets,
+                String(submission.resourceEntity ?? ''),
+                submission.planAction === 'retire'
+                  ? undefined
+                  : resourcePlanFrom(submission),
+              );
           } catch (error) {
             return page(
               'Not drafted',
@@ -2312,8 +2412,10 @@ function overviewGroups(
         bookingRoleForm(targets),
         bookingSlotTasksForms(targets.bookingSlotTasks ?? []),
         bookingSlotStockForms(targets.bookingSlotStock ?? []),
+        bookingSlotPeriodForms(targets.bookingSlotPeriods ?? []),
         bookingSlotExchangeForms(targets.bookingSlotExchange ?? []),
         bookingStatesForms(targets.bookingStates ?? []),
+        resourceStatusForms(targets.bookingRules?.blocks ?? []),
         resourcePlanForms(targets.bookingRules?.blocks ?? []),
         metricPicker(targets),
         calculatedDisplaySelector(targets),
@@ -3983,7 +4085,11 @@ function describe(patch: PatchSummary): string {
         ? choices.stock
           ? 'Hand over and Return move stock'
           : 'Hand over and Return stop moving stock'
-        : 'Adds Hold, Confirm and Cancel to the record page';
+        : choices && 'period' in choices
+          ? choices.period
+            ? 'Hold takes its hours from the record’s dates'
+            : 'Hold no longer takes its hours from the record'
+          : 'Adds Hold, Confirm and Cancel to the record page';
     }
     case 'limitBookingStates':
       return 'When a booking role may be booked';
@@ -5666,6 +5772,10 @@ function timeRulesForm(targets: CustomizationTargets): string {
   return `<form method="post"><fieldset class="panel"><legend>Time rules</legend><p>${escapeHtml(timeClockRulesSentence(rules))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="setTimeClockRules"><p>One job at a time: a person clocked in on one record cannot clock in on another until they clock out there.</p><label>Mark entries open longer than (hours) <input name="flagOpenAfterHours" type="number" min="1" max="24" required value="${String(rules.flagOpenAfterHours)}"></label><button>Review time rules</button></fieldset></form>`;
 }
 
+/** BOOKING-EDGES-1 (N8): the owner's choice for a rule on an action. */
+const OTHERWISE =
+  '<label>Otherwise <select name="otherwise"><option value="refuse">Refuse the action</option><option value="warn">Warn, and let the person confirm</option></select></label>';
+
 /**
  * CROSS-RECORD-RULES §2.4: "Add to this record type: Rule on an action", one
  * form per record type and link: an action, the linked record's stages and an
@@ -5675,9 +5785,14 @@ function timeRulesForm(targets: CustomizationTargets): string {
 function guardMoveForms(targets: CustomizationTargets): string {
   return (targets.guardMoves ?? [])
     .flatMap((target) => [
+      ...(target.booked
+        ? [
+            `<form method="post"><fieldset class="panel"><legend>Rule on an action: ${escapeHtml(target.label)} while it is booked</legend><p>Before an action on ${escapeHtml(target.label)}, its bookings are looked at: held, confirmed or handed over. Every action into the same stage is looked at too. The record that booked it is named only to a person who may read it.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="guardMove"><input type="hidden" name="entityId" value="${escapeHtml(target.entityId)}"><input type="hidden" name="notBooked" value="yes"><label>Action <select name="operationId">${target.moves.map((m) => `<option value="${escapeHtml(m.operationId)}">${escapeHtml(m.label)} (to ${escapeHtml(m.to)})</option>`).join('')}</select></label>${OTHERWISE}<button>Add rule on an action</button></fieldset></form>`,
+          ]
+        : []),
       ...target.linkedLifecycles.map(
         (link) =>
-          `<form method="post"><fieldset class="panel"><legend>Rule on an action: ${escapeHtml(target.label)} waits for the linked ${escapeHtml(link.targetLabel)}</legend><p>An action on ${escapeHtml(target.label)} is refused until the linked ${escapeHtml(link.targetLabel)} is in a stage you choose. Every action into the same stage waits too. If no ${escapeHtml(link.targetLabel)} is linked, the action is refused.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="guardMove"><input type="hidden" name="entityId" value="${escapeHtml(target.entityId)}"><input type="hidden" name="link" value="${escapeHtml(link.link)}"><label>Action <select name="operationId">${target.moves.map((m) => `<option value="${escapeHtml(m.operationId)}">${escapeHtml(m.label)} (to ${escapeHtml(m.to)})</option>`).join('')}</select></label><p>The linked ${escapeHtml(link.targetLabel)} must be:</p>${link.states.map((state) => `<label><input type="checkbox" name="stage:${escapeHtml(state.stateId)}"> ${escapeHtml(state.label)}</label>`).join(' ')}<label>Your own sentence (optional) <input name="message" maxlength="240"></label><button>Add rule on an action</button></fieldset></form>`,
+          `<form method="post"><fieldset class="panel"><legend>Rule on an action: ${escapeHtml(target.label)} waits for the linked ${escapeHtml(link.targetLabel)}</legend><p>An action on ${escapeHtml(target.label)} is refused until the linked ${escapeHtml(link.targetLabel)} is in a stage you choose. Every action into the same stage waits too. If no ${escapeHtml(link.targetLabel)} is linked, the action is refused. You can leave such records out below.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="guardMove"><input type="hidden" name="entityId" value="${escapeHtml(target.entityId)}"><input type="hidden" name="link" value="${escapeHtml(link.link)}"><label>Action <select name="operationId">${target.moves.map((m) => `<option value="${escapeHtml(m.operationId)}">${escapeHtml(m.label)} (to ${escapeHtml(m.to)})</option>`).join('')}</select></label><p>The linked ${escapeHtml(link.targetLabel)} must be:</p>${link.states.map((state) => `<label><input type="checkbox" name="stage:${escapeHtml(state.stateId)}"> ${escapeHtml(state.label)}</label>`).join(' ')}${OTHERWISE}<label><input type="checkbox" name="whenEmpty" value="allow"> Not for a record with no ${escapeHtml(link.targetLabel)} linked (a warning never is)</label><label>Your own sentence (optional, only when it refuses with nothing linked too) <input name="message" maxlength="240"></label><button>Add rule on an action</button></fieldset></form>`,
       ),
       // SIGNED-MOVE-1: one form per signature slot of the record type.
       ...(target.signatures ?? []).map(
@@ -5986,7 +6101,112 @@ function linkedStepSubmission(form: CustomizeScreenSubmission) {
     action: String(form.move ?? ''),
     link,
     operation,
+    ...(form.keeps === 'yes' || form.keeps === 'no'
+      ? { keeps: form.keeps === 'yes' }
+      : {}),
   };
+}
+
+/** Why an answer is proposed, and what yes means where nothing lets it go. */
+const keepsProposal = (record: string, target: string, goesOn: boolean) =>
+  goesOn
+    ? `A later action of ${record} still moves the ${target}, so yes is proposed.`
+    : `No later action of ${record} moves the ${target}, so no is proposed. With yes, the ${record} has it until the record is cancelled or archived, its link is changed, or you add an action that lets it go.`;
+
+/**
+ * BOOKING-EDGES-1 (round 6): "When can {resource} not be booked?", one form
+ * for each status that can decide it. The answers for steps in use are asked
+ * on the next page, one question for each (`resourceStatusQuestion`).
+ */
+function resourceStatusForms(blocks: BookingRuleTargets['blocks']): string {
+  return blocks
+    .flatMap((t) =>
+      t.fields.map((field) => {
+        const current =
+          t.current?.predicate?.fieldId === field.fieldId
+            ? t.current.predicate.values
+            : [];
+        return `<form method="post" data-resource-status="${escapeHtml(t.resourceEntity)}"><fieldset class="panel"><legend>When can ${escapeHtml(t.label)} not be booked?</legend><p>While its ${escapeHtml(field.label)} is one of these, it takes no new booking. Bookings it has stay.${t.current?.predicate && !current.length ? ' This replaces the status that stops bookings now.' : ''}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareResourceBlock"><input type="hidden" name="resourceEntity" value="${escapeHtml(t.resourceEntity)}"><input type="hidden" name="statusField" value="${escapeHtml(field.fieldId)}">${field.values.map((v) => `<label><input type="checkbox" name="status:${escapeHtml(v.valueId)}"${current.includes(v.valueId) ? ' checked' : ''}> ${escapeHtml(v.label)}</label>`).join(' ')}<button>Review when it cannot be booked</button></fieldset></form>`;
+      }),
+    )
+    .join('');
+}
+
+/** What the form above says, and the answers that came with it. */
+function resourceStatusFrom(
+  form: CustomizeScreenSubmission,
+  block: BookingRuleTargets['blocks'][number] | undefined,
+) {
+  const values = Object.keys(form)
+    .filter((key) => key.startsWith('status:') && form[key] === 'on')
+    .map((key) => key.slice('status:'.length));
+  const predicate = values.length
+    ? { fieldId: String(form.statusField), values }
+    : undefined;
+  const asked = block ? askedByBlock(block, predicate) : [];
+  const given = asked.flatMap(({ entity, action, link }, index) => {
+    const said = form[`keeps:${String(index)}`];
+    // The page names the step it asked about: another list meanwhile asks anew.
+    return (said === 'yes' || said === 'no') &&
+      form[`step:${String(index)}`] === pair(pair(entity, link), action)
+      ? [{ entity, action, link, keeps: said === 'yes' }]
+      : [];
+  });
+  return { predicate, asked, given };
+}
+
+/** One question for each step in use whose meaning the new list leaves open. */
+function resourceStatusQuestion(
+  form: CustomizeScreenSubmission,
+  block: BookingRuleTargets['blocks'][number],
+  { asked, given, predicate }: ReturnType<typeof resourceStatusFrom>,
+): string | null {
+  if (!asked.length || given.length === asked.length) return null;
+  const stage = (valueId: string) =>
+    block.fields.flatMap((f) => f.values).find((v) => v.valueId === valueId)
+      ?.label ?? valueId;
+  const hidden = Object.entries(form)
+    .filter(([name]) => !/^(?:keeps|step):/u.test(name))
+    .map(
+      ([name, value]) =>
+        `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(String(value))}">`,
+    )
+    .join('');
+  const questions = asked
+    .map((step, index) => {
+      const proposed = proposesToKeep(step, predicate);
+      const yes = step.answered ?? proposed;
+      const answer = (keeps: boolean) =>
+        `<label><input type="radio" name="keeps:${String(index)}" value="${keeps ? 'yes' : 'no'}"${keeps === yes ? ' checked' : ''}> ${keeps ? 'Yes, it keeps it.' : 'No, it passes it on.'} ${escapeHtml(keepsSentence(step.record, step.target, keeps))}</label>`;
+      return `<fieldset class="panel" data-linked-step-keeps><legend>${escapeHtml(`${step.action} on ${step.record}: ${keepsQuestion(step.target)}`)}</legend><p>${escapeHtml(`${step.action} also does ${step.operationLabel} on the ${step.target}, from ${stage(step.from)} to ${stage(step.to)}. It cannot be booked in either. ${step.answered === undefined ? keepsProposal(step.record, step.target, proposed) : `Its answer now is ${step.answered ? 'yes' : 'no'}.`}`)}</p><input type="hidden" name="step:${String(index)}" value="${escapeHtml(pair(pair(step.entity, step.link), step.action))}">${answer(true)}${answer(false)}</fieldset>`;
+    })
+    .join('');
+  return `<form method="post"><p>${escapeHtml(asked.length === 1 ? 'An action in use changes its meaning with this list.' : 'Actions in use change their meaning with this list.')}</p>${hidden}${questions}<button>Review when it cannot be booked</button></form>`;
+}
+
+/**
+ * BOOKING-EDGES-1: a step between two stages in which the linked record cannot
+ * be booked does not say who has it afterwards, so the owner is asked, with a
+ * proposal: yes when the record goes on from there. Asked for no other step.
+ */
+function linkedStepQuestion(
+  targets: readonly LinkedStepTarget[],
+  member: ReturnType<typeof linkedStepSubmission>,
+): string | null {
+  const target = targets.find((t) => t.entityId === member.entity);
+  const step = target?.steps.find(
+    (s) => s.link === member.link && s.operation === member.operation,
+  );
+  const move = target?.moves.find((m) => m.action === member.action);
+  if (!target || !move || !step?.asksKeeps || member.keeps !== undefined)
+    return null;
+  const hidden = (name: string, value: string) =>
+    `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
+  // Yes only where a later action still moves it: a closed hire keeps nothing.
+  const goesOn = move.movesLater?.includes(step.link) === true;
+  const answer = (keeps: boolean) =>
+    `<label><input type="radio" name="keeps" value="${keeps ? 'yes' : 'no'}"${keeps === goesOn ? ' checked' : ''}> ${keeps ? 'Yes, it keeps it.' : 'No, it passes it on.'} ${escapeHtml(keepsSentence(target.label, step.targetLabel, keeps))}</label>`;
+  return `<form method="post"><fieldset class="panel" data-linked-step-keeps><legend>${escapeHtml(keepsQuestion(step.targetLabel))}</legend><p>${escapeHtml(`${move.action} on ${target.label} also does ${step.operationLabel} on the ${step.targetLabel}, between two stages in which it cannot be booked. ${keepsProposal(target.label, step.targetLabel, goesOn)}`)}</p>${hidden('action', 'draft')}${hidden('kind', member.kind)}${hidden('entity', member.entity)}${hidden('move', member.action)}${hidden('step', pair(member.link, member.operation))}${answer(true)}${answer(false)}<button>Review linked step</button></fieldset></form>`;
 }
 
 function lineStockForms(targets: readonly LineStockTarget[]): string {
@@ -6567,6 +6787,23 @@ function bookingSlotStockForms(targets: readonly SlotStockTarget[]): string {
         ? `<form method="post"><fieldset class="panel"><legend>Stop moving stock with ${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}</legend><p>Hand over and Return stay, and move no stock. This cannot go live while a ${escapeHtml(t.resourceLabel)} is handed over: return it first.</p>${head}<input type="hidden" name="stockAction" value="unlinkStock"><button>Review removal</button></fieldset></form>`
         : '';
       return link + stop;
+    })
+    .join('');
+}
+
+/** BOOKING-EDGES-1 (N3): the two dates of the record a role's Hold takes. */
+function bookingSlotPeriodForms(targets: readonly SlotPeriodTarget[]): string {
+  return targets
+    .map((t) => {
+      const head = `<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}">`;
+      const on = `${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}`;
+      const pick = (label: string, name: string, chosen: string | undefined) =>
+        `<label>${label} <select name="${name}" required><option value="">Choose a date of the ${escapeHtml(t.ownerLabel)}</option>${t.dates.map((d) => `<option value="${escapeHtml(d.id)}"${d.id === chosen ? ' selected' : ''}>${escapeHtml(d.label)}</option>`).join('')}</select></label>`;
+      return `<form method="post"><fieldset class="panel"><legend>Hours of ${on}</legend><p>${escapeHtml(slotPeriodSentence(t))}</p>${head}<input type="hidden" name="periodAction" value="takePeriod">${pick('When the booking starts', 'periodStart', t.taken?.start)}${pick('When the booking ends', 'periodEnd', t.taken?.end)}<button>Review booking hours</button></fieldset></form>${
+        t.taken
+          ? `<form method="post"><fieldset class="panel"><legend>Stop taking the hours of ${on} from its dates</legend><p>Hold asks for both times again. Bookings stay as they are.</p>${head}<input type="hidden" name="periodAction" value="leavePeriod"><button>Review removal</button></fieldset></form>`
+          : ''
+      }`;
     })
     .join('');
 }

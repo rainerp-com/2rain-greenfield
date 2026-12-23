@@ -34,7 +34,8 @@ export interface OpenReference {
  * still charged, next on `day` (null: when it ends). `unbilled`: something is
  * due now. `out` and `booked`: the booking engine holds a live booking.
  * `time`: clocked time no issued invoice holds. `credit`: goods that went back
- * to a supplier who still has to credit them. `overBilled`: its time ended,
+ * to a supplier who still has to credit them. `held`: by its own actions it
+ * has another record, or another one has it. `overBilled`: its time ended,
  * and the customer is still owed a credit. `due`: a due rule or a meter counts
  * on it, and it would stay with the duplicate.
  */
@@ -50,6 +51,7 @@ export interface OpenReason {
     | 'time'
     | 'credit'
     | 'due'
+    | 'held'
     | 'unknown';
   readonly day?: string | null;
   /** `unknown`: why it could not be worked out, in the engine's own words.

@@ -105,6 +105,7 @@ export * from './ai-draft-kinds.js';
 export {
   draftResourceBlock,
   draftResourceEligibility,
+  draftResourceStatusChange,
 } from './booking-rules.js';
 export { draftBookingClass } from './booking-class.js';
 export {
@@ -194,3 +195,10 @@ export * from './logic-block-draft.js';
 export * from './logic-block-review.js';
 export * from './change-member.js';
 export * from './change-set-preview.js';
+export {
+  draftSlotPeriod,
+  slotPeriodRevision,
+  slotPeriodSentence,
+  slotPeriodTargets,
+  type SlotPeriodTarget,
+} from './booking-slot-period.js';

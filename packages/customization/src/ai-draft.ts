@@ -31,6 +31,7 @@ import {
   draftDocumentGenerationFromInput,
   lineBillingKey,
 } from './document-generation-draft.js';
+import { draftSlotPeriod } from './booking-slot-period.js';
 import { draftSlotStock } from './booking-slot-stock.js';
 import { draftSlotExchange } from './booking-slot-exchange.js';
 import { draftBookingSlotTasksChoice } from './booking-slot-tasks-draft.js';
@@ -476,8 +477,15 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Move rule targets (guardMove): record type, its actions, its links to record types with stages, its signature slots:',
           ...targets.guardMoves.map(
-            ({ entityId, label, moves, linkedLifecycles, signatures }) =>
-              `- ${entityId} — ${label}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}${signatures?.length ? `. Signature slots ${signatures.map((s) => `${s.field} "${s.label}" (signed by ${s.signerLabel})`).join(', ')}` : ''}`,
+            ({
+              entityId,
+              label,
+              moves,
+              linkedLifecycles,
+              booked,
+              signatures,
+            }) =>
+              `- ${entityId} — ${label}${booked ? ' (booked by other records: notBooked is possible)' : ''}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}${signatures?.length ? `. Signature slots ${signatures.map((s) => `${s.field} "${s.label}" (signed by ${s.signerLabel})`).join(', ')}` : ''}`,
           ),
         ]
       : []),
@@ -541,6 +549,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               label: block.label,
               fields: block.fields,
               current: block.current?.predicate,
+              ...(block.steps.length ? { steps: block.steps } : {}),
               ...(block.canPlan
                 ? {
                     capacityFields: block.capacityFields,
@@ -712,6 +721,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Booking roles that track hand-over and return, for the stock each moves (addBookingSlotTasks with action linkStock or unlinkStock): the Item links (items) and Location links (locations) of the booked record (mayBeEmpty: a record that leaves it empty cannot be handed over), the roles changed with it (together), what it moves today (linked), and why it cannot be linked as the app is now (problem):',
           ...targets.bookingSlotStock.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.bookingSlotPeriods?.length
+      ? [
+          'Booking roles whose Hold can start from two dates of the record that books (addBookingSlotTasks with action takePeriod or leavePeriod): its date-and-time fields (dates) and the two it takes today (taken):',
+          ...targets.bookingSlotPeriods.map((o) => JSON.stringify(o)),
         ]
       : []),
     ...(targets.bookingSlotExchange?.length
@@ -1961,6 +1976,8 @@ function guardMoveMember(
 ): unknown {
   const target = targets.guardMoves?.find((t) => t.entityId === req.entity);
   const move = target?.moves.find((m) => m.operationId === req.action);
+  const otherwise =
+    req.otherwise === 'warn' ? { otherwise: 'warn' as const } : {};
   const message =
     typeof req.message === 'string' && req.message.trim()
       ? { message: req.message.trim() }
@@ -1974,10 +1991,13 @@ function guardMoveMember(
       !move ||
       !signature ||
       req.link !== undefined ||
-      req.states !== undefined
+      req.states !== undefined ||
+      req.whenEmpty !== undefined ||
+      req.notBooked !== undefined ||
+      req.otherwise === 'warn'
     )
       throw new Error(
-        'Choose a listed record type, one of its listed actions and one of its listed signature slots, with no link or stages.',
+        'Choose a listed record type, one of its listed actions and one of its listed signature slots, with no link, stages or warning.',
       );
     return {
       kind: 'guardMove',
@@ -1985,6 +2005,19 @@ function guardMoveMember(
       action: move.label,
       requires: { kind: 'signed', field: signature.field },
       ...message,
+    };
+  }
+  if (req.notBooked === true) {
+    if (!target?.booked || !move || req.link || req.states)
+      throw new Error(
+        'Choose a listed record type that other records book, and one of its listed actions; no link or stages.',
+      );
+    return {
+      kind: 'guardMove',
+      entity: target.entityId,
+      action: move.label,
+      requires: { kind: 'notBooked' },
+      ...otherwise,
     };
   }
   const link = target?.linkedLifecycles.find((l) => l.link === req.link);
@@ -2000,7 +2033,13 @@ function guardMoveMember(
     kind: 'guardMove',
     entity: target.entityId,
     action: move.label,
-    requires: { kind: 'linkedIn', link: link.link, states: labels },
+    requires: {
+      kind: 'linkedIn',
+      link: link.link,
+      states: labels,
+      ...(req.whenEmpty === 'allow' ? { whenEmpty: 'allow' } : {}),
+    },
+    ...otherwise,
     ...message,
   };
 }
@@ -2204,7 +2243,9 @@ function convertMember(
         return [draftSlotExchange(local().bookingSlotExchange ?? [], setting)];
       return setting.action === 'add'
         ? [draftBookingSlotTasksChoice(local().bookingSlotTasks ?? [], input)]
-        : draftSlotStock(local().bookingSlotStock ?? [], setting);
+        : setting.action === 'takePeriod' || setting.action === 'leavePeriod'
+          ? [draftSlotPeriod(local().bookingSlotPeriods ?? [], setting)]
+          : draftSlotStock(local().bookingSlotStock ?? [], setting);
     }
     case 'bindRatePlan':
       return [

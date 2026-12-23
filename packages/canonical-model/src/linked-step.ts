@@ -40,6 +40,14 @@ export const LINKED_STEP_RETURN_OPERATION_READER = 108;
  */
 export const LINKED_STEP_APPROVAL_OPERATION_READER = 173;
 
+/**
+ * BOOKING-EDGES-1, round 5: a step between two stages that stop bookings says
+ * whether its record still has the other one afterwards (`keeps`). A lower
+ * runtime would let the other record be booked again too early. Operation
+ * family; next above the base's top, renumbered at merge.
+ */
+export const LINKED_STEP_KEEPS_OPERATION_READER = 187;
+
 /** The one refusal code family a step raises (`linkedStep.<reason>`). */
 export const LINKED_STEP_REFUSALS = [
   'linkEmpty',
@@ -96,6 +104,12 @@ export const LinkedStepDefinition = z.strictObject({
    * type; absent = Hand over (every S1 step keeps its bytes).
    */
   operationKind: z.literal('move').optional(),
+  /**
+   * BOOKING-EDGES-1, on a move between two stages of the linked type that stop
+   * bookings: after it, this record still has the linked one. Absent: it
+   * passes it on.
+   */
+  keeps: z.literal(true).optional(),
 });
 export type LinkedStepDefinition = z.infer<typeof LinkedStepDefinition>;
 
@@ -109,6 +123,8 @@ export const CompiledLinkedStep = z.strictObject({
   whenLinkEmpty: z.literal('stop'),
   /** LINKED-STEP-MOVE: present only on a move step (rung 109). */
   operationKind: z.literal('move').optional(),
+  /** BOOKING-EDGES-1: the owner's word (rung 187). */
+  keeps: z.literal(true).optional(),
 });
 export type CompiledLinkedStep = z.infer<typeof CompiledLinkedStep>;
 export const CompiledLinkedSteps = z.array(CompiledLinkedStep).min(1).max(1);
@@ -132,7 +148,16 @@ export const ReviewedLinkedMove = z.strictObject({
   stepId: id,
   targetRecordId: z.uuid(),
   targetRevision: z.int().min(1),
-  expect: z.enum(['move', 'alreadyMoved']),
+  // BOOKING-EDGES-1: `stillHeld` = another record keeps B where it is, so A
+  // lets go of its own hold and B does not move. `letGo` = nobody else holds
+  // B, and it stays where it is for a press by hand. `goesOn` = A still has
+  // B, which somebody moved elsewhere meanwhile, and B stays there.
+  expect: z.enum(['move', 'alreadyMoved', 'stillHeld', 'letGo', 'goesOn']),
+  /** BOOKING-EDGES-1: `move` by B's own move from where it stands now, when
+   * that is not the step's; absent, the step's move. */
+  operationId: id.optional(),
+  /** BOOKING-EDGES-1: the review named other records that have B. */
+  shared: z.literal(true).optional(),
 });
 export type ReviewedLinkedMove = z.infer<typeof ReviewedLinkedMove>;
 export const ReviewedLinkedSteps = z
@@ -144,7 +169,18 @@ export const ReviewedLinkedSteps = z
 export function isReviewedLinkedMove(
   step: ReviewedLinkedStep | ReviewedLinkedMove,
 ): step is ReviewedLinkedMove {
-  return step.expect === 'move' || step.expect === 'alreadyMoved';
+  return (
+    step.expect === 'move' ||
+    step.expect === 'alreadyMoved' ||
+    staysWhereItIs(step.expect)
+  );
+}
+
+/** BOOKING-EDGES-1: outcomes that leave the linked record where it stands. */
+export function staysWhereItIs(
+  outcome: string,
+): outcome is 'stillHeld' | 'letGo' | 'goesOn' {
+  return outcome === 'stillHeld' || outcome === 'letGo' || outcome === 'goesOn';
 }
 
 type Ref = { readonly targetId: string };
@@ -213,6 +249,21 @@ export function declaresApprovedLinkedStep(definition: unknown): boolean {
           (transition) =>
             transition.approval !== undefined &&
             transition.linkedSteps !== undefined,
+        ),
+    )
+  );
+}
+
+/** BOOKING-EDGES-1: does any active move's step keep the linked record? */
+export function declaresKeptLink(definition: unknown): boolean {
+  const machines = (definition as Partial<StepSource> | null)?.stateMachines;
+  return (
+    Array.isArray(machines) &&
+    machines.some(
+      (machine: StepSource['stateMachines'][number]) =>
+        machine.lifecycle !== 'retired' &&
+        machine.transitions?.some((transition) =>
+          transition.linkedSteps?.some((step) => step.keeps === true),
         ),
     )
   );
@@ -522,6 +573,13 @@ export function compiledLinkedSteps(revision: StepSource): {
         );
         continue;
       }
+      if (step.keeps && step.operationKind !== 'move') {
+        refuse(
+          step.stepId,
+          'Only a step that moves the linked record says whether this one still has it.',
+        );
+        continue;
+      }
       if (target === source) {
         refuse(step.stepId, 'A linked step names another record type.');
         continue;
@@ -543,6 +601,7 @@ export function compiledLinkedSteps(revision: StepSource): {
           ...(step.operationKind === 'move'
             ? { operationKind: 'move' as const }
             : {}),
+          ...(step.keeps ? { keeps: true as const } : {}),
         },
       ]);
       endpoints.set(operationId, {
@@ -563,4 +622,21 @@ export function compiledLinkedSteps(revision: StepSource): {
     }
   }
   return { moves, endpoints, problem };
+}
+
+/** BOOKING-EDGES-1: what still holds a record, in words: named only where the person may read. */
+export function stillHeldBy(
+  /** Each holder's type and title, or null where it may not be named. */
+  holders: readonly (string | null)[],
+): string {
+  const named = holders.filter((name): name is string => name !== null);
+  const others = holders.length - named.length;
+  const parts = [
+    ...named.slice(0, 3),
+    ...(others || named.length > 3
+      ? [named.length ? 'another record' : 'another record you cannot see']
+      : []),
+  ];
+  const many = parts.length > 1;
+  return `${parts.join(' and ')} still ${many ? 'hold' : 'holds'} it`;
 }

@@ -4,6 +4,7 @@ import type {
   LinkedStepReviewLine,
   LinkedStepRunLine,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
+import { stillHeldBy } from '../../../packages/canonical-model/src/linked-step.js';
 
 /**
  * LINKED-STEP S1 + S2 (note §4, §5, §7, §11): the plain lines a person reads about a
@@ -104,6 +105,8 @@ export interface LinkedMoveNames {
   readonly targetName: string | null;
   /** A state's label by id (falls back to a readable form of the id). */
   readonly state: (stateId: string | null | undefined) => string;
+  /** BOOKING-EDGES-1: the records that still hold B, null where unseen. */
+  readonly heldBy?: readonly (string | null)[];
 }
 
 /**
@@ -138,12 +141,32 @@ export function linkedMoveLine(
   const from = names.state(line.fromStateId);
   const to = names.state(line.toStateId);
   const step = names.step;
+  /** Said where this record then has B together with others. */
+  const shared = line.heldBy?.length
+    ? ` ${cap(stillHeldBy(names.heldBy ?? [null]))}: ${b} comes back when every one of them has let it go.`
+    : '';
   switch (line.outcome) {
     case 'move':
-      return `This will also move ${b} from ${from} to ${to} (${step}), with the same checks as pressing ${step}. ${step}'s own checks run when you confirm.`;
+      return `This will also move ${b} from ${from} to ${to} (${step}), with the same checks as pressing ${step}. ${step}'s own checks run when you confirm.${shared}`;
     case 'alreadyMoved':
-      return `${cap(b)} was already ${to}. Confirming records that; it is not moved again.`;
+      return `${cap(b)} was already ${to}. Confirming records that; it is not moved again.${shared}`;
+    case 'goesOn':
+      return `${cap(b)} stays ${names.state(line.currentStateId)}, not ${to}: it was moved from ${from} in the meantime. Confirming goes on with this record, which still has it.${shared}`;
+    case 'stillHeld':
+      return `${cap(b)} stays ${names.state(line.currentStateId ?? line.fromStateId)}: ${stillHeldBy(names.heldBy ?? [null])}. Confirming finishes this record's step all the same; ${b} does not move with it.`;
+    case 'letGo': {
+      const now = names.state(line.currentStateId);
+      if (line.stays === 'free')
+        return `${cap(b)} is ${now} already, not ${from}. Confirming finishes this record's part; it is not moved.`;
+      return `${cap(b)} stays ${now}. ${
+        line.stays === 'byHand'
+          ? `Somebody who may brings it to ${to} by pressing ${step} on it.`
+          : `${names.target} has no action from ${now} to ${to}; whoever manages Customize can add one.`
+      } Confirming finishes this record's part, and this record no longer holds it.`;
+    }
     case 'wrongState':
+      if (line.heldBy?.length)
+        return `${cap(b)} is ${names.state(line.currentStateId)}: ${stillHeldBy(names.heldBy ?? [null])}, so this record can't take it again (${step}). Finish that first.`;
       return `${cap(b)} is ${names.state(line.currentStateId)}, so it can't be moved to ${to} (${step}). Move it back to ${from} first, or ask whoever manages Customize to change this step.`;
     case 'linkEmpty':
       return `This record isn't linked to a ${names.target.toLowerCase()}.`;

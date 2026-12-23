@@ -216,6 +216,11 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     reason:
       'a value the generation wrote at create; a later change is an ordinary edit',
   },
+  // BOOKING-EDGES-1: a move's condition reads the link when the move is made.
+  'stateMachines[].transitions[].conditions[].relationId': {
+    class: 'emit',
+    reason: 'read under the record lock when the move is made (N8)',
+  },
   // HOURS-TO-BILL-1: the selling rate of clocked time is looked up through
   // these links at every press; an issued invoice keeps what it was sold at.
   'documentGenerations[].target.lines.rate.relationId': {

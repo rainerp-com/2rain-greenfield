@@ -2,6 +2,7 @@ import {
   bindDueAgain,
   declaresDueAgain,
 } from '../../canonical-model/src/due-again.js';
+import { compiledMoveConditions } from '../../canonical-model/src/move-condition.js';
 import { STATEMENT_SURFACE_READER } from '../../canonical-model/src/customer-statement.js';
 import { namedDrafts } from '../../canonical-model/src/line-words.js';
 import {
@@ -10,6 +11,7 @@ import {
 } from '../../canonical-model/src/stock-numbers.js';
 import {
   BOOKING_LIVE_SURFACE_READER,
+  BOOKING_PERIOD_SURFACE_READER,
   BOOKING_TASK_SURFACE_READER,
 } from '../../canonical-model/src/booking-binding-schema.js';
 import {
@@ -1636,12 +1638,19 @@ function resolvedEffect(
   const transition = machine.transitions.find(
     (candidate) => candidate.transitionId === effect.transition.targetId,
   )!;
+  const conditions = compiledMoveConditions(
+    packageRevision,
+    machine,
+    transition,
+  );
   return {
     // CANCEL-EFFECTS-1: a move the owner marked as cancelling says so in its
     // compiled effect, so the writer refuses a cancellation that would leave
     // the record's bookings open. Absent stays absent: every unmarked move
     // keeps its bytes.
     ...(transition.meaning === 'cancels' ? { cancels: true } : {}),
+    // BOOKING-EDGES-1: what the writer looks at before this move.
+    ...(conditions ? { conditions } : {}),
     entity: machine.entity,
     fromStateId: transition.fromState.targetId,
     kind: effect.kind,
@@ -2229,6 +2238,13 @@ function surfaceManifestPayload(
       (surface) => 'popupActions' in surface && surface.popupActions,
     )
       ? POPUP_READER
+      : 0,
+    [...compositions.values()].some((value) =>
+      value?.actions.some((action) =>
+        action.inputs.some((input) => input.periodFrom),
+      ),
+    )
+      ? BOOKING_PERIOD_SURFACE_READER
       : 0,
     // BOOKING-SLOT-UI (§2.1): a booking value needs the live bookings read;
     // an interval input alone needs the Task reader that renders it.

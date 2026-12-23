@@ -817,8 +817,9 @@ function applyRefusal(
         observed: outcome.message,
       };
     }
+    const link = requires.kind === 'linkedIn' ? requires.link : undefined;
     const relation = (target.relations as Member[] | undefined)?.find(
-      (r) => r.relationId === requires.link,
+      (r) => link !== undefined && r.relationId === link,
     );
     const linked = relation
       ? String((relation.targetEntity as Member).targetId)
@@ -831,8 +832,9 @@ function applyRefusal(
         ),
     );
     return {
-      code: retired || !relation ? 'RETIRED_TARGET' : 'INCOMPATIBLE_TYPE',
-      subject: retired ?? requires.link,
+      code:
+        retired || (link && !relation) ? 'RETIRED_TARGET' : 'INCOMPATIBLE_TYPE',
+      subject: retired ?? link ?? patch.entity,
       expected: { action: patch.action, requires },
       observed: outcome.message,
     };

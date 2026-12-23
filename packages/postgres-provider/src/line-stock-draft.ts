@@ -83,6 +83,7 @@ import {
   recordCreations,
   recordTransitions,
 } from './record-creation-occurrences.js';
+import { writeOwnMove } from './record-holds.js';
 import { assertRecordStateMove } from './record-state-move.js';
 import { itemTrackingMode } from './inventory-write-invariants.js';
 import { lineStockHoldsLive, lineStockRecordHolds } from './line-stock-hold.js';
@@ -198,6 +199,15 @@ async function moveState(
     recordId,
     move.from,
     move.to,
+  );
+  // BOOKING-EDGES-1: a slip whose own moves take a linked record still has it.
+  await writeOwnMove(
+    client,
+    view,
+    parsePinnedOperationCatalog(view.projections.operation.payload),
+    { entityId: move.entity.entityId, recordId },
+    writer.operationId,
+    false,
   );
   return true;
 }

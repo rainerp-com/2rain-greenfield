@@ -54,6 +54,7 @@ import {
 } from '../../runtime/src/operation-fault.js';
 import { runWriteCheck, setTrustedIdentity } from './request-context.js';
 import { recordCreations } from './record-creation-occurrences.js';
+import { ExchangeMoveRefused } from './record-holds.js';
 import {
   applyLineStockHoldRelief,
   lineStockHoldIdentityKey,
@@ -1368,6 +1369,8 @@ export class PostgresInventoryPostingService {
     actor: TrustedActorEnvelope,
     out: UnitTransferRequest,
     back: UnitTransferRequest | null,
+    /** BOOKING-EDGES-1: the hold, and the stage, that go over to the other. */
+    settle?: (client: PoolClient) => Promise<void>,
   ): Promise<CustodyBookingResult> {
     const halves = back ? [out, back] : [out];
     if (
@@ -1412,8 +1415,17 @@ export class PostgresInventoryPostingService {
             correlationId: posted.trust.correlationId,
           },
         });
+      // After both transfers: who has the units, written with them or not at all.
+      if (settle) {
+        // The way back was a request of its own; this is the press again.
+        await client.query(
+          "SELECT set_config('north_star.request_id',$1,true)",
+          [context.requestId],
+        );
+        await settle(client);
+      }
       // Each half has asked what work with nobody present must answer, and
-      // nothing is written after the second. The deferred checks
+      // nothing is posted after the second. The deferred checks
       // (booking_stock_paired, 0254) speak here.
       committing = true;
       await client.query('COMMIT');
@@ -1430,6 +1442,7 @@ export class PostgresInventoryPostingService {
             'unit exchange and rollback both failed',
           );
         }
+      if (error instanceof ExchangeMoveRefused) throw error;
       throw error instanceof CustodyBookingRefused ||
         error instanceof CustodyImageChanged
         ? error

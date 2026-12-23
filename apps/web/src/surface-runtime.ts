@@ -1,5 +1,6 @@
 import type { OrderedForGateway } from './ordered-for.js';
 import type { RecordSupply } from '../../../packages/canonical-model/src/ordered-for.js';
+import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
 import type { StockNumbersGateway } from './stock-numbers.js';
 import { dueAgainOf } from '../../../packages/canonical-model/src/due-again.js';
 import { slotBinding, type LiveBookings } from './booking-task.js';
@@ -6306,14 +6307,31 @@ async function submitSurfaceRuntimeIntentInContext(
   }
   // OWNER-DEPOSIT-1: a move of a record that still holds money says so,
   // on this page's confirmation, a capability's own review and the board's.
-  // BOOKED-STAGES-1: a move that ends the record says what it has not billed.
-  const heldWarning = async () => {
+  // BOOKING-EDGES-1 (N8): what the owner wants looked at before this move, then
+  // money still held for the record; BOOKED-STAGES-1: and, for a move that ends
+  // it, what it has not billed.
+  const heldWarning = async (operationId: string) => {
     const company = legalEntitySelectionForSurface(
       binding,
       new URL(requestUrl, 'http://surface-runtime.local'),
     )[0];
-    const [money, time, lines] = await Promise.all([
-      heldMoneyOfMove(company),
+    const looked = submission.recordId
+      ? await gateways.operationGateway.previewMoveWarnings(
+          view,
+          operationId,
+          submission.recordId,
+          company ?? null,
+        )
+      : [];
+    const [held, unbilled, lines] = await Promise.all([
+      moveHeldMoneyWarning(
+        view,
+        gateways,
+        binding,
+        selection.surfaces,
+        submission.recordId,
+        company,
+      ),
       moveUnbilledWarning(view, gateways.chargesSoFar, {
         entityId: binding.query.sourceEntityId,
         operationId: boundOperation(binding, submission.operationId)
@@ -6330,17 +6348,16 @@ async function submitSurfaceRuntimeIntentInContext(
         company,
       }),
     ]);
-    return [money, time, lines].filter(Boolean).join(' ') || undefined;
+    const words = [
+      ...(looked.length
+        ? [MOVE_CONDITION_SENTENCES.warned(looked.join(' '))]
+        : []),
+      ...(held ? [held] : []),
+      ...(unbilled ? [unbilled] : []),
+      ...(lines ? [lines] : []),
+    ];
+    return words.length ? words.join(' ') : undefined;
   };
-  const heldMoneyOfMove = (company: string | undefined) =>
-    moveHeldMoneyWarning(
-      view,
-      gateways,
-      binding,
-      selection.surfaces,
-      submission.recordId,
-      company,
-    );
   // SUPPLIER-RETURN-1: what a step's own review has to say before it is
   // confirmed from the record's page.
   const operationNotice = async (operationId: string) => {
@@ -6581,7 +6598,10 @@ async function submitSurfaceRuntimeIntentInContext(
           ? { ...review, summary: `${review.summary} ${credit.words}` }
           : review,
         changed,
-        [await heldWarning(), await stoppedOfDraft(company)]
+        [
+          await heldWarning(operation.operationId),
+          await stoppedOfDraft(company),
+        ]
           .filter(Boolean)
           .join(' ') || undefined,
       );
@@ -6879,6 +6899,21 @@ async function submitSurfaceRuntimeIntentInContext(
               : null,
             state: (stateId: string | null | undefined) =>
               stateLabelFromId(stateId, line.targetEntityId),
+            heldBy: await Promise.all(
+              (line.heldBy ?? []).map(async (holder) => {
+                const name = holder.recordId
+                  ? await recordDisplayName(
+                      view,
+                      selection.surfaces,
+                      gateways,
+                      holder.entityId,
+                      holder.recordId,
+                      company ?? '',
+                    )
+                  : null;
+                return name ? `${targetLabel(holder.entityId)} ${name}` : null;
+              }),
+            ),
           };
         }),
       );
@@ -6900,6 +6935,7 @@ async function submitSurfaceRuntimeIntentInContext(
           step ?? 'unusable',
           declined,
           text,
+          await heldWarning(operation.operationId),
         );
       }
       if (!prepared.grant || !summary.confirmable)
@@ -6921,7 +6957,7 @@ async function submitSurfaceRuntimeIntentInContext(
         requestUrl,
         { input: prepared.input ?? {}, summary: text, columns: [], rows: [] },
         false,
-        await heldWarning(),
+        await heldWarning(operation.operationId),
       );
     } catch {
       return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
@@ -7041,6 +7077,10 @@ async function submitSurfaceRuntimeIntentInContext(
           requestUrl,
           step,
           declined,
+          undefined,
+          step === 'asked'
+            ? undefined
+            : await heldWarning(operation.operationId),
         );
     }
   }
@@ -7065,8 +7105,8 @@ async function submitSurfaceRuntimeIntentInContext(
         requestUrl,
         undefined,
         false,
-        operation.transition
-          ? await heldWarning()
+        operation.transition || operation.intent === 'archive'
+          ? await heldWarning(operation.operationId)
           : await operationNotice(operation.operationId),
       );
     } catch {
@@ -11940,6 +11980,8 @@ function renderMoveApproval(
   declined: string | null = null,
   /** ONE-DOOR-1: the linked step the action also does, as reviewed now. */
   about = '',
+  /** BOOKING-EDGES-1: what the owner wants a person warned of before it. */
+  warning?: string,
 ): SurfaceRuntimeResponse {
   const requestLocation = new URL(requestUrl, 'http://surface-runtime.local');
   const action = escapeHtml(
@@ -11975,7 +12017,7 @@ function renderMoveApproval(
     )
     .join('');
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${title} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-move-approval="${step}"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${title}</h1><p>${text}</p>${about ? `<p data-linked-step="review">The approval also covers its linked step. ${escapeHtml(about)}</p>` : ''}${more}${step !== 'asked' ? `<form method="post" action="${action}">${preserved}<input type="hidden" name="${ASK_APPROVAL_FIELD}" value="yes"><button class="primary-action" type="submit">${step === 'waiting' ? 'Ask again' : 'Ask for approval'}</button><a class="secondary-action" href="${action}">Back to record</a></form>` : `<p><a class="primary-action" href="${action}">Back to record</a></p>`}</main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${title} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-move-approval="${step}"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${title}</h1>${warning ? `<p role="alert" data-move-warning>${escapeHtml(warning)}</p>` : ''}<p>${text}</p>${about ? `<p data-linked-step="review">The approval also covers its linked step. ${escapeHtml(about)}</p>` : ''}${more}${step !== 'asked' ? `<form method="post" action="${action}">${preserved}<input type="hidden" name="${ASK_APPROVAL_FIELD}" value="yes"><button class="primary-action" type="submit">${step === 'waiting' ? 'Ask again' : 'Ask for approval'}</button><a class="secondary-action" href="${action}">Back to record</a></form>` : `<p><a class="primary-action" href="${action}">Back to record</a></p>`}</main></body></html>`,
     statusCode: step === 'unusable' ? 409 : 200,
   });
 }
@@ -12606,12 +12648,47 @@ async function openAccountsCompanies(
   }
 }
 
+/**
+ * BOOKING-EDGES-1: whoever is asked to approve a move reads the warning the
+ * owner put on it, for a record they may read. Nothing said is not a "yes":
+ * a warning that could not be worked out is said as that.
+ */
+export async function recordApprovalWarnings(
+  view: RuntimeViewContract.RequestRuntimeView,
+  requests: readonly RecordApprovalRequest[],
+  gateway: Pick<SemanticOperationGateway, 'previewMoveWarnings'>,
+): Promise<ReadonlyMap<string, string>> {
+  const found = new Map<string, string>();
+  for (const request of requests) {
+    if (
+      request.kind !== 'move' ||
+      request.valuesHidden ||
+      request.status !== 'PENDING'
+    )
+      continue;
+    const said = await gateway
+      .previewMoveWarnings(
+        view,
+        request.operationId,
+        request.recordId,
+        request.companyId,
+      )
+      .catch(() => [
+        'What the business wants looked at before this could not be read just now.',
+      ]);
+    if (said.length) found.set(request.approvalId, said.join(' '));
+  }
+  return found;
+}
+
 export function renderRecordApprovals(
   view: RuntimeViewContract.RequestRuntimeView,
   requests: readonly RecordApprovalRequest[],
   outcome: string | { readonly receivedQuantity: string } | null,
   /** MERGE-RECORDS-1: goods to be put back that come in as another part. */
   landing: ReadonlyMap<string, readonly LandingPart[]> = new Map(),
+  /** BOOKING-EDGES-1: the warnings of a waiting move, by approval. */
+  warnings: ReadonlyMap<string, string> = new Map(),
 ): SurfaceRuntimeResponse {
   const selection = selectSurface(view, '/');
   if ('statusCode' in selection) return selection;
@@ -12667,7 +12744,7 @@ export function renderRecordApprovals(
         request.approver && !request.viewerMayDecide
           ? ''
           : recordApprovalForm(operations, request);
-      return `<article class="panel" data-record-approval><h2>${escapeHtml(recordApprovalLabel(operations, request))}</h2><dl class="record-fields"><div><dt>Record</dt><dd>${record}</dd></div><div><dt>Company</dt><dd>${escapeHtml(request.companyName ?? request.companyId ?? 'Tenant-wide')}</dd></div>${recordApprovalTarget(request)}${recordApprovalFacts(request, fieldLabels)}</dl>${landing.has(request.recordId) ? `<p data-lands-as>${escapeHtml(landingWords(landing.get(request.recordId)!))}</p>` : ''}${recordApprovalSteps(operations, request, (id) => recordTypeLabel(view, id))}${recordApprovalDecider(request)}${form}</article>`;
+      return `<article class="panel" data-record-approval><h2>${escapeHtml(recordApprovalLabel(operations, request))}</h2><dl class="record-fields"><div><dt>Record</dt><dd>${record}</dd></div><div><dt>Company</dt><dd>${escapeHtml(request.companyName ?? request.companyId ?? 'Tenant-wide')}</dd></div>${recordApprovalTarget(request)}${recordApprovalFacts(request, fieldLabels)}</dl>${warnings.has(request.approvalId) ? `<p role="alert" data-move-warning>${escapeHtml(warnings.get(request.approvalId)!)}</p>` : ''}${landing.has(request.recordId) ? `<p data-lands-as>${escapeHtml(landingWords(landing.get(request.recordId)!))}</p>` : ''}${recordApprovalSteps(operations, request, (id) => recordTypeLabel(view, id))}${recordApprovalDecider(request)}${form}</article>`;
     })
     .join('');
   const message =

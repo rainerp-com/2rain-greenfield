@@ -1,5 +1,9 @@
 import { readBackWithoutItemCosts } from './item-costs.js';
 import {
+  CompiledMoveConditions,
+  type CompiledMoveCondition,
+} from '../../canonical-model/src/move-condition.js';
+import {
   CustodyInput,
   custodyUnavailable,
 } from '../../canonical-model/src/custody-schema.js';
@@ -119,6 +123,7 @@ import type { SemanticRecordDto } from './semantic-query-gateway.js';
 import { DOCUMENT_ATTACH_CAPABILITY } from '../../canonical-model/src/documents.js';
 import {
   CompiledLinkedSteps,
+  staysWhereItIs,
   type CompiledLinkedStep,
   type LinkedStepRefusal,
   type ReviewedLinkedMove,
@@ -303,6 +308,8 @@ export interface RegisteredTransitionOperationDefinition extends RegisteredOpera
     readonly linkedSteps?: readonly CompiledLinkedStep[];
     /** CANCEL-EFFECTS-1: the owner marked this move as cancelling the record. */
     readonly cancels?: true;
+    /** BOOKING-EDGES-1: looked at under the record's lock before the move. */
+    readonly conditions?: readonly CompiledMoveCondition[];
     readonly fromStateId: string;
     readonly kind: 'transitionStateEffect';
     readonly schemaVersion: string;
@@ -500,6 +507,19 @@ export interface LinkedMoveTarget {
   readonly stepId: string;
   readonly definition: RegisteredTransitionOperationDefinition;
   readonly readBackDefinition: RegisteredQueryDefinition;
+  /**
+   * BOOKING-EDGES-1: B's other moves into the same state, from the states the
+   * step's move does not start from. When the last record that holds B lets
+   * go and somebody moved B meanwhile, B comes back by one of these.
+   */
+  readonly elsewhere?: readonly LinkedMoveElsewhere[];
+}
+export interface LinkedMoveElsewhere {
+  readonly definition: RegisteredTransitionOperationDefinition;
+  readonly readBackDefinition: RegisteredQueryDefinition;
+  /** False when only a press by hand can do it: it asks for an approval or
+   * values, does a step of its own, or this person may not. */
+  readonly usable: boolean;
 }
 
 export interface RegisteredCapabilityOperationExecutionRequest {
@@ -513,6 +533,24 @@ export interface RegisteredCapabilityOperationExecutionRequest {
   readonly authorizeUnitStock?: (
     company: string,
   ) => Promise<'allow' | 'deny' | 'epoch'>;
+  /**
+   * BOOKING-EDGES-1: an exchange brings the unit that goes out to the stage of
+   * the one that comes back, by that type's own ordinary action, which its
+   * review names. This presses it as the person's own press: every permission,
+   * rule and receipt of that action, in the one commit the caller holds open.
+   */
+  readonly pressUnitMove?: (
+    operationId: string,
+    unitId: string,
+    expectedRevision: number,
+    company: string,
+    idempotencyKey: string,
+  ) => Promise<void>;
+  /** The first of these actions this person may press, as the review chose. */
+  readonly mayPressUnitMove?: (
+    operationIds: readonly string[],
+    company: string,
+  ) => Promise<string | null>;
   readonly confirmationGrant?: string;
   readonly authorization: RegisteredCapabilityOperationAuthorization;
   readonly channel: TrustedInvocationChannel;
@@ -581,6 +619,26 @@ export interface SemanticOperationExecutor {
   previewLinkedSteps?(
     request: LinkedStepPreviewRequest,
   ): Promise<LinkedStepPreview>;
+  /** BOOKING-EDGES-1: read-only; what the owner wants the person warned of
+   * before this move, as sentences the person may read. */
+  previewMoveWarnings?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly definition: SemanticOperationExecutionRequest['definition'];
+    readonly recordId: string;
+    readonly company: string | null;
+    /** The moves its linked steps make on the linked record. */
+    readonly linkedMoveTargets: readonly LinkedMoveTarget[];
+  }): Promise<readonly string[]>;
+  /** BOOKING-EDGES-1: read-only; what the owner's own rules refuse this move
+   * for as the record stands now, in the words of the refusal; or null. */
+  previewMoveRefusal?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly definition: RegisteredTransitionOperationDefinition;
+    readonly recordId: string;
+    readonly company: string;
+  }): Promise<string | null>;
   /** LINKED-STEP S1: the runs a linked record shows, under its own read. */
   readLinkedStepRuns?(request: {
     readonly view: IssuedRequestRuntimeView;
@@ -718,7 +776,25 @@ export interface LinkedMoveReviewLine {
   readonly operationId: string;
   readonly targetEntityId: string;
   readonly targetRecordId: string | null;
-  readonly outcome: 'move' | 'alreadyMoved' | LinkedStepRefusal;
+  readonly outcome:
+    | 'move'
+    | 'alreadyMoved'
+    | 'stillHeld'
+    | 'letGo'
+    | 'goesOn'
+    | LinkedStepRefusal;
+  /** BOOKING-EDGES-1 (`letGo`): why B stays where it is. `free` = it can be
+   * booked there; `byHand` = `operationId` is the move a person presses on
+   * it; `noMove` = its design has no move from there to `toStateId`. */
+  readonly stays?: 'free' | 'byHand' | 'noMove';
+  /** BOOKING-EDGES-1: the other records that hold B: why it stays
+   * (`stillHeld`), why this one cannot take it again (`wrongState`), or with
+   * whom it has B from then on. Each with its ID only where the viewer may
+   * read it. */
+  readonly heldBy?: readonly {
+    readonly entityId: string;
+    readonly recordId: string | null;
+  }[];
   readonly fromStateId?: string;
   readonly toStateId?: string;
   /** B's current state, when the viewer may read B. */
@@ -841,6 +917,30 @@ export type TaskStepPreview =
   | ({ readonly kind: 'preview' } & Omit<OperationReview, 'input'>)
   | { readonly kind: 'refused'; readonly message: string };
 
+/** BOOKING-EDGES-1: the stage the unit that goes out in an exchange takes over,
+ * the one into which the record's own action put the first, and the action
+ * that brings it there. */
+export interface ExchangeStage {
+  readonly entityId: string;
+  readonly fromStateId: string;
+  readonly toStateId: string;
+  /** Where the first one is by now, whoever moved it since. */
+  readonly firstStateId: string | null;
+  /** Null: no ordinary action goes that way, so the exchange is refused. */
+  readonly operationId: string | null;
+  /** Every ordinary action that goes that way. */
+  readonly operationIds?: readonly string[];
+  /** The action that goes that way but cannot be pressed inside an exchange:
+   * it needs an approval, asks for values or does a step of its own. */
+  readonly notHere?: string;
+  /** This person may not press it. */
+  readonly denied?: true;
+  /** What the owner's rules on that action warn of for this unit. */
+  readonly warnings?: readonly string[];
+  /** What they refuse it for, in their own words. */
+  readonly refusal?: string;
+}
+
 /** Exact-ID registration for capability-backed O1 execution. */
 export interface RegisteredCapabilityOperationExecutor {
   readonly capabilityId: string;
@@ -855,6 +955,10 @@ export interface RegisteredCapabilityOperationExecutor {
   previewUnitStock?(
     request: UnitStockPreviewRequest,
   ): Promise<UnitStockPreview | null>;
+  /** BOOKING-EDGES-1: read-only; null when an exchange moves no stage. */
+  previewExchangeStage?(
+    request: UnitStockPreviewRequest,
+  ): Promise<ExchangeStage | null>;
   previewTaskStep?(
     request: TaskStepPreviewRequest,
   ): Promise<TaskStepPreview | null>;
@@ -1593,16 +1697,32 @@ export class SemanticOperationGateway {
         'eligible'
     )
       throw new SemanticOperationPolicyDeniedError(operationId, view);
+    const linkedMoveTargets = [];
+    for (const target of this.#linkedMoveTargets(
+      view,
+      definition.effect.linkedSteps,
+    )) {
+      const elsewhere: LinkedMoveElsewhere[] = [];
+      for (const other of target.elsewhere ?? [])
+        elsewhere.push({
+          ...other,
+          usable:
+            other.usable &&
+            (await this.previewTaskEligibility(
+              view,
+              [other.definition.operationId],
+              company,
+            )) === 'eligible',
+        });
+      linkedMoveTargets.push({ ...target, elsewhere });
+    }
     const previewed = await this.executor.previewLinkedSteps({
       view,
       context: trustedContextForRequestRuntimeView(view),
       definition,
       recordId,
       company,
-      linkedMoveTargets: this.#linkedMoveTargets(
-        view,
-        definition.effect.linkedSteps,
-      ),
+      linkedMoveTargets,
     });
     const review = await this.#reviewLinkedMoves(view, previewed, company);
     if (!review.linkedSteps) return { review };
@@ -1610,7 +1730,9 @@ export class SemanticOperationGateway {
       recordId: review.recordId,
       expectedRevision: review.expectedRevision,
       ...(moveArguments ? { arguments: moveArguments } : {}),
-      linkedSteps: review.linkedSteps.map((step) => ({ ...step })),
+      linkedSteps: review.linkedSteps.map(
+        (step) => ({ ...step }) as Record<string, ImmutableJsonValue>,
+      ),
     };
     return {
       review,
@@ -1628,6 +1750,80 @@ export class SemanticOperationGateway {
   }
 
   /**
+   * BOOKING-EDGES-1 (N8): the warnings a person reads before confirming a
+   * move: its own, and those of the move its linked step makes. Only for a
+   * person who may make the move; a refusal is the state writer's, not this
+   * read's.
+   */
+  async previewMoveWarnings(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    recordId: string,
+    company: string | null,
+  ): Promise<readonly string[]> {
+    assertRequestRuntimeView(view);
+    const catalog = readPinnedOperationCatalog(view);
+    const definition = catalog.find((op) => op.operationId === operationId);
+    const ends = !!definition && letsGoOfOthers(catalog, definition);
+    if (
+      definition?.lifecycle !== 'active' ||
+      (definition.effect.kind !== 'transitionStateEffect' && !ends) ||
+      !this.executor?.previewMoveWarnings
+    )
+      return [];
+    const linkedMoveTargets = this.#linkedMoveTargets(
+      view,
+      definition.effect.kind === 'transitionStateEffect'
+        ? (definition.effect.linkedSteps ?? [])
+        : [],
+    );
+    if (
+      (!ends &&
+        ![definition, ...linkedMoveTargets.map((t) => t.definition)].some(
+          (d) => (d.effect as { conditions?: unknown }).conditions,
+        )) ||
+      ((await this.previewTaskEligibility(view, [operationId], company)) !==
+        'eligible' &&
+        !(await this.#mayDecideMove(view, definition, company)))
+    )
+      return [];
+    return this.executor.previewMoveWarnings({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      definition: definition as SemanticOperationExecutionRequest['definition'],
+      recordId,
+      company,
+      linkedMoveTargets,
+    });
+  }
+
+  /** BOOKING-EDGES-1: whoever is asked to approve a move reads its warnings. */
+  async #mayDecideMove(
+    view: IssuedRequestRuntimeView,
+    definition: RegisteredOperationDefinition,
+    company: string | null,
+  ): Promise<boolean> {
+    const approval =
+      definition.effect.kind === 'transitionStateEffect'
+        ? definition.effect.approval
+        : undefined;
+    if (!approval) return false;
+    const { decision } = await authorizeCurrentPolicy(
+      this.currentPolicy,
+      view,
+      approval.deciderPermissionId,
+      Object.freeze({
+        input: Object.freeze(company ? { legalEntityId: company } : {}),
+        kind: 'registeredSemanticOperationPolicyInput',
+        operationId: definition.operationId,
+        requestId: view.requestId,
+        schemaVersion: OPERATION_POLICY_INPUT_VERSION,
+      }),
+    );
+    return decision === 'ALLOW';
+  }
+
+  /**
    * LINKED-STEP-MOVE (note §3.1, amendments 3 and 5): a move step's line is
    * shown, and the token issued, only when the person may press B's move by
    * hand in B's company (a second eligibility call, beside A's) and may read
@@ -1640,6 +1836,7 @@ export class SemanticOperationGateway {
     company: string,
   ): Promise<LinkedStepPreview> {
     let blocked = false;
+    let withheld = false;
     const lines: LinkedMoveReviewLine[] = [];
     for (const line of review.moveLines ?? []) {
       const base = {
@@ -1660,7 +1857,9 @@ export class SemanticOperationGateway {
         lines.push({ ...base, targetRecordId: null, outcome: 'unavailable' });
         continue;
       }
+      // Where B does not move, no right on B is needed.
       if (
+        !staysWhereItIs(line.outcome) &&
         (await this.previewTaskEligibility(
           view,
           [line.operationId],
@@ -1671,9 +1870,33 @@ export class SemanticOperationGateway {
         lines.push({ ...line, outcome: 'permission' });
         continue;
       }
+      if (line.heldBy) {
+        const heldBy = [];
+        for (const holder of line.heldBy) {
+          const own = readPinnedOperationCatalog(view).find(
+            (op) =>
+              op.lifecycle !== 'retired' &&
+              op.effect.kind === 'transitionStateEffect' &&
+              op.effect.entity.targetId === holder.entityId,
+          );
+          heldBy.push(
+            own &&
+              (await this.#mayReadLinkedMoveTarget(
+                view,
+                own.operationId,
+                company,
+              ))
+              ? holder
+              : { ...holder, recordId: null },
+          );
+        }
+        withheld = true;
+        lines.push({ ...line, heldBy });
+        continue;
+      }
       lines.push(line);
     }
-    if (!blocked) return review;
+    if (!blocked) return withheld ? { ...review, moveLines: lines } : review;
     return {
       recordId: review.recordId,
       expectedRevision: review.expectedRevision,
@@ -1979,11 +2202,31 @@ export class SemanticOperationGateway {
         inspectPredicateForExecution(readBack.filter).outcome !== 'accepted'
       )
         continue;
+      const definition = target as RegisteredTransitionOperationDefinition;
       targets.push(
         Object.freeze({
           stepId: step.stepId,
-          definition: target as RegisteredTransitionOperationDefinition,
+          definition,
           readBackDefinition: readBack,
+          elsewhere: catalog.flatMap((other): LinkedMoveElsewhere[] =>
+            other.lifecycle === 'active' &&
+            other.effect.kind === 'transitionStateEffect' &&
+            other.effect.entity.targetId === step.targetEntityId &&
+            other.effect.stateFieldId === definition.effect.stateFieldId &&
+            other.effect.toStateId === definition.effect.toStateId &&
+            other.effect.fromStateId !== definition.effect.fromStateId
+              ? [
+                  {
+                    definition:
+                      other as RegisteredTransitionOperationDefinition,
+                    readBackDefinition: readBack,
+                    usable:
+                      other.readBackQueryId === readBack.queryId &&
+                      ordinaryMove(other),
+                  },
+                ]
+              : [],
+          ),
         }),
       );
     }
@@ -2009,9 +2252,12 @@ export class SemanticOperationGateway {
     );
     if (
       !target ||
-      !steps.some(
-        (step) =>
-          step.operationKind === 'move' && step.operationId === operationId,
+      !this.#linkedMoveTargets(view, steps).some(
+        ({ definition, elsewhere }) =>
+          definition.operationId === operationId ||
+          elsewhere?.some(
+            (one) => one.usable && one.definition.operationId === operationId,
+          ),
       )
     )
       return 'deny';
@@ -2110,6 +2356,133 @@ export class SemanticOperationGateway {
       company,
       ...(replacementResourceId !== undefined && { replacementResourceId }),
     });
+  }
+
+  /**
+   * BOOKING-EDGES-1: which stage the other unit of an exchange takes over, for
+   * the review, with what the owner's own rules on its action say of it. Null
+   * when none changes. Asked of who may press the exchange.
+   */
+  async previewExchangeStage(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    recordId: string,
+    bookingId: string,
+    company: string,
+    replacementResourceId: string,
+  ): Promise<ExchangeStage | null> {
+    assertRequestRuntimeView(view);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    if (
+      !definition ||
+      !isRegisteredCapabilityOperation(definition) ||
+      definition.booking?.operation !== 'swap'
+    )
+      return null;
+    if (
+      (await this.previewTaskEligibility(view, [operationId], company)) !==
+      'eligible'
+    )
+      throw new SemanticOperationPolicyDeniedError(operationId, view);
+    const stage = await this.#capabilityExecutors
+      .get(definition.effect.capability.targetId)
+      ?.previewExchangeStage?.({
+        view,
+        context: trustedContextForRequestRuntimeView(view),
+        definition,
+        recordId,
+        bookingId,
+        company,
+        replacementResourceId,
+      });
+    if (!stage?.operationId) return stage ?? null;
+    const mine = await this.#mayPressUnitMove(
+      view,
+      stage.operationIds ?? [stage.operationId],
+      company,
+    );
+    if (!mine) return { ...stage, denied: true };
+    const move = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === mine,
+    ) as RegisteredTransitionOperationDefinition;
+    const refusal = await this.executor?.previewMoveRefusal?.({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      definition: move,
+      recordId: replacementResourceId,
+      company,
+    });
+    const warnings = await this.previewMoveWarnings(
+      view,
+      mine,
+      replacementResourceId,
+      company,
+    );
+    return {
+      ...stage,
+      operationId: mine,
+      ...(warnings.length ? { warnings } : {}),
+      ...(refusal ? { refusal } : {}),
+    };
+  }
+
+  async #mayPressUnitMove(
+    view: IssuedRequestRuntimeView,
+    operationIds: readonly string[],
+    company: string,
+  ): Promise<string | null> {
+    for (const operationId of operationIds)
+      if (
+        (await this.previewTaskEligibility(view, [operationId], company)) ===
+        'eligible'
+      )
+        return operationId;
+    return null;
+  }
+
+  /** The person's own press of the action an exchange's review named: one
+   * ordinary move of the booked type, nothing wider. */
+  async #pressUnitMove(
+    view: IssuedRequestRuntimeView,
+    exchange: RegisteredCapabilityOperationDefinition,
+    channel: TrustedInvocationChannel,
+    operationId: string,
+    unitId: string,
+    expectedRevision: number,
+    company: string,
+    idempotencyKey: string,
+  ): Promise<void> {
+    const move = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    if (
+      !move ||
+      move.effect.kind !== 'transitionStateEffect' ||
+      move.effect.entity.targetId !== exchange.booking?.resourceEntity ||
+      !ordinaryMove(move)
+    )
+      throw new NoSuchRegisteredOperationError(operationId, view);
+    const input = { recordId: unitId, expectedRevision };
+    const pressed = await this.invoke(
+      view,
+      {
+        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+        operationId,
+        input,
+        idempotencyKey,
+        confirmationGrant: this.mediation.issueOrdinaryGrant(
+          view,
+          operationId,
+          input,
+        ),
+      },
+      this.mediation.issueInvocation(view, channel, company),
+    );
+    // Not thrown, but not done either: the exchange goes back with it.
+    if (pressed.outcome !== 'succeeded')
+      throw new SemanticOperationExecutionFailedError();
   }
 
   /** UNIT-STOCK-1: only the stock operation this booking operation names. */
@@ -2971,6 +3344,27 @@ export class SemanticOperationGateway {
                     ),
                 }
               : {}),
+            ...(definition.booking?.operation === 'swap'
+              ? {
+                  pressUnitMove: (
+                    ...move: Parameters<
+                      NonNullable<
+                        RegisteredCapabilityOperationExecutionRequest['pressUnitMove']
+                      >
+                    >
+                  ) =>
+                    this.#pressUnitMove(
+                      view,
+                      definition,
+                      commonExecution.channel,
+                      ...move,
+                    ),
+                  mayPressUnitMove: (
+                    operationIds: readonly string[],
+                    company: string,
+                  ) => this.#mayPressUnitMove(view, operationIds, company),
+                }
+              : {}),
             ...(request.confirmationGrant
               ? { confirmationGrant: request.confirmationGrant }
               : {}),
@@ -3339,6 +3733,57 @@ const parentGuardsByCatalog = new WeakMap<
   readonly RegisteredOperationDefinition[],
   readonly SemanticOperationParentGuard[]
 >();
+
+/** BOOKING-EDGES-1: a cancelling move or an archive of a record whose linked
+ * steps may have taken another one: whatever it has, it lets go. */
+export function letsGoOfOthers(
+  catalog: readonly RegisteredOperationDefinition[],
+  { effect }: RegisteredOperationDefinition,
+): boolean {
+  type Move = RegisteredTransitionOperationDefinition['effect'];
+  return (
+    (effect.kind === 'archiveRecordEffect' ||
+      (effect.kind === 'transitionStateEffect' &&
+        (effect as Move).cancels === true)) &&
+    catalog.some(
+      ({ effect: own }) =>
+        own.kind === 'transitionStateEffect' &&
+        own.entity.targetId === effect.entity.targetId &&
+        (own as Move).linkedSteps?.some((one) => one.operationKind === 'move'),
+    )
+  );
+}
+
+/**
+ * BOOKING-EDGES-1: a move a linked step may do in place of its own, by the
+ * rules by which a declared one is admitted (`linked-step-admission.ts`): a
+ * person confirms it, it asks for nothing, and it does nothing else.
+ * `booking-edges-order.test.ts` compares the two.
+ */
+export function ordinaryMove(
+  operation: RegisteredOperationDefinition,
+): boolean {
+  const effect =
+    operation.effect as RegisteredTransitionOperationDefinition['effect'];
+  return (
+    operation.confirmation === 'humanRequired' &&
+    !effect.approval &&
+    !effect.argumentFieldIds?.length &&
+    !effect.linkedSteps?.length &&
+    ![
+      'booking',
+      'changeApproval',
+      'custody',
+      'documentPosting',
+      'parentStates',
+      'progress',
+      'stagedChangeWriter',
+      'stockBinding',
+    ].some((key) => key in operation) &&
+    admitPredicateForExecution(operation.precondition, 'operationPrecondition')
+      .outcome === 'admitted'
+  );
+}
 
 export function parentGuardsFromCatalog(
   operations: readonly RegisteredOperationDefinition[],
@@ -3906,6 +4351,7 @@ export function assertPinnedOperationDefinition(
           ? ['argumentFieldIds']
           : []),
         ...(Object.hasOwn(value.effect, 'cancels') ? ['cancels'] : []),
+        ...(Object.hasOwn(value.effect, 'conditions') ? ['conditions'] : []),
         'entity',
         'fromStateId',
         'kind',
@@ -3923,6 +4369,13 @@ export function assertPinnedOperationDefinition(
       (value.effect as { cancels?: unknown }).cancels !== true
     )
       throw invalid('a cancelling move is malformed');
+    // BOOKING-EDGES-1: a malformed condition refuses the catalog rather than
+    // running the move without looking.
+    if (
+      Object.hasOwn(value.effect, 'conditions') &&
+      !CompiledMoveConditions.safeParse(value.effect.conditions).success
+    )
+      throw invalid('a move condition is malformed');
     // LINKED-STEP S1: a declared step is closed and fully typed. ONE-DOOR-1:
     // on a move that needs an approval it is part of what is approved; with
     // values to enter as well it is still refused, as at compile.

@@ -118,6 +118,7 @@ import {
   renderDue,
   renderOpenAccounts,
   renderMyTime,
+  recordApprovalWarnings,
   renderStockNumberPage,
   renderRecordApprovals,
   renderGuideTourBanner,
@@ -1611,20 +1612,25 @@ async function handleRequest(
                     throw error;
                   })
               : 'invalid';
-          const requests = await approvalGateway.worklist(view);
+          const waiting = await approvalGateway.worklist(view);
           return renderRecordApprovals(
             view,
-            await nameRecordApprovals(view, gateways, requests),
+            await nameRecordApprovals(view, gateways, waiting),
             outcome,
             await gateways.recordMerges?.landing(
               view as never,
-              requests
+              waiting
                 .filter((one) => !one.valuesHidden)
                 .map((one) => ({
                   entityId: one.recordType,
                   recordId: one.recordId,
                   company: one.companyId,
                 })),
+            ),
+            await recordApprovalWarnings(
+              view,
+              waiting,
+              gateways.operationGateway,
             ),
           );
         },

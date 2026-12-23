@@ -210,6 +210,9 @@ import { timeClockDeclarationProblem } from '../../canonical-model/src/time-cloc
 import { workLogDeclarationProblem } from '../../canonical-model/src/work-log.js';
 import { stockCostDeclarationProblem } from '../../canonical-model/src/stock-cost.js';
 import { linkedStepProblem } from './linked-step-admission.js';
+import { guardableMachineIds } from './workflows.js';
+import { mutualWaits } from '../../canonical-model/src/record-hold.js';
+import { moveConditionProblem } from '../../canonical-model/src/move-condition.js';
 import {
   compileLiteralFormulaRules,
   FORMULA_RULE_PAYLOAD_VERSION,
@@ -1070,6 +1073,45 @@ function compileApplicationInternal(
             meaningProblem.subject,
           ),
           rule: meaningProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // BOOKING-EDGES-1: a move's condition is one the state writer can decide.
+  const conditionProblem = moveConditionProblem(
+    packageRevision,
+    guardableMachineIds(packageRevision),
+  );
+  if (conditionProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.stateMachines.transitions.conditions',
+            conditionProblem.subject,
+          ),
+          rule: conditionProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // BOOKING-EDGES-1: no record waits for one that waits for it. A design with
+  // only the older guard rules may be live: Customize refuses a new one, and
+  // the compiler does not stop that company's other changes.
+  const mutualWait = mutualWaits(packageRevision).find((one) => !one.older);
+  if (mutualWait)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.stateMachines.transitions',
+            mutualWait.subject,
+          ),
+          rule: mutualWait.rule,
         },
       ],
       maximumDiagnostics,

@@ -199,6 +199,8 @@ test('any change to an input the step reads misses the cache', async () => {
       }),
     ],
     ['the role keys', (r) => ({ ...r, activeRoleKeys: ['clerk'] })],
+    // A recorded step was asked less than a saved one (BOOKING-EDGES-1).
+    ['the word “recorded”', (r) => ({ ...r, recorded: true })],
   ];
   for (const [name, change] of variants) {
     const cache = createSandboxStepCache();

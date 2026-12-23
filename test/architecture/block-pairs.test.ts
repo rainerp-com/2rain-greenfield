@@ -330,10 +330,13 @@ test('a widened kind asks for its answers again', () => {
     'guardMove.requires: clocksStopped is named and does not exist',
     'guardMove.requires: clocksStopped names rule+tolls, which is no pair',
   ]);
-  // A place where nothing can be chosen today is watched too.
+  // What an action checks by itself is watched too.
   assert.deepEqual(
     choiceProblems(
-      { ...FOUND, 'action checks': ['partsTaken'] },
+      {
+        ...FOUND,
+        'action checks': [...FOUND['action checks']!, 'partsTaken'],
+      },
       CHOICES,
       PAIRS,
     ),

@@ -399,12 +399,16 @@ const addLinkedStep = z
     operation: canonicalId.optional(),
     time: z.literal('confirmation').optional(),
     whenLinkEmpty: z.literal('stop').optional(),
+    /** BOOKING-EDGES-1: after it, this record still has the linked one. */
+    keeps: z.literal(true).optional(),
     remove: z.literal(true).optional(),
   })
   .refine(
     (patch) =>
       patch.remove === true
-        ? patch.link === undefined && patch.operation === undefined
+        ? patch.link === undefined &&
+          patch.operation === undefined &&
+          patch.keeps === undefined
         : patch.link !== undefined && patch.operation !== undefined,
     { message: 'a linked step names its link and operation, or is removed' },
   );

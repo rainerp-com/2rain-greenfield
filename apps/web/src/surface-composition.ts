@@ -1,3 +1,4 @@
+import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
 import { itemCostFieldIds } from '../../../packages/runtime/src/item-costs.js';
 import { resolveTypedEntry } from '../../../packages/canonical-model/src/date-time-field.js';
 import { billStopSentences } from './bill-stage-words.js';
@@ -22,6 +23,7 @@ import {
 } from '../../../packages/runtime/src/file-read.js';
 import { dateTimeBindings } from './date-time-field.js';
 import type { SurfaceComposition } from '../../../packages/canonical-model/src/index.js';
+import { stateLabelFromId } from './linked-step-review.js';
 import {
   BOOKING_LIMITED_COMMANDS,
   bookingStateLimit,
@@ -50,6 +52,7 @@ import {
   parsePinnedOperationCatalog,
   requiresIssueReview,
   SEMANTIC_OPERATION_REQUEST_VERSION,
+  letsGoOfOthers,
   type RegisteredOperationDefinition,
   type RegisteredOperationInputContract,
   type SemanticOperationGateway,
@@ -115,6 +118,11 @@ import {
   bookingHandedOverAt,
   bookingVerbWords,
   bookingNotices,
+  holdInputs,
+  intervalInstants,
+  notAvailable,
+  periodCompared,
+  recordPeriod,
   bookingValue,
   exchangedFor,
   exchangeReview,
@@ -144,7 +152,10 @@ import {
   unitExchangeNote,
   type ExchangeNote,
 } from './booking-exchanges.js';
-import { validationRefusalForOperation } from './validation-refusal.js';
+import {
+  moveRefusalOf,
+  validationRefusalForOperation,
+} from './validation-refusal.js';
 import {
   admitsZero,
   asksTakeQuantities,
@@ -155,7 +166,7 @@ import {
 } from './take-quantities.js';
 import {
   bookingsNote,
-  notFree,
+  notFree as numbersNotFree,
   readNumbers,
   CHOSEN,
   moreNumbers,
@@ -3124,6 +3135,7 @@ export function renderCompositionActions(
     surface.composition!,
     data.bookings,
     ownerLabel(surface),
+    (fieldId) => recordValue(data.record, fieldId),
   )
     .map(
       (notice) =>
@@ -4300,6 +4312,48 @@ async function submitTaskStage(
   let renderData: CompositionData | null = null;
   let displayInputs: Record<string, string> = {};
   let displayChoices: Record<string, SemanticRecordDto[]> = {};
+  // BOOKING-EDGES-1 (N7): why a record offered to be booked is not free.
+  let displayTaken: ReadonlyMap<string, string> | null = null;
+  // The hours a Hold is for: those typed or reviewed, else the record's own.
+  const freeFor = (
+    current: TaskSession,
+    data: CompositionData,
+    choices: readonly SemanticRecordDto[],
+    interval: string,
+  ) => {
+    const hold = holdInputs(view, current.action);
+    if (!hold || !choices.length) return Promise.resolve(null);
+    const zone = bookingZone(data);
+    const from = current.action.inputs.find(
+      (input) => input.inputId === hold.intervalInputId,
+    )?.periodFrom;
+    return notAvailable(
+      view,
+      hold.slotId,
+      choices.map((choice) => choice.recordId),
+      (value, fieldId) => {
+        const options = (
+          presentedField(view, fieldId) as {
+            options?: readonly { optionId: string; label: string }[];
+          } | null
+        )?.options;
+        return (
+          options?.find((option) => option.optionId === value)?.label ??
+          (value.includes(':state.')
+            ? stateLabelFromId(value, choices[0]!.entityId)
+            : null)
+        );
+      },
+      intervalInstants(interval, zone) ??
+        (from
+          ? recordPeriod(from, (id) => recordValue(data.record, id), zone)
+          : null),
+      data.scope,
+      gateways.queryGateway.invoke.bind(gateways.queryGateway),
+      (fieldId) => presentedField(view, fieldId)?.kind === 'textFieldType',
+      (entityId) => resourceLabel(view, entityId),
+    );
+  };
   let displaySuggestions: Readonly<Record<string, readonly string[]>> = {};
   let displayOffers: TaskInputOffers | null = null;
   let impactRows = '';
@@ -4314,6 +4368,7 @@ async function submitTaskStage(
     renderData = null;
     displayInputs = { ...inputs };
     displayChoices = {};
+    displayTaken = null;
     if (session) {
       try {
         await readTaskJournalsFirst(
@@ -4370,6 +4425,14 @@ async function submitTaskStage(
             session.data.record.recordId,
           );
           displayChoices[input.inputId] = choices;
+          const hold = holdInputs(view, session.action);
+          if (hold?.resourceInputId === input.inputId && !preparation)
+            displayTaken = await freeFor(
+              session,
+              fresh,
+              choices,
+              inputs[hold.intervalInputId] ?? '',
+            );
           if (inputs[input.inputId]) {
             const selected = choices.find(
               (choice) => choice.recordId === inputs[input.inputId],
@@ -5144,13 +5207,31 @@ async function submitTaskStage(
       })
       .join('')}</tbody></table></div>`;
   };
+  // BOOKING-EDGES-1 (N3): hours other than the record's own are compared.
+  const periodReview = () =>
+    headerInputs
+      .map((input) =>
+        periodCompared(
+          input.periodFrom,
+          (fieldId) => recordValue(current.data.record, fieldId),
+          current.inputs[input.inputId] ?? '',
+          bookingZone(current.data),
+          ownerLabel(surface),
+        ),
+      )
+      .filter((words) => words !== null)
+      .map(
+        (words) =>
+          `<p class="composition-task-booking" data-task-period-differs>${h(words)}</p>`,
+      )
+      .join('');
   const previewInputs = (figures = true) =>
     current.action.presentation?.task && current.prepared?.presentation
       ? renderTaskConfirmation(
           current.action.presentation.task,
           current.prepared.presentation,
         )
-      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}${current.prepared?.when ? `<p class="composition-task-booking" data-task-when>${h(current.prepared.when.words)}</p>` : ''}${(current.prepared?.exchange ?? []).map((line) => `<p class="composition-task-booking" data-task-exchange>${h(line)}</p>`).join('')}${(current.prepared?.stock?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-stock>${h(line)}</p>`).join('')}<dl class="composition-reviewed-inputs">${sourcesReview()}${headerInputs.map((input) => `<div><dt>${h(input.label)}</dt><dd${current.prepared?.shown?.[input.inputId] !== undefined ? ' data-task-reviewed' : ''}>${h(current.prepared?.shown?.[input.inputId] ?? (input.type === 'interval' ? shownInterval(current.inputs[input.inputId] ?? '', bookingZone(current.data)) : shownInput(input, displayInputs[input.inputId] ?? '')))}</dd></div>`).join('')}</dl>${previewRows(figures)}`;
+      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}${current.prepared?.when ? `<p class="composition-task-booking" data-task-when>${h(current.prepared.when.words)}</p>` : ''}${(current.prepared?.exchange ?? []).map((line) => `<p class="composition-task-booking" data-task-exchange>${h(line)}</p>`).join('')}${(current.prepared?.stock?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-stock>${h(line)}</p>`).join('')}${periodReview()}<dl class="composition-reviewed-inputs">${sourcesReview()}${headerInputs.map((input) => `<div><dt>${h(input.label)}</dt><dd${current.prepared?.shown?.[input.inputId] !== undefined ? ' data-task-reviewed' : ''}>${h(current.prepared?.shown?.[input.inputId] ?? (input.type === 'interval' ? shownInterval(current.inputs[input.inputId] ?? '', bookingZone(current.data)) : shownInput(input, displayInputs[input.inputId] ?? '')))}</dd></div>`).join('')}</dl>${previewRows(figures)}`;
   const confirmLabel = () => {
     const declared =
       current.action.presentation?.task?.confirmation.confirmLabel;
@@ -5194,6 +5275,8 @@ async function submitTaskStage(
     string,
     { readonly start?: readonly number[]; readonly end?: readonly number[] }
   > = {};
+  // BOOKING-EDGES-1 (N7): the chosen record is not free for these hours.
+  let notFree = '';
   // T6: a booking refusal of step 1 that returns to the entry step.
   let bookingNotice = '';
   // BOOKING-TIMES-1: a hand-over or return may say when it happened.
@@ -5497,7 +5580,7 @@ async function submitTaskStage(
             ? 'Choose one number here.'
             : onHand === 'withheld'
               ? NUMBERS_WITHHELD
-              : onHand && notFree(read.entries, onHand);
+              : onHand && numbersNotFree(read.entries, onHand);
       if (problem) fieldErrors.set(input.inputId, problem);
       else if ('entries' in read)
         collected[input.inputId] = read.entries[0]?.number ?? '';
@@ -5586,7 +5669,7 @@ async function submitTaskStage(
               ? read.problem
               : onHand === 'withheld'
                 ? NUMBERS_WITHHELD
-                : onHand && notFree(read.entries, onHand);
+                : onHand && numbersNotFree(read.entries, onHand);
           if (problem)
             rowErrors.set(rowField(numbersInput.inputId, rowId), problem);
           else if ('entries' in read) entries = read.entries;
@@ -5641,6 +5724,24 @@ async function submitTaskStage(
         const choice = choices.find(
           (choice) => choice.recordId === inputs[input.inputId],
         );
+        // N7: not free for the hours chosen: the review says so. The engine
+        // decides, under its locks, when it is confirmed.
+        const hold = holdInputs(view, current.action);
+        const taken =
+          choice &&
+          hold?.resourceInputId === input.inputId &&
+          inputs[hold.intervalInputId]
+            ? (
+                await freeFor(
+                  current,
+                  current.data,
+                  [choice],
+                  inputs[hold.intervalInputId]!,
+                )
+              )?.get(choice.recordId)
+            : undefined;
+        if (taken)
+          notFree = `${text(recordValue(choice!, input.labelField!.targetId))} is not available: ${taken}. Choose another or other hours; confirming this one will be refused.`;
         if (!choice) error = 'Choose an available reference.';
         else
           referenceLabels[input.inputId] = text(
@@ -5744,6 +5845,17 @@ async function submitTaskStage(
             current.data.scope,
           )) === 'eligible',
         statedAt,
+        (operationId, bookingId, other) =>
+          current.data.scope
+            ? gateways.operationGateway.previewExchangeStage(
+                view as never,
+                operationId,
+                current.data.record.recordId,
+                bookingId,
+                current.data.scope,
+                other,
+              )
+            : Promise.resolve(null),
       ).catch(() => ({
         refusal:
           'Whether the other one is free could not be read just now. Nothing was changed. Try again.',
@@ -5810,6 +5922,75 @@ async function submitTaskStage(
           () =>
             `<div role="alert" data-task-review-refusal><p>${h(stepPreview.message)}</p></div>${back}`,
         );
+      // BOOKING-EDGES-1 (N8): a move among the steps is warned of here too,
+      // for every record it is asked to move that is known by now.
+      // An exchange moves the other one by its own action: so do its rules.
+      const looked: string[] = [...(exchange?.warnings ?? [])];
+      const unlooked = new Set<string>();
+      const pinned = parsePinnedOperationCatalog(
+        view.projections.operation.payload,
+      );
+      const ruled = ({ effect }: (typeof pinned)[number]) =>
+        effect.kind === 'transitionStateEffect' &&
+        effect.conditions !== undefined;
+      const moves = pinned.filter(
+        (operation) =>
+          ruled(operation) ||
+          letsGoOfOthers(pinned, operation) ||
+          (operation.effect.kind === 'transitionStateEffect' &&
+            (operation.effect.linkedSteps ?? []).some((linked) =>
+              pinned.some(
+                (one) => one.operationId === linked.operationId && ruled(one),
+              ),
+            )),
+      );
+      for (const step of current.action.steps) {
+        if (!moves.some((m) => m.operationId === step.operation.targetId))
+          continue;
+        const bound = step.bindings.find(
+          (binding) =>
+            binding.path.length === 1 && binding.path[0] === 'recordId',
+        )?.value;
+        // A record an earlier step makes, or a value only the run knows, is
+        // not there to be looked at: that is said, never passed over.
+        const known =
+          bound?.source === 'record' ||
+          bound?.source === 'input' ||
+          bound?.source === 'selected' ||
+          bound?.source === 'literal';
+        if (!known) unlooked.add(step.operation.targetId);
+        const ids =
+          step.each && bound?.source === 'selected'
+            ? includedRows
+            : known
+              ? [resolveValue(bound, current.data, inputs, {}, {})]
+              : [];
+        for (const id of ids)
+          if (typeof id === 'string' && id)
+            looked.push(
+              ...(await gateways.operationGateway.previewMoveWarnings(
+                view as never,
+                step.operation.targetId,
+                id,
+                current.data.scope,
+              )),
+            );
+      }
+      if (generation !== current.preparation || current.confirmed)
+        return taskDocument(() =>
+          compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
+        );
+      const warned = [
+        ...(looked.length
+          ? [
+              `<p role="alert" data-move-warning>${h(MOVE_CONDITION_SENTENCES.warned([...new Set(looked)].join(' ')))}</p>`,
+            ]
+          : []),
+        ...[...unlooked].map(
+          (operationId) =>
+            `<p role="alert" data-move-unlooked>${h(MOVE_CONDITION_SENTENCES.unlooked(moves.find((m) => m.operationId === operationId)?.label ?? 'A step'))}</p>`,
+        ),
+      ].join('');
       // BOOKED-STAGES-1: hours the record's own dates would leave unbilled are
       // said here, before they are recorded.
       const hoursWarning = warnOfHours(collected, statedAt);
@@ -5887,7 +6068,7 @@ async function submitTaskStage(
       else
         return taskDocument(
           () =>
-            `<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${reviewed?.kind === 'reviewed' && reviewed.notice ? `<div role="alert" data-task-review-notice><p>${h(reviewed.notice)}</p></div>` : ''}${hoursWarning ? `<div role="status" data-task-hours-warning><p>${h(hoursWarning)}</p></div>` : ''}${earlyNotice ? `<div role="status" data-task-early-charge><p>${h(earlyNotice)}</p></div>` : ''}${billStops}${reviewed?.kind === 'reviewed' && reviewed.table ? `<section data-task-step-preview><p>${h(reviewed.table.summary)}</p>${reviewPairs(reviewed.table.columns, reviewed.table.rows)}</section>` : ''}${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}${cautions.length ? `<ul role="alert" data-task-cautions>${cautions.map((caution) => `<li>${h(caution)}</li>`).join('')}</ul>` : ''}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
+            `${notFree ? `<p role="alert" data-task-not-free>${h(notFree)}</p>` : ''}${warned}<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${reviewed?.kind === 'reviewed' && reviewed.notice ? `<div role="alert" data-task-review-notice><p>${h(reviewed.notice)}</p></div>` : ''}${hoursWarning ? `<div role="status" data-task-hours-warning><p>${h(hoursWarning)}</p></div>` : ''}${earlyNotice ? `<div role="status" data-task-early-charge><p>${h(earlyNotice)}</p></div>` : ''}${billStops}${reviewed?.kind === 'reviewed' && reviewed.table ? `<section data-task-step-preview><p>${h(reviewed.table.summary)}</p>${reviewPairs(reviewed.table.columns, reviewed.table.rows)}</section>` : ''}${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}${cautions.length ? `<ul role="alert" data-task-cautions>${cautions.map((caution) => `<li>${h(caution)}</li>`).join('')}</ul>` : ''}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
           inputs,
           prepared,
         );
@@ -6592,7 +6773,18 @@ async function submitTaskStage(
         failure.name === 'LineStockDraftRefusal'
           ? { sentence: failure.message, returnsToEntry: true }
           : null;
+      // BOOKING-EDGES-1: an exchange was refused by a rule on the action of the
+      // one that goes out, met only now. All of it went back: another one can
+      // be chosen.
+      const moveRefused =
+        current.next === 0 && firstOperation?.booking?.operation === 'swap'
+          ? moveRefusalOf(failure)
+          : undefined;
       const refusal =
+        (moveRefused && {
+          sentence: moveRefused.message,
+          returnsToEntry: true,
+        }) ??
         reviewChanged ??
         depositChanged ??
         takeRefused ??
@@ -6699,6 +6891,7 @@ async function submitTaskStage(
       const required = input.required ? ' required' : '';
       const value = current.inputs[input.inputId] ?? '';
       let control: string;
+      let unknownFree = '';
       const offeredHere = displayOffers?.inputs[input.inputId];
       if (offeredHere?.options.length)
         return `<div class="composition-input">${renderOfferedInput(input, offeredHere, value, invalid, input.required)}${problem ? `<small class="field-error" id="${h(input.inputId)}-error">${h(problem)}</small>` : ''}</div>`;
@@ -6707,7 +6900,16 @@ async function submitTaskStage(
           input.inputId,
           input.label,
           value,
-          intervalEntries[input.inputId] ?? null,
+          intervalEntries[input.inputId] ??
+            // BOOKING-EDGES-1 (N3): until the person types, the record's own.
+            (!value && input.periodFrom && submission.taskStage !== 'prepare'
+              ? (recordPeriod(
+                  input.periodFrom,
+                  (fieldId) =>
+                    recordValue((renderData ?? current.data).record, fieldId),
+                  bookingZone(current.data),
+                )?.entry ?? null)
+              : null),
           bookingZone(current.data),
           problem,
           intervalOffsets[input.inputId] ?? {},
@@ -6715,11 +6917,19 @@ async function submitTaskStage(
         );
       if (input.type === 'reference' && input.query && input.labelField) {
         const choices = displayChoices[input.inputId] ?? [];
+        const hold = holdInputs(view, current.action);
         // A declared record default preselects only until a value is submitted.
         const chosen =
           current.inputs[input.inputId] ??
           referenceDefault(input, renderData, choices);
-        control = `<select name="${h(input.inputId)}"${required}${invalid}><option value="">Select…</option>${choices.map((record) => `<option value="${h(record.recordId)}" ${chosen === record.recordId ? 'selected' : ''}>${h(text(recordValue(record, input.labelField!.targetId)))}</option>`).join('')}</select>`;
+        control = `<select name="${h(input.inputId)}"${required}${invalid}><option value="">Select…</option>${referenceOptions(choices, input.labelField.targetId, chosen, hold?.resourceInputId === input.inputId ? displayTaken : null)}</select>`;
+        // Not known is said, never shown as free.
+        if (
+          hold?.resourceInputId === input.inputId &&
+          choices.length &&
+          !displayTaken
+        )
+          unknownFree = `<small class="form-hint" data-task-free-unknown>Which of these are free could not be checked here. ${h(taskLabel(current.action, renderData))} still refuses one that is not.</small>`;
       } else if (presentation?.kind === 'derived')
         // Read-only: taken from the selected row, never from the submission.
         control = `<output class="derived-value" data-derived-input>${h(renderData ? taskColumnText(renderData, presentation.column) : '—')}</output>`;
@@ -6759,7 +6969,7 @@ async function submitTaskStage(
       // The problem describes the input (aria-describedby); it is not part of
       // its accessible name, so it sits after the label.
       const utc = utcInstantInput(view, current.action, input) ? ' (UTC)' : '';
-      return `<div class="composition-input"><label class="field">${h(input.label)}${utc}${control}</label>${problem ? `<small class="field-error" id="${h(input.inputId)}-error">${h(problem)}</small>` : ''}</div>`;
+      return `<div class="composition-input"><label class="field">${h(input.label)}${utc}${control}</label>${unknownFree}${problem ? `<small class="field-error" id="${h(input.inputId)}-error">${h(problem)}</small>` : ''}</div>`;
     });
     if (move)
       controls.unshift(
@@ -6835,6 +7045,25 @@ async function submitTaskStage(
     const liveReview = !direct;
     return `${bookingNotice ? `<div role="alert" data-booking-refusal><p>${h(bookingNotice)}</p></div>` : ''}${error ? `<div data-task-input-error>${compositionMessage('COMPOSITION_INPUT_INVALID', 'alert')}</div>` : ''}<form class="composition-inputs" method="post" action="${h(url)}" novalidate${liveReview ? ' data-task-live-review' : ''}>${hidden}${taskRowsDeclared?.fillLabel ? `<button type="submit" class="sr-only" name="taskStage" value="${stage}" tabindex="-1" aria-hidden="true" data-task-default></button>` : ''}${displayOffers ? `<p data-task-offers-note>${h(displayOffers.note)}</p>` : ''}${controls.join('')}${rows}<section class="composition-task-after" aria-label="After you post"${current.action.stockImpacts ? ' data-task-entry-impact' : ''}><p class="eyebrow">After you post</p>${current.action.stockImpacts ? impactRows : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}</section><footer class="composition-task-footer"><a class="secondary-action" href="${h(url)}">Cancel</a><button name="taskStage" value="${stage}">${h(label)}</button></footer></form>${liveReview ? '<section data-task-inline-review hidden aria-label="Review and confirm"></section>' : ''}`;
   });
+}
+
+/** The records a reference input offers. BOOKING-EDGES-1 (N7): the ones that
+ * are not free for the hours shown stand apart, each with its reason; other
+ * hours may suit them, so they can be chosen and are checked again. */
+function referenceOptions(
+  choices: readonly SemanticRecordDto[],
+  labelField: string,
+  chosen: string,
+  taken: ReadonlyMap<string, string> | null,
+): string {
+  const option = (record: SemanticRecordDto) => {
+    const why = taken?.get(record.recordId);
+    const label = text(recordValue(record, labelField));
+    return `<option value="${h(record.recordId)}" ${chosen === record.recordId ? 'selected' : ''}>${h(why ? `${label} (not available: ${why})` : label)}</option>`;
+  };
+  const free = choices.filter((one) => !taken?.has(one.recordId));
+  const rest = choices.filter((one) => taken?.has(one.recordId));
+  return `${free.map(option).join('')}${rest.length ? `<optgroup label="Not available for these hours">${rest.map(option).join('')}</optgroup>` : ''}`;
 }
 
 /** BOOKING-TIMES-1: one optional time, the zone named under it. */

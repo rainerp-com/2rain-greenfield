@@ -1,0 +1,1290 @@
+{
+  "version": 1,
+  "packet": "BOOKING-EDGES-1",
+  "entries": [
+    {
+      "name": "be-hold-of-another-record-forgotten",
+      "file": "packages/postgres-provider/src/record-holds.ts",
+      "claim": "A unit two jobs hold stays blocked until both let go: were the other holder not looked for, the first job's return would make it bookable.",
+      "original": "  return rows[0]!.holds;",
+      "replacement": "  return { ...rows[0]!.holds, holders: [] };",
+      "test": {
+        "files": ["test/postgres/booking-edges-holds.test.ts"],
+        "namePattern": "a unit two jobs hold stays in repair until both let go"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-holds.test.ts",
+          "name": "a unit two jobs hold stays in repair until both let go",
+          "expected": "the unit was freed while another job holds it"
+        }
+      ]
+    },
+    {
+      "name": "be-hold-only-on-the-step",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "The hold is decided by the state writer, not by the review: were it left to the linked step, the unit's own move by hand would free it.",
+      "original": "  if (!holders.length) return;",
+      "replacement": "  if (holders.length >= 0) return;",
+      "test": {
+        "files": ["test/postgres/booking-edges-holds.test.ts"],
+        "namePattern": "pressed by hand on the unit it is refused, naming the job that holds it"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-holds.test.ts",
+          "name": "pressed by hand on the unit it is refused, naming the job that holds it",
+          "expected": "the unit was freed by hand while a job holds it"
+        }
+      ]
+    },
+    {
+      "name": "be-guard-only-on-the-page",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "A refusing rule on an action is the server's, under the record's lock: were it only shown, the job would close while its unit is in repair.",
+      "original": "  if (fact)\n    throw failure(",
+      "replacement": "  if (fact && !conditions.length)\n    throw failure(",
+      "test": {
+        "files": ["test/postgres/booking-edges-moves.test.ts"],
+        "namePattern": "a job whose unit is in repair does not close; one without a unit does"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-moves.test.ts",
+          "name": "a job whose unit is in repair does not close; one without a unit does",
+          "expected": "the job closed while its unit is in repair"
+        }
+      ]
+    },
+    {
+      "name": "be-booking-named-to-a-stranger",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "A warning names the record that booked a unit only to a person who may read that record: without the check another customer's order would be named.",
+      "original": "      return queryId && readable.has(queryId)\n",
+      "replacement": "      return queryId\n",
+      "test": {
+        "files": ["test/postgres/booking-edges-moves.test.ts"],
+        "namePattern": "who booked it is named only to a person who may read that record"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-moves.test.ts",
+          "name": "who booked it is named only to a person who may read that record",
+          "expected": "another customer’s record was named in the warning"
+        }
+      ]
+    },
+    {
+      "name": "be-taken-named-to-a-stranger",
+      "file": "packages/postgres-provider/src/booking-availability.ts",
+      "claim": "The list of units says by whom a unit is booked only after the person's own read of that record: without it another customer's order would be sent to the page.",
+      "original": "        by: (await readable(b.entityId, b.recordId))\n",
+      "replacement": "        by: (await readable(b.entityId, b.recordId)) || true\n",
+      "test": {
+        "files": ["test/postgres/booking-edges-moves.test.ts"],
+        "namePattern": "who booked it is named only to a person who may read that record"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-moves.test.ts",
+          "name": "who booked it is named only to a person who may read that record",
+          "expected": "another customer’s record was named in the list"
+        }
+      ]
+    },
+    {
+      "name": "be-blocked-offered-as-free",
+      "file": "apps/web/src/booking-task.ts",
+      "claim": "A unit in repair is never offered as free: were the engine's blocked answer not used, it would stand in the list like any other.",
+      "original": "        if (one.fits && !one.blocked) continue;",
+      "replacement": "        if (one.fits || one.blocked) continue;",
+      "test": {
+        "files": ["test/postgres/booking-edges-hold.test.ts"],
+        "namePattern": "the list says which units are not free for the hours, and why"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-hold.test.ts",
+          "name": "the list says which units are not free for the hours, and why",
+          "expected": "a unit in repair was offered as free"
+        }
+      ]
+    },
+    {
+      "name": "be-booking-differs-without-a-word",
+      "file": "apps/web/src/booking-task.ts",
+      "claim": "When the order's dates change after it was booked, the page says so and compares: without this the booking and the order would disagree in silence.",
+      "original": "    if (period && samePeriod(period, b.agreed)) return [];",
+      "replacement": "    if (period) return [];",
+      "test": {
+        "files": ["test/postgres/booking-edges-hold.test.ts"],
+        "namePattern": "Hold starts from the order’s dates; other hours are compared; a later change is said and moves nothing"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-hold.test.ts",
+          "name": "Hold starts from the order’s dates; other hours are compared; a later change is said and moves nothing",
+          "expected": "the page did not say the dates differ"
+        }
+      ]
+    },
+    {
+      "name": "be-other-hours-without-a-word",
+      "file": "apps/web/src/booking-task.ts",
+      "claim": "Hours other than the order's own are compared before anything is held: without this a mistyped day would be booked without a word.",
+      "original": "  if (!start || !end || (says && samePeriod(says, { start, end })))",
+      "replacement": "  if (!start || !end || says)",
+      "test": {
+        "files": ["test/postgres/booking-edges-hold.test.ts"],
+        "namePattern": "Hold starts from the order’s dates; other hours are compared; a later change is said and moves nothing"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-hold.test.ts",
+          "name": "Hold starts from the order’s dates; other hours are compared; a later change is said and moves nothing",
+          "expected": "the review did not compare the hours"
+        }
+      ]
+    },
+    {
+      "name": "be-wording-changes-the-amount",
+      "file": "packages/postgres-provider/src/billing-quote.ts",
+      "claim": "The words of a billed period take nothing from the amount: were the agreed start they show written into the use, the days before the hand-over would be billed. The refusals and the late hand-over read the same use, so they go red with it.",
+      "original": "  const agreedEnd = evidence.agreedEnd ?? evidence.serviceEnd;\n",
+      "replacement": "  const agreedEnd = evidence.agreedEnd ?? evidence.serviceEnd;\n  for (const e of snapshot.engagements)\n    for (const l of e.legs) l.start = evidence.anchor;\n",
+      "test": {
+        "files": ["test/postgres/billing-binding-possession.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "a hand-over recorded late, within the role’s two days, bills from when it happened",
+          "expected": "lost or invented days"
+        },
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "a hand-over and a return both recorded late bill the days between the two stated times",
+          "expected": "the words of the period changed the amount"
+        },
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "a hand-over before the agreement starts is refused by name, never billed short; moving Starts at to it bills the days out",
+          "expected": "not billed short"
+        },
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "a cycle already issued: Starts at moved past the hand-over is refused; moved back, the rest bills",
+          "expected": "must not be re-rated"
+        },
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "possession wholly before Starts at is refused by name, never an unnamed error",
+          "expected": "must be refused by name"
+        },
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "possession wholly before Starts at, then a later booking: never billed short",
+          "expected": "silent under-billing"
+        }
+      ]
+    },
+    {
+      "name": "be-order-of-two-changes",
+      "file": "packages/canonical-model/src/move-condition.ts",
+      "claim": "A rule on a move and a linked step on it give the same design whichever came first: without this the job would wait for the unit only it can bring back, and neither could ever finish.",
+      "original": "    (condition) => !doneByOwnStep(revision, transition, condition),",
+      "replacement": "    () => true,",
+      "test": {
+        "files": ["test/unit/booking-edges-order.test.ts"],
+        "namePattern": "a rule on a move and a linked step on it give the same design, whichever came first"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-edges-order.test.ts",
+          "name": "a rule on a move and a linked step on it give the same design, whichever came first",
+          "expected": "Neither could ever be done"
+        }
+      ]
+    },
+    {
+      "name": "be-step-off-drops-the-rule",
+      "file": "packages/customization/src/apply/linked-step.ts",
+      "claim": "Taking a linked step off never drops the owner's rule on that move: were it dropped, the job would close while its unit is still in repair.",
+      "original": "    delete transition.linkedSteps;\n",
+      "replacement": "    delete transition.linkedSteps;\n    delete transition.conditions;\n",
+      "test": {
+        "files": ["test/unit/booking-edges-order.test.ts"],
+        "namePattern": "taking the step off keeps the owner’s rule on that move, and says so"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-edges-order.test.ts",
+          "name": "taking the step off keeps the owner’s rule on that move, and says so",
+          "expected": "the rule was dropped with the step"
+        }
+      ]
+    },
+    {
+      "name": "be-dead-end-drafted",
+      "file": "packages/customization/src/apply.ts",
+      "claim": "Two records that would wait for each other for good are refused when the second change is drafted: without this a unit could never come back.",
+      "original": "    if (waiting)\n",
+      "replacement": "    if (waiting && patches.length === 0)\n",
+      "test": {
+        "files": ["test/unit/booking-edges-order.test.ts"],
+        "namePattern": "a rule that stops the giving-back move itself is refused in either order, naming both changes"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-edges-order.test.ts",
+          "name": "a rule that stops the giving-back move itself is refused in either order, naming both changes",
+          "expected": "a dead end was accepted"
+        }
+      ]
+    },
+    {
+      "name": "be-dead-end-compiled",
+      "file": "packages/compiler/src/compiler.ts",
+      "claim": "The compiler refuses the same dead end whatever wrote it: were it only looked for in Customize, another way in would release it.",
+      "original": "  if (mutualWait)\n",
+      "replacement": "  if (mutualWait && maximumDiagnostics < 0)\n",
+      "test": {
+        "files": ["test/unit/booking-edges-order.test.ts"],
+        "namePattern": "the compiler refuses the dead end too, whatever wrote it; one that could be live before is not in the way of other changes"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-edges-order.test.ts",
+          "name": "the compiler refuses the dead end too, whatever wrote it; one that could be live before is not in the way of other changes",
+          "expected": "the compiler accepted a design in which two records wait for each other"
+        }
+      ]
+    },
+    {
+      "name": "be-cannot-let-go-elsewhere",
+      "file": "packages/canonical-model/src/record-hold.ts",
+      "claim": "A record that holds a unit always lets go, also when the unit was moved to another stage since: were its step refused there, the unit would be held for good.",
+      "original": "  if (at !== 'move' && !stopped.has(state)) return 'free';",
+      "replacement": "  if (at !== 'move') return at;",
+      "test": {
+        "files": ["test/postgres/booking-edges-stages.test.ts"],
+        "namePattern": "a rental and a job hold one unit; the job finishes first, and the rental brings it back from where it stands|the rental finishes first although the unit is in another stage by then|without a move from where the unit stands the hold ends all the same, and the unit is free to be moved by hand"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-stages.test.ts",
+          "name": "a rental and a job hold one unit; the job finishes first, and the rental brings it back from where it stands",
+          "expected": "end_hire could not let go"
+        },
+        {
+          "file": "test/postgres/booking-edges-stages.test.ts",
+          "name": "the rental finishes first although the unit is in another stage by then",
+          "expected": "end_hire could not let go"
+        },
+        {
+          "file": "test/postgres/booking-edges-stages.test.ts",
+          "name": "without a move from where the unit stands the hold ends all the same, and the unit is free to be moved by hand",
+          "expected": "return_unit_to_service could not let go"
+        }
+      ]
+    },
+    {
+      "name": "be-last-one-leaves-it-behind",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "claim": "The last record to let go brings the unit back by the move its own design has from where it stands: without this it would stay out of service with nobody holding it.",
+      "original": "      if (other) return { outcome: 'move', other };\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/booking-edges-stages.test.ts"],
+        "namePattern": "a rental and a job hold one unit; the job finishes first, and the rental brings it back from where it stands"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-stages.test.ts",
+          "name": "a rental and a job hold one unit; the job finishes first, and the rental brings it back from where it stands",
+          "expected": "end_hire could not let go"
+        }
+      ]
+    },
+    {
+      "name": "be-booked-unit-leaves",
+      "file": "packages/postgres-provider/src/move-conditions.ts",
+      "claim": "A rule that refuses while booked is read from the bookings as they stand: were they not looked at, a unit a customer waits for would leave.",
+      "original": "      if (!booked.length) continue;",
+      "replacement": "      if (booked.length >= 0) continue;",
+      "test": {
+        "files": ["test/postgres/booking-edges-stages.test.ts"],
+        "namePattern": "a rule that refuses while booked: by hand, and against a Hold at the same moment"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-stages.test.ts",
+          "name": "a rule that refuses while booked: by hand, and against a Hold at the same moment",
+          "expected": "a booked unit left although the rule refuses it"
+        }
+      ]
+    },
+    {
+      "name": "be-half-empty-dates-silent",
+      "file": "apps/web/src/booking-task.ts",
+      "claim": "A booking whose order's dates are half empty is said on the page: were that kind passed over, the booking would disagree with the order in silence.",
+      "original": "    if (period && samePeriod(period, b.agreed)) return [];",
+      "replacement": "    if (problem?.includes('has no end')) return [];\n    if (period && samePeriod(period, b.agreed)) return [];",
+      "test": {
+        "files": ["test/unit/booking-edges.test.ts"],
+        "namePattern": "dates that became empty, half empty, turned round or unreadable are said, on the page and in the review"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-edges.test.ts",
+          "name": "dates that became empty, half empty, turned round or unreadable are said, on the page and in the review",
+          "expected": "the page is silent about no end"
+        }
+      ]
+    },
+    {
+      "name": "be-empty-dates-silent",
+      "file": "apps/web/src/booking-task.ts",
+      "claim": "A booking whose order's dates are empty is said on the page: were that kind passed over, the booking would disagree with the order in silence.",
+      "original": "    if (period && samePeriod(period, b.agreed)) return [];",
+      "replacement": "    if (problem?.includes('has no start and')) return [];\n    if (period && samePeriod(period, b.agreed)) return [];",
+      "test": {
+        "files": ["test/unit/booking-edges.test.ts"],
+        "namePattern": "dates that became empty, half empty, turned round or unreadable are said, on the page and in the review"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-edges.test.ts",
+          "name": "dates that became empty, half empty, turned round or unreadable are said, on the page and in the review",
+          "expected": "the page is silent about no dates"
+        }
+      ]
+    },
+    {
+      "name": "be-reversed-dates-silent",
+      "file": "apps/web/src/booking-task.ts",
+      "claim": "A booking whose order's dates are turned round is said on the page: were that kind passed over, the booking would disagree with the order in silence.",
+      "original": "    if (period && samePeriod(period, b.agreed)) return [];",
+      "replacement": "    if (problem?.includes('ends before')) return [];\n    if (period && samePeriod(period, b.agreed)) return [];",
+      "test": {
+        "files": ["test/unit/booking-edges.test.ts"],
+        "namePattern": "dates that became empty, half empty, turned round or unreadable are said, on the page and in the review"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-edges.test.ts",
+          "name": "dates that became empty, half empty, turned round or unreadable are said, on the page and in the review",
+          "expected": "the page is silent about an end before the start"
+        }
+      ]
+    },
+    {
+      "name": "be-unreadable-dates-silent",
+      "file": "apps/web/src/booking-task.ts",
+      "claim": "A booking whose order's dates are not shown to the person is said on the page: were that kind passed over, the booking would disagree with the order in silence.",
+      "original": "    if (period && samePeriod(period, b.agreed)) return [];",
+      "replacement": "    if (problem?.includes('cannot be read')) return [];\n    if (period && samePeriod(period, b.agreed)) return [];",
+      "test": {
+        "files": ["test/unit/booking-edges.test.ts"],
+        "namePattern": "dates that became empty, half empty, turned round or unreadable are said, on the page and in the review"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-edges.test.ts",
+          "name": "dates that became empty, half empty, turned round or unreadable are said, on the page and in the review",
+          "expected": "the page is silent about dates that are not shown"
+        }
+      ]
+    },
+    {
+      "name": "be-assistant-does-not-warn",
+      "file": "packages/operations-agent/src/session.ts",
+      "claim": "The assistant's plan carries the owner's warning before the person says yes: without it a booked unit would leave on a yes that nobody could judge.",
+      "original": "          ...warned,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/booking-edges-moves.test.ts"],
+        "namePattern": "the assistant says the warning before the yes, keeps it in the receipt, and stops at one nobody read"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-moves.test.ts",
+          "name": "the assistant says the warning before the yes, keeps it in the receipt, and stops at one nobody read",
+          "expected": "the assistant asked for a yes without the owner’s warning"
+        }
+      ]
+    },
+    {
+      "name": "be-assistant-setting-skips-the-warning",
+      "file": "packages/operations-agent/src/session.ts",
+      "claim": "No setting lets an AI employee pass a warning meant for a person: were it left out, the move would run without anybody reading it.",
+      "original": "        !warned.length &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/booking-edges-moves.test.ts"],
+        "namePattern": "the assistant says the warning before the yes, keeps it in the receipt, and stops at one nobody read"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-moves.test.ts",
+          "name": "the assistant says the warning before the yes, keeps it in the receipt, and stops at one nobody read",
+          "expected": "a warned move ran without asking a person"
+        }
+      ]
+    },
+    {
+      "name": "be-assistant-receipt-forgets",
+      "file": "packages/operations-agent/src/session.ts",
+      "claim": "The assistant's receipt keeps what the person was warned of.",
+      "original": "      ...warningsOf(plan.steps[result.step - 1]),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/booking-edges-moves.test.ts"],
+        "namePattern": "the assistant says the warning before the yes, keeps it in the receipt, and stops at one nobody read"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-moves.test.ts",
+          "name": "the assistant says the warning before the yes, keeps it in the receipt, and stops at one nobody read",
+          "expected": "the receipt lost the warning"
+        }
+      ]
+    },
+    {
+      "name": "be-assistant-unread-warning",
+      "file": "packages/operations-agent/src/session.ts",
+      "claim": "A warning that arose after the yes stops the assistant's move: a yes covers only what was read.",
+      "original": "            if (unread.length) {",
+      "replacement": "            if (unread.length < 0) {",
+      "test": {
+        "files": ["test/postgres/booking-edges-moves.test.ts"],
+        "namePattern": "the assistant says the warning before the yes, keeps it in the receipt, and stops at one nobody read"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-moves.test.ts",
+          "name": "the assistant says the warning before the yes, keeps it in the receipt, and stops at one nobody read",
+          "expected": "the unit left on a yes given before the warning existed"
+        }
+      ]
+    },
+    {
+      "name": "be-task-does-not-warn",
+      "file": "apps/web/src/surface-composition.ts",
+      "claim": "A Task that makes the move shows the same warning before Confirm.",
+      "original": "        ...(looked.length\n",
+      "replacement": "        ...(looked.length < 0\n",
+      "test": {
+        "files": ["test/postgres/booking-edges-moves.test.ts"],
+        "namePattern": "a Task and the person asked to approve read the same warning"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-moves.test.ts",
+          "name": "a Task and the person asked to approve read the same warning",
+          "expected": "the Task asked for a yes without the warning"
+        }
+      ]
+    },
+    {
+      "name": "be-return-to-a-check-is-no-give-back",
+      "file": "packages/canonical-model/src/record-hold.ts",
+      "claim": "A return that sends the unit to a check passes it on, though the check stops bookings too, unless the owner says it keeps it: read as keeping it, the rental would still have its unit after it ended.",
+      "original": "    (!stopped.has(step.from) || step.keeps === true)",
+      "replacement": "    (!stopped.has(step.from) || step.keeps !== false)",
+      "test": {
+        "files": ["test/postgres/booking-edges-check.test.ts"],
+        "namePattern": "the job finishes first: the unit waits for the rental, whose return sends it to the check"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-check.test.ts",
+          "name": "the job finishes first: the unit waits for the rental, whose return sends it to the check",
+          "expected": "the rental could not be ended"
+        }
+      ]
+    },
+    {
+      "name": "be-line-warning-silent",
+      "file": "apps/web/src/surface-composition.ts",
+      "claim": "A warning on a line's action is read before the yes: were only a per-row step's selection looked at, the selected line would be moved without the owner's warning.",
+      "original": "          bound?.source === 'selected' ||\n          bound?.source === 'literal';",
+      "replacement": "          (step.each !== undefined && bound?.source === 'selected') ||\n          bound?.source === 'literal';",
+      "test": {
+        "files": ["test/postgres/booking-edges-check.test.ts"],
+        "namePattern": "a line’s action says the owner’s warning before the yes"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-check.test.ts",
+          "name": "a line’s action says the owner’s warning before the yes",
+          "expected": "the line was handed over without the owner’s warning"
+        }
+      ]
+    },
+    {
+      "name": "be-created-record-silent",
+      "file": "apps/web/src/surface-composition.ts",
+      "claim": "A Task that moves a record it makes itself says that nobody could look at it: without this the review would read as if nothing spoke against the move.",
+      "original": "        if (!known) unlooked.add(step.operation.targetId);",
+      "replacement": "        if (!known && !bound) unlooked.add(step.operation.targetId);",
+      "test": {
+        "files": ["test/postgres/booking-edges-check.test.ts"],
+        "namePattern": "a Task that moves a record it creates itself says that it could not look at it"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-check.test.ts",
+          "name": "a Task that moves a record it creates itself says that it could not look at it",
+          "expected": "the Task was silent about a record nobody could look at"
+        }
+      ]
+    },
+    {
+      "name": "be-undo-takes-a-held-unit",
+      "file": "packages/canonical-model/src/record-hold.ts",
+      "claim": "An undo takes the unit again only when nobody else holds it: without this two rentals have one unit on hire.",
+      "original": "    return had && others ? 'held' : at;",
+      "replacement": "    return at;",
+      "test": {
+        "files": ["test/postgres/booking-edges-back.test.ts"],
+        "namePattern": "a rental whose return can be undone holds its unit only until the return"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-back.test.ts",
+          "name": "a rental whose return can be undone holds its unit only until the return",
+          "expected": "two rentals had one unit on hire"
+        }
+      ]
+    },
+    {
+      "name": "be-taken-from-nowhere",
+      "file": "packages/canonical-model/src/record-hold.ts",
+      "claim": "A step that takes a unit is refused when the unit is not where the step starts: let through, the rental goes on hire while its unit stays available.",
+      "original": "    return had && others ? 'held' : at;",
+      "replacement": "    return had && others ? 'held' : at === 'wrongState' ? 'goesOn' : at;",
+      "test": {
+        "files": ["test/postgres/booking-edges-back.test.ts"],
+        "namePattern": "a prepared rental whose unit was changed does not go on hire without it"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-back.test.ts",
+          "name": "a prepared rental whose unit was changed does not go on hire without it",
+          "expected": "the rental went on hire with a unit that stayed available"
+        }
+      ]
+    },
+    {
+      "name": "be-hold-outside-the-move",
+      "file": "db/migrations/0264_record_holds.sql",
+      "claim": "A hold is written inside the governed write of the move it is about, so what rolls the move back rolls it back: without the check a hold could be written on its own.",
+      "original": "    OR coalesce(current_setting('north_star.creation_action', true), '') IN ('', 'sealed')\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/booking-edges-own.test.ts"],
+        "namePattern": "a hold is written with the move or not at all, and by nobody else"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-own.test.ts",
+          "name": "a hold is written with the move or not at all, and by nobody else",
+          "expected": "a hold was written outside the move it is about"
+        }
+      ]
+    },
+    {
+      "name": "be-keeping-step-lets-go",
+      "file": "packages/canonical-model/src/record-hold.ts",
+      "claim": "A step the owner says keeps the unit keeps it: read as passing it on, the unit could be booked while the record still works on it.",
+      "original": "    (!stopped.has(step.from) || step.keeps === true)",
+      "replacement": "    !stopped.has(step.from)",
+      "test": {
+        "files": ["test/unit/record-hold-model.test.ts"],
+        "namePattern": "a unit is freed only when nobody has it, a record that let go has nothing, and from every state every record can finish and every unit can become free"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-hold-model.test.ts",
+          "name": "a unit is freed only when nobody has it, a record that let go has nothing, and from every state every record can finish and every unit can become free",
+          "expected": "not as ruled"
+        }
+      ]
+    },
+    {
+      "name": "be-letting-go-writes-nothing",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "claim": "A step that lets go ends the stored hold: were it not written, a finished repair would keep its unit.",
+      "original": "  if (now.does !== 'other')\n    await writeHold(",
+      "replacement": "  if (now.does === 'keeps')\n    await writeHold(",
+      "test": {
+        "files": ["test/postgres/booking-edges-own.test.ts"],
+        "namePattern": "a repair that takes its unit from a stopped stage has it until it gives it up, whatever leads back to the first stage"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-own.test.ts",
+          "name": "a repair that takes its unit from a stopped stage has it until it gives it up, whatever leads back to the first stage",
+          "expected": "a finished repair still has its unit"
+        }
+      ]
+    },
+    {
+      "name": "be-holder-cannot-go-on",
+      "file": "packages/canonical-model/src/record-hold.ts",
+      "claim": "A record that has a unit goes on wherever the unit was moved since: refused there, a hire whose unit broke down could never end.",
+      "original": "    if (has) return at === 'wrongState' && stopped.has(state) ? 'goesOn' : at;",
+      "replacement": "    if (has) return at;",
+      "test": {
+        "files": ["test/postgres/booking-edges-own.test.ts"],
+        "namePattern": "a hire that checks its unit itself can end while the unit is in repair, and nobody is stuck"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-own.test.ts",
+          "name": "a hire that checks its unit itself can end while the unit is in repair, and nobody is stuck",
+          "expected": "the hire could not end"
+        }
+      ]
+    },
+    {
+      "name": "be-other-holder-not-named",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "claim": "Whoever takes a unit another record has reads it before the yes.",
+      "original": "      return { outcome, ...(does === 'keeps' ? heldBy : {}) };",
+      "replacement": "      return { outcome };",
+      "test": {
+        "files": ["test/postgres/booking-edges-own.test.ts"],
+        "namePattern": "a hire that checks its unit itself can end while the unit is in repair, and nobody is stuck"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-own.test.ts",
+          "name": "a hire that checks its unit itself can end while the unit is in repair, and nobody is stuck",
+          "expected": "the review does not say who else has the unit"
+        }
+      ]
+    },
+    {
+      "name": "be-second-step-joins",
+      "file": "packages/canonical-model/src/record-hold.ts",
+      "claim": "A second step does not take a unit another record has: one unit would be out on two hires.",
+      "original": "    return had && others ? 'held' : at;",
+      "replacement": "    return at;",
+      "test": {
+        "files": ["test/postgres/booking-edges-own.test.ts"],
+        "namePattern": "a prepared hire whose unit is changed to one that is out on another hire does not start"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-own.test.ts",
+          "name": "a prepared hire whose unit is changed to one that is out on another hire does not start",
+          "expected": "one unit went on two hires"
+        }
+      ]
+    },
+    {
+      "name": "be-ended-record-keeps",
+      "file": "packages/postgres-provider/src/record-holds.ts",
+      "claim": "A cancelled or archived record lets go: were that not written, it would still have its unit.",
+      "original": "      ends ? 'letGo' : 'moved',",
+      "replacement": "      ends ? 'moved' : 'moved',",
+      "test": {
+        "files": ["test/postgres/booking-edges-own.test.ts"],
+        "namePattern": "a cancelled and an archived record let go, and it is said where the unit is left"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-own.test.ts",
+          "name": "a cancelled and an archived record let go, and it is said where the unit is left",
+          "expected": "an ended record still has its unit"
+        }
+      ]
+    },
+    {
+      "name": "be-stale-after-rollback",
+      "file": "db/migrations/0264_record_holds.sql",
+      "claim": "A hire that ended while a rolled back design was live has nothing when the design comes back.",
+      "original": "o.record_type = h.holder_entity AND o.writer_xid > h.seen_xid)",
+      "replacement": "o.record_type = h.holder_entity AND o.writer_xid > h.seen_xid AND false)",
+      "test": {
+        "files": ["test/postgres/booking-edges-rollback.test.ts"],
+        "namePattern": "a rollback leaves the holds unread, and coming back finds no stale one"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-rollback.test.ts",
+          "name": "a rollback leaves the holds unread, and coming back finds no stale one",
+          "expected": "a hire that ended during the rollback still has its unit"
+        }
+      ]
+    },
+    {
+      "name": "be-freed-meanwhile-still-held",
+      "file": "db/migrations/0264_record_holds.sql",
+      "claim": "A unit that stood free since is nobody’s: an old hold does not come back to life.",
+      "original": "        AND o.to_state <> ALL (stopped));",
+      "replacement": "        AND o.to_state <> ALL (stopped) AND false);",
+      "test": {
+        "files": ["test/postgres/booking-edges-own.test.ts"],
+        "namePattern": "a prepared hire whose unit is changed to one that is out on another hire does not start"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-own.test.ts",
+          "name": "a prepared hire whose unit is changed to one that is out on another hire does not start",
+          "expected": "a hold came back to life"
+        }
+      ]
+    },
+    {
+      "name": "be-live-design-in-the-way",
+      "file": "packages/compiler/src/compiler.ts",
+      "claim": "A design with only the older rule, live from before holds, does not stop its company from changing anything else.",
+      "original": "  const mutualWait = mutualWaits(packageRevision).find((one) => !one.older);",
+      "replacement": "  const mutualWait = mutualWaits(packageRevision).at(0);",
+      "test": {
+        "files": ["test/unit/booking-edges-order.test.ts"],
+        "namePattern": "the compiler refuses the dead end too, whatever wrote it; one that could be live before is not in the way of other changes"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-edges-order.test.ts",
+          "name": "the compiler refuses the dead end too, whatever wrote it; one that could be live before is not in the way of other changes",
+          "expected": "a live design blocks every other change"
+        }
+      ]
+    },
+    {
+      "name": "be-exchange-says-any-unit",
+      "file": "db/migrations/0264_record_holds.sql",
+      "claim": "The hold writer takes a unit from its caller only as the last exchange of that booking says it: without the check any unit could be written as held.",
+      "original": "            AND (now.entity_id, now.record_id) = (relation->>'targetEntityId', other_unit)\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/booking-edges-back.test.ts"],
+        "namePattern": "an exchange inside the booking moves the hold to the other unit at its instant; the link stays, and nobody else may say so"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-back.test.ts",
+          "name": "an exchange inside the booking moves the hold to the other unit at its instant; the link stays, and nobody else may say so",
+          "expected": "a unit was written as held that the booking does not name"
+        }
+      ]
+    },
+    {
+      "name": "be-any-record-is-opened",
+      "file": "db/migrations/0264_record_holds.sql",
+      "claim": "Only a record that a move of this very transaction opened about the same unit gets its hold: without the check any record could be given a unit.",
+      "original": "        THEN RAISE EXCEPTION 'recordHold.notOpened'; END IF; END IF;",
+      "replacement": "        THEN NULL; END IF; END IF;",
+      "test": {
+        "files": ["test/postgres/booking-edges-back.test.ts"],
+        "namePattern": "a step that opens a record about its unit passes the hold on to it at the same moment, and nobody else may"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-back.test.ts",
+          "name": "a step that opens a record about its unit passes the hold on to it at the same moment, and nobody else may",
+          "expected": "a record was given a unit without having been opened about it"
+        }
+      ]
+    },
+    {
+      "name": "be-customer-answer-not-told",
+      "file": "db/migrations/0264_record_holds.sql",
+      "claim": "The customer's answer tells what the record has: without the line a unit in repair is nobody's after its customer answered, and a press by hand makes it bookable.",
+      "original": "  PERFORM north_star_internal.record_hold_answered(t,e,platform.document_app(t,e,g.release_id),storage,g.entity_id,g.record_id,operation);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/booking-edges-customer.test.ts"],
+        "namePattern": "a job whose customer answers still has its unit, and lets go of it when the answer cancels the job"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-customer.test.ts",
+          "name": "a job whose customer answers still has its unit, and lets go of it when the answer cancels the job",
+          "expected": "a unit in repair was freed by hand after its customer answered"
+        }
+      ]
+    },
+    {
+      "name": "be-customer-cancel-keeps",
+      "file": "db/migrations/0264_record_holds.sql",
+      "claim": "An answer that cancels the record lets go of what it has.",
+      "original": "holder_type, holder, operation, ends);",
+      "replacement": "holder_type, holder, operation, false);",
+      "test": {
+        "files": ["test/postgres/booking-edges-customer.test.ts"],
+        "namePattern": "a job whose customer answers still has its unit, and lets go of it when the answer cancels the job"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-customer.test.ts",
+          "name": "a job whose customer answers still has its unit, and lets go of it when the answer cancels the job",
+          "expected": "a job the customer cancelled still has its unit"
+        }
+      ]
+    },
+    {
+      "name": "be-mover-does-not-tell",
+      "file": "db/migrations/0264_record_holds.sql",
+      "claim": "A door that moves a record without telling what it has does not pass the census of record movers.",
+      "original": "  PERFORM north_star_internal.record_hold_answered(t,e,platform.document_app(t,e,g.release_id),storage,g.entity_id,g.record_id,operation);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/architecture/record-state-writers.test.ts"],
+        "namePattern": "every mover of a record tells what that record has, or says why it never has anything"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/record-state-writers.test.ts",
+          "name": "every mover of a record tells what that record has, or says why it never has anything",
+          "expected": "a mover does not tell what its record has"
+        }
+      ]
+    },
+    {
+      "name": "be-list-asks-nobody",
+      "file": "packages/customization/src/apply.ts",
+      "claim": "A list of stages that leaves open who has a unit after a step in use is refused where it is saved, whoever wrote it.",
+      "original": "      const undecided =\n        askedBefore &&",
+      "replacement": "      const undecided =\n        false &&\n        askedBefore &&",
+      "test": {
+        "files": ["test/unit/booking-edges-order.test.ts"],
+        "namePattern": "a list that leaves the meaning of a step in use open is refused by name, whoever wrote it; a live one is in nobody’s way"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-edges-order.test.ts",
+          "name": "a list that leaves the meaning of a step in use open is refused by name, whoever wrote it; a live one is in nobody’s way",
+          "expected": "nobody was asked"
+        }
+      ]
+    },
+    {
+      "name": "be-list-answer-lost",
+      "file": "packages/customization/src/booking-rules.ts",
+      "claim": "The owner's answer given with the list reaches the step: without it a repair holds or passes on its unit by the order of two changes.",
+      "original": "          if (answer.keeps) step.keeps = true;",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/booking-edges-order.test.ts"],
+        "namePattern": "the stages that stop bookings and a step between them give the same design in either order, with the owner’s answer"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-edges-order.test.ts",
+          "name": "the stages that stop bookings and a step between them give the same design in either order, with the owner’s answer",
+          "expected": "the order of two changes decides whether a repair has its unit"
+        }
+      ]
+    },
+    {
+      "name": "be-list-change-unread",
+      "file": "packages/customization/src/render.ts",
+      "claim": "The approver of a list reads every step in use whose meaning it changes, with its answer.",
+      "original": "      lines.push(...holdChange(stepId));\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/booking-edges-order.test.ts"],
+        "namePattern": "the stages that stop bookings and a step between them give the same design in either order, with the owner’s answer"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-edges-order.test.ts",
+          "name": "the stages that stop bookings and a step between them give the same design in either order, with the owner’s answer",
+          "expected": "the approver does not read what the list changes"
+        }
+      ]
+    },
+    {
+      "name": "be-closed-hire-keeps",
+      "file": "apps/web/src/customize-screen.ts",
+      "claim": "The form proposes that a record keeps a unit only when a later action of it still moves that unit.",
+      "original": "  const goesOn = move.movesLater?.includes(step.link) === true;",
+      "replacement": "  const goesOn = true;",
+      "test": {
+        "files": ["test/unit/booking-edges.test.ts"],
+        "namePattern": "the assistant and the form draft the same two changes from the listed choices"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-edges.test.ts",
+          "name": "the assistant and the form draft the same two changes from the listed choices",
+          "expected": "a finished record is proposed to keep its unit"
+        }
+      ]
+    },
+    {
+      "name": "be-exchange-hold-stays",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "claim": "An exchange passes the hold on in its own transaction: without it the unit that came back is still the hire's and nobody can make it bookable.",
+      "original": "            if (settle && !applied.refused) await settle(client);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/booking-edges-exchange.test.ts"],
+        "namePattern": "an exchanged loader .*\\(no stock\\)"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-exchange.test.ts",
+          "name": "an exchanged loader passes the hold on, and the hire acts on the one it has (no stock)",
+          "expected": "the hire still has the loader that came back"
+        }
+      ]
+    },
+    {
+      "name": "be-exchange-with-stock-untold",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "claim": "The same where the exchange also moves stock: that route calls the booking engine itself.",
+      "original": "        await settle(client);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/booking-edges-exchange.test.ts"],
+        "namePattern": "an exchanged loader .*\\(stock moves too\\)"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-exchange.test.ts",
+          "name": "an exchanged loader passes the hold on, and the hire acts on the one it has (stock moves too)",
+          "expected": "the hire still has the loader that came back"
+        }
+      ]
+    },
+    {
+      "name": "be-step-moves-the-signed-unit",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "claim": "After an exchange a record's own action moves the unit it has now, never the one its link was signed with, which may be out with somebody else.",
+      "original": "  if (!target) return linkedId;",
+      "replacement": "  if (!target || linkedId) return linkedId;",
+      "test": {
+        "files": ["test/postgres/booking-edges-exchange.test.ts"],
+        "namePattern": "an exchanged loader .*\\(no stock\\)"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-exchange.test.ts",
+          "name": "an exchanged loader passes the hold on, and the hire acts on the one it has (no stock)",
+          "expected": "the hire moved the loader it was first given"
+        }
+      ]
+    },
+    {
+      "name": "be-proposal-reads-todays-list",
+      "file": "packages/customization/src/linked-step.ts",
+      "claim": "The answer the page proposes looks at the list the owner is choosing: with today’s list a job at work is proposed to have nothing, with a sentence that is not true.",
+      "original": "                    one.link === step.relationId ? [one.from] : [],",
+      "replacement": "                    one.link === step.relationId && one.stopped\n                      ? [one.from]\n                      : [],",
+      "test": {
+        "files": ["test/unit/booking-edges-order.test.ts"],
+        "namePattern": "the proposal looks at the list being chosen: the steps first and the list last, a list made longer, and a last action"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-edges-order.test.ts",
+          "name": "the proposal looks at the list being chosen: the steps first and the list last, a list made longer, and a last action",
+          "expected": "with the list last, the page proposes that a job at work has nothing"
+        }
+      ]
+    },
+    {
+      "name": "be-answer-names-only-the-action",
+      "file": "packages/customization/src/booking-rules.ts",
+      "claim": "An answer is about one step, named by its link: without it the answer for one unit would stand for every other step of that action.",
+      "original": "  a.link === b.link &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/booking-edges-order.test.ts"],
+        "namePattern": "a list that leaves the meaning of a step in use open is refused by name, whoever wrote it; a live one is in nobody’s way"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-edges-order.test.ts",
+          "name": "a list that leaves the meaning of a step in use open is refused by name, whoever wrote it; a live one is in nobody’s way",
+          "expected": "an answer about another link was taken for this step"
+        }
+      ]
+    },
+    {
+      "name": "be-exchange-stage-stays",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "claim": "The unit that goes out takes the stage this record put the first one at, by its own action, in the same transaction: else it is out and can be booked, and the record’s next action on it is refused.",
+      "original": "      if (!now && !planned) return;\n",
+      "replacement": "      if (now !== undefined) return;\n",
+      "test": {
+        "files": ["test/postgres/booking-edges-exchange.test.ts"],
+        "namePattern": "an exchanged loader .*\\(no stock\\)"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-exchange.test.ts",
+          "name": "an exchanged loader passes the hold on, and the hire acts on the one it has (no stock)",
+          "expected": "the loader that went out can still be booked"
+        }
+      ]
+    },
+    {
+      "name": "be-merge-takes-a-held-unit",
+      "file": "db/migrations/0264_record_holds.sql",
+      "claim": "A unit another record has, or a record that has a unit, is not merged away.",
+      "original": "    THEN RAISE EXCEPTION 'merge.held'; END IF;",
+      "replacement": "    AND false THEN RAISE EXCEPTION 'merge.held'; END IF;",
+      "test": {
+        "files": ["test/postgres/booking-edges-holds.test.ts"],
+        "namePattern": "a unit a job has, and a job that has one, are not merged away; let go, they are"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-holds.test.ts",
+          "name": "a unit a job has, and a job that has one, are not merged away; let go, they are",
+          "expected": "a unit is merged away under the job that has it"
+        }
+      ]
+    },
+    {
+      "name": "be-merge-forgets-a-finished-holder",
+      "file": "db/migrations/0264_record_holds.sql",
+      "claim": "Among the finished records that name the duplicate, one that still has a unit stops the merge, and is named with the reason.",
+      "original": "(SELECT array_agg(n.r) FROM n)) h ON (h.entity_id,h.record_id)=(n.e,n.r)\n",
+      "replacement": "(SELECT array_agg(n.r) FROM n)) h ON false\n",
+      "test": {
+        "files": ["test/postgres/booking-edges-holds.test.ts"],
+        "namePattern": "a unit a job has, and a job that has one, are not merged away; let go, they are"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-holds.test.ts",
+          "name": "a unit a job has, and a job that has one, are not merged away; let go, they are",
+          "expected": "a record that still has a unit was not named"
+        }
+      ]
+    },
+    {
+      "name": "be-step-begins-with-the-link",
+      "file": "packages/canonical-model/src/record-hold.ts",
+      "claim": "A record’s unit begins again with its link only for a step that starts where the unit can be booked: a step that keeps it is about the one the record has, also after the Return.",
+      "original": "): boolean => does === 'keeps' && !stopped.has(from);",
+      "replacement": "): boolean => does === 'keeps';",
+      "test": {
+        "files": ["test/postgres/booking-edges-exchange-return.test.ts"],
+        "namePattern": "the first still out"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-exchange-return.test.ts",
+          "name": "returned before the rent ends: it ends with the loader it had last (the first still out)",
+          "expected": "the rent took the loader it gave back"
+        }
+      ]
+    },
+    {
+      "name": "be-hold-begins-with-the-link",
+      "file": "db/migrations/0264_record_holds.sql",
+      "claim": "The database writes the hold of the same unit the step moved: were it to begin with the link again, the unit that came back could be booked without its check.",
+      "original": "      AND y #>> '{fromState,targetId}' <> ALL (",
+      "replacement": "      AND '' <> ALL (",
+      "test": {
+        "files": ["test/postgres/booking-edges-exchange-return.test.ts"],
+        "namePattern": "the first still out"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-exchange-return.test.ts",
+          "name": "returned before the rent ends: it ends with the loader it had last (the first still out)",
+          "expected": "the loader that came back can be booked without its check"
+        }
+      ]
+    },
+    {
+      "name": "be-return-lets-go",
+      "file": "db/migrations/0264_record_holds.sql",
+      "claim": "The hold of an exchange ends by the record’s own step, its cancel or archive, or the next exchange, never by the Return of its booking.",
+      "original": "        AND (d.entity_id, d.record_id) = (h.held_entity, h.held_id)))\n",
+      "replacement": "        AND f.state IN ('hold', 'confirmed', 'inUse') AND (d.entity_id, d.record_id) = (h.held_entity, h.held_id)))\n",
+      "test": {
+        "files": ["test/postgres/booking-edges-exchange-return.test.ts"],
+        "namePattern": "the first still out"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-exchange-return.test.ts",
+          "name": "returned before the rent ends: it ends with the loader it had last (the first still out)",
+          "expected": "the Return let go of the loader before the rent did"
+        }
+      ]
+    },
+    {
+      "name": "be-over-booking-names-the-unit",
+      "file": "db/migrations/0264_record_holds.sql",
+      "claim": "What a record has comes before what a booking that is over had: a hire started again with the unit it signed for goes on with that one.",
+      "original": "    IF north_star_internal.record_hold_counts(h, storage, stopped) THEN\n      unit :=",
+      "replacement": "    IF h.source = 'exchange' AND north_star_internal.record_hold_counts(h, storage, stopped) THEN\n      unit :=",
+      "test": {
+        "files": ["test/postgres/booking-edges-exchange-return.test.ts"],
+        "namePattern": "returned before the rent starts"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-exchange-return.test.ts",
+          "name": "returned before the rent starts: it starts with the loader it signed for, and goes on with that one",
+          "expected": "the rent moved the loader of a booking that is over, not the one it has"
+        }
+      ]
+    },
+    {
+      "name": "be-exchange-takes-the-present-stage",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "claim": "The unit that goes out takes the stage this record’s own action put the first at, not the one it broke down into.",
+      "original": "    const toStateId = stagePutBy(catalog, by) ?? was?.state;",
+      "replacement": "    const toStateId = was?.state;",
+      "test": {
+        "files": ["test/postgres/booking-edges-exchange-return.test.ts"],
+        "namePattern": "the other one goes where"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-exchange-return.test.ts",
+          "name": "the other one goes where the rent’s own action put the first, not where the first is now",
+          "expected": "a healthy loader goes out as In repair"
+        }
+      ]
+    },
+    {
+      "name": "be-exchange-forgets-the-action",
+      "file": "db/migrations/0264_record_holds.sql",
+      "claim": "An exchange hands on the action by which the record has the unit. Without it the stage asked again inside the exchange is another one than the person read, so a unit that broke down could not be exchanged at all: it is refused as changed.",
+      "original": "      IF h.held_id = event.returned THEN taken := h.taken_by; END IF; END IF;",
+      "replacement": "      taken := move; END IF;",
+      "test": {
+        "files": ["test/postgres/booking-edges-exchange-return.test.ts"],
+        "namePattern": "the other one goes where"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-exchange-return.test.ts",
+          "name": "the other one goes where the rent’s own action put the first, not where the first is now",
+          "expected": "booking.tryAgain"
+        }
+      ]
+    },
+    {
+      "name": "be-exchange-where-nothing-leads",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "claim": "Where no action brings the other unit to the stage of this record’s, the exchange is refused, never made with the unit left free to be booked.",
+      "original": "    if (!toStateId || !now?.state || toStateId === now.state) return null;",
+      "replacement": "    if (\n      !toStateId ||\n      !now?.state ||\n      toStateId === now.state ||\n      !catalog.some(\n        (op) =>\n          op.effect.kind === 'transitionStateEffect' &&\n          op.effect.fromStateId === now.state &&\n          op.effect.toStateId === toStateId,\n      )\n    )\n      return null;",
+      "test": {
+        "files": ["test/postgres/booking-edges-exchange-return.test.ts"],
+        "namePattern": "where no action leads there"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-exchange-return.test.ts",
+          "name": "where no action leads there, or only one that cannot be pressed here, the exchange is refused and says which",
+          "expected": "the rent was given a loader its own next action cannot move"
+        }
+      ]
+    },
+    {
+      "name": "be-exchange-warning-lost",
+      "file": "apps/web/src/booking-task.ts",
+      "claim": "What the owner’s rule on the unit’s action warns of is read before the yes of an exchange.",
+      "original": "        ...(stage.warnings ? { warnings: stage.warnings } : {}),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/booking-edges-exchange-return.test.ts"],
+        "namePattern": "an exchange says what"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-exchange-return.test.ts",
+          "name": "an exchange says what the owner’s rule on the action warns of, before the yes",
+          "expected": "the owner's warning was lost"
+        }
+      ]
+    },
+    {
+      "name": "be-exchange-rule-unsaid",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "claim": "A rule of the owner that refuses the unit’s action is said in its own words in the review of the exchange, whichever kind of rule it is.",
+      "original": "      ...(refusal ? { refusal } : {}),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/booking-edges-exchange-return.test.ts"],
+        "namePattern": "an exchange that a rule refuses"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-exchange-return.test.ts",
+          "name": "an exchange that a rule refuses says the rule’s own words in the review, and at the press if it is met only then (permit)",
+          "expected": "the review did not say the owner's rule"
+        },
+        {
+          "file": "test/postgres/booking-edges-exchange-return.test.ts",
+          "name": "an exchange that a rule refuses says the rule’s own words in the review, and at the press if it is met only then (insurance)",
+          "expected": "the review did not say the owner's rule"
+        }
+      ]
+    },
+    {
+      "name": "be-exchange-rule-lost-at-the-press",
+      "file": "apps/web/src/surface-composition.ts",
+      "claim": "A rule that is broken only at the press is said in its own words, never as a code with a retry.",
+      "original": "          ? moveRefusalOf(failure)\n",
+      "replacement": "          ? undefined\n",
+      "test": {
+        "files": ["test/postgres/booking-edges-exchange-return.test.ts"],
+        "namePattern": "an exchange that a rule refuses"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-exchange-return.test.ts",
+          "name": "an exchange that a rule refuses says the rule’s own words in the review, and at the press if it is met only then (permit)",
+          "expected": "the page did not say the owner's rule"
+        },
+        {
+          "file": "test/postgres/booking-edges-exchange-return.test.ts",
+          "name": "an exchange that a rule refuses says the rule’s own words in the review, and at the press if it is met only then (insurance)",
+          "expected": "the page did not say the owner's rule"
+        }
+      ]
+    },
+    {
+      "name": "be-recorded-list-asked",
+      "file": "packages/customization/src/apply.ts",
+      "claim": "A list recorded before it asked who has the resource is not asked now: the company can still change its application.",
+      "original": "      !recorded &&\n      checkLinksOnLastChange &&\n",
+      "replacement": "      checkLinksOnLastChange &&\n",
+      "test": {
+        "files": ["test/postgres/booking-edges-recorded-list.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-recorded-list.test.ts",
+          "name": "a list recorded before it asked who has the loader stops no later change, review or upgrade; a new one still asks",
+          "expected": "the company is locked out of Customize"
+        }
+      ]
+    },
+    {
+      "name": "be-recorded-wait-asked",
+      "file": "packages/customization/src/apply.ts",
+      "claim": "Two recorded rules that wait for each other are not refused now: the company can still change its application.",
+      "original": "    const waits = recorded ? [] : mutualWaits(authored);\n",
+      "replacement": "    const waits = mutualWaits(authored);\n",
+      "test": {
+        "files": ["test/postgres/booking-edges-recorded-rules.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-recorded-rules.test.ts",
+          "name": "two recorded rules that wait for each other stop no later change, review or upgrade; a new second one is refused",
+          "expected": "the company is locked out of Customize"
+        }
+      ]
+    }
+  ]
+}
