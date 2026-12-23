@@ -922,7 +922,7 @@
       "name": "be-exchange-hold-stays",
       "file": "packages/postgres-provider/src/booking-capability-executor.ts",
       "claim": "An exchange passes the hold on in its own transaction: without it the unit that came back is still the hire's and nobody can make it bookable.",
-      "original": "            if (exchanged && !applied.refused)\n              await writeExchange(client, exchanged);\n",
+      "original": "            if (settle && !applied.refused) await settle(client);\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/booking-edges-exchange.test.ts"],
@@ -940,7 +940,7 @@
       "name": "be-exchange-with-stock-untold",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
       "claim": "The same where the exchange also moves stock: that route calls the booking engine itself.",
-      "original": "      if (exchanged) await writeExchange(client, exchanged);\n",
+      "original": "        await settle(client);\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/booking-edges-exchange.test.ts"],
@@ -969,6 +969,96 @@
           "file": "test/postgres/booking-edges-exchange.test.ts",
           "name": "an exchanged loader passes the hold on, and the hire acts on the one it has (no stock)",
           "expected": "the hire moved the loader it was first given"
+        }
+      ]
+    },
+    {
+      "name": "be-proposal-reads-todays-list",
+      "file": "packages/customization/src/linked-step.ts",
+      "claim": "The answer the page proposes looks at the list the owner is choosing: with today’s list a job at work is proposed to have nothing, with a sentence that is not true.",
+      "original": "                    one.link === step.relationId ? [one.from] : [],",
+      "replacement": "                    one.link === step.relationId && one.stopped\n                      ? [one.from]\n                      : [],",
+      "test": {
+        "files": ["test/unit/booking-edges-order.test.ts"],
+        "namePattern": "the proposal looks at the list being chosen: the steps first and the list last, a list made longer, and a last action"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-edges-order.test.ts",
+          "name": "the proposal looks at the list being chosen: the steps first and the list last, a list made longer, and a last action",
+          "expected": "with the list last, the page proposes that a job at work has nothing"
+        }
+      ]
+    },
+    {
+      "name": "be-answer-names-only-the-action",
+      "file": "packages/customization/src/booking-rules.ts",
+      "claim": "An answer is about one step, named by its link: without it the answer for one unit would stand for every other step of that action.",
+      "original": "  a.link === b.link &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/booking-edges-order.test.ts"],
+        "namePattern": "a list that leaves the meaning of a step in use open is refused by name, whoever wrote it; a live one is in nobody’s way"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-edges-order.test.ts",
+          "name": "a list that leaves the meaning of a step in use open is refused by name, whoever wrote it; a live one is in nobody’s way",
+          "expected": "an answer about another link was taken for this step"
+        }
+      ]
+    },
+    {
+      "name": "be-exchange-stage-stays",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "claim": "The unit that goes out takes the stage the first one had, by its own action, in the same transaction: else it is out and can be booked, and the record’s next action on it is refused.",
+      "original": "      if (!(await writeExchange(client, passed)) || !stage) return;\n",
+      "replacement": "      if ((await writeExchange(client, passed)) || !stage) return;\n",
+      "test": {
+        "files": ["test/postgres/booking-edges-exchange.test.ts"],
+        "namePattern": "an exchanged loader .*\\(no stock\\)"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-exchange.test.ts",
+          "name": "an exchanged loader passes the hold on, and the hire acts on the one it has (no stock)",
+          "expected": "the loader that went out can still be booked"
+        }
+      ]
+    },
+    {
+      "name": "be-merge-takes-a-held-unit",
+      "file": "db/migrations/0261_record_holds.sql",
+      "claim": "A unit another record has, or a record that has a unit, is not merged away.",
+      "original": "    THEN RAISE EXCEPTION 'merge.held'; END IF;",
+      "replacement": "    AND false THEN RAISE EXCEPTION 'merge.held'; END IF;",
+      "test": {
+        "files": ["test/postgres/booking-edges-holds.test.ts"],
+        "namePattern": "a unit a job has, and a job that has one, are not merged away; let go, they are"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-holds.test.ts",
+          "name": "a unit a job has, and a job that has one, are not merged away; let go, they are",
+          "expected": "a unit is merged away under the job that has it"
+        }
+      ]
+    },
+    {
+      "name": "be-merge-forgets-a-finished-holder",
+      "file": "db/migrations/0261_record_holds.sql",
+      "claim": "Among the finished records that name the duplicate, one that still has a unit stops the merge, and is named with the reason.",
+      "original": "(SELECT array_agg(n.r) FROM n)) h ON (h.entity_id,h.record_id)=(n.e,n.r)\n",
+      "replacement": "(SELECT array_agg(n.r) FROM n)) h ON false\n",
+      "test": {
+        "files": ["test/postgres/booking-edges-holds.test.ts"],
+        "namePattern": "a unit a job has, and a job that has one, are not merged away; let go, they are"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-holds.test.ts",
+          "name": "a unit a job has, and a job that has one, are not merged away; let go, they are",
+          "expected": "a record that still has a unit was not named"
         }
       ]
     }

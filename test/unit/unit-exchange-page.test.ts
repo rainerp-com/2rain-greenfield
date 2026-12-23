@@ -11,6 +11,7 @@ import {
   bookingRefusal,
   exchangedFor,
   exchangeReview,
+  exchangeStageWords,
   exchangeWindow,
   exchangeWords,
   statableMove,
@@ -288,4 +289,26 @@ test('the other one is asked for from the stated time; past its agreed end the b
     'U-1 comes back and U-2 goes out. This booking was to end 2031-07-07 11:00 and goes on until U-2 is returned.',
     'U-2 is booked by somebody else from 2031-07-09 09:00. It has to be back before then.',
   ]);
+});
+
+test('the one that goes out takes the stage the first one had, or is refused before the yes with what to do', () => {
+  const stage = {
+    entityId: `${NS}:entity.tool`,
+    fromStateId: `${NS}:state.tool_available`,
+    toStateId: `${NS}:state.tool_out`,
+  };
+  const words = (more: { operationId: string | null; denied?: true }) =>
+    exchangeStageWords({ ...stage, ...more }, 'Saw 1', 'Saw 2', 'Hand out');
+  const operationId = `${NS}:operation.tool_hand_out`;
+  assert.deepEqual(words({ operationId }), {
+    line: 'This record has Saw 2 from then on, and Saw 2 moves from Available to Out (Hand out), as Saw 1 is now. Saw 1 stays Out until somebody moves it on its own page.',
+  });
+  assert.deepEqual(words({ operationId, denied: true }), {
+    refusal:
+      'Saw 1 is Out, and this record has it. Saw 2 would have to be moved to Out too (Hand out), which you may not do. Ask somebody who may.',
+  });
+  assert.deepEqual(words({ operationId: null }), {
+    refusal:
+      'Saw 1 is Out, and this record has it. No action moves Saw 2 from Available to Out, so Saw 2 cannot take its place. Choose another one, or press Return for Saw 1 and book Saw 2 by itself.',
+  });
 });

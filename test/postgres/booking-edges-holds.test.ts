@@ -194,10 +194,11 @@ test('a unit a job has, and a job that has one, are not merged away; let go, the
       await admin.end();
     }
   };
-  assert.deepEqual(await named(job), [
-    'merge.namedLive',
-    [{ r: job, why: 'held' }],
-  ]);
+  assert.deepEqual(
+    await named(job),
+    ['merge.namedLive', [{ r: job, why: 'held' }]],
+    'a record that still has a unit was not named',
+  );
   await press(job, GIVE, 'move');
   assert.deepEqual(await seen(w.TYPES.unit, unit, other.unit), []);
   assert.deepEqual(await seen(w.TYPES.job, job, second), []);

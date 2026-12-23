@@ -1,10 +1,9 @@
 // postgres-suite: postgres-216 (estimate 240 s)
 /**
  * THREE-IN-ONE-1, one unit wanted by several records at once, in its own copy
- * of the configured company. This file records what happens TODAY; the first
- * part is a gap, not a promise:
- *  1. two jobs hold one unit and one gives it back: it is bookable while the
- *     other job still says "Unit in repair" (the fix is BOOKING-EDGES-1's);
+ * of the configured company. This file records what happens TODAY:
+ *  1. two jobs hold one unit and one gives it back: it stays in repair until
+ *     the other job lets it go too (BOOKING-EDGES-1);
  *  2. a sales order cannot ship the booked unit (BOOKED-STOCK-1), and the
  *     customer who booked it is served.
  * When a fix joins, the part it closes goes red here and is rewritten.

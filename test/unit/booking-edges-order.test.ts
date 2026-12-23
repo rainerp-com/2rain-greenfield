@@ -624,6 +624,20 @@ test('a list that leaves the meaning of a step in use open is refused by name, w
       fields: [{ label: 'Name', type: 'text', required: true }],
     }),
   );
+  // Another link of the same action is another step: it asks for itself.
+  assert.throws(
+    () =>
+      list(now, LIST, [
+        {
+          entity: JOB,
+          action: 'Fetch unit',
+          link: `${NS}:relation.${TYPES.job}_customer`,
+          keeps: true,
+        },
+      ]),
+    /“Fetch unit” does not go between two of the stages/u,
+    'an answer about another link was taken for this step',
+  );
   // An answer about an action that does not ask is refused, too.
   assert.throws(
     () =>
