@@ -1,5 +1,6 @@
 import type { StaffNameList, StaffTransport } from './staff-names-screen.js';
 import type { StockTrackingSettings } from './stock-tracking-settings.js';
+import { TOTAL_PLACES } from '../../../packages/customization/src/derived-value.js';
 import {
   duplicateKindsSentence,
   duplicateWorkLogKinds,
@@ -305,6 +306,7 @@ interface CustomizationTargets {
     readonly label: string;
   }[];
   readonly calculatedDisplayTargets?: readonly CalculatedDisplayTarget[];
+  readonly unshownTotals?: ServiceTargets['unshownTotals'];
   readonly validationTargets?: readonly LiteralValidationTarget[];
   readonly builtInLinkSources?: readonly {
     readonly entityId: string;
@@ -1668,6 +1670,7 @@ export async function renderCustomizeScreen(
                   ...(field
                     ? { operator: 'sum', aggregandFieldId: field.fieldId }
                     : { operator: 'count' }),
+                  ...shownOn(submission),
                 },
               },
               'visualBuilder',
@@ -1677,6 +1680,66 @@ export async function renderCustomizeScreen(
             `<section class="panel" aria-label="Total preview"><p>${escapeHtml(
               `“${label}” on ${offer.parent.label} ${field ? 'adds “' + field.label + '” from' : 'counts'} linked ${offer.child} records only in ${stages.map((stage) => '“' + stage + '”').join(' or ')}.`,
             )}</p></section>`,
+          );
+        }
+        if (submission.kind === 'addLineTotal') {
+          const offer = lineTotalOffers(await loadTargets()).find(
+            ({ key }) => key === submission.offer,
+          );
+          const label = (submission.label ?? '').trim();
+          if (!offer || !label)
+            return failure('Choose what to total and name the total.');
+          return drafted(
+            await service.draft(
+              {
+                kind: 'addDerivedValue',
+                schemaVersion: 'v6',
+                entity: offer.entity,
+                value: {
+                  kind: 'total',
+                  label,
+                  relationId: offer.relationId,
+                  ...(offer.aggregandFieldId
+                    ? {
+                        operator: 'sum',
+                        aggregandFieldId: offer.aggregandFieldId,
+                      }
+                    : { operator: 'count' }),
+                  ...shownOn(submission),
+                },
+              },
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
+        }
+        if (submission.kind === 'showTotal') {
+          const total = (await loadTargets()).unshownTotals?.find(
+            ({ fieldId }) => fieldId === submission.total,
+          );
+          const { showOn = [] } = shownOn(submission);
+          const places = showOn.filter((place) =>
+            total?.missing.includes(place),
+          );
+          if (!total || !places.length)
+            return failure(
+              total
+                ? `Tick a place where “${total.label}” is not shown yet.`
+                : 'That total is shown everywhere already. Open Customize again.',
+            );
+          return drafted(
+            await service.draft(
+              {
+                kind: 'addDerivedValue',
+                schemaVersion: 'v6',
+                entity: total.entityId,
+                value: { kind: 'show', label: total.label, showOn: places },
+              },
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
           );
         }
         // TIME-TOTALS-1: "Add a total" of the time clocked on a record type.
@@ -1714,6 +1777,7 @@ export async function renderCustomizeScreen(
                   label,
                   source: { kind: 'timeEntries' },
                   ...(count ? { operator: 'count' } : { scale: places }),
+                  ...shownOn(submission),
                 },
               },
               'visualBuilder',
@@ -2207,6 +2271,8 @@ function overviewGroups(
         moveKindForms(targets.moveKinds ?? []) +
         laterLinkForm(targets) +
         timeEntriesForm(targets) +
+        lineTotalForm(targets) +
+        showTotalForm(targets) +
         stageTotalPicker(targets) +
         timeTotalForm(targets) +
         workLogForm(targets) +
@@ -2939,7 +3005,7 @@ function ratioForm(targets: CustomizationTargets, entityId: string): string {
     (_, n) =>
       `<option value="${String(n)}"${n === 2 ? ' selected' : ''}>${String(n)}</option>`,
   ).join('');
-  return `${pageHeading('Divide one value by another on ' + found.target.label)}<form class="panel" method="post" data-customize-form="ratio"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addRatio"><input type="hidden" name="entity" value="${escapeHtml(entityId)}"><label>Name <input name="label" required maxlength="80" placeholder="Percent complete"></label><label for="ratio-numerator">Divide</label> <select id="ratio-numerator" name="numerator" required>${options}</select><label for="ratio-denominator">by</label> <select id="ratio-denominator" name="denominator" required>${options}</select><label>Decimal places <select name="places">${places}</select></label><label><input type="checkbox" name="percent"> Show as a percent (× 100)</label><p>The result is exact and rounded once. When the second value is zero or empty the result is left empty.</p><p><button class="primary-action">Draft division</button></p></form>${backLink()}`;
+  return `${pageHeading('Divide one value by another on ' + found.target.label)}<form class="panel" method="post" data-customize-form="ratio"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addRatio"><input type="hidden" name="entity" value="${escapeHtml(entityId)}"><label>Name <input name="label" required maxlength="80" placeholder="Percent complete"></label><label for="ratio-numerator">Divide</label> <select id="ratio-numerator" name="numerator" required>${options}</select><label for="ratio-denominator">by</label> <select id="ratio-denominator" name="denominator" required>${options}</select><label>Decimal places <select name="places">${places}</select></label><label><input type="checkbox" name="percent"> Show as a percent (× 100)</label>${SHOW_TOTAL_BOXES}<p>The result is exact and rounded once. When the second value is zero or empty the result is left empty.</p><p><button class="primary-action">Draft division</button></p></form>${backLink()}`;
 }
 
 /**
@@ -3367,6 +3433,7 @@ export function patchFromForm(
         denominator: String(form.denominator ?? ''),
         places: String(form.places ?? ''),
         percent: form.percent === 'on',
+        ...shownOn(form),
       });
     case 'declareStructure':
       return {
@@ -5468,6 +5535,80 @@ function stageTotalPicker(targets: CustomizationTargets): string {
     <p><button class="primary-action">Set up total</button></p></fieldset></form>`;
 }
 
+/** TOTALS-SHOWN-1: the two boxes of every form that makes a total. */
+const SHOW_TOTAL_BOXES =
+  '<input type="hidden" name="showAsked" value="1"><label><input type="checkbox" name="show:page" checked> Show it on the record page</label><label><input type="checkbox" name="show:list" checked> Show it in the list</label><p class="hint">On the page a total stands under the lines it adds up. A list that shows a total has at most 25 rows a page. A person who may not read those lines does not see the figure.</p>';
+
+/** The boxes as the person left them on a form that is shown again. */
+const boxesFor = (input: Readonly<Record<string, string>>) =>
+  TOTAL_PLACES.reduce(
+    (html, place) =>
+      input.showAsked === undefined || input['show:' + place] === 'on'
+        ? html
+        : html.replace(`name="show:${place}" checked`, `name="show:${place}"`),
+    SHOW_TOTAL_BOXES,
+  );
+
+/** The ticked boxes; nothing when the form was drawn before they existed. */
+const shownOn = (form: Readonly<Record<string, string | undefined>>) =>
+  form.showAsked === undefined
+    ? {}
+    : {
+        showOn: TOTAL_PLACES.filter((place) => form['show:' + place] === 'on'),
+      };
+
+/** What a record type's lines, or records linking to it, can be added up by. */
+function lineTotalOffers(targets: CustomizationTargets) {
+  return (targets.validationTargets ?? []).flatMap((target) => {
+    const numbers = target.collections ?? [];
+    const counted = new Map(numbers.map((n) => [n.relationId, n.collection]));
+    return [
+      ...numbers
+        .filter((n) => !n.optional)
+        .map((n) => ({
+          key: `${n.relationId} ${n.fieldId}`,
+          entity: target.entityId,
+          relationId: n.relationId,
+          aggregandFieldId: n.fieldId as string | undefined,
+          text: `${target.label}: ${n.label} of its ${n.collection}, added up`,
+        })),
+      ...[...counted].map(([relationId, collection]) => ({
+        key: relationId,
+        entity: target.entityId,
+        relationId,
+        aggregandFieldId: undefined as string | undefined,
+        text: `${target.label}: how many ${collection}`,
+      })),
+    ];
+  });
+}
+
+/** TOTALS-SHOWN-1: the total of a record's lines, or of what links to it. */
+function lineTotalForm(targets: CustomizationTargets): string {
+  const options = lineTotalOffers(targets)
+    .map(
+      ({ key, text }) =>
+        `<option value="${escapeHtml(key)}">${escapeHtml(text)}</option>`,
+    )
+    .join('');
+  return options
+    ? `<form method="post" data-customize-form="addLineTotal"><fieldset class="panel"><legend>Total of its lines</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLineTotal"><label>What to total <select name="offer" required>${options}</select></label><label>Name of the total <input name="label" maxlength="80" required></label>${SHOW_TOTAL_BOXES}<p><button class="primary-action">Draft the total</button></p></fieldset></form>`
+    : '';
+}
+
+/** TOTALS-SHOWN-1: place a live total people cannot see everywhere yet. */
+function showTotalForm(targets: CustomizationTargets): string {
+  const options = (targets.unshownTotals ?? [])
+    .map(
+      ({ fieldId, label, recordType, missing }) =>
+        `<option value="${escapeHtml(fieldId)}">${escapeHtml(`${recordType}: ${label} (not ${missing.map((place) => (place === 'page' ? 'on the record page' : 'in the list')).join(', not ')})`)}</option>`,
+    )
+    .join('');
+  return options
+    ? `<form method="post" data-customize-form="showTotal"><fieldset class="panel"><legend>Show a total that is live already</legend><p>It is not made again: only shown where it is not yet.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="showTotal"><label>Total <select name="total" required>${options}</select></label>${SHOW_TOTAL_BOXES}<p><button class="primary-action">Draft showing it</button></p></fieldset></form>`
+    : '';
+}
+
 function stageTotalForm(offer: StageOffer): string {
   const options = offer.fields
     .map(
@@ -5489,6 +5630,7 @@ function stageTotalForm(offer: StageOffer): string {
     <label>Name <input name="label" maxlength="80" required></label>
     <label>Measure <select name="measure"><option value="count">Number of records</option>${options}</select></label>
     <fieldset><legend>Only records in these stages</legend><p class="hint">Choose 1 to 12 stages.</p>${boxes}</fieldset>
+    ${SHOW_TOTAL_BOXES}
     <p><button class="primary-action">Draft this total</button></p></fieldset></form>${backLink()}`;
 }
 
@@ -5500,7 +5642,7 @@ function stageTotalForm(offer: StageOffer): string {
 function timeTotalForm(targets: CustomizationTargets): string {
   const offers = (targets.timeEntries ?? []).filter((t) => t.declared);
   if (!offers.length) return '';
-  return `<form method="post" data-customize-form="addTimeTotal"><fieldset class="panel"><legend>Add a total</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addTimeTotal"><label>Of what <select name="entityId">${offers.map((t) => `<option value="${escapeHtml(t.entityId)}">Time clocked on this ${escapeHtml(t.label)}</option>`).join('')}</select></label><label>Name <input name="label" maxlength="80" required value="Actual hours"></label><label>Show <select name="measure"><option value="hours" selected>Hours</option><option value="entries">Number of entries</option></select></label><label>Decimal places (hours) <input name="scale" type="number" min="0" max="4" value="${String(DEFAULT_TIME_TOTAL_SCALE)}"></label><p class="hint">${escapeHtml(TIME_TOTAL_OPEN_NOTE)} People who cannot see a record's time see Hidden.</p><button class="primary-action">Draft this total</button></fieldset></form>`;
+  return `<form method="post" data-customize-form="addTimeTotal"><fieldset class="panel"><legend>Add a total</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addTimeTotal"><label>Of what <select name="entityId">${offers.map((t) => `<option value="${escapeHtml(t.entityId)}">Time clocked on this ${escapeHtml(t.label)}</option>`).join('')}</select></label><label>Name <input name="label" maxlength="80" required value="Actual hours"></label><label>Show <select name="measure"><option value="hours" selected>Hours</option><option value="entries">Number of entries</option></select></label><label>Decimal places (hours) <input name="scale" type="number" min="0" max="4" value="${String(DEFAULT_TIME_TOTAL_SCALE)}"></label><p class="hint">${escapeHtml(TIME_TOTAL_OPEN_NOTE)} People who cannot see a record's time see Hidden.</p>${SHOW_TOTAL_BOXES}<button class="primary-action">Draft this total</button></fieldset></form>`;
 }
 
 /** TIME-TOTALS-1: the preview sentence of a total of clocked time. */
@@ -6586,7 +6728,7 @@ export function formulaForm(
     )
     .concat(totalSamples)
     .join('');
-  return `<header class="surface-heading customize-heading"><a class="secondary-action" href="/">Back to the application</a><div><h1>${escapeHtml(`Calculate a field of ${target.label}`)}</h1></div></header><form class="panel" method="post" data-customize-form="formula"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addFormula"><input type="hidden" name="entity" value="${escapeHtml(target.entityId)}"><label>Field the formula fills <select name="fieldId" required>${targets}</select></label><label>Name of the new value <input name="newLabel" value="${escapeHtml(input.newLabel ?? '')}" maxlength="80"></label><label>Decimal places of the new value <input name="newScale" value="${escapeHtml(input.newScale ?? '2')}" maxlength="2" inputmode="numeric"></label><label for="formula-text">Formula</label><textarea id="formula-text" name="formula" rows="3" maxlength="2000" required>${escapeHtml(input.formula ?? '')}</textarea><p class="hint">${escapeHtml(HELP)}</p><details open><summary>Fields you can use</summary><ul class="formula-fields">${names}</ul></details><fieldset><legend>Sample values</legend>${samples}</fieldset>${outcome}<p><button name="step" value="check">Check with samples</button> <button class="primary-action" name="step" value="draft">Draft formula</button></p></form><p><a href="/?customize">Back to Customize</a></p>`;
+  return `<header class="surface-heading customize-heading"><a class="secondary-action" href="/">Back to the application</a><div><h1>${escapeHtml(`Calculate a field of ${target.label}`)}</h1></div></header><form class="panel" method="post" data-customize-form="formula"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addFormula"><input type="hidden" name="entity" value="${escapeHtml(target.entityId)}"><label>Field the formula fills <select name="fieldId" required>${targets}</select></label><label>Name of the new value <input name="newLabel" value="${escapeHtml(input.newLabel ?? '')}" maxlength="80"></label><label>Decimal places of the new value <input name="newScale" value="${escapeHtml(input.newScale ?? '2')}" maxlength="2" inputmode="numeric"></label><fieldset><legend>Where a new value is shown</legend>${boxesFor(input)}</fieldset><label for="formula-text">Formula</label><textarea id="formula-text" name="formula" rows="3" maxlength="2000" required>${escapeHtml(input.formula ?? '')}</textarea><p class="hint">${escapeHtml(HELP)}</p><details open><summary>Fields you can use</summary><ul class="formula-fields">${names}</ul></details><fieldset><legend>Sample values</legend>${samples}</fieldset>${outcome}<p><button name="step" value="check">Check with samples</button> <button class="primary-action" name="step" value="draft">Draft formula</button></p></form><p><a href="/?customize">Back to Customize</a></p>`;
 }
 
 export type FormulaSubmission =
@@ -6683,6 +6825,8 @@ export function formulaSubmission(
             ...(entry.aggregandFieldId
               ? { aggregandFieldId: entry.aggregandFieldId }
               : {}),
+            // It only feeds the new value, which is the one shown.
+            ...(submission.showAsked === undefined ? {} : { showOn: [] }),
           },
         })),
         {
@@ -6694,6 +6838,7 @@ export function formulaSubmission(
             label: fill.label,
             scale: fill.scale,
             expression: parsed.term,
+            ...shownOn(submission),
           },
         },
       ]

@@ -8,7 +8,13 @@ import type { V6AuthoredApplicationPackage } from '@north-star/canonical-model';
 import type { StaffInvoiceReceipt } from '../../canonical-model/src/record-members.js';
 import { applyCustomizationPatches } from './apply.js';
 import { isLineEntity, linkTarget } from './apply/editor.js';
-import { hasPartReturns, recordedLineStock } from './apply/line-stock.js';
+import {
+  hasPartReturns,
+  orderLineEntity,
+  recordedLineStock,
+} from './apply/line-stock.js';
+import { orderedOnDerived } from './apply/ordered-on.js';
+import { orderedOnSentence } from './ordered-on-words.js';
 import {
   billingCautions,
   stockAccountsCaution,
@@ -44,7 +50,8 @@ import { timeEntriesTargets } from './time-clock.js';
  * BUILDER-EXISTING-1: what "New record with lines" can tick while a record
  * type is made, added to a record type that already exists: people clock in
  * and out on it, the cost of taken stock is recorded on it, part of a slip can
- * come back (RETURN-PART-2), a credit for billed goods that came back is drafted
+ * come back (RETURN-PART-2), what its lines are short of can be ordered for
+ * them (PART-FOR-JOB-1), a credit for billed goods that came back is drafted
  * for a person to read (RETURN-CREDIT-1), and its lines are billed on a customer invoice, with or without the payment. The members are
  * the ones the new-record form drafts, built by the same functions.
  */
@@ -55,6 +62,12 @@ export interface RecordAdditions {
   readonly partReturns?: true;
   /** RETURN-CREDIT-1: billed goods that came back offer a filled-in credit. */
   readonly returnCredit?: true;
+  /** PART-FOR-JOB-1: what its lines are short of can be ordered for them on
+   * this record type, with a date the order is expected on. */
+  readonly orderedOn?: {
+    readonly recordType: string;
+    readonly expected?: true;
+  };
   /** SUPPLIER-CREDIT-1: goods of an arrival can go back; alone in its change. */
   readonly goodsBack?: GoodsBackChoice;
   readonly invoice?: {
@@ -92,6 +105,16 @@ export interface RecordAdditionOffers {
   /** Only where part of a slip can come back and a credit note takes back
    * lines of the invoice its lines are billed on. */
   readonly returnCredit?: RecordAdditionOffer;
+  /** PART-FOR-JOB-1: only on such a type, where there is something to choose
+   * or it is there already. */
+  readonly orderedOn?: RecordAdditionOffer & {
+    readonly choices: readonly {
+      readonly recordType: string;
+      readonly label: string;
+      /** What the author and the approver read for this choice. */
+      readonly sentence: string;
+    }[];
+  };
   /** Only on a record type that receives stock at its own cost. */
   readonly goodsBack?: RecordAdditionOffer;
   /** What else to know before billing here; `stockCaution` goes with the
@@ -190,6 +213,38 @@ function partReturnMembers(authored: unknown, entityId: string) {
         );
 }
 
+/**
+ * PART-FOR-JOB-1: the member that lets this type's lines be ordered for on
+ * `orderedOn`; `null` when no lines of it take stock, none when they already
+ * can. A record type holds stock for one lines table, so the first that takes
+ * stock is the one.
+ */
+function orderedOnMembers(
+  authored: unknown,
+  entityId: string,
+  orderedOn: NonNullable<RecordAdditions['orderedOn']>,
+) {
+  const takes = takesOf(authored, entityId);
+  const host = (found: (typeof takes)[number]) =>
+    (found.take.lineStock as Row).host as Row;
+  if (!takes.length) return null;
+  if (takes.some((found) => host(found).orderedOn !== undefined)) return [];
+  const [found] = [
+    ...takes.filter((t) => host(t).hold !== undefined),
+    ...takes,
+  ];
+  return [
+    repeated(entityId, found!, {
+      ...((found!.issue.documentPosting as Row).costObjectLink !==
+        undefined && { costObjectLink: 'record' }),
+      orderedOn: {
+        recordType: orderedOn.recordType,
+        ...(orderedOn.expected && { expected: true }),
+      },
+    }),
+  ];
+}
+
 /** The take members that add the record's cost link, every choice repeated. */
 function costLinkMembers(authored: unknown, entityId: string) {
   const found = takesOf(authored, entityId);
@@ -231,7 +286,8 @@ const changesStorage = (patches: readonly unknown[]) =>
       ? // Only a journal's new link is stored.
         (m as Row).relationId !== undefined
       : ['addRecordType', 'addField'].includes(String((m as Row).kind)) ||
-        (m as Row).partReturns === true,
+        (m as Row).partReturns === true ||
+        (m as Row).orderedOn !== undefined,
   );
 const ALONE =
   'It changes no storage, and such a change cannot be sent for review by itself yet.';
@@ -395,7 +451,10 @@ function additionOffersOf(
       : parts.length
         ? judged(parts)
         : { state: 'present' };
-  const partsOffered = partReturns?.state === 'offered';
+  const orderedOn = orderedOnOffer(base, entityId, judged);
+  // Either brings a storage change, so a box without one can go with it.
+  const partsOffered =
+    partReturns?.state === 'offered' || orderedOn?.state === 'offered';
   const back = returnCreditMembers(base, entityId);
   const backBrings = !!back && changesStorage(back);
   const returnCredit: RecordAdditionOffer | undefined =
@@ -407,7 +466,9 @@ function additionOffersOf(
           ? judged(back)
           : carried(
               { ...OFFERED },
-              billable || (linked.state === 'offered' && costBrings),
+              billable ||
+                orderedOn?.state === 'offered' ||
+                (linked.state === 'offered' && costBrings),
             );
   const creditOffered = returnCredit?.state === 'offered' && backBrings;
   const stockCaution = stockAccountsCaution(base);
@@ -441,6 +502,7 @@ function additionOffersOf(
       : carried(linked, billable || partsOffered || creditOffered),
     ...(partReturns && { partReturns }),
     ...(returnCredit && { returnCredit }),
+    ...(orderedOn && { orderedOn }),
     ...(goodsBack && { goodsBack }),
     invoice: billed(base, entityId)
       ? { state: 'present', choices: [] }
@@ -462,12 +524,77 @@ function additionOffersOf(
   };
 }
 
+/** PART-FOR-JOB-1: the record types an order for these lines can be made on:
+ * the owner's own whose lines count as On order. Nothing to say when the lines
+ * take no stock, or no such type exists. */
+function orderedOnOffer(
+  authored: unknown,
+  entityId: string,
+  judged: (patches: readonly unknown[]) => RecordAdditionOffer,
+): RecordAdditionOffers['orderedOn'] {
+  const first = orderedOnMembers(authored, entityId, { recordType: '' });
+  if (!first) return undefined;
+  if (!first.length) return { state: 'present', choices: [] };
+  const entities = rows(authored, 'entities');
+  const label = (id: string) =>
+    String(entities.find((e) => e.entityId === id)?.label ?? id);
+  const orders = entities
+    .filter(active)
+    .map((e) => String(e.entityId))
+    .filter(
+      (id) =>
+        id !== entityId &&
+        isTenantId(id) &&
+        orderLineEntity(authored as Row, id) !== null,
+    );
+  if (!orders.length) return undefined;
+  const host = (
+    recordedLineStock(authored as Row, String(first[0]!.lines))!.take
+      .lineStock as Row
+  ).host as Row;
+  const tried = orders.map((recordType) => ({
+    recordType,
+    offer: judged(
+      orderedOnMembers(authored, entityId, { recordType, expected: true })!,
+    ),
+  }));
+  const choices = tried
+    .filter(({ offer }) => offer.state === 'offered')
+    .map(({ recordType }) => ({
+      recordType,
+      label: label(recordType),
+      sentence: orderedOnSentence(
+        authored,
+        entityId,
+        recordType,
+        orderedOnDerived(authored as Row, entityId, host)!,
+        host.hold !== undefined,
+      ),
+    }));
+  return choices.length
+    ? { ...OFFERED, choices }
+    : { ...tried[0]!.offer, choices };
+}
+
 /** The offers with only the customers this author can read now. */
 export function readableAdditionOffers(
-  offers: RecordAdditionOffers | null,
+  given: RecordAdditionOffers | null,
   readable: readonly { readonly target: string }[],
 ): RecordAdditionOffers | null {
-  if (!offers || offers.invoice.state !== 'offered') return offers;
+  if (!given) return given;
+  // PART-FOR-JOB-1: an order type is named only to an author who can read it.
+  const orders = given.orderedOn?.choices.filter((c) =>
+    readable.some((r) => r.target === c.recordType),
+  );
+  const { orderedOn, ...others } = given;
+  const offers: RecordAdditionOffers =
+    orderedOn?.state !== 'offered' ||
+    orders?.length === orderedOn.choices.length
+      ? given
+      : orders?.length
+        ? { ...others, orderedOn: { ...orderedOn, choices: orders } }
+        : others;
+  if (offers.invoice.state !== 'offered') return offers;
   const choices = offers.invoice.choices.filter((c) =>
     readable.some((r) => r.target === c.party),
   );
@@ -509,8 +636,9 @@ export function draftRecordAdditions(
   if (
     !offers ||
     !choice ||
-    !keysOf(choice, [...ADDITION_BOXES, 'goodsBack', 'invoice']) ||
+    !keysOf(choice, [...ADDITION_BOXES, 'orderedOn', 'goodsBack', 'invoice']) ||
     (ADDITION_BOXES.every((box) => choice[box] === undefined) &&
+      choice.orderedOn === undefined &&
       choice.goodsBack === undefined &&
       choice.invoice === undefined)
   )
@@ -533,6 +661,21 @@ export function draftRecordAdditions(
   // Before the cost link: each member repeats what is recorded before it.
   if (choice.partReturns)
     change.patches.push(...(partReturnMembers(authored, entityId) ?? []));
+  const { orderedOn } = choice;
+  if (orderedOn !== undefined) {
+    if (
+      !keysOf(orderedOn, ['recordType', 'expected']) ||
+      (orderedOn.expected !== undefined && orderedOn.expected !== true) ||
+      offers.orderedOn?.state !== 'offered' ||
+      !offers.orderedOn.choices.some(
+        (c) => c.recordType === orderedOn.recordType,
+      )
+    )
+      return null;
+    change.patches.push(
+      ...(orderedOnMembers(authored, entityId, orderedOn) ?? []),
+    );
+  }
   if (choice.recordCost) {
     const cost = costMembers(authored, entityId);
     if (typeof cost === 'string') return null;
@@ -608,8 +751,14 @@ export function savedRecordAdditions(
   const parts = members.find(
     (m) => m.kind === 'declareLineStock' && m.partReturns === true,
   );
+  const ordered = members.find(
+    (m) => m.kind === 'declareLineStock' && m.orderedOn !== undefined,
+  );
   const cost = members.find(
-    (m) => m.kind === 'declareLineStock' && m.partReturns !== true,
+    (m) =>
+      m.kind === 'declareLineStock' &&
+      m.partReturns !== true &&
+      m.orderedOn === undefined,
   );
   const back = members.find(
     (m) => m.kind === 'declareDocumentGeneration' && m.target.kind === 'credit',
@@ -651,17 +800,25 @@ export function savedRecordAdditions(
         ? cost.recordType
         : parts?.kind === 'declareLineStock'
           ? parts.recordType
-          : bill?.kind === 'declareDocumentGeneration'
-            ? bill.source
-            : back?.kind === 'declareDocumentGeneration'
-              ? back.source
-              : undefined;
+          : ordered?.kind === 'declareLineStock'
+            ? ordered.recordType
+            : bill?.kind === 'declareDocumentGeneration'
+              ? bill.source
+              : back?.kind === 'declareDocumentGeneration'
+                ? back.source
+                : undefined;
   if (!entityId) return undefined;
   const boxes: RecordAdditions = {
     ...(time && { timeEntries: true as const }),
     ...(cost && { recordCost: true as const }),
     ...(parts && { partReturns: true as const }),
     ...(back && { returnCredit: true as const }),
+    ...(ordered?.kind === 'declareLineStock' && {
+      orderedOn: {
+        recordType: ordered.orderedOn!.recordType,
+        ...(ordered.orderedOn!.expected && { expected: true as const }),
+      },
+    }),
     ...(invoice && { invoice }),
   };
   const rebuilt = parseCustomizationPatch(

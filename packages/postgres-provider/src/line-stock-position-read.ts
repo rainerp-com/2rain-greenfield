@@ -76,21 +76,24 @@ const MAXIMUM_ROWS = 1000;
 const unavailable = (): never => {
   throw new Error('LINE_STOCK_FIGURES_UNAVAILABLE');
 };
-const queryOf = (entityId: string) =>
+export const queryOf = (entityId: string) =>
   `${entityId.replace(':entity.', ':query.')}_list`;
-const getOf = (entityId: string) =>
+export const getOf = (entityId: string) =>
   `${entityId.replace(':entity.', ':query.')}_get`;
-const fieldOf = (entityId: string, suffix: string) =>
+export const fieldOf = (entityId: string, suffix: string) =>
   `${entityId.replace(':entity.', ':field.')}_${suffix}`;
 
-function cell(row: SemanticRecordDto, fieldId: string): string | null {
+export function cell(row: SemanticRecordDto, fieldId: string): string | null {
   if (row.withheldFieldIds?.includes(fieldId) || !(fieldId in row.values))
     return unavailable();
   const value = row.values[fieldId];
   return value === null || value === undefined ? null : String(value);
 }
 /** A fact that is only words beside a figure: null when it is not readable. */
-const readable = (row: SemanticRecordDto, fieldId: string): string | null => {
+export const readable = (
+  row: SemanticRecordDto,
+  fieldId: string,
+): string | null => {
   const value = row.withheldFieldIds?.includes(fieldId)
     ? null
     : row.values[fieldId];

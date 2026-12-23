@@ -35,6 +35,19 @@ import {
   type LineStockFigures,
   type SlipStockFigures,
 } from '../../../packages/canonical-model/src/line-stock.js';
+import type {
+  OrderPurposes,
+  RecordSupply,
+} from '../../../packages/canonical-model/src/ordered-for.js';
+import {
+  count,
+  ORDER_FOR,
+  orderForValue,
+  purposeName,
+  purposeWords,
+  SUPPLY_COLUMNS,
+  supplyWords,
+} from './ordered-for.js';
 import {
   linePositionWords,
   returnCreditWords,
@@ -397,6 +410,8 @@ export interface DeclaredListRenderData {
    * column id. A column whose read is absent or withheld is not shown.
    */
   readonly charges?: Readonly<Record<string, ChargesSoFar>>;
+  /** TOTALS-SHOWN-1: the totals of the records this page shows. */
+  readonly totals?: ListTotals;
   /** MARK-SENT-1: absent on a type whose documents nobody sends. */
   readonly sending?: ListSending;
   readonly state: DeclaredListState;
@@ -505,6 +520,9 @@ export type SurfaceDataRenderState =
       /** REPAIR-EDGES-1: invoiced from this record; raised from which. */
       readonly invoiced?: RecordInvoiced;
       readonly raisedFrom?: RaisedFromRecords;
+      /** PART-FOR-JOB-1: ordered for this record; what this order is for. */
+      readonly supply?: RecordSupply;
+      readonly purposes?: OrderPurposes;
       /** COST-MANY-1: figures of the cost-collecting records linked here. */
       readonly linkedFigures?: LinkedFigures;
       /** BOOKED-STOCK-1: what bookings hold of the stock shown here. */
@@ -1467,11 +1485,17 @@ function renderDataGrid(context: SurfaceComponentContext): string {
       sent.records,
       data.declaredList.charges ?? {},
     );
+    const totalled = withListTotals(
+      charged.list,
+      charged.records,
+      data.declaredList.totals,
+    );
     return slotPanel(
       context,
-      `${feedbackHtml(context.feedback)}${renderDeclaredList({
+      `${feedbackHtml(context.feedback)}${totalled.note}${renderDeclaredList({
         base: declaredListBase(context),
-        chargeRefusal: charged.refusal,
+        chargeRefusal: (record, column) =>
+          charged.refusal(record, column) ?? totalled.missing(record, column),
         chargeSplit: charged.split,
         ...(data.result.listCoverage.totalCount === 0 && {
           unfilteredHref: unfilteredListHref(context),
@@ -1483,7 +1507,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
             ? (binding.query.exportMaximumResultCount ?? null)
             : null,
         createLink: listCreateLink(context),
-        list: charged.list,
+        list: totalled.list,
         ...(context.surface.presentation
           ? { presentation: context.surface.presentation }
           : {}),
@@ -1498,7 +1522,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
         progressWithheld: data.declaredList.progressWithheld ?? null,
         supplyWithheld: data.declaredList.supplyWithheld ?? null,
         recordLabel,
-        records: charged.records,
+        records: totalled.records,
         // The row's record page, at the section its action names -- only a
         // section the page's composition declares (the validator refuses any
         // other), so a link never promises a place the page does not have.
@@ -2852,6 +2876,9 @@ function recordAdditionTerms(
   const picked = offers.invoice.choices.find(
     (c) => c.amount === invoice?.amount && c.customer === invoice.customer,
   );
+  const ordered = offers.orderedOn?.choices.find(
+    (c) => c.recordType === additions.orderedOn?.recordType,
+  );
   return (
     (additions.timeEntries
       ? timeEntryTerms(offers.label) +
@@ -2871,6 +2898,10 @@ function recordAdditionTerms(
     (additions.returnCredit
       ? `<p><strong>${escapeHtml(RETURN_CREDIT_LABEL)}.</strong> ${escapeHtml(RETURN_CREDIT_SENTENCE)}</p>` +
         `<p>It works for goods of ${type} that came back before this goes live too. Credits entered by hand are counted; read the draft before you issue it.</p>`
+      : '') +
+    (ordered
+      ? `<p><strong>What it is short of can be ordered for it.</strong> ${escapeHtml(ordered.sentence)}</p>` +
+        `<p>Each line of <strong>${escapeHtml(ordered.label)}</strong> gains an optional link “For ${escapeHtml(offers.label)}”, and each record of it an optional date, Expected on. What was ordered before this goes live is for nobody.</p>`
       : '') +
     (invoice && picked
       ? customerInvoiceTerms({
@@ -2905,6 +2936,7 @@ function recordAdditionForm(
     recordCost: cost,
     partReturns: parts,
     returnCredit: credit,
+    orderedOn: order,
     invoice: bill,
     goodsBack: goods,
   } = offers;
@@ -2914,6 +2946,7 @@ function recordAdditionForm(
     bill,
     ...(parts ? [parts] : []),
     ...(credit ? [credit] : []),
+    ...(order ? [order] : []),
   ];
   const box = (
     offer: RecordAdditionOffers['timeEntries'],
@@ -2941,6 +2974,7 @@ function recordAdditionForm(
     ...(credit?.state === 'present'
       ? ['a drafted credit for billed goods that came back']
       : []),
+    ...(order?.state === 'present' ? ['ordering for its lines'] : []),
     ...(bill.state === 'present' ? ['billing of its lines'] : []),
     ...(goods?.state === 'present' ? ['goods that can go back'] : []),
   ];
@@ -2980,6 +3014,18 @@ function recordAdditionForm(
           given?.returnCredit === true,
         )
       : '') +
+    (order?.state === 'offered'
+      ? '<label>Order what its lines are short of on<select name="previewAddOrderedOn"><option value="">Not now</option>' +
+        order.choices
+          .map(
+            (c) =>
+              `<option value="${escapeHtml(c.recordType)}"${c.recordType === given?.orderedOn?.recordType ? ' selected' : ''}>${escapeHtml(c.label)}</option>`,
+          )
+          .join('') +
+        '</select></label>'
+      : order?.state === 'unavailable'
+        ? `<p data-addition-unavailable><strong>Order what its lines are short of:</strong> not possible. ${escapeHtml(order.why ?? '')}</p>`
+        : '') +
     (bill.state === 'offered'
       ? `<details class="draft-more"${invoice ? ' open' : ''}><summary>Customer invoice for its lines</summary>` +
         '<p>Fill in all three fields to bill each unbilled line at its full amount. Leave all three blank to skip invoicing.</p>' +
@@ -3087,6 +3133,7 @@ function recordAdditionControls(
       previewAddCost: additions.recordCost && 'yes',
       previewAddPartReturns: additions.partReturns && 'yes',
       previewAddReturnCredit: additions.returnCredit && 'yes',
+      previewAddOrderedOn: additions.orderedOn?.recordType,
       previewAddGoodsBack: additions.goodsBack?.label,
       previewAddGoodsAgain: additions.goodsBack?.againLabel,
       previewAddBill: invoice?.label,
@@ -5178,6 +5225,84 @@ export function renderRaisedFrom(context: SurfaceComponentContext): string {
   return `<section class="panel" data-raised-from><h2>Raised from</h2><ul>${items.join('')}</ul>${raised.more ? `<p>And ${String(raised.more)} more.</p>` : ''}</section>`;
 }
 
+/** PART-FOR-JOB-1: what was ordered for this record's lines, what is here for
+ * them, and the way to order the rest. */
+export function renderSupply(context: SurfaceComponentContext): string {
+  const data = context.data?.status === 'READY' ? context.data : undefined;
+  const supply = data?.supply;
+  const record = data?.composition?.record ?? data?.records[0];
+  const words = supply && supplyWords(supply);
+  if (!supply || !words || !record) return '';
+  const page = recordPageOf(context, supply.orderEntityId);
+  const rows = words.rows.map(
+    ({ line, order, cells }) =>
+      `<tr role="row"><th scope="row" role="rowheader">${escapeHtml(line)}</th><td role="cell" data-column-label="Order">${order && page ? `<a href="${escapeHtml(surfaceHref(page, order.recordId, false, context))}">${escapeHtml(order.name)}</a>` : escapeHtml(order?.name ?? '')}</td>${cells.map((cell, k) => `<td role="cell" data-column-label="${SUPPLY_COLUMNS[k + 2]!}">${escapeHtml(cell)}</td>`).join('')}</tr>`,
+  );
+  const form = supply.offered
+    ? context.surfaces?.find(
+        (surface) =>
+          surface.lifecycle === 'active' &&
+          surface.surfaceRole === 'form' &&
+          surface.documentEditor &&
+          surfaceSourceEntityId(context.view, surface) === supply.orderEntityId,
+      )
+    : undefined;
+  const link = (recordId: string | undefined, label: string) =>
+    `<a class="secondary-action" href="${escapeHtml(`${surfaceHref(form!, recordId, false, context)}&${ORDER_FOR}=${encodeURIComponent(orderForValue(record))}`)}">${escapeHtml(label)}</a>`;
+  const drafts = supply.status === 'ready' ? supply.drafts : [];
+  // A hold is let go on its own page, by the Release that is there already.
+  const holdPage = recordPageOf(
+    context,
+    `${supply.orderEntityId.split(':')[0]!}:entity.reservation`,
+  );
+  const letGo =
+    holdPage && supply.status !== 'withheld'
+      ? supply.lines
+          .flatMap((line) =>
+            line.letGo.map(
+              (hold) =>
+                `<a class="secondary-action" data-let-go href="${escapeHtml(surfaceHref(holdPage, hold.recordId, false, context))}">${escapeHtml(`Let go: line ${String(line.lineNumber)}, ${count(line, hold.quantity)}`)}</a>`,
+            ),
+          )
+          .join(' ')
+      : '';
+  return `<section class="panel" data-ordered-for="${supply.status}"><h2>Ordered for this record</h2>${
+    rows.length
+      ? `<div class="data-table-wrap"><table class="review-pairs" role="table"><thead role="rowgroup"><tr role="row">${SUPPLY_COLUMNS.map((column) => `<th scope="col" role="columnheader">${column}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows.join('')}</tbody></table></div>`
+      : ''
+  }${words.notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('')}${letGo ? `<p>${letGo}</p>` : ''}${
+    form
+      ? `<p>${link(undefined, 'Order for this')}</p>${drafts.length ? `<p>Or add it to an order that is still a draft: ${drafts.map((draft) => link(draft.recordId, draft.name)).join(' ')}</p>` : ''}`
+      : ''
+  }</section>`;
+}
+
+/** PART-FOR-JOB-1: which record each line of this order is bought for. */
+export function renderPurposes(context: SurfaceComponentContext): string {
+  const purposes =
+    context.data?.status === 'READY' ? context.data.purposes : undefined;
+  if (!purposes || (purposes.status === 'ready' && !purposes.lines.length))
+    return '';
+  const body =
+    purposes.status === 'withheld'
+      ? '<p>Not shown to you.</p>'
+      : `<ul>${purposes.lines
+          .map((line) => {
+            const page =
+              line.record && recordPageOf(context, line.record.entityId);
+            const name =
+              line.record &&
+              `${line.record.name}, line ${String(line.record.lineNumber)}`;
+            return `<li>${escapeHtml(purposeName(line))}: ${
+              name
+                ? `for ${page ? `<a href="${escapeHtml(surfaceHref(page, line.record!.recordId, false, context))}">${escapeHtml(name)}</a>` : escapeHtml(name)}. `
+                : ''
+            }${escapeHtml(purposeWords(line))}</li>`;
+          })
+          .join('')}</ul>`;
+  return `<section class="panel" data-order-purposes="${purposes.status}"><h2>What these lines are for</h2>${body}</section>`;
+}
+
 /** SUPPLIER-CREDIT-1: billed goods that went back and wait for a credit. */
 export function renderCreditsWaiting(context: SurfaceComponentContext): string {
   const waiting =
@@ -5738,6 +5863,8 @@ function renderSections(context: SurfaceComponentContext): string {
           context.data.composition?.returnCredits,
         ) +
         renderReturnCredit(context) +
+        renderSupply(context) +
+        renderPurposes(context) +
         renderSlipPosition(context.data.slipPosition) +
         renderChargeSources(context.data.chargeSources) +
         renderRecordInquirySection(context.data.inquirySection) +
@@ -7648,6 +7775,80 @@ export function withRunningCharges(
   };
 }
 
+/** TOTALS-SHOWN-1: a list page's totals, by record and by total. */
+export interface ListTotals {
+  /** Totals the viewer may see on no row: their columns are left out. */
+  readonly hidden: ReadonlySet<string>;
+  readonly rows: ReadonlyMap<
+    string,
+    Readonly<Record<string, string | { readonly missing: string }>>
+  >;
+}
+
+/**
+ * The List with each row's totals beside its values. A column nobody of this
+ * viewer's rights sees is left out and named in one line, as a figure is
+ * never shown as zero because it may not be read.
+ */
+export function withListTotals(
+  list: SurfaceList,
+  records: readonly SemanticRecordDto[],
+  totals: ListTotals | undefined,
+): {
+  readonly list: SurfaceList;
+  readonly records: readonly SemanticRecordDto[];
+  readonly missing: (
+    record: SemanticRecordDto,
+    column: DeclaredListColumn,
+  ) => string | null;
+  readonly note: string;
+} {
+  const shown = list.columns.filter((column) => column.total);
+  if (!shown.length) return { list, records, missing: () => null, note: '' };
+  const left = shown.filter((c) => totals?.hidden.has(c.field) ?? true);
+  const gone = new Set(left.map((column) => column.columnId));
+  const cell = (recordId: string, field: string) =>
+    totals?.rows.get(recordId)?.[field];
+  return {
+    list: gone.size
+      ? {
+          ...list,
+          columns: list.columns.filter((c) => !gone.has(c.columnId)),
+          views: list.views.map((view) =>
+            view.layout
+              ? {
+                  ...view,
+                  layout: {
+                    ...view.layout,
+                    columns: view.layout.columns.filter((id) => !gone.has(id)),
+                  },
+                }
+              : view,
+          ),
+        }
+      : list,
+    records: records.map((record) => {
+      const texts = Object.fromEntries(
+        shown.flatMap(({ field }) => {
+          const text = cell(record.recordId, field);
+          return typeof text === 'string' ? [[field, text]] : [];
+        }),
+      );
+      return {
+        ...record,
+        displayValues: { ...(record.displayValues ?? {}), ...texts },
+      };
+    }),
+    missing: (record, column) => {
+      const text = column.total && cell(record.recordId, column.field);
+      return typeof text === 'object' ? text.missing : null;
+    },
+    note: left.length
+      ? `<p class="muted" data-list-totals-hidden>${escapeHtml(`${left.map((c) => c.label).join(', ')}: ${NAME_NOT_SHOWN}.`)}</p>`
+      : '',
+  };
+}
+
 export interface DeclaredListRenderInput {
   readonly base: URLSearchParams;
   /** MARK-SENT-1: the "Issued, not sent" filter, on a type we send. */
@@ -8016,7 +8217,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   // and the List's declared sums, totals, progress and supply figures.
   const numeric = numericListFields(list);
   const kind = (column: (typeof columns)[number]) =>
-    column.format === 'money' || numeric.has(column.field)
+    column.format === 'money' || column.total || numeric.has(column.field)
       ? ' data-cell-kind="number"'
       : '';
   // UI-CUSTOM-1: declared tones (the release's own first), column sizing

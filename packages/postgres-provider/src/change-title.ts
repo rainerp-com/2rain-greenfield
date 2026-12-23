@@ -66,6 +66,9 @@ function memberTitle(change: Record<string, unknown>): string | undefined {
     const plan = text((change.ratePlan as { id?: unknown } | undefined)?.id);
     return plan ? plan + ': new price rule' : undefined;
   }
+  // PART-FOR-JOB-1: the payload names IDs only, so the title says what it does.
+  if (kind === 'declareLineStock' && change.orderedOn)
+    return 'Order what a record is short of: added';
   // LINKED-STEP-MOVE-2: taking a linked step off is titled as a removal.
   if (kind === 'addLinkedStep') {
     const action = text(change.action);

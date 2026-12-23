@@ -84,6 +84,12 @@ import {
   unitsDecimal,
 } from '../../canonical-model/src/line-stock.js';
 import { supplyRefusalSentence } from '../../runtime/src/refusal-sentences.js';
+import {
+  costedTwice,
+  costedTwiceWords,
+  type CostedTwice,
+} from './ordered-for-cost.js';
+import { readRecordLabels } from './record-labels.js';
 import { serviceUseFence } from './service-use-fence.js';
 import {
   editsSinceClaim,
@@ -172,7 +178,7 @@ export function creditLineRefusal(error: unknown): string | undefined {
     const [currency = '', left = '', taken = ''] = (detail ?? '').split(' ');
     return `The invoice has credits that already take back lines of it: only ${currency} ${left} of what it billed is left to credit, and this would use ${taken}. Use less, use the credit on another invoice, or refund it.`;
   }
-  // BILL-TAKEN-1: the same, by quantity (0260).
+  // BILL-TAKEN-1: the same, by quantity (0261).
   if (key === 'creditOverQuantity') {
     const [left = '', taken = ''] = (detail ?? '').split(' ');
     return `Only ${left} of what an invoice line was billed for is left to credit, and this credit takes back ${taken} of it. Lower the quantity, or void an earlier credit first.`;
@@ -208,7 +214,7 @@ const INVOICE_CREDITED =
 /** CREDIT-PART-1: said at every line credit's review. */
 const CREDIT_KEEPS_BILLED =
   'The credited lines stay billed: the same work or goods cannot be billed again from their source unless the invoice itself is voided.';
-/** BILL-TAKEN-1: one credit line on what was billed by what was taken (0260). */
+/** BILL-TAKEN-1: one credit line on what was billed by what was taken (0261). */
 export interface CreditedClaim {
   /** The bill line it takes something back of. */
   readonly line: string;
@@ -1907,6 +1913,62 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     return [...found.values()];
   }
 
+  /** PART-FOR-JOB-1: a line whose goods cost its record at their take. */
+  async #costedTwice(
+    client: PoolClient,
+    view: IssueReviewRequest['view'],
+    { item }: OpenItemIssueBinding,
+    company: string,
+    recordId: string,
+  ): Promise<CostedTwice | null> {
+    const cost = item.posting?.counterRole.costObjectLink;
+    if (!cost || !item.lines) return null;
+    // BATCH-260: only a supplier's bill brings a cost to a record. What a
+    // customer is billed or credited is no cost of it, and a supplier's credit
+    // takes one away, also one that came twice.
+    if (item.direction !== 'payable' || item.side !== 'debit') return null;
+    const bill = {
+      recordId,
+      company,
+      parentRelationId: item.lines.relationId,
+      costRelationId: cost,
+    };
+    return withModuleRuntimeRole(client, () =>
+      costedTwice(client, this.#storage.target, view, bill),
+    );
+  }
+
+  /** The same before the yes, naming what this person may read. */
+  async #refuseCostedTwice(
+    { view, context }: IssueReviewRequest,
+    binding: OpenItemIssueBinding,
+    company: string,
+    recordId: string,
+  ): Promise<void> {
+    const twice = await withTrustedRequestTransaction(
+      this.context.pool,
+      context,
+      (client) => this.#costedTwice(client, view, binding, company, recordId),
+    );
+    if (!twice) return;
+    const name = async (of: CostedTwice['order']) =>
+      (
+        await readRecordLabels(
+          this.context.queryGateway,
+          view,
+          of.entityId,
+          [of.recordId],
+          company,
+        )
+      ).get(of.recordId)!;
+    refused(
+      costedTwiceWords(twice, {
+        record: await name(twice.record),
+        order: await name(twice.order),
+      }),
+    );
+  }
+
   async #reviewVisibleDraft(
     request: IssueReviewRequest,
   ): Promise<OperationReview | undefined> {
@@ -1977,6 +2039,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       applicationId: reviewedSource.applicationId,
       sourceRevision: reviewedSource.sourceRevision,
     };
+    await this.#refuseCostedTwice(request, binding, company, recordId);
     const item = this.#storage.item(binding.item);
     const credits = binding.item.credits;
     let counted:
@@ -2847,6 +2910,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         prepared.arguments.lineSetDigest,
       );
     });
+    const twice = await this.#costedTwice(
+      client,
+      request.view,
+      binding,
+      prepared.company,
+      prepared.recordId,
+    );
+    if (twice) return refused(costedTwiceWords(twice));
     if (!tax && units(prepared.arguments.total, scale) !== header.total)
       return refused('openItem.totalChanged');
     // TAX-2: assessed after the line-set check and before the counter, as

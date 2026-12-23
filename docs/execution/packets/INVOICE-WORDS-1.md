@@ -2,7 +2,7 @@
 
 Status: IN PROGRESS (review round 3, part 1 done; the join with RETURN-CREDIT-1 is next)
 CI tier: pending full
-Branch `packet/INVOICE-WORDS-1`; it holds RETURN-CREDIT-1 ad7705d38, and with it BILL-TAKEN-1 and packet/BATCH-260 up to 3fff3a164 and ac019821d (not its later PART-FOR-JOB-1 and TOTALS-SHOWN-1). Money: Critical (Issue's fence); no amount changes. **No migration, permission, role or grant of its own.** Surface reader rung 177, above every family there (174 to 176 are RETURN-CREDIT-1's); shards 271 and 272, provisional.
+Branch `packet/INVOICE-WORDS-1`; it holds RETURN-CREDIT-1 e1a45e308, and with it BILL-TAKEN-1 and packet/BATCH-260 84079231a (PART-FOR-JOB-1 and TOTALS-SHOWN-1 included); RETURN-CREDIT-1's round 4 is not in it. Money: Critical (Issue's fence); no amount changes. **No migration, permission, role or grant of its own.** Surface reader rung 179, above every family there (176 to 178 are RETURN-CREDIT-1's); shards 271 and 272, provisional.
 
 ## What existed, what was missing, what this builds
 - Existed: a drafted line carried text only from a declared `copy`, which neither the Customize form nor the AI drafter could declare; Bill time and rated charges wrote their own. Issue compared only the line's revision, so any edit was refused, by its key alone.
@@ -62,12 +62,12 @@ Branch `packet/INVOICE-WORDS-1`; it holds RETURN-CREDIT-1 ad7705d38, and with it
 - **Not run:** hosted CI, the full matrix. Round 2's gates (20 files, 104 tests, 0 failed at 8555b7f45; unit part 1 whole, 1,163) are in this file's history.
 
 ## The join (review round 3, part 2)
-- **Migration:** this branch's copy `0255_supplied_quantity_claims.sql` is deleted; RETURN-CREDIT-1's 0260 is the one. Database snapshots are RETURN-CREDIT-1's, unchanged.
+- **Migration:** this branch's copy `0255_supplied_quantity_claims.sql` is deleted; RETURN-CREDIT-1's 0261 is the one. Database snapshots are RETURN-CREDIT-1's, unchanged.
 - **Which refusal speaks at Issue** (`#suppliedFence`, `LINE_REFUSAL_ORDER`): all lines are looked at first. What a person did to the invoice (a value edited, a line taken off, the customer) comes first; then a stage that is not billed, for Collect too, named with the way back, to who may read such records; then a source that moved. Booking cursors are compared last, because a refused one can end the transaction. BILL-LINES-STAGE-1's words about the stage and the cancellation follow the sentence; a stage is said once, by the words that name the record. The assistant says the same sentence.
 - `asDrafted` gets the real `suppliedClaims`: a line with corrected words still stands on its draft for Cancel, the unbilled list and Issue.
 - **A merge against a press**, on two connections and in both orders, both waiting for the customer: no circle; the press drafts, the merge asks to be looked at again (`merge-owed`). `lineBillingMember` takes `{ total, states, words }`; `draftLineBilling` the stages, then the words.
 - Two controls re-pointed at moved text: `bls-refusal-reason-hidden`, `taken-line-total-listed`; `bill-stages`' test of a line taken off by hand expects this packet's sentence, as BATCH-260-NOTES rules.
-- **For the integrator:** a write that raises a billed line's revision without a change document (a refresh of stored totals) makes Issue refuse corrected words, and costs typed ones, quoted, where the button names nothing. READ the reader list again after the next join: 169 is gone, 177 may be taken.
+- **For the integrator:** a write that raises a billed line's revision without a change document (a refresh of stored totals) makes Issue refuse corrected words, and costs typed ones, quoted, where the button names nothing. READ the reader list again after the next join: 169 is gone, 179 was promised to SERVICE-DUE-1.
 
 ## Test it yourself
 1. In Customize, "Bill lines on an invoice": choose an order type and leave "Words on the invoice line" as filled in. Read the preview, approve, go live.
