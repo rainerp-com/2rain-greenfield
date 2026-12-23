@@ -5,7 +5,7 @@
     {
       "name": "ship-books-line-order",
       "claim": "Split the single residual cent by stable line identity when remainders tie.",
-      "file": "db/migrations/0248_stock_cost_additions.sql",
+      "file": "db/migrations/0256_stock_cost_additions.sql",
       "original": "ORDER BY eligible DESC,remainder_n DESC,source_line_id)",
       "replacement": "ORDER BY eligible DESC,remainder_n DESC,source_line_id DESC)",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "ship-books-half-up",
       "claim": "Round a half-cent shipment up once.",
-      "file": "db/migrations/0248_stock_cost_additions.sql",
+      "file": "db/migrations/0256_stock_cost_additions.sql",
       "original": "div(2*sum(remainder_n) OVER (PARTITION BY bucket)+divisor,2*divisor)",
       "replacement": "div(2*sum(remainder_n) OVER (PARTITION BY bucket),2*divisor)",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "ship-books-final-cent",
       "claim": "The final shipment relieves all remaining cents across its lines.",
-      "file": "db/migrations/0248_stock_cost_additions.sql",
+      "file": "db/migrations/0256_stock_cost_additions.sql",
       "original": "-base_minor-CASE WHEN rank<=residual THEN 1 ELSE 0 END",
       "replacement": "-base_minor-CASE WHEN bucket IS NULL AND rank<=residual THEN 1 ELSE 0 END",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "ship-books-quantity",
       "claim": "Refuse even the smallest extra unit beyond funded stock.",
-      "file": "db/migrations/0248_stock_cost_additions.sql",
+      "file": "db/migrations/0256_stock_cost_additions.sql",
       "original": "b.capacity>=0 AND d.needed<=b.available",
       "replacement": "b.capacity>=0",
       "test": {

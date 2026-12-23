@@ -7,7 +7,7 @@
  * saved form and the scripted AI drafter give the same member.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { globSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   normalizeApplicationPackage,
@@ -341,7 +341,7 @@ test('the review shows every line to the cent and the cost of one unit before an
 
 test('every refusal of the ledger is a sentence', () => {
   const sql = readFileSync(
-    'db/migrations/0248_stock_cost_additions.sql',
+    'db/migrations/0256_stock_cost_additions.sql',
     'utf8',
   );
   const codes = new Set(
@@ -362,4 +362,56 @@ test('every refusal of the ledger is a sentence', () => {
     stockCostSentence('stockCost.beforeCost: 2026-06-05 ')!,
     /^The cost added to these goods counts from 2026-06-05\./u,
   );
+});
+
+/** The lines of the last live body that are gone, each read: the same rule stands there again, with the added cents. */
+const GONE = {
+  ledger_claimed_origins: [],
+  stock_book_merge: [
+    "OR (SELECT (coalesce(sum(k.minor_delta),0),coalesce(sum(m.quantity_delta) FILTER (WHERE m.disposition='complete'),0))=(0,0)",
+  ],
+  stock_books_send_back: [
+    'plan jsonb; legs jsonb; prov jsonb; total bigint; ids uuid[]; entry uuid; digest text; claim uuid; BEGIN',
+    'IF NOT taking AND EXISTS (SELECT FROM platform.inventory_movement_facts m LEFT JOIN platform.inventory_cost_components k',
+    'GROUP BY m.item_id HAVING sum(m.quantity_delta)<0 OR sum(k.minor_delta)<0',
+    'OR (sum(m.quantity_delta)=0 AND sum(k.minor_delta)<>0))',
+    "THEN RAISE EXCEPTION 'stockAccounting.returnValue'; END IF",
+  ],
+  stock_ship_relief: [
+    "sum(m.quantity_delta) FILTER (WHERE m.disposition<>'quantityOnly') OVER book_order AS running_q,",
+    'sum(k.minor_delta) OVER book_order AS running_minor',
+    'WINDOW book_order AS (PARTITION BY m.item_id ORDER BY m.effective_at,m.recorded_at,',
+    `(CASE WHEN m.effect='receipt' THEN 'goodsReceipt' WHEN m.effect IN ('issue','return','receive','mergeOut','mergeIn') THEN 'documentStock' ELSE m.effect END) COLLATE "C",`,
+    `(CASE WHEN m.effect IN ('issue','return','receive','mergeOut','mergeIn') THEN m.transaction_id ELSE m.source_record_id END),m.source_line_id,m.effect COLLATE "C",m.movement_id)`,
+    'count(*)=count(DISTINCT movement_id) AND count(DISTINCT currency)=1',
+  ],
+};
+
+test('a function stated again for the added cents keeps every clause of its last live body', () => {
+  const files = globSync('db/migrations/*.sql').sort();
+  const mine = files.find((f) => f.endsWith('_stock_cost_additions.sql'))!;
+  const bodies = (file: string) =>
+    [
+      ...readFileSync(file, 'utf8').matchAll(
+        /CREATE (OR REPLACE )?(?:FUNCTION|VIEW)\s+north_star_internal\.(\w+)[\s\S]*?(?:AS (\$\w*\$)[\s\S]*?\3|\bAS\b[\s\S]*?;)/gu,
+      ),
+    ].map((m) => ({ again: !!m[1], name: m[2]!, body: m[0] }));
+  const lines = (body: string) =>
+    body
+      .split('\n')
+      .slice(1)
+      .map((line) => line.replace(/\s+/gu, ' ').replace(/;$/u, '').trim())
+      .filter(Boolean);
+  const earlier = files.slice(0, files.indexOf(mine)).flatMap(bodies);
+  const gone = Object.fromEntries(
+    bodies(mine)
+      .filter(({ again }) => again)
+      .map(({ name, body }) => {
+        const live = earlier.filter((one) => one.name === name).at(-1);
+        assert.ok(live, `${name} replaces nothing`);
+        const now = new Set(lines(body));
+        return [name, lines(live.body).filter((line) => !now.has(line))];
+      }),
+  );
+  assert.deepEqual(gone, GONE);
 });

@@ -48,7 +48,8 @@ interface Plan {
   readonly scale: number;
   readonly amount: string;
   readonly date: string;
-  readonly stocked: string;
+  /** Absent on an undo when this person may not read what items cost. */
+  readonly stocked?: string;
   /** The journal line of the bill the cost comes from. */
   readonly line: number;
   readonly account: string;
@@ -76,6 +77,7 @@ interface Answer {
     readonly left: string;
   })[];
   readonly receipts?: readonly Received[];
+  readonly partlyBack?: boolean;
   readonly words?: Readonly<
     Record<string, { item: string | null; document: string | null }>
   >;
@@ -175,13 +177,14 @@ export function additionTable(answer: Answer, plan: Plan) {
 }
 
 export function additionSummary(plan: Plan, charge: Charge): string {
-  const gone = BigInt(plan.amount) - BigInt(plan.stocked);
+  const stocked = plan.stocked ?? '0';
+  const gone = BigInt(plan.amount) - BigInt(stocked);
   const at = (minor: string | bigint) =>
     money(plan.currency, String(minor), plan.scale);
   const jobs = plan.gone.filter((g) => g.record !== null && g.amount !== '0');
   return (
     `${at(plan.amount)} moves out of ${chargeWords(charge)} on ${plan.date}: ` +
-    `${at(plan.stocked)} into stock and ${at(gone)} into cost of sales, for goods already gone.` +
+    `${at(stocked)} into stock and ${at(gone)} into cost of sales, for goods already gone.` +
     (jobs.length
       ? ` ${at(jobs.reduce((sum, g) => sum + BigInt(g.amount), 0n))} of that counts on the records the goods were taken for.`
       : '')
@@ -308,6 +311,9 @@ export function stockCostTaskInputReview(pool: Pool) {
           (receipts.length > LISTED
             ? ` The newest ${String(LISTED)} received lines are listed.`
             : '') +
+          (answer.partlyBack
+            ? ' Arrivals of which goods went back to the supplier are not listed.'
+            : '') +
           (receipts.length
             ? ''
             : ' No received goods with a cost in the books are here for you to choose.'),
@@ -382,13 +388,16 @@ export function stockCostTaskInputReview(pool: Pool) {
       };
       const amount = money(plan.currency, plan.amount, plan.scale);
       if (bound.act === 'undo') {
-        const gone = BigInt(plan.amount) - BigInt(plan.stocked);
         show('addition', `${amount} of ${plan.date}`);
         return {
           kind: 'reviewed',
           inputs: bind,
           shown,
-          notice: `${money(plan.currency, plan.stocked, plan.scale)} leaves stock and ${money(plan.currency, String(gone), plan.scale)} leaves cost of sales again, on ${plan.date}. The whole ${amount} goes back to the account the bill charged.`,
+          notice: `${
+            plan.stocked === undefined
+              ? `The cost leaves stock and cost of sales again as it went in, on ${plan.date}`
+              : `${money(plan.currency, plan.stocked, plan.scale)} leaves stock and ${money(plan.currency, String(BigInt(plan.amount) - BigInt(plan.stocked)), plan.scale)} leaves cost of sales again, on ${plan.date}`
+          }. The whole ${amount} goes back to the charge it came from.`,
         };
       }
       const charge = answer.sources?.find((s) => s.line === plan.line) ?? {

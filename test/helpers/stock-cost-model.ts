@@ -22,26 +22,42 @@ export interface ModelSlip {
   back: bigint;
   backCents: bigint;
 }
-type Event =
-  | { readonly kind: 'in'; readonly quantity: bigint; readonly line: string }
+export interface ModelLine {
+  readonly id: string;
+  readonly quantity: bigint;
+  readonly unitCost: bigint;
+  readonly cents: bigint;
+  /** What went back to the supplier, or all of it when the arrival is void. */
+  sent: bigint;
+  sentCents: bigint;
+}
+type Event = { readonly day: string } & (
+  | { readonly kind: 'in'; readonly line: ModelLine }
   | { readonly kind: 'out'; readonly slip: ModelSlip }
-  | { readonly kind: 'back'; readonly slip: ModelSlip; readonly part: bigint };
+  | { readonly kind: 'back'; readonly slip: ModelSlip; readonly part: bigint }
+  | { readonly kind: 'sent'; readonly line: ModelLine; readonly part: bigint }
+);
 
 export class ModelItem {
   onHand = 0n;
   cents = 0n;
   readonly events: Event[] = [];
-  readonly slips: ModelSlip[] = [];
 
-  /** `unitCost` in ten-thousandths of a dollar; returns the cents booked. */
-  receive(line: string, quantity: bigint, unitCost: bigint): bigint {
+  /** `unitCost` in ten-thousandths of a dollar. */
+  receive(
+    id: string,
+    quantity: bigint,
+    unitCost: bigint,
+    day: string,
+  ): ModelLine {
     const cents = halfUp([quantity * unitCost, 100n]);
+    const line = { id, quantity, unitCost, cents, sent: 0n, sentCents: 0n };
     this.onHand += quantity;
     this.cents += cents;
-    this.events.push({ kind: 'in', quantity, line });
-    return cents;
+    this.events.push({ kind: 'in', line, day });
+    return line;
   }
-  take(quantity: bigint): ModelSlip {
+  take(quantity: bigint, day: string): ModelSlip {
     const cents =
       quantity === this.onHand
         ? this.cents
@@ -49,53 +65,80 @@ export class ModelItem {
     const slip = { quantity, cents, back: 0n, backCents: 0n };
     this.onHand -= quantity;
     this.cents -= cents;
-    this.slips.push(slip);
-    this.events.push({ kind: 'out', slip });
+    this.events.push({ kind: 'out', slip, day });
     return slip;
   }
-  putBack(slip: ModelSlip, part: bigint): bigint {
+  putBack(slip: ModelSlip, part: bigint, day: string): bigint {
     const due = halfUp([slip.cents * (slip.back + part), slip.quantity]);
     const cents = due - slip.backCents;
     slip.back += part;
     slip.backCents = due;
     this.onHand += part;
     this.cents += cents;
-    this.events.push({ kind: 'back', slip, part });
+    this.events.push({ kind: 'back', slip, part, day });
     return cents;
   }
-  /** The cents of `share`, added to `line` now, that are still in stock. */
+  /** Goods of one arrival leave at its own cents: what stays of it is its quantity at its cost, rounded once. */
+  leaving(line: ModelLine, part: bigint): bigint {
+    const stays = line.quantity - line.sent - part;
+    return line.cents - line.sentCents - halfUp([stays * line.unitCost, 100n]);
+  }
+  /** Whether the rest could be stated: never less than nothing, and nothing on no goods. */
+  sound(units: bigint, cents: bigint): boolean {
+    return units > 0n ? cents >= 0n : units === 0n && cents === 0n;
+  }
+  send(line: ModelLine, part: bigint, day: string): bigint {
+    const cents = this.leaving(line, part);
+    line.sent += part;
+    line.sentCents += cents;
+    this.onHand -= part;
+    this.cents -= cents;
+    this.events.push({ kind: 'sent', line, part, day });
+    return cents;
+  }
+  /** Goods taken since this place in the book that are not all back. */
+  outSince(place: number): boolean {
+    return this.events
+      .slice(place)
+      .some((e) => e.kind === 'out' && e.slip.back < e.slip.quantity);
+  }
+  /**
+   * The cents of `share`, added to `line` now, that are still in stock. Each
+   * unit in stock carries alike; a unit taken carries its part out and brings
+   * it back; goods sent to the supplier carry nothing, and when nothing is
+   * left in stock the rest belongs to the units that are out.
+   */
   staying(line: string, share: bigint): bigint {
     let held = 0n;
     let stays: Fraction = [0n, 1n];
-    let seen = false;
-    const gone = new Map<
-      ModelSlip,
-      { took: Fraction; back: bigint; restored: Fraction }
-    >();
-    for (const event of this.events)
+    const out = new Map<ModelSlip, { units: bigint; carries: Fraction }>();
+    const minus = (a: Fraction, b: Fraction) => plus(a, [-b[0], b[1]]);
+    for (const event of this.events) {
       if (event.kind === 'in') {
-        held += event.quantity;
-        if (event.line === line) {
-          stays = [share, 1n];
-          seen = true;
-        }
+        held += event.line.quantity;
+        if (event.line.id === line) stays = [share, 1n];
       } else if (event.kind === 'out') {
-        if (seen) {
-          const took = times(stays, event.slip.quantity, held);
-          stays = plus(stays, [-took[0], took[1]]);
-          gone.set(event.slip, { took, back: 0n, restored: [0n, 1n] });
-        }
-        held -= event.slip.quantity;
-      } else {
-        const of = gone.get(event.slip);
-        if (of) {
-          of.back += event.part;
-          const due = times(of.took, of.back, event.slip.quantity);
-          stays = plus(stays, plus(due, [-of.restored[0], of.restored[1]]));
-          of.restored = due;
-        }
+        const { quantity } = event.slip;
+        const carries = times(stays, quantity, held);
+        stays = minus(stays, carries);
+        out.set(event.slip, { units: quantity, carries });
+        held -= quantity;
+      } else if (event.kind === 'back') {
+        const of = out.get(event.slip)!;
+        const brings = times(of.carries, event.part, of.units);
+        stays = plus(stays, brings);
+        of.carries = minus(of.carries, brings);
+        of.units -= event.part;
+        if (!of.units) out.delete(event.slip);
         held += event.part;
+      } else held -= event.part;
+      if (held === 0n && stays[0] > 0n) {
+        const units = [...out.values()].reduce((sum, o) => sum + o.units, 0n);
+        for (const of of out.values())
+          of.carries = plus(of.carries, times(stays, of.units, units));
+        stays = [0n, 1n];
       }
+    }
     return halfUp(stays);
   }
 }

@@ -255,6 +255,16 @@ export async function stockCosts(
         )
       ).rows[0]!.minor,
     );
+  /** What each day changed in the stock account, in cents, days without change left out. */
+  const stockByDay = async () =>
+    (
+      await pool.query<{ day: string; minor: string }>(
+        `SELECT x.accounting_date::text AS day,sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)::text AS minor
+           FROM platform.ledger_lines l JOIN platform.ledger_entries x USING (tenant_id,environment_id,company_id,entry_id)
+          WHERE l.account_id=$1 GROUP BY 1 HAVING sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)<>0 ORDER BY 1`,
+        [accounts.asset],
+      )
+    ).rows.map((row) => [row.day, row.minor] as const);
   /** The lowest the stock account stood at the end of any day, in cents. */
   const lowestDay = async () =>
     Number(
@@ -305,5 +315,6 @@ export async function stockCosts(
     moment,
     freightOn,
     lowestDay,
+    stockByDay,
   };
 }

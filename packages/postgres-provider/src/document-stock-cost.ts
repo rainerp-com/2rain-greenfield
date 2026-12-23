@@ -31,6 +31,7 @@ import {
   RETURN_VALUE_SENTENCE,
   type BackPosition,
 } from './document-stock-back-cost.js';
+import { stockCostSentence } from '../../canonical-model/src/stock-cost.js';
 import {
   InventoryPostingError,
   type InventoryPostingErrorCode,
@@ -521,7 +522,12 @@ export function freezeStockCosts(
     if (positions && base.get(m.item)?.complete)
       throw new InventoryPostingError(
         'INVENTORY_STOCK_ACCOUNTING_REFUSED',
-        RETURN_VALUE_SENTENCE,
+        // FREIGHT-COST-1: a later cost is what would stay behind.
+        prior.some(
+          (one) => one.item === m.item && one.sourceType === ADDED_COST_SOURCE,
+        )
+          ? stockCostSentence('stockCost.returnLeavesCost')!
+          : RETURN_VALUE_SENTENCE,
       );
     if (m.reversal) throw badReturn();
     costs[m.sourceLine] = unknown(exact(m.quantity), invalidPool);

@@ -13018,6 +13018,9 @@ function baseUnitImmutableDetails(
 const STOCK_BOOKS_REFUSALS: Readonly<Record<string, string>> = {
   // FREIGHT-COST-1: an arrival whose goods carry a later cost.
   'stockCost.receiptHasCost': stockCostSentence('stockCost.receiptHasCost')!,
+  'stockCost.returnLeavesCost': stockCostSentence(
+    'stockCost.returnLeavesCost',
+  )!,
   'billClaim.liveSettlement':
     'Void the bills linked to this receipt before reversing it.',
   'stockAccounting.beforeBooks':

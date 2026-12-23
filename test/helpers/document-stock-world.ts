@@ -23,7 +23,7 @@ export async function withStockDocuments(
   ) => Promise<void>,
   valued = false,
   /** 'returns' enrols too, and the release also books goods sent back. */
-  rails: false | 'enrol' | 'unmanaged' | 'returns' = false,
+  rails: false | 'enrol' | 'unmanaged' | 'returns' | 'purchases' = false,
   effect: 'issue' | 'receive' = 'issue',
   /** TASKS-SURVIVE-2: the runtime's confirmation grant setting. */
   confirmationGrantRows?: 'issue',
@@ -33,7 +33,7 @@ export async function withStockDocuments(
   const f = stockIssueApplication(
       withReturn,
       valued,
-      rails === 'returns' ? rails : !!rails,
+      rails === 'returns' || rails === 'purchases' ? rails : !!rails,
       effect,
       prices,
     ),
@@ -68,7 +68,7 @@ export async function withStockDocuments(
             databaseUrl,
             String(connection.database),
             slug,
-            effect === 'issue' && rails !== 'enrol' && rails !== 'returns',
+            effect === 'issue' && (!rails || rails === 'unmanaged'),
           ),
         );
       } finally {

@@ -167,8 +167,12 @@ const SENTENCES: Readonly<Record<string, string>> = Object.freeze({
   alreadyUndone: 'This cost was already taken out of stock.',
   stockLeftSince:
     'Stock of these items left after this cost was added, and took its part of the cost with it. Take those goods back first, or leave the cost as it is.',
+  undoLeavesLess:
+    'Goods of these items went back to the supplier after this cost was added. Without the cost, what is left would be worth less than nothing. Take those goods in again first, or leave the cost as it is.',
   sourceInUse:
     'A cost of this bill was added to stock. Undo that first, then void the bill.',
+  returnLeavesCost:
+    'A cost added later, such as freight, stands on goods of this item. Sending this quantity back at the cost of its receipt would leave that cost on goods that are no longer there. Undo it on its bill first, send the goods back, then add it again. If stock left with a part of it since, send back fewer, or take the goods out as used goods, at the value stock holds for them, and enter the supplier credit as an ordinary credit note.',
   receiptHasCost:
     'A later cost was added to these goods. Undo it on its bill first, then take the arrival back.',
 });

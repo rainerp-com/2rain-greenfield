@@ -74,9 +74,9 @@
     {
       "name": "supplier-credit-value-below-nothing",
       "claim": "A return never leaves value on no goods, or less than nothing on goods used at an average.",
-      "file": "db/migrations/0248_supplier_return_books.sql",
-      "original": "GROUP BY m.item_id HAVING sum(m.quantity_delta)<0 OR sum(k.minor_delta)<0\n      OR (sum(m.quantity_delta)=0 AND sum(k.minor_delta)<>0))",
-      "replacement": "GROUP BY m.item_id HAVING false)",
+      "file": "db/migrations/0256_stock_cost_additions.sql",
+      "original": "WHERE z.units<0 OR z.minor+z.added<0 OR (z.units=0 AND z.minor+z.added<>0);",
+      "replacement": "WHERE false;",
       "test": {
         "files": ["test/postgres/supplier-return-books.test.ts"]
       },
