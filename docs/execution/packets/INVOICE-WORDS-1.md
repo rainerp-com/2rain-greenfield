@@ -2,7 +2,7 @@
 
 Status: IN PROGRESS (review round 4: gates of the joined tree still running)
 CI tier: pending full
-Branch `packet/INVOICE-WORDS-1`; it holds RETURN-CREDIT-1 @@RC@@ (BILL-TAKEN-1 included) and packet/BATCH-260 bbdf07244. Money: Critical (Issue's fence); no amount changes. **No migration, permission, role or grant of its own.** Surface reader rung **184**: 180 is FREIGHT-COST-1's and 181 to 183 become RETURN-CREDIT-1's at the join in batch 261 (here they are still 176 to 178). Shards 271 and 272, provisional.
+Branch `packet/INVOICE-WORDS-1`; it holds RETURN-CREDIT-1 @@RC@@ (BILL-TAKEN-1 included) and packet/BATCH-260 bbdf07244. Money: Critical (Issue's fence); no amount changes. **No migration, permission, role or grant of its own.** Surface reader rung **184**: 180 is FREIGHT-COST-1's and 181 to 183 become RETURN-CREDIT-1's at the join in batch 261 (here they are still 176 to 178). Shards as the script packs them.
 
 ## What existed, what was missing, what this builds
 - Existed: a drafted line carried text only from a declared `copy`, which neither the Customize form nor the AI drafter could declare; Bill time and rated charges wrote their own. Issue compared only the line's revision, so any edit was refused, by its key alone.
@@ -58,11 +58,13 @@ Branch `packet/INVOICE-WORDS-1`; it holds RETURN-CREDIT-1 @@RC@@ (BILL-TAKEN-1 i
 
 ## Controls (`test/evidence/INVOICE-WORDS-1.expected-red.json`, 29)
 - **Round 4, on the joined tree:** @@CONTROLS@@
+- Round 3's lane ran the same ones red on the join, `s3b-issue-fence` excepted; the last one first showed that a test of Collect leaned on another's records: two tests now bill a customer of their own.
 - Rounds 2 and 3, red and restored: `-rates-name-nothing`, `-exchanged-unit`, `-another-link`, `-slip-names-nothing`, `-silent-button-cannot-tell`, `-taken-line-by-its-slip`, `-taken-off-said-truly`, `-stage-is-no-change`, `-list-says-the-notes`, `-unique-name-not-given`, `-correction-not-lost`, `-carried-words-still-typed`, `-other-numbers-same-amount`, `-unreadable-name`, `-corrected-is-not-touched`, `-kept-for-the-same-claim-only`. Each control has now run red at least once.
 
 ## Gates of round 4, on the joined tree (sandbox PostgreSQL 16 en_US.UTF-8, Node 22.22.2)
 @@GATES@@
-- **Not run:** hosted CI, the full matrix. The gates of rounds 1 to 3 are in this file's history.
+- **Round 3's lane, on the join 24c500730:** 51 PostgreSQL files, 269 tests passed, 3 clicked files red. `owner-clicks-sale` and `-unit-exchange` met a 15 s page timeout beside other runs; alone on a8b9b9fc1 both are green. `owner-clicks-add-boxes` was red on plain packet/BATCH-260 bbdf07244 too; corrected there in 19e9d2733, which is not in this branch. Agent and compiler: 351 passed.
+- **Not run:** hosted CI, the full matrix. The gates of rounds 1 to 3, part 1, are in this file's history.
 
 ## The join (review round 3, part 2)
 - **Migration:** this branch's copy `0255_supplied_quantity_claims.sql` is deleted; RETURN-CREDIT-1's 0261 is the one. Database snapshots are RETURN-CREDIT-1's, unchanged.

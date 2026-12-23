@@ -1,4 +1,4 @@
-// postgres-suite: postgres-271 (estimate 170 s)
+// postgres-suite: postgres-245 (estimate 170 s)
 /**
  * INVOICE-WORDS-1 on PostgreSQL: an invoice drafted from an order says WHAT is
  * billed, and a person may correct those words. The button is the one the
