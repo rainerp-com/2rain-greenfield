@@ -106,10 +106,8 @@ export function withCatalogs(
     .map(renamed)
     .sort();
   const { bytes, hash: releaseRoot } = write(root.artifact, root.value);
-  const { attestationDigest: _, ...body } = {
-    ...(file.attestation as Row),
-    releaseRoot,
-  } as Row;
+  const body: Row = { ...(file.attestation as Row), releaseRoot };
+  delete body.attestationDigest;
   return {
     ...file,
     artifacts,

@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Lane 2026-12-23, `packet/READ-RIGHT-1` from `origin/packet/ONE-DOOR-1` `d391197d1`; `packet/BATCH-260` `ac019821d` merged. Critical by subject (rights to read, approvals). No migration, permission, grant, change kind, dependency or reader rung (182 not used: no compiled byte changes). Shard numbers provisional.
+Lane 2026-12-23, `packet/READ-RIGHT-1` from `origin/packet/ONE-DOOR-1` `d391197d1`; `packet/BATCH-260` `84079231a` merged. Critical by subject (rights to read, approvals). No migration, permission, grant, change kind, dependency or reader rung (182 not used: no compiled byte changes). Shard numbers provisional.
 
 ## Start (what exists, what is missing, the slice)
 - `record-read-state.ts` asked an approver's read of the action's own read-back, else of the FIRST single-record query of the type. A calendar of booked units gives a type a second one, `<type>_booking_detail`, which asks the bookings right and stands first in the compiled catalog.
@@ -13,19 +13,22 @@ Lane 2026-12-23, `packet/READ-RIGHT-1` from `origin/packet/ONE-DOOR-1` `d391197d
 ## Claims
 1. `recordReadQuery` (`canonical-model/src/record-read-query.ts`) names the query the type's create reads back. It works on the authored design and on the compiled catalog. `pinnedRecordReadQuery` is the same for a request.
 2. Record approvals, the linked step of an approved action and workflow steps ask only that query. The bookings right alone shows no proposed value and approves nothing, on the page or by a direct request.
-3. A named approver whose role may not read the record is refused when the design is saved. The bookings right is no longer demanded of them.
+3. A change that names an approver whose role may not read the record is refused when it is saved, by a person, the form or the assistant. So is a change that takes the read from such a role. The bookings right is no longer demanded.
 4. No answer is said as such: "nothing reads a record of this type, so nobody can approve", and never "try again".
 5. An approver who lost sight reads on the page that they may not read the record, that the owner can add the right to their role, and that the request waits. They can still decline.
 6. "Approval of a move" in Customize names each live role that may approve but not read, and the permission to add; only to an author who may read every type the sentence names.
-7. A live release keeps opening, and every design compiles to the bytes it had. A named approver without the read stops the next publish of ANY change until the role has it, not the program.
+7. A live release keeps opening, and every design compiles to the bytes it had. A named approver without the read who is already live stops nothing: every other change, a platform upgrade and the read for that role can be saved. Their requests wait, and the form says why (claim 6).
+
+## Review round 2 (REVISE at aa7f039e7): what changed
+- **Blocking, and right:** every save, review, approval and platform upgrade compiles all recorded changes again, so the stricter check locked out for ever a company that had once named such an approver. The compiler now accepts what the base accepted (`moveApprovalProblem`). The read is asked only of the change being saved, against the live design (`newNamedApproverProblem`, in the service's draft step and the form).
+- `recorded-approver.json`: the reviewer's seven changes with the roots `84079231a` gave them. The unit test makes each root again. `recorded-approver` plays them through the service on PostgreSQL, with a platform upgrade while the wrong naming is live.
+- `stored-release-reads.test.ts` now asks the real registration and the real loader, over a pool in memory, instead of a copy of three comparisons. That showed that the copy never put the stored rules back (wrong key); now it does. The upkeep text says: run it on the NEW commit and accept only root changes.
+- The general rule has its line in `posting-kernel-guarantees.md`.
 
 ## Review round 1 (REVISE at 68e2f6c6f): what changed
-- **Blocking, and right:** five compiler picks were changed too (`ledger-cost-object`, `ledger-dimension`, `line-fill`, `formula-validation-path`, `document-stock-dependencies`). A live release is compared with them at every load, so it would have refused to open. They are the base's text again, byte for byte. They ask no person's right.
-- `stored-release-reads.test.ts` holds it, with what the compiler BEFORE this packet stored (`test/fixtures/stored-reads/designs.json`): a booked Visit as cost object, dimension, fill source and rule target, with a rule on a linked customer; three-in-one; the combined business of 86 types; and all 21 shipped releases. The reads hold for ever, the whole release root while the shipped application is the same one. On 68e2f6c6f it is red: "an application that is live would refuse to open".
-- `move-approvals.ts` stays: it is not asked at load. A test holds who calls it (compile, the form, the draft). Played once on PostgreSQL: a release compiled by BATCH-260's code, with the booked cost object, the fill, and a named approver who may not read (this code refuses to compile it), installs, loads and serves here.
-- The sentence of claim 6 asks the author's own read, and says "people who have only this role".
-- "Nobody can approve" names a way out that exists: ask the assistant in Customize to take the approval off (applied in a test; the form does not list such a type).
-- `record-labels.ts` names a booked record by its type's own read, not "a record with no title". Workflow approvals say who can change it.
+- **Blocking, and right:** five compiler picks (`ledger-cost-object`, `ledger-dimension`, `line-fill`, `formula-validation-path`, `document-stock-dependencies`) are the base's text again: a live release is compared with them at every load.
+- `stored-release-reads.test.ts` holds it, with what the compiler BEFORE this packet stored (`designs.json`): a booked Visit in every engine, three-in-one, the combined business of 86 types, and all shipped releases.
+- "Nobody can approve" names a way out that exists: ask the assistant in Customize to take the approval off. `record-labels.ts` names a booked record by its type's own read.
 
 ## Every place found that picked a query
 - Approvals: `record-read-state.ts`, `approval-linked-step.ts` (its own copy removed), `workflow-approvals.ts`, compiler `move-approvals.ts` (both copies).
@@ -45,16 +48,19 @@ Left, and why (the list above is changed to the one function):
 ## Decisions
 - A type without a create (the platform's own movements, balances, period lock) is read by its plain query when it has exactly one. With two or more, or two creates that read back different queries, there is no answer.
 - **Who gains an approval:** people with the read but not the bookings right; and, for customers, items, orders and bills, people with the plain read who lack a part of a composed one. Nobody gets a right.
-- A named approver who lost sight: the page still waits for that person. The way out is to add the read, or a decline.
+- A named approver who lost sight: the request waits. The way out is to add the read to the role (that change can be saved), to name another role, or a decline.
+- A draft with such a naming, saved before this packet and not yet live, can still be sent and approved: it is recorded, not being saved.
 - The Customize sentence stands on the form, not in the release text an approver is bound to, so that waiting reviews keep their text.
 - For batch 261: `booking-task.ts` `name()` in BOOKING-EDGES-1, GREEN-TAG-1 and FACTS-1 uses `pinnedRecordReadQuery`; new callers of `recordReadState` drop `readBackQueryId`; STEPS-1 keeps `undeclared` and `whenRefused`.
 
-## Controls (`test/evidence/READ-RIGHT-1.expected-red.json`), each run red and restored on the joined tree, 6/6
+## Controls (`test/evidence/READ-RIGHT-1.expected-red.json`), each run red and restored on the joined tree, 8/8 (@@CTRL@@)
 - `read-right-approver-sees`, `read-right-direct-approval`: the first query taken again → R1, R2 on PostgreSQL.
 - `read-right-named-approver`: the same → the role is accepted at compile.
 - `read-right-never-guessed`: the first query where there is no answer → unit.
-- `read-right-stored-release-opens`: one compiler pick put back → the live release refuses to open. (Replaces `read-right-ledger-read`, whose claim was the defect.)
+- `read-right-stored-release-opens`: one compiler pick put back → the live release refuses to open.
 - `read-right-role-names-readable`: the author's read not asked → the type is named to them.
+- `read-right-recorded-approver-replays`: the check put back into the compiler → the company can never save a change again.
+- `read-right-saved-naming-refused`: the service's own check left out → a new wrong naming is saved (PostgreSQL).
 - Older: red again on the joined tree: `form-only-readable-types` (APPROVAL-FORM-2), `rc2-invoice-permission` (RUNNING-CHARGE-2).
 
 ## Gates

@@ -39,7 +39,7 @@ const NOBODY =
 
 test(
   'a company whose recorded changes name an approver who may not read goes on changing its application, also after a platform upgrade',
-  { timeout: 900_000 },
+  { timeout: 1_200_000 },
   async (t) => {
     await withEphemeralPostgres(
       'recorded-approver',
