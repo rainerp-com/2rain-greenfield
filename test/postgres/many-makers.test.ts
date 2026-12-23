@@ -1,4 +1,4 @@
-// postgres-suite: postgres-107 (estimate 90 s)
+// postgres-suite: postgres-302 (estimate 90 s)
 /**
  * MANY-MAKERS-1 (a) on PostgreSQL: a work order bills its Hours by one button
  * and its Costs by another, onto one type of invoice, and raises a supply
@@ -180,6 +180,27 @@ test(
             ].flatMap((i) => i.lines);
             assert.deepEqual(lines, [[`${name} work 1`, '270.00']]);
           }
+          // Both have read that nobody bills it when the database is asked.
+          const order = await w.order('S', HOURS, []);
+          const at = await w.revision('work_order', order.id);
+          const pressed = await w.heldAt(
+            `northstar.openitem.origin:${w.scope[0]!}:${w.scope[1]!}:${order.hours[0]!}`,
+            2,
+            () =>
+              (['hours', 'finalHours'] as const).map((button) =>
+                w.pressed(button, order.id, randomUUID(), at),
+              ),
+          );
+          assert.deepEqual(
+            pressed.map(({ status }) => status).sort(),
+            ['fulfilled', 'rejected'],
+            'one line was billed on two types of invoice',
+          );
+          const lost = pressed.find(({ status }) => status === 'rejected');
+          assert.match(
+            String((lost as PromiseRejectedResult).reason),
+            /This line is already billed on another bill\. Press the button again: it says which one\./u,
+          );
           assert.deepEqual(await w.billedTwice(), []);
         },
       );
@@ -217,6 +238,23 @@ test(
           );
           assert.deepEqual(await w.shown(name), [['draft', ...all(name)]]);
         }
+        const order = await w.order('T', HOURS, COSTS);
+        const at = await w.revision('work_order', order.id);
+        const pressed = await w.heldAt(
+          w.keyOf(
+            'northstar.docgen.draft',
+            'northstar.app:entity.custom_work_order',
+            'northstar.app:entity.custom_invoice',
+            order.id,
+          ),
+          2,
+          () =>
+            (['hours', 'costs'] as const).map((button) =>
+              w.pressed(button, order.id, randomUUID(), at),
+            ),
+        );
+        assert.ok(pressed.every(({ status }) => status === 'fulfilled'));
+        assert.deepEqual(await w.shown('T'), [['draft', ...all('T')]]);
       });
 
       await t.test('a request from each table, each once', async () => {

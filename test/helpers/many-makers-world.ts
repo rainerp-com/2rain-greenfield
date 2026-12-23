@@ -89,7 +89,7 @@ export async function withManyMakers(
   );
 }
 
-async function arranged(
+export async function arranged(
   runtime: Awaited<ReturnType<typeof createComposedApplicationRuntime>>,
   pool: Pool,
   database: string,
@@ -512,7 +512,58 @@ async function arranged(
       [id, times],
     );
   };
+  /**
+   * Holds one database key while the presses of `start` run up to it, checks
+   * that `waiters` of them wait there, does `meanwhile`, and lets go.
+   */
+  const heldAt = async <T>(
+    key: string,
+    waiters: number,
+    start: () => readonly Promise<T>[],
+    meanwhile: () => Promise<unknown> = () => Promise.resolve(),
+  ): Promise<readonly PromiseSettledResult<T>[]> => {
+    const holder = await pool.connect();
+    let pressed: readonly Promise<T>[] = [];
+    try {
+      await holder.query('SELECT pg_advisory_lock(hashtextextended($1,0))', [
+        key,
+      ]);
+      pressed = start();
+      void Promise.allSettled(pressed);
+      const until = performance.now() + 20_000;
+      for (;;) {
+        const { rows } = await pool.query<{ waiting: number }>(
+          `SELECT count(*)::int AS waiting FROM pg_locks w JOIN pg_locks h
+             ON (h.locktype,h.classid,h.objid,h.objsubid)=(w.locktype,w.classid,w.objid,w.objsubid)
+           WHERE w.locktype='advisory' AND NOT w.granted AND h.granted AND h.pid=$1`,
+          [
+            (
+              await holder.query<{ pid: number }>(
+                'SELECT pg_backend_pid() AS pid',
+              )
+            ).rows[0]!.pid,
+          ],
+        );
+        if (rows[0]!.waiting === waiters) break;
+        assert.ok(
+          performance.now() < until,
+          `the presses do not wait for one another at ${key.split(':')[0]!}`,
+        );
+        await new Promise((done) => setTimeout(done, 25));
+      }
+      await meanwhile();
+    } finally {
+      await holder.query('SELECT pg_advisory_unlock_all()');
+      holder.release();
+    }
+    return Promise.allSettled(pressed);
+  };
+  /** One of the engine’s keys, in this company. */
+  const keyOf = (name: string, ...parts: readonly string[]) =>
+    `${name}:${JSON.stringify([...scope, ...parts])}`;
   return {
+    heldAt,
+    keyOf,
     toAnotherCompany,
     without,
     copyPhase,

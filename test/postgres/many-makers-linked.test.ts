@@ -1,4 +1,4 @@
-// postgres-suite: postgres-107 (estimate 90 s)
+// postgres-suite: postgres-302 (estimate 90 s)
 /**
  * MANY-MAKERS-1 (b) on PostgreSQL: one press on a project makes one job for
  * each approved phase that has none, all or none, by name first. The button
@@ -197,6 +197,32 @@ test(
             assert.equal(drop.status, 'fulfilled');
             assert.equal(made, press.status === 'fulfilled' ? made : 0);
             assert.ok([0, 1, 2].includes(made));
+            // It leaves after the press has read it and before it is held.
+            const { id: other, phases: two } = await w.project('Late', [
+              'L1',
+              'L2',
+            ]);
+            const [late] = await w.heldAt(
+              w.keyOf('northstar.docgen', two[0]!),
+              1,
+              () => [w.pressOn('project', other)],
+              () =>
+                w.invoke('custom_phase_action_drop', {
+                  recordId: two[0]!,
+                  expectedRevision: 2,
+                }),
+            );
+            assert.deepEqual(
+              await names(two),
+              [],
+              'a job was made for a phase that left its stage',
+            );
+            assert.match(
+              String((late as PromiseRejectedResult).reason),
+              /Something changed on one of the linked records\. Look at them again and press once more; nothing was made\./u,
+            );
+            await w.pressOn('project', other);
+            assert.deepEqual(await names(two), ['L2']);
           },
         );
 

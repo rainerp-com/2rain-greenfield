@@ -17,12 +17,6 @@ ALTER TABLE platform.docgen_raised_records
     OR (source_line_id IS NULL AND (source_table = '*'
       OR source_table ~ '^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+:[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$')));
 
-DROP INDEX platform.docgen_raised_records_once;
-CREATE UNIQUE INDEX docgen_raised_records_once ON platform.docgen_raised_records
-  (tenant_id, environment_id, legal_entity_id, source_record_id,
-   coalesce(source_line_id, '00000000-0000-0000-0000-000000000000'::uuid), target_entity_id,
-   coalesce(source_table, '?'))
-  WHERE released_at IS NULL;
 -- What one press made, for its retry.
 CREATE INDEX docgen_raised_records_press ON platform.docgen_raised_records
   (tenant_id, environment_id, request_key);
@@ -35,6 +29,13 @@ LANGUAGE sql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
     || '","' || company::text || '","' || source::text || '"]', 0))
 $$;
 
+-- One live record for each thing raised: the index for equal keys, the rule for all.
+DROP INDEX platform.docgen_raised_records_once;
+CREATE UNIQUE INDEX docgen_raised_records_once ON platform.docgen_raised_records
+  (tenant_id, environment_id, legal_entity_id, source_record_id,
+   coalesce(source_line_id, '00000000-0000-0000-0000-000000000000'::uuid), target_entity_id,
+   coalesce(source_table, '?'))
+  WHERE released_at IS NULL;
 -- Whether two raised records are the same thing raised twice.
 CREATE FUNCTION north_star_internal.docgen_raised_repeats(one platform.docgen_raised_records,
   two platform.docgen_raised_records) RETURNS boolean
