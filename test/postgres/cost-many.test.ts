@@ -580,6 +580,56 @@ test(
             partly.words,
             /Left out: Inspections \(they link to this record but do not collect cost\)\./u,
           );
+
+          // MERGE-RECORDS-1: a unit merged away keeps what its finished
+          // records cost, under its own name; the one that stayed gains none.
+          for (const [type, recordId] of [
+            [REQUEST, request.recordId],
+            [VISIT, visit.recordId],
+          ] as const)
+            await invoke(type + '_action_close', {
+              recordId,
+              expectedRevision: (await world.read(type, recordId)).revision,
+            });
+          const stays = (await world.create(UNIT, { name: 'Unit that stays' }))
+            .recordId;
+          const pair = {
+            entityId: NS + 'entity.' + UNIT,
+            duplicateId: unit,
+            keepId: stays,
+          };
+          const kept = await linkedOf(UNIT, unit);
+          const merges = runtime.recordMerges;
+          const seen = await runtime.entry.run(manager, (view) =>
+            merges.preview(view, pair),
+          );
+          assert.ok(
+            seen.kind === 'preview' && seen.confirmation,
+            JSON.stringify(seen),
+          );
+          const merged = await runtime.entry.run(manager, (view) =>
+            merges.confirm(view, {
+              ...pair,
+              ...seen.confirmation!,
+              requestKey: randomUUID(),
+            }),
+          );
+          assert.equal(merged.kind, 'merged', JSON.stringify(merged));
+          assert.deepEqual(
+            await linkedOf(UNIT, unit),
+            kept,
+            'a merge lost what the finished records of the old name cost',
+          );
+          assert.deepEqual(
+            [
+              await cost(REQUEST, request.recordId),
+              (await linkedOf(UNIT, stays))?.rows.map((row) => row.join(' ')),
+            ]
+              .flat()
+              .filter((words) => /15\.00/u.test(String(words))),
+            ['15.00'],
+            'a cost was counted under both names',
+          );
         } finally {
           await app.close();
         }

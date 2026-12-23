@@ -94,10 +94,10 @@
     },
     {
       "name": "value-page-one-action-vouches",
-      "file": "db/migrations/0225_inventory_value_costs.sql",
+      "file": "db/migrations/0255_merged_stock.sql",
       "claim": "The Inventory value page shows a stored cost only to a person who may read the inputs of the action that posted it (a wider read): were any readable stock action enough, a person who may read the slips but not the arrivals would read the CAD 4 unit cost typed on an arrival.",
-      "original": "m.operation_id=ANY(readable) AS allowed",
-      "replacement": "cardinality(readable)>0 AS allowed",
+      "original": "m.operation_id=ANY(readable) END AS allowed",
+      "replacement": "cardinality(readable)>0 END AS allowed",
       "test": {
         "files": ["test/postgres/document-stock-issue.test.ts"],
         "namePattern": "a fresh priced receipt freezes its reviewed cost and funds the next moving average issue"

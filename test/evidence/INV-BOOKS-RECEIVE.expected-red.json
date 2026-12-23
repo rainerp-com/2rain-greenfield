@@ -110,7 +110,7 @@
     {
       "name": "books-reconcile-names-cent",
       "claim": "Reconcile names the first booked movement whose stored component disagrees with its own entitlement or journal lines; a one-cent change in a stored component is named (the per-movement check, asset and entitlement amounts alike).",
-      "file": "db/migrations/0248_supplier_return_books.sql",
+      "file": "db/migrations/0255_merged_stock.sql",
       "original": "wrong AS (SELECT f.code,f.movement_id,f.effective_at,f.recorded_at FROM facts f WHERE f.effect='receipt' AND f.minor<>0 AND NOT f.unbooked",
       "replacement": "wrong AS (SELECT f.code,f.movement_id,f.effective_at,f.recorded_at FROM facts f WHERE false AND f.effect='receipt' AND f.minor<>0 AND NOT f.unbooked",
       "test": {
@@ -132,7 +132,7 @@
     {
       "name": "books-reconcile-company",
       "claim": "Reconcile reads one company: another enrolled company's receipt never enters its facts (amendment 13).",
-      "file": "db/migrations/0248_supplier_return_books.sql",
+      "file": "db/migrations/0255_merged_stock.sql",
       "original": "WHERE (m.tenant_id,m.environment_id,m.company_id)=(t,e,c)),",
       "replacement": "WHERE (m.tenant_id,m.environment_id)=(t,e)),",
       "test": {
@@ -268,7 +268,7 @@
     {
       "name": "books-cost-order",
       "claim": "A receipt dated before a later valued movement of the same item refuses (stockAccounting.costOrder): valued facts append in cost order.",
-      "file": "db/migrations/0169_document_receipt_books.sql",
+      "file": "db/migrations/0255_merged_stock.sql",
       "original": "IF EXISTS (SELECT FROM platform.inventory_movement_facts x JOIN platform.inventory_movement_facts m",
       "replacement": "IF false AND EXISTS (SELECT FROM platform.inventory_movement_facts x JOIN platform.inventory_movement_facts m",
       "test": {
@@ -339,7 +339,7 @@
     {
       "name": "books-reconcile-entitlement-amount",
       "claim": "Finding 4: reconcile names a movement whose entitlement amount is wrong even when the totals agree (80.00/1.00 booked, 79.99/1.01 entitled).",
-      "file": "db/migrations/0248_supplier_return_books.sql",
+      "file": "db/migrations/0255_merged_stock.sql",
       "original": "AND r.amount_minor=abs(f.minor) AND r.currency_code=f.code",
       "replacement": "AND r.currency_code=f.code",
       "test": {
@@ -356,7 +356,7 @@
     {
       "name": "books-reconcile-clearing-account",
       "claim": "Finding 4: reconcile names a movement whose entitlement is not on the account of its clearing line.",
-      "file": "db/migrations/0248_supplier_return_books.sql",
+      "file": "db/migrations/0255_merged_stock.sql",
       "original": "AND g.account_id=r.clearing_account_id AND ",
       "replacement": "AND ",
       "test": {

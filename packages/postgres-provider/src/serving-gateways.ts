@@ -42,6 +42,8 @@ import {
   createOpenAccountsGateway,
   type OpenAccountsRelease,
 } from './open-accounts.js';
+import { chargesSoFar } from './charge-so-far.js';
+import { createRecordMergeGateway } from './record-merge.js';
 import { workLogReadModel } from './work-log.js';
 import { progressRemainingReadModel } from './progress-remaining.js';
 import { bookingAvailabilityReadModel } from './booking-availability.js';
@@ -396,6 +398,8 @@ export function composeServingGateways(
           storage: release.projection(PROJECTION_FAMILY_IDS.storageTarget)
             .payload as unknown as StorageTargetPayloadV1,
         }),
+      storageTargetHash: release.projection(PROJECTION_FAMILY_IDS.storageTarget)
+        .contentHash,
       documentFields: documentOptions
         ? new Map(
             parseNormalizedApplicationPackageJson(
@@ -590,12 +594,26 @@ export function composeServingGateways(
     queryGateway,
     release: async (releaseId) => (await servingFor(releaseId)).openItems(),
   });
+  // MERGE-RECORDS-1: the duplicate's own archive, with where it leads.
+  const recordMerges = createRecordMergeGateway({
+    pool: runtimePool,
+    operationGateway,
+    mediation: operationMediation,
+    queryGateway,
+    release: async (releaseId) => (await servingFor(releaseId)).openItems(),
+    actorIssuer,
+    approvalPool: options.approvalPool,
+    storageHash: async (releaseId) =>
+      (await servingFor(releaseId)).storageTargetHash,
+    charges: chargesSoFar(runtimePool, queryGateway),
+  });
   return {
     companyCivilDays,
     policy,
     timeClock,
     viewer,
     openAccounts,
+    recordMerges,
     operationGateway,
     queryGateway,
     recordApprovals,
@@ -618,6 +636,7 @@ interface ReleaseServing {
   readonly documentFields: ReadonlyMap<string, DocumentFieldAuthority> | null;
   readonly storage: StorageTargetPayloadV1 | null;
   readonly openItems: () => OpenAccountsRelease;
+  readonly storageTargetHash: string;
   readonly operationGateway: SemanticOperationGateway;
   readonly policy: PostgresCurrentPolicyGateway;
   readonly queryGateway: SemanticQueryGateway;

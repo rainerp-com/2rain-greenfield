@@ -1,3 +1,6 @@
+import { itemMergedSentence } from './inventory-posting-error.js';
+import { stockInBooks } from './record-merge-carry.js';
+import { mergedInto } from './record-merge-state.js';
 import { readStockCosts } from './document-stock-cost-inputs.js';
 import { display, fraction } from './inventory-valuation.js';
 import { billsAsOrdered } from '../../canonical-model/src/line-stock.js';
@@ -24,6 +27,7 @@ import {
   approvalRequired,
   documentStockBinding,
   DocumentReferenceChanged,
+  landed,
   readDocumentStock,
   stale,
   unavailable,
@@ -42,6 +46,9 @@ import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
 
 const object = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
+/** A summary, then one more sentence when there is one. */
+const withSentence = (text: string, more: string) =>
+  more ? (text.endsWith('.') ? text : text + '.') + more : text;
 const uuid = (v: unknown): v is string =>
   typeof v === 'string' &&
   /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/iu.test(v);
@@ -181,18 +188,56 @@ export class DocumentStockExecutor {
     }
     return { image, header: visible };
   }
+  /** MERGE-RECORDS-1: the parts of these goods that were merged away since,
+   * each with the one that stayed. Goods put back land there. Goods that go
+   * back to a supplier, or come in again from one, cannot: their receipt names
+   * the old part, and that is said before anybody confirms. */
+  async #leads(
+    context: Preparation['context'],
+    binding: DocumentStockBinding,
+    company: string,
+    image: DocumentStockImage,
+  ): Promise<ReadonlyMap<string, string>> {
+    if (!image.original) return new Map();
+    return withTrustedRequestTransaction(
+      this.service.pool,
+      context,
+      async (client) => {
+        const leads = await mergedInto(
+          client,
+          this.storage,
+          binding.item.target.entityId,
+          [...new Set(image.lines.map((l) => l.itemId))],
+          (read) => withModuleRuntimeRole(client, read),
+        );
+        if (leads.size && binding.block.effect !== 'return')
+          throw new InventoryPostingError(
+            'INVENTORY_ITEM_MERGED',
+            itemMergedSentence(
+              await stockInBooks(client, company),
+              binding.block.effect === 'sendBack',
+            ),
+          );
+        return leads;
+      },
+    );
+  }
   async prepareIssueReview(
     request: IssueReviewRequest,
   ): Promise<OperationReview> {
     const binding = this.#binding(request.definition);
-    const { image, header } = await this.#discover(
+    const { image: found, header } = await this.#discover(
       request,
       binding,
       request.company,
       request.recordId,
     );
-    if (image.state !== binding.block.state.from || !image.lines.length)
+    if (found.state !== binding.block.state.from || !found.lines.length)
       return stale();
+    const image = landed(
+      found,
+      await this.#leads(request.context, binding, request.company, found),
+    );
     const reviewCost = async () => {
       const route = this.storage.documentStock;
       if (!route || !('members' in route)) return unavailable();
@@ -303,6 +348,23 @@ export class DocumentStockExecutor {
         image.lines.map((l) => l.costId),
       ),
     ]);
+    // MERGE-RECORDS-1: goods of an item that was merged away since come in as
+    // the one that stayed; the person reads which before they confirm.
+    const carriedSummary = async () => {
+      const { leads } = image;
+      if (!leads?.size) return '';
+      const kept = await label(binding.item, [...leads.values()]);
+      const name = (id: string) =>
+        kept.get(id) === UNOPENABLE_RECORD
+          ? 'an item that you cannot open'
+          : kept.get(id)!;
+      return [...leads]
+        .map(
+          ([from, to]) =>
+            ` ${items.get(from)!} comes in as ${name(to)}, the item it was merged into.`,
+        )
+        .join('');
+    };
     // RETURN-PART-1: "Restore 2 of 7 and reverse 10.00 of the original cost of
     // sales": the person confirms the part and its own cents.
     const partSummary = () => {
@@ -431,9 +493,12 @@ export class DocumentStockExecutor {
                 ? `Take goods of return ${original ?? UNOPENABLE_RECORD} in again effective ${image.effectiveAt}`
                 : `Return ${image.part ? '' : 'all '}stock from issue ${original ?? UNOPENABLE_RECORD} effective ${image.effectiveAt}`
             : 'Issue stock effective ' + image.effectiveAt) +
-        (image.part
-          ? partSummary().replace(/([^.])$/u, '$1.') + answers()
-          : journalSummary()),
+        withSentence(
+          image.part
+            ? partSummary().replace(/([^.])$/u, '$1.') + answers()
+            : journalSummary(),
+          await carriedSummary(),
+        ),
       columns: [
         'Item',
         'Location',
@@ -516,7 +581,22 @@ export class DocumentStockExecutor {
     const company = v.arguments.company,
       record = v.recordId,
       revision = Number(v.expectedRevision);
-    const { image } = await this.#discover(request, binding, company, record);
+    const { image: found } = await this.#discover(
+      request,
+      binding,
+      company,
+      record,
+    );
+    const known = landed(
+      found,
+      await this.#leads(request.context, binding, company, found),
+    );
+    // A posted document answers its own retry, whichever review it was.
+    const image =
+      found.state === binding.block.state.from ||
+      known.digest === v.arguments.lineSetDigest
+        ? known
+        : found;
     if (image.digest !== v.arguments.lineSetDigest) return stale();
     if (typeof v.arguments.costDigest === 'string')
       image.costDigest = v.arguments.costDigest;
@@ -636,6 +716,8 @@ export class DocumentStockExecutor {
         storageTargetContentHash: this.storageHash,
       },
       { currentInstant: this.service.currentInstant },
+      undefined,
+      this.service.approvalPool,
     );
     const post = (image: DocumentStockImage) =>
       kernel.postDocumentIssue(context, actor, {
@@ -659,12 +741,14 @@ export class DocumentStockExecutor {
       });
     const posted = await post(p.image).catch(async (error: unknown) => {
       if (!(error instanceof DocumentReferenceChanged)) throw error;
-      const { image } = await this.#discover(
+      const { image: again } = await this.#discover(
         request,
         p.binding,
         p.company,
         p.record,
       );
+      // The kernel asks again, under its locks, where the goods land.
+      const image = landed(again, p.image.leads ?? new Map());
       if (image.digest !== p.image.digest) return stale();
       return post({
         ...image,

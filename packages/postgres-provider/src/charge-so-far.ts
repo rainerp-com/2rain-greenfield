@@ -53,7 +53,7 @@ import {
   type StoredCoverage,
 } from './billing-generate.js';
 import { billingPageFacts } from './billing-page-facts.js';
-import { billingPlansIn } from './billing-quote.js';
+import { billingPlansIn, upcomingCharge } from './billing-quote.js';
 import { readPageRows } from './charge-page.js';
 import {
   joinOrOpenReadSnapshot,
@@ -549,6 +549,7 @@ export function chargesSoFar(
               r.plan.schedule.kind === 'onServiceEnd' &&
               !r.due?.cycle &&
               r.coverage.chargeSets.length === 0,
+            upcoming: upcomingCharge(r.plan, r.reviewed.evidence, r.next),
           })),
         );
         const fact = facts?.get(recordId);

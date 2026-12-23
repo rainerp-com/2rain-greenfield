@@ -205,6 +205,7 @@ export async function createPilotApplication(options: {
       viewer,
       timeClock,
       openAccounts,
+      recordMerges,
     } = composeServingGateways(
       pool,
       evidence,
@@ -392,6 +393,7 @@ export async function createPilotApplication(options: {
         // demo: it says who is clocked in, so Clock in and out are offered.
         timeClock: timeClock as never,
         openAccounts: openAccounts as never,
+        recordMerges: recordMerges as never,
         ...(hosted
           ? {
               hostedCards: hostedCardGateway(

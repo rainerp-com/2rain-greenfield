@@ -262,6 +262,10 @@ export const reachabilityProducers = [
     'test/unit/priced-supply.test.ts',
     'test/unit/rate-card.test.ts',
     'test/unit/billing-followups.test.ts',
+    'test/unit/merge-costs.test.ts',
+    'test/unit/merge-owed.test.ts',
+    'test/unit/merge-live-bodies.test.ts',
+    'test/unit/merge-points-at.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',

@@ -17,6 +17,7 @@ import {
   hasBillingServiceTerm,
   hasBillingAdvanceTime,
   hasBillingAmountDiscount,
+  hasBillingPriceReached,
   hasBillingPricing,
   hasBillingTiming,
   type BillingEvidenceQuery,
@@ -712,6 +713,33 @@ function meterReadingsOf(
       ];
     }),
   );
+}
+
+/** MERGE-RECORDS-1: the civil day, in the plan's zone, on which a reviewed
+ * record can next be billed; no day while its end is unknown; null once its
+ * service has ended. `evidence` is what its review left. */
+export function upcomingCharge(
+  plan: Parameters<typeof compileRatePlan>[0],
+  evidence: BillingQuoteEvidence,
+  /** BILL-AT-CAP-1: when the running period's price is reached. */
+  early?: { readonly from: string | null; readonly end: string },
+): { readonly day: string | null } | null {
+  const next = dueArrearsCycle(compileRatePlan(plan).plan, evidence, {
+    upcoming: true,
+  });
+  if (!next) return null;
+  // Billed as soon as its price is reached: only the review knows that day,
+  // and there is none while bills stand for more than the time costs.
+  const at = hasBillingPriceReached(plan)
+    ? (early?.from ?? early?.end ?? null)
+    : next.nextBill;
+  return {
+    day:
+      at &&
+      new Intl.DateTimeFormat('en-CA', { timeZone: evidence.zone }).format(
+        new Date(at),
+      ),
+  };
 }
 
 async function readArrearsCycle(
