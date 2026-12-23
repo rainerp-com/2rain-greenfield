@@ -201,8 +201,8 @@ test('BOOKING-EDGES-1 (C1): no two boxes of the role screen read the same', () =
     'Rental orders read (Rental orders)',
   );
   assert.equal(
-    named('custom_rental_orders_daily_rate_billing_quote'),
-    'Rental orders read (Rental orders), charge of Daily rate',
+    named('custom_rental_orders_time_rates_billing_quote'),
+    'Rental orders read (Rental orders), charge of Time rates',
   );
   assert.equal(
     named('custom_jobs_customer_invoices_generate'),

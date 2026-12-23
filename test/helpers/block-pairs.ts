@@ -795,9 +795,10 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     ],
     [
       'booking',
-      'silent',
-      '"Close only when the unit is back" cannot be a rule; it exists only as a setting of the booking role.',
-      ...GUARD_KINDS,
+      'together',
+      'An action is refused or warned while the record is booked by another one, or while the unit it links to is not back. Limit: this record’s own bookings are a setting of the booking role.',
+      T + 'booking-edges-moves.test.ts',
+      'a Task and the person asked to approve read the same warning',
     ],
     [
       'stock',
@@ -1010,10 +1011,10 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
   step: [
     [
       'booking',
-      'breaks',
-      'An action hands over or takes back a linked booking, and never exchanges its unit. But when two records take the same unit out of service, the first to finish frees it, and it can be booked while the second still has it.',
+      'together',
+      'An action hands over or takes back a linked booking; a unit two records took out of service is free when both let it go; after an exchange an action moves the unit the record has now. Limit: a step never exchanges one.',
       T + 'three-in-one-one-unit.test.ts',
-      'gap: booked while job B still has it',
+      'two jobs had the unit; booked once both let it go',
     ],
     [
       'stock',
@@ -1888,13 +1889,7 @@ export const CAUSES = {
   },
   now: {
     label: 'No shared record of who has a thing now',
-    pairs: [
-      'link+booking',
-      'stage+time',
-      'step+booking',
-      'booking+cost',
-      'booking+time',
-    ],
+    pairs: ['link+booking', 'stage+time', 'booking+cost', 'booking+time'],
   },
   quantity: {
     label:
@@ -1911,7 +1906,6 @@ export const CAUSES = {
   read: {
     label: 'A block’s figures can be read on its own page only',
     pairs: [
-      'rule+booking',
       'rule+stock',
       'rule+price',
       'rule+cost',
@@ -1974,6 +1968,7 @@ export const CHOICES = {
   /** What an action can wait for (Customize). */
   'guardMove.requires': {
     linkedIn: ['link+rule', 'stage+rule', 'link+stage'],
+    notBooked: ['rule+booking'],
     signed: ['rule+paper', 'stage+paper'],
   },
   /** What the owner can say about one action of a lifecycle. */
@@ -1983,8 +1978,11 @@ export const CHOICES = {
     linkedSteps: ['stage+step', 'link+step'],
     meaning: ['stage+stock', 'stage+booking'],
   },
-  /** What an action checks by itself: none yet (`transition.conditions`). */
-  'action checks': {},
+  /** What an action checks by itself, to refuse or to warn. */
+  'action checks': {
+    linkedIn: ['link+rule', 'stage+rule', 'rule+step'],
+    notBooked: ['rule+booking'],
+  },
   /** What a linked step does to the linked record or its booking. */
   'linked step does': {
     handOver: ['step+booking'],
@@ -1993,6 +1991,11 @@ export const CHOICES = {
     alreadyReturned: ['step+booking'],
     move: ['stage+step', 'rule+step', 'approval+step', 'step+auto'],
     alreadyMoved: ['stage+step'],
+    /** Another record has the linked one, or it stands elsewhere: this record
+     * goes on, and the page says what stays. */
+    stillHeld: ['stage+step', 'step+booking'],
+    letGo: ['stage+step', 'step+booking'],
+    goesOn: ['stage+step', 'step+booking'],
   },
   /** What starts an automation. */
   'automation starts on': {

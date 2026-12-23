@@ -1084,8 +1084,8 @@
       "name": "be-hold-begins-with-the-link",
       "file": "db/migrations/0261_record_holds.sql",
       "claim": "The database writes the hold of the same unit the step moved: were it to begin with the link again, the unit that came back could be booked without its check.",
-      "original": "      AND y #>> '{fromState,targetId}' <> ALL (north_star_internal.record_hold_stopped(app, m #>> '{entity,targetId}'))) $$;",
-      "replacement": "      ) $$;",
+      "original": "      AND y #>> '{fromState,targetId}' <> ALL (",
+      "replacement": "      AND '' <> ALL (",
       "test": {
         "files": ["test/postgres/booking-edges-exchange-return.test.ts"],
         "namePattern": "the first still out"
