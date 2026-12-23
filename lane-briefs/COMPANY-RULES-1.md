@@ -10,3 +10,11 @@ STOP AND ASK (push `docs(COMPANY-RULES-1): STOP, a question`): a new or wider pe
 Until slice 3 only code written by us runs as a rule. Do not use, read or mention the LOST-UNIT trial.
 PROOFS: every row of the design's table that says "1:", each test asserting the REASON, each with its control that turns it red. NUMBERS: no migration expected; if one is needed 0277 (0276 is BILLED-CHARGE-1's). New PostgreSQL files: pack-postgres-shards, then regen-shared.
 Push early and often to packet/COMPANY-RULES-1. Push the code alone as `fix(COMPANY-RULES-1): slice 1, code final`; the review starts there. Then gates, controls red, the packet record docs/execution/packets/COMPANY-RULES-1.md (at most 80 lines). No PR, never main, never force.
+
+
+OWNER'S ANSWERS (2026-12-23), they settle the open questions of the design:
+- People at a customer may write rules in the real sign-in; a second person approves. A sole owner may approve their own rule.
+- The assistant may be on in the real sign-in for the first customer that wants rules. The rules themselves get no network access.
+- Start without the booking's own Return button.
+- Nothing is switched on in the real sign-in before the owner says yes to the page of change kinds (track A): build it behind a switch that is off and that no customer can turn on.
+- Later slice (after slice 3): rules that read a record's lines and its linked records, only what the pressing person may read. Keep the shape of slice 1 open for it; do not build it now.
