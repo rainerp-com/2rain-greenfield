@@ -724,6 +724,9 @@ export interface SemanticOperationExecutor {
     readonly context: TrustedRequestContext;
     readonly operationId: string;
     readonly recordId: string;
+    /** HIRE-CORRECT-1: `recordId` is the record that pressed them, and this
+     * its link to the one they were done on: only its own are answered. */
+    readonly through?: string;
   }): Promise<readonly LinkedStepRunLine[]>;
   executeLineFill?(
     request: LineFillRequest,
@@ -1067,6 +1070,8 @@ export interface LinkedStepRunLine {
   readonly humanId: string;
   readonly humanName: string | null;
   readonly createdAt: string;
+  /** HIRE-CORRECT-1: when that hand-over or return was taken back. */
+  readonly takenBackAt?: string;
 }
 
 /** The channels a person reviews a linked step through (note Q10). */
@@ -2363,6 +2368,7 @@ export class SemanticOperationGateway {
     view: IssuedRequestRuntimeView,
     operationId: string,
     recordId: string,
+    through?: string,
   ): Promise<readonly LinkedStepRunLine[]> {
     assertRequestRuntimeView(view);
     if (!this.executor?.readLinkedStepRuns) return [];
@@ -2371,6 +2377,7 @@ export class SemanticOperationGateway {
       context: trustedContextForRequestRuntimeView(view),
       operationId,
       recordId,
+      ...(through !== undefined && { through }),
     });
   }
 

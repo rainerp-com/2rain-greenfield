@@ -88,7 +88,7 @@
         {
           "file": "test/postgres/hire-dates.test.ts",
           "name": "another booking in the way is named and refused; one made after the review is refused too, and neither the booking nor the order moves",
-          "expected": "is not free for these dates"
+          "expected": "Change dates of Fleet unit"
         }
       ]
     },
@@ -106,7 +106,7 @@
         {
           "file": "test/postgres/hire-dates.test.ts",
           "name": "once handed over only the end changes, also when the start was a moment and not a minute",
-          "expected": "can no longer change"
+          "expected": "Change dates of Fleet unit"
         }
       ]
     },
@@ -132,8 +132,8 @@
       "name": "hc1-dates-older-program",
       "claim": "A program that would move the booking and leave the order's dates may not read the button.",
       "file": "packages/compiler/src/projections.ts",
-      "original": "        action.inputs.some((input) => input.periodOf),",
-      "replacement": "        action.inputs.some((input) => !input),",
+      "original": "          action.inputs.some((input) => input.periodOf) ||",
+      "replacement": "          action.inputs.some((input) => !input) ||",
       "test": {
         "files": ["test/unit/hire-correct-customize.test.ts"],
         "namePattern": "^(?:a program that would move the booking and leave the record may not read it; a design without the button asks for no newer one)$"
@@ -142,7 +142,203 @@
         {
           "file": "test/unit/hire-correct-customize.test.ts",
           "name": "a program that would move the booking and leave the record may not read it; a design without the button asks for no newer one",
-          "expected": "AssertionError"
+          "expected": "falsy|truthy|includes"
+        }
+      ]
+    },
+    {
+      "name": "hc1-stock-alone",
+      "claim": "No door puts a booking right without its stock: at commit stock must say of the unit what its use says.",
+      "file": "db/migrations/0272_booking_corrections.sql",
+      "original": "IF NOT north_star_internal.booking_stock_true(NEW.tenant_id",
+      "replacement": "IF false AND NOT north_star_internal.booking_stock_true(NEW.tenant_id",
+      "test": {
+        "files": ["test/postgres/hire-corrections-edges.test.ts"],
+        "namePattern": "^(?:no other door puts a booking right without its stock: each correction alone is refused at commit, whole)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-corrections-edges.test.ts",
+          "name": "no other door puts a booking right without its stock: each correction alone is refused at commit, whole",
+          "expected": "was committed"
+        }
+      ]
+    },
+    {
+      "name": "hc1-stretch-to-the-end",
+      "claim": "A corrected time closes before the transfer that stands, so no unit is ever twice away or twice at home.",
+      "file": "packages/postgres-provider/src/unit-stock-timeline.ts",
+      "original": "next - 1 : until",
+      "replacement": "next : until",
+      "test": {
+        "files": ["test/unit/hire-correct-stock.test.ts"],
+        "namePattern": "^(?:another time is the stretch between the two moments, and what never was goes back where it began)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/hire-correct-stock.test.ts",
+          "name": "another time is the stretch between the two moments, and what never was goes back where it began",
+          "expected": "deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "hc1-opened-check-left",
+      "claim": "A return is not taken back while the record it opened is not cancelled, so one alone is ever open.",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "original": "return !!opened && !(opened.state && cancelled.has(opened.state));",
+      "replacement": "return !opened && false;",
+      "test": {
+        "files": ["test/postgres/hire-corrections-check.test.ts"],
+        "namePattern": "^(?:a return is taken back only once what it opened is cancelled; the next return opens one, and one alone is open)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-corrections-check.test.ts",
+          "name": "a return is taken back only once what it opened is cancelled; the next return opens one, and one alone is open",
+          "expected": "correctionOpened"
+        }
+      ]
+    },
+    {
+      "name": "hc1-other-hire-unnamed",
+      "claim": "Another order that had the unit since is named, and nothing is confirmed over it.",
+      "file": "apps/web/src/booking-correction-review.ts",
+      "original": "  if (others.length)",
+      "replacement": "  if (!others)",
+      "test": {
+        "files": ["test/postgres/hire-corrections.test.ts"],
+        "namePattern": "^(?:another order that had the unit since is named, and the return stays)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-corrections.test.ts",
+          "name": "another order that had the unit since is named, and the return stays",
+          "expected": "AssertionError|out for somebody else|data-composition-task"
+        }
+      ]
+    },
+    {
+      "name": "hc1-too-much-not-net",
+      "claim": "What a person is told to credit is what is still too much after the credits given.",
+      "file": "apps/web/src/booking-correction-review.ts",
+      "original": "const stands = cents(issued) - cents(credited);",
+      "replacement": "const stands = cents(issued);",
+      "test": {
+        "files": ["test/unit/hire-correct-stock.test.ts"],
+        "namePattern": "^(?:the bill, to the cent: what is too much is credited, what was credited and is owed again is billed by hand)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/hire-correct-stock.test.ts",
+          "name": "the bill, to the cent: what is too much is credited, what was credited and is owed again is billed by hand",
+          "expected": "give a credit for CAD 40"
+        }
+      ]
+    },
+    {
+      "name": "hc1-credit-forgotten",
+      "claim": "What was credited and is owed again is said with its amount and never left out.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "back > 0n && again > 0n",
+      "replacement": "back > 0n && again < 0n",
+      "test": {
+        "files": ["test/postgres/hire-corrections-bills.test.ts"],
+        "namePattern": "^(?:the bill of a hire whose hand-over or return is put right|issued, taken back, credited, and out again later: what is owed again is said to the cent, never billed nothing in silence)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-corrections-bills.test.ts",
+          "name": "issued, taken back, credited, and out again later: what is owed again is said to the cent, never billed nothing in silence",
+          "expected": "bill CAD 150.00 by hand"
+        }
+      ]
+    },
+    {
+      "name": "hc1-price-of-old-use",
+      "claim": "The price a person reads before the yes is that of the corrected use.",
+      "file": "packages/postgres-provider/src/billing-quote.ts",
+      "original": "corrected && leg === last ? { ...leg, ...corrected } : leg",
+      "replacement": "corrected && leg !== last ? { ...leg, ...corrected } : leg",
+      "test": {
+        "files": ["test/postgres/hire-corrections-bills.test.ts"],
+        "namePattern": "^(?:the bill of a hire whose hand-over or return is put right|nothing issued: another return bills the new time, and a hand-over that never was bills nothing)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-corrections-bills.test.ts",
+          "name": "nothing issued: another return bills the new time, and a hand-over that never was bills nothing",
+          "expected": "CAD 300.00 before tax"
+        }
+      ]
+    },
+    {
+      "name": "hc1-older-program",
+      "claim": "A program that would correct the booking and not its stock may not run the operation.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "  if (hasStockedCorrection(revision))",
+      "replacement": "  if (!revision && hasStockedCorrection(revision))",
+      "test": {
+        "files": ["test/unit/hire-correct-put-right.test.ts"],
+        "namePattern": "^(?:a program that would correct the booking alone may not run it; a design without the choice asks for no newer one)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/hire-correct-put-right.test.ts",
+          "name": "a program that would correct the booking alone may not run it; a design without the choice asks for no newer one",
+          "expected": "falsy|truthy"
+        }
+      ]
+    },
+    {
+      "name": "hc1-taken-back-unsaid",
+      "claim": "The record whose action pressed a hand-over says that it was taken back.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "        if (run.takenBackAt)",
+      "replacement": "        if (!run.takenBackAt)",
+      "test": {
+        "files": ["test/postgres/hire-corrections-linked.test.ts"],
+        "namePattern": "^(?:a hand-over pressed by another record’s action is taken back: both pages say so, and that record keeps its stage)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-corrections-linked.test.ts",
+          "name": "a hand-over pressed by another record’s action is taken back: both pages say so, and that record keeps its stage",
+          "expected": "taken back"
+        }
+      ]
+    },
+    {
+      "name": "hc1-down-time-ended",
+      "claim": "A return that never happened ended no down time: 210.00 and not 300.00.",
+      "file": "db/migrations/0272_booking_corrections.sql",
+      "original": "          prev_ev.effective_end:=NULL; PERFORM north_star_internal.booking_write_evidence(f,prev_ev,decision); END LOOP;",
+      "replacement": "          PERFORM north_star_internal.booking_write_evidence(f,prev_ev,decision); END LOOP;",
+      "test": {
+        "files": ["test/postgres/booking-commitments.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-commitments.test.ts",
+          "name": "HIRE-CORRECT-1: a return taken back goes on with the down time it ended, and the bill follows the real return",
+          "expected": "down time ended with a return"
+        }
+      ]
+    },
+    {
+      "name": "hc1-return-aged-by-hand-over",
+      "claim": "How long ago a return may be put right counts from the return.",
+      "file": "db/migrations/0272_booking_corrections.sql",
+      "original": "THEN coalesce(ev.effective_end,ev.effective_start) ELSE",
+      "replacement": "THEN ev.effective_start ELSE",
+      "test": {
+        "files": ["test/postgres/booking-commitments.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-commitments.test.ts",
+          "name": "HIRE-CORRECT-1: a return is as old as the return and a hand-over as old as the hand-over, whatever came before or after",
+          "expected": "effectiveTimeOutsideBound"
         }
       ]
     }

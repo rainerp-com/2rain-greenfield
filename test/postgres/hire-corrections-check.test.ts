@@ -48,7 +48,7 @@ test('a return is taken back only once what it opened is cancelled; the next ret
   const w = await shared();
   const { CHECK, TYPES } = w;
   const make = await w.setting('K1');
-  const kind = await w.kind('Kind K1', [['Brakes hold', true]]);
+  const kind = await w.kind('Kind K1', []);
   const unit = (await make.unit('Loader K1', { kind })).recordId;
   const { rental, booking } = await w.rentOut(make, unit, 'Rental K1');
   const { opened: check } = await w.press(rental, 'return', booking);

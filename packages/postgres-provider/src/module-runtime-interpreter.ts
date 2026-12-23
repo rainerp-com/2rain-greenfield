@@ -2507,22 +2507,54 @@ export class PostgresModuleRuntimeInterpreter
     readonly context: SemanticOperationExecutionRequest['context'];
     readonly operationId: string;
     readonly recordId: string;
+    readonly through?: string;
   }) {
     return withTrustedRequestTransaction(
       this.pool,
       request.context,
-      async (client) =>
-        (
+      async (client) => {
+        const { recordId, through } = request;
+        const linked =
+          through === undefined
+            ? recordId
+            : await this.#linkedThrough(client, request, recordId, through);
+        if (!linked) return [];
+        const { runs } = (
           await client.query<{ runs: LinkedStepRunLine[] }>(
             'SELECT platform.linked_step_runs_for($1,$2,$3) AS runs',
-            [
-              request.view.release.releaseId,
-              request.operationId,
-              request.recordId,
-            ],
+            [request.view.release.releaseId, request.operationId, linked],
           )
-        ).rows[0]!.runs,
+        ).rows[0]!;
+        return through === undefined
+          ? runs
+          : runs.filter((run) => run.aRecord === recordId);
+      },
     );
+  }
+
+  /** The record a link of this one points at; null when it is empty. */
+  async #linkedThrough(
+    client: PoolClient,
+    request: Parameters<
+      PostgresModuleRuntimeInterpreter['readLinkedStepRuns']
+    >[0],
+    recordId: string,
+    relationId: string,
+  ): Promise<string | null> {
+    const storage = await this.#loadPinnedStorageTarget(client, request);
+    const relation = storage.relations.find((r) => r.relationId === relationId);
+    const entity = storage.entities.find(
+      (e) => e.entityId === relation?.sourceEntityId,
+    );
+    if (!relation || !entity) return null;
+    const { rows } = await withModuleRuntimeRole(client, () =>
+      client.query<{ id: string | null }>(
+        `SELECT ${quoted(relation.relationColumn.physicalName)}::text AS id FROM north_star_module.${quoted(entity.physicalTableName)}
+          WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+        [request.context.tenantId, request.context.environmentId, recordId],
+      ),
+    );
+    return rows[0]?.id ?? null;
   }
 
   executeWithRecordCompany(

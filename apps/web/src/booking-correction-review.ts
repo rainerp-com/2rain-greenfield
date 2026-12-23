@@ -300,19 +300,31 @@ export async function correctionReview(
       ...(out
         ? [
             `The hand-over of ${unit} on ${at(last.handedOver)} never happened. No use of it is left on this ${ask.owner}.`,
+            ...(last.paused
+              ? ['The down time recorded in it is taken back with it.']
+              : []),
             `The booking stays confirmed, ${at(last.agreed.start)} to ${at(last.agreed.end)}, and ${unit} can be handed over later. Cancel the booking if it is not wanted.`,
           ]
         : [
             `The return of ${unit} on ${at(last.returned!)} never happened. It has been out since ${at(last.handedOver)} and still is. Press Return when it comes back.`,
+            ...(last.paused
+              ? [
+                  'If it was down when it was returned, it is down again until somebody resumes it or it comes back.',
+                ]
+              : []),
           ]),
     );
   else
     lines.push(
       `${unit} ${end === 'start' ? 'was handed over' : 'came back'} on ${at(statedAt!)}, not on ${at(recordedAt)}.`,
     );
+  if (end === 'end' && last.paused)
+    lines.push(
+      'Down time that ended with the return ends at the new time instead.',
+    );
   if (ask.stage)
     lines.push(
-      `The stage of this ${ask.owner} stays “${ask.stage}”. Move it yourself where that no longer fits.`,
+      `The stage of this ${ask.owner} stays “${ask.stage}”, and ${unit} keeps its own. Move them yourself where that no longer fits.`,
     );
   // A record its return opened is about a unit that came back.
   if (end === 'takeBack' && !out && last.pressed) {
@@ -338,7 +350,7 @@ export async function correctionReview(
       ).catch(() => null));
     if (name)
       lines.push(
-        `The return opened ${ask.typeLabel(opens.entityId)} ${name}. It has to be cancelled first; if it is not, this is refused.`,
+        `The return opened ${ask.typeLabel(opens.entityId)} ${name}. It has to be cancelled or archived first; if it is not, this is refused.`,
       );
   }
   const args: Record<string, ImmutableJsonValue> = {};
@@ -386,6 +398,9 @@ export async function correctionReview(
       Object.assign(args, moved.arguments);
     }
   }
+  // The billing engine reads one spelling of an instant.
+  const iso = (instant: string) => new Date(instant).toISOString();
+  const agreed = { start: iso(last.agreed.start), end: iso(last.agreed.end) };
   if (ask.forDates)
     lines.push(
       ...correctionPriceWords(
@@ -397,8 +412,15 @@ export async function correctionReview(
             slotId: what.slotId,
             billed: true,
             dates: [
-              { record: {}, booked: last.agreed },
-              { record: {}, booked: last.agreed, use },
+              { record: {}, booked: agreed },
+              {
+                record: {},
+                booked: agreed,
+                use: use && {
+                  start: iso(use.start),
+                  end: use.end && iso(use.end),
+                },
+              },
             ],
           })
           .catch((): DatesPrice => ({

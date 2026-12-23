@@ -262,3 +262,26 @@ test('another order that had the unit since is named, and the return stays', asy
   await w.correct(rental, { end: ago(2) });
   assert.deepEqual(await away(30, 3, 2, 0), [1, 1, 0, 0]);
 });
+
+test('the one that came back was used up since: taking its return back is refused, and neither the booking nor stock moves', async () => {
+  const { w, make, rental, away } = await outSince('C7', 48);
+  await w.moveUnit(rental, 'return', ago(30));
+  // Taken off the shelf now, by a count.
+  await w.takenAway(make.item, make.kept, new Date().toISOString());
+  const before = await w.booking(rental);
+  assert.match(
+    await refused(w.correct(rental, { takeBack: true })),
+    /stockShortThen/u,
+  );
+  // Out longer, but back before it was used up: that still adds up.
+  await w.correct(rental, { end: ago(3) });
+  assert.match(
+    await refused(w.correct(rental, { end: new Date().toISOString() })),
+    /stockShortThen/u,
+  );
+  assert.deepEqual(
+    [(await w.booking(rental)).revision, (await w.booking(rental)).state],
+    [before.revision + 1, 'returned'],
+  );
+  assert.deepEqual(await away(49, 30, 4, 3, 0), [0, 1, 1, 0, 0]);
+});

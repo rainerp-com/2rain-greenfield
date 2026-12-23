@@ -771,6 +771,8 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $$
       'pressed',(SELECT receipt.request_key FROM platform.booking_history h JOIN platform.booking_receipts receipt USING (tenant_id,environment_id,receipt_id)
         WHERE (h.tenant_id,h.environment_id,h.booking_id)=(b.tenant_id,b.environment_id,b.booking_id) AND b.state='returned'
           AND north_star_internal.booking_is_return(h) ORDER BY h.revision DESC LIMIT 1),
+      -- Down time recorded in it, which goes with it or moves with its return.
+      'paused',(SELECT count(*) FROM north_star_internal.booking_current_evidence(b) p WHERE p.evidence_kind='pause' AND NOT p.voided),
       'changed',EXISTS (SELECT FROM platform.booking_use_revisions v WHERE (v.tenant_id,v.environment_id,v.booking_id)=(b.tenant_id,b.environment_id,b.booking_id)
         AND v.evidence_kind='use' AND (v.voided OR v.revision>CASE WHEN v.effective_end IS NULL THEN 1 ELSE 2 END)),
       -- Who else had the same one while a correction can still reach, each named only to a person who may read it.
@@ -853,7 +855,88 @@ DECLARE own platform.booking_owner_cursors; bookings jsonb; exchanged jsonb; cor
     ||CASE WHEN corrections IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('corrections',corrections) END
     ||CASE WHEN stock IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('stock',stock) END
     ||CASE WHEN undone IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('undone',undone) END; END $$;
-REVOKE ALL ON FUNCTION north_star_internal.booking_stock_corrected(platform.booking_history),
+-- 0131 whole. A return that is taken back is no new booking: the unit has been out all along, so a
+-- stage that stops bookings does not stop saying so.
+CREATE OR REPLACE FUNCTION north_star_internal.booking_guard_fixed_unit() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE decision timestamptz; proposed tstzrange; unchanged boolean; d platform.booking_resources; r uuid; BEGIN
+  unchanged:=TG_OP='UPDATE' AND OLD.resource_key=NEW.resource_key AND OLD.occupied_interval @> NEW.occupied_interval
+    AND OLD.state IN ('hold','confirmed','inUse') AND (NEW.state<>'inUse' OR OLD.state='inUse');
+  -- Confirming a hold extends it past its deadline: it must clear any outage recorded
+  -- since. The hold already owns its interval, so nothing else is rechecked for it.
+  IF unchanged AND NEW.quantity<=OLD.quantity AND NOT (OLD.state='hold' AND NEW.state='confirmed') THEN RETURN NEW; END IF;
+  SELECT * INTO STRICT d FROM platform.booking_resources WHERE resource_key=NEW.resource_key;
+  decision:=greatest(north_star_internal.booking_now(),d.decision_floor);
+  proposed:=NEW.occupied_interval*tstzrange(decision,NULL,'[)');
+  -- A swap during overdue possession and a late handover add actual occupancy
+  -- even when the entire planned interval has elapsed. An already-out import does not.
+  IF (TG_OP='UPDATE' AND NEW.state='inUse' AND
+      (OLD.state<>'inUse' OR OLD.resource_key<>NEW.resource_key)) OR
+    (NOT isempty(proposed) AND (TG_OP='INSERT' OR OLD.resource_key<>NEW.resource_key
+      OR NOT (OLD.occupied_interval @> proposed) OR NEW.quantity>OLD.quantity
+      OR (OLD.state='hold' AND NEW.state='confirmed') OR (OLD.state<>'inUse' AND NEW.state='inUse'))) THEN
+    SELECT release_id INTO STRICT r FROM platform.active_release_pointers
+      WHERE (tenant_id,environment_id)=(NEW.tenant_id,NEW.environment_id);
+    IF TG_OP='INSERT' OR OLD.state<>'returned' THEN
+      PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id,d.company_id); END IF; END IF;
+  IF NEW.kind<>'unit' THEN RETURN NEW; END IF;
+  IF EXISTS (SELECT FROM platform.booking_commitments c WHERE c.resource_key=NEW.resource_key AND c.booking_id<>NEW.booking_id
+    AND c.binding->>'operation'='recordOutage' AND c.state IN ('confirmed','inUse') AND (c.occupied_interval && proposed
+      OR (c.state='inUse' AND upper(c.occupied_interval)<=decision AND tstzrange(lower(c.occupied_interval),NULL,'[)') && proposed)))
+    THEN RAISE EXCEPTION 'booking.unitOutage'; END IF;
+  IF unchanged THEN RETURN NEW; END IF;
+  IF NEW.parent_id IS NOT NULL AND NOT isempty(proposed) AND EXISTS (SELECT FROM platform.booking_commitments c
+    WHERE c.resource_key=NEW.resource_key AND c.booking_id<>NEW.booking_id AND c.state='inUse' AND upper(c.occupied_interval)<=decision)
+    THEN RAISE EXCEPTION 'booking.classUnitTaken'; END IF;
+  RETURN NEW; END $$;
+-- When what a linked step recorded was taken back afterwards; null while it stands.
+CREATE FUNCTION north_star_internal.linked_step_taken_back(l platform.linked_step_runs) RETURNS timestamptz
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT min(h.recorded_at) FROM platform.booking_history h WHERE (h.tenant_id,h.environment_id,h.booking_id)=(l.tenant_id,l.environment_id,l.booking_id)
+    AND h.before_fact->>'state'=CASE l.outcome WHEN 'returned' THEN 'returned' ELSE 'inUse' END
+    AND h.after_fact->>'state'=CASE l.outcome WHEN 'returned' THEN 'inUse' ELSE 'confirmed' END
+    AND h.revision>(SELECT made.revision FROM platform.booking_history made JOIN platform.booking_receipts b USING (tenant_id,environment_id,receipt_id)
+      WHERE (made.tenant_id,made.environment_id,made.booking_id)=(l.tenant_id,l.environment_id,l.booking_id) AND b.request_key=l.booking_request_key)
+$$;
+
+-- 0139 whole, plus that, only where it is so.
+CREATE OR REPLACE FUNCTION platform.linked_step_runs_for(r uuid,operation_id text,record_id uuid)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$
+DECLARE
+  t uuid := north_star_internal.trusted_tenant_id();
+  e uuid := north_star_internal.trusted_environment_id();
+  principal uuid := nullif(current_setting('north_star.principal_id',true),'')::uuid;
+  op jsonb; role_binding jsonb; owner_company uuid; rows jsonb; BEGIN
+  IF principal IS NULL OR record_id IS NULL THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END IF;
+  SELECT value INTO STRICT op FROM jsonb_array_elements(north_star_internal.booking_projection(t,e,r,'operationCatalogPayload')->'operations')
+    WHERE value->>'operationId'=operation_id AND value->>'lifecycle'='active' AND
+      value->'effect'->'capability'->>'targetId'='northstar.booking:capability.commitments';
+  role_binding := op->'booking';
+  IF role_binding->>'bindingVersion' IS DISTINCT FROM 'booking.fulfilment/v1' OR role_binding->>'operation' IS NULL
+    OR role_binding->>'operation' NOT IN ('start','return')
+    THEN RAISE EXCEPTION 'booking.unsupportedBinding'; END IF;
+  -- B's own read: the owner exists in this release's storage, in a company, and
+  -- the viewer holds the role's owner read permission for that company.
+  owner_company := north_star_internal.booking_endpoint(t,e,north_star_internal.booking_projection(t,e,r,'storageTargetPayload'),
+    role_binding->>'ownerEntity',record_id,false);
+  PERFORM north_star_internal.booking_require_permission(t,e,principal,owner_company,role_binding->>'ownerReadPermission',role_binding->>'ownerEntity');
+  SELECT coalesce(jsonb_agg(jsonb_build_object('stepId',l.step_id,'aRecord',l.a_record,'aOperation',l.a_operation,
+      'bRecord',l.b_record,'bookingId',l.booking_id,'outcome',l.outcome,'bookingRequestKey',l.booking_request_key,
+      'handedOverBy',l.handed_over_by,'handedOverByName',hb.display_name,'handedOverAt',l.handed_over_at,
+      'humanId',l.human_id,'humanName',hn.display_name,'createdAt',l.created_at)
+      ||CASE WHEN north_star_internal.linked_step_taken_back(l) IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('takenBackAt',north_star_internal.linked_step_taken_back(l)) END
+      ORDER BY l.created_at,l.parent_request_key),'[]'::jsonb)
+    INTO rows FROM platform.linked_step_runs l
+    JOIN platform.booking_commitments f ON (f.tenant_id,f.environment_id,f.booking_id)=(l.tenant_id,l.environment_id,l.booking_id)
+    LEFT JOIN platform.staff_accounts hb ON (hb.tenant_id,hb.environment_id,hb.principal_id)=(l.tenant_id,l.environment_id,l.handed_over_by)
+    LEFT JOIN platform.staff_accounts hn ON (hn.tenant_id,hn.environment_id,hn.principal_id)=(l.tenant_id,l.environment_id,l.human_id)
+    WHERE (l.tenant_id,l.environment_id)=(t,e) AND l.b_record=record_id AND f.slot_id=role_binding->>'slotId'
+      AND l.outcome = ANY (CASE WHEN role_binding->>'operation'='return' THEN ARRAY['returned','alreadyReturned']
+        ELSE ARRAY['handedOver','alreadyOut'] END);
+  RETURN rows;
+EXCEPTION WHEN no_data_found OR too_many_rows THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.linked_step_taken_back(platform.linked_step_runs),
+  north_star_internal.booking_stock_corrected(platform.booking_history),
   north_star_internal.booking_stock_steps(uuid,uuid,uuid),
   north_star_internal.booking_stock_true(uuid,uuid,uuid),
   north_star_internal.booking_stock_corrects(platform.inventory_document_grants,platform.booking_history),

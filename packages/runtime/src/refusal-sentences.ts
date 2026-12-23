@@ -372,7 +372,7 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
     },
     'booking.correctionOpened': {
       sentence: () =>
-        'That return opened a record about the unit that is not cancelled. Nothing was changed. Cancel that record first; if it is finished already or its type cannot be cancelled, the return stands, and only its time can be put right.',
+        'That return opened a record about the unit that is not cancelled. Nothing was changed. Cancel or archive that record first. If neither can be done, because it is finished or its type cannot be cancelled, the return stands, and only its time can be put right.',
       returnsToEntry: false,
     },
     'booking.correctionMeterReadings': {

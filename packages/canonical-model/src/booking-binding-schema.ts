@@ -341,6 +341,8 @@ const bookingRecorded = z.object({
   exchanged: z.boolean(),
   /** The request that recorded its return: what that opened is found by it. */
   pressed: z.string().nullable(),
+  /** How often it was down in that use; such time goes or moves with it. */
+  paused: z.number(),
   /** A hand-over or return of it was put right before. */
   changed: z.boolean(),
   /** Who else had the same one while a correction can still reach; `by` only

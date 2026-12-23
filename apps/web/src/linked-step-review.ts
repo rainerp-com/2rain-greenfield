@@ -298,15 +298,19 @@ export function linkedStepRunLine(
   move: string,
 ): string {
   const by = ` by ${run.handedOverByName ?? 'someone'}`;
+  // HIRE-CORRECT-1: it stands in its history, and no longer counts.
+  const undone = run.takenBackAt
+    ? `. That was taken back at ${minute(run.takenBackAt)}: it never happened.`
+    : '.';
   switch (run.outcome) {
     case 'handedOver':
-      return `Handed over${by} at ${minute(run.handedOverAt)}, from ${source}.`;
+      return `Handed over${by} at ${minute(run.handedOverAt)}, from ${source}${undone}`;
     case 'returned':
-      return `Returned${by} at ${minute(run.handedOverAt)}, from ${source}.`;
+      return `Returned${by} at ${minute(run.handedOverAt)}, from ${source}${undone}`;
     case 'alreadyReturned':
-      return `${source} (${move}) on ${minute(run.createdAt)}; already returned${by} at ${minute(run.handedOverAt)}.`;
+      return `${source} (${move}) on ${minute(run.createdAt)}; already returned${by} at ${minute(run.handedOverAt)}${undone}`;
     default:
-      return `${source} (${move}) on ${minute(run.createdAt)}; already handed over${by} at ${minute(run.handedOverAt)}.`;
+      return `${source} (${move}) on ${minute(run.createdAt)}; already handed over${by} at ${minute(run.handedOverAt)}${undone}`;
   }
 }
 

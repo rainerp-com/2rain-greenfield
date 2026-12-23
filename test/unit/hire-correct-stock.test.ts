@@ -1,10 +1,12 @@
 /**
  * HIRE-CORRECT-1: what stock is told so that it says of a unit what its booking
- * says of its use, however often a hand-over or return was corrected.
+ * says of its use, however often a hand-over or return was corrected; and what
+ * a person is told to do about the bill, to the cent.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { correctionPriceWords } from '../../apps/web/src/booking-correction-review.js';
 import {
   stretchesToCorrect,
   type StockStep,
@@ -129,4 +131,46 @@ test('any order of hand-overs, returns, other times and take-backs ends with sto
       );
     }
   }
+});
+
+test('the bill, to the cent: what is too much is credited, what was credited and is owed again is billed by hand', () => {
+  const say = (now: string, then: string, issued: string, credited = '0.00') =>
+    correctionPriceWords(
+      {
+        status: 'price',
+        currency: 'CAD',
+        amounts: [now, then],
+        byUse: true,
+        billed: { issued, credited },
+      },
+      null,
+    ).join(' ');
+  // 7 days issued, 5 days now: 60.00 too much; 20.00 of it credited before.
+  assert.match(
+    say('210.00', '150.00', '210.00'),
+    /That is CAD 60\.00 too much: give a credit for CAD 60\.00\./u,
+  );
+  assert.match(
+    say('210.00', '150.00', '210.00', '20.00'),
+    /That is CAD 40\.00 too much: give a credit for CAD 40\.00\./u,
+  );
+  // It never was, all of it credited; then 5 days of a real hire.
+  assert.match(
+    say('210.00', '0.00', '210.00', '210.00'),
+    /Nothing more is owed/u,
+  );
+  assert.match(
+    say('0.00', '150.00', '210.00', '210.00'),
+    /bill CAD 150\.00 by hand\.$/u,
+  );
+  // 10 days after 7 were issued and credited: 90.00 comes by itself.
+  assert.match(
+    say('210.00', '300.00', '210.00', '210.00'),
+    /bill CAD 210\.00 by hand\. The next charge bills the other CAD 90\.00\./u,
+  );
+  assert.match(
+    say('210.00', '300.00', '210.00'),
+    /The next charge bills the difference\./u,
+  );
+  assert.doesNotMatch(say('210.00', '300.00', '0.00'), /invoiced/u);
 });

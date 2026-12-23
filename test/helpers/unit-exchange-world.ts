@@ -9,6 +9,10 @@ import pg from 'pg';
 
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import {
+  applySlotCorrections,
+  slotCorrectionsMember,
+} from '../../packages/customization/src/booking-slot-corrections.js';
+import {
   applySlotExchange,
   slotExchangeIds,
 } from '../../packages/customization/src/booking-slot-exchange.js';
@@ -31,7 +35,9 @@ export const RENTAL_SLOT = `${NS}:slot.custom_visit_rental`;
 export const EXCHANGE = slotExchangeIds(RENTAL_SLOT);
 export const VISIT_MOVE = (verb: 'begin' | 'cancel') =>
   `custom_visit_action_${verb}`;
-export const exchangeRelease = () =>
+/** Its rental role also lets a hand-over or return be put right
+ * (HIRE-CORRECT-1). */
+export const exchangeRelease = (corrections = false) =>
   costedUnitStock((app) => {
     // Cancel cancels the visit, so no booking may follow it.
     const cancel = (app.stateMachines as Authored[])
@@ -47,6 +53,13 @@ export const exchangeRelease = () =>
       ),
       null,
     );
+    if (corrections) {
+      const { choices } = slotCorrectionsMember(RENTAL_SLOT, true);
+      assert.equal(
+        applySlotCorrections(app as never, RENTAL_SLOT, choices, 'Rental unit'),
+        null,
+      );
+    }
     return withReceiptBooks(app);
   });
 
@@ -113,9 +126,9 @@ async function keepBooks(
 /** Starts the world before the file's tests and closes it after them. */
 export function exchangeWorld(
   label: string,
-  options: { readonly books?: true } = {},
+  options: { readonly books?: true; readonly corrections?: true } = {},
 ) {
-  const made = exchangeRelease();
+  const made = exchangeRelease(options.corrections);
   const w = { made } as { made: typeof made } & {
     -readonly [K in keyof ExchangeWorld]: ExchangeWorld[K];
   };

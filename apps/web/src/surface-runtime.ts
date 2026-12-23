@@ -14473,6 +14473,13 @@ export async function linkedStepRunsSection(
   const catalog = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   );
+  const undone = await takenBackSection(
+    view,
+    catalog,
+    entityId,
+    recordId,
+    gateways,
+  );
   const steps = new Map<string, string>();
   for (const op of catalog)
     if (
@@ -14491,7 +14498,7 @@ export async function linkedStepRunsSection(
           step.operationKind === undefined
         )
           steps.set(step.operationId, step.targetEntityId);
-  if (steps.size === 0) return '';
+  if (steps.size === 0) return undone;
   const typeLabel = (id: string) => {
     const surface = surfaces.find((candidate) => {
       try {
@@ -14549,7 +14556,51 @@ export async function linkedStepRunsSection(
       );
     }
   }
-  return renderLinkedStepRuns(lines);
+  return renderLinkedStepRuns(lines) + undone;
+}
+
+/**
+ * HIRE-CORRECT-1: the record whose own move handed something over or returned
+ * it says so when that was taken back afterwards: its stage does not go back
+ * by itself. Read under the linked record's own read; a refused read says
+ * nothing.
+ */
+async function takenBackSection(
+  view: RuntimeViewContract.RequestRuntimeView,
+  catalog: ReturnType<typeof parsePinnedOperationCatalog>,
+  entityId: string,
+  recordId: string,
+  gateways: Pick<SurfaceRuntimeGateways, 'operationGateway'>,
+): Promise<string> {
+  const steps = catalog.flatMap((op) =>
+    op.effect.kind === 'transitionStateEffect' &&
+    op.effect.entity.targetId === entityId
+      ? (op.effect.linkedSteps ?? []).filter(
+          (step) => step.operationKind === undefined && step.relationId,
+        )
+      : [],
+  );
+  try {
+    const undone: string[] = [];
+    for (const { operationId, relationId } of new Map(
+      steps.map((step) => [`${step.operationId} ${step.relationId!}`, step]),
+    ).values())
+      for (const run of await gateways.operationGateway.readLinkedStepRuns(
+        view as never,
+        operationId,
+        recordId,
+        relationId!,
+      ))
+        if (run.takenBackAt)
+          undone.push(
+            `The ${run.outcome === 'returned' ? 'return' : 'hand-over'} this recorded was taken back at ${run.takenBackAt.slice(0, 16).replace('T', ' ')} UTC: it never happened. The stage of this record did not go back with it; move it yourself where that no longer fits.`,
+          );
+    return undone.length
+      ? `<section class="panel" data-linked-step-taken-back>${undone.map((line) => `<p role="note">${escapeHtml(line)}</p>`).join('')}</section>`
+      : '';
+  } catch {
+    return '';
+  }
 }
 
 async function bookingSetActions(

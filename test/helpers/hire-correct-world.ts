@@ -3,6 +3,8 @@
  * dates of their booking, with prices published: 25.00 an hour, 100.00 a day,
  * 400.00 a week, 1,000.00 a month and 25.00 for each delivery.
  */
+import { randomUUID } from 'node:crypto';
+
 import pg from 'pg';
 
 import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
@@ -131,22 +133,45 @@ export function corrector(world: AgentWorld, type: string, role: string) {
     );
     return BookingOwnerLiveSchema.parse(answer).corrections![0]!;
   };
+  const operation = `${type}_${role}_correct`;
   return {
     last,
-    correct: async (recordId: string, what: UseCorrection) => {
+    correct: async (
+      recordId: string,
+      what: UseCorrection,
+      options: Parameters<typeof world.invoke>[2] = {},
+    ) => {
       const now = await last(recordId);
-      return world.invoke(`${type}_${role}_correct`, {
-        recordId,
-        expectedRevision: (await world.read(type, recordId)).revision,
-        arguments: {
-          bookingId: now.bookingId,
-          bookingRevision: now.revision,
-          evidenceId: now.evidenceId,
-          evidenceRevision: now.evidenceRevision,
-          reason: 'It was recorded wrongly.',
-          ...what,
+      const moved = await world.runtime.entry.run(
+        { headers: { cookie: 'northstar-demo-actor=manager' } },
+        (view) =>
+          world.runtime.operationGateway.previewUnitStock(
+            view,
+            `${NS}:operation.${operation}`,
+            recordId,
+            now.bookingId,
+            COMPANY,
+            undefined,
+            what,
+          ),
+      );
+      return world.invoke(
+        operation,
+        {
+          recordId,
+          expectedRevision: (await world.read(type, recordId)).revision,
+          arguments: {
+            bookingId: now.bookingId,
+            bookingRevision: now.revision,
+            evidenceId: now.evidenceId,
+            evidenceRevision: now.evidenceRevision,
+            reason: 'It was recorded wrongly.',
+            ...what,
+            ...moved?.arguments,
+          },
         },
-      });
+        options,
+      );
     },
   };
 }
@@ -398,6 +423,42 @@ export async function correctWorld(
     revision,
     wall,
     op,
+    /** One of an item taken out of a place by hand, as of a moment. */
+    takenAway: async (item: string, place: string, effectiveAt: string) => {
+      const id = randomUUID();
+      const document = await world.create(
+        'inventory_transaction',
+        {
+          actor_id: 'agent-arrange',
+          recorded_at: new Date().toISOString(),
+          source_id: id,
+          source_type: 'inventoryTransaction',
+          state: `${NS}:option.inventory_transaction_state_draft`,
+          effective_at: effectiveAt,
+          reason_code: 'USED',
+          reason_narrative: 'Used up',
+          type: `${NS}:option.inventory_transaction_type_adjustment`,
+        },
+        {},
+        id,
+      );
+      await world.create(
+        'inventory_transaction_line',
+        {
+          from_location_id: place,
+          to_location_id: null,
+          item_id: item,
+          line_number: '1',
+          quantity: '-1',
+          unit_id: 'EA',
+        },
+        { transaction: document.recordId },
+      );
+      await world.invoke('inventory_transaction_post', {
+        recordId: document.recordId,
+        expectedRevision: document.revision,
+      });
+    },
     /** One unit that is in stock where it is kept. */
     stocked: async (
       make: Awaited<ReturnType<typeof w.setting>>,

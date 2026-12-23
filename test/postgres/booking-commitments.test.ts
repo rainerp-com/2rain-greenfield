@@ -1936,6 +1936,178 @@ test('booking commitment writer', async (t) => {
         },
       );
       await t.test(
+        'HIRE-CORRECT-1: a return taken back goes on with the down time it ended, and the bill follows the real return',
+        async () => {
+          // Out on day 0, down since day 7, the return pressed on day 9 and
+          // taken back, really back on day 12: 7 days of use, 210.00 at 30.00
+          // a day, and not the 10 days and 300.00 of the days that were not down.
+          const day = (n: number, at = '17:00') =>
+            `2030-02-${String(11 + n)}T${at}Z`;
+          await time(day(0, '15:00'));
+          const held = await call(
+            left,
+            'holdTracked',
+            hold(88, 74, {
+              kind: 'time',
+              start: '2030-02-11T10:00',
+              end: '2030-02-25T10:00',
+            }),
+          );
+          const agreed = await call(left, 'confirm', terms(88, held));
+          await time(day(0));
+          let now = await call(left, 'start', terms(88, agreed));
+          await time(day(7));
+          now = await call(left, 'pause', {
+            ...terms(88, now),
+            pauseReason: 'serviceInterrupted',
+          });
+          await time(day(9));
+          now = await call(left, 'return', terms(88, now));
+          assert.equal(now.state, 'returned');
+          const recorded = async () =>
+            (
+              await admin.query<{
+                id: string;
+                revision: number;
+                kind: string;
+                effectiveStart: Date;
+                effectiveEnd: Date | null;
+              }>(
+                `SELECT * FROM (SELECT DISTINCT ON (evidence_id) evidence_id AS id,revision,evidence_kind AS kind,
+                    effective_start AS "effectiveStart",effective_end AS "effectiveEnd",voided
+                   FROM platform.booking_use_revisions WHERE booking_id=$1 ORDER BY evidence_id,revision DESC) u WHERE NOT voided`,
+                [held.bookingId],
+              )
+            ).rows;
+          const kept = async (kind: string) => {
+            const [one, ...more] = (await recorded()).filter(
+              (e) => e.kind === kind,
+            );
+            assert.ok(one && !more.length, kind);
+            return one;
+          };
+          const use = await kept('use');
+          const fix = {
+            evidenceId: use.id,
+            evidenceRevision: use.revision,
+            reason: 'The wrong one was returned',
+          };
+          assert.equal(
+            (
+              await call(left, 'correctActuals', {
+                ...terms(88, now),
+                ...fix,
+                takeBack: true,
+                end: day(8),
+              })
+            ).refused,
+            'booking.invalidCorrection',
+          );
+          now = await call(left, 'correctActuals', {
+            ...terms(88, now),
+            ...fix,
+            takeBack: true,
+          });
+          assert.equal(now.state, 'inUse');
+          assert.deepEqual(
+            [
+              (await kept('use')).effectiveEnd,
+              (await kept('pause')).effectiveEnd,
+            ],
+            [null, null],
+            'down time ended with a return that never happened',
+          );
+          await time(day(12));
+          now = await call(left, 'return', terms(88, now));
+          const days = async () => {
+            const [out, down] = [await kept('use'), await kept('pause')];
+            const length = (e: typeof out) =>
+              (e.effectiveEnd!.valueOf() - e.effectiveStart.valueOf()) /
+              86_400_000;
+            return length(out) - length(down);
+          };
+          assert.equal((await days()) * 30, 210);
+          // Another time of the return: the down time it ended moves with it.
+          const last = await kept('use');
+          now = await call(left, 'correctActuals', {
+            ...terms(88, now),
+            evidenceId: last.id,
+            evidenceRevision: last.revision,
+            end: day(11),
+            reason: 'It was back a day earlier',
+          });
+          assert.equal((await days()) * 30, 210);
+          // The hand-over never was: neither is what was recorded in it.
+          for (const state of ['inUse', 'confirmed']) {
+            const at = await kept('use');
+            now = await call(left, 'correctActuals', {
+              ...terms(88, now),
+              evidenceId: at.id,
+              evidenceRevision: at.revision,
+              takeBack: true,
+              reason: 'It never left',
+            });
+            assert.equal(now.state, state);
+          }
+          assert.deepEqual(
+            await recorded(),
+            [],
+            'use or down time is left of a hand-over that never happened',
+          );
+        },
+      );
+      await t.test(
+        'HIRE-CORRECT-1: a return is as old as the return and a hand-over as old as the hand-over, whatever came before or after',
+        async () => {
+          await time('2030-02-11T15:00Z');
+          const held = await call(
+            left,
+            'holdTracked',
+            hold(86, 72, {
+              kind: 'time',
+              start: '2030-02-11T10:00',
+              end: '2030-02-25T10:00',
+            }),
+          );
+          const agreed = await call(left, 'confirm', terms(86, held));
+          await time('2030-02-11T17:00Z');
+          const out = await call(left, 'start', terms(86, agreed));
+          // 95 days later, and the role corrects 90 days back.
+          await time('2030-05-17T17:00Z');
+          let now = await call(left, 'return', terms(86, out));
+          await time('2030-05-20T17:00Z');
+          const put = async (what: object) => {
+            const { rows } = await admin.query<{
+              id: string;
+              revision: number;
+            }>(
+              `SELECT evidence_id AS id,revision FROM platform.booking_use_revisions
+                WHERE booking_id=$1 AND evidence_kind='use' ORDER BY revision DESC LIMIT 1`,
+              [held.bookingId],
+            );
+            const done = await call(left, 'correctActuals', {
+              ...terms(86, now),
+              evidenceId: rows[0]!.id,
+              evidenceRevision: rows[0]!.revision,
+              reason: 'Written down wrongly',
+              ...what,
+            });
+            if (!done.refused) now = done;
+            return done.refused ?? done.state;
+          };
+          assert.equal(
+            await put({ start: '2030-02-11T18:00Z' }),
+            'booking.effectiveTimeOutsideBound',
+          );
+          assert.equal(await put({ end: '2030-05-18T17:00Z' }), 'returned');
+          assert.equal(await put({ takeBack: true }), 'inUse');
+          assert.equal(
+            await put({ takeBack: true }),
+            'booking.effectiveTimeOutsideBound',
+          );
+        },
+      );
+      await t.test(
         'usage and fence require each read permission in the stored owner company',
         async () => {
           for (const granted of ['visit', 'usage']) {

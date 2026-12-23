@@ -203,7 +203,7 @@
     {
       "name": "unit-stock-instant-compared",
       "claim": "The database itself compares the instant of the stock with the booking's. Without the comparison a transfer at another instant is taken for the booking's.",
-      "file": "db/migrations/0254_unit_exchange.sql",
+      "file": "db/migrations/0272_booking_corrections.sql",
       "original": "bool_and(m.effective_at=date_trunc('milliseconds',h.effective_at))",
       "replacement": "bool_and(m.effective_at IS NOT NULL)",
       "test": {
@@ -240,7 +240,7 @@
       "name": "unit-stock-stale-review",
       "claim": "A person is told that a press moves no stock only when that is so. Without the refusal, a booking that is no longer live reads as one that moves none.",
       "file": "packages/postgres-provider/src/booking-capability-executor.ts",
-      "original": "return found && (found.inUse || exchange) ? null : refused();",
+      "original": "return found && (found.inUse || exchange || correction)\n        ? null\n        : refused();",
       "replacement": "return null;",
       "test": {
         "files": ["test/postgres/unit-stock-books.test.ts"],

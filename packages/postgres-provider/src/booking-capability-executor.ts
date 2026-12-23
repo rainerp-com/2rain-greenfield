@@ -1749,7 +1749,7 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     const entity = storage.entities.find((e) => e.entityId === opens.entityId);
     const column = entity?.columns.find((c) => c.canonicalFieldId === field);
     if (!entity) return refused();
-    return async (client) => {
+    const open = async (client: PoolClient) => {
       const { rows } = await withModuleRuntimeRole(client, () =>
         client.query<{ state: string | null }>(
           `SELECT ${column ? quoteFulfillmentIdentifier(column.physicalName) : 'NULL'}::text AS state FROM ${fulfillmentTable(entity)}
@@ -1758,12 +1758,24 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
         ),
       );
       const [opened] = rows;
-      if (opened && !(opened.state && cancelled.has(opened.state)))
-        try {
-          refused('booking.correctionOpened');
-        } catch (error) {
-          throw new ExchangeMoveRefused(error);
-        }
+      return !!opened && !(opened.state && cancelled.has(opened.state));
+    };
+    // Said before the engine is asked, and asked again in its transaction.
+    if (
+      await withTrustedRequestTransaction(
+        this.service.pool,
+        request.context,
+        open,
+      )
+    )
+      return refused('booking.correctionOpened');
+    return async (client) => {
+      if (!(await open(client))) return;
+      try {
+        refused('booking.correctionOpened');
+      } catch (error) {
+        throw new ExchangeMoveRefused(error);
+      }
     };
   }
 
