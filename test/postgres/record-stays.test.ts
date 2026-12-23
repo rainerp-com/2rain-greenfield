@@ -154,7 +154,7 @@ test(
               /And it stays so: while a Job is in the stage/u,
             );
             await o.press('Approve', 120_000);
-            await o.press('Activate', 300_000);
+            await o.press('Activate now', 300_000);
           } finally {
             await close();
           }
