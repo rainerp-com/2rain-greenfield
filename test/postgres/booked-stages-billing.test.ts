@@ -14,6 +14,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import pg from 'pg';
 
+import { moveUnbilledWarning } from '../../apps/web/src/move-unbilled-warning.js';
 import { hoursNotBillable } from '../../apps/web/src/booking-billing-hours.js';
 import { DATE_TIME_VALUE_VERSION } from '../../packages/canonical-model/src/date-time-field.js';
 import {
@@ -35,6 +36,8 @@ const ONLY =
   /^SEMANTIC_OPERATION_INPUT_INVALID: Nothing was drafted\. Charges are generated only while this record is “Contracted” or “Closed”; it is /u;
 const FROM_QUOTE =
   /it is “Quote”\. Press “Approve”, then “Contract” first, each with the approval or signature it asks for\.$/u;
+const NOTHING_MORE =
+  'After this nothing more can be billed for this record: not time that falls due later, and not a draft invoice that is not issued yet.';
 type Booking = { bookingId: string; revision: number; state: string };
 
 /** Wall time in the business zone, `days` from today at `hour`. */
@@ -427,6 +430,16 @@ test(
         return answer.text();
       };
 
+      /** The sentence for everybody, with no amount before it. */
+      const onlyThatNothingMore = async (local: string, record: string) => {
+        const page = await confirming(local, record, 'cancel_contract');
+        assert.ok(
+          page.includes(NOTHING_MORE),
+          'cancelling does not say that nothing more can be billed',
+        );
+        assert.doesNotMatch(page, /Not billed yet: /u);
+      };
+
       await t.test(
         'picked up an hour early: refused, changed, then billed once',
         async () => {
@@ -538,7 +551,7 @@ test(
           await outAndBack(visit, 'tool', record, booking, own[0], wall(-7, 9));
           assert.match(
             await confirming(visit, record, 'cancel_contract'),
-            /Not billed yet: CAD 45\.00 before tax\. Generate charges first: after this they can no longer be generated\. You can still confirm\./u,
+            /Not billed yet: CAD 45\.00 before tax\. Generate charges first and issue the invoice\. After this nothing more can be billed for this record: /u,
           );
           // The move waits first for the record's row, Generate behind it.
           const holder = await f.pool.connect();
@@ -596,6 +609,87 @@ test(
           assert.deepEqual(await billed(record), ['4500']);
           assert.equal(await generate(visit, record), 'succeeded');
           assert.deepEqual(await billed(record), ['4500']);
+          // On a draft nobody issued, nothing is "not billed yet"; it is lost
+          // all the same. Closing changes nothing, and says nothing.
+          await onlyThatNothingMore(visit, record);
+          assert.doesNotMatch(
+            await confirming(visit, record, 'close'),
+            /can be billed for this record/u,
+          );
+        },
+      );
+
+      await t.test(
+        'back before the agreed end: cancelling says that nothing more can be billed',
+        async () => {
+          const own = [wall(-2, 9), wall(2, 9)] as const;
+          const record = await make(trip, 'Early back', ...own);
+          await contract(trip, record);
+          const booking = await booked(trip, 'van', record, own, own);
+          await outAndBack(trip, 'van', record, booking, own[0], wall(-1, 9));
+          await onlyThatNothingMore(trip, record);
+        },
+      );
+
+      await t.test(
+        'said to a person who may not see the amount, and before a later stage',
+        async () => {
+          const said = (from: 'contracted' | 'cancelled', to: string) =>
+            f.app.runtime.entry.run({}, (view) => {
+              // As another design would: Cancelled leads on to a stage Filed.
+              const operation = structuredClone(
+                view.projections.operation,
+              ) as unknown as {
+                payload: { operations: Record<string, unknown>[] };
+              };
+              const cancel = operation.payload.operations.find(
+                (o) =>
+                  o.operationId ===
+                  id(`operation.${visit}_action_cancel_contract`),
+              )!;
+              const effect = cancel.effect as Record<string, unknown>;
+              const file = {
+                ...structuredClone(cancel),
+                operationId: id(`operation.${visit}_action_file`),
+                label: 'File',
+                effect: {
+                  ...effect,
+                  fromStateId: effect.toStateId,
+                  toStateId: id(`state.${visit}_filed`),
+                },
+              };
+              operation.payload.operations.push(file);
+              return moveUnbilledWarning(
+                {
+                  ...view,
+                  projections: { ...view.projections, operation },
+                } as never,
+                {
+                  quoteFor: () => id(`query.${visit}_get`),
+                  read: () => Promise.resolve({ status: 'withheld' }),
+                },
+                {
+                  entityId: id('entity.' + visit),
+                  operationId: id(`operation.${visit}_action_${to}`),
+                  recordId: randomUUID(),
+                  revision: 1,
+                  company,
+                },
+              ).then((line) => `${from}: ${line ?? 'nothing'}`);
+            });
+          assert.equal(
+            await said('contracted', 'cancel_contract'),
+            `contracted: ${NOTHING_MORE} You can still confirm.`,
+          );
+          assert.equal(
+            await said('contracted', 'close'),
+            'contracted: nothing',
+          );
+          assert.equal(
+            await said('contracted', 'change_the_contract'),
+            'contracted: nothing',
+          );
+          assert.equal(await said('cancelled', 'file'), 'cancelled: nothing');
         },
       );
 

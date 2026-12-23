@@ -2,7 +2,10 @@ import {
   bookingStatesPrecondition,
   bookingStatesTargets,
 } from './booking-states.js';
-import { chargeStagesOf } from '../../canonical-model/src/charge-stages.js';
+import {
+  chargeStagesOf,
+  isGenerateCharges,
+} from '../../canonical-model/src/charge-stages.js';
 
 /**
  * BOOKED-STAGES-1 (review B2): in which stages of a record its charges may be
@@ -115,4 +118,31 @@ export function chargeStagesSentence(
     `“${generate}” works only while a ${label} is ${names(limit.states)}` +
     (others.length ? `; while it is ${names(others)} it is refused.` : '.')
   );
+}
+
+/** Said where a booking limit is set or changed: the charges of a price rule
+ * that is live already do not follow it by themselves. */
+export function chargeLimitWords(
+  source: unknown,
+  entityId: string,
+): string | null {
+  const generate = rows(source, 'operations').find(
+    (o) =>
+      o.lifecycle !== 'retired' &&
+      isGenerateCharges(o) &&
+      target(
+        rows(source, 'queries').find((q) => q.queryId === target(o.readBack))
+          ?.sourceEntity,
+      ) === entityId,
+  );
+  if (!generate) return null;
+  const now = chargeStagesOf(generate.precondition);
+  const label = `“${String(generate.label ?? 'Generate charges')}”`;
+  if (!now)
+    return `${label} keeps working in every stage until a price rule is drafted again.`;
+  const states = chargeStagesFor(source, entityId)?.states ?? [];
+  return states.length === now.states.length &&
+    states.every((state) => now.states.includes(state))
+    ? null
+    : `${label} keeps the stages it has until a price rule is drafted again.`;
 }

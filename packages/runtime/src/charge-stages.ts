@@ -6,6 +6,15 @@ type Json = Record<string, unknown>;
 const rows = (value: unknown): Json[] =>
   Array.isArray(value) ? (value as Json[]) : [];
 
+export interface ChargeStageRefusal {
+  /** The stages that may be charged, by name. */
+  readonly allowed: string;
+  /** Why not here, and the way on. */
+  readonly sentence: string;
+  /** No line of actions leads to a stage that may be charged. */
+  readonly deadEnd: boolean;
+}
+
 const either = (names: readonly string[]) =>
   names.length > 1
     ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)!}`
@@ -23,7 +32,7 @@ export function chargeStageRefusal(
   entityId: string,
   precondition: unknown,
   state: unknown,
-): { readonly allowed: string; readonly sentence: string } | null {
+): ChargeStageRefusal | null {
   const limit = chargeStagesOf(precondition);
   if (limit === null) return null;
   // A limit this program cannot read, or a stage it cannot tell, is refused.
@@ -75,6 +84,7 @@ export function chargeStageRefusal(
   }
   return {
     allowed,
+    deadEnd: !way?.length,
     sentence:
       `Charges are generated only while this record is ${allowed}; it is ${named(state)}. ` +
       (way?.length

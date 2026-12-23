@@ -442,9 +442,9 @@
     {
       "name": "bs1-closed-unbilled-untold",
       "claim": "Closing a record with time not billed says how much (silent harm: a hire closed and never charged).",
-      "file": "apps/web/src/surface-runtime.ts",
-      "original": "    : `Not billed yet: ${charge.currency} ${charge.unbilled} before tax.",
-      "replacement": "    : `${charge.currency} ${charge.unbilled} before tax.",
+      "file": "apps/web/src/move-unbilled-warning.ts",
+      "original": "    `Not billed yet: ${charge.currency}",
+      "replacement": "    `${charge.currency}",
       "test": {
         "files": ["test/postgres/booked-stages-billing.test.ts"]
       },
@@ -530,9 +530,9 @@
     {
       "name": "bs1-cancelled-unbilled-untold",
       "claim": "Cancelling a record with time not billed says that it can no longer be billed (silent harm: used time lost by one press).",
-      "file": "apps/web/src/surface-runtime.ts",
-      "original": "            ? 'Generate charges first: after this they can no longer be generated.'",
-      "replacement": "            ? 'Generate charges first, or after this.'",
+      "file": "apps/web/src/move-unbilled-warning.ts",
+      "original": "    ? 'Generate charges first and issue the invoice.'",
+      "replacement": "    ? 'Generate charges first, or after this.'",
       "test": {
         "files": ["test/postgres/booked-stages-billing.test.ts"]
       },
@@ -540,7 +540,29 @@
         {
           "file": "test/postgres/booked-stages-billing.test.ts",
           "name": "Generate and Change the contract at the same moment: nothing is drafted from the Quote, then billed once",
-          "expected": "after this they can no longer be generated"
+          "expected": "Generate charges first and issue the invoice"
+        }
+      ]
+    },
+    {
+      "name": "bs1-cancelled-zero-untold",
+      "claim": "Cancelling a contracted record always says that nothing more can be billed, also when nothing is due at this moment (silent harm: time that falls due later, or a draft nobody issued, lost by one press without a word).",
+      "file": "apps/web/src/move-unbilled-warning.ts",
+      "original": "  if (/^0(?:\\.0+)?$/u.test(charge.unbilled) || charge.unbilled.startsWith('-'))\n    return lost ? said('') : undefined;",
+      "replacement": "  if (/^0(?:\\.0+)?$/u.test(charge.unbilled) || charge.unbilled.startsWith('-'))\n    return undefined;",
+      "test": {
+        "files": ["test/postgres/booked-stages-billing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "Generate and Change the contract at the same moment: nothing is drafted from the Quote, then billed once",
+          "expected": "cancelling does not say that nothing more can be billed"
+        },
+        {
+          "file": "test/postgres/booked-stages-billing.test.ts",
+          "name": "back before the agreed end: cancelling says that nothing more can be billed",
+          "expected": "cancelling does not say that nothing more can be billed"
         }
       ]
     }

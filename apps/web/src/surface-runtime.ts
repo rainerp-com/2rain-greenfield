@@ -1,6 +1,4 @@
-import { isGenerateCharges } from '../../../packages/canonical-model/src/charge-stages.js';
-import { chargeStageRefusal } from '../../../packages/runtime/src/charge-stages.js';
-import { wayToEdit } from '../../../packages/runtime/src/way-to-edit.js';
+import { moveUnbilledWarning } from './move-unbilled-warning.js';
 import { isDeepStrictEqual } from 'node:util';
 import type {
   RecordAdditionOffers,
@@ -4926,15 +4924,14 @@ async function submitSurfaceRuntimeIntentInContext(
     )[0];
     const [money, time] = await Promise.all([
       heldMoneyOfMove(company),
-      moveUnbilledWarning(
-        view,
-        gateways,
-        binding,
-        submission.recordId,
-        Number(submission.expectedRevision),
+      moveUnbilledWarning(view, gateways.chargesSoFar, {
+        entityId: binding.query.sourceEntityId,
+        operationId: boundOperation(binding, submission.operationId)
+          ?.operationId,
+        recordId: submission.recordId,
+        revision: Number(submission.expectedRevision),
         company,
-        boundOperation(binding, submission.operationId)?.operationId,
-      ),
+      }),
     ]);
     return [money, time].filter(Boolean).join(' ') || undefined;
   };
@@ -8368,92 +8365,6 @@ async function moveHeldMoneyWarning(
         )
       : undefined,
   );
-}
-
-/**
- * BOOKED-STAGES-1: what a person reads when they confirm a move after which no
- * action leaves (Close, Cancel) of a record with time or fees not billed yet.
- * The figure is the record page's own "Not yet billed", under this person's
- * access; without that access nothing is said. It warns and never refuses.
- */
-async function moveUnbilledWarning(
-  view: RuntimeViewContract.RequestRuntimeView,
-  gateways: SurfaceRuntimeGateways,
-  binding: CompiledSurfaceDataBinding,
-  recordId: string | undefined,
-  revision: number,
-  company: string | undefined,
-  operationId: string | undefined,
-): Promise<string | undefined> {
-  const catalog = parsePinnedOperationCatalog(
-    view.projections.operation.payload,
-  ).filter((o) => o.lifecycle === 'active');
-  const effect = catalog.find((o) => o.operationId === operationId)?.effect;
-  const entity = binding.query.sourceEntityId;
-  if (
-    effect?.kind !== 'transitionStateEffect' ||
-    effect.entity.targetId !== entity ||
-    catalog.some(
-      (o) =>
-        o.effect.kind === 'transitionStateEffect' &&
-        o.effect.entity.targetId === entity &&
-        o.effect.fromStateId === effect.toStateId,
-    )
-  )
-    return undefined;
-  const quoteQueryId = gateways.chargesSoFar?.quoteFor(view, entity);
-  if (!quoteQueryId || !recordId || !company || !Number.isInteger(revision))
-    return undefined;
-  const read = await gateways
-    .chargesSoFar!.read(view, {
-      quoteQueryId,
-      records: [{ recordId, revision }],
-      company,
-    })
-    .catch(() => null);
-  if (!read)
-    return 'Whether everything is billed could not be shown. Check the charges before you go on.';
-  // Whether its charges can be generated where it stands, and after the move.
-  const generate = catalog.find(
-    (o) =>
-      isGenerateCharges(o) &&
-      registeredSemanticQueryFromPinnedView(view, o.readBackQueryId)
-        ?.sourceEntityId === entity,
-  );
-  const stopped = (state: string) =>
-    generate
-      ? chargeStageRefusal(view, entity, generate.precondition, state)
-      : null;
-  const [here, after] = [
-    stopped(effect.fromStateId),
-    stopped(effect.toStateId),
-  ];
-  const charge = read.status === 'read' ? read.cells[recordId] : undefined;
-  if (!charge)
-    return after
-      ? 'Whether everything is billed is not shown to you. After this nothing more can be billed for this record. You can still confirm.'
-      : undefined;
-  if (charge.status === 'refused') {
-    const editable = (state: string) =>
-      wayToEdit(view, entity, { [effect.stateFieldId]: state });
-    const lost = after
-      ? 'After this nothing more can be billed for this record. '
-      : editable(effect.toStateId)?.length === 0 &&
-          editable(effect.fromStateId)?.length !== 0
-        ? 'After this the record can no longer be changed; if it has to be changed to be billed, do that first. '
-        : '';
-    return `What is not billed yet could not be worked out: ${charge.reason} ${lost}You can still confirm.`;
-  }
-  return /^0(?:\.0+)?$/u.test(charge.unbilled) ||
-    charge.unbilled.startsWith('-')
-    ? undefined
-    : `Not billed yet: ${charge.currency} ${charge.unbilled} before tax. ${
-        here
-          ? `Charges are generated only while this record is ${here.allowed}: after this it can never be billed.`
-          : after
-            ? 'Generate charges first: after this they can no longer be generated.'
-            : 'Generate charges first, or after this.'
-      } You can still confirm.`;
 }
 
 /** DEPOSIT-HOLD-1: issued holds only; null when any figure is missing. */

@@ -58,6 +58,7 @@ import {
 import { LOCKED_STAGE_OPERATION_READER } from '../../packages/canonical-model/src/locked-stages.js';
 import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
 import { renderReleaseDiff } from '../../packages/customization/src/render.js';
+import { bookingStatesChangeSentences } from '../../packages/customization/src/booking-states.js';
 import { editLimitChanges } from '../../packages/customization/src/signed-terms.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 
@@ -538,6 +539,39 @@ test('review B2: charges are generated only where the unit is booked, and once i
     generate.precondition,
   );
   assert.equal(generateOf(joined.authored).length, 1);
+});
+
+test('a booking limit set after a price rule says that the charges do not follow it', () => {
+  const [limit, lifecycle] = ['limitBookingStates', 'declareLifecycle'].map(
+    (kind) => members(staged.patch).find((m) => m.kind === kind)!,
+  );
+  const limited = applyCustomizationPatches(
+    second.authored,
+    [{ kind: 'changeSet', patches: [lifecycle!, limit!] }],
+    undefined,
+    true,
+  );
+  assert.ok(limited.status === 'applied', JSON.stringify(limited));
+  const said = (from: Row, to: Row) =>
+    bookingStatesChangeSentences(from, to).join('\n');
+  assert.match(
+    said(second.authored, limited.authored),
+    /“Generate charges” keeps working in every stage until a price rule is drafted again\./u,
+  );
+  // A new price rule brings the limit; then there is nothing to say.
+  const again = stored(
+    limited.authored as Row,
+    draftPriceRule(limited.authored, fee()),
+  );
+  assert.equal(
+    chargeStagesOf(generateOf(again.authored)[0]!.precondition)?.states.length,
+    2,
+  );
+  assert.doesNotMatch(
+    said(second.authored, again.authored),
+    /until a price rule is drafted again/u,
+  );
+  assert.doesNotMatch(said(base, staged.authored), /Generate charges/u);
 });
 
 test('without stages a price rule limits nothing and keeps its bytes', () => {
