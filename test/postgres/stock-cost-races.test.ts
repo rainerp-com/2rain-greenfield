@@ -471,6 +471,11 @@ test(
                   [line],
                 );
               }
+              // Autovacuum may count these tables while the rows are not yet
+              // committed; a live book's statistics know its rows.
+              await db.query(
+                'ANALYZE platform.inventory_movement_facts,platform.inventory_cost_components,platform.stock_accounting_outcomes',
+              );
               const started = performance.now();
               const plan = await c.plan(bill, all(line), db);
               const took = performance.now() - started;

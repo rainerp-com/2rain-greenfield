@@ -1,3 +1,4 @@
+import { stockCostSentence } from '../../../packages/canonical-model/src/stock-cost.js';
 import { ledgerRefusalSentence } from './ledger-refusals.js';
 
 /**
@@ -69,6 +70,9 @@ export function plainRefusalSentence(error: unknown): string | null {
   // a source line (an arrival against its order). It names no record.
   if (error instanceof Error && error.message === 'PROGRESS_QUANTITY_EXCEEDED')
     return PROGRESS_EXCEEDED;
+  // FREIGHT-COST-1: a bill whose cost is in stock is not voided first.
+  if (error instanceof Error && error.message === 'stockCost.sourceInUse')
+    return stockCostSentence(error.message);
   if (
     !(error instanceof Error) ||
     !('code' in error) ||

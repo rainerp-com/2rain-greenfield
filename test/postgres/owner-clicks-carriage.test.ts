@@ -322,6 +322,7 @@ test('an owner alone adds a carrier’s bill to what the goods cost by clicking'
         await o.open('Carriage 1');
         await o.press('Void');
         await o.pressRefused('Confirm Void');
+        assert.match(await o.heading(), /^Void: not done$/u);
         assert.match(
           await o.text(),
           /A cost of this bill was added to stock\. Undo that first, then void the bill\./u,

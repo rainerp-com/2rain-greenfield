@@ -6260,11 +6260,16 @@ async function submitSurfaceRuntimeIntentInContext(
     // plain words, never by its name. UI-GAPS-1: so is every other refusal
     // the provider already words (plain-refusals.ts), one mechanism.
     const plainSentence = plainRefusalSentence(error);
-    if (plainSentence)
+    if (plainSentence) {
+      const title = ledgerRefusalSentence(error)
+        ? 'Not posted'
+        : `${escapeHtml(operation.label)}: not done`;
+      const from = new URL(requestUrl, 'http://surface-runtime.local');
       return {
         statusCode: 422,
-        html: `<main role="alert" data-plain-refusal><h1>${ledgerRefusalSentence(error) ? 'Not posted' : `${escapeHtml(operation.label)}: not done`}</h1><p>${escapeHtml(plainSentence)}</p></main>`,
+        html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${title} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><div class="standalone__card"><main role="alert" data-plain-refusal><h1>${title}</h1><p>${escapeHtml(plainSentence)}</p></main><a class="secondary-action" href="${escapeHtml(from.pathname + from.search)}">Back</a></div></body></html>`,
       };
+    }
     // TASKS-SURVIVE-1 S0: a review drawn by another server, or before a
     // restart, says so and offers a fresh review with what was typed.
     if (
