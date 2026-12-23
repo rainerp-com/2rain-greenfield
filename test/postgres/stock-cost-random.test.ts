@@ -6,7 +6,9 @@
  * account of EVERY day, cost of sales, what is received and not billed, the
  * bills' expense account, payables and the trial balance equal a model written
  * apart from the product, stock is below zero at no day's end, and the stock
- * book agrees with the journal.
+ * book agrees with the journal. Each item is also held apart: its own cents
+ * stand below zero on no day. The day of an undo is the product's to choose;
+ * the model only judges it, and it judges every refusal.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -22,7 +24,7 @@ import {
 import { goodsBack, type Arrival } from '../helpers/stock-cost-goods-back.js';
 import { stockCosts } from '../helpers/stock-cost-world.js';
 
-const STEPS = 110;
+const STEPS = 130;
 const SEED = 20_261_222;
 /** A small repeatable generator (mulberry32); a failure names its step. */
 function generator(seed: number) {
@@ -93,9 +95,23 @@ test(
           undone: boolean;
         }[] = [];
         const books = { sales: 0n, clearing: 0n, freight: 0n, owed: 0n };
-        const stockDays = new Map<string, bigint>();
-        const stock = (day: string, cents: bigint) =>
-          stockDays.set(day, (stockDays.get(day) ?? 0n) + cents);
+        /** What each day changed of each item, by the model alone. */
+        const stockDays = items.map(() => new Map<string, bigint>());
+        const stock = (item: number, day: string, cents: bigint) =>
+          stockDays[item]!.set(day, (stockDays[item]!.get(day) ?? 0n) + cents);
+        /** The first day an item stands below zero, when `out` leaves on `on`. */
+        const below = (item: number, out = 0n, on = '') => {
+          const changes = new Map(stockDays[item]);
+          if (out) changes.set(on, (changes.get(on) ?? 0n) - out);
+          let stands = 0n;
+          for (const [day, cents] of [...changes].sort(([a], [b]) =>
+            a < b ? -1 : 1,
+          )) {
+            stands += cents;
+            if (stands < 0n) return day;
+          }
+          return null;
+        };
         const counts: Record<string, number> = {};
         const count = (name: string) => {
           counts[name] = (counts[name] ?? 0) + 1;
@@ -110,10 +126,12 @@ test(
           );
         const carries = (line: Line) =>
           standing().some((a) => a.parts.some((x) => x.line === line));
-        const receive = async (item: number) => {
+        const receive = async (
+          item: number,
+          quantity = BigInt(1 + pick(9)),
+          cost = BigInt(1 + pick(99_999)),
+        ) => {
           const { id, model } = items[item]!;
-          const quantity = BigInt(1 + pick(9));
-          const cost = BigInt(1 + pick(99_999));
           const arrival = await g.arrive(
             id,
             String(quantity),
@@ -122,8 +140,76 @@ test(
           );
           const line = model.receive(arrival.movement, quantity, cost, now());
           books.clearing -= line.cents;
-          stock(now(), line.cents);
-          lines.push({ item, model: line, arrival, day: now() });
+          stock(item, now(), line.cents);
+          const received = { item, model: line, arrival, day: now() };
+          lines.push(received);
+          return received;
+        };
+        const sell = async (item: number, quantity: bigint) => {
+          const { id, model } = items[item]!;
+          const slip = await p.take(id, String(quantity), at());
+          const taken = model.take(quantity, now());
+          books.sales += taken.cents;
+          stock(item, now(), -taken.cents);
+          slips.push({ slip, model: taken, item });
+        };
+        const billed = async (cents: number, day: string) => {
+          const bill = {
+            id: await c.bill(cents, day),
+            total: BigInt(cents),
+            left: BigInt(cents),
+            day,
+          };
+          bills.push(bill);
+          books.freight += BigInt(cents);
+          books.owed -= BigInt(cents);
+          return bill;
+        };
+        const addCost = async (
+          bill: Bill,
+          chosen: readonly Line[],
+          amount: bigint,
+          split: 'value' | 'quantity',
+        ) => {
+          const weights = chosen.map((l) =>
+            split === 'value' ? l.model.cents : l.model.quantity,
+          );
+          if (weights.every((x) => x === 0n)) return false;
+          const shares = modelSplit(amount, weights);
+          const day = [bill.day, ...chosen.map((l) => l.day)].sort().at(-1)!;
+          const done = await c.add(bill.id, {
+            amount: `${String(amount / 100n)}.${String(amount % 100n).padStart(2, '0')}`,
+            split,
+            receipts: [...chosen]
+              .reverse()
+              .map((l) => l.model.id)
+              .join(','),
+          });
+          assert.equal(done.plan.date, day);
+          const parts = chosen.map((line, i) => {
+            const { model } = items[line.item]!;
+            return {
+              line,
+              stocked: model.staying(line.model.id, shares[i]!),
+              place: model.events.length,
+            };
+          });
+          for (const part of parts)
+            items[part.line.item]!.model.cents += part.stocked;
+          const stocked = parts.reduce((sum, x) => sum + x.stocked, 0n);
+          books.sales += amount - stocked;
+          books.freight -= amount;
+          for (const part of parts) stock(part.line.item, day, part.stocked);
+          bill.left -= amount;
+          added.push({
+            bill,
+            id: done.id,
+            amount,
+            day,
+            parts,
+            undone: false,
+          });
+          return true;
         };
         for (const item of items.keys()) await receive(item);
         /** Goods of one arrival leave again: some to the supplier, or all because it is void. */
@@ -132,6 +218,8 @@ test(
           line: Line,
           part: bigint,
           allowed: boolean,
+          /** Void: such an arrival keeps a cost added to it; goods sent back leave it on the rest. */
+          whole: boolean,
           run: () => Promise<string | null>,
         ) => {
           const { model } = items[line.item]!;
@@ -140,7 +228,7 @@ test(
           if (
             !allowed ||
             tooEarly(line.item) ||
-            carries(line) ||
+            (whole && carries(line)) ||
             !model.sound(model.onHand - part, model.cents - cents)
           ) {
             assert.match(refusal ?? `${name} went through`, LEAVES);
@@ -150,9 +238,10 @@ test(
           assert.equal(refusal, null, name);
           model.send(line.model, part, now());
           books.clearing += cents;
-          stock(now(), -cents);
+          stock(line.item, now(), -cents);
           return true;
         };
+        let squeezed: (typeof added)[number] | undefined;
         const least = (a: bigint, b: bigint) => (a < b ? a : b);
         const steps: Record<string, () => Promise<boolean>> = {
           day: async () => {
@@ -177,11 +266,7 @@ test(
               count('sellRefused');
               return true;
             }
-            const slip = await p.take(id, String(quantity), at());
-            const taken = model.take(quantity, now());
-            books.sales += taken.cents;
-            stock(now(), -taken.cents);
-            slips.push({ slip, model: taken, item });
+            await sell(item, quantity);
             return true;
           },
           giveBack: async () => {
@@ -198,7 +283,7 @@ test(
               now(),
             );
             books.sales -= cents;
-            stock(now(), cents);
+            stock(one.item, now(), cents);
             return true;
           },
           sendBack: async () => {
@@ -215,7 +300,7 @@ test(
             );
             // Often all there is: that is where a cost could stay behind.
             const part = pick(2) ? most : BigInt(1 + pick(Number(most)));
-            return leave('sendBack', line, part, true, () =>
+            return leave('sendBack', line, part, true, false, () =>
               g.sendBack(line.arrival, String(part), at()),
             );
           },
@@ -236,6 +321,7 @@ test(
               line,
               line.model.quantity,
               !model.outSince(place),
+              true,
               () => g.takeBack(line.arrival, at()),
             );
           },
@@ -260,15 +346,7 @@ test(
               // Before the goods, among them, and now and then ahead of them.
               const day =
                 days[pick(3) === 0 ? clock + 1 + pick(2) : pick(clock + 1)]!;
-              bill = {
-                id: await c.bill(cents, day),
-                total: BigInt(cents),
-                left: BigInt(cents),
-                day,
-              };
-              bills.push(bill);
-              books.freight += BigInt(cents);
-              books.owed -= BigInt(cents);
+              bill = await billed(cents, day);
             }
             const offered = lines.filter((l) => l.model.sent === 0n);
             const chosen = offered.filter(() => pick(3) === 0).slice(0, 5);
@@ -279,88 +357,87 @@ test(
             }
             const amount = BigInt(1 + pick(Number(bill.left)));
             const split = pick(2) ? 'value' : 'quantity';
-            const weights = chosen.map((l) =>
-              split === 'value' ? l.model.cents : l.model.quantity,
+            return addCost(bill, chosen, amount, split);
+          },
+          // Cheap goods with a dear freight, the dear goods beside them sent back: what stays is worth
+          // little, and what comes later hides it. Only so does an undo leave a hole on a day gone by.
+          squeeze: async () => {
+            const item = pick(items.length);
+            const { model } = items[item]!;
+            if (tooEarly(item)) return false;
+            if (model.onHand > 0n) await sell(item, model.onHand);
+            const cheap = await receive(item, 10n, BigInt(8_000 + pick(4_000)));
+            const dear = await receive(
+              item,
+              10n,
+              BigInt(140_000 + pick(20_000)),
             );
-            if (weights.every((x) => x === 0n)) return false;
-            const shares = modelSplit(amount, weights);
-            const day = [bill.day, ...chosen.map((l) => l.day)].sort().at(-1)!;
-            const done = await c.add(bill.id, {
-              amount: `${String(amount / 100n)}.${String(amount % 100n).padStart(2, '0')}`,
-              split,
-              receipts: [...chosen]
-                .reverse()
-                .map((l) => l.model.id)
-                .join(','),
-            });
-            assert.equal(done.plan.date, day);
-            const parts = chosen.map((line, i) => {
-              const { model } = items[line.item]!;
-              return {
-                line,
-                stocked: model.staying(line.model.id, shares[i]!),
-                place: model.events.length,
-              };
-            });
-            for (const part of parts)
-              items[part.line.item]!.model.cents += part.stocked;
-            const stocked = parts.reduce((sum, x) => sum + x.stocked, 0n);
-            books.sales += amount - stocked;
-            books.freight -= amount;
-            stock(day, stocked);
-            bill.left -= amount;
-            added.push({
-              bill,
-              id: done.id,
-              amount,
-              day,
-              parts,
-              undone: false,
-            });
-            return true;
+            await sell(item, 10n);
+            const bill = await billed(9_000 + pick(2_000), now());
+            await addCost(bill, [cheap], bill.left, 'value');
+            squeezed = added.at(-1);
+            const part = BigInt(7 + pick(2));
+            return leave('sendBack', dear, part, true, false, () =>
+              g.sendBack(dear.arrival, String(part), at()),
+            );
           },
           undo: async () => {
             const live = standing();
-            const one = live[pick(live.length || 1)];
+            const one =
+              squeezed && !squeezed.undone && pick(2)
+                ? squeezed
+                : live[pick(live.length || 1)];
             if (!one) return false;
             const inStock = one.parts.filter((part) => part.stocked > 0n);
-            const reason = inStock.some((part) =>
-              items[part.line.item]!.model.outSince(part.place),
-            )
-              ? /stockLeftSince/u
-              : inStock.some(({ line: { item } }) => {
-                    const { model } = items[item]!;
-                    const out = inStock
-                      .filter((x) => x.line.item === item)
-                      .reduce((sum, x) => sum + x.stocked, 0n);
-                    return !model.sound(model.onHand, model.cents - out);
-                  })
-                ? /undoLeavesLess/u
-                : null;
-            if (reason) {
-              await assert.rejects(c.undo(one.bill.id, one.id), reason);
+            /** What would leave of each item. */
+            const leaves = new Map<number, bigint>();
+            for (const { line, stocked } of inStock)
+              leaves.set(line.item, (leaves.get(line.item) ?? 0n) + stocked);
+            const hurt = (day: string) =>
+              [...leaves].some(([item, out]) => below(item, out, day));
+            if (
+              inStock.some((part) =>
+                items[part.line.item]!.model.outSince(part.place),
+              )
+            ) {
+              await assert.rejects(
+                c.undo(one.bill.id, one.id),
+                /stockLeftSince/u,
+              );
               count('undoRefused');
               return true;
             }
-            await c.undo(one.bill.id, one.id);
+            const done = await c.undo(one.bill.id, one.id).then(
+              ({ plan }) => plan.date,
+              (error: Error) => error,
+            );
+            if (typeof done !== 'string') {
+              assert.match(done.message, /undoLeavesLess/u);
+              assert.ok(
+                hurt(one.day),
+                'refused, though it would hurt no item on any day',
+              );
+              count('undoRefused');
+              count(
+                [...leaves].some(
+                  ([item, out]) => items[item]!.model.cents < out,
+                )
+                  ? 'undoLeavesLessNow'
+                  : 'undoLeavesLessBefore',
+              );
+              return true;
+            }
+            const day = done;
+            assert.ok(day >= one.day, 'dated before the cost');
+            assert.ok(!hurt(day), `an undo of ${day} left an item below zero`);
             one.undone = true;
             const stocked = inStock.reduce((sum, x) => sum + x.stocked, 0n);
-            // On its own day, or on the day the last goods that left with it were back.
-            const day = [
-              one.day,
-              ...inStock.flatMap((part) =>
-                items[part.line.item]!.model.events.slice(part.place)
-                  .filter((e) => e.kind === 'back' || e.kind === 'sent')
-                  .map((e) => e.day),
-              ),
-            ]
-              .sort()
-              .at(-1)!;
             for (const part of inStock)
               items[part.line.item]!.model.cents -= part.stocked;
             books.sales -= one.amount - stocked;
             books.freight += one.amount;
-            stock(day, -stocked);
+            for (const part of inStock)
+              stock(part.line.item, day, -part.stocked);
             one.bill.left += one.amount;
             return true;
           },
@@ -385,6 +462,8 @@ test(
           'freight',
           'undo',
           'undo',
+          'undo',
+          'squeeze',
         ];
         for (let step = 1; step <= STEPS; step++) {
           // The days are spread over the run, never used up at its start.
@@ -412,9 +491,20 @@ test(
             },
             where,
           );
+          const together = new Map<string, bigint>();
+          for (const [item, own] of stockDays.entries()) {
+            assert.equal(below(item), null, `item ${String(item)} at ${where}`);
+            for (const [day, cents] of own)
+              together.set(day, (together.get(day) ?? 0n) + cents);
+          }
+          for (const [item, { id }] of items.entries())
+            assert.ok(
+              (await c.lowestOf(id)) >= 0,
+              `item ${String(item)} below zero in the books at ${where}`,
+            );
           assert.deepEqual(
             byDay,
-            [...stockDays]
+            [...together]
               .filter(([, cents]) => cents !== 0n)
               .sort(([a], [b]) => (a < b ? -1 : 1))
               .map(([day, cents]) => [day, String(cents)]),
@@ -434,6 +524,7 @@ test(
           'sendBackRefused',
           'voidArrivalRefused',
           'voidBillRefused',
+          'undoLeavesLessBefore',
         ])
           assert.ok(
             (counts[name] ?? 0) > 1,

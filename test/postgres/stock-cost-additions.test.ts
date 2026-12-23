@@ -403,6 +403,69 @@ test(
         );
 
         await t.test(
+          'an undo waits for goods that are back but not in the books, and counts from the day they are',
+          async () => {
+            const item = await p.newItem();
+            const [came, left, back, today] = [
+              await c.dayFrom(-6),
+              await c.dayFrom(-4),
+              await c.dayFrom(-2),
+              await c.dayFrom(0),
+            ];
+            await p.receive(item, [['10', '8']], await c.moment(came));
+            const [line] = await c.received(item);
+            const bill = await c.bill(1200, came);
+            const added = await c.add(bill, {
+              amount: '12.00',
+              split: 'value',
+              receipts: line!,
+            });
+            const stands = await c.balances();
+            const slip = await p.take(item, '10', await c.moment(left));
+            const cost = (active: boolean) =>
+              p.scoped((db) =>
+                p.account(db, p.accounts.cost, '5000', 'cost_of_sales', active),
+              );
+            await cost(false);
+            try {
+              await p.putBack(slip, undefined, await c.moment(back));
+            } finally {
+              await cost(true);
+            }
+            assert.equal((await p.returns(slip))[0]!.outcome, 'held');
+            const waits = await c.balances();
+            assert.equal(waits.stock, stands.stock - 9200);
+            await assert.rejects(
+              c.undo(bill, added.id),
+              /stockCost\.notBooked/u,
+              'a cost left an account it is not in',
+            );
+            assert.deepEqual(await c.balances(), waits);
+            const { tx } = (await p.returns(slip))[0]!;
+            await p.scoped((db) =>
+              db.query(
+                'SELECT north_star_internal.stock_release_hold($1,$2,clock_timestamp())',
+                [COMPANY, tx],
+              ),
+            );
+            assert.deepEqual(await c.balances(), stands);
+            const { plan } = await c.undo(bill, added.id);
+            assert.equal(
+              plan.date,
+              today,
+              'dated before the goods were booked',
+            );
+            assert.deepEqual(await c.balances(), {
+              ...stands,
+              stock: stands.stock - 1200,
+              freight: stands.freight + 1200,
+            });
+            assert.ok((await c.lowestOf(item)) >= 0, 'a day below zero');
+            await p.agrees('after an undo that waited for a release');
+          },
+        );
+
+        await t.test(
           'nothing goes into a closed month, and the bill’s own day is used',
           async () => {
             const item = await p.newItem();

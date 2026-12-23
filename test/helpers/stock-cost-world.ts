@@ -41,13 +41,16 @@ export interface CostPlan {
  */
 export async function stockCosts(
   w: Pick<World, 'pool' | 'scope'>,
-  p: Pick<Parts, 'accounts' | 'scoped' | 'account'>,
+  p: Pick<Parts, 'scoped' | 'account'> & {
+    /** A world that has a payable and an expense account of its own names both. */
+    accounts: Parts['accounts'] & { freight?: string; owed?: string };
+  },
 ) {
   const { pool, scope } = w;
   const accounts = {
-    ...p.accounts,
     freight: randomUUID(),
     owed: randomUUID(),
+    ...p.accounts,
   };
   const released = (
     await pool.query<{ id: string }>(
@@ -55,8 +58,9 @@ export async function stockCosts(
     )
   ).rows[0]!.id;
   await p.scoped(async (db) => {
-    await p.account(db, accounts.freight, '5200', 'expense');
-    await p.account(db, accounts.owed, '2000', 'payable');
+    if (!p.accounts.freight)
+      await p.account(db, accounts.freight, '5200', 'expense');
+    if (!p.accounts.owed) await p.account(db, accounts.owed, '2000', 'payable');
   });
   const today = async (db: PoolClient) =>
     (
@@ -212,13 +216,23 @@ export async function stockCosts(
       ...(await p.scoped((db) => write(db, record, args, reviewed.digest))),
     };
   };
+  const undoPlan = (record: string, addition: string) =>
+    p.scoped(
+      async (db) =>
+        (
+          await db.query<{ plan: CostPlan }>(
+            'SELECT north_star_internal.stock_cost_undo_plan($1,$2,$3,$4) AS plan',
+            [COMPANY, BILL_TYPE, record, addition],
+          )
+        ).rows[0]!.plan,
+    );
   const undo = (record: string, addition: string) =>
     p.scoped(async (db) => {
       const { rows } = await db.query<{ plan: CostPlan }>(
         'SELECT north_star_internal.stock_cost_undo_plan($1,$2,$3,$4) AS plan',
         [COMPANY, BILL_TYPE, record, addition],
       );
-      return (
+      const { r } = (
         await db.query<{ r: { id: string; entry: string } }>(
           'SELECT north_star_internal.stock_cost_undo($1,$2,$3,$4,$5,$6,$7,$8) AS r',
           [
@@ -232,7 +246,8 @@ export async function stockCosts(
             randomUUID(),
           ],
         )
-      ).rows[0]!.r;
+      ).rows[0]!;
+      return { ...r, plan: rows[0]!.plan };
     });
   /** The received lines of one item, oldest first. */
   const received = async (item: string) =>
@@ -278,6 +293,55 @@ export async function stockCosts(
         )
       ).rows[0]!.low ?? 0,
     );
+  /** The lowest one item's own cents stood in the books at the end of any day: a journal counts from its own day. */
+  const lowestOf = async (item: string) =>
+    Number(
+      (
+        await pool.query<{ low: string | null }>(
+          `SELECT min(stands)::text AS low FROM (SELECT sum(sum(minor)) OVER (ORDER BY day) AS stands FROM (
+             SELECT x.accounting_date AS day,k.minor_delta AS minor FROM platform.inventory_movement_facts m
+               JOIN platform.inventory_cost_components k USING (tenant_id,environment_id,company_id,movement_id)
+               JOIN platform.stock_accounting_outcomes o USING (tenant_id,environment_id,company_id,transaction_id)
+               LEFT JOIN platform.stock_accounting_releases r USING (tenant_id,environment_id,company_id,transaction_id)
+               JOIN platform.ledger_entries x ON x.entry_id=coalesce(o.entry_id,r.entry_id) WHERE m.item_id=$1
+             UNION ALL SELECT a.accounting_date,s.stocked_minor FROM platform.stock_cost_shares s
+               JOIN platform.stock_cost_additions a USING (tenant_id,environment_id,company_id,addition_id) WHERE s.item_id=$1) d
+           GROUP BY day) e`,
+          [item],
+        )
+      ).rows[0]!.low ?? 0,
+    );
+  /** An ordinary credit note of a supplier: less owed, less expense, no goods. */
+  const creditNote = (cents: number) =>
+    p.scoped(async (db) => {
+      const leg = (account: string, role: string, side: string) => ({
+        accountId: account,
+        roleId: 'northstar.ledger:role.' + role,
+        side,
+        amount: cents,
+      });
+      await db.query(
+        `SELECT north_star_internal.ledger_write_entry($1,$2,'posting',$3,'CAD',$4,$5,NULL)`,
+        [
+          released,
+          COMPANY,
+          JSON.stringify({ civil: await today(db) }),
+          JSON.stringify([
+            leg(accounts.owed, 'payable', 'D'),
+            leg(accounts.freight, 'expense', 'C'),
+          ]),
+          JSON.stringify({
+            sourceTypeId: 'northstar.app:entity.custom_credit',
+            recordId: randomUUID(),
+            sourceHeaderRevision: 1,
+            sourceLineSetVersion: 1,
+            ruleId: 'test:credit',
+            ruleVersion: 1,
+            reasonCode: 'openItem.issue',
+          }),
+        ],
+      );
+    });
   /** Every account's balance in cents, debits positive, from the lines. */
   const balances = async () => {
     const { rows } = await pool.query<{ account: string; minor: string }>(
@@ -315,6 +379,9 @@ export async function stockCosts(
     moment,
     freightOn,
     lowestDay,
+    lowestOf,
+    creditNote,
+    undoPlan,
     stockByDay,
   };
 }

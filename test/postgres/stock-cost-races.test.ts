@@ -219,7 +219,7 @@ test(
             );
             assert.match(
               answer,
-              /A later cost was added to these goods\. Undo it on its bill first, then take the arrival back\./u,
+              /A later cost was added to these goods, .* undo it on its bill first, then take the arrival back\./u,
             );
             assert.deepEqual(await c.balances(), before);
             await c.undo(bill, id);

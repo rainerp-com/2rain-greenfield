@@ -38,10 +38,9 @@ export function goodsBack(w: World, p: Parts) {
       },
       (error: unknown) => String(error),
     );
-  /** Goods go back to the supplier; null, or why not. */
-  const sendBack = async (arrival: Arrival, quantity: string, at?: string) => {
-    const books = stockReceipts({ ...w, item: arrival.item }, p.supplier);
-    const input = await books.supplierReturn(
+  /** A return to the supplier, not posted yet. */
+  const draftBack = (arrival: Arrival, quantity: string, at?: string) =>
+    stockReceipts({ ...w, item: arrival.item }, p.supplier).supplierReturn(
       arrival.received,
       [
         {
@@ -54,12 +53,15 @@ export function goodsBack(w: World, p: Parts) {
       COMPANY,
       at,
     );
-    return said(
-      w.world.invoke('goods_receipt_return', input, {
-        idempotencyKey: randomUUID(),
-      }),
+  /** Goods go back to the supplier; null, or why not. */
+  const sendBack = async (arrival: Arrival, quantity: string, at?: string) =>
+    said(
+      w.world.invoke(
+        'goods_receipt_return',
+        await draftBack(arrival, quantity, at),
+        { idempotencyKey: randomUUID() },
+      ),
     );
-  };
   /** The whole arrival is void: it never came. */
   const takeBack = async (arrival: Arrival, at?: string) => {
     const books = stockReceipts({ ...w, item: arrival.item }, p.supplier);
@@ -156,5 +158,5 @@ export function goodsBack(w: World, p: Parts) {
     );
     return [rows[0]!.units, rows[0]!.minor];
   };
-  return { arrive, sendBack, takeBack, settle, merge, holds };
+  return { arrive, draftBack, sendBack, takeBack, settle, merge, holds };
 }
