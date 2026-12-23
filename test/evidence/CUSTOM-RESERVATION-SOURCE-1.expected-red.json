@@ -214,7 +214,7 @@
       "name": "hold-relief-credit",
       "claim": "The kernel half: the posting credits the record's own relieved holds in its live-reservation check, so a slip that takes the stock its own record holds is not refused as eating a reservation. The mutant passes no credit; the slip that takes the last 10 its record holds is refused.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "        lineStockHoldReliefAt(holdRelief),\n",
+      "original": "        lineStockHoldReliefAt(holdReliefs),\n",
       "replacement": "        new Map<string, bigint>(),\n",
       "test": {
         "files": ["test/postgres/line-stock-hold-window.test.ts"]
