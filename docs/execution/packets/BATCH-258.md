@@ -2,7 +2,7 @@
 
 Status: IN PROGRESS (all four pieces joined; last gates running)
 CI tier: pending full
-Branch `packet/BATCH-258` from `origin/packet/BATCH-257` `e6a60db35`, merged again up to `9bf2909d5`. Integrator lane: no new feature. Critical: migrations 0248 to 0253 (goods sent back, the price difference account, the supplier's credit, what a billing page reads). Two permissions come with SUPPLIER-CREDIT-1 and are given by name only; BILL-AT-CAP-1's read-only function comes with its EXECUTE for the runtime, as its review accepted. No other role or grant change. Stops: none.
+Branch `packet/BATCH-258` from `origin/packet/BATCH-257` `e6a60db35`, merged again up to `adc7c418c`. Integrator lane: no new feature. Critical: migrations 0248 to 0253 (goods sent back, the price difference account, the supplier's credit, what a billing page reads). Two permissions come with SUPPLIER-CREDIT-1 and are given by name only; BILL-AT-CAP-1's read-only function comes with its EXECUTE for the runtime, as its review accepted. No other role or grant change. Stops: none.
 
 ## Merges, each its own commit
 1. SUPPLIER-CREDIT-1 `4dded635f` (first, because BOOKED-STAGES-1's last commit was not there yet). 2. RATE-START-1 `48c013864` (alone: EARLY-OUT-1 is still in review). 3. BOOKED-STAGES-1 `3dcb67898`. 4. BILL-AT-CAP-1 `5de0b980d`. UNIT-EXCHANGE-1 is accepted, but its last commit does not say BUILT yet; no other piece has a JOIN NOW line for this batch.
@@ -31,7 +31,6 @@ Branch `packet/BATCH-258` from `origin/packet/BATCH-257` `e6a60db35`, merged aga
 ## Found at the join
 - **A saved credit for goods sent back could not have been sent for review.** The merged reader took every credit with two links for a credit of invoice lines. It now goes by what the credit declares (SUPPLIER-CREDIT-1's own unit test showed it).
 - Two unit tests that were red on batch 257 itself (`posted-freeze`, `surface-composition`) were reported from here and are cured there.
-- `billing-terms-compiler` is red on batch 257 too: LOT-SERIAL-2's number inputs raise the shipped pages' reader to 154, above the billing readers it measures. It now measures the same pages without them, with LOT-SERIAL-2's own helper; every line it checks stays. `packet/BATCH-257` needs the same six lines if its full run shows it.
 - Two older controls no longer named one place after BILL-AT-CAP-1: `bm1-other-binding-not-drafted` and `tio-rental-billed-from-agreed-start` follow the code.
 
 ## Left

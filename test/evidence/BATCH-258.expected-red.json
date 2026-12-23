@@ -58,6 +58,11 @@
           "file": "test/postgres/supplier-credit-edges.test.ts",
           "name": "the return, the arrival, the order and the supplier say what waits",
           "expected": "a design that shows no waiting credit went live"
+        },
+        {
+          "file": "test/postgres/supplier-credit-edges.test.ts",
+          "name": "one confirmation sent twice, also after a later return, moves once",
+          "expected": "3000"
         }
       ]
     },
