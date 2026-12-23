@@ -1,3 +1,4 @@
+import { readBackWithoutItemCosts } from './item-costs.js';
 import {
   CustodyInput,
   custodyUnavailable,
@@ -2295,9 +2296,11 @@ export class SemanticOperationGateway {
     // BATCH-249G: the decisions before this invocation's door share one live
     // read taken after it began, passed to them explicitly; the door ends it
     // (`decisionRead.door()`). A nested invocation never receives it.
-    return withInvocationDecisionRead(view, (decisionRead) =>
+    const result = await withInvocationDecisionRead(view, (decisionRead) =>
       this.#invoke(view, requestInput, invocation, decisionRead),
     );
+    // COST-HIDDEN-1: a stored answer of a retry passes here as well.
+    return readBackWithoutItemCosts(this.currentPolicy, view, result);
   }
 
   /**

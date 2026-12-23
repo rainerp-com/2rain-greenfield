@@ -199,7 +199,7 @@ import {
   withheldSupplyQuery,
   type DeclaredListState,
 } from './list-declaration.js';
-import { withheldListNames } from './withheld-names.js';
+import { NAME_NOT_SHOWN, withheldListNames } from './withheld-names.js';
 import type { SurfaceList } from '../../../packages/canonical-model/src/index.js';
 import {
   moveRefusalOf,
@@ -374,6 +374,7 @@ import type {
   StarterScreen,
 } from './starter-screen.js';
 import { sharedNamesPage } from './shared-names-page.js';
+import { withoutWithheldFields } from './withheld-fields.js';
 import type { StaffRoleChoice, StaffRoleResult } from './staff-role-screen.js';
 import {
   sameApproval,
@@ -1246,7 +1247,18 @@ async function renderSurfaceRuntimeWithDataInContext(
     await reads?.finishReads();
     return render();
   };
-  const selection = selectSurface(view, requestUrl);
+  const chosen = selectSurface(view, requestUrl);
+  const selection =
+    'statusCode' in chosen
+      ? chosen
+      : await withoutWithheldFields(
+          view,
+          gateways.queryGateway,
+          chosen,
+          new URL(requestUrl, 'http://surface-runtime.local').searchParams.has(
+            'record',
+          ),
+        );
   // BATCH-249D: a record page's unfinished Tasks, first in its snapshot.
   if (!('statusCode' in selection))
     await readTaskJournalsFirst(
@@ -4806,8 +4818,17 @@ async function submitSurfaceRuntimeIntentInContext(
   sameOrigin = true,
 ): Promise<SurfaceRuntimeResponse> {
   assertRequestRuntimeView(view);
-  const selection = selectSurface(view, requestUrl);
-  if ('statusCode' in selection) return selection;
+  const chosen = selectSurface(view, requestUrl);
+  if ('statusCode' in chosen) return chosen;
+  const selection = await withoutWithheldFields(
+    view,
+    gateways.queryGateway,
+    chosen,
+    submission.expectedRevision !== undefined ||
+      new URL(requestUrl, 'http://surface-runtime.local').searchParams.has(
+        'record',
+      ),
+  );
   if (selection.selected.archetype === 'builder')
     return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
   // BATCH-249D: a Task step that only reads (open, Review, Edit) reads the
@@ -6765,7 +6786,7 @@ function renderSelectedSurface(
   const nativeTask =
     selected.composition?.presentation?.task?.mode === 'nativeDialog' ||
     !!selected.popupActions;
-  const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}
+  const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}${withheldFieldsNote(view, selected)}
     <div class="surface-grid" data-surface-archetype="${escapeHtml(selected.archetype)}" data-surface-id="${escapeHtml(selected.surfaceId)}">
       ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions + (data.status === 'READY' ? (data.documentSent ?? '') + (data.openBalances ?? '') + (data.chargeSoFar ?? '') + (data.ratePrices ?? '') + (data.hostedCardActions ?? '') + (data.bookingSetActions ?? '') + (data.linkedStepRuns ?? '') : '') : '')).join('')}
     </div>`;
@@ -6817,6 +6838,18 @@ function renderSelectedSurface(
     ),
     statusCode,
   });
+}
+
+/** COST-HIDDEN-1: said once for the page, naming what is left out. */
+function withheldFieldsNote(
+  view: RuntimeViewContract.RequestRuntimeView,
+  { withheldFieldIds }: CompiledSurfaceDefinition,
+): string {
+  return withheldFieldIds?.length
+    ? `<p class="muted" role="note" data-withheld-fields>${escapeHtml(
+        `${withheldFieldIds.map(pageFieldLabels(view)).join(', ')}: ${NAME_NOT_SHOWN}.`,
+      )}</p>`
+    : '';
 }
 
 function recordTaskRegion(body: string): string {

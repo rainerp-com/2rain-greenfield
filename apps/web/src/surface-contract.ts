@@ -422,6 +422,8 @@ export interface CompiledSurfaceDefinition {
   readonly form?: SurfaceForm;
   /** PRICE-FORMS-2: its fields that hold a price rule's stored proposal. */
   readonly priceProposalFieldIds?: readonly string[];
+  /** COST-HIDDEN-1: its fields left out because the person may not see them. */
+  readonly withheldFieldIds?: readonly string[];
   /** A launcher Task's tiles and scan box (surface floor 18). */
   readonly launcher?: SurfaceLauncher;
   readonly recordImport?: ReleasedRecordImport;

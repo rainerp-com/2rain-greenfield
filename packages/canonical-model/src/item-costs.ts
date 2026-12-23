@@ -1,0 +1,47 @@
+/**
+ * COST-HIDDEN-1: what an item costs to buy (its standard cost in each
+ * currency) is shown to a person who may read what items cost, and to nobody
+ * else. This file is the one list of those fields.
+ *
+ * There is no permission named "costs". What an item costs is answered by one
+ * released query, "Inventory value", and that query names the reads it is
+ * worked out from (stock movements, receipts, supplier bills, purchase
+ * orders). A person who holds them all in some company already reads the
+ * item's average cost there; that is the right asked for here. The gateways
+ * take the reads from the release, so they are not listed twice.
+ */
+
+/** The read model that states what an item costs (the domain's valuation). */
+export const ITEM_COST_READ_MODEL_BINDING =
+  'northstar.inventory:read_model.item_cost' as const;
+
+/** Asked of the policy for one of the reads above, naming no company. */
+export const ITEM_COST_POLICY_INPUT_KIND =
+  'registeredItemCostPolicyInput' as const;
+
+const ITEM = ':entity.item';
+const ITEM_COST_FIELDS = [
+  'item_standard_cost_cad',
+  'item_standard_cost_usd',
+  'item_standard_cost_eur',
+] as const;
+
+export const isItemEntity = (entityId: string): boolean =>
+  entityId.endsWith(ITEM);
+
+/** The standard cost fields of an item type; none for any other type. */
+export function standardCostFieldIds(entityId: string): readonly string[] {
+  if (!isItemEntity(entityId)) return [];
+  const namespace = entityId.slice(0, -ITEM.length);
+  return ITEM_COST_FIELDS.map((field) => `${namespace}:field.${field}`);
+}
+
+/** Whether a declaration or a request names one of `fieldIds` anywhere. */
+export function namesField(
+  value: unknown,
+  fieldIds: ReadonlySet<string>,
+): boolean {
+  if (fieldIds.size === 0 || value === undefined) return false;
+  const text = JSON.stringify(value) ?? '';
+  return [...fieldIds].some((fieldId) => text.includes(`"${fieldId}"`));
+}
