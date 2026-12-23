@@ -330,7 +330,7 @@
       "name": "facts-people-counted-for-a-stranger",
       "file": "packages/postgres-provider/src/record-facts.ts",
       "claim": "How many people are clocked in is told only to a person who may read the time of the record.",
-      "original": "  const told = read && names.mayRead(read.queryId) ? clocks : null;\n",
+      "original": "  const told = !onLines && read && names.mayRead(read.queryId) ? clocks : null;\n",
       "replacement": "  const told = read ? clocks : null;\n",
       "test": {
         "files": ["test/postgres/record-facts.test.ts"],
