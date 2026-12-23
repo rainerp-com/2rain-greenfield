@@ -385,6 +385,18 @@ part(
   { needs: ['stages'] },
 );
 part(
+  'stage.second',
+  'A second action that agrees an order',
+  'extendLifecycle',
+  {
+    kind: 'extendLifecycle',
+    entity: entity(ORDER),
+    states: [],
+    transitions: [{ label: 'Agree by phone', from: 'Draft', to: 'Agreed' }],
+  },
+  { needs: ['stages'] },
+);
+part(
   'stage.cancels',
   'An action means cancelling (jobs: Put back)',
   'extendLifecycle',
@@ -795,6 +807,20 @@ part(
         bookingRuleTargets(authored as never),
         entity(UNIT),
         { capacityFieldId: field(`${UNIT}_places`) },
+      ),
+    ),
+  { needs: ['booking'] },
+);
+part(
+  'booking.hours',
+  'Units are booked in working hours only',
+  'declareResourceBlock',
+  (authored: Row) =>
+    set(
+      draftResourcePlanChange(
+        bookingRuleTargets(authored as never),
+        entity(UNIT),
+        { calendar: { days: [1, 2, 3, 4, 5], from: '08:00', to: '17:00' } },
       ),
     ),
   { needs: ['booking'] },

@@ -46,8 +46,8 @@ export const LIVE_PARTS = [
   'raise.billTime',
 ] as const;
 
-export function pairsRelease() {
-  const tried = tryParts(LIVE_PARTS.map(partOf));
+export function releaseOf(ids: readonly string[]) {
+  const tried = tryParts(ids.map(partOf));
   assert.equal(tried.stage, 'worked', `${tried.at ?? ''}: ${tried.said ?? ''}`);
   // The built-in receipt also books its cost, as a company in stock
   // accounting needs.
@@ -61,6 +61,220 @@ export function pairsRelease() {
       customPermissionBindings(authored),
     ),
   };
+}
+export const pairsRelease = () => releaseOf(LIVE_PARTS);
+
+/**
+ * One unit and two records that may book it, an order and a job, in a company
+ * whose units are booked from Monday to Friday, 08:00 to 17:00. `book` answers
+ * 'booked' or the refusal's code.
+ */
+export async function hoursWorld(name: string, parts: readonly string[]) {
+  const time = await timeWorld(name, releaseOf(parts).release);
+  const { world } = time;
+  const made = async (kind: string, values: Values) => {
+    const recordId = randomUUID();
+    await world.invoke(`${kind}_create`, {
+      recordId,
+      values: Object.fromEntries(
+        Object.entries(values).map(([key, value]) => [
+          `${NS}:field.${kind}_${key}`,
+          value,
+        ]),
+      ),
+      relations: {},
+    });
+    return recordId;
+  };
+  const place = (code: string, label: string) =>
+    made('location', {
+      code,
+      name: label,
+      type: `${NS}:option.warehouse`,
+    });
+  const customer = await made('party', { name: 'Customer', number: 'C-PAIRS' });
+  const [yard, out] = [
+    await place('P-YARD', 'Yard'),
+    await place('P-OUT', 'Out'),
+  ];
+  const item = await made('item', {
+    sku: 'P-UNIT',
+    name: 'Unit',
+    description: null,
+    base_unit: 'EA',
+    price_cad: '25',
+  });
+  const unit = (
+    await world.create(
+      UNIT,
+      { name: 'Unit one', places: '1' },
+      { stock_item: item, kept_at: yard, out_at: out },
+    )
+  ).recordId;
+  const at = (day: string) => ({
+    schemaVersion: 'northstar.date-time-value/v1',
+    civil: `${day}T09:00`,
+    zone: 'America/Edmonton',
+  });
+  const hosts = {
+    order: async () =>
+      (
+        await world.create(
+          ORDER,
+          {
+            name: 'Order',
+            currency: 'CAD',
+            day: '2031-03-02',
+            fee: '7',
+            priority: `${NS}:option.${ORDER}_priority_normal`,
+            starts_at: at('2031-03-02'),
+            ends_at: at('2031-03-03'),
+          },
+          { customer },
+        )
+      ).recordId,
+    job: async () =>
+      (await world.create(JOB, { name: 'Job', currency: 'CAD' }, { customer }))
+        .recordId,
+  };
+  const book = async (
+    from: keyof typeof hosts,
+    start: string,
+    end: string,
+  ): Promise<string> => {
+    const [local, role] = from === 'order' ? [ORDER, 'unit'] : [JOB, 'helper'];
+    const recordId = await hosts[from]();
+    try {
+      const result = await world.invoke(`${local}_${role}_hold`, {
+        recordId,
+        expectedRevision: (await world.read(local, recordId)).revision,
+        arguments: {
+          resourceId: unit,
+          quantity: '1',
+          interval: { kind: 'time', start, end },
+        },
+      });
+      return result.outcome === 'succeeded' ? 'booked' : result.outcome;
+    } catch (error) {
+      return said(error);
+    }
+  };
+  return { book };
+}
+
+/** The price an order carries for a plan of one release, ready to publish. */
+const proposalOf = (authored: Row, id: string, amount: string) => {
+  const plan = BillingPlanSchema.parse(
+    (authored.billingPlans as Row[]).find((p) => p.id === id),
+  );
+  return JSON.stringify({
+    schemaVersion: 'northstar.billing-rate-table/v1',
+    version: 'a',
+    currency: 'CAD',
+    selector: { kind: 'base' },
+    planDigest: compileRatePlan(plan).digest,
+    effectiveFrom: '2020-01-01T00:00:00.000Z',
+    values: { [plan.slots[0]!.id]: amount },
+  });
+};
+const said = (error: unknown) => {
+  const { code, details } = error as {
+    code?: string;
+    details?: { reason?: string };
+  };
+  return [code, details?.reason, (error as Error).message]
+    .filter(Boolean)
+    .join(' ');
+};
+
+const moment = (day: string) => ({
+  schemaVersion: 'northstar.date-time-value/v1',
+  civil: `${day}T09:00`,
+  zone: 'America/Edmonton',
+});
+/** One order on a small release, and a press on it. */
+async function orderOn(name: string, release: unknown, more: Values = {}) {
+  const time = await timeWorld(name, release);
+  const { world } = time;
+  const customer = randomUUID();
+  await world.invoke('party_create', {
+    recordId: customer,
+    values: {
+      [`${NS}:field.party_name`]: 'Customer',
+      [`${NS}:field.party_number`]: 'C-PAIRS',
+    },
+    relations: {},
+  });
+  const { recordId } = await world.create(
+    ORDER,
+    {
+      name: 'Order',
+      currency: 'CAD',
+      day: '2026-03-02',
+      fee: '7',
+      priority: `${NS}:option.${ORDER}_priority_normal`,
+      starts_at: moment('2026-03-02'),
+      ends_at: moment('2026-03-03'),
+      ...more,
+    },
+    { customer },
+  );
+  const press = async (action: string) => {
+    try {
+      const { outcome } = await world.invoke(`${ORDER}_${action}`, {
+        recordId,
+        expectedRevision: (await world.read(ORDER, recordId)).revision,
+      });
+      return outcome;
+    } catch (error) {
+      return said(error);
+    }
+  };
+  const stage = async () =>
+    String(
+      (await world.read(ORDER, recordId)).values[
+        `${NS}:derived_state_field.machine.${ORDER}`
+      ],
+    ).slice(`${NS}:state.${ORDER}_`.length);
+  return { ...time, recordId, press, stage };
+}
+
+/**
+ * An order that posts its fee when it is agreed, and a second action into the
+ * same stage: what each says, and how many journal entries there are.
+ */
+export async function secondWayIn(name: string) {
+  const { release } = releaseOf(['stage.plain', 'books.order', 'stage.second']);
+  const on = await orderOn(name, release);
+  const entries = async () =>
+    (
+      await on.admin.query(
+        'SELECT FROM platform.ledger_entries WHERE tenant_id=$1 AND record_id=$2',
+        [on.tenant, on.recordId],
+      )
+    ).rowCount;
+  return {
+    phone: await on.press('action_agree_by_phone'),
+    stage: await on.stage(),
+    entries: await entries(),
+    reopen: await on.press('action_reopen'),
+    after: await on.stage(),
+  };
+}
+
+/**
+ * The fee of an order published from the order after it was agreed, on a
+ * release whose stages came before or after the price rule: 'succeeded', or
+ * the refusal.
+ */
+export async function priceAfterAgreed(name: string, parts: readonly string[]) {
+  const { authored, release } = releaseOf(parts);
+  const on = await orderOn(name, release, {
+    delivery_fee_billing_proposal: proposalOf(authored, 'Delivery fee', '25'),
+  });
+  assert.equal(await on.press('action_agree'), 'succeeded');
+  assert.equal(await on.stage(), 'agreed');
+  return on.press('delivery_fee_billing_publish');
 }
 
 /** What the company holds: net per account role, stock, and the order's own. */
@@ -368,20 +582,8 @@ export async function worldOn(
     ).recordId;
     return id;
   };
-  const planOf = BillingPlanSchema.parse(
-    (authored.billingPlans as Row[]).find((p) => p.id === 'Delivery fee'),
-  );
-  const slot = planOf.slots[0]!.id;
   const holder = await order(await party(), {
-    delivery_fee_billing_proposal: JSON.stringify({
-      schemaVersion: 'northstar.billing-rate-table/v1',
-      version: 'a',
-      currency: 'CAD',
-      selector: { kind: 'base' },
-      planDigest: compileRatePlan(planOf).digest,
-      effectiveFrom: '2020-01-01T00:00:00.000Z',
-      values: { [slot]: '25' },
-    }),
+    delivery_fee_billing_proposal: proposalOf(authored, 'Delivery fee', '25'),
   });
   if (!again) await press(ORDER, 'delivery_fee_billing_publish', holder);
 

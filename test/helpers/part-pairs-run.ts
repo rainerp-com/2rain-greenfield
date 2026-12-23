@@ -12,7 +12,9 @@ import { normalizeApplicationPackage } from '../../packages/canonical-model/src/
 import {
   applyCustomizationPatches,
   compileCustomizationCandidate,
+  createChainApplier,
   pinCompiledPostings,
+  type ChainApplier,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import { companyAuthored, recorded, type Row } from './part-pairs-company.js';
@@ -120,6 +122,22 @@ const crashed = (error: unknown) =>
 export const normalized = (authored: Row) =>
   normalizeApplicationPackage(structuredClone(authored) as never);
 
+/** The sentences of a refused application, or the error's own text. */
+const ruleOf = (error: unknown): string => {
+  const { diagnostics } = error as { diagnostics?: readonly Row[] };
+  return diagnostics?.length
+    ? sentences(diagnostics)
+    : `${(error as Error).constructor.name}: ${textOf(error)}`;
+};
+const sentences = (diagnostics: readonly unknown[]) =>
+  diagnostics
+    .slice(0, 2)
+    .map((one) => {
+      const d = one as Row;
+      return `${String(d.code ?? '')}: ${String(d.rule ?? d.message ?? '')}`;
+    })
+    .join(' | ');
+
 type Applied =
   | { readonly authored: Row; readonly chain: readonly CustomizationPatch[] }
   | { readonly said: string; readonly crash?: true };
@@ -128,6 +146,7 @@ type Applied =
 export function applyOn(
   chain: readonly CustomizationPatch[],
   change: CustomizationPatch,
+  applier?: ChainApplier,
 ): Applied {
   const attempt = (patch: CustomizationPatch): Applied => {
     const next = [...chain, patch];
@@ -137,6 +156,8 @@ export function applyOn(
         next,
         undefined,
         true,
+        undefined,
+        applier,
       );
       return result.status === 'applied'
         ? { authored: result.authored as Row, chain: next }
@@ -161,10 +182,13 @@ export function applyOn(
   )
     return once;
   // As Save does: a posting is pinned to the application it was reviewed on.
-  const pinned = pinCompiledPostings(
-    change,
-    normalized(once.authored) as never,
-  );
+  let pinned: CustomizationPatch | null | undefined;
+  try {
+    pinned = pinCompiledPostings(change, normalized(once.authored) as never);
+  } catch (error) {
+    // The application as a whole is refused before it is compiled.
+    return { said: ruleOf(error) };
+  }
   return pinned ? attempt(pinned) : { said: 'NOT PINNED' };
 }
 
@@ -180,7 +204,11 @@ function changeAlone(part: Part): CustomizationPatch | null {
 }
 
 /** Tries parts one after another on the company; stops at the first that fails. */
-export function tryParts(order: readonly Part[], from?: Tried): Tried {
+export function tryParts(
+  order: readonly Part[],
+  from?: Tried,
+  applier: ChainApplier = createChainApplier(),
+): Tried {
   let authored = from?.authored ?? companyAuthored();
   let chain = from?.chain ?? [];
   for (const [index, part] of order.entries()) {
@@ -210,7 +238,7 @@ export function tryParts(order: readonly Part[], from?: Tried): Tried {
       if (!own) return { at: part.id, stage: 'form', said: form, chain };
       change = own;
     }
-    const applied = applyOn(chain, change);
+    const applied = applyOn(chain, change, applier);
     if ('said' in applied)
       return {
         at: part.id,
@@ -249,11 +277,7 @@ export function compiles(
     });
     if (result.status === 'compiled') return null;
     if (result.status === 'rejected') {
-      const first = result.diagnostics.slice(0, 2).map((one) => {
-        const d = one as Row;
-        return `${String(d.code ?? '')}: ${String(d.rule ?? d.message ?? '')}`;
-      });
-      return { said: first.join(' | ') || result.message };
+      return { said: sentences(result.diagnostics) || result.message };
     }
     return { said: JSON.stringify(result).slice(0, 400) };
   } catch (error) {
