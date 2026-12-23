@@ -77,9 +77,9 @@
     {
       "name": "gt-repair-lets-go-for-another",
       "file": "packages/postgres-provider/src/record-holds.ts",
-      "claim": "A repair lets go of its own hold only: were no other holder found, finishing it would make a unit bookable that another record still has.",
+      "claim": "A repair lets go of its own hold only, and can finish although another record has the unit: were that other holder not found, the review would promise to bring the unit back and the last step would be refused for good.",
       "original": "  return rows[0]!.holds;\n",
-      "replacement": "  const { holds } = rows[0]!;\n  return {\n    ...holds,\n    holders: holds.holders.filter((one) => one.recordId === asking?.recordId),\n  };\n",
+      "replacement": "  const { holds } = rows[0]!;\n  return asking\n    ? {\n        ...holds,\n        holders: holds.holders.filter((one) => one.recordId === asking.recordId),\n      }\n    : holds;\n",
       "test": {
         "files": ["test/postgres/returned-unit-rules.test.ts"],
         "namePattern": "not usable opens one repair with what failed; the repair waits for its own work and lets go of its own hold only"
@@ -88,7 +88,7 @@
         {
           "file": "test/postgres/returned-unit-rules.test.ts",
           "name": "not usable opens one repair with what failed; the repair waits for its own work and lets go of its own hold only",
-          "expected": "the repair let go of what another record holds"
+          "expected": "linkedStep.stale"
         }
       ]
     },
@@ -348,8 +348,8 @@
       "name": "gt-opened-moves-untold",
       "file": "packages/postgres-provider/src/record-holds.ts",
       "claim": "An opened record without a step on the unit tells its hold of its own moves: untold, the hold would stop counting at the first of them and the unit could be freed.",
-      "original": "        links.set(to, {\n",
-      "replacement": "        new Map<string, HoldLink>().set(to, {\n",
+      "original": "  for (let grown = true; grown;) {\n",
+      "replacement": "  for (let grown = links.size < 0; grown;) {\n",
       "test": {
         "files": ["test/postgres/returned-unit-holds.test.ts"],
         "namePattern": "a record that opens a further one passes the unit on although it is not finished, and one without any step on the unit has it until it is"
