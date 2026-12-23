@@ -210,11 +210,16 @@ function buildGeneration(
         ...(target.backLink && { backLinkRelationId: target.backLink }),
         ...(builtInTarget &&
           admission?.stamp?.length && { stampFieldIds: admission.stamp }),
+        ...(!builtInTarget &&
+          target.stamp && { stampFieldIds: [target.stamp] }),
         header: target.header,
         ...(target.lines && {
           lines: {
             fromRelationId: target.lines.from,
             toRelationId: target.lines.to,
+            ...(target.lines.backLink && {
+              backLinkRelationId: target.lines.backLink,
+            }),
             map: target.lines.map,
             ...(target.lines.short && {
               shortfall: {

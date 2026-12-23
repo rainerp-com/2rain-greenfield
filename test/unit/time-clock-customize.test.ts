@@ -50,7 +50,7 @@ import {
   deliveryId,
   repairOrderId,
   timeClockChain,
-  timeClockRelease,
+  timeClockReleaseWithoutNumbers,
   timeClockTypes,
 } from '../helpers/time-clock-fixture.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
@@ -601,7 +601,9 @@ test('rules: a new member supersedes; rules nobody wrote and stale revisions are
 // ------------------------------------------------------- compile, floors
 
 test('the chain compiles; operations, rules and floors reach the release', () => {
-  const release = parseCompiledApplication(timeClockRelease()).application;
+  const release = parseCompiledApplication(
+    timeClockReleaseWithoutNumbers(),
+  ).application;
   const decoder = new TextDecoder();
   const payloads = release.compiled.stagedArtifacts.flatMap((artifact) => {
     try {

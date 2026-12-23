@@ -28,6 +28,7 @@ import {
   type Pressed,
 } from '../helpers/time-billing-world.js';
 import { outcome, type TimeWorld } from '../helpers/time-clock-world.js';
+import { onPoolOfOne } from '../helpers/pool-of-one.js';
 
 let shared: ReturnType<typeof timeBillingWorld> | undefined;
 const shop = () =>
@@ -86,7 +87,7 @@ test('only approved time is billed, per person, at the selling rate, each entry 
   );
   await s.move(JOB, job, 'approve_time');
 
-  const pressed = await s.press(JOB, job);
+  const pressed = await onPoolOfOne('billing time', () => s.press(JOB, job));
   assert.equal(pressed.drafted, 2);
   // 65 min is billed as 75: 1.25 x 80. 30 min: 50.005, half to even.
   assert.deepEqual(
@@ -171,7 +172,9 @@ test('time is billed once until its invoice is voided; a correction afterwards i
     expectedRevision: await s.revisionOf(VISIT, visit),
     patch: { [field(`${VISIT}_name`)]: 'Visit one' },
   });
-  const issued = await s.issue(documentId, '127.5');
+  const issued = await onPoolOfOne('issuing an invoice', () =>
+    s.issue(documentId, '127.5'),
+  );
   assert.equal(issued.outcome, 'succeeded', JSON.stringify(issued));
   const invoiced = await s.invoicedFrom(VISIT, visit);
   assert.deepEqual(invoiced?.status === 'ready' && invoiced.totals, [

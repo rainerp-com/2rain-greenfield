@@ -842,7 +842,8 @@ export function validateSurfaceCompositions(
           if (
             !['quantity', 'text'].includes(input.type) ||
             (input.defaultFrom && input.defaultFrom.source !== 'selected') ||
-            (input.presentation && input.presentation.kind !== 'derived') ||
+            (input.presentation &&
+              !['derived', 'stockNumbers'].includes(input.presentation.kind)) ||
             (input.presentation && fill)
           )
             fail(
@@ -967,6 +968,49 @@ export function validateSurfaceCompositions(
             fail(
               surface.surfaceId,
               'choice inputs require unique values, a listed default and a declared record default',
+            );
+        }
+        if (presented.kind === 'stockNumbers') {
+          // The row's own item and quantity; the place from the row, the
+          // record or a header input, never from nowhere.
+          const { item, location } = presented;
+          // Asked once, it takes one number for the line the Task is on.
+          const from = input.perRow ? action.rows?.datasetId : action.datasetId;
+          const rowField = (value: typeof item) =>
+            value.source === 'selected' &&
+            (value.datasetId ?? from) === from &&
+            fieldsFor(children.get(from ?? '')?.query.targetId ?? '').has(
+              value.field,
+            );
+          if (
+            input.required ||
+            !action.inputs.some(
+              (other) =>
+                other.inputId === presented.quantity &&
+                Boolean(other.perRow) === Boolean(input.perRow) &&
+                (other.type === 'quantity' ||
+                  other.presentation?.kind === 'derived'),
+            ) ||
+            !rowField(item) ||
+            (location &&
+              !rowField(location) &&
+              !(
+                location.source === 'record' &&
+                fieldsFor(surface.dataSource.targetId).has(location.field)
+              ) &&
+              !(
+                location.source === 'input' &&
+                action.inputs.some(
+                  (other) =>
+                    other.inputId === location.inputId &&
+                    !other.perRow &&
+                    other.type === 'reference',
+                )
+              ))
+          )
+            fail(
+              surface.surfaceId,
+              'stock numbers name their row quantity and item, and a declared place when chosen',
             );
         }
         if (presented.kind === 'derived') {

@@ -39,6 +39,7 @@ import {
 import { DocumentPostingBinding } from '../../canonical-model/src/document-posting.js';
 import {
   LINE_STOCK_DRAFT_CAPABILITY,
+  LINE_STOCK_PUT_BACK_KEYS,
   LINE_STOCK_QUANTITIES,
   LineStockBinding,
 } from '../../canonical-model/src/line-stock.js';
@@ -89,7 +90,10 @@ import {
   type PredicateKernelReceipt,
 } from '@north-star/canonical-model';
 
-import type { TrustedRequestContext } from './request-context.js';
+import {
+  standingAuthorityOf,
+  type TrustedRequestContext,
+} from './request-context.js';
 import {
   LEGAL_ENTITY_READ_SCOPE_PERMISSION_ID,
   REQUEST_RUNTIME_PROJECTION_FAMILIES,
@@ -102,6 +106,8 @@ import {
   type CurrentPolicyGateway,
   type ImmutableJsonValue,
 } from './request-runtime-view.js';
+import type { DocumentSendOperationBinding } from '../../canonical-model/src/document-send.js';
+import { documentSendOperations } from './document-send-operations.js';
 import type { RequestRuntimeView as IssuedRequestRuntimeView } from './request-runtime-view.js';
 import type { SemanticRecordDto } from './semantic-query-gateway.js';
 import { DOCUMENT_ATTACH_CAPABILITY } from '../../canonical-model/src/documents.js';
@@ -226,6 +232,11 @@ export interface RegisteredCapabilityOperationDefinition extends RegisteredOpera
   readonly timeClock?: TimeClockOperationBinding;
   /** WORK-LOG: the Add log entry of one work-log block. */
   readonly workLog?: WorkLogOperationBinding;
+  /**
+   * MARK-SENT-1: "Mark as sent" and its undo. Never in a release: derived
+   * from the type's own Issue when the catalog is read.
+   */
+  readonly documentSend?: DocumentSendOperationBinding;
   readonly effect: {
     readonly capability: {
       readonly kind: string;
@@ -762,7 +773,8 @@ export interface IssueReviewRequest {
   readonly company: string;
 }
 
-/** UNIT-STOCK-2: a stock-linked Hand over or Return, reviewed before it runs. */
+/** UNIT-STOCK-2: a stock-linked Hand over, Return or Exchange, reviewed before
+ * it runs. */
 export interface UnitStockPreviewRequest {
   readonly view: IssuedRequestRuntimeView;
   readonly context: TrustedRequestContext;
@@ -770,6 +782,8 @@ export interface UnitStockPreviewRequest {
   readonly recordId: string;
   readonly bookingId: string;
   readonly company: string;
+  /** UNIT-EXCHANGE-1: the other unit, chosen for an exchange. */
+  readonly replacementResourceId?: string;
 }
 /** A record the review names, and the released read a person's own grant opens. */
 export interface UnitStockRecord {
@@ -777,18 +791,18 @@ export interface UnitStockRecord {
   readonly queryId: string;
   readonly recordId: string;
 }
-export interface UnitStockPreview {
+export interface UnitStockMove {
   readonly quantity: string;
   readonly unit: string;
   readonly item: UnitStockRecord;
   readonly from: UnitStockRecord;
   readonly to: UnitStockRecord;
+}
+export interface UnitStockPreview extends UnitStockMove {
+  /** UNIT-EXCHANGE-1: the other unit's movement, beside the one coming back. */
+  readonly goesOut?: UnitStockMove;
   /** What the confirmed input carries: another item or place is refused. */
-  readonly arguments: {
-    readonly stockItem: string;
-    readonly stockFrom: string;
-    readonly stockTo: string;
-  };
+  readonly arguments: Readonly<Record<string, string>>;
 }
 
 /**
@@ -1133,6 +1147,10 @@ export class SemanticOperationMediationAuthority {
     reviewed?: typeof reviewedGrant,
   ): string {
     assertRequestRuntimeView(view);
+    // SCHED-3A (BILL-RUN read, change 13): this token is a person's yes, signed
+    // with the server's own key. With nobody present there is none to sign.
+    if (standingAuthorityOf(trustedContextForRequestRuntimeView(view)))
+      throw new SemanticOperationConfirmationRequiredError(operationId);
     const definition = readPinnedOperationCatalog(view).find(
       (operation) => operation.operationId === operationId,
     );
@@ -2028,7 +2046,7 @@ export class SemanticOperationGateway {
   }
 
   /**
-   * UNIT-STOCK-2: what a Hand over or Return would move, for the person's
+   * UNIT-STOCK-2: what a Hand over, Return or Exchange would move, for the person's
    * review. Null when the operation moves no stock for this booking; refused
    * when the booking is not one that could. Asked
    * only of someone who may press both halves; `invoke` decides again.
@@ -2039,6 +2057,7 @@ export class SemanticOperationGateway {
     recordId: string,
     bookingId: string,
     company: string,
+    replacementResourceId?: string,
   ): Promise<UnitStockPreview | null> {
     assertRequestRuntimeView(view);
     const definition = readPinnedOperationCatalog(view).find(
@@ -2074,6 +2093,7 @@ export class SemanticOperationGateway {
       recordId,
       bookingId,
       company,
+      ...(replacementResourceId !== undefined && { replacementResourceId }),
     });
   }
 
@@ -2439,7 +2459,11 @@ export class SemanticOperationGateway {
         isRegisteredTransitionOperation(definition) ||
         definition.effect.kind === 'setRelationEffect'
       ) {
-        assertClosedOperationArguments(definition, request.input);
+        assertClosedOperationArguments(
+          definition,
+          request.input,
+          operationCatalog,
+        );
       }
       // TASKS-SURVIVE-2 (ruling 4): a stored grant is read here, once.
       await this.mediation.resolveConfirmationGrant(
@@ -3063,6 +3087,7 @@ function parseSemanticOperationRequest(
 function assertClosedOperationArguments(
   definition: RegisteredOperationDefinition,
   value: ImmutableJsonValue,
+  catalog: readonly RegisteredOperationDefinition[],
 ): void {
   const contract = definition.inputContract;
   if (!contract) return;
@@ -3076,6 +3101,20 @@ function assertClosedOperationArguments(
   // name what to take per line. Its executor checks every entry.
   if ('lineStock' in definition && definition.lineStock)
     admitted.add(LINE_STOCK_QUANTITIES);
+  // RETURN-PART-2: the Put back draft of a design whose return has lines of
+  // its own, found by the permission it shares with that design's Take.
+  if (
+    definition.effect.kind === 'registeredCapabilityEffect' &&
+    definition.effect.capability.targetId === LINE_STOCK_DRAFT_CAPABILITY &&
+    !('lineStock' in definition && definition.lineStock) &&
+    catalog.some(
+      (take) =>
+        'lineStock' in take &&
+        take.lineStock?.return.sendAgain !== undefined &&
+        take.permissionId === definition.permissionId,
+    )
+  )
+    for (const key of LINE_STOCK_PUT_BACK_KEYS) admitted.add(key);
   if (Object.keys(value).some((key) => !admitted.has(key))) {
     throw new MalformedSemanticOperationRequestError(
       'semantic operation input contains a key outside its compiled contract',
@@ -3251,6 +3290,14 @@ function parseOperationCatalogPayload(
         'pinned operation catalog contains a duplicate operationId',
       );
     }
+    operationIds.add(operation.operationId);
+    operations.push(operation);
+  }
+  for (const operation of documentSendOperations(operations)) {
+    if (operationIds.has(operation.operationId))
+      throw new MalformedPinnedOperationCatalogError(
+        'a released operation uses the identity of a derived one',
+      );
     operationIds.add(operation.operationId);
     operations.push(operation);
   }

@@ -58,6 +58,11 @@ export const DeclareOpenItemSchema = z.strictObject({
   /** CREDIT-PART-1: a customer credit that takes back lines of one invoice:
    * its required link to the invoice, its lines' to the invoice line. */
   creditsLines: z.strictObject({ invoice: id, line: id }).optional(),
+  /** SUPPLIER-CREDIT-1: a supplier credit for goods sent back: its required
+   * link to the return, its lines' to the return line and their quantity. */
+  returnedGoods: z
+    .strictObject({ return: id, line: id, quantity: id })
+    .optional(),
   /** State IDs of the record type's lifecycle. */
   states: z.strictObject({
     draft: id,
@@ -76,6 +81,13 @@ export const DeclareOpenItemSchema = z.strictObject({
     minimumDigits: z.int().min(1).max(12).optional(),
     start: z.int().min(1).max(1_000_000_000).optional(),
   }),
+  /**
+   * MARK-SENT-1: "notMarked" leaves "Mark as sent" and the "Issued, not sent"
+   * filter out of this document; "marked" gives them to a supplier's one.
+   * Absent: a customer's document has them; a supplier's, and money held for a
+   * record, does not.
+   */
+  sending: z.enum(['marked', 'notMarked']).optional(),
 });
 
 export const DeclareOpenItemApplicationSchema = z.strictObject({
@@ -414,6 +426,15 @@ export function applyDeclareOpenItem(
               lineRelationId: patch.creditsLines.line,
             },
           }),
+      ...(patch.returnedGoods === undefined
+        ? {}
+        : {
+            returned: {
+              returnRelationId: patch.returnedGoods.return,
+              lineRelationId: patch.returnedGoods.line,
+              quantityFieldId: patch.returnedGoods.quantity,
+            },
+          }),
       states: { machineId, ...patch.states },
       issue: {
         operationId: String(issue.operationId),
@@ -427,6 +448,7 @@ export function applyDeclareOpenItem(
             },
           }
         : {}),
+      ...(patch.sending === undefined ? {} : { sending: patch.sending }),
     },
   ];
   return null;

@@ -31,6 +31,7 @@ import {
   timeButton,
   VISIT,
 } from '../helpers/time-billing-fixture.js';
+import { withoutNumberInputs } from '../helpers/without-line-numbers.js';
 
 type Json = Record<string, unknown>;
 const NS = 'northstar.app';
@@ -167,8 +168,9 @@ test('an accepted button compiles at its reader rung, with no wider grant than c
   const timeOnly = structuredClone(authored);
   for (const generation of rows(timeOnly, 'documentGenerations'))
     delete ((generation.target as Json).lines as Json).words;
+  // The shipped Tasks ask for lots and serials, a later reader (154).
   const compiled = compileOpenItems(
-    timeOnly as never,
+    withoutNumberInputs(timeOnly) as never,
     customization.customPermissionBindings(timeOnly),
   );
   assert.ok(

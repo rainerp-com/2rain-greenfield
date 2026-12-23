@@ -41,6 +41,8 @@ export interface DeclaredListState {
   readonly includeArchived: boolean;
   readonly page: number;
   readonly search: string;
+  /** MARK-SENT-1: only issued documents nobody marked as sent. */
+  readonly sending?: 'notSent' | undefined;
   readonly sort: readonly {
     readonly columnId: string;
     readonly direction: 'ascending' | 'descending';
@@ -131,6 +133,9 @@ export function readDeclaredListState(
     page:
       Number.isSafeInteger(page) && page >= 1 && page <= 1_000_000 ? page : 1,
     search: url.searchParams.get('q') ?? '',
+    ...(url.searchParams.get('sending') === 'notSent'
+      ? { sending: 'notSent' as const }
+      : {}),
     sort: Object.freeze(
       requestedSort
         ? [
@@ -166,6 +171,8 @@ export function declaredListParameters(
   }
   if (next.search.length > 0) parameters.set('q', next.search);
   if (next.includeArchived) parameters.set('archived', 'yes');
+  if (next.sending) parameters.set('sending', next.sending);
+  else parameters.delete('sending');
   if (next.sortIsExplicit && next.sort[0]) {
     parameters.set('sort', next.sort[0].columnId);
     parameters.set(
@@ -731,6 +738,7 @@ export function declaredListArguments(
     ...(fieldFilters.length > 0 ? { fieldFilters } : {}),
     ...(progress ? { progress } : {}),
     ...(figures ? { figures } : {}),
+    ...(state.sending ? { sending: state.sending } : {}),
     ...(beforeFilters.length > 0 ? { beforeFilters } : {}),
     ...(viewerFilters.length > 0 ? { viewerFilters } : {}),
     relationLabels,
@@ -755,6 +763,7 @@ export function declaredListArguments(
       ...(options.sumField ? { sumField: options.sumField } : {}),
       ...(progress ? { progress } : {}),
       ...(figures ? { figures } : {}),
+      ...(state.sending ? { sending: state.sending } : {}),
       ...(beforeFilters.length > 0 ? { beforeFilters } : {}),
       ...(viewerFilters.length > 0 ? { viewerFilters } : {}),
       matchMode: 'substring',

@@ -31,6 +31,7 @@
 import type { PoolClient } from 'pg';
 
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
+import { itemTrackingMode } from './inventory-write-invariants.js';
 import {
   lineStockBindings,
   lineStockPosition,
@@ -205,6 +206,8 @@ interface HoldLine {
   readonly unit: string | null;
   readonly baseUnit: string | null;
   readonly sku: string | null;
+  /** LOT-SERIAL-2: the item is followed by lot or serial number. */
+  readonly followed: boolean;
 }
 
 function itemNames(binding: LineStockBinding) {
@@ -218,7 +221,7 @@ function itemNames(binding: LineStockBinding) {
   };
 }
 
-async function readLines(
+export async function readLines(
   client: PoolClient,
   target: StorageTargetPayloadV1,
   storage: LineStockStorage,
@@ -237,6 +240,7 @@ async function readLines(
       throw new Error(`line-stock hold storage is missing ${fieldId}`);
     return quote(found.physicalName);
   };
+  const tracking = itemTrackingMode(target);
   const headerLocation =
     binding.host.location.on === 'header'
       ? `${storage.relation(host, binding.host.location.relation)}::text`
@@ -268,6 +272,7 @@ async function readLines(
     unit: string | null;
     base_unit: string | null;
     sku: string | null;
+    tracking: string | null;
   }>(
     `SELECT l.${storage.id(line)}::text AS id,
             l.${storage.column(line, `${binding.host.lineEntity.replace(':entity.', ':field.')}_line_number`)}::text AS number,
@@ -277,7 +282,8 @@ async function readLines(
             ${lineLocation} AS location,
             ${unit} AS unit,
             i.${itemColumn(names.baseUnit)}::text AS base_unit,
-            i.${itemColumn(names.label)}::text AS sku
+            i.${itemColumn(names.label)}::text AS sku,
+            ${tracking ? `i.${tracking.column}::text` : 'NULL::text'} AS tracking
        FROM ${storage.table(line)} l
        LEFT JOIN north_star_module.${quote(item.physicalTableName)} i
          ON i.${quote(item.recordIdentity.column)} = l.${storage.relation(line, binding.host.item)}
@@ -301,12 +307,13 @@ async function readLines(
       unit: r.unit,
       baseUnit: r.base_unit,
       sku: r.sku,
+      followed: tracking !== null && tracking.modeOf(r.tracking) !== 'none',
     })),
   };
 }
 
 /** Slip lines of the record that are Ready or Taken (not returned). */
-async function slipLinesOf(
+export async function slipLinesOf(
   client: PoolClient,
   target: StorageTargetPayloadV1,
   storage: LineStockStorage,
@@ -335,6 +342,7 @@ async function slipLinesOf(
     state: string;
     returned: boolean;
     returned_quantity: string | null;
+    not_again: string | null;
     host_line: string;
     item: string;
     quantity: string;
@@ -369,6 +377,7 @@ async function slipLinesOf(
     ...(r.returned_quantity !== null && {
       returnedQuantity: r.returned_quantity,
     }),
+    ...(r.not_again !== null && { notAgain: r.not_again }),
     hostLineId: r.host_line,
     itemId: r.item,
     quantity: r.quantity,
@@ -923,6 +932,13 @@ export async function applyLineStockHold(
       const need = fulfillmentQuantity(p.status.quantity) - held;
       if (need <= 0n) continue;
       const what = line.sku ?? 'its item';
+      // LOT-SERIAL-2: this hold keeps a quantity and nobody has chosen a
+      // number yet. Keeping "some of them" is not a hold on numbered stock.
+      if (line.followed)
+        throw refuse(
+          LINE_STOCK_HOLD_REFUSED,
+          `Line ${line.number}: ${what} is followed by lot or serial number, and this step cannot hold numbered stock yet. Nothing was held. Take it from stock instead, where its number is chosen, or hold it from a sales order.`,
+        );
       if (!line.location)
         throw refuse(
           LINE_STOCK_HOLD_REFUSED,
@@ -1229,7 +1245,7 @@ async function applyPutBackHold(
   for (const row of relief.rows) {
     const p = position.lines.find((l) => l.lineId === row.line);
     const line = lines.find((l) => l.id === row.line);
-    if (!p || !line || p.status.kind !== 'toTake') continue;
+    if (!p || !line || p.status.kind !== 'toTake' || line.followed) continue;
     const held = holds
       .filter((h) => h.line === row.line)
       .reduce((sum, h) => sum + h.quantity, 0n);

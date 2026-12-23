@@ -1,3 +1,4 @@
+import { supplierCreditsWaiting } from './supplier-credits-waiting.js';
 import { customCatalogOverride } from '../../runtime/src/priced-customer.js';
 import { releaseScopeLockKey } from './verification-leftovers.js';
 import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
@@ -161,12 +162,19 @@ import {
   composedTaskInputReview,
 } from './bank-completion-review.js';
 import { chargesSoFar } from './charge-so-far.js';
+import { documentSendReader } from './document-send.js';
 import {
   raisedFromRead,
   recordInvoicedRead,
   storedInvoiceLinks,
 } from './record-invoiced-read.js';
 import { recordLinkedFiguresRead } from './record-linked-figures-read.js';
+import { stockNumberTraceRead } from './stock-number-trace.js';
+import { stockNumbersRead } from './stock-numbers-read.js';
+import {
+  stockTrackingScreens,
+  type StockTrackingScreens,
+} from './stock-tracking-screens.js';
 import { ratePrices } from './rate-prices.js';
 import { createTaskJournal, type TaskJournalStore } from './task-journal.js';
 import { localDemoActor } from '../../runtime/src/local-demo-actor.js';
@@ -300,11 +308,20 @@ export interface ComposedApplicationRuntime {
   /** RENTAL-FORMS-1: the price form of a record a rate plan bills. */
   readonly ratePrices: ReturnType<typeof ratePrices>;
   readonly chargesSoFar: ReturnType<typeof chargesSoFar>;
+  /** MARK-SENT-1: what was recorded about sending an issued document. */
+  readonly documentSends: ReturnType<typeof documentSendReader>;
   /** REPAIR-EDGES-1: a bill's stored link to its source, read both ways. */
   readonly recordInvoiced: ReturnType<typeof recordInvoicedRead>;
   readonly raisedFrom: ReturnType<typeof raisedFromRead>;
   /** COST-MANY-1: figures of the cost-collecting records that link here. */
   readonly linkedFigures: ReturnType<typeof recordLinkedFiguresRead>;
+  /** LOT-SERIAL-2: the lot and serial switch, and the item page's note. */
+  readonly stockTracking: StockTrackingScreens;
+  readonly stockNumbers: ReturnType<typeof stockNumbersRead> & {
+    readonly trace: ReturnType<typeof stockNumberTraceRead>;
+  };
+  /** SUPPLIER-CREDIT-1: billed goods that went back and are not credited. */
+  readonly creditsWaiting: ReturnType<typeof supplierCreditsWaiting>;
   /** TASKS-SURVIVE-1: a confirmed Task's journal, finished after a restart. */
   readonly taskJournal: TaskJournalStore;
   readonly documents: DocumentGateway | null;
@@ -632,6 +649,7 @@ export async function createComposedApplicationRuntime(
       ),
       ratePrices: ratePrices(runtimePool),
       chargesSoFar: chargesSoFar(runtimePool, queryGateway),
+      documentSends: documentSendReader(runtimePool, queryGateway),
       recordInvoiced: recordInvoicedRead(
         queryGateway,
         storedInvoiceLinks(runtimePool),
@@ -641,6 +659,12 @@ export async function createComposedApplicationRuntime(
         queryGateway,
         recordInvoicedRead(queryGateway, storedInvoiceLinks(runtimePool)),
       ),
+      stockTracking: stockTrackingScreens(runtimePool),
+      stockNumbers: {
+        ...stockNumbersRead(runtimePool, queryGateway),
+        trace: stockNumberTraceRead(runtimePool, queryGateway),
+      },
+      creditsWaiting: supplierCreditsWaiting(runtimePool, queryGateway),
       taskJournal: createTaskJournal(runtimePool),
       documents,
       recordImports:
@@ -1786,6 +1810,34 @@ export async function withReleaseScopeLock<T>(
   } finally {
     client.release();
   }
+}
+
+/**
+ * GENERATE-POOL-1: the connection that holds the release-scope lock, for a
+ * step that takes a pool. The callers queued on the lock may hold every other
+ * admin connection until this one gives the lock back, so a second one may
+ * never come. The step's transactions run on it one after another; its own
+ * session lock is not theirs and stays.
+ */
+export function lockedConnectionAsPool(client: pg.PoolClient): pg.Pool {
+  let turn: Promise<void> = Promise.resolve();
+  const connect = async (): Promise<pg.PoolClient> => {
+    const before = turn;
+    let release!: () => void;
+    turn = new Promise((resolve) => {
+      release = resolve;
+    });
+    await before;
+    return new Proxy(client, {
+      get(target, property) {
+        // A connection broken meanwhile fails its holder's next statement.
+        if (property === 'release') return release;
+        const value: unknown = Reflect.get(target, property, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+  };
+  return { connect } as unknown as pg.Pool;
 }
 
 /**

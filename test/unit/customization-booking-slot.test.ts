@@ -30,6 +30,10 @@ import {
   slotTasksRevision,
 } from '../../packages/customization/src/booking-slot.js';
 import { slotStockRevision } from '../../packages/customization/src/booking-slot-stock.js';
+import {
+  slotExchangeIds,
+  slotExchangeRevision,
+} from '../../packages/customization/src/booking-slot-exchange.js';
 import { recordComposition } from '../../packages/customization/src/apply/editor.js';
 import {
   BOOKING_SLOT_REFUSALS,
@@ -973,6 +977,23 @@ test('every refusal cause has a plain sentence with its ID', () => {
         slotId: s.slotId,
         revision: slotStockRevision(s.slotId, none),
         choices: none,
+      },
+    ]),
+    s.slotId,
+  );
+  // UNIT-EXCHANGE-1: nor is there anything to exchange on it.
+  const allowed = { exchange: slotExchangeIds(s.slotId) };
+  check(
+    'slotExchange',
+    apply([
+      ...rentalTypes,
+      r,
+      s,
+      {
+        kind: 'addBookingSlotTasks',
+        slotId: s.slotId,
+        revision: slotExchangeRevision(s.slotId, allowed),
+        choices: allowed,
       },
     ]),
     s.slotId,

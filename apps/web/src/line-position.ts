@@ -1,4 +1,8 @@
-import type { LineStockFigures } from '../../../packages/canonical-model/src/line-stock.js';
+import {
+  billsAsOrdered,
+  type LineStockFigures,
+  type SlipStockFigures,
+} from '../../../packages/canonical-model/src/line-stock.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 
 /**
@@ -13,6 +17,17 @@ export type LineStockPositionGateway = (
   company: string,
   record: { readonly entityId: string; readonly recordId: string },
 ) => Promise<readonly LineStockFigures[]>;
+
+/** RETURN-PART-2: the same for one confirmed slip; null for another record. */
+export type SlipStockPositionGateway = (
+  view: RequestRuntimeView,
+  company: string,
+  record: { readonly entityId: string; readonly recordId: string },
+) => Promise<SlipStockFigures | null>;
+
+/** Putting goods back moves stock and its cost; it never touches a bill. */
+export const NOTHING_CREDITED =
+  'Nothing is credited when goods come back. If they were billed, credit the customer separately.';
 
 export interface LinePositionWords {
   readonly status: LineStockFigures['status'];
@@ -41,6 +56,8 @@ export function linePositionWords(
     };
   if (!position.lines.length && !position.strays) return null;
   const billed = position.lines.some((line) => line.billed !== undefined);
+  const notAgain = position.lines.some((line) => line.notAgain !== undefined);
+  const onBill = position.lines.filter((line) => line.onBill);
   return {
     status,
     heading,
@@ -50,6 +67,7 @@ export function linePositionWords(
       'Ordered',
       'Taken',
       'Put back',
+      ...(notAgain ? ['Not sent again'] : []),
       'Still owed',
       ...(billed ? ['Billed by button'] : []),
     ],
@@ -60,6 +78,7 @@ export function linePositionWords(
         line.ordered,
         line.taken,
         line.putBack,
+        ...(notAgain ? [line.notAgain ?? '0'] : []),
         line.owed.startsWith('-')
           ? `0 (${line.owed.slice(1)} to put back)`
           : line.owed,
@@ -76,6 +95,77 @@ export function linePositionWords(
         ? [
             'Stock is out for a line that was removed or changed its item. Put that slip back.',
           ]
+        : []),
+      // JOIN (CREDIT-PART-1): offer its credit note here, filled with the
+      // invoice, its line and what came back; offering it posts nothing.
+      ...(onBill.length
+        ? [
+            `Line ${onBill.map((line) => String(line.lineNumber)).join(', ')} ${onBill.length === 1 ? 'is' : 'are'} on a bill, and goods of ${onBill.length === 1 ? 'it' : 'them'} came back. Nothing was credited: credit the customer separately.`,
+          ]
+        : notAgain && position.lines.some((line) => line.putBack !== '0')
+          ? [NOTHING_CREDITED]
+          : []),
+      // What is not sent again is still ordered, so a button that bills lines
+      // whole bills it too.
+      ...(position.billsAsOrdered !== undefined &&
+      position.lines.some((line) => line.notAgain !== undefined && !line.onBill)
+        ? [billsAsOrdered(position.billsAsOrdered)]
+        : []),
+    ],
+  };
+}
+
+/** One line of a slip by its number, item and lot or serial: five serials of
+ * one item are five lines, told apart by nothing else. */
+export const slipLineName = (line: {
+  readonly lineNumber: number;
+  readonly item: string | null;
+  readonly trackingNumber?: string;
+}) =>
+  `Line ${String(line.lineNumber)}${line.item ? ` · ${line.item}` : ''}${line.trackingNumber ? ` · number ${line.trackingNumber}` : ''}`;
+
+/** RETURN-PART-2: one slip's table: out, back and still out. */
+export function slipPositionWords(
+  slip: SlipStockFigures | null | undefined,
+): LinePositionWords | null {
+  if (!slip) return null;
+  const heading = 'Taken with this slip and still out';
+  if (slip.status === 'withheld')
+    return {
+      status: slip.status,
+      heading,
+      columns: [],
+      rows: [],
+      notes: ['Not shown to you.'],
+    };
+  const notAgain = slip.lines.some((line) => line.notAgain !== undefined);
+  return {
+    status: slip.status,
+    heading,
+    columns: [
+      'Line',
+      'Unit',
+      'Taken',
+      'Put back',
+      ...(notAgain ? ['Not sent again'] : []),
+      'Still out',
+    ],
+    rows: slip.lines.map((line) => ({
+      line: slipLineName(line),
+      cells: [
+        line.unit ?? '—',
+        line.taken,
+        line.putBack,
+        ...(notAgain ? [line.notAgain ?? '0'] : []),
+        line.stillOut,
+      ],
+    })),
+    notes: [
+      ...(slip.waiting === null
+        ? []
+        : ['A return is waiting to be confirmed and is not counted here.']),
+      ...(slip.lines.some((line) => line.putBack !== '0')
+        ? [NOTHING_CREDITED]
         : []),
     ],
   };

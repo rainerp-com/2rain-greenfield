@@ -1,3 +1,12 @@
+import { declaresChargeStages } from './charge-stages.js';
+import {
+  LOCKED_STAGE_OPERATION_READER,
+  declaresLockedStages,
+} from './locked-stages.js';
+import {
+  declaresReturnedGoods,
+  RETURNED_GOODS_OPERATION_READER,
+} from './open-item-returned-goods.js';
 import {
   QUANTITY_ENTRY_OPERATION_READER,
   QUANTITY_PRICE_OPERATION_READER,
@@ -20,6 +29,7 @@ import {
   STOCK_PRICED_RECEIVE_BINDING_VERSION,
   STOCK_TRANSFER_BINDING_VERSION,
   STOCK_PART_RETURN_BINDING_VERSION,
+  STOCK_SEND_BACK_BINDING_VERSION,
 } from './document-posting-schema.js';
 import {
   CARRY_IN_OPERATION_READER,
@@ -29,7 +39,9 @@ import {
   LINE_COST_OBJECT_OPERATION_READER,
   CREDIT_LINES_OPERATION_READER,
   declaresCreditLines,
+  declaresDocumentSending,
   declaresTargetIssue,
+  DOCUMENT_SENDING_OPERATION_READER,
   ISSUE_APPLY_OPERATION_READER,
   TARGET_ISSUE_OPERATION_READER,
   openItemPostingReaderFloors,
@@ -38,11 +50,13 @@ import {
   hasLineStock,
   hasLineStockHold,
   hasLineStockHoldHistory,
+  hasLineStockReturnChoices,
   hasLineStockTakeIn,
   hasLineStockLimit,
   LINE_STOCK_HOLD_OPERATION_READER,
   LINE_STOCK_TAKE_IN_OPERATION_READER,
   LINE_STOCK_HOLD_HISTORY_OPERATION_READER,
+  LINE_STOCK_RETURN_CHOICE_OPERATION_READER,
   LINE_STOCK_LIMIT_OPERATION_READER,
   LINE_STOCK_OPERATION_READER,
 } from './line-stock.js';
@@ -82,9 +96,11 @@ import {
 } from './derived-calculation.js';
 import {
   BOOKING_STATE_LIMIT_OPERATION_READER,
+  BOOKING_EXCHANGE_OPERATION_READER,
   BOOKING_PLAN_OPERATION_READER,
   BOOKING_RELEASE_OPERATION_READER,
   hasBookingPlan,
+  hasStockedExchange,
   hasBookingRelease,
   hasBookingStateLimit,
 } from './booking.js';
@@ -132,6 +148,9 @@ import {
   INVENTORY_STOCK_TRANSFER_ENGINE,
   STOCK_TRANSFER_OPERATION_READER,
   STOCK_PART_RETURN_OPERATION_READER,
+  STOCK_NUMBER_OPERATION_READER,
+  INVENTORY_SEND_BACK_ENGINE,
+  STOCK_SEND_BACK_OPERATION_READER,
 } from './inventory-document-posting.js';
 import {
   declaresStockCostObject,
@@ -200,7 +219,20 @@ export const DOCUMENT_POSTING_ENGINES: readonly DocumentPostingEngine[] =
       ...INVENTORY_DOCUMENT_V2_ENGINE,
       bindingVersion: STOCK_PART_RETURN_BINDING_VERSION,
     },
+    INVENTORY_SEND_BACK_ENGINE,
   ]);
+
+/** LOT-SERIAL-2: whether any stock document names a lot or serial number. */
+export function declaresStockNumber(revision: unknown): boolean {
+  return documentPostingCatalogTerms(revision).some(
+    ([, block]) =>
+      typeof block === 'object' &&
+      block !== null &&
+      'effect' in block &&
+      'roles' in block &&
+      Object.hasOwn(block.roles as object, 'trackingNumber'),
+  );
+}
 
 /** Preserve historical open-item floors unless another declaration raises the catalog. */
 export function postingOperationReaderFloors(
@@ -214,23 +246,28 @@ export function postingOperationReaderFloors(
         ? [COST_OBJECT_OPERATION_READER]
         : block.bindingVersion === LEDGER_DIMENSION_BINDING_VERSION
           ? [LEDGER_DIMENSION_OPERATION_READER]
-          : block.bindingVersion === STOCK_PART_RETURN_BINDING_VERSION
-            ? [STOCK_PART_RETURN_OPERATION_READER]
-            : block.bindingVersion === STOCK_TRANSFER_BINDING_VERSION
-              ? [STOCK_TRANSFER_OPERATION_READER]
-              : block.bindingVersion === STOCK_PRICED_RECEIVE_BINDING_VERSION
-                ? [STOCK_PRICED_RECEIVE_OPERATION_READER]
-                : block.bindingVersion === STOCK_RECEIVE_BINDING_VERSION
-                  ? [STOCK_RECEIVE_OPERATION_READER]
-                  : block.bindingVersion === STOCK_VALUED_BINDING_VERSION
-                    ? [STOCK_VALUED_OPERATION_READER]
-                    : block.bindingVersion === STOCK_RETURN_BINDING_VERSION
-                      ? [STOCK_RETURN_OPERATION_READER]
-                      : block.bindingVersion === STOCK_ISSUE_BINDING_VERSION
-                        ? [STOCK_ISSUE_OPERATION_READER]
-                        : []
+          : block.bindingVersion === STOCK_SEND_BACK_BINDING_VERSION
+            ? [STOCK_SEND_BACK_OPERATION_READER]
+            : block.bindingVersion === STOCK_PART_RETURN_BINDING_VERSION
+              ? [STOCK_PART_RETURN_OPERATION_READER]
+              : block.bindingVersion === STOCK_TRANSFER_BINDING_VERSION
+                ? [STOCK_TRANSFER_OPERATION_READER]
+                : block.bindingVersion === STOCK_PRICED_RECEIVE_BINDING_VERSION
+                  ? [STOCK_PRICED_RECEIVE_OPERATION_READER]
+                  : block.bindingVersion === STOCK_RECEIVE_BINDING_VERSION
+                    ? [STOCK_RECEIVE_OPERATION_READER]
+                    : block.bindingVersion === STOCK_VALUED_BINDING_VERSION
+                      ? [STOCK_VALUED_OPERATION_READER]
+                      : block.bindingVersion === STOCK_RETURN_BINDING_VERSION
+                        ? [STOCK_RETURN_OPERATION_READER]
+                        : block.bindingVersion === STOCK_ISSUE_BINDING_VERSION
+                          ? [STOCK_ISSUE_OPERATION_READER]
+                          : []
       : [],
   );
+  // LOT-SERIAL-2: a stock line that names its lot or serial number.
+  if (declaresStockNumber(revision))
+    declared.push(STOCK_NUMBER_OPERATION_READER);
   if (hasStockAccounting(revision))
     declared.push(STOCK_ACCOUNTING_OPERATION_READER);
   // PARTS-FROM-STOCK: a runtime below rung 92 would skip "nothing waiting".
@@ -252,6 +289,8 @@ export function postingOperationReaderFloors(
   // HOLD-EDIT-1: a lower runtime would refuse a hold that remembers in-flight steps.
   if (hasLineStockHoldHistory(revision))
     declared.push(LINE_STOCK_HOLD_HISTORY_OPERATION_READER);
+  if (hasLineStockReturnChoices(revision))
+    declared.push(LINE_STOCK_RETURN_CHOICE_OPERATION_READER);
   // TIME-CLOCK: a runtime below rung 104 would run a clock without its rules.
   if (hasTimeClock(revision)) declared.push(TIME_CLOCK_OPERATION_READER);
   // LABOUR-COST-2: an Add a pay rate needs a reader of the setRate binding.
@@ -314,6 +353,8 @@ export function postingOperationReaderFloors(
   // RESOURCE-ALLOCATION-1 (review fix): a runtime below this rung would book
   // outside a resource's calendar or past its capacity.
   if (hasBookingPlan(revision)) declared.push(BOOKING_PLAN_OPERATION_READER);
+  if (hasStockedExchange(revision))
+    declared.push(BOOKING_EXCHANGE_OPERATION_READER);
   // ACCT-DOC-CORE: a runtime below rung 113 would issue without the
   // application or post a declared stock line to expense.
   if (declaresIssueApplyContract(revision))
@@ -325,6 +366,10 @@ export function postingOperationReaderFloors(
   // CREDIT-PART-1: a runtime below this rung would credit past the invoice.
   if (declaresCreditLines(revision))
     declared.push(CREDIT_LINES_OPERATION_READER);
+  // SUPPLIER-CREDIT-1: a runtime below this rung would credit goods sent back
+  // without taking anything off what waits for them.
+  if (declaresReturnedGoods(revision))
+    declared.push(RETURNED_GOODS_OPERATION_READER);
   // COST-OBJECT-SOURCES-1: a runtime below this rung would post a stock
   // issue's cost without the record it names.
   if (declaresStockCostObject(revision))
@@ -336,6 +381,12 @@ export function postingOperationReaderFloors(
   // SIGNED-MOVE-1: a runtime below this rung cannot read a signature as a
   // move's evidence.
   if (declaresSignedMove(revision)) declared.push(SIGNED_MOVE_OPERATION_READER);
+  // BOOKED-STAGES-1: a runtime below this rung does not know that a stage
+  // stops edits, nor that charges are generated only in some stages.
+  if (declaresLockedStages(revision))
+    declared.push(LOCKED_STAGE_OPERATION_READER);
+  if (declaresChargeStages(revision))
+    declared.push(LOCKED_STAGE_OPERATION_READER);
   // SHARED-NAMES-1: a runtime below this rung would not show the reviewer, nor
   // decide, that a role sees the names every company shares.
   if (declaresSharedNames(revision))
@@ -344,6 +395,9 @@ export function postingOperationReaderFloors(
   // target without applying its source.
   if (declaresTargetIssue(revision))
     declared.push(TARGET_ISSUE_OPERATION_READER);
+  // MARK-SENT-1: a runtime below this rung cannot read the declared choice.
+  if (declaresDocumentSending(revision))
+    declared.push(DOCUMENT_SENDING_OPERATION_READER);
   // DEFERRED-REVENUE-1: a runtime below rung 133 would credit a line to be
   // recognized over time straight to its income role.
   if (declaresRecognition(revision))

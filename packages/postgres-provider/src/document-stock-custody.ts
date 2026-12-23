@@ -14,6 +14,9 @@ import { unavailable } from './document-stock.js';
  * fresh opposite transfer. This file resolves the compiled declaration and
  * reads what moves; the posting kernel writes it and calls the booking engine
  * in the same transaction (`postUnitTransfer`).
+ *
+ * UNIT-EXCHANGE-1: an exchange is a `back` of the unit that was out and an
+ * `out` of the other one, both with one booking event (`postUnitExchange`).
  */
 type Entity = StorageTargetPayloadV1['entities'][number];
 const q = escapeIdentifier;
@@ -33,6 +36,10 @@ export interface CustodyBinding {
   readonly baseUnit: string;
   readonly location: { readonly entity: Entity; readonly column: string };
   readonly outLocation: { readonly entity: Entity; readonly column: string };
+  /** LOT-SERIAL-2: the item's Tracking, and the unit's own number. */
+  readonly itemTracking: string | null;
+  readonly number: string | null;
+  readonly movementNumber: string | null;
   readonly movement: Entity;
 }
 
@@ -44,6 +51,8 @@ export interface CustodyLine {
   readonly quantity: string;
   readonly fromLocationId: string;
   readonly toLocationId: string;
+  /** LOT-SERIAL-2: the unit's own number, when its item is followed by one. */
+  readonly trackingNumber?: string;
 }
 
 export interface CustodyImage {
@@ -60,13 +69,18 @@ export interface CustodySubject {
   readonly phase: CustodyPhase;
   /** The person's stated instant, or null for the confirmation moment. */
   readonly effectiveAt: string | null;
-  /** The two derived stock transactions of this booking. */
+  /** UNIT-EXCHANGE-1: which way out of its booking this is: the revision the
+   * booking had once an exchange took the unit out; null for its hand-over. */
+  readonly leg: number | null;
+  /** The two derived stock transactions of this leg of the booking. */
   readonly transactions: Readonly<Record<CustodyPhase, string>>;
 }
 
 /** The booking command the kernel applies on its own connection. */
 export interface CustodyBookingCommand {
   readonly operationId: string;
+  /** UNIT-EXCHANGE-1: the role whose unit this command exchanges. */
+  readonly exchanges?: string;
   readonly command: Readonly<Record<string, ImmutableJsonValue>>;
   readonly actor: Readonly<Record<string, unknown>>;
 }
@@ -140,7 +154,23 @@ export function custodyBinding(
       )?.physicalName ?? unavailable(),
     location: link(block.roles.location),
     outLocation: link(block.roles.outLocation),
+    itemTracking:
+      item.entity.columns.find((c) =>
+        c.canonicalFieldId?.endsWith(':field.item_tracking'),
+      )?.physicalName ?? null,
+    number:
+      block.roles.trackingNumber === undefined
+        ? null
+        : (header.columns.find(
+            (c) => c.canonicalFieldId === block.roles.trackingNumber,
+          )?.physicalName ?? unavailable()),
     movement: movement[0]!,
+    movementNumber:
+      movement[0]!.columns.find((c) =>
+        c.canonicalFieldId?.endsWith(
+          ':field.inventory_movement_tracking_number',
+        ),
+      )?.physicalName ?? null,
   };
 }
 
@@ -166,10 +196,12 @@ async function storedTransfer(
     quantity: string;
     incoming: boolean;
     revision: string;
+    number: string | null;
   }>(
     `SELECT m.${col(c.itemId)}::text AS item, m.${col(c.locationId)}::text AS location, m.${col(c.unitId)} AS unit,
             trim_scale(abs(m.${col(c.quantityDelta)}))::text AS quantity, m.${col(c.quantityDelta)}>0 AS incoming,
-            m.${col(c.sourceRevision)}::text AS revision
+            m.${col(c.sourceRevision)}::text AS revision,
+            ${b.movementNumber ? `m.${q(b.movementNumber)}` : 'NULL::text'} AS number
        FROM ${table(b.movement)} m
       WHERE (m.tenant_id,m.environment_id,m.legal_entity_id)=($1,$2,$3) AND m.archived_at IS NULL
         AND m.${col(c.sourceType)}='documentStock' AND m.${col(c.sourceId)}::text=$4
@@ -183,7 +215,14 @@ async function storedTransfer(
   );
   if (!rows.length) return null;
   const [out, into] = rows;
-  if (rows.length !== 2 || !out || !into || out.incoming || !into.incoming)
+  if (
+    rows.length !== 2 ||
+    !out ||
+    !into ||
+    out.incoming ||
+    !into.incoming ||
+    out.number !== into.number
+  )
     return unavailable();
   return {
     revision: Number(out.revision),
@@ -194,8 +233,33 @@ async function storedTransfer(
       quantity: out.quantity,
       fromLocationId: out.location,
       toLocationId: into.location,
+      ...(out.number !== null && { trackingNumber: out.number }),
     },
   };
+}
+
+/**
+ * UNIT-EXCHANGE-1: the last of these legs that took a unit out of stock, from
+ * the movements themselves; undefined when none did. The caller lists the legs
+ * up to the revision a request names, so a retry finds the same one.
+ */
+export async function lastStockedLeg(
+  client: PoolClient,
+  ctx: TrustedRequestContext,
+  b: CustodyBinding,
+  company: string,
+  legs: readonly { readonly leg: number | null; readonly out: string }[],
+): Promise<number | null | undefined> {
+  const c = b.movement.factStorage!.fieldColumns;
+  const col = (name: string | undefined) => q(name ?? unavailable());
+  const { rows } = await client.query<{ out: string }>(
+    `SELECT DISTINCT m.${col(c.sourceId)}::text AS out FROM ${table(b.movement)} m
+      WHERE (m.tenant_id,m.environment_id,m.legal_entity_id)=($1,$2,$3) AND m.archived_at IS NULL
+        AND m.${col(c.sourceType)}='documentStock' AND m.${col(c.sourceId)}::text=ANY($4::text[])`,
+    [ctx.tenantId, ctx.environmentId, company, legs.map((l) => l.out)],
+  );
+  const stocked = new Set(rows.map((r) => r.out));
+  return legs.findLast((l) => stocked.has(l.out))?.leg;
 }
 
 /** The unit's own current declaration (its row is not locked here). */
@@ -222,11 +286,15 @@ async function currentUnit(
     item_empty: boolean;
     location_empty: boolean;
     out_empty: boolean;
+    tracking: string | null;
+    number: string | null;
   }>(
     `SELECT u.revision::text, i.record_id::text AS item, i.${q(b.baseUnit)} AS unit,
             p.record_id::text AS location, o.record_id::text AS out,
             u.${q(b.item.column)} IS NULL AS item_empty, u.${q(b.location.column)} IS NULL AS location_empty,
-            u.${q(b.outLocation.column)} IS NULL AS out_empty
+            u.${q(b.outLocation.column)} IS NULL AS out_empty,
+            ${b.itemTracking ? `i.${q(b.itemTracking)}` : 'NULL::text'} AS tracking,
+            ${b.number ? `u.${q(b.number)}` : 'NULL::text'} AS number
        FROM ${table(b.header)} u
        ${target('i', b.item)}
        ${target('p', b.location)}
@@ -246,6 +314,15 @@ async function currentUnit(
     return unavailable();
   if (row.location === row.out)
     throw new CustodyBookingRefused('booking.stockSameLocation');
+  // LOT-SERIAL-2: the item is followed by number, so its unit leaves under its
+  // own number. Never "not tracked" without a word, never typed a second time.
+  const followed =
+    row.tracking?.endsWith(':option.item_tracking_batch') === true ||
+    row.tracking?.endsWith(':option.item_tracking_unit') === true;
+  if (followed && !b.number)
+    throw new CustodyBookingRefused('booking.stockNumberNotLinked');
+  if (followed && !row.number?.trim())
+    throw new CustodyBookingRefused('booking.stockNumberEmpty');
   return {
     revision: Number(row.revision),
     line: {
@@ -255,6 +332,7 @@ async function currentUnit(
       quantity: '1',
       fromLocationId: row.location,
       toLocationId: row.out,
+      ...(followed && { trackingNumber: row.number! }),
     },
   };
 }
@@ -297,6 +375,7 @@ export async function readCustodyImage(
           effect: 'transfer',
           effectiveAt: subject.effectiveAt,
           line: { ...image.line },
+          ...(subject.leg !== null && { leg: subject.leg }),
           phase: subject.phase,
           revision: image.revision,
           unitEntity: b.header.entityId,

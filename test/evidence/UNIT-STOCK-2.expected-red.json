@@ -60,7 +60,7 @@
       "name": "unit-stock-review-binding",
       "claim": "The confirmation is for the item and the two places the person read. Without the comparison, a hand-over reviewed for one place goes to another.",
       "file": "packages/postgres-provider/src/booking-capability-executor.ts",
-      "original": "if (!asReviewed(image, reviewed))",
+      "original": "if (!asReviewed(found.moves, reviewed))",
       "replacement": "if (stockArgs.some((key) => reviewed[key] === undefined))",
       "test": {
         "files": ["test/postgres/unit-stock-books.test.ts"],
@@ -78,8 +78,8 @@
       "name": "unit-stock-review-reread",
       "claim": "A change that arrives after the comparison is not taken in silently: the second read under the locks is compared with the review too.",
       "file": "packages/postgres-provider/src/booking-capability-executor.ts",
-      "original": "return asReviewed(image, reviewed)\n        ? post(image)\n        : refused('booking.stockReviewChanged');",
-      "replacement": "return post(image);",
+      "original": "return asReviewed(moves, reviewed)\n        ? post(moves)\n        : refused('booking.stockReviewChanged');",
+      "replacement": "return post(moves);",
       "test": {
         "files": ["test/postgres/unit-stock-books.test.ts"],
         "namePattern": "^(?:the\\ confirmation\\ is\\ for\\ one\\ item\\,\\ from\\ one\\ place\\ to\\ another\\:\\ a\\ change\\ after\\ the\\ review\\ is\\ refused\\,\\ and\\ nothing\\ moves)$"
@@ -186,8 +186,8 @@
       "name": "unit-stock-link-adds-no-option",
       "claim": "A role can stop moving stock even when nothing else in the app moves any. If the transfer added options to the stored stock fields, taking it away would ask them to shrink and the change would be refused.",
       "file": "packages/compiler/src/storage.ts",
-      "original": "              ? ['issue']\n              : [];",
-      "replacement": "              ? ['issue']\n              : ['issue'];",
+      "original": "                ? ['issue']\n                : [];",
+      "replacement": "                ? ['issue']\n                : ['issue'];",
       "test": {
         "files": ["test/unit/unit-stock-customize.test.ts"],
         "namePattern": "^(?:changing\\ the\\ links\\,\\ removing\\ them\\ and\\ making\\ them\\ again)$"
@@ -203,7 +203,7 @@
     {
       "name": "unit-stock-instant-compared",
       "claim": "The database itself compares the instant of the stock with the booking's. Without the comparison a transfer at another instant is taken for the booking's.",
-      "file": "db/migrations/0224_unit_stock_books.sql",
+      "file": "db/migrations/0254_unit_exchange.sql",
       "original": "bool_and(m.effective_at=date_trunc('milliseconds',h.effective_at))",
       "replacement": "bool_and(m.effective_at IS NOT NULL)",
       "test": {
@@ -240,7 +240,7 @@
       "name": "unit-stock-stale-review",
       "claim": "A person is told that a press moves no stock only when that is so. Without the refusal, a booking that is no longer live reads as one that moves none.",
       "file": "packages/postgres-provider/src/booking-capability-executor.ts",
-      "original": "return found?.inUse ? null : refused();",
+      "original": "return found && (found.inUse || exchange) ? null : refused();",
       "replacement": "return null;",
       "test": {
         "files": ["test/postgres/unit-stock-books.test.ts"],

@@ -184,7 +184,7 @@ test('collect writes quantity x price itself, so it refuses a priced document', 
 
 test('a priced bill takes its own reader rung; another bill keeps its rung', () => {
   assert.ok(DOCGEN_PRICED_SURFACE_READER > DOCGEN_BILL_SURFACE_READER);
-  const text = JSON.stringify(supplyApplication());
+  const text = JSON.stringify(supplyApplication([], false));
   assert.ok(
     text.includes(`"minimumVersion":${String(DOCGEN_PRICED_SURFACE_READER)}`),
     'the compiled surface manifest declares the priced bill rung',

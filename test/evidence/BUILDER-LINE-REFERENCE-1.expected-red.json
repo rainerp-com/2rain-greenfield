@@ -6,8 +6,8 @@
       "name": "line-reference-source",
       "claim": "The server attaches the link to the new line, independently of the required parent on the header.",
       "file": "packages/customization/src/linked-document-draft.ts",
-      "original": "entity: lineTableEntityId(entity),",
-      "replacement": "entity,",
+      "original": "entity: lineTableEntityId(entity),\n              label: reference.label.trim(),",
+      "replacement": "entity,\n              label: reference.label.trim(),",
       "test": {
         "files": ["test/unit/customization.test.ts"],
         "namePattern": "a linked document with an Item reference compiles its own stock issue and return"

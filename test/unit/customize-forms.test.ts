@@ -453,12 +453,16 @@ test('line stock: every listed combination applies; an unlisted one is refused b
         }),
       );
     }
-    // Once the lines take stock they are no longer offered.
+    // Once the lines take stock they are no longer offered: all that is left
+    // to add is part returns (RETURN-PART-2).
     const declared = applyChain([host, member]);
     assert.equal(declared.status, 'applied');
-    assert.equal(
-      customizationTargets(declared.authored as never).lineStock,
-      undefined,
+    assert.deepEqual(
+      customizationTargets(declared.authored as never).lineStock?.map((t) => [
+        t.lines,
+        t.adds,
+      ]),
+      [[member.lines, 'partReturns']],
     );
     assert.ok(authored);
   }

@@ -442,6 +442,15 @@ function listAccess(
             ] as [string, string, string],
           ]
         : []),
+      ...('lines' in back && 'place' in back.lines && back.lines.place
+        ? [
+            [back.lines.place, back.lines.entity, ''] as [
+              string,
+              string,
+              string,
+            ],
+          ]
+        : []),
       [binding.host.item, hostLines, ''],
       [
         binding.host.location.relation,
@@ -479,6 +488,13 @@ function listAccess(
     view(read.returnQueryId, read.returnEntityId);
   if (read.direction === 'demand' && read.returnLine)
     view(read.returnLine.queryId, read.returnLine.entityId);
+  // SUPPLIER-CREDIT-1: what went back of an arrival, and came in again.
+  if (read.direction === 'supply')
+    for (const back of [read.sentBack, read.takenBack])
+      if (back) {
+        view(back.queryId, back.entityId);
+        view(back.lineQueryId, back.lineEntityId);
+      }
   // Every link a stock view follows must reach a listed, readable type.
   const item = linkTo(read.lineItemRelationId, read.lineEntityId);
   for (const [relationId, from, expected] of links) {

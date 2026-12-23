@@ -63,6 +63,7 @@ interface MutableInventoryContract {
   };
   stockDimensionSet: {
     v1: Record<string, unknown>;
+    v2: Record<string, unknown>;
   };
 }
 
@@ -806,7 +807,7 @@ export function registerInventoryContractCases(
         );
       assert.equal(
         movementFieldLocalIds.length,
-        16,
+        17,
         'the movement storage-metadata table must cover the complete pinned field set',
       );
       const movementStorageMutations: Array<{
@@ -1250,6 +1251,14 @@ export function registerInventoryContractCases(
           membersRequiredAtPosting: true,
           unspecifiedMembers: 'structurallyUnreachable',
         },
+        // LOT-SERIAL-1 (ADR-0016 v2, Proposed): one added member.
+        v2: {
+          addedMember: 'trackingNumber',
+          allowedVersions: ['v1', 'v2'],
+          membersRequiredAtPosting: true,
+          unspecifiedMember: 'northstar.stock-tracking-number:unspecified',
+          unspecifiedMembers: 'resolvedFromVersionStamp',
+        },
       });
       assert.equal(movement.kind, 'quantityOnlyMovement');
       assert.equal(movement.updatePath, 'none');
@@ -1427,8 +1436,9 @@ export function registerInventoryContractCases(
         ),
       );
       assert.ok(versionField?.fieldType.options?.[0]);
+      // LOT-SERIAL-1: v2 is now a declared member, so an undeclared v3 refuses.
       versionField.fieldType.options[0].optionId =
-        'northstar.inventory:option.stock_dimension_set_version_v2';
+        'northstar.inventory:option.stock_dimension_set_version_v3';
       const renamedVersionResult = compileApplication(
         moduleInput(withRenamedVersion),
       );
@@ -2186,6 +2196,32 @@ export function registerInventoryContractCases(
         subjectId: 'v99',
       },
     ]);
+  });
+
+  register('LOT-SERIAL-1: the v2 set adds exactly one tracking member', () => {
+    for (const [member, value] of [
+      ['addedMember', 'lot'],
+      ['unspecifiedMembers', 'null'],
+      ['unspecifiedMember', ''],
+    ] as const) {
+      const declaration = mutableContract();
+      declaration.stockDimensionSet.v2[member] = value;
+      const result = compileInventoryContract(declaration);
+      assert.equal(result.status, 'failed', member);
+      assert.equal(
+        result.diagnostics.some(
+          (diagnostic) =>
+            diagnostic.path === `$.stockDimensionSet.v2.${member}`,
+        ),
+        true,
+        member,
+      );
+    }
+    const candidate = validateInventoryMovementCandidate(mustCompile(), {
+      ...validMovementCandidate(),
+      stockDimensionSetVersion: 'v2',
+    });
+    assert.equal(candidate.status, 'accepted');
   });
 
   register('v1 unspecified members are structurally unreachable', () => {

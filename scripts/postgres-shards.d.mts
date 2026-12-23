@@ -8,6 +8,15 @@ export declare function readGeneralShards(root: string): GeneralShard[];
 export declare function ciMatrixOrder(
   shards: readonly GeneralShard[],
 ): number[];
+export declare const MATRIX_LIMIT: number;
+export declare const CI_SHARD_JOBS: readonly string[];
+export declare function ciShardJobs(
+  shards: readonly GeneralShard[],
+): { readonly job: string; readonly shards: readonly number[] }[];
+export declare function checkMatrixSize(
+  job: string,
+  shards: readonly number[],
+): readonly number[];
 export declare function inventoryShardNumbers(
   shards: readonly GeneralShard[],
 ): number[];

@@ -259,6 +259,11 @@ function parseNormalizedApplicationPackageJsonUncached(
  */
 const canonicalTexts = new WeakMap<object, string>();
 
+/** CUSTOMIZE-OPEN-1: built here, so deep-frozen and never changed again. */
+export function isParsedPackage(value: object): boolean {
+  return !COMPILE_REFERENCE_PATH && canonicalTexts.has(value);
+}
+
 /** `canonicalize(normalized)`, without re-walking a package built here. */
 export function canonicalizeNormalized(
   normalized: VersionedNormalizedApplicationPackage,

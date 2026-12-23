@@ -40,6 +40,7 @@ import {
   type WordedButton,
 } from './line-words-draft.js';
 import { relationLabels } from './relation-labels.js';
+import { oncePerRelease } from './release-authored.js';
 import {
   draftTimeBilling,
   TimeBillingDraft,
@@ -166,11 +167,14 @@ export type DocumentGenerationChoice = z.infer<typeof DocumentGenerationDraft>;
 export function catalogDefinition(
   source: unknown,
 ): VersionedNormalizedApplicationPackage {
-  const parsed = VersionedNormalizedApplicationPackageSchema.safeParse(source);
-  if (parsed.success) return parsed.data;
-  return normalizeApplicationPackage(
-    source,
-  ) as VersionedNormalizedApplicationPackage;
+  return oncePerRelease(source, 'catalogDefinition', () => {
+    const parsed =
+      VersionedNormalizedApplicationPackageSchema.safeParse(source);
+    if (parsed.success) return parsed.data;
+    return normalizeApplicationPackage(
+      source,
+    ) as VersionedNormalizedApplicationPackage;
+  });
 }
 
 export function documentGenerationTargets(

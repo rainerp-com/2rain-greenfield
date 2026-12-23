@@ -27,6 +27,8 @@ import {
   fulfillmentBinding,
   fulfillmentColumn,
   fulfillmentLineColumn,
+  optionalFulfillmentLineColumn,
+  storedNumber,
   fulfillmentError,
   fulfillmentOption,
   fulfillmentRelation,
@@ -468,6 +470,13 @@ class FulfillmentCapabilityExecutor implements RegisteredCapabilityOperationExec
                 quantityDelta: kind === 'initial' ? `-${quantity}` : quantity,
                 reversalOfMovementId: value('reversal_of_movement_id') as
                   string | null,
+                ...((number) =>
+                  number === null ? {} : { trackingNumber: number })(
+                  storedNumber(
+                    row,
+                    optionalFulfillmentLineColumn(binding, 'tracking_number'),
+                  ),
+                ),
               };
             }),
           };

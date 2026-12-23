@@ -241,7 +241,7 @@ test('an owner adds clocked time, stock cost and an invoice to a record type alr
         await o.reveal('Add to Jobs');
         assert.match(
           await o.text(),
-          /Jobs already has clocked time and the cost of taken stock and billing of its lines\./u,
+          /Jobs already has clocked time and the cost of taken stock and returns of part of a slip and billing of its lines\./u,
         );
         assert.equal(
           await o

@@ -14,6 +14,7 @@ import {
   billingEvidenceQuery,
   hasBillingMeterReadings,
   hasBillingRules,
+  hasBillingServiceTerm,
   hasBillingAdvanceTime,
   hasBillingAmountDiscount,
   hasBillingPricing,
@@ -36,11 +37,13 @@ import {
   BillingReviewRefusal,
   type BillingQuoteEvidence,
 } from '../../canonical-model/src/billing-evidence.js';
+import { wayToEdit } from '../../runtime/src/way-to-edit.js';
 import type { OwedThrough } from '../../canonical-model/src/billing-cover.js';
 import {
   billingAnswer,
   QUANTITY_INVALID,
   withIssuedStart,
+  withWayToEdit,
 } from '../../canonical-model/src/billing-refusals.js';
 import { quoteBillingService } from '../../domain/src/billing/quote.js';
 import {
@@ -65,8 +68,8 @@ import {
   reviewArrearsCharges,
 } from '../../domain/src/billing/arrears.js';
 import {
+  withTrustedRequestCheck,
   withTrustedRequestRead,
-  withTrustedRequestTransaction,
 } from './request-context.js';
 import { pageBatchedRead, readingPage, rowRead } from './charge-page.js';
 
@@ -192,6 +195,8 @@ export interface BillingPriorCoverage {
   readonly periodStart: string;
   readonly allocations: BillingQuoteEvidence['allocations'];
   readonly termPins: NonNullable<BillingQuoteEvidence['termPins']>;
+  /** RATE-START-1: the opening whose prices live time lines were charged at. */
+  readonly pricedAt?: string | undefined;
 }
 
 type ReadModelRequest = Parameters<SemanticQueryReadModelExecutor>[0];
@@ -244,7 +249,12 @@ export function billingServiceReview(
     input;
   const review = () =>
     reviewService(...input).catch((error: unknown) => {
-      throw billingAnswer(error);
+      // BOOKED-STAGES-1: a record its stage locks is first taken back. Said
+      // last, so every refusal that asks for an edit names the way.
+      const row = result.records[0]!;
+      throw withWayToEdit(billingAnswer(error), () =>
+        wayToEdit(view, row.entityId, row.values),
+      );
     });
   return prior === undefined && issued === undefined
     ? rowRead(
@@ -498,6 +508,8 @@ async function reviewService(
       assignments,
       allocations: prior?.allocations ?? [],
       ...(prior?.termPins.length && { termPins: prior.termPins }),
+      ...(prior?.pricedAt &&
+        hasBillingServiceTerm(plan) && { pricedAt: prior.pricedAt }),
     });
     const target = definition.readModel?.resultFields.explanation;
     if (!target) throw new Error('Missing quote explanation binding');
@@ -536,21 +548,19 @@ async function reviewService(
         // Fix round 3 (confirm2 nit): the quote names the start the issued
         // charges were worked out from, as Generate does, read only when a
         // refusal would name a start.
-        if (
-          issuedFrom !== undefined ||
+        throw issuedFrom !== undefined ||
           !(error instanceof BillingReviewRefusal) ||
           error.code !== 'billing.possessionBeforeStart'
-        )
-          throw error;
-        throw withIssuedStart(
-          error,
-          await issuedStartOf(pool, view, [
-            company,
-            row.entityId,
-            row.recordId,
-            p.id,
-          ]),
-        );
+          ? error
+          : withIssuedStart(
+              error,
+              await issuedStartOf(pool, view, [
+                company,
+                row.entityId,
+                row.recordId,
+                p.id,
+              ]),
+            );
       });
       return {
         kind: 'review' as const,
@@ -885,7 +895,7 @@ async function readServiceUseArrearsCycle(
   // The fence holds the use still for the write that follows. A page writes
   // nothing and reads one snapshot, where the use cannot move.
   if (review.status !== 'due' || readingPage()) return review;
-  await withTrustedRequestTransaction(
+  await withTrustedRequestCheck(
     pool,
     trustedContextForRequestRuntimeView(view),
     (client) =>
