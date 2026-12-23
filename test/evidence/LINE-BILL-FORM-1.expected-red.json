@@ -38,6 +38,11 @@
           "file": "test/unit/rental-customize-discovery.test.ts",
           "name": "invoice picker and approval distinguish customer links beyond the list columns",
           "expected": "Billing approval lost the customer link label"
+        },
+        {
+          "file": "test/unit/rental-customize-discovery.test.ts",
+          "name": "one billing picker handles project milestones and freight charges in the same workspace",
+          "expected": "Missing billing choice for Consignment"
         }
       ]
     },
