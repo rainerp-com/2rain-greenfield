@@ -3426,6 +3426,9 @@ export class PostgresModuleRuntimeInterpreter
             this.pool,
             request.context,
             receipt.changeDocumentId,
+            linkedPlan.steps
+              .filter(({ compiled }) => compiled.whenRefused)
+              .map(({ compiled }) => auditFieldId(compiled.stepId)),
             parsePinnedOperationCatalog(
               request.view.projections.operation.payload,
             ),

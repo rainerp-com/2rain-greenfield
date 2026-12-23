@@ -6,8 +6,8 @@
       "name": "steps-refusal-not-passed-over",
       "claim": "A step that refuses undoes every step before it, unless the owner marked that very step. The mutant passes over the refusal of any step; the visit is then sent out and the delivery completed without the job.",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
-      "original": "      if (mayPass && passes(reason)) {\n",
-      "replacement": "      if (passes(reason)) {\n        if (!mayPass) return undone(reason);\n",
+      "original": "  const mayPass = step.whenRefused === 'goOn';\n",
+      "replacement": "  const mayPass = step.whenRefused !== null;\n",
       "test": {
         "files": ["test/postgres/step-list.test.ts"],
         "namePattern": "^(?:L2: the third step refuses, so nothing happened, and its rule speaks)$"

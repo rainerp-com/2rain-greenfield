@@ -43,11 +43,15 @@ export function undoneStepSentence(
   };
 }
 
-/** The notes of one committed action, or nothing when every step was done. */
+/**
+ * The notes of one committed action, or nothing when every step was done.
+ * It reads only what the named steps stored, never another field's value.
+ */
 export async function undoneStepNotes(
   pool: Pool,
   context: TrustedRequestContext,
   changeDocumentId: string,
+  stepFieldIds: readonly string[],
   operations: Parameters<typeof undoneStepSentence>[1],
 ): Promise<{
   readonly capabilityResult?: ReturnType<typeof storedPressNotes>;
@@ -58,9 +62,10 @@ export async function undoneStepNotes(
          FROM platform.trust_business_change_documents d,
               jsonb_array_elements(d.changes) WITH ORDINALITY c(value, at)
         WHERE (d.tenant_id,d.environment_id,d.change_document_id)=($1,$2,$3)
+          AND c.value->>'fieldId'=ANY($4::text[])
           AND c.value#>'{newState,value,undone}' IS NOT NULL
         ORDER BY c.at`,
-      [context.tenantId, context.environmentId, changeDocumentId],
+      [context.tenantId, context.environmentId, changeDocumentId, stepFieldIds],
     ),
   );
   if (!stored.rows.length) return {};
