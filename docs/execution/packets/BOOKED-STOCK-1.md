@@ -1,7 +1,7 @@
 # BOOKED-STOCK-1 — stock a booking holds is shown as held and cannot be shipped to somebody else; exchanging a unit, designed and measured
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51229724316
 Branch `packet/BOOKED-STOCK-1` from `packet/BATCH-253` 3fe4ec9f6, with `claude/older-controls-254` and `packet/THREE-IN-ONE-1` b0c495eb6 (its finished tip). Critical: stock, one migration, `0242_booked_unit_stock.sql` (0231 on its own branch; numbered by BATCH-256). No table, permission, role, table grant or EXECUTE grant; no change kind, reader rung, dependency or AI exception.
 
 ## Start

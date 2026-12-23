@@ -1063,6 +1063,40 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # BATCH-257: sales took 24 to 25 of its 30 minutes and was cut off once on a
+  # slow machine (run 51215954029). The Task files and the price picker, about
+  # half of that time, run here.
+  postgres-sales-tasks:
+    needs: select
+    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    name: PostgreSQL sales tasks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - name: Enable Corepack
+        run: corepack enable
+      - name: Install frozen dependencies
+        run: bash scripts/ci-install.sh
+      - name: Begin executed-file evidence run
+        run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Run sales task PostgreSQL tests
+        run: corepack pnpm test:postgres:sales-tasks
+      - name: Retain sales task PostgreSQL executed-file evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: reachability-postgres-sales-tasks-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: test-results/reachability/postgres-sales-tasks.json
+          if-no-files-found: error
+          retention-days: 7
+
   postgres-inventory:
     needs: select
     if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
@@ -1601,6 +1635,7 @@ jobs:
       - postgres-commercial
       - postgres-commercial-2
       - postgres-sales
+      - postgres-sales-tasks
       - postgres-inventory
       - postgres-inventory-counts
       - postgres-inventory-posting

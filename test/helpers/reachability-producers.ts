@@ -467,6 +467,11 @@ export const reachabilityProducers = [
     'test:postgres:sales',
   ),
   postgresSuiteProducer(
+    'postgres-sales-tasks',
+    'postgres-sales-tasks',
+    'test:postgres:sales-tasks',
+  ),
+  postgresSuiteProducer(
     'postgres-inventory',
     'postgres-inventory',
     'test:postgres:inventory:balances',
