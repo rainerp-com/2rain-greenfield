@@ -5642,7 +5642,7 @@ function lineBillingDiscounts(
 }
 
 /** BILL-TAKEN-1: which amount of the line is its total, when it keeps several. */
-function lineBillingTotal(
+export function lineBillingTotal(
   target: LineBillingTarget,
   label: string,
   stages: readonly string[] | undefined,

@@ -10,19 +10,24 @@ import {
 } from './return-credit-world.js';
 import { BILL, CREDIT, CREDIT_LINE, ORDER } from './staff-held-money.js';
 
-export const slipCreditInitial = () =>
-  returnCreditInitial({
-    columns: [
-      { label: 'Charge', format: 'money' },
-      { label: 'Unit price', format: 'money' },
-    ],
-    invoice: {
-      label: 'Customer bill',
-      amountLabel: 'Charge',
-      priceLabel: 'Unit price',
-      prefix: 'CB',
+export const slipCreditInitial = (paid = false) =>
+  returnCreditInitial(
+    {
+      columns: [
+        { label: 'Charge', format: 'money' },
+        { label: 'Unit price', format: 'money' },
+      ],
+      invoice: {
+        label: 'Customer bill',
+        amountLabel: 'Charge',
+        priceLabel: 'Unit price',
+        prefix: 'CB',
+      },
     },
-  });
+    false,
+    [],
+    paid,
+  );
 
 export async function slipCredits(
   w: Awaited<ReturnType<typeof returnCreditBench>>,

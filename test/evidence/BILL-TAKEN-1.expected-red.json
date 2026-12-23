@@ -911,6 +911,11 @@
           "expected": "crediting 2 freed all 3 that came back"
         },
         {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "a refused press takes off a draft whose own goods came back",
+          "expected": "more of the line is billed while its first bill is not settled"
+        },
+        {
           "file": "test/postgres/bill-taken-credits-walk.test.ts",
           "name": "a generated walk bills exactly what is out, also with two at once",
           "expected": "what is stored is not what the model allows"

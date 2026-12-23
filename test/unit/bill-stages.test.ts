@@ -8,6 +8,7 @@ import test from 'node:test';
 
 import {
   billStageAnswers,
+  lineBillingTotal,
   timeBillingForms,
 } from '../../apps/web/src/customize-screen.js';
 import {
@@ -29,6 +30,7 @@ import {
   draftTimeBilling,
   lineBillingKey,
   lineBillingTargets,
+  takenBillingTargets,
   parseCustomizationPatch,
   pinCompiledPostings,
   preparePatchForRecording,
@@ -379,7 +381,7 @@ test('a stage added after the owner chose is not billed, and the approver reads 
 });
 
 /** The Builder's own form: an order with an invoice, billed in some stages. */
-const orderWith = (stages?: readonly string[]) =>
+const orderWith = (stages?: readonly string[], priceLabel?: string) =>
   draftLinkedDocument(
     timeBillingAuthored(BEFORE_BUTTONS).authored,
     `${NS}:entity.location`,
@@ -388,7 +390,12 @@ const orderWith = (stages?: readonly string[]) =>
     {
       linesLabel: 'Work items',
       valueLabel: 'Quantity',
-      columns: [{ label: 'Charge', format: 'money' }],
+      columns: [
+        { label: 'Charge', format: 'money' },
+        ...(priceLabel
+          ? [{ label: priceLabel, format: 'money' as const }]
+          : []),
+      ],
       headerReference: { label: 'Customer', target: `${NS}:entity.party` },
       reference: { label: 'Product', target: `${NS}:entity.item` },
       stock: 'demandAndTake',
@@ -396,6 +403,7 @@ const orderWith = (stages?: readonly string[]) =>
         label: 'Works invoice',
         amountLabel: 'Charge',
         prefix: 'WI',
+        ...(priceLabel && { priceLabel }),
         ...(stages && { stages }),
       },
     },
@@ -434,6 +442,67 @@ test('the signed-in Builder: the ticked stages are drafted, and only what a form
   assert.equal(orderWith(['Finished']), null);
   assert.equal(orderWith(['Open', 'Open']), null);
   assert.equal(orderWith([]), null);
+});
+
+test('a button that bills what was taken keeps the ticked stages and its line total', () => {
+  const base = timeBillingAuthored(BEFORE_BUTTONS).authored;
+  const gate = {
+    states: [
+      `${NS}:state.custom_works_open`,
+      `${NS}:state.custom_works_closed`,
+    ],
+  };
+  const total = `${NS}:field.custom_works_lines_charge`;
+  const said = (member: unknown) => {
+    const { gate: at, target } = member as {
+      gate?: unknown;
+      target: { lines: { kind: string; total?: string } };
+    };
+    return [at, target.lines.kind, target.lines.total];
+  };
+  // The Builder's form.
+  const chosen = recorded(base, orderWith(['Open', 'Closed'], 'Unit price'));
+  assert.deepEqual(
+    said(
+      (chosen as unknown as { patches: { kind: string }[] }).patches.find(
+        (p) => p.kind === 'declareDocumentGeneration',
+      ),
+    ),
+    [gate, 'taken', total],
+    'the ticked stages did not reach the button that bills what was taken',
+  );
+  assert.equal(matchesLinkedDocument(base, chosen), true);
+  // Customize and the assistant, on an order without a button yet.
+  const { patches } = chosen as unknown as { patches: { kind: string }[] };
+  const [target] = takenBillingTargets(
+    applied(base, {
+      ...chosen,
+      patches: patches.filter((p) => p.kind !== 'declareDocumentGeneration'),
+    }),
+  ).filter((t) => t.amount.endsWith('_unit_price'));
+  assert.deepEqual(
+    target!.stages?.map((s) => s.label),
+    ['Draft', 'Open', 'Closed', 'Cancelled'],
+  );
+  const { member, stages } = draftLineBilling(
+    [target!],
+    lineBillingKey(target!),
+    'Bill taken',
+    {},
+    total,
+    gate.states,
+  );
+  assert.deepEqual(said(member), [gate, 'taken', total]);
+  assert.equal(stages, 'Billed only while the record is “Open” or “Closed”.');
+  // Asked which amount is the total, the ticked stages are not forgotten.
+  const asked = lineBillingTotal(target!, 'Bill taken', gate.states);
+  assert.deepEqual(
+    [...asked.matchAll(/name="billStage_[^"]*" value="([^"]*)"/gu)].map(
+      ([, value]) => value,
+    ),
+    gate.states,
+    'the question for the line total lost the ticked stages',
+  );
 });
 
 test('the signed-in Builder: an existing record type offers its own stages, and the change is rebuilt', () => {

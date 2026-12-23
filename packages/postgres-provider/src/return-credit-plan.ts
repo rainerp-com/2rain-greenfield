@@ -268,6 +268,13 @@ export interface ReturnCreditPlan {
    * saying for what, or a draft is open: then nothing is said to be settled. */
   readonly unstated: boolean;
   readonly drafts: readonly CreditDraft[];
+  /** What a customer is still to be given for these goods: the drafts, and
+   * what their own bill cannot give (`UnplacedCredit`). */
+  readonly owed: readonly {
+    readonly partyId: string;
+    readonly currency: string;
+    readonly cents: bigint;
+  }[];
   /** Every invoice the sentences and drafts are about. */
   readonly invoices: readonly {
     readonly recordId: string;
@@ -1135,6 +1142,7 @@ export async function planReturnCredit(
     anythingBack: back.length > 0,
     unstated: false,
     drafts: [],
+    owed: [],
     invoices: [],
     notes: [],
   };
@@ -1184,6 +1192,16 @@ export async function planReturnCredit(
     const lines = new Map<string, CreditDraftLine[]>();
     const again = new Set<'bySlip' | 'whole'>();
     let open = false;
+    const owed = new Map<string, ReturnCreditPlan['owed'][number]>();
+    const owe = (partyId: string, currency: string, more: bigint) => {
+      const key = `${partyId} ${currency}`;
+      if (more > 0n)
+        owed.set(key, {
+          partyId,
+          currency,
+          cents: (owed.get(key)?.cents ?? 0n) + more,
+        });
+    };
     const held = new Set<string>();
     for (const line of back) {
       const name = `Line ${line.number}`;
@@ -1298,10 +1316,15 @@ export async function planReturnCredit(
           : drafted.some((due) => due.lineId === one.lineId),
       );
       const proposed = limited.filter((one) => one.credit === null);
-      for (const one of limited)
+      for (const one of limited) {
+        const bill = numberOf.get(
+          on.find((b) => b.lineId === one.lineId)!.invoiceId,
+        )!;
+        owe(bill.party, bill.currency, one.cents);
         notes.push(
           unplacedNote(billed, one, [...about, ...mine.map((c) => c.entityId)]),
         );
+      }
       open ||= limited.some((one) => one.cents > 0n);
       const lower =
         drafted.reduce((sum, due) => sum + due.full - due.cents, 0n) -
@@ -1445,6 +1468,11 @@ export async function planReturnCredit(
         room -= taken;
         return [{ ...l, cents: taken }];
       });
+      owe(
+        one.party,
+        one.currency,
+        fitted.reduce((sum, l) => sum + l.cents, 0n),
+      );
       if (fitted.length)
         drafts.push({
           invoiceId: one.id,
@@ -1476,6 +1504,7 @@ export async function planReturnCredit(
       ...nothing,
       unstated: open || held.size > 0,
       drafts,
+      owed: [...owed.values()],
       invoices: billed.invoices.flatMap((i) => {
         const line = billed.lines.find((l) => l.invoiceId === i.id);
         return line ? [{ recordId: i.id, lineId: line.lineId }] : [];

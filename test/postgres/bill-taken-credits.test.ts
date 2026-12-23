@@ -289,7 +289,11 @@ test('BILL-TAKEN-1: a credited quantity is billable again only when it is sent a
         // The old bill is not settled, so nothing is billed; but the draft
         // line can never be issued, and it held the credit's void back.
         const pressed = await press(sold.id);
-        assert.equal(pressed.drafted, 0);
+        assert.equal(
+          pressed.drafted,
+          0,
+          'more of the line is billed while its first bill is not settled',
+        );
         assert.deepEqual(
           await shown(draft.documentId!),
           [],

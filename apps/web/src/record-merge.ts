@@ -41,6 +41,12 @@ export interface MergeStockPreview {
   readonly uncosted: string;
 }
 /** What becomes of goods returned later on the duplicate's documents. */
+/** Billed goods that came back and are not credited; null: not told. */
+interface CreditOwed {
+  readonly recordId: string;
+  readonly label: string | null;
+  readonly amount: string | null;
+}
 interface LaterReturns {
   readonly land: boolean;
   readonly refused: boolean;
@@ -65,6 +71,7 @@ export type RecordMergeAnswer =
       /** Goods received from it can still go back, in a company where the
        * supplier's credit for them has to name it. */
       readonly creditNeedsRestore: boolean;
+      readonly creditsOwed: readonly CreditOwed[];
       readonly lines: readonly {
         readonly typeLabel: string;
         readonly count: number;
@@ -270,6 +277,27 @@ export function mergeReason(
 /** "2026-12-22" of a stored instant. */
 export const mergeDay = (at: string) => at.slice(0, 10);
 
+/** The records named one by one; the rest are counted. */
+const OWED_SHOWN = 5;
+
+/** RETURN-CREDIT-1: goods came back and their customer is merged away. */
+export function creditsOwedWords(
+  owed: readonly CreditOwed[],
+  duplicate: string,
+): readonly string[] {
+  if (!owed.length) return [];
+  const names = owed
+    .slice(0, OWED_SHOWN)
+    .map(
+      ({ label, amount }) =>
+        `${label ?? 'a record you cannot open'}${amount === null ? '' : ` (${amount})`}`,
+    );
+  const more = owed.length - names.length;
+  return [
+    `Billed goods came back and are not credited yet on ${[...names, ...(more ? [`${String(more)} more`] : [])].join(', ')}. Credit them first: once ${duplicate} is merged, no credit can be drafted for it until it is restored. Go on only if they were settled another way.`,
+  ];
+}
+
 /** What the merge does, every effect in one sentence. */
 export function mergeEffects(sides: {
   readonly duplicate: MergeSide;
@@ -278,6 +306,7 @@ export function mergeEffects(sides: {
   readonly laterReturns: LaterReturns | null;
   readonly receivedWithoutBill: boolean;
   readonly creditNeedsRestore: boolean;
+  readonly creditsOwed: readonly CreditOwed[];
   readonly lines: readonly {
     readonly typeLabel: string;
     readonly count: number;
@@ -327,6 +356,7 @@ export function mergeEffects(sides: {
           `If some goods of ${duplicate.label} came in without a supplier bill, a bill made later has to name ${keep.label}: this design has no supplier bill that takes up what was received.`,
         ]
       : []),
+    ...creditsOwedWords(sides.creditsOwed, duplicate.label),
     ...(sides.creditNeedsRestore
       ? [
           `If goods that were received from ${duplicate.label} go back later, its credit for them has to name ${duplicate.label}: restore it before you enter that credit.`,
