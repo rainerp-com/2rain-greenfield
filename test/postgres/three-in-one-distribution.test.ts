@@ -200,7 +200,7 @@ async function ship({ o }: Shop, quantity: string, value: string) {
     -1,
   )!;
   await task(o, 'Take order lines from stock', {
-    [`Line 1 · ${ITEM} · ${left} left to take`]: quantity,
+    [`Line 1 · ${ITEM} · ${left} EA left to take`]: quantity,
   });
   await o.openRow('Order 1/', 'Ready');
   const slip = o.record();
