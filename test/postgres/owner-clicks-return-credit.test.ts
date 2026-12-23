@@ -1,4 +1,4 @@
-// postgres-suite: postgres-275 (estimate 170 s)
+// postgres-suite: postgres-286 (estimate 170 s)
 /**
  * RETURN-CREDIT-1, clicked by the signed-in owner alone: 7 are sold at 36.00
  * each and billed, 2 come back, and the button on the return makes the credit
