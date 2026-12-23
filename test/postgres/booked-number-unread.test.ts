@@ -121,6 +121,7 @@ test('BOOKED-NUMBER-1 unread', { timeout: 900_000 }, async (t) => {
           const job = await w.line.order('RP-1', [
             { description: 'Drill', qty: '1', item: drill },
             { description: 'Paint', qty: '1', item: paint },
+            { description: 'Another', qty: '1', item: drill },
           ]);
           const at = w.pages.pageOf(
             'custom_repair_order_detail',
@@ -137,10 +138,10 @@ test('BOOKED-NUMBER-1 unread', { timeout: 900_000 }, async (t) => {
           assert.match(taken.html, new RegExp(`${job.lineIds[1]!}~P-V`, 'u'));
           assert.equal(
             words(taken.html).match(new RegExp(UNREAD, 'gu'))?.length,
-            1,
-            'only the line whose bookings are unknown says so',
+            2,
+            'only the lines whose bookings are unknown say so',
           );
-          assert.equal(reads, 1);
+          assert.equal(reads, 1, 'bookings are read once for the page');
 
           for (const item of [drill, paint]) {
             const sale = await w.pages.sell([[item, '1']]);
