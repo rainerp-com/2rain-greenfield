@@ -6,14 +6,15 @@ Branch `packet/BATCH-258` from `origin/packet/BATCH-257` `e6a60db35`, merged aga
 
 ## Merges, each its own commit
 1. SUPPLIER-CREDIT-1 `4dded635f` (taken first: BOOKED-STAGES-1's last commit was not there yet).
-2. RATE-START-1 `48c013864` (alone: EARLY-OUT-1 is in review).
+2. RATE-START-1 `48c013864` (alone: EARLY-OUT-1 is in review). 3. BOOKED-STAGES-1 `3dcb67898`.
 
 ## Numbers
 - **Migrations.** SUPPLIER-CREDIT-1: 0248 supplier_return_books, 0249 price_difference_account, 0250 document_send_back, 0251 supplier_credit_goods (0237 to 0240 in its lane). They run after CREDIT-PART-1's 0241, so its wrapper stands inside and this one outside.
 - **Bodies.** No migration of batch 255 to 257 restates a function this piece replaces whole. The two both touch, `open_item_post_facts` and `open_item_post_plan`, are wrapped by both and replaced by neither.
-- **Readers, each used once.** DOCGEN_LINE_LINK_SURFACE 157, STOCK_SEND_BACK_OPERATION 158, RETURNED_GOODS_OPERATION 159, BILLING_SERVICE_TERM_SURFACE 161 (RATE-START-1; 160 is kept for BOOKED-STAGES-1).
+- **Readers, each used once.** DOCGEN_LINE_LINK_SURFACE 157, STOCK_SEND_BACK_OPERATION 158, RETURNED_GOODS_OPERATION 159, BILLING_SERVICE_TERM_SURFACE 161 (RATE-START-1), LOCKED_STAGE_OPERATION 160 (BOOKED-STAGES-1).
 
 ## Binding notes, answered
+- **BOOKED-STAGES-1.** The refusal, the quote and the warning before Cancel work on one connection (`onPoolOfOne`, GENERATE-POOL-1). The invoice of a closed record can be marked as sent (clicked, MARK-SENT-1). The form says that a numbered item moves under the unit's Name; a unit booked through it leaves and returns under that number, and one whose Name is no number is refused (test, LOT-SERIAL-2). A Preview with a contract asks for the document lists alone: ten own record types, 7.3 s before and 1.2 s after, every list of Customize unchanged (compared). No call of `settleSignedTerms` is left.
 - **SUPPLIER-CREDIT-1 (a).** Voiding a bill whose goods went back now says that a credit note is the ordinary way, that only taking all of them in again frees the bill, and that a credit already entered is voided first. The test enters the credit and shows that it does not free the bill.
 - **(b).** In a company without stock in its books a credit for goods sent back is refused with that reason and names the ordinary credit note (its own refusal in 0251, before "nothing waits").
 - **(c).** Without the right to read supplier invoices, one of the reads a cost needs, the question answers nothing on the return, the arrival, the order and the supplier (test, control).

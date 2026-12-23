@@ -244,7 +244,9 @@ import {
   type StaffDesignOffers,
   type StaffDesignScreen,
 } from './staff-design-screen.js';
+import { contractFields } from './staff-contract-fields.js';
 import {
+  BOOKED_STAGES,
   EARLY_RETURNS,
   EARLY_RETURN_WORDS,
   PRICE_CURRENCIES,
@@ -2486,6 +2488,64 @@ function bookedRecordForm(
       values.designBooked,
     )}</select></label>` +
     `<label>Name of what is booked<input name="designBookedLabel" maxlength="80" value="${escapeHtml(values.designBookedLabel ?? '')}"></label>` +
+    `<label>Stages<select name="designStages">${designOptions(
+      [
+        ['', 'No stages'],
+        ['yes', 'Quote, approval, contract, close'],
+      ],
+      values.designStages ?? '',
+    )}</select></label>` +
+    '<p>With stages, a quote is approved before it is contracted, and the booking can be held only once it is contracted.</p>' +
+    `<label>Who approves the quote<select name="designApprover">${designOptions(
+      [
+        ['', 'Anyone who may approve it'],
+        ...offers.roles.map((r) => [r.roleKey, r.label] as const),
+      ],
+      values.designApprover ?? '',
+    )}</select></label>` +
+    `<label>May the person who asks also approve it<select name="designAsker">${designOptions(
+      [
+        ['', 'No, somebody else decides'],
+        ['yes', 'Yes, they may decide themself'],
+      ],
+      values.designAsker ?? '',
+    )}</select></label>` +
+    '<p>If you work alone, choose Yes, or name a staff role that nobody holds: the owner then decides until somebody else may approve. Only a role with all permissions can be named here. To let another role approve, make this live first, add its Approve permission and the permissions to read the record and its company to that role, name the role with “Approval of a move”, and give the role again to everyone who has it.</p>' +
+    // BOOKED-STAGES-1: amounts a person types; a price rule charges on its own.
+    [1, 2, 3]
+      .map(
+        (at) =>
+          `<label>Amount ${String(at)} name (optional)<input name="designAmount${String(at)}" maxlength="80" value="${escapeHtml(values[`designAmount${String(at)}`] ?? '')}"></label>`,
+      )
+      .join('') +
+    (offers.stock
+      ? `<label>Stock<select name="designStock">${designOptions(
+          [
+            ['', 'Hand over and Return move no stock'],
+            ['yes', 'Hand over and Return move one unit of stock'],
+          ],
+          values.designStock ?? '',
+        )}</select></label>` +
+        '<p>Stock needs a new record type that is booked. It gets these three links.</p>' +
+        (
+          [
+            ['designStockItem', 'Stock item link name', 'Stock item'],
+            ['designStockHome', 'Link name for where it is kept', 'Kept at'],
+            ['designStockOut', 'Link name for where it is out', 'Out at'],
+          ] as const
+        )
+          .map(
+            ([name, words, usual]) =>
+              `<label>${words}<input name="${name}" maxlength="80" value="${escapeHtml(values[name] ?? usual)}"></label>`,
+          )
+          .join('')
+      : '') +
+    '<p>A document to sign needs the stages.</p>' +
+    contractFields(
+      BOOKED_STAGES.contract,
+      ['Name', 'Currency', 'Starts at', 'Ends at'],
+      values,
+    ) +
     '<button type="submit">Preview booking record</button></form>'
   );
 }

@@ -7,7 +7,11 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import { draftStockedBooking } from '../../packages/customization/src/index.js';
+import {
+  draftBookedRecord,
+  draftStockedBooking,
+} from '../../packages/customization/src/index.js';
+import { DATE_TIME_VALUE_VERSION } from '../../packages/canonical-model/src/date-time-field.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { salesOrder } from '../agent/arrange.js';
@@ -47,11 +51,22 @@ test(
           outLink: 'Out at',
         });
         assert.ok(booking);
+        // BATCH-258: the same stock, drawn by "New record with a booked period".
+        const hires = draftBookedRecord(firstPartyAuthored, {
+          label: 'Hire',
+          customer: { target: `${NS}entity.party`, label: 'Customer' },
+          booked: { newLabel: 'Lift' },
+          stock: {
+            itemLink: 'Stock item',
+            homeLink: 'Kept at',
+            outLink: 'Out at',
+          },
+        });
         const w = await prepareLineStockWorld(
           connection,
           pool,
           'stock-tracking-units',
-          { before: [booking], lineStock: false },
+          { before: [booking, hires], lineStock: false },
         );
         try {
           const scope = {
@@ -74,17 +89,17 @@ test(
           await t.test(
             'LOT-SERIAL-2 units booking: the unit leaves and returns under its own number',
             async () => {
-              const tool = async (name: string) => {
+              const tool = async (name: string, type = 'tool') => {
                 const recordId = randomUUID();
                 w.succeeded(
-                  await w.world.invoke('custom_tool_create', {
+                  await w.world.invoke(`custom_${type}_create`, {
                     recordId,
                     legalEntityId: COMPANY,
-                    values: { [`${NS}field.custom_tool_name`]: name },
+                    values: { [`${NS}field.custom_${type}_name`]: name },
                     relations: {
-                      [`${NS}relation.custom_tool_stock_item`]: drill,
-                      [`${NS}relation.custom_tool_kept_at`]: w.van,
-                      [`${NS}relation.custom_tool_out_at`]: out,
+                      [`${NS}relation.custom_${type}_stock_item`]: drill,
+                      [`${NS}relation.custom_${type}_kept_at`]: w.van,
+                      [`${NS}relation.custom_${type}_out_at`]: out,
                     },
                   }),
                 );
@@ -105,15 +120,40 @@ test(
                   relations: {},
                 }),
               );
-              const book = async (unit: string) => {
+              const wall = (hours: number) =>
+                new Intl.DateTimeFormat('sv-SE', {
+                  timeZone: 'America/Edmonton',
+                  dateStyle: 'short',
+                  timeStyle: 'short',
+                })
+                  .format(new Date(Date.now() + hours * 3_600_000))
+                  .replace(' ', 'T');
+              const book = async (unit: string, hiredBy?: string) => {
+                const [host, role] = hiredBy
+                  ? ['custom_hire', 'lift']
+                  : ['custom_visit', 'tool'];
+                const field = (name: string) => `${NS}field.${host}_${name}`;
+                const at = (hours: number) => ({
+                  schemaVersion: DATE_TIME_VALUE_VERSION,
+                  civil: wall(hours),
+                });
                 const visit = randomUUID();
                 w.succeeded(
-                  await w.world.invoke('custom_visit_create', {
+                  await w.world.invoke(`${host}_create`, {
                     recordId: visit,
                     legalEntityId: COMPANY,
-                    values: { [`${NS}field.custom_visit_name`]: 'Visit' },
-                    relations: {},
-                  }),
+                    values: {
+                      [field('name')]: 'Visit',
+                      ...(hiredBy && {
+                        [field('currency')]: 'CAD',
+                        [field('starts_at')]: at(0),
+                        [field('ends_at')]: at(5),
+                      }),
+                    },
+                    relations: hiredBy
+                      ? { [`${NS}relation.${host}_customer`]: hiredBy }
+                      : {},
+                  } as Record<string, ImmutableJsonValue>),
                 );
                 const press = async (
                   verb: 'hold' | 'confirm' | 'start' | 'return',
@@ -124,7 +164,7 @@ test(
                       ? await w.app.runtime.entry.run(MANAGER, (view) =>
                           w.app.runtime.operationGateway.previewUnitStock(
                             view,
-                            `${NS}operation.custom_visit_tool_${verb}`,
+                            `${NS}operation.${host}_${role}_${verb}`,
                             visit,
                             String(args.bookingId),
                             COMPANY,
@@ -132,10 +172,10 @@ test(
                         )
                       : null;
                   return (
-                    await w.world.invoke(`custom_visit_tool_${verb}`, {
+                    await w.world.invoke(`${host}_${role}_${verb}`, {
                       recordId: visit,
                       expectedRevision: (
-                        await w.world.read('custom_visit', visit)
+                        await w.world.read(host!, visit)
                       ).revision,
                       arguments: { ...args, ...stock?.arguments },
                     } as Record<string, ImmutableJsonValue>)
@@ -149,13 +189,7 @@ test(
                   quantity: '1',
                   interval: {
                     kind: 'now',
-                    end: new Intl.DateTimeFormat('sv-SE', {
-                      timeZone: 'America/Edmonton',
-                      dateStyle: 'short',
-                      timeStyle: 'short',
-                    })
-                      .format(new Date(Date.now() + 5 * 3_600_000))
-                      .replace(' ', 'T'),
+                    end: wall(5),
                   },
                 });
                 const { bookingId } = hold;
@@ -296,6 +330,23 @@ test(
                 'D-2@out': '1',
                 'D-3': '1',
               });
+              // BATCH-258 (BOOKED-STAGES-1): the other form draws the unit's
+              // Name as its number too; a Name that is no number moves nothing.
+              const hired = await book(await tool('D-3', 'lift'), customer);
+              const gone3 = await hired.start();
+              const during = await held(drill);
+              assert.equal(during['D-3@out'], '1', JSON.stringify(during));
+              await hired.back(gone3.revision);
+              assert.equal((await held(drill))['D-3'], '1');
+              const unnamed = await book(
+                await tool('Blue lift', 'lift'),
+                customer,
+              );
+              assert.match(
+                await refused(unnamed.start()),
+                /INVENTORY_STOCK_NEGATIVE/u,
+              );
+              assert.equal((await held(drill))['D-3'], '1');
             },
           );
         } finally {

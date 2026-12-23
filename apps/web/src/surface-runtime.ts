@@ -1,5 +1,6 @@
 import type { StockNumbersGateway } from './stock-numbers.js';
 import type { CreditsWaiting } from '../../../packages/canonical-model/src/credits-waiting.js';
+import { moveUnbilledWarning } from './move-unbilled-warning.js';
 import { isDeepStrictEqual } from 'node:util';
 import type {
   RecordAdditionOffers,
@@ -5453,17 +5454,33 @@ async function submitSurfaceRuntimeIntentInContext(
   }
   // OWNER-DEPOSIT-1: a move of a record that still holds money says so,
   // on this page's confirmation, a capability's own review and the board's.
-  const heldWarning = () =>
+  // BOOKED-STAGES-1: a move that ends the record says what it has not billed.
+  const heldWarning = async () => {
+    const company = legalEntitySelectionForSurface(
+      binding,
+      new URL(requestUrl, 'http://surface-runtime.local'),
+    )[0];
+    const [money, time] = await Promise.all([
+      heldMoneyOfMove(company),
+      moveUnbilledWarning(view, gateways.chargesSoFar, {
+        entityId: binding.query.sourceEntityId,
+        operationId: boundOperation(binding, submission.operationId)
+          ?.operationId,
+        recordId: submission.recordId,
+        revision: Number(submission.expectedRevision),
+        company,
+      }),
+    ]);
+    return [money, time].filter(Boolean).join(' ') || undefined;
+  };
+  const heldMoneyOfMove = (company: string | undefined) =>
     moveHeldMoneyWarning(
       view,
       gateways,
       binding,
       selection.surfaces,
       submission.recordId,
-      legalEntitySelectionForSurface(
-        binding,
-        new URL(requestUrl, 'http://surface-runtime.local'),
-      )[0],
+      company,
     );
   // SUPPLIER-RETURN-1: what a step's own review has to say before it is
   // confirmed from the record's page.
@@ -13387,15 +13404,18 @@ export function renderSignaturesSection(
           : o.seal === 'pending'
             ? `Signed v${o.pointerRevision}, seal pending`
             : `Signed v${o.pointerRevision} — the receipt cannot be verified`;
-      if (
+      const outdated =
         line.changedSince &&
         o.pointerRevision === line.pointerRevision &&
-        !voided.has(o.outcomeId)
-      )
-        text += '; record changed since';
+        !voided.has(o.outcomeId);
+      if (outdated) text += '; record changed since';
       // Note 10c: a voided signature says so beside its receipt.
       if (voided.has(o.outcomeId)) text += ' — this signature was voided';
       items.push(text);
+      if (outdated)
+        items.push(
+          'This document was signed for an earlier version of the record. To have this version signed, void that signature first, then make a new PDF and ask again.',
+        );
       if (o.canDownload)
         links.push(
           `<a class="secondary-action" href="/documents?${escapeHtml(

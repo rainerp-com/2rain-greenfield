@@ -217,6 +217,8 @@ const declareLifecycle = z.strictObject({
         role: z
           .enum(['success', 'attention', 'blocked', 'inProgress'])
           .optional(),
+        // BOOKED-STAGES-1: records cannot be edited in this state.
+        locked: z.literal(true).optional(),
       }),
     )
     .min(2)

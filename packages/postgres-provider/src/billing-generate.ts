@@ -7,6 +7,7 @@ import {
   type StorageTargetPayloadV1,
 } from '@north-star/compiler';
 import { BILLING_GENERATE_CAPABILITY } from '../../canonical-model/src/billing.js';
+import { chargeStagesOf } from '../../canonical-model/src/charge-stages.js';
 import {
   BillingReviewRefusal,
   type BillingQuoteEvidence,
@@ -41,6 +42,7 @@ import {
   SEMANTIC_OPERATION_POLICY_EVALUATOR_VERSION,
   SEMANTIC_OPERATION_RESULT_VERSION,
 } from '../../runtime/src/semantic-operation-gateway.js';
+import { chargeStageRefusal } from '../../runtime/src/charge-stages.js';
 import {
   registeredSemanticQueryFromPinnedView,
   SemanticQueryPolicyDeniedError,
@@ -479,6 +481,43 @@ async function draftLineClassifications(
             : (stored.get(code.fieldId) ?? null),
     };
   };
+}
+/**
+ * BOOKED-STAGES-1 (review B2): the record's stage, read in this transaction
+ * with the source fence's predicate, as the classifications above are: a move
+ * writes a new revision, so the FOR SHARE after the draft header proves the
+ * stage unchanged until the draft commits, and refuses when a move got there
+ * first. Every route to Generate, its preview included, runs through here.
+ */
+async function refuseChargeStage(
+  client: PoolClient,
+  view: ChargeReviewReads['view'],
+  precondition: unknown,
+  entity: BilledEntity,
+  at: readonly [string, string, string, string, number],
+): Promise<void> {
+  const limit = chargeStagesOf(precondition);
+  if (limit === null) return;
+  const column = entity.columns.find(
+    (c) => c.canonicalFieldId === limit?.fieldId,
+  );
+  if (!column) throw unbound();
+  const row = await withModuleRuntimeRole(client, () =>
+    client.query<{ stage: string | null }>(
+      `SELECT ${identifier(column.physicalName)}::text AS stage FROM ${fulfillmentTable(entity)}
+        WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
+          AND ${identifier(entity.legalEntity!.column)}=$4 AND revision=$5 AND archived_at IS NULL`,
+      [...at],
+    ),
+  );
+  if (row.rowCount !== 1) refused('billing.sourceChanged');
+  const stopped = chargeStageRefusal(
+    view,
+    entity.entityId,
+    precondition,
+    row.rows[0]!.stage,
+  );
+  if (stopped) refused(`Nothing was drafted. ${stopped.sentence}`);
 }
 const iso = (value: string | null) =>
   value === null ? null : new Date(value).toISOString();
@@ -1263,6 +1302,19 @@ function generateExecutor(
           const held = await lockCoverage();
           const groupIds = bindings.map(({ plan }) => plan.id);
           const stored = await readCoverage(groupIds);
+          await refuseChargeStage(
+            client,
+            r.view,
+            r.definition.precondition,
+            entity,
+            [
+              r.context.tenantId,
+              r.context.environmentId,
+              recordId,
+              company,
+              expectedRevision,
+            ],
+          );
           // Fix 6, BILLING-FOLLOWUPS-1: the record's live charges under plans
           // this Generate does not draft (a rule rolled back or replaced). It
           // stops only when a live charge is for work another plan here would

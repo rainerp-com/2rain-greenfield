@@ -15,6 +15,7 @@ import {
   type BilledWork,
   type BindRatePlan,
 } from './billing-binding.js';
+import { chargeStagesFor, type ChargeStages } from './charge-stages.js';
 import { bookingSetTargets } from './booking-set.js';
 import { postingRoleLabel } from './open-item-posting.js';
 import { relationLabels } from './relation-labels.js';
@@ -83,6 +84,9 @@ export interface RatePlanBindingTargets {
     readonly boundCurrency?: string;
     /** What each of its bindings bills already. */
     readonly bound?: readonly BilledWork[];
+    /** BOOKED-STAGES-1: the stages its charges can be generated in, present
+     * only when its bookings are limited to stages. The draft adds them. */
+    readonly chargeStages?: ChargeStages;
   }[];
   readonly invoices: readonly {
     readonly entityId: string;
@@ -101,6 +105,7 @@ export interface RatePlanBindingTargets {
 /** The drafted choice: the member without `schemaVersion` and `ids`. */
 export const BindRatePlanDraft = BindRatePlanSchema.omit({
   schemaVersion: true,
+  stages: true,
   ids: true,
 });
 export type BindRatePlanChoice = z.infer<typeof BindRatePlanDraft>;
@@ -180,6 +185,7 @@ export function ratePlanBindingTargets(
     .map((e) => {
       const entityId = String(e.entityId);
       const bound = billed.get(entityId);
+      const chargeStages = chargeStagesFor(source, entityId);
       const own = fields.filter((f) => targetOf(f.entity) === entityId);
       const choose = (keep: (f: Row, type: Row) => boolean) =>
         own
@@ -234,6 +240,7 @@ export function ratePlanBindingTargets(
           }),
           bound: bound.work,
         }),
+        ...(chargeStages && { chargeStages }),
       };
     })
     // A customer and a currency read different fields: a type whose only
@@ -503,6 +510,10 @@ export function draftRatePlanBinding(
         );
     }
   }
+  if (choice.drafts && type.chargeStages?.states.length === 0)
+    throw new Error(
+      `The bookings of ${type.label} are limited to stages that lead to no common one, so there is no stage to bill it in. Change those limits first.`,
+    );
   const { quantity } = choice.roles;
   return {
     kind: 'bindRatePlan',
@@ -529,5 +540,6 @@ export function draftRatePlanBinding(
         }),
       },
     }),
+    ...(choice.drafts && type.chargeStages && { stages: type.chargeStages }),
   } as BindRatePlan;
 }

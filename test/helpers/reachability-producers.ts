@@ -128,6 +128,7 @@ export const reachabilityProducers = [
     'test/unit/open-item-history.test.ts',
     'test/unit/linked-move-approval.test.ts',
     'test/unit/stock-action-meaning.test.ts',
+    'test/unit/locked-stages.test.ts',
     'test/unit/form-fill.test.ts',
     'test/unit/billing-dates-orders.test.ts',
     'test/unit/shared-names.test.ts',

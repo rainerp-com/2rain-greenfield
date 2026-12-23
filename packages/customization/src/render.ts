@@ -1,4 +1,5 @@
 import { PART_RETURNS_SENTENCE } from '../../canonical-model/src/line-stock.js';
+import { chargeStagesSentence } from './charge-stages.js';
 import {
   BY_NAME_COPIES_SENTENCE,
   BY_NAME_SENTENCE,
@@ -2659,6 +2660,17 @@ function billingBindingSentence(
     parts.push(
       `Once this is live and priced, “${generate}” on an existing “${billedLabel}” drafts these charges for its earlier dates too.${billedBefore}`,
     );
+  // BOOKED-STAGES-1: where Generate is limited to stages, its approver reads it.
+  const stages =
+    generate &&
+    chargeStagesSentence(
+      to,
+      billed,
+      billedLabel,
+      generate,
+      generates?.precondition,
+    );
+  if (stages) parts.push(stages);
   if (beside.length) {
     const plans = (list: typeof beside) => listed(list.map((p) => `“${p.id}”`));
     parts.push(
@@ -2885,6 +2897,11 @@ function moveMeaningSentences(
   return lines;
 }
 
+/** What naming a staff role as the approver means; the booked record's form
+ * (BOOKED-STAGES-1) tells its author the same words the approver reads. */
+export const NAMED_APPROVER_WAITS =
+  "Only people given that role in the record's company can approve; while nobody holds it, requests wait, unless the owner is the only person who may approve. Anyone given that role before it could approve, or before this approval was last taken off, must be given it again: until then they cannot approve, and the owner cannot approve alone in their place.";
+
 /**
  * OWNER-APPROVER-1 (D2): who may approve is named authority, so every approval
  * put on, taken off, or given another approver, decider right, set of states
@@ -2971,9 +2988,7 @@ export function approvalSentences(
   const who = (definition: DiffDefinition, approval: Json) =>
     role(definition, approval) ?? right(definition, approval);
   const waits = (approval: Json) =>
-    approval.approver
-      ? " Only people given that role in the record's company can approve; while nobody holds it, requests wait, unless the owner is the only person who may approve. Anyone given that role before it could approve, or before this approval was last taken off, must be given it again: until then they cannot approve, and the owner cannot approve alone in their place."
-      : '';
+    approval.approver ? ` ${NAMED_APPROVER_WAITS}` : '';
   // APPROVAL-FORM-2 (S1): going live takes a retired right out of every
   // holder's role (0217); only the owner seat keeps it, and putting the
   // approval back returns it to nobody.

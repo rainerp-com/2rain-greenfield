@@ -663,65 +663,24 @@ export function customizableRecordTypes(
     .sort((left, right) => left.label.localeCompare(right.label));
 }
 
-export function customizationTargets(definition: {
-  readonly customerLinks?:
-    | readonly {
-        definitionId: string;
-        label: string;
-        entityId: string;
-        purpose: { kind: string; revisionId?: string };
-      }[]
-    | undefined;
-  readonly documentTemplatePointers?:
-    readonly DocumentTemplatePointer[] | undefined;
-  readonly documentTemplateRevisions?:
-    readonly DocumentTemplateRevision[] | undefined;
-  readonly calculatedDisplayFields?: LayoutDefinition['calculatedDisplayFields'];
-  readonly documentFields?: readonly Json[] | undefined;
-  readonly documentCategories?: readonly Json[] | undefined;
-  readonly openItemPostings?:
-    readonly { readonly openItemEntityId: string }[] | undefined;
-  readonly postingRules?:
-    | readonly {
-        readonly sourceTypeId: string;
-        readonly postStepId?: string | undefined;
-        readonly reverseStepId?: string | undefined;
-        readonly retired?: true | undefined;
-      }[]
-    | undefined;
-  readonly documentTaxes?: readonly { readonly entityId: string }[] | undefined;
-  readonly costObjects?: readonly { readonly entityId: string }[] | undefined;
-  readonly ledgerDimensions?:
-    readonly { readonly entityId: string }[] | undefined;
-  readonly openItems?:
-    | readonly {
-        readonly entityId: string;
-        readonly side: string;
-        readonly direction: string;
-        readonly documentDateFieldId?: string | undefined;
-        readonly lines?: unknown;
-      }[]
-    | undefined;
-  readonly entities: readonly Json[];
-  readonly fields: readonly Json[];
-  readonly languageVersion?: string;
-  readonly operations?: readonly Json[];
-  readonly permissions?: readonly Json[] | undefined;
-  readonly staffRoles?: readonly unknown[] | undefined;
-  readonly operationRoleNarrowings?: CustomizationTargets['permissionRestrictions'];
-  readonly queries: readonly Json[];
-  readonly relations?: readonly Json[];
-  readonly stateMachines?: readonly Json[];
-  readonly surfaces: readonly Json[];
-}): CustomizationTargets {
+/** What one release offers for printed documents, their links and signatures. */
+export type DocumentOffers = Pick<
+  CustomizationTargets,
+  'documentTemplateTargets' | 'customerLinkTargets' | 'signatureTargets'
+>;
+
+/** The documents, customer links and signatures alone (BATCH-258): a contract
+ * drafted over a design still being changed asks for nothing else, and every
+ * other list of a large design takes seconds. */
+export function documentOffers(
+  definition: Parameters<typeof customizationTargets>[0],
+): DocumentOffers {
   const entityLabel = new Map(
     definition.entities.map((entity) => [
       String(entity.entityId),
       String(entity.label),
     ]),
   );
-  const parents = lineParents(definition);
-  const recordTypes = customizableRecordTypes(definition);
   const recordQueryIds = new Set(
     definition.surfaces
       .filter(
@@ -730,37 +689,6 @@ export function customizationTargets(definition: {
       )
       .map((surface) => (surface.dataSource as Json)?.targetId),
   );
-  const documentEntityIds = new Set(
-    definition.queries
-      .filter(
-        (query) =>
-          query.queryType === 'get' &&
-          query.tier === 'q0' &&
-          query.lifecycle === 'active' &&
-          !query.readModel &&
-          recordQueryIds.has(query.queryId),
-      )
-      .map((query) => (query.sourceEntity as Json)?.targetId),
-  );
-  const documentTargets = definition.entities
-    .filter(
-      (entity) =>
-        entity.lifecycle === 'active' && documentEntityIds.has(entity.entityId),
-    )
-    .map((entity) => ({
-      entityId: String(entity.entityId),
-      label: String(entity.label),
-    }))
-    .sort((left, right) => left.label.localeCompare(right.label));
-  const documentFields = (definition.documentFields ?? [])
-    .filter(
-      (field) => field.lifecycle !== 'retired' && field.type !== 'signature',
-    )
-    .map((field) => ({
-      entityId: String(field.entityId),
-      fieldId: String(field.fieldId),
-      label: String(field.label),
-    }));
   const queryChoices = (query: Json) => ({
     queryId: String(query.queryId),
     fields: ((query.selections ?? []) as Json[]).flatMap(({ field }) => {
@@ -917,6 +845,115 @@ export function customizationTargets(definition: {
           })),
         }));
     });
+  return {
+    ...(customerLinkTargets.length
+      ? {
+          customerLinkTargets,
+          signatureTargets: signatureTargets(definition, customerLinkTargets),
+        }
+      : {}),
+    ...(documentTemplateTargets.length > 0 ? { documentTemplateTargets } : {}),
+  };
+}
+
+export function customizationTargets(definition: {
+  readonly customerLinks?:
+    | readonly {
+        definitionId: string;
+        label: string;
+        entityId: string;
+        purpose: { kind: string; revisionId?: string };
+      }[]
+    | undefined;
+  readonly documentTemplatePointers?:
+    readonly DocumentTemplatePointer[] | undefined;
+  readonly documentTemplateRevisions?:
+    readonly DocumentTemplateRevision[] | undefined;
+  readonly calculatedDisplayFields?: LayoutDefinition['calculatedDisplayFields'];
+  readonly documentFields?: readonly Json[] | undefined;
+  readonly documentCategories?: readonly Json[] | undefined;
+  readonly openItemPostings?:
+    readonly { readonly openItemEntityId: string }[] | undefined;
+  readonly postingRules?:
+    | readonly {
+        readonly sourceTypeId: string;
+        readonly postStepId?: string | undefined;
+        readonly reverseStepId?: string | undefined;
+        readonly retired?: true | undefined;
+      }[]
+    | undefined;
+  readonly documentTaxes?: readonly { readonly entityId: string }[] | undefined;
+  readonly costObjects?: readonly { readonly entityId: string }[] | undefined;
+  readonly ledgerDimensions?:
+    readonly { readonly entityId: string }[] | undefined;
+  readonly openItems?:
+    | readonly {
+        readonly entityId: string;
+        readonly side: string;
+        readonly direction: string;
+        readonly documentDateFieldId?: string | undefined;
+        readonly lines?: unknown;
+      }[]
+    | undefined;
+  readonly entities: readonly Json[];
+  readonly fields: readonly Json[];
+  readonly languageVersion?: string;
+  readonly operations?: readonly Json[];
+  readonly permissions?: readonly Json[] | undefined;
+  readonly staffRoles?: readonly unknown[] | undefined;
+  readonly operationRoleNarrowings?: CustomizationTargets['permissionRestrictions'];
+  readonly queries: readonly Json[];
+  readonly relations?: readonly Json[];
+  readonly stateMachines?: readonly Json[];
+  readonly surfaces: readonly Json[];
+}): CustomizationTargets {
+  const entityLabel = new Map(
+    definition.entities.map((entity) => [
+      String(entity.entityId),
+      String(entity.label),
+    ]),
+  );
+  const parents = lineParents(definition);
+  const recordTypes = customizableRecordTypes(definition);
+  const recordQueryIds = new Set(
+    definition.surfaces
+      .filter(
+        (surface) =>
+          surface.surfaceRole === 'record' && surface.lifecycle === 'active',
+      )
+      .map((surface) => (surface.dataSource as Json)?.targetId),
+  );
+  const documentEntityIds = new Set(
+    definition.queries
+      .filter(
+        (query) =>
+          query.queryType === 'get' &&
+          query.tier === 'q0' &&
+          query.lifecycle === 'active' &&
+          !query.readModel &&
+          recordQueryIds.has(query.queryId),
+      )
+      .map((query) => (query.sourceEntity as Json)?.targetId),
+  );
+  const documentTargets = definition.entities
+    .filter(
+      (entity) =>
+        entity.lifecycle === 'active' && documentEntityIds.has(entity.entityId),
+    )
+    .map((entity) => ({
+      entityId: String(entity.entityId),
+      label: String(entity.label),
+    }))
+    .sort((left, right) => left.label.localeCompare(right.label));
+  const documentFields = (definition.documentFields ?? [])
+    .filter(
+      (field) => field.lifecycle !== 'retired' && field.type !== 'signature',
+    )
+    .map((field) => ({
+      entityId: String(field.entityId),
+      fieldId: String(field.fieldId),
+      label: String(field.label),
+    }));
   const validationTargets =
     definition.languageVersion === 'v6'
       ? recordTypes.flatMap(({ entityId, label }) => {
@@ -1784,12 +1821,7 @@ export function customizationTargets(definition: {
     ...childLifecycleOffers(definition),
     ...(documentTargets.length > 0 ? { documentTargets } : {}),
     ...(documentFields.length > 0 ? { documentFields } : {}),
-    ...(customerLinkTargets.length ? { customerLinkTargets } : {}),
-    ...(customerLinkTargets.length
-      ? {
-          signatureTargets: signatureTargets(definition, customerLinkTargets),
-        }
-      : {}),
+    ...documentOffers(definition),
     ...activeSignatureSlots(definition),
     ...timeClockOffers(definition),
     ...workLogOffers(definition),
@@ -1798,7 +1830,6 @@ export function customizationTargets(definition: {
     ...structureOffers(definition),
     ...formOffers(definition),
     ...uploadTargets(definition),
-    ...(documentTemplateTargets.length > 0 ? { documentTemplateTargets } : {}),
     ...(metricLists.length ? { metricLists } : {}),
   });
 }

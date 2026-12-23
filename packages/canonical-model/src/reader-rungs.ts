@@ -48,6 +48,7 @@ import {
   LINE_STOCK_OPERATION_READER,
 } from './line-stock.js';
 import { CANCELLING_MOVE_OPERATION_READER } from './cancel-effects.js';
+import { LOCKED_STAGE_OPERATION_READER } from './locked-stages.js';
 import {
   ORDER_ACTION_OPERATION_READER,
   ORDER_STOCK_LINE_OPERATION_READER,
@@ -495,6 +496,7 @@ export const OPERATION_READER_RUNGS = rungTable({
   WORK_LOG_OPERATION_READER,
   TRANSITION_GUARD_OPERATION_READER,
   SIGNED_MOVE_OPERATION_READER,
+  LOCKED_STAGE_OPERATION_READER,
 });
 
 /** query-catalog reader rungs. */

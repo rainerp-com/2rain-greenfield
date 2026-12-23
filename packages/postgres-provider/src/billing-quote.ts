@@ -37,11 +37,13 @@ import {
   BillingReviewRefusal,
   type BillingQuoteEvidence,
 } from '../../canonical-model/src/billing-evidence.js';
+import { wayToEdit } from '../../runtime/src/way-to-edit.js';
 import type { OwedThrough } from '../../canonical-model/src/billing-cover.js';
 import {
   billingAnswer,
   QUANTITY_INVALID,
   withIssuedStart,
+  withWayToEdit,
 } from '../../canonical-model/src/billing-refusals.js';
 import { quoteBillingService } from '../../domain/src/billing/quote.js';
 import {
@@ -247,7 +249,12 @@ export function billingServiceReview(
     input;
   const review = () =>
     reviewService(...input).catch((error: unknown) => {
-      throw billingAnswer(error);
+      // BOOKED-STAGES-1: a record its stage locks is first taken back. Said
+      // last, so every refusal that asks for an edit names the way.
+      const row = result.records[0]!;
+      throw withWayToEdit(billingAnswer(error), () =>
+        wayToEdit(view, row.entityId, row.values),
+      );
     });
   return prior === undefined && issued === undefined
     ? rowRead(
@@ -541,21 +548,19 @@ async function reviewService(
         // Fix round 3 (confirm2 nit): the quote names the start the issued
         // charges were worked out from, as Generate does, read only when a
         // refusal would name a start.
-        if (
-          issuedFrom !== undefined ||
+        throw issuedFrom !== undefined ||
           !(error instanceof BillingReviewRefusal) ||
           error.code !== 'billing.possessionBeforeStart'
-        )
-          throw error;
-        throw withIssuedStart(
-          error,
-          await issuedStartOf(pool, view, [
-            company,
-            row.entityId,
-            row.recordId,
-            p.id,
-          ]),
-        );
+          ? error
+          : withIssuedStart(
+              error,
+              await issuedStartOf(pool, view, [
+                company,
+                row.entityId,
+                row.recordId,
+                p.id,
+              ]),
+            );
       });
       return {
         kind: 'review' as const,
