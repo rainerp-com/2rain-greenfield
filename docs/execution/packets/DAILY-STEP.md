@@ -1,7 +1,7 @@
 # DAILY-STEP — every day, for each record where X is due, do Y (built switched off)
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by batch 259; full CI green there)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51330596446
 Branch `packet/DAILY-STEP` on `packet/BATCH-257` `1c2619665`. Access: Critical. Migration **0255** (0248 in the lane), shard 265 (258 in the lane): numbered by batch 259.
 
 **What it builds.** One table (`platform.daily_items`), two contracts (`DueReader`, `DailyStep`), a run that only lists, a drain, and a host nothing starts. **Left out:** a real reader or step, a page, several steps per record, billing.
