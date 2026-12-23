@@ -387,3 +387,11 @@ Stay on your base; do NOT merge 259, 260 or BOOKING-EDGES-1 (the integrator of 2
 4. READ-RIGHT-1 is in 261: use its shared rule for the read of a booked type at `docgen-credit.ts:76`, `docgen-taken.ts:199` and in `readableRecordTypes` ONLY if you can do it without merging 261; otherwise write it down for the integrator.
 5. The record: FREIGHT-COST-1 holds migration 0261 and reader 176 as well (it joins after you and moves); the review's join notes; `@@CONTROLS@@` and `@@GATES@@` filled; Status true. Your numbers move at the join to stand above 179; do not move them yourself. Do NOT merge 260 again or 261.
 Push the fix ALONE first as `fix(RETURN-CREDIT-1): review round 5 part 1 done`; it is read at once while your gates run. Last commit `fix(RETURN-CREDIT-1): review round 5 done`.
+
+## INVOICE-WORDS-1 ROUND 4 (ACCEPT of part 1 at c20747de6; the join at 24c500730 reads right; review: reviews/INVOICE-WORDS-1.md on origin/claude/review-INVOICE-WORDS-1). A finishing lane: no new behaviour
+1. Merge origin/packet/RETURN-CREDIT-1 when its log holds `review round 5 part 1 done` (its lane started 13:47Z; until then merge its tip f273696dc and start with point 4); once more when it says `review round 5 done`. It brings packet/BATCH-260. After it run `invoice-words-rates` and `invoice-words-charges` (260 changed `billing-generate.ts` without a conflict).
+2. Surface reader 179 becomes **184** (180 is FREIGHT-COST-1's, 181 to 183 become RETURN-CREDIT-1's at the join in 261; leave RETURN-CREDIT-1's own numbers alone). Shards by the script.
+3. The order of reasons at Issue is confirmed as built: what a person did to the invoice, then a stage, then a source that moved. Add the two tests: an edited line together with a stage, a changed customer together with a stage.
+4. Red runs of: `invoice-words-stage-before-change`, `-corrected-still-drafted`, `-line-named-to-readers-only`, the re-pointed `bls-refusal-reason-hidden`, `taken-line-total-listed`, `s3b-issue-fence`, and the eleven your record lists as not run since round 2.
+5. Gates on the joined tree, named in the record; the follow-up "two bookings on one hire, the first cancelled after the draft, same quantity: words about it stay" listed; Status BUILT.
+Do NOT merge packet/BATCH-261. Push often. Last commit `fix(INVOICE-WORDS-1): review round 4 done`.
