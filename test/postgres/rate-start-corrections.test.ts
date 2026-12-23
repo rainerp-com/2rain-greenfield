@@ -53,7 +53,7 @@ const [STRETCH, MONTHS, ONE] = TYPES;
 const AGREED = '2026-05-04T09:00';
 const TEN_MINUTES = 10 * 60_000;
 const KEEPS =
-  'Time that began before that day keeps the prices it started with until it ends, and so does time already billed. Time that begins on or after that day gets the new price.';
+  'Time that began before that day keeps the prices it started with until it ends, and so does time already billed under this form of the rule. Time that begins on or after that day gets the new price.';
 const EACH_MONTH =
   'Time that opened before that day keeps the earlier price until its next pricing period opens: each month.';
 

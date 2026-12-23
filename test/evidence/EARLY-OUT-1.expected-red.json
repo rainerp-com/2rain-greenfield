@@ -170,8 +170,8 @@
       "name": "eo8-rule-remade-with-other-start",
       "claim": "A rule made again under its own name with the other choice finds the charges counted from the other start (silent harm: billed time is counted and priced again).",
       "file": "packages/canonical-model/src/billing-charge-set.ts",
-      "original": "(line.fence.startedAt !== undefined) !== fromHandOver",
-      "replacement": "line.fence.startedAt !== undefined && !fromHandOver",
+      "original": "!line.released && (line.fence.startedAt !== undefined) !== fromHandOver",
+      "replacement": "!line.released && line.fence.startedAt !== undefined && !fromHandOver",
       "test": {
         "files": ["test/unit/early-out.test.ts"]
       },
@@ -196,7 +196,7 @@
         {
           "file": "test/postgres/early-out.test.ts",
           "name": "corrected across the agreed start after a bill, prices raised since: the billed prices stay and no time is billed twice",
-          "expected": "under an earlier version of rate plan"
+          "expected": "under an earlier form of this rule"
         }
       ]
     },

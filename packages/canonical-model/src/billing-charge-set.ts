@@ -572,18 +572,23 @@ export function unaccountedLines(
 }
 
 /**
- * EARLY-OUT-1: the live lines counted from the other kind of start than the
- * rule now drafted counts from. A rule that was rolled back and made again
+ * EARLY-OUT-1: the unreleased lines counted from the other kind of start than
+ * the rule now drafted counts from. A rule that was rolled back and made again
  * under its own name with the other choice finds the old charges, and would
- * count their time again from another moment, at prices chosen anew. In
- * normal use every line of a rule that charges from the hand-over says its
- * start and no other line does.
+ * count their time again from another moment, at prices chosen anew: treated as
+ * `otherFormLines` are. In normal use every line of a rule that charges from
+ * the hand-over says its start and no other line does.
  */
-export const countedFromOtherStart = (
-  live: readonly BillingCoverageLine[],
+export const countedFromOtherStart = <
+  L extends Pick<BillingCoverageLine, 'released' | 'fence'>,
+>(
+  lines: readonly L[],
   fromHandOver: boolean,
-): BillingCoverageLine[] =>
-  live.filter((line) => (line.fence.startedAt !== undefined) !== fromHandOver);
+): L[] =>
+  lines.filter(
+    (line) =>
+      !line.released && (line.fence.startedAt !== undefined) !== fromHandOver,
+  );
 
 /** A charge of a plan, with the days its amount is for. */
 export interface PlanPeriodCharge extends PlanCharge {
@@ -790,4 +795,57 @@ export function chargedBefore<Charge extends RecordCharge>(
         by: [before.by],
       }
     : null;
+}
+
+/**
+ * RATE-START-1 (review B3): the unreleased time lines drafted while this plan
+ * ID priced its time in the other form. A line of one continuous window keeps
+ * `pricedAt`, a line of any other window never does, so a rule rolled back and
+ * made again under its own name is seen here although its plan and component
+ * IDs are the same. Its prices are other prices: an issued line refuses, a
+ * draft line is drafted again.
+ */
+export function otherFormLines<
+  L extends Pick<BillingCoverageLine, 'componentId' | 'released' | 'fence'>,
+>(
+  lines: readonly L[],
+  plan: {
+    readonly pricingWindow?: string | undefined;
+    readonly components: readonly {
+      readonly id: string;
+      readonly kind: string;
+    }[];
+  },
+): L[] {
+  const time = new Set(
+    plan.components.filter((c) => c.kind === 'time').map((c) => c.id),
+  );
+  return lines.filter(
+    (line) =>
+      !line.released &&
+      (plan.pricingWindow === 'serviceTerm'
+        ? time.has(line.componentId) && !line.fence.pricedAt
+        : !!line.fence.pricedAt),
+  );
+}
+
+/**
+ * The pins a review may still use. While a line is live, all of them: they
+ * are its prices. With none live, only those of prices this rule has: a pin
+ * from before the rule was made again names a price list it cannot read, and
+ * would refuse the time for good after its invoice was voided.
+ */
+export function usablePins(
+  coverage: BillingCoverage,
+  current: BillingSourceFence,
+  tables: BillingQuoteEvidence['tables'],
+): BillingCoverage['termPins'] {
+  if (liveCoverage(coverage, current).live.length) return coverage.termPins;
+  const known = new Set(
+    tables.map(({ publishedAt, ...table }) => {
+      void publishedAt; // a pin digests the price list without it
+      return digest(table);
+    }),
+  );
+  return coverage.termPins.filter((pin) => known.has(pin.tableDigest));
 }

@@ -137,6 +137,7 @@ export const reachabilityProducers = [
     'test/unit/booked-stock.test.ts',
     'test/unit/rate-start-search.test.ts',
     'test/unit/early-out.test.ts',
+    'test/unit/rate-other-form.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',

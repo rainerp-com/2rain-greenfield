@@ -23,10 +23,12 @@ import {
   coverageEvidence,
   type BillingCoverageLine,
   liveCoverage,
+  otherFormLines,
   reusableDraft,
   sameFence,
   unaccountedLines,
   unknownCoveragePlans,
+  usablePins,
   type BillingChargeLine,
   type BillingCoverage,
   type BillingSourceFence,
@@ -289,6 +291,14 @@ export function withVoidingSaid(sentence: string): string {
   ].find((besides) => sentence.length + besides.length <= 600);
   return sentence + (said ?? '');
 }
+
+/** Issued time of a rule made again under its own name in the other form. */
+const formUnknown = (planId: string) =>
+  new BillingReviewRefusal(
+    'billing.coverageUnknown',
+    'Issued time under another form of the rule',
+    `Nothing was drafted. The time of this record was billed under an earlier form of this rule (“${planId}”), which priced it another way, so generating it now would price the same time again. Void that invoice, then generate the charges again, or bill the rest by hand.`,
+  );
 
 /** Why a binding cannot be drafted, for the refusals named only by a key. */
 export const REASONS: Readonly<Record<string, string>> = {
@@ -656,6 +666,15 @@ export async function reviewChargeBinding(
     tenantScope,
   } = o;
   const item = issued.item;
+  // RATE-START-1 B3: before any price is looked up, so the refusal is this one
+  // and not a price that is missing under the earlier form.
+  // EARLY-OUT-1: nor time counted from the other kind of start.
+  const otherForm = [
+    ...otherFormLines(stored.lines, plan),
+    ...countedFromOtherStart(stored.lines, chargesFromHandOver(plan)),
+  ];
+  if (otherForm.some((line) => line.issued)) throw formUnknown(plan.id);
+  const redraft = new Set(otherForm.map((line) => line.lineId));
   const states = await o.onClient((client) =>
     suppliedLineStates(
       client,
@@ -735,7 +754,7 @@ export async function reviewChargeBinding(
     ]),
   );
   const roleDeclared = item.posting?.counterRole.lineRoleFieldId !== undefined;
-  const coverage: BillingCoverage = {
+  const kept: BillingCoverage = {
     revision: Number(held.revision),
     termPins: held.term_pins,
     pinsCustomerId: held.pins_customer,
@@ -762,10 +781,11 @@ export async function reviewChargeBinding(
         // stored role or tax code differing from what the current plan
         // supplies is stale too (design read amendment 2a): the next
         // Generate re-drafts it, so one draft never carries a
-        // component under two roles.
+        // component under two roles. So is one of the rule's earlier form.
         edited:
           !line.issued &&
-          (!now ||
+          (redraft.has(line.lineId) ||
+            !now ||
             now.archived ||
             now.documentArchived ||
             !now.documentDraft ||
@@ -778,12 +798,12 @@ export async function reviewChargeBinding(
       };
     }),
   };
+  const coverage: BillingCoverage = {
+    ...kept,
+    termPins: usablePins(kept, current, first.evidence.tables),
+  };
   // Before any "nothing due": BATCH-251L B1.
-  const { live } = liveCoverage(coverage, current);
-  if (unaccountedLines(live, plan).length) throw versionUnknown(plan.id);
-  // EARLY-OUT-1: a rule made again under its own name with the other choice
-  // for an early hand-over would count billed time from another start.
-  if (countedFromOtherStart(live, chargesFromHandOver(plan)).length)
+  if (unaccountedLines(liveCoverage(coverage, current).live, plan).length)
     throw versionUnknown(plan.id);
   const customerId = first.evidence.customerId;
   const storedIds = new Set(stored.lines.map((line) => line.lineId));
