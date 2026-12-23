@@ -55,7 +55,6 @@ import {
   type StaffRecordAdditions,
   proposeLinkedDocument,
   type DraftingModel,
-  recordCostJournal,
   receiptLineSource,
   linkedDocumentStock,
   hasStockCostInputs,
@@ -1211,11 +1210,9 @@ export function staffFieldPreview(
         ...(target.document?.timeEntries && {
           timeEntriesAvailable: true as const,
         }),
-        // Offered while a manual journal can still name one record type.
-        ...(target.document?.stock === 'demandAndTakeWithCost' &&
-          recordCostJournal(authored) && {
-            recordCostAvailable: true as const,
-          }),
+        ...(target.document?.stock === 'demandAndTakeWithCost' && {
+          recordCostAvailable: true as const,
+        }),
         ...(target.document?.progressRateLabel && {
           progressRateAvailable: true as const,
         }),

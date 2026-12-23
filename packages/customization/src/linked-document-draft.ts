@@ -7,6 +7,7 @@ import {
   isOpenItemIssue,
   itemFlowsOf,
   bindOpenItems,
+  type OpenItemOperationBinding,
   postedDeliveryPath,
   receiptOrderFields,
   normalizeApplicationPackage,
@@ -20,6 +21,7 @@ import {
   type StaffLineColumn,
   type StaffStockPlan,
   distinctStaffReferences,
+  CREDIT_INVOICE_LINES,
   staffCreditRoleLabel,
   type StaffLineReference,
   type StaffInvoiceReceipt,
@@ -563,13 +565,9 @@ function linkedDocumentChange(
       ))
   )
     return null;
-  const journal =
-    document.recordCost === undefined ? undefined : recordCostJournal(authored);
   if (
     document.recordCost !== undefined &&
-    (document.recordCost !== true ||
-      document.stock !== 'demandAndTakeWithCost' ||
-      !journal)
+    (document.recordCost !== true || document.stock !== 'demandAndTakeWithCost')
   )
     return null;
   const rate = document.progressRateLabel;
@@ -948,7 +946,7 @@ function linkedDocumentChange(
                 inStates: [entity.replace(':entity.', ':state.') + '_open'],
               },
             }),
-          ...(journal && { costObjectLink: 'record' as const }),
+          ...(document.recordCost && { costObjectLink: 'record' as const }),
         }
       : action;
   if (planning) {
@@ -997,17 +995,7 @@ function linkedDocumentChange(
           ...change.patches,
           lifecycle,
           ...approval,
-          ...(journal
-            ? [
-                {
-                  kind: 'declareJournalCostObject',
-                  operationId: journal.operationId,
-                  scope: 'line',
-                  entityId: entity,
-                  relationId: journal.relationId,
-                },
-              ]
-            : []),
+          ...(document.recordCost ? [costObjectMember(authored, entity)] : []),
           stock,
           flow,
         ],
@@ -1059,7 +1047,7 @@ function linkedDocumentChange(
 /**
  * OWNER-REPAIR-1: the one manual journal whose lines can still name a record,
  * so a new record type can become a cost object. A journal names one record
- * type: once taken, no second type is offered.
+ * type: once taken, the next types collect costs without it.
  */
 export function recordCostJournal(authored: unknown) {
   const [journal, ...more] = journalCostObjectTargets(
@@ -1070,6 +1058,20 @@ export function recordCostJournal(authored: unknown) {
   return {
     operationId: journal.operationId,
     relationId: `${namespace}:relation.custom_${String(local)}_cost_object`,
+  };
+}
+
+/**
+ * COST-MANY-1: the member that makes a record type collect costs. The first
+ * one takes the free manual journal, exactly as before; the next has none.
+ */
+export function costObjectMember(authored: unknown, entityId: string) {
+  const journal = recordCostJournal(authored);
+  return {
+    kind: 'declareJournalCostObject',
+    ...(journal && { operationId: journal.operationId, scope: 'line' }),
+    entityId,
+    ...(journal && { relationId: journal.relationId }),
   };
 }
 
@@ -1372,6 +1374,13 @@ export function openDocument(
   creditRole?: string,
   /** MONEY-TO-BANK-1: received money posts to the bank account itself. */
   straightToBank = false,
+  /** CREDIT-PART-1: the invoice and its lines the credit takes back. */
+  credited?: {
+    readonly invoice: string;
+    readonly lines: string;
+    /** The credit's own line type. */
+    readonly from: string;
+  },
 ) {
   const lined = side === 'debit' || creditRole !== undefined;
   const id = (kind: string, local: string) =>
@@ -1435,6 +1444,24 @@ export function openDocument(
         ]
       : []),
     { kind: 'addLink', entity, label: party, target, required: true },
+    ...(credited
+      ? [
+          {
+            kind: 'addLink',
+            entity,
+            label: 'Invoice',
+            target: credited.invoice,
+            required: true,
+          },
+          {
+            kind: 'addLink',
+            entity: credited.from,
+            label: 'Invoice line',
+            target: credited.lines,
+            required: true,
+          },
+        ]
+      : []),
     {
       kind: 'declareOpenItem',
       entity,
@@ -1456,6 +1483,12 @@ export function openDocument(
             },
           }
         : { amountField: field('amount') }),
+      ...(credited && {
+        creditsLines: {
+          invoice: id('relation', 'invoice'),
+          line: id('relation', 'lines_invoice_line'),
+        },
+      }),
       states: {
         draft: id('state', 'draft'),
         open: id('state', 'open'),
@@ -1476,6 +1509,29 @@ export function openDocument(
   ];
 }
 
+/** CREDIT-PART-1: the one income account an untaxed invoice's lines go to and
+ * their line type; undefined where a line by line credit is not offered. */
+function lineCreditOf(
+  op: Extract<
+    OpenItemOperationBinding,
+    { bindingVersion: 'openItem.issue/v1' | 'openItem.issue/v2' }
+  >,
+) {
+  const { direction, lines, posting } = op.item;
+  const role = posting?.counterRole;
+  return direction === 'receivable' &&
+    lines &&
+    role?.allowedRoleIds.length === 1 &&
+    !op.tax &&
+    !role.lineRoleFieldId &&
+    !role.stockLineFieldId &&
+    !role.stockLines &&
+    !role.costObjectLink &&
+    !role.recognition
+    ? { role: role.defaultRoleId, lines: lines.entityId }
+    : undefined;
+}
+
 /** Both the document and its counterparty must be readable. Direction
  * and counterparty are taken from the bound debit, never from form data. */
 export function staffSettlementTargets(
@@ -1494,6 +1550,8 @@ export function staffSettlementTargets(
     direction: 'receivable' | 'payable';
     stock: boolean;
     recognized: boolean;
+    /** CREDIT-PART-1: what a credit of its own lines would reverse. */
+    lineCredit?: { role: string; lines: string };
   }[] = [];
   for (const op of result.binding.operations.values()) {
     if (!isOpenItemIssue(op)) continue;
@@ -1529,6 +1587,7 @@ export function staffSettlementTargets(
       stock: !!item.posting.counterRole.stockLines,
       // Its lines' revenue may still be deferred over the coming months.
       recognized: !!item.posting.counterRole.recognition,
+      ...(lineCreditOf(op) && { lineCredit: lineCreditOf(op)! }),
     });
   }
   const key = (label: string) =>
@@ -1609,6 +1668,9 @@ export function draftSettlement(
     staffCreditRoleLabel(target.direction, creditRole) === undefined
   )
     return null;
+  // CREDIT-PART-1: the invoice's own account, and never more than it billed.
+  const byLine = creditRole === CREDIT_INVOICE_LINES;
+  if (byLine && !target.lineCredit) return null;
   const outgoing = target.direction === 'payable';
   if (
     receipt.goesTo !== undefined &&
@@ -1634,8 +1696,15 @@ export function draftSettlement(
         receipt.prefix,
         'credit',
         target.direction,
-        creditRole,
+        byLine ? target.lineCredit!.role : creditRole,
         receipt.goesTo === 'bank',
+        byLine
+          ? {
+              invoice: target.target,
+              lines: target.lineCredit!.lines,
+              from: lineTableEntityId(entity),
+            }
+          : undefined,
       ),
       ...applicationDocument(
         application,
@@ -2268,7 +2337,10 @@ export function matchesLinkedDocument(
       }
       // OWNER-PURCHASE-2: a credit note and its application, rebuilt whole
       // from the bill or invoice type, the account and the names.
-      const [, credit, against, use, , target] = rest;
+      const byLine = rest[1]?.kind === 'addLink' && rest[2]?.kind === 'addLink';
+      const [, credit, against, use, , target] = byLine
+        ? [rest[0], ...rest.slice(3)]
+        : rest;
       if (
         credit?.kind === 'declareOpenItem' &&
         credit.side === 'credit' &&
@@ -2281,7 +2353,7 @@ export function matchesLinkedDocument(
             target: target.target,
             applicationLabel: use.label,
             prefix: credit.numbering.prefix,
-            creditRole: against.defaultRoleId,
+            creditRole: byLine ? CREDIT_INVOICE_LINES : against.defaultRoleId,
           }),
         );
         return (

@@ -383,7 +383,7 @@ export const DRAFTER_KINDS = {
   declareJournalCostObject: {
     input: member('declareJournalCostObject'),
     guidance:
-      'Bind a manual journal to a company-owned record type. Choose a single header or line source and its relation ID. For a new optional link use a tenant relation ID.',
+      'Let a company-owned record type collect costs, so each of its records shows its own profit and loss. Any number of record types can. A manual journal can name one of them: to bind it, choose a listed journal operationId, a single header or line scope and its relation ID (for a new optional link a tenant relation ID). For every other type, or when no journal is listed, send kind and entityId alone.',
   },
   declareOpenItemPosting: {
     input: OpenItemPostingChoiceSchema,
@@ -575,7 +575,7 @@ export const DRAFTER_KINDS = {
   saveStaffRole: {
     input: member('saveStaffRole'),
     guidance:
-      'A company staff role made of listed application permission IDs (role.applicationPermissions), with a lower-case hyphenated roleKey and a label. A new roleKey adds a role; the roleKey of an existing role made of selected permissions replaces its selection. Only permissions the author holds are accepted, never staff management or all permissions. Nobody holds the role until an owner assigns it. Needs its own draft.',
+      'A company staff role made of listed application permission IDs (role.applicationPermissions), with a lower-case hyphenated roleKey and a label. A new roleKey adds a role; the roleKey of an existing role made of selected permissions replaces its selection. Only permissions the author holds are accepted, never staff management or all permissions. Set role.sharedNames to true only when the person asks that the role sees the names of items, contacts, locations, tax codes or price lists, which every company shares: it shows the name, code or number and unit of the shared types whose read permission the role also lists (contacts then include the customers of every company), and never credit limits, costs, prices, addresses, phone numbers or notes; record types the owner built, and their line tables, stay hidden, so never set it for those; leave it out otherwise, and keep it when changing a role that has it. Nobody holds the role until an owner assigns it. Needs its own draft.',
   },
   saveWorkflow: {
     input: WorkflowDraftSchema,
@@ -1274,11 +1274,11 @@ export const CHANGE_SET_SELECTIONS = {
           ])
           .meta({
             description:
-              'The account the credit goes against: expense or other_expense for a payable document, revenue or discounts_given for a receivable one',
+              'The account the credit goes against: expense or other_expense for a payable document, revenue or discounts_given for a receivable one, or credit.invoice_lines to take back chosen lines of one untaxed customer invoice on its own account',
           }),
       }),
     guidance:
-      'To record what a supplier or customer agreed to take off an open bill or invoice, draft {kind: "changeSet", selection: {kind: "creditNote", target, label, prefix, applicationLabel, creditRole}} with no patches: target is a listed bill or invoice record type ID (an invoice type whose revenue is recognized over months is never listed: report unsupported for it), label and prefix name the credit type and its number prefix, applicationLabel the type that applies a credit to the document, creditRole the account the credit goes against, which the author must have named (ask when the request does not say). A credit moves no stock and no money, changes no stock cost and calculates no tax. Nothing is posted by drafting it.',
+      'To record what a supplier or customer agreed to take off an open bill or invoice, draft {kind: "changeSet", selection: {kind: "creditNote", target, label, prefix, applicationLabel, creditRole}} with no patches: target is a listed bill or invoice record type ID (an invoice type whose revenue is recognized over months is never listed: report unsupported for it), label and prefix name the credit type and its number prefix, applicationLabel the type that applies a credit to the document, creditRole the account the credit goes against, which the author must have named (ask when the request does not say). For a credit that takes back chosen lines or part of an issued customer invoice, creditRole is northstar.openitem:credit.invoice_lines: each line then names the invoice line, never above what was billed less earlier credits; report unsupported when that invoice has sales tax. A credit moves no stock and no money, changes no stock cost and calculates no tax. Nothing is posted by drafting it.',
   },
   /**
    * BUILDER-EXISTING-1: the Customize form "Add to <record type>"

@@ -213,7 +213,10 @@ import { workflowAuthoringRules } from './workflow-compile.js';
 import { logicBlockCheckIssues, type LogicBlockCheck } from './logic-block.js';
 import { LogicBlockReleaseRefusal } from './logic-block-runtime.js';
 import type { LogicBlockDefinition } from '@north-star/canonical-model';
-import { LogicBlockDefinitionSchema } from '@north-star/canonical-model';
+import {
+  LogicBlockDefinitionSchema,
+  SHARED_NAMES_PERMISSION_ID,
+} from '@north-star/canonical-model';
 import {
   changedLogicBlockIssues,
   logicBlockUseIssues,
@@ -861,6 +864,8 @@ async function undelegablePermission(
   client: pg.PoolClient,
   actor: TrustedRequestContext,
   permissionIds: readonly string[],
+  /** SHARED-NAMES-1: the role sees shared names (0240's author rule). */
+  sharedNames = false,
 ): Promise<string | null> {
   const { rows } = await client.query<{ permission_id: string | null }>(
     `WITH held AS (
@@ -869,7 +874,11 @@ async function undelegablePermission(
          JOIN platform.current_policy_roles r USING (tenant_id, environment_id, role_id)
          JOIN platform.current_policy_permission_grants g USING (tenant_id, environment_id, role_id)
         WHERE (m.tenant_id, m.environment_id, m.principal_id) = ($1, $2, $3)
-          AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL),
+          AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
+          AND (NOT $5::boolean OR m.legal_entity_id IS NULL OR EXISTS (
+            SELECT FROM platform.current_policy_permission_grants mark
+             WHERE (mark.tenant_id, mark.environment_id, mark.role_id) = (r.tenant_id, r.environment_id, r.role_id)
+               AND mark.permission_id = $6 AND mark.revoked_at IS NULL))),
      scope AS (
        SELECT NULL::uuid AS company
        UNION SELECT legal_entity_id FROM held WHERE legal_entity_id IS NOT NULL),
@@ -883,7 +892,14 @@ async function undelegablePermission(
               SELECT FROM missing WHERE missing.company IS NOT DISTINCT FROM scope.company))
        THEN NULL
        ELSE (SELECT min(permission_id COLLATE "C") FROM missing WHERE company IS NULL) END AS permission_id`,
-    [actor.tenantId, actor.environmentId, actor.principalId, permissionIds],
+    [
+      actor.tenantId,
+      actor.environmentId,
+      actor.principalId,
+      permissionIds,
+      sharedNames,
+      SHARED_NAMES_PERMISSION_ID,
+    ],
   );
   return rows[0]?.permission_id ?? null;
 }
@@ -3458,6 +3474,7 @@ export class PostgresCustomizationService {
               client,
               context,
               change.role.applicationPermissions,
+              change.role.sharedNames === true,
             );
             if (missing !== null) throw roleNotDelegable(missing);
           }

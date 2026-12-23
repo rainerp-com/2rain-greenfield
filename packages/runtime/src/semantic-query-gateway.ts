@@ -57,6 +57,7 @@ import {
   WORK_LOG_READ_CAPABILITY,
   QueryReadModelSchema,
   type QueryReadModel,
+  sharedNameFieldIds,
 } from '../../canonical-model/src/index.js';
 import {
   FieldTypeSchema,
@@ -86,6 +87,7 @@ import {
 
 import type { TrustedRequestContext } from './request-context.js';
 import {
+  type CurrentPolicyDecision,
   REQUEST_RUNTIME_PROJECTION_FAMILIES,
   LegalEntityReadScopePolicyDeniedError,
   assertRequestRuntimeView,
@@ -157,6 +159,11 @@ export interface SemanticQueryRequestEnvelope {
 }
 
 export interface SemanticRecordDto {
+  /**
+   * SHARED-NAMES-1: only the name and what identifies the record are here.
+   * Every other field the query names is absent, not empty.
+   */
+  readonly namesOnly?: true;
   /**
    * LABOUR-COST-2: labour (not posted) from clocked time valued at the pay
    * rates in force. Present only on a cost-object record whose type has pay
@@ -395,6 +402,13 @@ export type RegisteredSemanticQueryDefinition =
 
 export interface SemanticQueryExecutionContext {
   readonly legalEntityReadScope?: LegalEntityReadScope;
+  /**
+   * SHARED-NAMES-1: the caller shows records and can show one whose name is
+   * all the person may see. Absent, a names-only reader is refused as anyone
+   * without the read is: a caller that takes an answer as proof that the
+   * record may be read (files, history, totals, a document) never gets one.
+   */
+  readonly acceptNamesOnly?: true;
 }
 
 export interface SemanticQueryExecutionRequest {
@@ -624,6 +638,11 @@ export class SemanticQueryGateway {
     legalEntityId: string | null,
     /** `label`: the name a list joins to its rows, decided as that join is. */
     read: 'label' | 'query' = 'query',
+    /**
+     * SHARED-NAMES-1: the only fields the caller will show. When they are all
+     * part of a shared name, a person who may see names is eligible.
+     */
+    fieldIds?: readonly string[],
   ): Promise<'eligible' | 'ineligible'> {
     assertRequestRuntimeView(view);
     const definition = registeredSemanticQueryFromPinnedView(view, queryId);
@@ -653,9 +672,47 @@ export class SemanticQueryGateway {
           schemaVersion: QUERY_POLICY_INPUT_VERSION,
         }),
       );
-      if (decision.decision !== 'ALLOW') return 'ineligible';
+      if (
+        decision.decision !== 'ALLOW' &&
+        !(
+          fieldIds &&
+          permissionId === definition.permissionId &&
+          showsNamesOnly(decision, definition, fieldIds)
+        )
+      )
+        return 'ineligible';
     }
     return 'eligible';
+  }
+
+  /**
+   * SHARED-NAMES-1: whether the person sees only the names of this list or
+   * record, and which of its fields those are; null when they may read it
+   * whole or not at all. Advisory, like `previewEligibility`: nothing is read
+   * and no denial is recorded. A page asks it to know what to leave out.
+   */
+  async previewNamesOnly(
+    view: IssuedRequestRuntimeView,
+    queryId: string,
+  ): Promise<ReadonlySet<string> | null> {
+    assertRequestRuntimeView(view);
+    const definition = registeredSemanticQueryFromPinnedView(view, queryId);
+    if (!definition || definition.lifecycle !== 'active') return null;
+    const names = sharedNamesOf(definition);
+    if (names.size === 0) return null;
+    const decision = await authorizeCurrentPolicy(
+      this.currentPolicy,
+      view,
+      definition.permissionId,
+      Object.freeze({
+        arguments: Object.freeze({}),
+        kind: 'registeredSemanticQueryPolicyInput',
+        queryId,
+        requestId: view.requestId,
+        schemaVersion: QUERY_POLICY_INPUT_VERSION,
+      }),
+    );
+    return showsNamesOnly(decision, definition, []) ? names : null;
   }
 
   async invoke(
@@ -1440,13 +1497,14 @@ export class SemanticQueryGateway {
       throw new SemanticQueryPolicyDeniedError(request.queryId, view);
     }
 
-    const definition = registeredSemanticQueryFromPinnedView(
+    const registered = registeredSemanticQueryFromPinnedView(
       view,
       request.queryId,
     );
-    if (!definition || !this.executor) {
+    if (!registered || !this.executor) {
       throw new NoSuchRegisteredQueryError(request.queryId, view);
     }
+    let definition: RegisteredSemanticQueryDefinition = registered;
     if (
       (expectedResult === 'aggregate') !==
       (definition.queryType === 'aggregate')
@@ -1475,7 +1533,16 @@ export class SemanticQueryGateway {
         schemaVersion: QUERY_POLICY_INPUT_VERSION,
       }),
     );
-    if (queryDecision.decision === 'DENY') {
+    // SHARED-NAMES-1: a person who may see only the shared name is answered
+    // from a definition that holds nothing else, so a hidden field cannot be
+    // read, searched, sorted or narrowed by anywhere below. `namesOnly` hides
+    // it once more on the way out.
+    const namesOnly =
+      executionContext.acceptNamesOnly === true &&
+      executionContext.legalEntityReadScope === undefined &&
+      showsNamesOnly(queryDecision, definition, []) &&
+      asksForNamesOnly(definition, request.arguments);
+    if (queryDecision.decision === 'DENY' && !namesOnly) {
       await this.#recordDenied(
         view,
         request.queryId,
@@ -1484,6 +1551,7 @@ export class SemanticQueryGateway {
       if (progress) return unavailableProgressResult(request.queryId);
       throw new SemanticQueryPolicyDeniedError(request.queryId, view);
     }
+    if (namesOnly) definition = namesOnlyDefinition(definition);
     // The operand is part of the REQUEST contract, so it is validated before
     // any branch that can return an `unsupported` envelope. Issuance stays
     // below, next to execution. Validating late let a retired or
@@ -2016,6 +2084,8 @@ export class SemanticQueryGateway {
     } else {
       assertAggregateResultEnvelope(result);
     }
+    if (namesOnly && result.kind === 'semanticQueryResult')
+      return namesOnlyResult(result, sharedNamesOf(definition));
     if (
       result.kind === 'semanticQueryResult' &&
       queryDecision.companyListLegalEntityIds !== undefined
@@ -2366,6 +2436,149 @@ async function authorizeRollups(
   return Object.freeze({
     authorized: Object.freeze(authorized),
     withheld: Object.freeze(withheld),
+  });
+}
+
+/** The fields of a query that are the shared name of its type; often none. */
+function sharedNamesOf(
+  definition: RegisteredSemanticQueryDefinition,
+): ReadonlySet<string> {
+  if (
+    definition.queryType === 'aggregate' ||
+    definition.legalEntityScope !== undefined ||
+    definition.readModel !== undefined ||
+    definition.tier !== 'q0' ||
+    definition.lifecycle !== 'active' ||
+    // A list its author narrowed by a field would tell that field's value by
+    // which records it holds.
+    inspectPredicateForExecution(definition.filter).outcome !== 'accepted'
+  )
+    return new Set();
+  const names = sharedNameFieldIds(definition.sourceEntityId);
+  return new Set(
+    definition.selections
+      .map((selection) => selection.fieldId)
+      .filter((fieldId) => names.has(fieldId)),
+  );
+}
+
+/**
+ * SHARED-NAMES-1: whether a refusal still lets `fieldIds` be shown, because
+ * each is part of the shared name. The policy says that the person may see
+ * names; this says what a name is.
+ */
+function showsNamesOnly(
+  decision: CurrentPolicyDecision,
+  definition: RegisteredSemanticQueryDefinition,
+  fieldIds: readonly string[],
+): boolean {
+  if (decision.decision !== 'DENY' || decision.namesOnly !== true) return false;
+  const names = sharedNamesOf(definition);
+  return names.size > 0 && fieldIds.every((fieldId) => names.has(fieldId));
+}
+
+/**
+ * The list settings that read nothing but the listed record's own shown
+ * fields. Any other one (a linked record, a parent, a figure, a sum, a count,
+ * a viewer's own rows) would tell something that is hidden.
+ */
+const NAMES_ONLY_LIST_KEYS: ReadonlySet<string> = new Set([
+  'cursor',
+  'fieldFilters',
+  'matchMode',
+  'outputMode',
+  'pageOffset',
+  'pageSize',
+  'relationLabels',
+  'schemaVersion',
+  'search',
+  'searchChildren',
+  'sort',
+]);
+
+/** Whether a request asks for nothing but the records' shown fields. */
+function asksForNamesOnly(
+  definition: RegisteredSemanticQueryDefinition,
+  argumentsValue: ImmutableJsonValue,
+): boolean {
+  if (!isRecord(argumentsValue)) return false;
+  const allowed =
+    definition.queryType === 'get'
+      ? ['recordId', 'includeArchived']
+      : definition.queryType === 'list'
+        ? ['list', 'includeArchived', 'limit', 'afterRecordId']
+        : ['text', 'matchMode', 'limit', 'includeArchived'];
+  if (Object.keys(argumentsValue).some((key) => !allowed.includes(key)))
+    return false;
+  const list = argumentsValue.list;
+  return (
+    list === undefined ||
+    (isRecord(list) &&
+      Object.keys(list).every((key) => NAMES_ONLY_LIST_KEYS.has(key)) &&
+      Array.isArray(list.relationLabels) &&
+      list.relationLabels.length === 0)
+  );
+}
+
+/** The definition with the shared name as the only thing it can answer. */
+function namesOnlyDefinition(
+  definition: RegisteredSemanticQueryDefinition,
+): RegisteredQueryDefinition {
+  if (definition.queryType === 'aggregate')
+    throw new MalformedPinnedQueryCatalogError('a total has no name');
+  const names = sharedNamesOf(definition);
+  // Named one by one: a total, a sum or anything added later is not carried.
+  return Object.freeze({
+    filter: definition.filter,
+    ...(definition.infrastructure && {
+      infrastructure: definition.infrastructure,
+    }),
+    lifecycle: definition.lifecycle,
+    maximumResultCount: definition.maximumResultCount,
+    permissionId: definition.permissionId,
+    queryId: definition.queryId,
+    queryType: definition.queryType,
+    ...(definition.resolveMatchKeys && {
+      resolveMatchKeys: Object.freeze(
+        definition.resolveMatchKeys.filter((key) => names.has(key.fieldId)),
+      ),
+    }),
+    selections: Object.freeze(
+      definition.selections.filter((selection) => names.has(selection.fieldId)),
+    ),
+    sourceEntityId: definition.sourceEntityId,
+    tier: definition.tier,
+  });
+}
+
+/** The answer, rebuilt from the shown fields alone, whatever was returned. */
+function namesOnlyResult(
+  result: SemanticQueryResultEnvelope,
+  names: ReadonlySet<string>,
+): SemanticQueryResultEnvelope {
+  const shown = <T>(values: Readonly<Record<string, T>>) =>
+    Object.freeze(
+      Object.fromEntries(
+        Object.entries(values).filter(([fieldId]) => names.has(fieldId)),
+      ),
+    );
+  return Object.freeze({
+    ...result,
+    records: Object.freeze(
+      result.records.map((record) =>
+        Object.freeze({
+          archived: record.archived,
+          entityId: record.entityId,
+          namesOnly: true as const,
+          recordId: record.recordId,
+          revision: record.revision,
+          values: shown(record.values),
+          ...(record.displayValues
+            ? { displayValues: shown(record.displayValues) }
+            : {}),
+        }),
+      ),
+    ),
   });
 }
 
@@ -2762,7 +2975,10 @@ async function authorizeSharedListProjection(
         schemaVersion: QUERY_POLICY_INPUT_VERSION,
       }),
     );
-    if (decision.decision === 'DENY') {
+    if (
+      decision.decision === 'DENY' &&
+      !showsNamesOnly(decision, targetDefinition, [relation.fieldId])
+    ) {
       await recordDenied(targetDefinition.queryId, decision.policyVersion);
       throw new SemanticQueryPolicyDeniedError(targetDefinition.queryId, view);
     }
@@ -2818,7 +3034,10 @@ async function authorizeSharedListProjection(
         schemaVersion: QUERY_POLICY_INPUT_VERSION,
       }),
     );
-    if (decision.decision === 'DENY') {
+    if (
+      decision.decision === 'DENY' &&
+      !showsNamesOnly(decision, targetDefinition, [reference.fieldId])
+    ) {
       await recordDenied(targetDefinition.queryId, decision.policyVersion);
       throw new SemanticQueryPolicyDeniedError(targetDefinition.queryId, view);
     }
@@ -2935,7 +3154,10 @@ async function authorizeSharedListProjection(
         schemaVersion: QUERY_POLICY_INPUT_VERSION,
       }),
     );
-    if (decision.decision === 'DENY') {
+    if (
+      decision.decision === 'DENY' &&
+      !showsNamesOnly(decision, childDefinition, [child.fieldId])
+    ) {
       await recordDenied(childDefinition.queryId, decision.policyVersion);
       throw new SemanticQueryPolicyDeniedError(childDefinition.queryId, view);
     }

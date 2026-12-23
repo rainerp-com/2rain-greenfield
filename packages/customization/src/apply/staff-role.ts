@@ -195,10 +195,12 @@ export function saveStaffRole(
       compareCodeUnits,
     ),
     manageStaff: false,
+    ...(role.sharedNames ? { sharedNames: true } : {}),
   };
   if (
     existing &&
     existing.label === next.label &&
+    (existing.sharedNames === true) === (role.sharedNames === true) &&
     JSON.stringify(existing.applicationPermissions) ===
       JSON.stringify(next.applicationPermissions)
   )

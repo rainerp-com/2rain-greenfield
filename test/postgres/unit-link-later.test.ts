@@ -24,6 +24,7 @@ import {
   type CustomizationPatch,
   type CustomizationTargets,
 } from '../../packages/customization/src/index.js';
+import { bookedStockRead } from '../../packages/postgres-provider/src/booked-stock-read.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, NS, withAgentWorlds } from '../agent/agent-world.js';
 import { openingStock } from '../agent/arrange.js';
@@ -286,10 +287,45 @@ test('a type in use, whose links may be empty, is linked to stock on the Customi
         });
         await unmoved();
       };
+      // BOOKED-STOCK-1: a booked unit with an empty link holds no stock, is
+      // named beside the table, and never takes the table away.
+      const other = await u.confirmedVisit(filled);
+      const booked = async (item: string | null) => {
+        const stock = await world.runtime.entry.run(
+          { headers: { cookie: 'northstar-demo-actor=manager' } },
+          (view) =>
+            bookedStockRead(world.runtime.queryGateway)(view, COMPANY, item),
+        );
+        assert.ok(stock?.status === 'ready', JSON.stringify(stock));
+        return [
+          ...stock.rows.map((r) => [
+            r.onHand,
+            r.booked,
+            r.reserved,
+            r.free,
+            r.units.map((unit) => unit.name),
+          ]),
+          stock.uncounted,
+        ];
+      };
+      const one = ['3', '1', '0', '2', ['Filled in later']];
+      const loose = { count: 1, names: ['Never filled in'] };
+      assert.deepEqual(await booked(null), [one, loose]);
+      assert.deepEqual(await booked(u.item), [one, { count: 0, names: [] }]);
       await refusedAs('booking.stockItemEmpty');
       await setLink(empty, 'stock_item', u.item);
+      assert.deepEqual(await booked(u.item), [one, loose]);
       await refusedAs('booking.stockLocationEmpty');
       await setLink(empty, 'available_at', from);
+      assert.deepEqual(await booked(null), [
+        ['3', '2', '0', '1', ['Filled in later', 'Never filled in']],
+        { count: 0, names: [] },
+      ]);
+      await other.press('cancel', {
+        bookingId: other.bookingId,
+        bookingRevision: other.revision,
+        reason: 'released',
+      });
       await refusedAs('booking.stockOutLocationEmpty');
       await setLink(empty, 'out_at', out);
 

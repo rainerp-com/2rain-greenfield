@@ -97,6 +97,13 @@ test('a repair job is billed for its lines and its clocked time, and paid', asyn
         new RegExp(`${invoice.number} · CAD 165\\.00`, 'u'),
         'the job does not count the time it was billed for',
       );
+      // BATCH-256: CAD 120.00 of it is time, so the page may not say that time
+      // is left out: only its cost is, which stands under Labour.
+      assert.match(
+        await o.text(),
+        /Invoiced less cost: CAD 165\.00\. Drafts are not in it, and neither is the cost of recorded time, which is not posted\. Recorded time that was invoiced is in it\./u,
+        'the job does not say that only the cost of its time is left out',
+      );
       await money(o, 'Customer payments', {
         name: 'Transfer 1',
         customer: 'Customer A',

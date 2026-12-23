@@ -13,7 +13,7 @@ import { isTenantId } from './apply/shared.js';
 import {
   matchesPostedChange,
   receiptChoice,
-  recordCostJournal,
+  costObjectMember,
   timeMembers,
   withInvoiceReceipt,
   withLineInvoice,
@@ -154,23 +154,7 @@ function costMembers(authored: unknown, entityId: string): unknown[] | string {
   if (!members.length) return [];
   const objects = rows(authored, 'costObjects');
   if (objects.some((c) => c.entityId === entityId)) return members;
-  const journal = recordCostJournal(authored);
-  if (!journal) {
-    const other = rows(authored, 'entities').find((e) =>
-      objects.some((c) => c.entityId === e.entityId),
-    );
-    return `${other ? `${String(other.label)} already collects` : 'Another record type already collects'} costs. Only one record type can.`;
-  }
-  return [
-    {
-      kind: 'declareJournalCostObject',
-      operationId: journal.operationId,
-      scope: 'line',
-      entityId,
-      relationId: journal.relationId,
-    },
-    ...members,
-  ];
+  return [costObjectMember(authored, entityId), ...members];
 }
 
 /**
@@ -180,9 +164,10 @@ function costMembers(authored: unknown, entityId: string): unknown[] | string {
  */
 const changesStorage = (patches: readonly unknown[]) =>
   patches.some((m) =>
-    ['addRecordType', 'declareJournalCostObject'].includes(
-      String((m as Row).kind),
-    ),
+    (m as Row).kind === 'declareJournalCostObject'
+      ? // Only a journal's new link is stored.
+        (m as Row).relationId !== undefined
+      : (m as Row).kind === 'addRecordType',
   );
 const ALONE =
   'It changes no storage, and such a change cannot be sent for review by itself yet.';

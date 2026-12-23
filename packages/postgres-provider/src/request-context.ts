@@ -183,6 +183,15 @@ function beginStatement(run: unknown): string {
     : 'BEGIN';
 }
 
+export interface WriterAttemptLimits {
+  readonly statementMs: number;
+  readonly totalMs: number;
+}
+const IMPORT_ATTEMPT_LIMITS: WriterAttemptLimits = {
+  statementMs: 1000,
+  totalMs: 5000,
+};
+
 /** The host chooses the outcome before the first statement. Mark the attempt
  * before giving the callback its connection, outside every child savepoint. */
 export function withTrustedWriterAttempt<T>(
@@ -191,6 +200,7 @@ export function withTrustedWriterAttempt<T>(
   mode: 'commit' | 'rehearsal',
   attemptId: string,
   run: (client: PoolClient) => Promise<T>,
+  limits: WriterAttemptLimits = IMPORT_ATTEMPT_LIMITS,
 ): Promise<T> {
   assertTrustedRequestContext(context);
   return withoutReadSnapshot(() =>
@@ -199,7 +209,8 @@ export function withTrustedWriterAttempt<T>(
       context,
       async (client) => {
         await client.query(
-          "SELECT set_config('lock_timeout','1s',true),set_config('statement_timeout','1s',true)",
+          "SELECT set_config('lock_timeout',$1,true),set_config('statement_timeout',$1,true)",
+          [String(limits.statementMs)],
         );
         await client.query(
           'SELECT platform.begin_record_writer_attempt($1,$2)',
@@ -209,7 +220,7 @@ export function withTrustedWriterAttempt<T>(
       },
       undefined,
       undefined,
-      { writerMode: mode },
+      { writerMode: mode, writerMs: limits.totalMs },
     ),
   );
 }
@@ -223,10 +234,12 @@ async function runTrustedTransaction<T>(
   {
     role = 'north_star_runtime',
     writerMode,
+    writerMs = IMPORT_ATTEMPT_LIMITS.totalMs,
     readCommitted,
   }: {
     role?: string;
     writerMode?: 'commit' | 'rehearsal';
+    writerMs?: number;
     readCommitted?: boolean;
   } = {},
 ): Promise<T> {
@@ -251,7 +264,7 @@ async function runTrustedTransaction<T>(
           expired = true;
           client.release(true);
         },
-        Math.min(5000, remainingMilliseconds?.() ?? 5000),
+        Math.min(writerMs, remainingMilliseconds?.() ?? writerMs),
       );
     }
     await client.query(

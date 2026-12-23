@@ -3,6 +3,10 @@ import {
   type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
 import { compareCodeUnits } from '../../canonical-model/src/diagnostics.js';
+import {
+  sharedNamesOpens,
+  sharedReadsWithoutNames,
+} from './shared-name-words.js';
 import { clockPermissionWords } from './time-clock.js';
 
 /**
@@ -154,6 +158,8 @@ export function proposeStaffRole(
 export interface StaffRoleRequest {
   readonly label: string;
   readonly permissionIds: readonly string[];
+  /** SHARED-NAMES-1: sees the names every company shares; off unless true. */
+  readonly sharedNames?: boolean;
 }
 
 export interface StaffRolePermissionChoice {
@@ -165,12 +171,19 @@ export interface StaffRoleTerms {
   readonly roleKey: string;
   readonly label: string;
   readonly permissions: readonly StaffRolePermissionChoice[];
+  /**
+   * SHARED-NAMES-1: what the mark opens, in words; or, when the role is not
+   * marked and names shared reads, that those have no effect.
+   */
+  readonly sharedNames?: { readonly on: boolean; readonly sentence: string };
   /** Present when the name selects an existing role: what changes. */
   readonly revises?: {
     /** The existing role's current name: this changes that role. */
     readonly priorLabel: string;
     readonly added: readonly StaffRolePermissionChoice[];
     readonly removed: readonly StaffRolePermissionChoice[];
+    /** SHARED-NAMES-1: the mark, when this change gives or takes it. */
+    readonly sharedNames?: 'added' | 'removed';
   };
 }
 
@@ -183,6 +196,7 @@ export type StaffRoleComposition =
           readonly roleKey: string;
           readonly label: string;
           readonly applicationPermissions: readonly string[];
+          readonly sharedNames?: true;
         };
       };
       readonly terms: StaffRoleTerms;
@@ -360,11 +374,17 @@ export function composeStaffRole(
   const words = permissionWords(definition);
   const choice = (id: string) =>
     Object.freeze({ permissionId: id, label: words.get(id) ?? id });
+  const sharedNames = request.sharedNames === true;
+  const without = sharedNames
+    ? null
+    : sharedReadsWithoutNames(definition, applicationPermissions);
   let revises: StaffRoleTerms['revises'];
   if (prior && Array.isArray(prior.applicationPermissions)) {
     const before = prior.applicationPermissions as readonly string[];
+    const saw = prior.sharedNames === true;
     if (
       prior.label === label &&
+      saw === sharedNames &&
       JSON.stringify(before) === JSON.stringify(applicationPermissions)
     )
       return no({ reason: 'role.unchanged' });
@@ -374,6 +394,9 @@ export function composeStaffRole(
         .filter((id) => !before.includes(id))
         .map(choice),
       removed: before.filter((id) => !seen.has(id)).map(choice),
+      ...(saw !== sharedNames && {
+        sharedNames: sharedNames ? ('added' as const) : ('removed' as const),
+      }),
     });
   }
   return Object.freeze({
@@ -384,12 +407,21 @@ export function composeStaffRole(
         roleKey,
         label,
         applicationPermissions: Object.freeze(applicationPermissions),
+        ...(sharedNames && { sharedNames: true as const }),
       }),
     }),
     terms: Object.freeze({
       roleKey,
       label,
       permissions: Object.freeze(applicationPermissions.map(choice)),
+      ...(sharedNames
+        ? {
+            sharedNames: {
+              on: true,
+              sentence: sharedNamesOpens(definition, applicationPermissions),
+            },
+          }
+        : without && { sharedNames: { on: false, sentence: without } }),
       ...(revises && { revises }),
     }),
   });
