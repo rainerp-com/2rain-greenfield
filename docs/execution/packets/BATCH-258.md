@@ -31,6 +31,7 @@ Branch `packet/BATCH-258` from `origin/packet/BATCH-257` `e6a60db35`, merged aga
 ## Found at the join
 - **A saved credit for goods sent back could not have been sent for review.** The merged reader took every credit with two links for a credit of invoice lines. It now goes by what the credit declares (SUPPLIER-CREDIT-1's own unit test showed it).
 - Two unit tests that were red on batch 257 itself (`posted-freeze`, `surface-composition`) were reported from here and are cured there.
+- `billing-terms-compiler` is red on batch 257 too: LOT-SERIAL-2's number inputs raise the shipped pages' reader to 154, above the billing readers it measures. It now measures the same pages without them, with LOT-SERIAL-2's own helper; every line it checks stays. `packet/BATCH-257` needs the same six lines if its full run shows it.
 - Two older controls no longer named one place after BILL-AT-CAP-1: `bm1-other-binding-not-drafted` and `tio-rental-billed-from-agreed-start` follow the code.
 
 ## Left
