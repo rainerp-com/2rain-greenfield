@@ -1,0 +1,55 @@
+# BATCH-257 — six finished pieces joined onto batch 256
+
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+CI tier: pending full
+Branch `packet/BATCH-257` from `packet/BATCH-256`, merged up to its final `38bb5b898`, then main `652cfb2aa`. Integrator lane: no new feature. Critical: migrations 0243 to 0247. Nobody is given a permission, role or grant by the join. Stops: none. The list is closed at these six.
+
+## Merges, each its own commit, in this order
+1. MARK-SENT-1 `7c28e357c`. 2. CUSTOMIZE-OPEN-1 `3427c2ccb`. 3. LOT-SERIAL-2 `4bec97b73` (with LOT-SERIAL-1 and STOCK-DIMENSIONS-1). 4. SCHED-3A `667226636`. 5. RETURN-PART-2 `f34d78a23`. 6. GENERATE-POOL-1 `6279a2353`.
+
+## Numbers
+- **Migrations, 247 in all, each number once.** 0243 `open_item_sends` (was 0237), 0244 `stock_tracking_switch` (0237), 0245 `standing_authority` (0237), 0246 `document_stock_return_place` (0237), 0247 `part_return_rollback` (0238).
+- **Bodies compared with the last live one.** 0243, 0244 and 0247 bring only new functions. 0245 restates `ai_attribution_guard` (0156), `move_approval_is_person` (0222) and `stock_tracking_owner` (0244); 0246 restates `stock_return_within_issue` and `inventory_part_return_matches` (0231). No clause is lost.
+- **Readers, each once.** DOCUMENT_SENDING_OPERATION_READER 153, STOCK_NUMBERS_SURFACE_READER 154, STOCK_NUMBER_OPERATION_READER 155, LINE_STOCK_RETURN_CHOICE_OPERATION_READER 156. Next free 157.
+- Tenant tables 321. The shipped release was compiled again (root `94a477436a8c`); the lineage keeps every release of main. Both schema snapshots are generated on 247 migrations in the test image's order (batch 256's own tree gives back its committed file byte for byte).
+- **Shards.** 252 document-sends, -carried, customize-ready-to-draft, standing-authority, -run; 253 stock-tracking-units, -history; 254 put-back-rollback-used, -later; 255 put-back-numbered, -upgrade, -owed; 256 staff-part-returns, -new, owner-clicks-put-back; 257 approve-together, pool-of-one, generate-pool. Others of the six fill older shards. The longest of all is 946 s. Next free 258.
+
+## Binding notes, answered
+- **MARK-SENT-1.** "To whom" is asked in one reader, so page, list, export, confirmation and assistant all withhold it from whoever sees "not shown to you" for the customer; taking such a send back is refused in words. Tests, also with a person who has a staff name; two controls. The record says that without a posting rule only the year is checked.
+- **CUSTOMIZE-OPEN-1.** All five: over 32 live changes the head start is skipped (test at 33); a failed one is not tried again for that release and logged once, without data; `customize-ready-to-draft` runs the service with a go-live in the middle; the comment is back; the record names the first opening after a restart. The one-type path keeps `partReturns` (test).
+- **LOT-SERIAL-2.** Hand over names only orders that hold that number; a lot on Take without a quantity is refused when its figures cannot be read; the trailing space, the two counts and the list of kernel places are corrected. `tracking-number-not-canonical` declares its second kill. BOOKED-NUMBER-1 is not built.
+- **SCHED-3A.** The guard also covers `recorded_by` of both send tables and `principal_id` of the tracking switch. The column test now looks for `recorded_by` and `principal_id` too and turns red when one is missing; 41 columns that are no person's yes stand in a closed list there.
+- **RETURN-PART-2.** Both rules of `record-additions.ts` are kept. Each serial or lot has its own label and box (test: S1 to S5 out, S3 back). The rollback guard also asks about the release being ENTERED (test: `put-back-rollback-again`). CREDIT-PART-1's words stay true as they are.
+- **GENERATE-POOL-1.** An AI employee's Generate and a standing authority's decision read on the held connection (`current-policy.ts`), each with `onPoolOfOne`; so do marking as sent and its undo, and a numbered receipt and shipment. `lockedConnectionAsPool` is kept; two sentences of its record are corrected. `gp1-wait-without-end`: the next test truly depends on the wait (its last assertion), so it is a second kill, and the test now ends by itself.
+- **Chores.** "PostgreSQL sales workflows" is two jobs, `postgres-sales-tasks` beside it, each test once, the limit untouched. The four places CodeQL named are cured.
+- Credit notes that credit a line and can be marked as sent bind with both (unit test). Pins of the shipped application moved with the joins; each cause was read first.
+
+## For the orchestrator
+- Person columns listed as not guarded, to look at once: `time_entry_heads.principal_id`, `dated_factors.recorded_by`, `document_tolerances.principal_id`. `authored_by` of `customization_patches` is outside the test's pattern.
+- Not built: a line sent as two serials, one put back and the line credited in part, in ONE journey (each half has its own test). SHARED-LINK-FK-1 (RETURN-PART-2, "Found on the way") needs a ruling.
+
+## Gates (sandbox PostgreSQL 16, Node 22.22.2, the machine's Chromium)
+- **The lane's machine stopped before it wrote down its last gates**, so none of its counts are claimed here. GitHub's full run on this branch's pull request is the evidence.
+- Run by the orchestrator on `2b01aa200` (this tree with main `652cfb2aa` merged): production build 0 errors; `regen-shared --check` current; `git diff --check` empty; `repository-hygiene` and `pilot-identity-boundary` 14 of 14.
+
+## Controls for GitHub
+- **Run here, red and restored:** not reported by the lane; all 110 new or changed ones run on GitHub.
+- **New with the join, 10** (`BATCH-257.expected-red.json`): addressee-told-without-the-name, shared-customer-asked-in-one-company, other-numbers-orders-named, lot-without-quantity-taken-as-one, send-recorded-by-a-robot, tracking-yes-by-a-robot, serials-look-alike, part-return-guard-asks-only-the-left-one, employee-decides-elsewhere, run-decides-elsewhere (each `batch-257-…`).
+- **Every entry of these files:** MARK-SENT-1 (8), CUSTOMIZE-OPEN-1 (3, and `builder-refuses-closed-type`), LOT-SERIAL-1 (16), LOT-SERIAL-2 (14), STOCK-DIMENSIONS-1 (1), SCHED-3A (25), RETURN-PART-2 (10), GENERATE-POOL-1 (5, and `hs2-wait-for-itself`).
+- **Re-pointed older ones, 18:** b249g-ai-employee-decisions-stay-live, bom-6a-screens-unchanged, return-part-over-issued, return-part-race, return-part-slip-line, x9-valued-unique, stock-reducers-observe-live-reservations, correction-validates-resulting-reservation-backing, count-repeats-an-item, stock-count-review-accepts-duplicates; and eight of AI-EMPLOYEE-S1 now on 0245: ai-never-recorded-as-person, ai-attribution-names-the-person, ai-off-switch-write, ai-never-anyones-person, ai-stop-waits-for-write, ai-write-in-issuance-company, ai-ended-issuance-writes-nothing, ai-end-waits-for-write.
+
+## Not verified
+Full CI and hosted times, the two halves of the sales job among them. The controls above not marked as run here. The browser spec suites (`apps/web/test/browser`). A drafter run with a real model. Phone width. What each piece's own record lists.
+
+## For the owner, two sentences each
+- **Marked as sent.** On an issued invoice you record when, how and to whom it was sent, and a list shows what is issued but not sent. A mistake is taken back with a reason, and the first entry stays visible.
+- **Customize opens faster.** The page is there at once also with many record types of your own. A saved draft takes about six seconds instead of nine.
+- **Lot and serial numbers.** Once the owner turns it on, each unit or batch keeps its number from receipt to shipment, return and count, and one page tells where a number went. A booked unit does not yet keep its OWN number, only its count.
+- **Standing permission for automatic work.** The groundwork for scheduled work that acts under a limited permission a person gave, and never counts as a person's yes. There is nothing new to press yet.
+- **Part of a delivery comes back.** You put back some of what was sent, choose the place, and say whether it is owed again. With numbers on, you pick exactly which unit came back.
+- **Many people at once.** Six people who pressed Generate or approve in the same moment could make the page stand still; that is cured. At worst one reads "Many people are saving at once" and presses again.
+
+## Test it yourself
+1. Open an issued invoice, press Mark as sent, confirm; it leaves "Issued, not sent". Press Not sent after all, give a reason; it is back.
+2. Turn on Lot and serial numbers, buy five serials, ship them, put back only the third: only that one is in stock.
+3. `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/put-back-numbered.test.ts` (2 minutes).

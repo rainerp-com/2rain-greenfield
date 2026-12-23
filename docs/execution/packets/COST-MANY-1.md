@@ -1,7 +1,7 @@
 # COST-MANY-1 — Any number of record types collect cost, each cost on one record, and a record shows the figures of those linked to it
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51229724316
 Branch `packet/COST-MANY-1` from `packet/BATCH-253`, then merged `claude/older-controls-254`, `packet/REPAIR-EDGES-1` (3e4c1a27d), `packet/THREE-IN-ONE-1` (2c352ce08, which holds RATE-CARD-1) and `packet/BATCH-254` (165de04eb), as ruled. By this packet no migration, permission, role, grant, reader rung, limit or dependency changed; no workflow dispatched. Shard numbers are provisional; the repository's packer placed them.
 
 ## Start: what exists, what was missing, the slice
