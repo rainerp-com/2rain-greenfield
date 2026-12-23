@@ -36,7 +36,13 @@ Words: **D** is the duplicate (goes away), **K** is the record that stays.
      next bill (`upcomingCharge`, the billing engine's own calendar); so do a unit still out, a booking, a running clock and a
      customer link that still opens, on the record or on one of its lines, with a price rule or without one. The database
      answers for all finished records in one statement of the archive guard; what an engine cannot answer blocks as unknown;
-   - goods that went back to the supplier are owed no bill.
+   - clocked time that a button of this release still bills at the record's stage is on an issued invoice (round 4): not a draft,
+     not time after the approval where only approved time is billed, not a rate of zero. Blocks while it can be billed, not for ever;
+   - a hire that ended and was billed too much is credited;
+   - goods that went back to the supplier are owed no bill, and are credited when they had been billed; goods taken in again are
+     owed one.
+   Every table and every part of a design has an answer to "what does a merge do with it" in `test/unit/merge-points-at.test.ts`;
+   a new one without an answer fails there.
    D itself is judged by the same rule, with its own lines. Everything else blocks and is listed by type and name; a record the
    person may not open is counted, not named. An ordinary archive keeps today's rule unchanged.
 4. **Nothing open is moved.** No order line, draft, price rule or booking is re-pointed: the person finishes or changes it with
@@ -60,7 +66,8 @@ Words: **D** is the duplicate (goes away), **K** is the record that stays.
 12. **Stock that comes back later lands** (review round 3). A put-back of an owner-built slip, whole or in part, posts under D
    exactly as every return does: its own frozen cost, its own journal, no rule of a return touched. In the same transaction a
    second posting, the pair of a merge marked `merge.carry`, takes those goods and exactly that cost on to the live end of
-   D's chain, and D is at zero again at every place. The person reads "comes in as K" before confirming. The database asks
+   D's chain, and D is at zero again at every place. The person reads "comes in as K" before confirming; a review read before
+   the merge must be read again, and the return's page and the approval list say it too. The database asks
    again that D stands merged into that part, that nothing is left on D and that the two costs are opposite. Once goods went
    on, D cannot be restored. The carry spends its own grant, attested inside the return after its cost is known, and is
    recorded under the kernel's own action name: the return's right is enough, and no right is added.
@@ -77,7 +84,8 @@ Words: **D** is the duplicate (goes away), **K** is the record that stays.
 - Refused in words: different base units; an item that is not stocked; stock in more than one company; negative stock; cost
   that is not fully known in a company with stock accounting; an open count; reserved stock (a live reservation blocks); a
   closed period; a stock action or release that changed meanwhile.
-- Tracking and valuation method: there is one method, and no lot or serial tracking on items, so there is nothing to compare.
+- Tracking and valuation method: there is one method. A part kept by lot or serial number, either of the two, is refused, with
+  nothing on hand too; goods that would come in as such a part later are refused in words.
   A company has one inventory account, so accounts cannot differ inside it.
 - Kernel shape: a third reviewed document posting beside the declared document and the unit transfer, under its own marker in
   the existing document grant. Database functions are replaced whole with one branch each; no grant to any role.

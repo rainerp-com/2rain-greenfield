@@ -478,6 +478,82 @@ test('a return and a merge of the part it leads to, at once, never strand the go
   await p.agrees('after a return beside a merge');
 });
 
+test('a return that waits for a merge to commit is asked to be read again, and then lands', async () => {
+  const [old, kept] = [await p.newItem(), await p.newItem()];
+  await buy(old, [['2', '5']]);
+  // Nothing is on hand: the merge takes no stock lock the return could meet.
+  const slip = await p.take(old, '2');
+  const reviewed = await p.reviewBack(slip, []);
+  const pair = pairOf(old, kept);
+  const seen = await preview(pair);
+  assert.ok(seen.kind === 'preview' && seen.confirmation);
+  const holder = await w.pool.connect();
+  const waiting = async (pid: number) => {
+    for (let tries = 0; tries < 200; tries++) {
+      const { rows } = await w.pool.query<{ n: number }>(
+        'SELECT count(*)::int AS n FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid))>0 AND pid<>$1',
+        [pid],
+      );
+      if (rows[0]!.n) return rows[0]!.n;
+      await new Promise((next) => setTimeout(next, 25));
+    }
+    return 0;
+  };
+  try {
+    await holder.query('BEGIN');
+    await holder.query(
+      `SELECT 1 FROM ${w.table(ITEM)} WHERE record_id=$1 FOR UPDATE`,
+      [old],
+    );
+    const { rows } = await holder.query<{ pid: number }>(
+      'SELECT pg_backend_pid() AS pid',
+    );
+    const merging = w.runtime.entry.run(w.manager, (view) =>
+      w.runtime.recordMerges.confirm(view, {
+        ...pair,
+        ...seen.confirmation!,
+        requestKey: randomUUID(),
+      }),
+    );
+    assert.ok(await waiting(rows[0]!.pid), 'the merge did not wait');
+    const returning = p.confirm(reviewed).then(
+      () => 'returned',
+      (error: unknown) => String(error),
+    );
+    await new Promise((next) => setTimeout(next, 700));
+    await holder.query('COMMIT');
+    assert.equal((await merging).kind, 'merged');
+    assert.match(
+      await returning,
+      /The reviewed document changed/u,
+      'a return beside a merge was told that its goods cannot come back',
+    );
+  } finally {
+    await holder.query('ROLLBACK').catch(() => undefined);
+    holder.release();
+  }
+  assert.deepEqual(
+    [await onHand(old), await onHand(kept)],
+    [
+      ['0', '0'],
+      ['0', '0'],
+    ],
+  );
+  const again = await w.review(
+    (reviewed.review.input as { recordId: string }).recordId,
+    w.f.fullReturn!.operation.operationId,
+  );
+  await p.confirm(again);
+  assert.deepEqual(
+    [await onHand(old), await onHand(kept)],
+    [
+      ['0', '0'],
+      ['2', '1000'],
+    ],
+  );
+  await p.agrees('after a return that met a merge');
+});
+
 test('goods bought in another currency than the part that stayed are refused in words, and nothing moves', async () => {
   const [old, kept] = [await p.newItem(), await p.newItem()];
   await buy(old, [['2', '5']]);
