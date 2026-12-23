@@ -55,7 +55,7 @@ import {
   changedLineSentence,
   comparedAmounts,
   lineTotalSentences,
-  voidAdvice,
+  billAdvice,
 } from '../../packages/canonical-model/src/taken-billing-words.js';
 import { firstPartyAuthored } from '../helpers/customization-fixture.js';
 import {
@@ -778,9 +778,18 @@ test('an edited line counts drafts; a bill with a credit is voided after it', ()
       }),
       'Kit on Order 1 changed after it was billed. 35.00 stays billed on CB-1; 25.00 is on the draft customer bill of CAD 25.00; nothing more of it is to bill.',
     );
-  assert.equal(voidAdvice('CB-1'), 'Void CB-1');
+  const none = { credited: false, unmeasured: false, offered: false };
+  assert.equal(billAdvice('CB-1', '2', none), 'Void CB-1');
   assert.equal(
-    voidAdvice('CB-1', true),
+    billAdvice('CB-1', '2', { ...none, credited: true }),
     'Void the credit first, then the bill',
+  );
+  assert.equal(
+    billAdvice('CB-1', '2', { ...none, offered: true }),
+    'Credit 2 of it by quantity, or void CB-1',
+  );
+  assert.equal(
+    billAdvice('CB-1', '1', { ...none, offered: true, credited: true }),
+    'Credit 1 more of it by quantity, or void the credit first, then the bill',
   );
 });

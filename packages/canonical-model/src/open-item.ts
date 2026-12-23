@@ -116,6 +116,24 @@ export function declaresLineCostObject(definition: unknown): boolean {
  * release declaring one is refused below it.
  */
 export const CREDIT_LINES_OPERATION_READER = 152;
+/**
+ * BILL-TAKEN-1: a credit line that also names a quantity. A runtime below this
+ * rung would void or word such a credit without what its quantity freed.
+ */
+export const CREDIT_QUANTITY_OPERATION_READER = 156;
+
+export function declaresCreditQuantity(definition: unknown): boolean {
+  return (
+    isRecord(definition) &&
+    Array.isArray(definition.openItems) &&
+    definition.openItems.some(
+      (item) =>
+        isRecord(item) &&
+        isRecord(item.credits) &&
+        item.credits.quantityFieldId !== undefined,
+    )
+  );
+}
 
 export function declaresCreditLines(definition: unknown): boolean {
   return (
@@ -393,6 +411,7 @@ const itemBinding = z.strictObject({
     .strictObject({
       invoiceRelationId: id,
       lineRelationId: id,
+      quantityFieldId: id.optional(),
       invoice: z.strictObject({
         entityId: id,
         counterpartyRelationId: id,
@@ -1569,7 +1588,7 @@ export function bindOpenItems(
     const own = bound.get(item.entityId)!;
     const reject = (message: string) =>
       refuse('$.openItems.credits', item.entityId, message);
-    const { invoiceRelationId, lineRelationId } = item.credits;
+    const { invoiceRelationId, lineRelationId, quantityFieldId } = item.credits;
     const requiredLink = (relationId: string, source: string | undefined) => {
       const relation = relations.get(relationId);
       return relation?.lifecycle === 'active' &&
@@ -1599,6 +1618,18 @@ export function bindOpenItems(
       return reject(
         'A credit that takes back invoice lines is a customer credit with lines, a required link to one invoice type of the same customers, and a required link from its lines to that invoice’s lines.',
       );
+    if (quantityFieldId !== undefined) {
+      const quantity = fieldOf(own.lines.entityId, quantityFieldId);
+      if (
+        quantity?.fieldType.kind !== 'exactDecimalFieldType' ||
+        quantity.presence === 'required' ||
+        quantityFieldId === own.lines.amountFieldId ||
+        computed.has(quantityFieldId)
+      )
+        return reject(
+          'The quantity a credit line takes back is an optional stored number of the credit’s own lines, beside its amount.',
+        );
+    }
     const plainRole = (binding: OpenItemTypeBinding) => {
       const role = binding.posting?.counterRole;
       return role &&
@@ -1655,6 +1686,7 @@ export function bindOpenItems(
       credits: {
         invoiceRelationId,
         lineRelationId,
+        ...(quantityFieldId !== undefined && { quantityFieldId }),
         invoice: {
           entityId: invoice.entityId,
           counterpartyRelationId: invoice.counterpartyRelationId,

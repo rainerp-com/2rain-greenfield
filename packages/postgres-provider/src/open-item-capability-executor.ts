@@ -68,6 +68,8 @@ import {
   recordCreations,
   recordTransitions,
 } from './record-creation-occurrences.js';
+import { decimalUnits } from '../../canonical-model/src/line-stock.js';
+import { supplyRefusalSentence } from '../../runtime/src/refusal-sentences.js';
 import { serviceUseFence } from './service-use-fence.js';
 import {
   isStaffRequest,
@@ -137,6 +139,11 @@ export function creditLineRefusal(error: unknown): string | undefined {
     const [currency = '', left = '', taken = ''] = (detail ?? '').split(' ');
     return `The invoice has credits that already take back lines of it: only ${currency} ${left} of what it billed is left to credit, and this would use ${taken}. Use less, use the credit on another invoice, or refund it.`;
   }
+  // BILL-TAKEN-1: the same, by quantity (0243).
+  if (key === 'creditOverQuantity') {
+    const [left = '', taken = ''] = (detail ?? '').split(' ');
+    return `Only ${left} of what an invoice line was billed for is left to credit, and this credit takes back ${taken} of it. Lower the quantity, or void an earlier credit first.`;
+  }
   if (key === 'creditAccountRetired')
     return `The invoice was booked on account ${detail ?? ''}, which is no longer in use, and a credit goes back to that account. Put the account back in use first, or correct the invoice with a journal entry instead.`;
   return key === undefined ? undefined : CREDIT_REFUSALS[key];
@@ -154,6 +161,8 @@ const CREDIT_REFUSALS: Readonly<Record<string, string>> = {
     'A credit line names a line of another invoice. Every line must take back a line of the invoice this credit names.',
   creditAmountMissing:
     'A credit line has no amount to take back. Enter an amount above zero, or remove the line.',
+  creditQuantityInvalid:
+    'A credit line takes back a quantity of zero or less. Enter how much comes back, or leave the quantity blank to credit an amount only.',
   creditInvoiceAccounts:
     'The invoice was booked on more than one account, or on another account than its lines use now, so the books do not say where each line goes back to. Correct it with a journal entry instead.',
   creditInvoiceNotPosted:
@@ -166,6 +175,42 @@ const INVOICE_CREDITED =
 /** CREDIT-PART-1: said at every line credit's review. */
 const CREDIT_KEEPS_BILLED =
   'The credited lines stay billed: the same work or goods cannot be billed again from their source unless the invoice itself is voided.';
+/** BILL-TAKEN-1: one credit line on what was billed by what was taken (0243). */
+interface CreditedClaim {
+  /** Null: an amount without a quantity. */
+  readonly taken: string | null;
+  readonly amount: string;
+  readonly claimed: string;
+  readonly claimedMinor: string;
+}
+/** What a credit frees, said at its review: never more than its quantities. */
+export function creditFreesSentence(
+  currency: string,
+  claims: readonly CreditedClaim[],
+): string {
+  const quantities = claims.flatMap((c) =>
+    c.taken === null ? [] : [{ ...c, taken: c.taken }],
+  );
+  if (!quantities.length) return CREDIT_KEEPS_BILLED;
+  const amounts = quantities.flatMap(
+    ({ taken, amount, claimed, claimedMinor }) => {
+      // What this much was billed at, to the cent; a fee kept back is allowed.
+      const [q, of] = [decimalUnits(taken), decimalUnits(claimed)];
+      const share = (2n * BigInt(claimedMinor) * q + of) / (2n * of);
+      const given = units(amount, 2);
+      return given === null || given === share
+        ? []
+        : [
+            `${taken} of ${claimed} was billed at ${currency} ${decimal(share, 2)}, and this credit gives back ${currency} ${decimal(given, 2)}.`,
+          ];
+    },
+  );
+  return [
+    `This credit takes back ${quantities.map((c) => `${c.taken} of ${c.claimed} billed`).join(', ')}: that much no longer counts as billed. Goods that came back can be billed again only when they are sent again.`,
+    ...amounts,
+    'Any other line, or a line without a quantity, stays billed unless the invoice itself is voided.',
+  ].join(' ');
+}
 /** How many credits one review names; the rest are counted in words. */
 const NAMED_CREDITS = 20;
 
@@ -1594,7 +1639,6 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             `This customer also has credit not used on any invoice: ${await list(unused)}. If it was given for this invoice, do not credit the same amount again.`,
           ]
         : []),
-      CREDIT_KEEPS_BILLED,
     ].join(' ');
   }
 
@@ -1840,6 +1884,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     let counted:
       | {
           currency: string;
+          frees: string;
           used: readonly CountedCredit[];
           unused: readonly UnusedCredit[];
         }
@@ -1895,6 +1940,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                 disposition: string;
                 postingDigest: string;
                 otherCredits?: readonly CountedCredit[];
+                creditedClaims?: readonly CreditedClaim[];
                 recognition?: {
                   lines: {
                     amount: string;
@@ -1942,6 +1988,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             );
             counted = await withModuleRuntimeRole(client, async () => ({
               currency,
+              frees: creditFreesSentence(currency, plan.creditedClaims ?? []),
               used:
                 plan.otherCredits ??
                 (await this.#creditsOnInvoice(
@@ -2134,10 +2181,16 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     try {
       const reviewed = await review;
       if (!reviewed || !credits || !counted) return reviewed;
-      const { currency, used, unused } = counted;
+      const { currency, frees, used, unused } = counted;
       return {
         ...reviewed,
-        summary: `${reviewed.summary} ${await this.#creditWarnings(request, currency, used, unused)}`,
+        summary: [
+          reviewed.summary,
+          await this.#creditWarnings(request, currency, used, unused),
+          frees,
+        ]
+          .filter(Boolean)
+          .join(' '),
         ...(unused.length ? { otherCreditNamed: true as const } : {}),
       };
     } catch (error) {
@@ -2666,6 +2719,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           error.message === 'openItem.supplyOverTaken'
         )
           return refused(error.message);
+        const credit = creditLineRefusal(error);
+        if (credit) return refused(credit);
         throw error;
       });
     // Counter last: the number, drawn for this confirmed issue only.
@@ -3124,10 +3179,22 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     // A voided item's supplied lines are released (their supplier bills that
     // coverage again on current evidence, BILLING-1 s3b), as the serving
     // role: a refusal below rolls this back with the void.
-    await client.query('SELECT platform.open_item_mark_supplied($1,$2,NULL)', [
-      grant,
-      prepared.recordId,
-    ]);
+    const release = () =>
+      client
+        .query('SELECT platform.open_item_mark_supplied($1,$2,NULL)', [
+          grant,
+          prepared.recordId,
+        ])
+        .catch((error: unknown) => {
+          // BILL-TAKEN-1: something was billed in place of what it credited.
+          const sentence = supplyRefusalSentence(error);
+          if (sentence) return refused(sentence);
+          throw error;
+        });
+    // A credit note takes the order lines' locks after its customer's, as its
+    // issue does; any other void releases first, as before.
+    const credits = binding.item.credits !== undefined;
+    if (!credits) await release();
     const applied = await withModuleRuntimeRole(client, async () => {
       const counterparty = await this.#counterparty(
         client,
@@ -3231,6 +3298,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         metadata: { number: String(number) },
       };
     });
+    if (credits) await release();
     // TAX-2 (E9): a voided document's tax assessment, if it has one, is
     // marked withdrawn under this void's own confirmed grant. It keeps its
     // number and is never reissued, so the assessment stays as evidence.

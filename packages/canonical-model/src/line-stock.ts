@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import type { BillCredit } from './taken-billing-words.js';
 import route from './line-stock-route.json' with { type: 'json' };
 
 /**
@@ -1717,6 +1718,8 @@ export interface LineStockFigure {
    * null when a bill claims the whole line, whatever was taken.
    */
   readonly billed?: string | null;
+  /** BILL-TAKEN-1: credit notes on those bills, as `billed` counts them. */
+  readonly credit?: BillCredit;
 }
 /**
  * One line table's figures. `withheld`: a read this person may not make, or

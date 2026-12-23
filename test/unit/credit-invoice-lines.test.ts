@@ -15,6 +15,7 @@ import {
 } from '../../packages/canonical-model/src/index.js';
 import {
   CREDIT_LINES_OPERATION_READER,
+  CREDIT_QUANTITY_OPERATION_READER,
   creditUsedFor,
 } from '../../packages/canonical-model/src/open-item.js';
 import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
@@ -112,7 +113,18 @@ test('a line credit reverses the invoice’s own account and is bound to its lin
     postingOperationReaderFloors(
       normalizeApplicationPackage(structuredClone(authored) as never),
     );
-  assert.equal(floors(credited)[0], CREDIT_LINES_OPERATION_READER);
+  assert.equal(floors(credited)[0], CREDIT_QUANTITY_OPERATION_READER);
+  assert.equal(
+    issue.item.credits?.quantityFieldId,
+    ns + 'field.custom_bill_credit_lines_quantity',
+  );
+  // One proposed before its lines had a quantity is rebuilt as it was.
+  const earlier = recorded(
+    draftSettlement(base, 'Bill credit', { ...intent, creditQuantity: false }),
+  );
+  assert.ok(matchesLinkedDocument(base, earlier));
+  assert.ok(matchesLinkedDocument(base, change()));
+  assert.equal(floors(apply(base, earlier))[0], CREDIT_LINES_OPERATION_READER);
   assert.notEqual(floors(base)[0], CREDIT_LINES_OPERATION_READER);
 });
 

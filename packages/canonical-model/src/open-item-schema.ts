@@ -40,7 +40,16 @@ export interface OpenItemDeclaration {
    * its lines' required link to the invoice line each takes back.
    */
   readonly credits?:
-    | { readonly invoiceRelationId: string; readonly lineRelationId: string }
+    | {
+        readonly invoiceRelationId: string;
+        readonly lineRelationId: string;
+        /**
+         * BILL-TAKEN-1: how much of the invoice line's quantity is taken back,
+         * where the line was billed for a quantity taken from stock. Optional
+         * on the line: without it the credit takes back an amount only.
+         */
+        readonly quantityFieldId?: string | undefined;
+      }
     | undefined;
   readonly states: OpenItemStates;
   readonly issue: {
@@ -183,6 +192,7 @@ export function openItemSchemas(canonicalId: z.ZodType<string>) {
       .strictObject({
         invoiceRelationId: canonicalId,
         lineRelationId: canonicalId,
+        quantityFieldId: canonicalId.optional(),
       })
       .optional(),
     states: z.strictObject({

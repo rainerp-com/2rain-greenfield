@@ -1404,6 +1404,8 @@ export function openDocument(
     readonly lines: string;
     /** The credit's own line type. */
     readonly from: string;
+    /** BILL-TAKEN-1: its lines also say how much of the line comes back. */
+    readonly quantity: boolean;
   },
 ) {
   const lined = side === 'debit' || creditRole !== undefined;
@@ -1463,6 +1465,9 @@ export function openDocument(
             fields: [
               { label: 'Item', type: 'text' },
               { label: 'Amount', type: 'money', currency },
+              ...(credited?.quantity
+                ? [{ label: 'Quantity', type: 'decimal', scale: 9 }]
+                : []),
             ],
           },
         ]
@@ -1511,6 +1516,7 @@ export function openDocument(
         creditsLines: {
           invoice: id('relation', 'invoice'),
           line: id('relation', 'lines_invoice_line'),
+          ...(credited.quantity && { quantity: field('lines_quantity') }),
         },
       }),
       states: {
@@ -1648,6 +1654,11 @@ interface SettlementChoice {
    * undeposited funds until a deposit takes it, as before.
    */
   readonly goesTo?: 'bank' | undefined;
+  /**
+   * BILL-TAKEN-1: false rebuilds a credit note proposed before its lines had
+   * a quantity. Every new one has it; it may be left blank on each line.
+   */
+  readonly creditQuantity?: false | undefined;
 }
 
 // Keep the customer-only builder restricted to incoming funds.
@@ -1727,6 +1738,7 @@ export function draftSettlement(
               invoice: target.target,
               lines: target.lineCredit!.lines,
               from: lineTableEntityId(entity),
+              quantity: receipt.creditQuantity !== false,
             }
           : undefined,
       ),
@@ -2378,6 +2390,10 @@ export function matchesLinkedDocument(
             applicationLabel: use.label,
             prefix: credit.numbering.prefix,
             creditRole: byLine ? CREDIT_INVOICE_LINES : against.defaultRoleId,
+            ...(byLine &&
+              credit.creditsLines?.quantity === undefined && {
+                creditQuantity: false as const,
+              }),
           }),
         );
         return (

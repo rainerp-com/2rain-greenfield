@@ -40,7 +40,7 @@
       "name": "taken-returned-then-shipped-again",
       "file": "db/migrations/0243_supplied_quantity_claims.sql",
       "claim": "Goods billed, put back and taken again are not billed a second time while the first bill stands (repeated billing): without the rule the customer owes for 14 after keeping 7.",
-      "original": "        AND c.quantity > o.quantity_out) THEN",
+      "original": "        AND c.quantity - north_star_internal.open_item_credited(c.line_id) > o.quantity_out) THEN",
       "replacement": "        AND false) THEN",
       "test": {
         "files": ["test/postgres/taken-claims.test.ts"]
@@ -832,6 +832,116 @@
           "file": "test/postgres/bill-taken.test.ts",
           "name": "a bill typed by hand is named before Confirm and by the press",
           "expected": "an amount of bill lines was told before Confirm"
+        }
+      ]
+    },
+    {
+      "name": "taken-fixed-currency-compared",
+      "file": "packages/canonical-model/src/taken-billing-words.ts",
+      "claim": "An amount of the line that is always in one currency is compared, or said not to be: with only the amounts declared as the price is, 45.00 agreed is billed as 50.00 without a word.",
+      "original": "              b.logicalType === 'money',",
+      "replacement": "              b.logicalType === 'money' &&\n              !ownCurrency(b.currency, price.currency),",
+      "test": {
+        "files": ["test/postgres/bill-taken.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a discount is said before and after a press of a button published without a line total",
+          "expected": "a button without a line total does not say so"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a total that is always in one currency is compared in it, and said not to be in another",
+          "expected": "the CAD order's agreed total was not told before Confirm"
+        }
+      ]
+    },
+    {
+      "name": "taken-credit-frees-its-quantity",
+      "file": "db/migrations/0243_supplied_quantity_claims.sql",
+      "claim": "A credit note frees the quantity it took back and never more: with more, goods the customer has not paid back, or was not credited, are billed twice.",
+      "original": "coalesce(sum(c.quantity), 0) FROM",
+      "replacement": "coalesce(sum(c.quantity) * 1000, 0) FROM",
+      "test": {
+        "files": ["test/postgres/bill-taken-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "a credit never frees more than the bill line was billed for",
+          "expected": "crediting 2 freed all 3 that came back"
+        },
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "a voided credit counts again; the words of an edited line leave out what was credited",
+          "expected": "the words of an edited line do not count what was credited"
+        },
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "a generated walk bills exactly what is out, also with two at once",
+          "expected": "what is stored is not what the model allows"
+        }
+      ]
+    },
+    {
+      "name": "taken-credit-without-quantity",
+      "file": "db/migrations/0243_supplied_quantity_claims.sql",
+      "claim": "A credit by amount only frees nothing to bill again.",
+      "original": "coalesce(sum(c.quantity), 0) FROM",
+      "replacement": "coalesce(sum(coalesce(c.quantity, 1000)), 0) FROM",
+      "test": {
+        "files": ["test/postgres/bill-taken-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "a credit without a quantity frees nothing, and the page says so",
+          "expected": "a credit without a quantity freed goods to bill"
+        }
+      ]
+    },
+    {
+      "name": "taken-voided-credit-counts-again",
+      "file": "db/migrations/0243_supplied_quantity_claims.sql",
+      "claim": "A voided credit frees nothing any more: forgotten, its goods stay billable beside the bill that charges for them.",
+      "original": "AND c.line_id = line AND c.released_at IS NULL AND",
+      "replacement": "AND c.line_id = line AND",
+      "test": {
+        "files": ["test/postgres/bill-taken-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "a voided credit counts again; the words of an edited line leave out what was credited",
+          "expected": "a voided credit still frees what it took back"
+        },
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "a generated walk bills exactly what is out, also with two at once",
+          "expected": "what is stored is not what the model allows"
+        }
+      ]
+    },
+    {
+      "name": "taken-credit-void-after-billing",
+      "file": "db/migrations/0243_supplied_quantity_claims.sql",
+      "claim": "A credit is not voided once something of the order line was billed in its place: the same goods would stand on two bills.",
+      "original": "AND n.released_at IS NULL AND n.line_id <> ALL (c.beside)",
+      "replacement": "AND false",
+      "test": {
+        "files": ["test/postgres/bill-taken-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "7 billed, 2 back, 2 credited: the other 3 are billed, the 2 only when sent again",
+          "expected": "a credit was voided although its goods were billed elsewhere"
+        },
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "a generated walk bills exactly what is out, also with two at once",
+          "expected": "what is stored is not what the model allows"
         }
       ]
     }

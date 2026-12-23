@@ -1,10 +1,11 @@
 {
   "packet": "BILL-TAKEN-1",
   "rationale": {
-    "unobserved": "BILL-TAKEN-1 lets a bill generation's lines be what a line table took from stock (lines.kind taken), with two optional fields: the typed total it is compared with and the text field that says what was taken. No corpus package declares one. test/unit/taken-billing.test.ts covers the Customize member with and without the total, the shared binder's refusals and the compiled declaration; test/postgres/bill-taken.test.ts runs it on PostgreSQL (the description on the bill line, the sentence when the typed total differs)."
+    "unobserved": "BILL-TAKEN-1 lets a bill generation's lines be what a line table took from stock (lines.kind taken), with two optional fields: the typed total it is compared with and the text field that says what was taken. No corpus package declares one. test/unit/taken-billing.test.ts covers the Customize member with and without the total, the shared binder's refusals and the compiled declaration; test/postgres/bill-taken.test.ts runs it on PostgreSQL (the description on the bill line, the sentence when the typed total differs). A credit note's optional quantity (openItems[].credits.quantityFieldId) is covered by test/unit/credit-invoice-lines.test.ts and, on PostgreSQL, by test/postgres/bill-taken-credits.test.ts."
   },
   "obligationKinds": [
     "authoredLanguage:$.documentGenerations[].target.lines.describeFieldId.$presence",
-    "authoredLanguage:$.documentGenerations[].target.lines.totalFieldId.$presence"
+    "authoredLanguage:$.documentGenerations[].target.lines.totalFieldId.$presence",
+    "authoredLanguage:$.openItems[].credits.quantityFieldId.$presence"
   ]
 }

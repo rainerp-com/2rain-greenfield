@@ -28,7 +28,9 @@ import {
   declaresLineCostObject,
   LINE_COST_OBJECT_OPERATION_READER,
   CREDIT_LINES_OPERATION_READER,
+  CREDIT_QUANTITY_OPERATION_READER,
   declaresCreditLines,
+  declaresCreditQuantity,
   declaresTargetIssue,
   ISSUE_APPLY_OPERATION_READER,
   TARGET_ISSUE_OPERATION_READER,
@@ -325,6 +327,9 @@ export function postingOperationReaderFloors(
   // CREDIT-PART-1: a runtime below this rung would credit past the invoice.
   if (declaresCreditLines(revision))
     declared.push(CREDIT_LINES_OPERATION_READER);
+  // BILL-TAKEN-1: nor would it know what a credited quantity frees.
+  if (declaresCreditQuantity(revision))
+    declared.push(CREDIT_QUANTITY_OPERATION_READER);
   // COST-OBJECT-SOURCES-1: a runtime below this rung would post a stock
   // issue's cost without the record it names.
   if (declaresStockCostObject(revision))

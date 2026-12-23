@@ -205,14 +205,38 @@ export function notFromStockSentence(line: TakenBillLine): string {
   return `${line.name}${amount === undefined ? '' : `, ${centsText(amount)},`} does not come from stock and is not billed by this button.`;
 }
 
+/** What credit notes have to do with a bill whose goods came back. */
+export interface BillCredit {
+  /** A live credit note takes something back of this line of the bill. */
+  readonly credited: boolean;
+  /** One of them names no quantity, so it changes nothing here. */
+  readonly unmeasured: boolean;
+  /** This application has a credit note of this kind of bill by quantity. */
+  readonly offered: boolean;
+}
+
 /**
- * How a bill of goods that came back is corrected. A bill with a live credit
- * on it cannot be voided, so the credit goes first. Nothing on this branch
- * can credit a bill in part: the callers pass `credited` once CREDIT-PART-1
- * is joined.
+ * How a bill of goods that came back is corrected: by crediting the quantity
+ * where there is a credit note for it, or by voiding the bill. A bill with a
+ * live credit on it cannot be voided, so then the credit goes first.
  */
-export const voidAdvice = (bill: string, credited = false): string =>
-  credited ? 'Void the credit first, then the bill' : `Void ${bill}`;
+export const billAdvice = (
+  bill: string,
+  /** What came back and is not credited: "2 EA". */
+  back: string,
+  credit: BillCredit,
+): string => {
+  const voided = credit.credited
+    ? 'void the credit first, then the bill'
+    : `void ${bill}`;
+  return credit.offered
+    ? `Credit ${back}${credit.credited ? ' more' : ''} of it by quantity, or ${voided}`
+    : voided.charAt(0).toUpperCase() + voided.slice(1);
+};
+
+/** Said wherever a credit without a quantity is met: it frees nothing. */
+export const unmeasuredCreditSentence = (name: string): string =>
+  `${name}: a credit note takes back an amount of its bill without a quantity, so everything billed there still counts as billed.`;
 
 /** What stands of one order line that was edited after it was billed. */
 export interface ChangedLine {
@@ -225,7 +249,8 @@ export interface ChangedLine {
   /** On open drafts, each named as `draftWords` does. */
   readonly drafts: readonly { readonly cents: bigint; readonly name: string }[];
   readonly ordered: string;
-  /** Ordered less every live claim, on issued bills and on drafts. */
+  /** Ordered less every live claim, on issued bills and on drafts; a claim is
+   * less what credit notes took back of it by quantity. */
   readonly left: string;
   readonly unit: string;
   readonly price: string;
@@ -253,10 +278,10 @@ export function billedMoreThanOutSentence(
   billed: string,
   out: string,
   unit: string | null,
-  credited = false,
+  credit: BillCredit = { credited: false, unmeasured: false, offered: false },
 ): string {
   const of = unit ? ` ${unit}` : '';
-  return `${name}: ${plainDecimal(billed)}${of} billed by button, but only ${plainDecimal(out)}${of} still out, because goods came back. A draft bill is corrected by pressing the billing button again, or by removing the line on it when it is another kind of bill; an issued one must be voided${credited ? ', after its credit is voided' : ''}.`;
+  return `${name}: ${plainDecimal(billed)}${of} billed by button, but only ${plainDecimal(out)}${of} still out, because goods came back. A draft bill is corrected by pressing the billing button again, or by removing the line on it when it is another kind of bill; an issued one ${credit.offered ? 'is corrected by crediting the quantity that came back, or voided' : 'must be voided'}${credit.credited ? ', after its credit is voided' : ''}.`;
 }
 
 /** A bill with lines a person typed: they name no slip. */

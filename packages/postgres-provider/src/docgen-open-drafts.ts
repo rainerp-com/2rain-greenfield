@@ -83,6 +83,17 @@ export async function draftedElsewhere(
   return found;
 }
 
+/** This application has a credit note of these bills that takes back a quantity. */
+export const creditsByQuantity = (
+  operationPayload: unknown,
+  documentEntityId: string,
+): boolean =>
+  invoiceTypesOf(operationPayload, '').some(
+    ({ item: { credits } }) =>
+      credits?.quantityFieldId !== undefined &&
+      credits.invoice.entityId === documentEntityId,
+  );
+
 /** What a person must be able to read to be told what a draft comes to. */
 export const draftReads = ({ item }: OpenItemIssueBinding) => [
   item.entityId,

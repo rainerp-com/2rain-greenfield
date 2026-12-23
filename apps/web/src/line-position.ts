@@ -3,7 +3,10 @@ import {
   unitsDecimal,
   type LineStockFigures,
 } from '../../../packages/canonical-model/src/line-stock.js';
-import { billedMoreThanOutSentence } from '../../../packages/canonical-model/src/taken-billing-words.js';
+import {
+  billedMoreThanOutSentence,
+  unmeasuredCreditSentence,
+} from '../../../packages/canonical-model/src/taken-billing-words.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 
 /**
@@ -127,6 +130,9 @@ export function linePositionWords(
       // BILL-TAKEN-1: a customer charged for goods they no longer have.
       ...position.lines.flatMap((line) => {
         const out = decimalUnits(line.taken) - decimalUnits(line.putBack);
+        const unmeasured = line.credit?.unmeasured
+          ? [unmeasuredCreditSentence(lineName(line))]
+          : [];
         return line.billed != null && decimalUnits(line.billed) > out
           ? [
               billedMoreThanOutSentence(
@@ -134,9 +140,11 @@ export function linePositionWords(
                 line.billed,
                 unitsDecimal(out),
                 line.unit,
+                line.credit,
               ),
+              ...unmeasured,
             ]
-          : [];
+          : unmeasured;
       }),
     ],
   };

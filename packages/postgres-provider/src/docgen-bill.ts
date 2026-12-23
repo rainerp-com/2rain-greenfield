@@ -46,6 +46,7 @@ import {
 } from '../../runtime/src/semantic-query-gateway.js';
 import type { PostgresCapabilityOperationExecutorContext } from './capability-operation-executor-factory.js';
 import {
+  creditsByQuantity,
   draftedElsewhere,
   draftReads,
   draftWords,
@@ -83,11 +84,13 @@ import { handTypedBills } from './docgen-hand-typed.js';
 import {
   changedLineSentence,
   comparedAmounts,
+  type BillCredit,
   handTypedSentences,
   lineTotalSentences,
   notFromStockSentence,
   plainDecimal,
-  voidAdvice,
+  billAdvice,
+  unmeasuredCreditSentence,
 } from '../../canonical-model/src/taken-billing-words.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { holdBusinessWriteFence } from './write-fence.js';
@@ -323,7 +326,16 @@ interface SuppliedRow {
   readonly quantity_line_id: string | null;
   readonly quantity: string | null;
   readonly amount_minor: string | null;
+  /** What issued credit notes took back of it by quantity, and that amount. */
+  readonly credited: string;
+  readonly credited_minor: string;
+  /** A live credit of it names no quantity: it frees nothing. */
+  readonly credited_unmeasured: boolean;
 }
+
+/** What of a claim still counts as billed: less what was credited of it. */
+const stillClaimed = (row: SuppliedRow) =>
+  subtractDecimal(row.quantity ?? '0', row.credited);
 
 export async function executeBill(
   ctx: PostgresCapabilityOperationExecutorContext,
@@ -683,7 +695,8 @@ export async function executeBill(
         await client.query<SuppliedRow>(
           `SELECT line_id::text, item_id::text, line_revision::text, supply_key, counterparty_id::text, currency,
                   sources, header_fence, hold, declaration_digest, issued, released,
-                  quantity_line_id::text, quantity::text, amount_minor::text
+                  quantity_line_id::text, quantity::text, amount_minor::text,
+                  credited::text, credited_minor::text, credited_unmeasured
              FROM platform.open_item_supplied_by_key_prefix($1,$2,$3)`,
           [
             DOCGEN_CAPABILITY,
@@ -774,9 +787,18 @@ export async function executeBill(
         })),
       });
       /** Source line -> a claim on it that is more than its slip has out. */
+      const byQuantity = creditsByQuantity(
+        r.view.projections.operation.payload,
+        bill.documentEntityId,
+      );
       const cameBack = new Map<
         string,
-        { back: string; documentId: string; issued: boolean }
+        {
+          back: string;
+          documentId: string;
+          issued: boolean;
+          credit: BillCredit;
+        }
       >();
       /** Every live claim on a source line: issued, or on a live draft. */
       const claims: {
@@ -810,7 +832,10 @@ export async function executeBill(
           const added = fresh.filter((d) => d.sourceLine === lineId);
           const sum = (rows: typeof live) =>
             rows.reduce(
-              (n, { row }) => n + BigInt(row.amount_minor ?? '0'),
+              (n, { row }) =>
+                n +
+                BigInt(row.amount_minor ?? '0') -
+                BigInt(row.credited_minor),
               0n,
             );
           const issued = live.filter(({ row }) => row.issued);
@@ -845,7 +870,7 @@ export async function executeBill(
             ...added.map((d) => d.taken?.id),
           ]);
           const quantity = [
-            ...live.map(({ row }) => row.quantity ?? '0'),
+            ...live.map(({ row }) => stillClaimed(row)),
             ...added.map((d) => d.taken?.out ?? '0'),
           ].reduce(addDecimal, '0');
           said.push(
@@ -963,7 +988,7 @@ export async function executeBill(
         const unit = takenById.get(unitId);
         const out = unit?.out ?? '0';
         const returned =
-          row.quantity !== null && compareDecimal(row.quantity, out) > 0;
+          row.quantity !== null && compareDecimal(stillClaimed(row), out) > 0;
         const now = states.get(row.line_id);
         const other = now ? undefined : elsewhere.get(row.line_id);
         if (!row.issued && other && !other.live) {
@@ -979,18 +1004,26 @@ export async function executeBill(
             .join(' ');
           const what = `${line ? `${nameOf(line)}: ` : ''}${claim} taken on ${unit?.slipName ?? 'a slip'}`;
           if (returned) {
-            const back = plainDecimal(subtractDecimal(row.quantity!, out));
+            const back = plainDecimal(subtractDecimal(stillClaimed(row), out));
+            const credit: BillCredit = {
+              credited:
+                row.credited_unmeasured ||
+                compareDecimal(row.credited, '0') > 0,
+              unmeasured: row.credited_unmeasured,
+              offered: byQuantity,
+            };
             cameBack.set(lineId, {
               back,
               documentId: row.item_id,
               issued: row.issued,
+              credit,
             });
             // Said on every press, whatever else this press does.
             const bill = row.issued ? await billName(row.item_id) : '';
             if (row.issued)
               notes.push(
                 ofTaken(
-                  `${what} is billed on ${bill}, but ${back} of it came back. ${voidAdvice(bill === 'another bill' ? 'that bill' : bill)} to correct it.`,
+                  `${what} is billed on ${bill}, but ${back} of it came back${credit.credited && !credit.unmeasured ? ' and is not credited' : ''}. ${billAdvice(bill === 'another bill' ? 'that bill' : bill, back, bill === 'another bill' ? { ...credit, offered: false } : credit)} to correct it.${credit.unmeasured ? ` ${unmeasuredCreditSentence(bill)}` : ''}`,
                   'Goods billed from this record came back, and their bill still charges for them.',
                   toldBill,
                 ),
@@ -1155,8 +1188,8 @@ export async function executeBill(
                 )
               : back
                 ? ofTaken(
-                    `${back.back} of ${lineWords(line)} on ${await billName(back.documentId)} came back. ${back.issued ? voidAdvice('that bill') : 'Remove its line there'} before billing more of this line.`,
-                    'Goods billed from this record came back. Their bill must be voided before more of the line is billed.',
+                    `${back.back} of ${lineWords(line)} on ${await billName(back.documentId)} came back. ${back.issued ? billAdvice('that bill', back.back, back.credit) : 'Remove its line there'} before billing more of this line.`,
+                    'Goods billed from this record came back. Their bill must be corrected before more of the line is billed.',
                     toldBill,
                   )
                 : line.cells.unit != null &&

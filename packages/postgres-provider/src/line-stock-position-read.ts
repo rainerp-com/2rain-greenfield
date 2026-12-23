@@ -19,6 +19,7 @@ import {
 import {
   comparedAmounts,
   type ComparedAmounts,
+  type BillCredit,
   handTypedSentences,
   notFromStockSentence,
   lineTotalSentences,
@@ -46,7 +47,11 @@ import { trustedContextForRequestRuntimeView } from '../../runtime/src/request-r
 import { withTrustedRequestRead } from './request-context.js';
 import { storageOf } from './charge-so-far.js';
 import { handTypedBills, issueOf } from './docgen-hand-typed.js';
-import { draftedElsewhere, invoiceTypesOf } from './docgen-open-drafts.js';
+import {
+  creditsByQuantity,
+  draftedElsewhere,
+  invoiceTypesOf,
+} from './docgen-open-drafts.js';
 import {
   frozenLineStockBindings,
   lineStockMachines,
@@ -143,7 +148,7 @@ export function lineStockPositionRead(
             pool &&
             billed &&
             figures.lines.some((line) => {
-              const claimed = billed.get(line.lineId);
+              const claimed = billed.get(line.lineId)?.quantity;
               return (
                 claimed !== undefined &&
                 decimalUnits(line.taken) - decimalUnits(line.putBack) >
@@ -190,7 +195,10 @@ export function lineStockPositionRead(
             ...(billed && {
               lines: figures.lines.map((line) => ({
                 ...line,
-                billed: billed.get(line.lineId) ?? null,
+                billed: billed.get(line.lineId)?.quantity ?? null,
+                ...(billed.get(line.lineId)?.credit && {
+                  credit: billed.get(line.lineId)!.credit,
+                }),
               })),
             }),
           };
@@ -320,7 +328,10 @@ async function billedQuantities(
   takeOperationId: string,
   binding: LineStockBinding,
   lineIds: readonly string[],
-): Promise<ReadonlyMap<string, string> | null> {
+): Promise<ReadonlyMap<
+  string,
+  { readonly quantity: string; readonly credit?: BillCredit }
+> | null> {
   const targets = takenButtons(view, binding, takeOperationId).map(
     (button) => button.documentEntityId,
   );
@@ -350,9 +361,12 @@ async function billedQuantities(
           line: string | null;
           quantity: string | null;
           issued: boolean;
+          credited: string;
+          unmeasured: boolean;
         }>(
           `SELECT s.line_id::text AS id, to_jsonb(s)->>'origin_line_id' AS line,
-                  trim_scale((to_jsonb(s)->>'quantity')::numeric)::text AS quantity, s.issued
+                  trim_scale((to_jsonb(s)->>'quantity')::numeric - s.credited)::text AS quantity, s.issued,
+                  trim_scale(s.credited)::text AS credited, s.credited_unmeasured AS unmeasured
              FROM platform.open_item_supplied_by_key_prefix($1,$2,$3) s
             WHERE NOT s.released`,
           [DOCGEN_CAPABILITY, company, prefix],
@@ -384,14 +398,34 @@ async function billedQuantities(
     },
   );
   const sums = new Map<string, bigint>();
-  for (const { line, quantity } of claims) {
+  const credits = new Map<string, BillCredit>();
+  const offered = targets.some((document) =>
+    creditsByQuantity(view.projections.operation.payload, document),
+  );
+  // What credit notes took back by quantity is off `quantity` already.
+  for (const { line, quantity, credited, unmeasured } of claims) {
     if (line === null || quantity === null) return null;
     sums.set(line, (sums.get(line) ?? 0n) + decimalUnits(quantity));
+    const before = credits.get(line);
+    credits.set(line, {
+      credited: !!before?.credited || unmeasured || credited !== '0',
+      unmeasured: !!before?.unmeasured || unmeasured,
+      offered,
+    });
   }
   return new Map(
     lineIds
       .filter((line) => !whole.has(line))
-      .map((line) => [line, unitsDecimal(sums.get(line) ?? 0n)]),
+      .map((line) => {
+        const credit = credits.get(line);
+        return [
+          line,
+          {
+            quantity: unitsDecimal(sums.get(line) ?? 0n),
+            ...(credit && { credit }),
+          },
+        ];
+      }),
   );
 }
 
