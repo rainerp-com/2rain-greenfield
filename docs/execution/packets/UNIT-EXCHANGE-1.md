@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/UNIT-EXCHANGE-1` from `packet/BATCH-257` `0d0a931ef` (its record is BUILT). Critical: booking, stock, one migration, `0248_unit_exchange.sql`. Provisional numbers: migration 0248, operation reader 157, shards 258 and 259. No table, role, table grant, EXECUTE grant, new change kind, dependency or AI exception. One new right for each role that allows it, given by name only.
+Branch `packet/UNIT-EXCHANGE-1` from `packet/BATCH-257` `f903acc18` (its record is BUILT). Critical: booking, stock, one migration, `0248_unit_exchange.sql`. Provisional numbers: migration 0248, operation reader 157, shards 258 and 259. No table, role, table grant, EXECUTE grant, new change kind, dependency or AI exception. One new right for each role that allows it, given by name only.
 
 ## Start
 **Existed.** The booking engine's `swap` (0059) ends one unit's use and begins the other's at one instant inside one booking; billing reads one run of time. Hand over and Return of a unit that is stock move it in the booking's transaction (0221, 0224, `postUnitTransfer`). `addBookingSlotTasks` already changes a role after it was made (its `stock`). `byNameOnly` marks a right nobody gets by default (0216).
