@@ -12,9 +12,12 @@ import {
   WHEN_OFFSET,
   type LiveBookings,
 } from './booking-task.js';
-import { renderWhenInput } from './surface-composition.js';
+import {
+  isTextField,
+  keptWords,
+  renderWhenInput,
+} from './surface-composition.js';
 import { LATE_RECORD_NOTE } from '../../../packages/runtime/src/refusal-sentences.js';
-import { presentedField } from './field-value-format.js';
 import {
   linkableBooking,
   ReviewedLinkedSteps,
@@ -6996,8 +6999,7 @@ async function submitSurfaceRuntimeIntentInContext(
                   of.recordId,
                   company ?? null,
                   gateways.queryGateway.invoke.bind(gateways.queryGateway),
-                  (fieldId) =>
-                    presentedField(view, fieldId)?.kind === 'textFieldType',
+                  (fieldId) => isTextField(view, fieldId),
                 ).catch(() => null)
               : null;
           };
@@ -14546,19 +14548,6 @@ function statedTimeForm(
     )
     .join('');
   return `<form method="post" action="${escapeHtml(pathname + search)}" data-stated-time>${kept}${renderWhenInput(when.operation, when, when.zone, when.problem, when.problem !== '')}<label class="field">Note<input type="text" name="${WHEN_NOTE}" maxlength="1000" value="${escapeHtml(when.note)}"></label><button class="secondary-action" type="submit">Use this time</button></form>`;
-}
-
-/** DELIVER-UNIT-1: the stage or state a unit is in, by the owner's label. */
-function keptWords(
-  view: RuntimeViewContract.RequestRuntimeView,
-  { fieldId, value }: { readonly fieldId: string; readonly value: string },
-): string {
-  const field = presentedField(view, fieldId);
-  return (
-    (field?.kind === 'enumFieldType'
-      ? field.options.find(({ optionId }) => optionId === value)?.label
-      : undefined) ?? 'marked unavailable'
-  );
 }
 
 /** B's block: a titled list, or nothing when no run names this record. */

@@ -7400,6 +7400,24 @@ function referenceOptions(
   return `${free.map(option).join('')}${rest.length ? `<optgroup label="Not available for these hours">${rest.map(option).join('')}</optgroup>` : ''}`;
 }
 
+export const isTextField = (
+  view: RequestRuntimeView,
+  fieldId: string,
+): boolean => presentedField(view, fieldId)?.kind === 'textFieldType';
+
+/** DELIVER-UNIT-1: the stage or state a unit is in, by the owner's label. */
+export function keptWords(
+  view: RequestRuntimeView,
+  { fieldId, value }: { readonly fieldId: string; readonly value: string },
+): string {
+  const field = presentedField(view, fieldId);
+  return (
+    (field?.kind === 'enumFieldType'
+      ? field.options.find(({ optionId }) => optionId === value)?.label
+      : undefined) ?? 'marked unavailable'
+  );
+}
+
 /** BOOKING-TIMES-1: one optional time, the zone named under it. */
 export function renderWhenInput(
   operation: 'start' | 'return' | 'swap',
