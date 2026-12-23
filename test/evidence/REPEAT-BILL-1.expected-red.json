@@ -140,11 +140,6 @@
           "file": "test/postgres/prepared-bills-safety.test.ts",
           "name": "an invoice that was voided is not billed again by itself",
           "expected": "a voided invoice is billed again by itself"
-        },
-        {
-          "file": "test/postgres/prepared-bills-safety.test.ts",
-          "name": "REPEAT-BILL-1: never twice, never over a person’s work, never more than the owner may",
-          "expected": "subtest"
         }
       ]
     },
@@ -162,11 +157,6 @@
           "file": "test/postgres/prepared-bills-safety.test.ts",
           "name": "a draft a person changed, or made, is never touched; the reason is said",
           "expected": "a run changes a draft that is a person’s"
-        },
-        {
-          "file": "test/postgres/prepared-bills-safety.test.ts",
-          "name": "REPEAT-BILL-1: never twice, never over a person’s work, never more than the owner may",
-          "expected": "subtest"
         }
       ]
     },
@@ -184,11 +174,6 @@
           "file": "test/postgres/prepared-bills-safety.test.ts",
           "name": "a run may do nothing else that a person confirms: no issue, no price",
           "expected": "the database lets a run do more than draft"
-        },
-        {
-          "file": "test/postgres/prepared-bills-safety.test.ts",
-          "name": "REPEAT-BILL-1: never twice, never over a person’s work, never more than the owner may",
-          "expected": "subtest"
         }
       ]
     },
@@ -206,11 +191,6 @@
           "file": "test/postgres/prepared-bills-safety.test.ts",
           "name": "a run may do nothing else that a person confirms: no issue, no price",
           "expected": "a run reads the charges of another company"
-        },
-        {
-          "file": "test/postgres/prepared-bills-safety.test.ts",
-          "name": "REPEAT-BILL-1: never twice, never over a person’s work, never more than the owner may",
-          "expected": "subtest"
         }
       ]
     },
@@ -245,11 +225,6 @@
           "file": "test/postgres/ready-to-check.test.ts",
           "name": "a person prepares what is due: one draft for each period, once, whoever presses again",
           "expected": "An earlier period of the same record was not issued"
-        },
-        {
-          "file": "test/postgres/ready-to-check.test.ts",
-          "name": "REPEAT-BILL-1: a person checks the prepared drafts and issues several with one yes",
-          "expected": "subtest"
         }
       ]
     },
@@ -267,11 +242,6 @@
           "file": "test/postgres/ready-to-check.test.ts",
           "name": "nothing ticked, a made up field, another company",
           "expected": "somebody without the prices reads the prepared drafts"
-        },
-        {
-          "file": "test/postgres/ready-to-check.test.ts",
-          "name": "REPEAT-BILL-1: a person checks the prepared drafts and issues several with one yes",
-          "expected": "subtest"
         }
       ]
     }
