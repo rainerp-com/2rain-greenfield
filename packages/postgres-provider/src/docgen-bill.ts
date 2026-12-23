@@ -63,6 +63,8 @@ import {
   type SuppliedLine,
 } from './open-item-capability-executor.js';
 import {
+  draftName,
+  readableParty,
   readableWords,
   wordlessNote,
   wordsOfRows,
@@ -459,6 +461,17 @@ export async function executeBill(
     company,
     told,
   );
+  const partyTypeOf = storage.entities.find(
+    (e) =>
+      e.entityId ===
+      storage.relations.find(
+        (x) => x.relationId === bill.counterpartyRelationId,
+      )?.targetEntityId,
+  );
+  const partyReadable =
+    bill.lines.words !== undefined &&
+    partyTypeOf !== undefined &&
+    (await readableParty(r.view, ctx.queryGateway, company, partyTypeOf));
   const wordsReadable = await readableWords(
     r.view,
     ctx.queryGateway,
@@ -1088,6 +1101,24 @@ export async function executeBill(
         lines,
         withdraw,
         view: r.view,
+        // A button whose owner chose words also names the draft it makes.
+        ...(bill.lines.words &&
+          lines.length &&
+          partyTypeOf &&
+          documentId === undefined && {
+            name: await draftName(client, {
+              view: r.view,
+              ...tenantScope,
+              document: entityOf(item.entityId),
+              party: partyTypeOf,
+              partyId: party!,
+              partyReadable,
+              source: readable.has(source.entityId)
+                ? blank(head.cells.name)
+                : null,
+              instant: ctx.currentInstant(),
+            }),
+          }),
       });
       // W1: the source lines, then the header, FOR SHARE at what was read.
       await withModuleRuntimeRole(client, async () => {

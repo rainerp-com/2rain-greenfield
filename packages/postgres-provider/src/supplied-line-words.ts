@@ -179,10 +179,33 @@ export async function editsSinceClaim(
 
 /** How many characters a text field of a line holds. */
 export function textLength(entity: Entity, fieldId: string): number {
-  const contract = entity.columns.find((c) => c.canonicalFieldId === fieldId)
-    ?.fieldContract as { readonly maximumLength?: number } | undefined;
-  return contract?.maximumLength ?? 240;
+  return (
+    entity.columns.find((c) => c.canonicalFieldId === fieldId)?.fieldContract
+      .bounds.maximumLength ?? 240
+  );
 }
+
+/**
+ * Whether a person may read these fields of a type: the whole record, or its
+ * shared name when they are all part of it. An answer that cannot be had is
+ * a no.
+ */
+const mayRead = async (
+  view: RequestRuntimeView,
+  queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
+  company: string,
+  entity: Entity,
+  fields: readonly string[],
+): Promise<boolean> =>
+  (await queries
+    .previewEligibility(
+      view,
+      `${entity.entityId.replace(':entity.', ':query.')}_get`,
+      company,
+      'query',
+      fields,
+    )
+    .catch(() => 'ineligible' as const)) === 'eligible';
 
 /**
  * What the person pressing may read of a words choice, asked before the press
@@ -198,23 +221,15 @@ export async function readableWords(
   words: DocumentGenerationLineWords | undefined,
 ): Promise<{ readonly own: boolean; readonly link: boolean }> {
   if (!words) return { own: false, link: false };
-  const may = async (entityId: string, fields: readonly string[]) =>
-    (await queries
-      .previewEligibility(
-        view,
-        `${entityId.replace(':entity.', ':query.')}_get`,
-        company,
-        'query',
-        fields,
-      )
-      // An answer that cannot be had is a no.
-      .catch(() => 'ineligible' as const)) === 'eligible';
   const { own, link, linked } = wordsReads(words);
-  const target = storage.relations.find(
-    (x) => x.relationId === link,
-  )?.targetEntityId;
+  const relation = storage.relations.find((x) => x.relationId === link);
+  const target = storage.entities.find(
+    (e) => e.entityId === relation?.targetEntityId,
+  );
+  const may = (entity: Entity, fields: readonly string[]) =>
+    mayRead(view, queries, company, entity, fields);
   return {
-    own: own !== undefined && (await may(billed.entityId, [own])),
+    own: own !== undefined && (await may(billed, [own])),
     link: target !== undefined && (await may(target, linked)),
   };
 }
@@ -284,6 +299,86 @@ export async function wordsOfRows(
       return text === null ? [] : [[row.record_id, text] as const];
     }),
   );
+}
+
+/** The field a person calls a record by: its first required free text. */
+const nameField = (entity: Entity): string | undefined => {
+  const texts = entity.columns.filter(
+    (c) =>
+      c.fieldContract.fieldKind === 'textFieldType' &&
+      c.fieldContract.normalization === 'none',
+  );
+  return (texts.find((c) => c.fieldContract.required) ?? texts[0])
+    ?.canonicalFieldId;
+};
+
+/** Whether the person pressing may read the customer's name. */
+export async function readableParty(
+  view: RequestRuntimeView,
+  queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
+  company: string,
+  party: Entity,
+): Promise<boolean> {
+  const name = nameField(party);
+  return name !== undefined && mayRead(view, queries, company, party, [name]);
+}
+
+/**
+ * The name of a new draft, so that lists and pickers tell drafts apart before
+ * they have a number: the customer, the record it bills and the day. No total:
+ * a draft's total moves with its lines, and a name that says an old one would
+ * be untrue. Null when the document has no free text field to be called by.
+ */
+export async function draftName(
+  client: PoolClient,
+  asked: {
+    readonly view: Pick<RequestRuntimeView, 'projections'>;
+    readonly tenantId: string;
+    readonly environmentId: string;
+    readonly document: Entity;
+    readonly party: Entity;
+    readonly partyId: string;
+    /** What the person pressing may read. */
+    readonly partyReadable: boolean;
+    readonly source: string | null;
+    readonly instant: string;
+  },
+): Promise<{ readonly fieldId: string; readonly value: string } | null> {
+  const { document, party } = asked;
+  const words = lineWordFields(asked.view, document);
+  const title = document.columns.find((c) =>
+    words.has(c.canonicalFieldId),
+  )?.canonicalFieldId;
+  if (title === undefined) return null;
+  const customer = nameField(party);
+  const column = party.columns.find((c) => c.canonicalFieldId === customer);
+  const named =
+    column && asked.partyReadable
+      ? (
+          await withModuleRuntimeRole(client, () =>
+            client.query<{ name: string | null }>(
+              `SELECT ${identifier(column.physicalName)}::text AS name
+                 FROM ${fulfillmentTable(party)}
+                WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+              [asked.tenantId, asked.environmentId, asked.partyId],
+            ),
+          )
+        ).rows[0]?.name
+      : null;
+  const { day } = (
+    await client.query<{ day: string }>(
+      'SELECT north_star_internal.inventory_business_period($1, $2)::text AS day',
+      [asked.tenantId, asked.instant],
+    )
+  ).rows[0]!;
+  const short = (text: string | null | undefined) =>
+    text ? cutAtWord(text.replace(/\s+/gu, ' ').trim(), NAME_CHARACTERS) : '';
+  const value = [short(named), short(asked.source), day]
+    .filter((part) => part !== '')
+    .join(' · ');
+  return value.length <= textLength(document, title)
+    ? { fieldId: title, value }
+    : null;
 }
 
 /** What a press says of the lines it drafted without words. */

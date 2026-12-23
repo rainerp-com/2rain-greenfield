@@ -71,6 +71,7 @@ import {
   type SuppliedHold,
   type SuppliedLine,
 } from './open-item-capability-executor.js';
+import { textLength } from './supplied-line-words.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 
@@ -300,10 +301,10 @@ export async function executeBillTime(
     plain: `${plain} ${also.length ? OF_TIME_AND_BILL : OF_TIME}`,
     about: [...told, ...also],
   });
-  const describe = entityOf(issue.item.lines.entityId).columns.find(
-    (c) => c.canonicalFieldId === time.describeFieldId,
-  )?.fieldContract as { readonly maximumLength?: number } | undefined;
-  const textLength = describe?.maximumLength ?? 240;
+  const describeLength = textLength(
+    entityOf(issue.item.lines.entityId),
+    time.describeFieldId,
+  );
   const stateFieldId = sourceStateFieldId(operations, source.entityId);
   const gate = generation.gateStateIds;
   const holdStates = bill.holdStateIds;
@@ -826,7 +827,7 @@ export async function executeBillTime(
               from: days[0]!,
               to: days.at(-1)!,
             },
-            textLength,
+            describeLength,
           );
           const billed = Object.fromEntries(
             part.map((entry) => [

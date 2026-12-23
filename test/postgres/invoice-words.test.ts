@@ -30,6 +30,7 @@ import { plainRefusalSentence } from '../../apps/web/src/plain-refusals.js';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/index.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { ownerClicks } from '../helpers/owner-clicks.js';
 import { previewPosting } from '../helpers/billing-drafts-world.js';
 import { documentPdfText } from '../helpers/document-pdf-text.js';
 import {
@@ -45,6 +46,8 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 
+// Words and names are compared with what a page shows, so no value is read
+// from a request.
 type App = Awaited<ReturnType<typeof startComposedApplication>>;
 const table = (local: string) =>
   'north_star_module.' + physicalNameFor('table', entity(local));
@@ -214,10 +217,38 @@ async function openWorld(pool: Pool, app: App, database: string) {
     await update('invoice', invoice, { document_date: day });
     return issueAs(await reviewed(invoice, total));
   };
+  const nameOf = async (invoice: string) =>
+    (
+      await pool.query<{ name: string | null }>(
+        `SELECT ${column('invoice_name')} AS name FROM ${table('invoice')} WHERE tenant_id=$1 AND record_id=$2`,
+        [scope[0], invoice],
+      )
+    ).rows[0]!.name;
+  /** Take these rights from everybody; the answer gives them back. */
+  const withhold = async (...permissions: string[]) => {
+    const { rows } = await pool.query<{ role: string; permission: string }>(
+      `UPDATE platform.current_policy_permission_grants SET revoked_at=clock_timestamp()
+        WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=ANY($3) AND revoked_at IS NULL
+        RETURNING role_id::text AS role, permission_id AS permission`,
+      [scope[0], scope[1], permissions],
+    );
+    assert.deepEqual(
+      [...new Set(rows.map((row) => row.permission))].sort(),
+      [...permissions].sort(),
+    );
+    return async () => {
+      await pool.query(
+        `UPDATE platform.current_policy_permission_grants SET revoked_at=NULL
+          WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=ANY($3) AND role_id::text=ANY($4)`,
+        [scope[0], scope[1], permissions, rows.map((row) => row.role)],
+      );
+    };
+  };
   return {
-    pool,
     world,
-    scope,
+    nameOf,
+    withhold,
+    shared,
     chair,
     table1,
     client,
@@ -275,6 +306,8 @@ test(
         });
         try {
           const w = await openWorld(pool, app, String(connection.database));
+          const list = (local: string) =>
+            `${app.baseUrl}/?surface=${encodeURIComponent(id('surface', `custom_${local}_list`))}`;
           const page = (local: string, recordId: string) =>
             `${app.baseUrl}/?${new URLSearchParams({
               surface: id('surface', `custom_${local}_detail`),
@@ -291,43 +324,94 @@ test(
                 { product: w.table1, amount: '100' },
               ]);
               await inBrowser(app.baseUrl, async (p) => {
-                const text = () => p.locator('main').innerText();
-                const click = async (name: string) => {
-                  await p
-                    .locator('main')
-                    .getByRole('button', { name, exact: true })
-                    .or(
-                      p
-                        .locator('main')
-                        .getByRole('link', { name, exact: true }),
-                    )
-                    .first()
-                    .click();
-                  await p.waitForLoadState('load');
-                };
-                try {
+                const o = ownerClicks(p, app.baseUrl);
+                const bill = async () => {
                   await p.goto(page('order', order.id));
-                  await click('Bill lines');
-                  await click('Review Bill lines');
-                  console.log(1, await text());
-                  await click('Confirm Bill lines');
-                  console.log(2, await text());
-                  const [invoice] = (
-                    await pool.query<{ id: string }>(
-                      `SELECT record_id::text AS id FROM ${table('invoice')}`,
-                    )
-                  ).rows;
-                  await p.goto(page('invoice', invoice!.id));
-                  console.log(3, await text());
-                  await click('Edit');
-                  console.log(
-                    4,
-                    await text(),
-                    await p.locator('main').innerHTML(),
-                  );
-                } catch (e) {
-                  console.log('FAIL', String(e), p.url(), await text());
-                }
+                  await o.press('Bill lines');
+                  await o.press('Review Bill lines');
+                };
+                await p.goto(page('order', order.id));
+                await o.watch();
+                await bill();
+                await o.press('Confirm Bill lines');
+                assert.match(await o.text(), /Bill lines: done/u);
+                // The list calls the draft by its customer, record and day.
+                await p.goto(list('invoice'));
+                const name = `Acme · Order 1 · ${w.day}`;
+                await o.open(name);
+                const shown = (await o.table('Lines')).rows;
+                assert.deepEqual([...shown].sort(), [
+                  ['—', 'Blue chair (CH-1)', '40.00 CAD'],
+                  ['—', 'Oak table (TB-2)', '100.00 CAD'],
+                ]);
+                const chair = shown.findIndex((row) => /chair/u.test(row[1]!));
+                const invoice = o.record();
+                await o.press('Edit');
+                await o.fill(
+                  `Line ${String(chair + 1)} item`,
+                  'Blue chair, delivered to the hall',
+                );
+                await o.fill('Document date', w.day);
+                await o.press('Save draft');
+                // The button again: nothing new, and the typed words stay.
+                await bill();
+                await o.press('Confirm Bill lines');
+                assert.match(
+                  await o.text(),
+                  /Nothing new to bill on Order 1\./u,
+                );
+                await p.goto(page('invoice', invoice));
+                await o.press('Issue');
+                await o.press('Confirm Issue');
+                assert.match(await o.text(), /IN-?000001/u);
+                assert.deepEqual([...(await o.table('Lines')).rows].sort(), [
+                  ['—', 'Blue chair, delivered to the hall', '40.00 CAD'],
+                  ['—', 'Oak table (TB-2)', '100.00 CAD'],
+                ]);
+                o.assertClean('while billing and issuing');
+                o.stop();
+                // The PDF is made from the issued invoice's stored lines.
+                const files = (more: Record<string, string>) => {
+                  const url = new URL('/documents', app.baseUrl);
+                  url.search = new URLSearchParams({
+                    surface: id('surface', 'custom_invoice_detail'),
+                    record: invoice,
+                    company: COMPANY,
+                    ...more,
+                  }).toString();
+                  return url;
+                };
+                const made = await fetch(
+                  files({
+                    template: TEMPLATE,
+                    mode: 'generate',
+                    retryKey: randomUUID(),
+                  }),
+                  { method: 'POST', headers: { origin: app.baseUrl } },
+                );
+                assert.equal(made.status, 201, await made.clone().text());
+                const { versionId, linkId } = (await made.json()) as {
+                  versionId: string;
+                  linkId: string;
+                };
+                const printed = await fetch(
+                  files({ mode: 'download', version: versionId, link: linkId }),
+                );
+                assert.equal(printed.status, 200, await printed.clone().text());
+                const text = documentPdfText(
+                  Buffer.from(await printed.arrayBuffer()),
+                );
+                assert.match(text, /Blue chair, delivered to the hall/u);
+                assert.match(text, /Oak table \(TB-2\)/u);
+                // Words on an issued invoice never change.
+                const [line] = await w.lines(invoice);
+                await assert.rejects(
+                  w.update('invoice_lines', line!.id, { item: 'Another' }),
+                );
+                assert.equal(
+                  (await w.lines(invoice))[0]!.revision,
+                  line!.revision,
+                );
               });
             },
           );
@@ -361,6 +445,201 @@ test(
                 ['Oak table (TB-2)', '100'],
               ]);
               assert.equal(await w.issue(documentId, '140'), 'succeeded');
+            },
+          );
+
+          await t.test(
+            'typed words outlive a line drafted again for the same claim, and only then',
+            async () => {
+              const order = await w.order('Order 3', [
+                { product: w.chair, amount: '40' },
+                { product: w.table1, amount: '100' },
+              ]);
+              const { documentId } = await w.press(order);
+              const [chair, oak] = await w.lines(documentId);
+              await w.update('invoice_lines', chair!.id, {
+                item: 'Hall chair',
+              });
+              await w.update('invoice_lines', oak!.id, { item: 'Hall table' });
+              // The order's lines both move; only the table's amount does.
+              await w.update('order_lines', order.lines[0]!, {
+                description: 'By the window',
+              });
+              await w.update('order_lines', order.lines[1]!, { amount: '90' });
+              assert.equal(
+                await w.issue(documentId, '140'),
+                'openItem.lineSourceChanged · What “Hall chair” was billed from changed after the line was drafted. Use “Bill lines” again to draft it as it is now, then issue the invoice.',
+              );
+              const again = await w.press(order);
+              assert.deepEqual([again.drafted, again.withdrawn], [2, 2]);
+              assert.deepEqual(await w.said(documentId), [
+                ['Hall chair', '40'],
+                ['Oak table (TB-2)', '90'],
+              ]);
+              // Kept words are the new line's own: they may be corrected again.
+              const [kept] = await w.lines(documentId);
+              await w.update('invoice_lines', kept!.id, {
+                item: 'Hall chair 2',
+              });
+              assert.equal(await w.issue(documentId, '130'), 'succeeded');
+              assert.deepEqual(await w.said(documentId), [
+                ['Hall chair 2', '40'],
+                ['Oak table (TB-2)', '90'],
+              ]);
+            },
+          );
+
+          await t.test(
+            'an amount changed and changed back, or beside new words, is still refused',
+            async () => {
+              const order = await w.order('Order 4', [
+                { description: 'Assembly', product: w.chair, amount: '40' },
+              ]);
+              const { documentId } = await w.press(order);
+              assert.deepEqual(await w.said(documentId), [['Assembly', '40']]);
+              const [line] = await w.lines(documentId);
+              await w.update('invoice_lines', line!.id, {
+                item: 'Assembly on site',
+                amount: '30',
+              });
+              await w.update('invoice_lines', line!.id, { amount: '40' });
+              assert.match(
+                await w.issue(documentId, '40'),
+                /^openItem\.lineSourceChanged · “Assembly on site” was changed by hand after it was drafted \(Amount\)\./u,
+              );
+              await w.press(order);
+              // Its claim was touched, so the words typed on it are not kept.
+              assert.deepEqual(await w.said(documentId), [['Assembly', '40']]);
+            },
+          );
+
+          await t.test(
+            'a line taken off by hand is refused in words; the button puts it back',
+            async () => {
+              const order = await w.order('Order 5', [
+                { product: w.chair, amount: '40' },
+                { product: w.table1, amount: '100' },
+              ]);
+              const { documentId } = await w.press(order);
+              const [chair] = await w.lines(documentId);
+              const gone = await w.world.invoke(
+                'custom_invoice_lines_archive',
+                {
+                  recordId: chair!.id,
+                  expectedRevision: chair!.revision,
+                },
+              );
+              assert.equal(gone.outcome, 'succeeded');
+              assert.equal(
+                await w.issue(documentId, '100'),
+                'openItem.lineSourceChanged · A billed line was taken off this invoice by hand, so what it bills would be lost. Use “Bill lines” again: it drafts the line once more, or leaves it out when there is nothing left to bill.',
+              );
+              await w.press(order);
+              assert.equal(await w.issue(documentId, '140'), 'succeeded');
+            },
+          );
+
+          await t.test(
+            'a button drafted before words existed writes none and names nothing',
+            async () => {
+              const order = await w.order(
+                'Old 1',
+                [{ product: w.chair, amount: '40' }],
+                'old_order',
+              );
+              const result = await w.press(order);
+              assert.deepEqual(result.notes, []);
+              assert.deepEqual(await w.said(result.documentId), [[null, '40']]);
+              assert.equal(await w.nameOf(result.documentId), null);
+              // But its words may be typed, and the invoice issued.
+              const [line] = await w.lines(result.documentId);
+              await w.update('invoice_lines', line!.id, { item: 'A chair' });
+              await assert.rejects(w.press(order), /Nothing new to bill/u);
+              assert.equal(await w.issue(result.documentId, '40'), 'succeeded');
+              assert.deepEqual(await w.said(result.documentId), [
+                ['A chair', '40'],
+              ]);
+            },
+          );
+
+          await t.test(
+            'a name the person pressing may not read is left out, and said',
+            async () => {
+              const order = await w.order('Order 6', [
+                { product: w.chair, amount: '40' },
+                { description: 'Delivery', product: w.table1, amount: '100' },
+              ]);
+              const restore = await w.withhold(
+                id('permission', 'custom_product_read'),
+                id('permission', 'custom_client_read'),
+              );
+              const result = await w.press(order).finally(restore);
+              assert.deepEqual(await w.said(result.documentId), [
+                [null, '40'],
+                ['Delivery', '100'],
+              ]);
+              assert.deepEqual(result.notes, [
+                '1 line does not say what is billed, because you may not read the name. Type the words on the draft before you issue it.',
+              ]);
+              assert.equal(
+                await w.nameOf(result.documentId),
+                `Order 6 · ${w.day}`,
+              );
+            },
+          );
+
+          await t.test(
+            'a long text is cut at a word, never refused',
+            async () => {
+              const long = 'A chair with a very long story '.repeat(7).trim();
+              const order = await w.order('Order 7', [
+                { description: long, amount: '40' },
+              ]);
+              const { documentId } = await w.press(order);
+              assert.deepEqual(await w.said(documentId), [[long, '40']]);
+              const name = `${'Widget '.repeat(33)}ending`;
+              const product = await w.shared('product', { name, code: 'W-1' });
+              const second = await w.order('Order 8', [
+                { product, amount: '40' },
+              ]);
+              const [[words]] = (await w.said(
+                (await w.press(second)).documentId,
+              )) as [[string, string]];
+              assert.ok(words.length <= 240, String(words.length));
+              assert.match(words, / (?:Widget|ending)\.\.\.$/u);
+            },
+          );
+
+          await t.test(
+            'two people: words saved while another issues are issued only after a new review',
+            async () => {
+              for (let round = 0; round < 4; round += 1) {
+                const order = await w.order(`Order 9.${String(round)}`, [
+                  { product: w.chair, amount: '40' },
+                ]);
+                const { documentId } = await w.press(order);
+                await w.update('invoice', documentId, { document_date: w.day });
+                const review = await w.reviewed(documentId, '40');
+                const [line] = await w.lines(documentId);
+                const words = `Corrected ${String(round)}`;
+                const [issued, saved] = await Promise.all([
+                  w.issueAs(review),
+                  w.update('invoice_lines', line!.id, { item: words }).then(
+                    () => 'saved',
+                    () => 'refused',
+                  ),
+                ]);
+                const now = (await w.said(documentId))[0]![0];
+                // One of them wins; what each was told is what is stored.
+                if (saved === 'saved') {
+                  assert.equal(now, words);
+                  assert.match(issued, /^openItem\.linesChanged/u);
+                  assert.equal(await w.issue(documentId, '40'), 'succeeded');
+                } else {
+                  assert.equal(issued, 'succeeded');
+                  assert.equal(now, 'Blue chair (CH-1)');
+                }
+              }
             },
           );
         } finally {

@@ -3549,6 +3549,9 @@ export interface SuppliedDraft {
   readonly documentId?: string | undefined;
   readonly lines: readonly SuppliedLine[];
   readonly withdraw: readonly string[];
+  /** INVOICE-WORDS-1: what a new draft is called until it has a number. */
+  readonly name?:
+    { readonly fieldId: string; readonly value: string } | null | undefined;
   /** The serving release; without it no typed words are kept. */
   readonly view?: SuppliedClaims['view'] | undefined;
 }
@@ -3761,8 +3764,8 @@ export async function writeSuppliedDraft(
       await client.query(
         `INSERT INTO ${item.table}
            (tenant_id,environment_id,${item.company},record_id,revision,archived_at,
-            ${item.counterparty},${currencyColumn},${stateColumn})
-         VALUES ($1,$2,$3,$4,1,NULL,$5,$6,$7)`,
+            ${item.counterparty},${currencyColumn},${stateColumn}${supply.name ? `,${item.column(supply.name.fieldId)}` : ''})
+         VALUES ($1,$2,$3,$4,1,NULL,$5,$6,$7${supply.name ? ',$8' : ''})`,
         [
           ...scope,
           supply.company,
@@ -3770,6 +3773,7 @@ export async function writeSuppliedDraft(
           supply.counterpartyId,
           supply.currency,
           binding.states.draft,
+          ...(supply.name ? [supply.name.value] : []),
         ],
       );
       await recordCreations(client, item.entity, supply.company, [documentId]);
