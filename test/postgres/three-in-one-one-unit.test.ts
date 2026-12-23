@@ -1,10 +1,9 @@
-// postgres-suite: postgres-235 (estimate 240 s)
+// postgres-suite: postgres-216 (estimate 240 s)
 /**
  * THREE-IN-ONE-1, one unit wanted by several records at once, in its own copy
- * of the configured company. This file records what happens TODAY; the first
- * part is a gap, not a promise:
- *  1. two jobs hold one unit and one gives it back: it is bookable while the
- *     other job still says "Unit in repair" (the fix is BOOKING-EDGES-1's);
+ * of the configured company. This file records what happens TODAY:
+ *  1. two jobs hold one unit and one gives it back: it stays in repair until
+ *     the other job lets it go too (BOOKING-EDGES-1);
  *  2. a sales order cannot ship the booked unit (BOOKED-STOCK-1), and the
  *     customer who booked it is served.
  * When a fix joins, the part it closes goes red here and is rewritten.
@@ -88,12 +87,20 @@ test('one unit, two jobs, a booking and a sale: what each record says today', as
         /Loader 1 was already In repair\. Confirming records that; it is not moved again\./u,
       );
       await o.press('Confirm Take unit in');
+      // BOOKING-EDGES-1: both have it now, so it stays until job B lets go.
       await o.visit(jobA.address);
-      await move(o, 'Return unit to service');
+      await o.press('Return unit to service');
+      assert.match(
+        await o.text(),
+        /Loader 1 stays In repair: Jobs Job B still holds it\./u,
+        'job A gave back a unit that job B still has',
+      );
+      await o.press('Confirm Return unit to service');
       await o.visit(jobB.address);
       assert.match(await o.text(), /Job B is Unit in repair\./u);
+      await move(o, 'Return unit to service');
       await bookSinceEarlier(shop, UNIT, rental.address, agreed[1]);
-      mark('gap: booked while job B still has it');
+      mark('two jobs had the unit; booked once both let it go');
 
       // 2. The booked unit is the only loader in stock: a sale cannot ship it.
       const stock = async () => {

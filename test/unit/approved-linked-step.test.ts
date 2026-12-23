@@ -232,6 +232,25 @@ test('the approver reads the step in words, and never a name they may not read',
     ),
     /^This action also does “Send out” on Visit V-7, from Reserved to Out,/u,
   );
+  // BATCH-262: who has a booked record afterwards is a part of the yes.
+  const after = (does: 'takes' | 'keeps' | 'lets') =>
+    approvalStepSentence(
+      { ...design, access: 'read', targetRecordId: 'id', name: 'V-7', does },
+      operations,
+      words,
+    );
+  assert.match(
+    after('takes'),
+    /After it this record has Visit V-7, and nobody/u,
+  );
+  assert.match(
+    after('keeps'),
+    /After it this record still has Visit V-7, and/u,
+  );
+  assert.match(
+    after('lets'),
+    /After it this record no longer has Visit V-7\./u,
+  );
   // Even handed one, a text for a person who may not read it holds no name.
   const hidden = approvalStepSentence(
     { ...design, access: 'policy', targetRecordId: 'id-7', name: 'V-7' },

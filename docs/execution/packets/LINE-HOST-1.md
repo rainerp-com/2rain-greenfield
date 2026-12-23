@@ -2,7 +2,7 @@
 
 Status: PARTIAL (built on 261; 262 to be merged)
 CI tier: pending full
-Branch `packet/LINE-HOST-1` from `packet/BATCH-261` b6ec2c682. Critical by subject (hours that go missing are money not billed). No migration, permission kind, role, grant, Customize change kind, AI exception or dependency. Query reader 185 (provisional: above 184, the highest of any family). PostgreSQL shards 286 to 288 (provisional).
+Branch `packet/LINE-HOST-1` from `packet/BATCH-261` b6ec2c682. Critical by subject (hours that go missing are money not billed). No migration, permission kind, role, grant, Customize change kind, AI exception or dependency. Query reader 192 (provisional: above 191, the highest of any family). PostgreSQL shards of its own (provisional).
 
 ## Start
 - **Exists:** a line has its own company, page, one-record read and rights (`apply/line-table.ts`). The clock and the log read only the type they are given (`0256`, `0134`). A total of clocked time and a total of those totals add seconds, round once and are Hidden as a whole (TIME-TOTALS-1).

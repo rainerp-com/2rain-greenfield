@@ -110,6 +110,8 @@ export function compileCustomizationCandidate(input: {
   readonly origins?: readonly ReplayOrigin[];
   readonly activeRoleKeys?: readonly string[];
   readonly historical?: boolean;
+  /** BOOKING-EDGES-1: the chain is a recorded one (`SandboxRequest`). */
+  readonly recorded?: boolean;
   /**
    * Reproducing a recorded step compiles it at the compiler-semantic profile
    * its recorded release names (ADR-0047 §5); a new draft compiles at the
@@ -161,6 +163,7 @@ export function compileCustomizationCandidate(input: {
         undefined,
         input.applier,
         preview?.add,
+        input.recorded,
       );
   if (applied.status !== 'applied') return applied;
   let normalizedDefinitionBytes: Uint8Array;

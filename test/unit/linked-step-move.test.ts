@@ -483,6 +483,13 @@ function moveScene(
           ],
         };
       }
+      // BOOKING-EDGES-1: asked as the runtime login whether a booking of A
+      // exchanged the record it links to: none did, so it is that one still.
+      if (sql.includes('current_user')) return { rows: [{ role: 'runtime' }] };
+      if (sql.includes('record_holds_of'))
+        return {
+          rows: [{ holds: { holders: [], had: false, now: values[2] } }],
+        };
       throw new Error(`unexpected SQL ${sql}`);
     },
   };
@@ -509,7 +516,18 @@ function moveScene(
   const request = {
     input: { recordId: 'a1', expectedRevision: 1 },
     idempotencyKey: 'k1',
-    view: { release: { releaseId: 'r1' } },
+    view: {
+      release: { releaseId: 'r1' },
+      projections: {
+        operation: {
+          payload: {
+            kind: 'operationCatalogPayload',
+            operations: [],
+            schemaVersion: 'northstar.operation-catalog-payload/v0-provisional',
+          },
+        },
+      },
+    },
     linkedMoveTargets: [target],
     authorizeLinkedMove: async () => {
       calls.push(onWriteClient ? 'decide:writeClient' : 'decide:elsewhere');

@@ -817,11 +817,18 @@ function applyRefusal(
         observed: outcome.message,
       };
     }
+    const link = 'link' in requires ? requires.link : undefined;
     const relation = (target.relations as Member[] | undefined)?.find(
-      (r) => r.relationId === requires.link,
+      (r) => link !== undefined && r.relationId === link,
     );
     const linked = relation
-      ? String((relation.targetEntity as Member).targetId)
+      ? String(
+          (
+            relation[
+              requires.kind === 'linkedHereIn' ? 'sourceEntity' : 'targetEntity'
+            ] as Member
+          ).targetId,
+        )
       : undefined;
     const retired = [patch.entity, linked].find(
       (entityId) =>
@@ -831,8 +838,9 @@ function applyRefusal(
         ),
     );
     return {
-      code: retired || !relation ? 'RETIRED_TARGET' : 'INCOMPATIBLE_TYPE',
-      subject: retired ?? requires.link,
+      code:
+        retired || (link && !relation) ? 'RETIRED_TARGET' : 'INCOMPATIBLE_TYPE',
+      subject: retired ?? link ?? patch.entity,
       expected: { action: patch.action, requires },
       observed: outcome.message,
     };

@@ -79,6 +79,7 @@ function linkedMoveProblem(
         subject: operationId,
         rule: 'A move that does a linked step is pressed by a person only.',
       };
+    // STEPS-1 (c): an action runs its button's own operation, whole.
     if (ends.operationKind !== 'move') continue;
     const target = ends.stepOperationId;
     const operation = revision.operations.find(
@@ -175,12 +176,12 @@ export function linkedStepProblem(
 ): LinkedStepProblem {
   const compiled = compiledLinkedSteps(revision);
   if (compiled.problem) return compiled.problem;
-  if (compiled.endpoints.size === 0) return null;
+  if (compiled.endpoints.length === 0) return null;
   const moveProblem = linkedMoveProblem(revision, compiled, moveContext);
   if (moveProblem) return moveProblem;
   if (!storage)
     return {
-      subject: [...compiled.endpoints.keys()][0]!,
+      subject: compiled.endpoints[0]![0],
       rule: 'A linked step needs stored record types.',
     };
   const entities = new Map(storage.entities.map((e) => [e.entityId, e]));
@@ -202,6 +203,15 @@ export function linkedStepProblem(
     return seen;
   };
   for (const [operationId, ends] of compiled.endpoints) {
+    // STEPS-1 (c): a step on the moved record itself joins no two records; it
+    // needs only that the record belongs to a company.
+    if (ends.relationId === undefined) {
+      if (entities.get(ends.sourceEntityId)?.legalEntity) continue;
+      return {
+        subject: operationId,
+        rule: 'A step needs a record type that belongs to one company.',
+      };
+    }
     const source = entities.get(ends.sourceEntityId);
     const target = entities.get(ends.targetEntityId);
     const relation = storage.relations.find(

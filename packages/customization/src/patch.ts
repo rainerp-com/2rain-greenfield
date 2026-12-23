@@ -1,3 +1,4 @@
+import { OpenedRecordDefinition } from '../../canonical-model/src/opened-record-schema.js';
 import {
   canonicalId,
   label,
@@ -84,6 +85,10 @@ import { DeclareItemFlowSchema } from './item-flow.js';
 import { TimeClockRulesPatch, TimeEntriesPatch } from './time-clock.js';
 import { WorkLogPatch } from './work-log.js';
 import { GuardMovePatch, SignedMoveMember } from './guard-move.js';
+import {
+  asksFactElsewhere,
+  RECORD_FACT_ELSEWHERE,
+} from './record-fact-draft.js';
 import {
   DeclareDocumentGenerationSchema,
   recordGenerationIds,
@@ -325,17 +330,28 @@ const extendLifecycle = z
         { message: 'a stock change names moves, take steps or both' },
       )
       .optional(),
+    /**
+     * GREEN-TAG-1: further stages (labels) in which the record and its lines
+     * can be edited, beside its first stage. A repair is planned while its
+     * unit is already in.
+     */
+    editableIn: z
+      .array(label)
+      .min(1)
+      .max(MAXIMUM_LIFECYCLE_STATES - 1)
+      .optional(),
   })
   .refine(
     (value) =>
       value.states.length +
         value.transitions.length +
         (value.meanings?.length ?? 0) +
-        (value.stock ? 1 : 0) >
+        (value.stock ? 1 : 0) +
+        (value.editableIn ? 1 : 0) >
       0,
     {
       message:
-        'an extension adds at least one state or action, says what an action means, or changes how stock is held',
+        'an extension adds at least one state or action, says what an action means, says where the record can be edited, or changes how stock is held',
     },
   );
 
@@ -388,7 +404,12 @@ const requireApproval = z
  * LINKED-STEP S1 (note §2): when a person confirms `action` on a record of
  * `entity`, the same confirmation also does `operation` on the record the
  * stored link `link` names. S1: the confirmation moment and *Stop* on an empty
- * link are the only choices. `remove: true` takes the step off.
+ * link are the only choices. STEPS-1: an action does up to four steps, in the
+ * order they were added; `whenRefused: 'goOn'` lets the action go on when the
+ * linked record's own rules refuse the move; an engine action (a slip, a
+ * record, an invoice draft, the person's own clock) may name no link and then
+ * acts on the record itself. `remove: true` takes a step off,
+ * and names it when the action does more than one.
  */
 const addLinkedStep = z
   .strictObject({
@@ -399,14 +420,31 @@ const addLinkedStep = z
     operation: canonicalId.optional(),
     time: z.literal('confirmation').optional(),
     whenLinkEmpty: z.literal('stop').optional(),
+    /** BOOKING-EDGES-1: after it, this record still has the linked one. */
+    keeps: z.literal(true).optional(),
+    whenRefused: z.literal('goOn').optional(),
     remove: z.literal(true).optional(),
+    /** GREEN-TAG-1: the step (`operation`) opens this record instead of
+     * doing a step on a linked one; `remove` with `operation` takes it off. */
+    opens: OpenedRecordDefinition.optional(),
   })
   .refine(
     (patch) =>
       patch.remove === true
-        ? patch.link === undefined && patch.operation === undefined
-        : patch.link !== undefined && patch.operation !== undefined,
-    { message: 'a linked step names its link and operation, or is removed' },
+        ? (patch.link === undefined || patch.operation !== undefined) &&
+          patch.whenRefused === undefined &&
+          patch.opens === undefined &&
+          patch.keeps === undefined
+        : patch.operation !== undefined &&
+          // STEPS-1: a step without a link is one on the record itself.
+          (patch.link === undefined || patch.opens === undefined) &&
+          (patch.whenRefused === undefined || patch.opens === undefined) &&
+          // Only a step on a linked record can leave this one with it.
+          (patch.keeps === undefined || patch.link !== undefined),
+    {
+      message:
+        'a linked step names its link and operation, or the record its own operation opens, or is removed',
+    },
   );
 
 const addLineTable = z.strictObject({
@@ -1130,12 +1168,14 @@ export function parseCustomizationPatch(
             : { kind: String(memberInput) },
         ),
       }),
-      issues: Object.freeze(
-        parsed.error.issues.map(
+      issues: Object.freeze([
+        // FACTS-1: in words before the schema's own.
+        ...(asksFactElsewhere(input) ? [RECORD_FACT_ELSEWHERE] : []),
+        ...parsed.error.issues.map(
           (issue) =>
             `${issue.path.length > 0 ? `${issue.path.join('.')}: ` : ''}${issue.message}`,
         ),
-      ),
+      ]),
       status: 'invalid' as const,
     });
   }

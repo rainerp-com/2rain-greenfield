@@ -189,7 +189,7 @@ import {
   renderFillButton,
   type CompositionData,
 } from './surface-composition.js';
-import type { LineRecord } from './line-record.js';
+import type { LineRecord } from './surface-composition.js';
 import { randomUUID } from 'node:crypto';
 
 import {

@@ -33,6 +33,7 @@ import {
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import {
   moveDeclaresLinkedStep,
+  moveLinkedStepWhere,
   requiresIssueReview,
   parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_REQUEST_VERSION,
@@ -3772,6 +3773,7 @@ async function editorResponse(
                 legalEntitySelection: scope ? [scope] : [],
               })
             : null,
+          moveLinkedStepWhere(view, followUp.operationId),
         );
       if (saveThenOffered && followUp?.excludedRoleKeys?.length) {
         try {
@@ -3861,8 +3863,12 @@ function reconcileCompletedRemovals(
  * LINKED-STEP S1 (A6): the after-save door. A move that also does a linked
  * step is not chained onto Save; the page says where it is confirmed.
  */
-export function linkedFollowUpDoor(label: string, href: string | null): string {
-  return `<p data-linked-step-door>${h(label)} also does a step on the record it links to: save the draft, then review ${h(label)} on ${
+export function linkedFollowUpDoor(
+  label: string,
+  href: string | null,
+  where = 'a step on the record it links to',
+): string {
+  return `<p data-linked-step-door>${h(label)} also does ${h(where)}: save the draft, then review ${h(label)} on ${
     href ? `<a href="${h(href)}">the record's page</a>` : "the record's page"
   }.</p>`;
 }

@@ -411,9 +411,9 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'rule',
       'together',
-      'A rule follows one named link. Limit: “every record that links here” only as a count of them, by their fields and not their stage, and no form offers it.',
-      CU + 'guard-move.ts',
-      'relationIds: [link.link],',
+      'An action waits for the stage of the record it links to, or of every record that links here. Limit: at most 500 of these at once, and a rule by which two of them would wait for each other for good is refused.',
+      'packages/canonical-model/src/record-fact.ts',
+      'export const MAX_LINKED_HERE = 500;',
     ],
     [
       'approval',
@@ -425,9 +425,9 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'step',
       'together',
-      'Limit: exactly one step, along one single link; an empty link stops the action.',
+      'Limit: up to four steps, each along one single link or on the record itself; an empty link stops the action.',
       CM + 'linked-step.ts',
-      'CompiledLinkedStep).min(1).max(1)',
+      'export const LINKED_STEP_LIMIT = 4;',
     ],
     [
       'booking',
@@ -674,7 +674,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'rule',
       'together',
-      'A rule holds an action until it is true. Limit: the form offers a linked stage or a signature; the record’s own fields only in a typed change.',
+      'A rule holds an action until it is true. Limit: the form offers the stage of a linked record or of all that link here, the record’s own lines, parts, clocks and count, or a signature; the record’s own fields only in a typed change.',
       CU + 'guard-move.ts',
       'export function applyGuardMove(',
     ],
@@ -688,9 +688,9 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'step',
       'together',
-      'An action moves the linked record too. Limit: one step per action.',
-      APPLY + 'linked-step.ts',
-      'This action already does a linked step; take it off first',
+      'An action does up to four steps, all of them or none, in the owner’s order; a move may be left undone when the other record refuses it, and the page says so.',
+      T + 'step-list.test.ts',
+      'the third step refuses, so nothing happened',
     ],
     [
       'booking',
@@ -750,10 +750,10 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     ],
     [
       'time',
-      'silent',
-      'People can clock in on a closed or cancelled record; only an archived one is refused, and closing does not end an open clock.',
-      'db/migrations/0133_time_entries.sql',
-      'timeClock.recordArchived',
+      'together',
+      'A clock still running on a finished or cancelled record is said in its Time list and in the person’s own. Limit: it stops nothing and is not ended by itself; people can still clock in there.',
+      'packages/canonical-model/src/record-fact.ts',
+      'Still running on a finished record',
     ],
     [
       'paper',
@@ -815,22 +815,24 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     ],
     [
       'booking',
-      'silent',
-      '"Close only when the unit is back" cannot be a rule; it exists only as a setting of the booking role.',
-      ...GUARD_KINDS,
+      'together',
+      'An action is refused or warned while the record is booked by another one, or while the unit it links to is not back. Limit: this record’s own bookings are a setting of the booking role.',
+      T + 'booking-edges-moves.test.ts',
+      'a Task and the person asked to approve read the same warning',
     ],
     [
       'stock',
-      'refused',
-      'An action cannot wait for parts to be taken.',
-      APPLY + 'line-stock.ts',
-      'Moves that wait for stock are coming soon; leave them out for now.',
+      'together',
+      'An action waits until what its lines ask for was taken from stock. Limit: that one question only, no quantity and no price of the parts.',
+      T + 'returned-unit-rules.test.ts',
+      'not usable opens one repair with what failed; the repair waits for its own work and lets go of its own hold only',
     ],
     [
       'count',
-      'silent',
-      '"Close only when everything is received" cannot be asked.',
-      ...GUARD_KINDS,
+      'together',
+      '"Close only when everything is received": an action waits until nothing is left to count on any line. Limit: what cannot be known refuses.',
+      T + 'record-facts-linked.test.ts',
+      'an order closes only when its receipts counted everything',
     ],
     [
       'raise',
@@ -866,9 +868,10 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     ],
     [
       'time',
-      'silent',
-      '“Close only when nobody is clocked in” cannot be asked. A rule on the hours is refused in words.',
-      ...GUARD_KINDS,
+      'together',
+      'An action waits until nobody is clocked in on the record. Limit: a rule on the hours is refused in words.',
+      T + 'returned-unit-repair.test.ts',
+      'a unit that is not usable is repaired, and the repair lets it go when its own work is settled',
     ],
     [
       'paper',
@@ -917,7 +920,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'step',
       'together',
-      'An action with an approval may do a step; the approver reads the step and approves both. Limit: not an action that also asks for values.',
+      'The approval covers every step of the action, in order; the approver reads each. Limit: not when the action also asks for values.',
       CM + 'linked-step.ts',
       'A move that needs an approval and asks for values cannot also do a linked step yet.',
     ],
@@ -1030,17 +1033,17 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
   step: [
     [
       'booking',
-      'breaks',
-      'An action hands over or takes back a linked booking, and never exchanges its unit. But when two records take the same unit out of service, the first to finish frees it, and it can be booked while the second still has it.',
+      'together',
+      'An action hands over or takes back a linked booking; a unit two records took out of service is free when both let it go; after an exchange an action moves the unit the record has now. Limit: a step never exchanges one.',
       T + 'three-in-one-one-unit.test.ts',
-      'gap: booked while job B still has it',
+      'two jobs had the unit; booked once both let it go',
     ],
     [
       'stock',
-      'refused',
-      'Not when the unit’s stock moves with it; and no step takes parts.',
-      CM + 'linked-step.ts',
-      'A linked step cannot hand over or return a unit whose stock moves with it.',
+      'together',
+      'An action prepares the slip for what is still to be taken. Limit: a person confirms the slip; and no step hands over a unit whose stock moves with it.',
+      T + 'step-actions.test.ts',
+      'the slip waits for a person',
     ],
     [
       'count',
@@ -1051,9 +1054,10 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     ],
     [
       'raise',
-      'refused',
-      'A step cannot make a record or a bill.',
-      ...STEP_ONLY,
+      'together',
+      'An action, a Return or an exchange opens one linked record with its lines, or an action makes a record from this one or bills its lines onto a draft, which the person reads first. Limit: one action does not do both; not the clocked time, and not collecting records onto an invoice.',
+      T + 'step-actions.test.ts',
+      'bills its lines onto one draft; the amounts are read first, and nothing is issued',
     ],
     ['price', 'refused', 'A step cannot generate charges.', ...STEP_ONLY],
     ['owed', 'refused', 'A step cannot issue or settle.', ...STEP_ONLY],
@@ -1071,7 +1075,13 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       T + 'cost-many.test.ts',
       'two record types collect cost, each once, and a linked record shows both',
     ],
-    ['time', 'refused', 'A step cannot clock anybody in or out.', ...STEP_ONLY],
+    [
+      'time',
+      'together',
+      'An action clocks the person who confirms it in or out. Limit: never anybody else, and without a note.',
+      T + 'step-actions.test.ts',
+      'starting the visit clocks the person in on its job',
+    ],
     [
       'paper',
       'refused',
@@ -1112,7 +1122,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'refused',
       'The assistant cannot press such an action; a person does.',
       'packages/operations-agent/src/session.ts',
-      'This action also hands over on the linked record.',
+      'This action also does a step beside it',
     ],
   ],
   booking: [
@@ -1168,7 +1178,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'time',
       'silent',
-      'Booked hours and clocked hours of one person are never compared, and arriving starts no clock.',
+      'Booked hours and clocked hours of one person are never compared. Arriving starts no clock by itself; an action can hand over and clock in.',
       CM + 'time-clock.ts',
       'Time entries need one Clock in and one Clock out',
     ],
@@ -2032,11 +2042,8 @@ export const CAUSES = {
       'approval+booking',
       'approval+raise',
       'approval+owed',
-      'step+stock',
-      'step+raise',
       'step+price',
       'step+owed',
-      'step+time',
       'raise+auto',
       'price+auto',
       'books+auto',
@@ -2049,19 +2056,12 @@ export const CAUSES = {
   },
   now: {
     label: 'No shared record of who has a thing now',
-    pairs: [
-      'link+booking',
-      'stage+time',
-      'step+booking',
-      'booking+cost',
-      'booking+time',
-    ],
+    pairs: ['link+booking', 'booking+cost', 'booking+time'],
   },
   quantity: {
     label:
       'Taken, billed, credited and returned are counted in separate places',
     pairs: [
-      'rule+count',
       'booking+count',
       'stock+price',
       'count+raise',
@@ -2074,11 +2074,8 @@ export const CAUSES = {
   read: {
     label: 'A block’s figures can be read on its own page only',
     pairs: [
-      'rule+booking',
-      'rule+stock',
       'rule+price',
       'rule+cost',
-      'rule+time',
       'approval+cost',
       'booking+raise',
       'booking+paper',
@@ -2145,7 +2142,13 @@ export const CHOICES = {
   /** What an action can wait for (Customize). */
   'guardMove.requires': {
     linkedIn: ['link+rule', 'stage+rule', 'link+stage'],
+    notBooked: ['rule+booking'],
     signed: ['rule+paper', 'stage+paper'],
+    linesIn: ['line+rule', 'stage+rule'],
+    partsTaken: ['rule+stock'],
+    clocksStopped: ['rule+time'],
+    linkedHereIn: ['link+rule', 'stage+rule'],
+    countedInFull: ['rule+count'],
   },
   /** What the owner can say about one action of a lifecycle. */
   'action carries': {
@@ -2154,8 +2157,16 @@ export const CHOICES = {
     linkedSteps: ['stage+step', 'link+step'],
     meaning: ['stage+stock', 'stage+booking'],
   },
-  /** What an action checks by itself: none yet (`transition.conditions`). */
-  'action checks': {},
+  /** What an action checks by itself, to refuse or to warn. */
+  'action checks': {
+    linkedIn: ['link+rule', 'stage+rule', 'rule+step'],
+    notBooked: ['rule+booking'],
+    linesIn: ['line+rule', 'stage+rule'],
+    partsTaken: ['rule+stock'],
+    clocksStopped: ['rule+time'],
+    linkedHereIn: ['link+rule', 'stage+rule'],
+    countedInFull: ['rule+count'],
+  },
   /** What a linked step does to the linked record or its booking. */
   'linked step does': {
     handOver: ['step+booking'],
@@ -2164,6 +2175,13 @@ export const CHOICES = {
     alreadyReturned: ['step+booking'],
     move: ['stage+step', 'rule+step', 'approval+step', 'step+auto'],
     alreadyMoved: ['stage+step'],
+    /** Another record has the linked one, or it stands elsewhere: this record
+     * goes on, and the page says what stays. */
+    stillHeld: ['stage+step', 'step+booking'],
+    letGo: ['stage+step', 'step+booking'],
+    goesOn: ['stage+step', 'step+booking'],
+    notMoved: ['stage+step', 'rule+step'],
+    run: ['step+stock', 'step+raise', 'step+time'],
   },
   /** What starts an automation. */
   'automation starts on': {
