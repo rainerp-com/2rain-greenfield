@@ -48,6 +48,9 @@ export interface OpenedRecordPlan {
 export interface OpeningBefore {
   /** The links over which the record of the step has another one. */
   readonly had: readonly string[];
+  /** By link, the record it stood for then: the step may let that one go, and
+   * the link alone would name the one signed for. An exchange is asked later. */
+  readonly stands: Readonly<Record<string, string>>;
   /** What an exchange brings back; null when nothing was handed over yet. */
   readonly returned?: string | null;
 }

@@ -572,8 +572,13 @@ export function openedRecordSentence(source: unknown, operation: Row): string {
       : []),
     ...taken.map(
       (held) =>
-        `While that ${held} cannot be booked, the ${opened} record has it from then on instead of the ${label(step.record)}, until it is finished, cancelled or archived.`,
+        `While that ${held} cannot be booked, the ${opened} record has it from then on instead of the ${label(step.record)}, until it is cancelled, archived or in a stage from which no action leads on. A last stage with an action such as “Reopen” keeps it until the record is archived.`,
     ),
+    ...(step.booked && !opens.moves?.length
+      ? [
+          `Nobody has the ${label(step.booked)} that came back until an action of the ${opened} record takes it: until then its own actions can make it bookable while the ${opened} record is open.`,
+        ]
+      : []),
     ...(lines
       ? [
           `It gets the lines of ${label(targetOf(from?.sourceEntity))} on ${holder}${chosen && answers ? ` whose ${chosen.label} is ${stagesInWords(answers)}` : ''}. Whoever may open the ${opened} record reads them there, also without a right to read where they come from.`,

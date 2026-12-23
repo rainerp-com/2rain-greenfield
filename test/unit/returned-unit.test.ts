@@ -229,6 +229,22 @@ test('the approver reads what a step opens, and that taking it off leaves record
   );
 });
 
+test('the owner reads until when the opened record has the unit, and when nobody has it', () => {
+  const [from, to] = [normalized(bare.authored), normalized(full.authored)];
+  const said = openedRecordLines(from, to).join('\n');
+  assert.match(
+    said,
+    /until it is cancelled, archived or in a stage from which no action leads on\. A last stage with an action such as “Reopen” keeps it until the record is archived\./u,
+  );
+  const nobody =
+    /Nobody has the Fleet units that came back until an action of the Unit checks record takes it/u;
+  assert.doesNotMatch(said, nobody);
+  const without = structuredClone(to) as unknown as { operations: Row[] };
+  for (const { opens } of without.operations)
+    if (opens) delete (opens as Row).moves;
+  assert.match(openedRecordLines(from, without).join('\n'), nobody);
+});
+
 test('the form and the assistant draft the same waits for lines, parts and clocks', async () => {
   const guards = before.guardMoves!;
   const waits = async (

@@ -742,8 +742,8 @@
       "name": "be-live-design-in-the-way",
       "file": "packages/compiler/src/compiler.ts",
       "claim": "A design with only the older rule, live from before holds, does not stop its company from changing anything else.",
-      "original": "  const mutualWait = mutualWaits(packageRevision).find((one) => !one.older);",
-      "replacement": "  const mutualWait = mutualWaits(packageRevision).at(0);",
+      "original": "  const mutualWait = pairWaits(packageRevision).find((one) => !one.older);",
+      "replacement": "  const mutualWait = pairWaits(packageRevision).at(0);",
       "test": {
         "files": ["test/unit/booking-edges-order.test.ts"],
         "namePattern": "the compiler refuses the dead end too, whatever wrote it; one that could be live before is not in the way of other changes"

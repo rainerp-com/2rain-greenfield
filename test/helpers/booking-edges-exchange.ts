@@ -72,16 +72,18 @@ export async function booked(
   const until = new Date(Date.now() + 6 * 3_600_000)
     .toLocaleString('sv-SE', { timeZone: 'America/Edmonton' })
     .replace(' ', 'T');
-  const held = await press('hold', {
-    resourceId: unit,
-    quantity: '1',
-    interval: { kind: 'now', end: until },
-  });
-  const { bookingId } = held;
-  let { revision } = await press('confirm', {
-    bookingId,
-    bookingRevision: held.revision,
-  });
+  const book = async (resourceId: string) => {
+    const held = await press('hold', {
+      resourceId,
+      quantity: '1',
+      interval: { kind: 'now', end: until },
+    });
+    return press('confirm', {
+      bookingId: held.bookingId,
+      bookingRevision: held.revision,
+    });
+  };
+  let { bookingId, revision } = await book(unit);
   const go = async (verb: string, other?: string, key?: string) => {
     ({ revision } = await press(
       verb,
@@ -117,6 +119,11 @@ export async function booked(
         ),
       ),
     giveBack: () => go('return'),
+    /** The same record books this one from now on, in a booking of its own. */
+    bookAgain: async (other: string) => {
+      ({ bookingId, revision } = await book(other));
+    },
+    bookingId: () => bookingId,
     cancel: () => go('cancel'),
     /** One of its own actions; the unit it says it moves, and how. */
     act: async (action: string) => {

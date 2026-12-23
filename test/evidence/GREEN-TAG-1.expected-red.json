@@ -77,9 +77,9 @@
     {
       "name": "gt-repair-lets-go-for-another",
       "file": "packages/postgres-provider/src/record-holds.ts",
-      "claim": "A repair lets go of its own hold only: were no other holder found, finishing it would make a unit bookable that another record still has.",
+      "claim": "A repair lets go of its own hold only, and can finish although another record has the unit: were that other holder not found, the review would promise to bring the unit back and the last step would be refused for good.",
       "original": "  return rows[0]!.holds;\n",
-      "replacement": "  const { holds } = rows[0]!;\n  return {\n    ...holds,\n    holders: holds.holders.filter((one) => one.recordId === asking?.recordId),\n  };\n",
+      "replacement": "  const { holds } = rows[0]!;\n  return asking\n    ? {\n        ...holds,\n        holders: holds.holders.filter((one) => one.recordId === asking.recordId),\n      }\n    : holds;\n",
       "test": {
         "files": ["test/postgres/returned-unit-rules.test.ts"],
         "namePattern": "not usable opens one repair with what failed; the repair waits for its own work and lets go of its own hold only"
@@ -88,7 +88,7 @@
         {
           "file": "test/postgres/returned-unit-rules.test.ts",
           "name": "not usable opens one repair with what failed; the repair waits for its own work and lets go of its own hold only",
-          "expected": "the repair let go of what another record holds"
+          "expected": "linkedStep.stale"
         }
       ]
     },
@@ -348,8 +348,8 @@
       "name": "gt-opened-moves-untold",
       "file": "packages/postgres-provider/src/record-holds.ts",
       "claim": "An opened record without a step on the unit tells its hold of its own moves: untold, the hold would stop counting at the first of them and the unit could be freed.",
-      "original": "        links.set(to, {\n",
-      "replacement": "        new Map<string, HoldLink>().set(to, {\n",
+      "original": "  for (let grown = true; grown;) {\n",
+      "replacement": "  for (let grown = links.size < 0; grown;) {\n",
       "test": {
         "files": ["test/postgres/returned-unit-holds.test.ts"],
         "namePattern": "a record that opens a further one passes the unit on although it is not finished, and one without any step on the unit has it until it is"
@@ -420,7 +420,7 @@
       "name": "gt-opened-about-the-signed-unit",
       "file": "packages/postgres-provider/src/opened-records.ts",
       "claim": "After an exchange a record opens its check about the unit it has now: about the one it signed for, the check would release a unit that is out and stop none.",
-      "original": "      return standsFor.get(pair.from) ?? cell;\n",
+      "original": "      return stands[pair.from] ?? cell;\n",
       "replacement": "      return cell;\n",
       "test": {
         "files": ["test/postgres/returned-unit-exchange.test.ts"],
@@ -503,6 +503,24 @@
           "file": "test/unit/opened-stages.test.ts",
           "name": "only the change being saved is asked: a recorded one is applied as it was accepted",
           "expected": "a recorded change locks its company out of Customize"
+        }
+      ]
+    },
+    {
+      "name": "gt-unit-asked-after-the-step",
+      "file": "packages/postgres-provider/src/opened-records.ts",
+      "claim": "The check is about the unit the record had until this press: asked again after the step let it go, the check opens about the unit given away and the one that came in is released by anybody.",
+      "original": "      : request.before.stands;\n",
+      "replacement": "      : await standsFor(client, storage, request, catalog);\n",
+      "test": {
+        "files": ["test/postgres/returned-unit-exchange-over.test.ts"],
+        "namePattern": "after an exchange the check is about the unit the record had: the booking is cancelled, the first unit still out"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-exchange-over.test.ts",
+          "name": "after an exchange the check is about the unit the record had: the booking is cancelled, the first unit still out",
+          "expected": "the check is about the unit the record gave away"
         }
       ]
     }

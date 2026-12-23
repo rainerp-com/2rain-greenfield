@@ -222,8 +222,8 @@
       "name": "facts-last-of-many",
       "file": "packages/canonical-model/src/record-wait-states.ts",
       "claim": "Finishing a visit closes the job and the job waits for every visit: with two open visits neither can ever be finished. Judged by one visit alone, the design would be accepted.",
-      "original": "every(does, move.to, other)",
-      "replacement": "every(does, move.to)",
+      "original": "!every(edge, move.to, other)",
+      "replacement": "!every(edge, move.to)",
       "test": {
         "files": ["test/unit/record-facts.test.ts"],
         "namePattern": "a job that waits for every visit, and a visit that closes the job, are refused in either order"
@@ -438,8 +438,8 @@
       "name": "facts-once-reached",
       "file": "packages/canonical-model/src/record-wait-states.ts",
       "claim": "A machine that was free once is not free now: counted as already there, two begun repairs that can never be closed would be accepted.",
-      "original": "if (!does || at === does.to) continue;",
-      "replacement": "if (!does || at === does.to || does.to === this.to.initial) continue;",
+      "original": "      if (!edge) continue;\n      const does = this.hold.does(",
+      "replacement": "      if (!edge || edge.to === this.to.initial) continue;\n      const does = this.hold.does(",
       "test": {
         "files": ["test/unit/record-facts.test.ts"],
         "namePattern": "a machine that goes round, free, in repair and free again, does not help two begun repairs"
@@ -474,8 +474,8 @@
       "name": "facts-too-many-is-said",
       "file": "packages/canonical-model/src/record-hold.ts",
       "claim": "A design with too many rules to follow is never passed in silence: the approver reads that it was not checked.",
-      "original": "  waitProblem(revision) === TOO_MANY_WAITS;",
-      "replacement": "  waitProblem(revision) === undefined;",
+      "original": "  waitsOf(revision, true).many === TOO_MANY_WAITS;",
+      "replacement": "  waitsOf(revision, true).many === undefined;",
       "test": {
         "files": ["test/unit/record-wait-ring.test.ts"],
         "namePattern": "a design with too many rules between its types stops at the counted work, and the approver reads so"
