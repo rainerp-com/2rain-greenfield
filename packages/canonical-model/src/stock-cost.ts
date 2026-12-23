@@ -21,7 +21,7 @@ export const STOCK_COST_CAPABILITIES: Readonly<Record<StockCostAct, string>> =
 export const STOCK_COST_ARGUMENTS: Readonly<
   Record<StockCostAct, readonly string[]>
 > = Object.freeze({
-  add: ['account', 'amount', 'receipts', 'split', 'typed', 'digest'],
+  add: ['charge', 'amount', 'receipts', 'split', 'typed', 'digest'],
   undo: ['addition', 'digest'],
 });
 /** A runtime below this rung does not know the binding. */
@@ -147,8 +147,8 @@ const SENTENCES: Readonly<Record<string, string>> = Object.freeze({
     'This bill has sales tax. Whether tax on such a cost belongs in the value of stock is a question for your accountant, so a bill with tax cannot be added to stock yet. Nothing was changed.',
   nothingCharged:
     'Nothing on this bill can be added to stock. The bill must be issued, not void, and have charged an expense account.',
-  accountNeeded:
-    'This bill charged more than one account. Choose which charge to add.',
+  chargeNeeded:
+    'This bill made more than one charge. Choose which charge to add.',
   splitNeeded: 'Choose how to spread the cost.',
   receiptNeeded: 'Choose at least one received line.',
   receiptRepeated: 'A received line is named twice. Name it once.',
@@ -193,6 +193,10 @@ export function stockCostSentence(
       return `The typed amounts add up to ${amount(detail)}, not to the amount to add. Make them equal.`;
     case 'otherCurrency':
       return `The bill and a chosen line are in different currencies (${detail}). Choose lines in the bill's currency.`;
+    case 'beforeCost': {
+      const [, day = '', bill = ''] = /^(\S+)\s*(.*)$/su.exec(detail) ?? [];
+      return `The cost ${bill ? `of ${bill}` : 'added to these goods'} counts from ${day}. Date this ${day} or later, or undo that cost, post this, and add it again.`;
+    }
     case 'closed': {
       const [day, through] = detail.split(' ');
       return `This would be posted on ${day ?? ''}, and the books are closed through ${through ?? ''}. Nothing is posted into a closed month. Reopen the books, or leave the cost as it is.`;

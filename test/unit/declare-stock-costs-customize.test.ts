@@ -264,6 +264,7 @@ test('the review shows every line to the cent and the cost of one unit before an
     amount: '1000',
     date: '2026-12-22',
     stocked: '833',
+    line: 2,
     account: '5200',
     accountLabel: 'Freight',
     split: 'value',
@@ -316,9 +317,21 @@ test('the review shows every line to the cent and the cost of one unit before an
     ],
   ]);
   assert.match(
-    additionSummary(plan),
-    /CAD 10\.00 moves out of 5200 Freight on 2026-12-22: CAD 8\.33 into stock and CAD 1\.67 into cost of sales/u,
+    additionSummary(plan, { code: '5200', label: 'Freight', on: 'Job J-2' }),
+    /CAD 10\.00 moves out of 5200 Freight for Job J-2 on 2026-12-22: CAD 8\.33 into stock and CAD 1\.67 into cost of sales/u,
   );
+  // A charge booked on a record this person may not read says so; one on none says nothing.
+  for (const [charge, words] of [
+    [{ on: null }, 'Freight for a record not shown to you on'],
+    [{}, 'Freight on'],
+  ] as const)
+    assert.ok(
+      additionSummary(plan, {
+        code: '5200',
+        label: 'Freight',
+        ...charge,
+      }).includes(words),
+    );
   assert.equal(unitCost(1n, '3', 0), '0.333333');
   assert.equal(unitCost(1200n, '4', 0), '300');
   assert.deepEqual(typedShares(['a', 'b'], '1.5; 2'), ['a=1.5', 'b=2']);
@@ -341,4 +354,12 @@ test('every refusal of the ledger is a sentence', () => {
   for (const code of codes)
     assert.match(stockCostSentence(`${code}: 1 2`) ?? '', /\.$/u, code);
   assert.equal(stockCostSentence('ledger.unavailable'), null);
+  assert.equal(
+    stockCostSentence('stockCost.beforeCost: 2026-06-05 Carrier bill SB-7'),
+    'The cost of Carrier bill SB-7 counts from 2026-06-05. Date this 2026-06-05 or later, or undo that cost, post this, and add it again.',
+  );
+  assert.match(
+    stockCostSentence('stockCost.beforeCost: 2026-06-05 ')!,
+    /^The cost added to these goods counts from 2026-06-05\./u,
+  );
 });

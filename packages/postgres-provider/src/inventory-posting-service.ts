@@ -12478,9 +12478,13 @@ export function translateInventoryPostingError(error: unknown): unknown {
       'This company has enrolled in stock accounting. Valued stock posting is unavailable.',
     );
   }
+  const named = String(postgresErrorProperty(error, 'message'));
   const booksRefusal =
     code === 'P0001'
-      ? STOCK_BOOKS_REFUSALS[String(postgresErrorProperty(error, 'message'))]
+      ? // FREIGHT-COST-1: names the bill and the day its cost counts from.
+        named.startsWith('stockCost.beforeCost: ')
+        ? stockCostSentence(named)
+        : STOCK_BOOKS_REFUSALS[named]
       : undefined;
   if (booksRefusal)
     return postingError(

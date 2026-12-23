@@ -49,6 +49,8 @@ interface Plan {
   readonly amount: string;
   readonly date: string;
   readonly stocked: string;
+  /** The journal line of the bill the cost comes from. */
+  readonly line: number;
   readonly account: string;
   readonly accountLabel: string;
   readonly split: string;
@@ -58,21 +60,26 @@ interface Plan {
     readonly amount: string;
   }[];
 }
+/** An account the bill charged; `on` names the record it was for, null when that is not shown to this person. */
+interface Charge {
+  readonly code: string;
+  readonly label: string;
+  readonly on?: string | null;
+}
 interface Answer {
   readonly act: StockCostAct;
-  readonly sources?: readonly {
-    readonly code: string;
-    readonly label: string;
+  readonly sources?: readonly (Charge & {
+    readonly line: number;
     readonly currency: string;
     readonly scale: number;
     readonly amount: string;
     readonly left: string;
-  }[];
+  })[];
   readonly receipts?: readonly Received[];
   readonly words?: Readonly<
     Record<string, { item: string | null; document: string | null }>
   >;
-  readonly additions?: readonly {
+  readonly additions?: readonly (Charge & {
     readonly addition: string;
     readonly currency: string;
     readonly scale: number;
@@ -80,7 +87,7 @@ interface Answer {
     readonly date: string;
     readonly entry: number | string;
     readonly lines: number | string;
-  }[];
+  })[];
   readonly plan?: Plan;
 }
 
@@ -130,6 +137,9 @@ const lineWords = (answer: Answer, line: { readonly movement: string }) => {
 const money = (currency: string, minor: string, scale: number) =>
   `${currency} ${bankDecimal(minor, scale)}`;
 
+const chargeWords = (charge: Charge) =>
+  `${charge.code} ${charge.label}${charge.on === undefined ? '' : ` for ${charge.on ?? 'a record not shown to you'}`}`;
+
 /** The table of an addition: every line's part to the cent and its new unit cost. */
 export function additionTable(answer: Answer, plan: Plan) {
   const shown = (minor: string) => bankDecimal(minor, plan.scale);
@@ -164,13 +174,13 @@ export function additionTable(answer: Answer, plan: Plan) {
   };
 }
 
-export function additionSummary(plan: Plan): string {
+export function additionSummary(plan: Plan, charge: Charge): string {
   const gone = BigInt(plan.amount) - BigInt(plan.stocked);
   const at = (minor: string | bigint) =>
     money(plan.currency, String(minor), plan.scale);
   const jobs = plan.gone.filter((g) => g.record !== null && g.amount !== '0');
   return (
-    `${at(plan.amount)} moves out of ${plan.account} ${plan.accountLabel} on ${plan.date}: ` +
+    `${at(plan.amount)} moves out of ${chargeWords(charge)} on ${plan.date}: ` +
     `${at(plan.stocked)} into stock and ${at(gone)} into cost of sales, for goods already gone.` +
     (jobs.length
       ? ` ${at(jobs.reduce((sum, g) => sum + BigInt(g.amount), 0n))} of that counts on the records the goods were taken for.`
@@ -258,7 +268,7 @@ export function stockCostTaskInputReview(pool: Pool) {
           false,
           additions.map((a) => ({
             value: a.addition,
-            label: `${a.date} · ${money(a.currency, a.amount, a.scale)} over ${String(a.lines)} received ${Number(a.lines) === 1 ? 'line' : 'lines'} · journal entry ${String(a.entry)}`,
+            label: `${a.date} · ${money(a.currency, a.amount, a.scale)} from ${chargeWords(a)} over ${String(a.lines)} received ${Number(a.lines) === 1 ? 'line' : 'lines'} · journal entry ${String(a.entry)}`,
           })),
         );
         return {
@@ -271,11 +281,11 @@ export function stockCostTaskInputReview(pool: Pool) {
       const sources = answer.sources ?? [];
       const receipts = answer.receipts ?? [];
       offer(
-        'account',
+        'charge',
         false,
         sources.map((s) => ({
-          value: s.code,
-          label: `${s.code} ${s.label} · ${money(s.currency, s.left, s.scale)} left of ${money(s.currency, s.amount, s.scale)}`,
+          value: String(s.line),
+          label: `${chargeWords(s)} · ${money(s.currency, s.left, s.scale)} left of ${money(s.currency, s.amount, s.scale)}`,
         })),
       );
       offer(
@@ -293,7 +303,7 @@ export function stockCostTaskInputReview(pool: Pool) {
       return {
         note:
           (sources.length
-            ? `This bill charged ${sources.map((s) => `${money(s.currency, s.amount, s.scale)} to ${s.code} ${s.label}, of which ${money(s.currency, s.left, s.scale)} is not in stock yet`).join('; ')}.`
+            ? `This bill charged ${sources.map((s) => `${money(s.currency, s.amount, s.scale)} to ${chargeWords(s)}, of which ${money(s.currency, s.left, s.scale)} is not in stock yet`).join('; ')}.`
             : stockCostSentence('stockCost.nothingCharged')!) +
           (receipts.length > LISTED
             ? ` The newest ${String(LISTED)} received lines are listed.`
@@ -323,7 +333,7 @@ export function stockCostTaskInputReview(pool: Pool) {
       else {
         args.amount = typedIn('amount');
         args.split = typedIn('split');
-        if (typedIn('account')) args.account = typedIn('account');
+        if (typedIn('charge')) args.charge = typedIn('charge');
         const picked = typedIn('receipts')
           .split(',')
           .map((one) => one.trim().split('=')[0]!)
@@ -381,7 +391,11 @@ export function stockCostTaskInputReview(pool: Pool) {
           notice: `${money(plan.currency, plan.stocked, plan.scale)} leaves stock and ${money(plan.currency, String(gone), plan.scale)} leaves cost of sales again, on ${plan.date}. The whole ${amount} goes back to the account the bill charged.`,
         };
       }
-      show('account', `${plan.account} ${plan.accountLabel}`, plan.account);
+      const charge = answer.sources?.find((s) => s.line === plan.line) ?? {
+        code: plan.account,
+        label: plan.accountLabel,
+      };
+      show('charge', chargeWords(charge), String(plan.line));
       show('amount', amount);
       show(
         'receipts',
@@ -398,7 +412,7 @@ export function stockCostTaskInputReview(pool: Pool) {
         inputs: bind,
         shown,
         table: {
-          summary: additionSummary(plan),
+          summary: additionSummary(plan, charge),
           ...additionTable(answer, plan),
         },
       };

@@ -10,7 +10,7 @@ import { COMPANY } from '../agent/agent-world.js';
 import { withStockDocuments } from '../helpers/document-stock-world.js';
 import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
 import { partReturns } from '../helpers/part-return-world.js';
-import { stockCosts } from '../helpers/stock-cost-world.js';
+import { BILL_TYPE, stockCosts } from '../helpers/stock-cost-world.js';
 
 test(
   'a late cost joins the goods still in stock and the cost of the goods gone',
@@ -244,6 +244,161 @@ test(
             await c.undo(bill, added.id);
             assert.deepEqual(await c.balances(), before);
             await p.agrees('after everything came back');
+          },
+        );
+
+        await t.test(
+          'one account charged for two jobs: each charge is its own',
+          async () => {
+            const entity = w.f.block.header.entity;
+            const [jobA, jobB] = [
+              await w.createHeader(),
+              await w.createHeader(),
+            ];
+            const item = await p.newItem();
+            await p.receive(item, [['10', '8']]);
+            const [line] = await c.received(item);
+            const bill = await c.bill([
+              { cents: 6000, entity, record: jobA },
+              { cents: 4000, entity, record: jobB },
+            ]);
+            const charges = await p.scoped(
+              async (db) =>
+                (
+                  await db.query<{ line: string; members: string }>(
+                    'SELECT line_number::text AS line,members::text FROM north_star_internal.stock_cost_sources($1,$2,$3)',
+                    [COMPANY, BILL_TYPE, bill],
+                  )
+                ).rows,
+            );
+            const of = (job: string) =>
+              charges.find((one) => one.members.includes(job))!.line;
+            const args = (amount: string, charge?: string) => ({
+              amount,
+              split: 'value' as const,
+              receipts: line!,
+              ...(charge !== undefined && { charge }),
+            });
+            const on = async () => [
+              await c.freightOn(jobA),
+              await c.freightOn(jobB),
+            ];
+            const before = await c.balances();
+            assert.deepEqual(await on(), [6000, 4000]);
+            await assert.rejects(
+              c.plan(bill, args('40.00')),
+              /stockCost\.chargeNeeded/u,
+            );
+            await assert.rejects(
+              c.plan(bill, args('1.00', '99')),
+              /stockCost\.chargeNeeded/u,
+            );
+            await assert.rejects(
+              c.plan(bill, args('40.01', of(jobB))),
+              /stockCost\.moreThanLeft: 4000/u,
+              'job B gave more than it was charged',
+            );
+            const second = await c.add(bill, args('40.00', of(jobB)));
+            assert.deepEqual(
+              await on(),
+              [6000, 0],
+              'the wrong job was credited',
+            );
+            const first = await c.add(bill, args('60.00', of(jobA)));
+            assert.deepEqual(await on(), [0, 0]);
+            await c.undo(bill, second.id);
+            assert.deepEqual(await on(), [0, 4000]);
+            await c.undo(bill, first.id);
+            assert.deepEqual(await on(), [6000, 4000]);
+            assert.deepEqual(await c.balances(), before);
+            await p.agrees('after two charges of one bill');
+          },
+        );
+
+        await t.test(
+          'no goods carry a cost out before the day of that cost',
+          async () => {
+            const item = await p.newItem();
+            const [came, left, billed] = [
+              await c.dayFrom(-6),
+              await c.dayFrom(-5),
+              await c.dayFrom(-2),
+            ];
+            await p.receive(item, [['10', '8']], await c.moment(came));
+            const bill = await c.bill(1200, billed);
+            const [line] = await c.received(item);
+            const added = await c.add(bill, {
+              amount: '12.00',
+              split: 'value',
+              receipts: line!,
+            });
+            assert.equal(added.plan.date, billed);
+            const before = await c.balances();
+            await assert.rejects(
+              p.take(item, '10', await c.moment(left)),
+              (error: Error) => {
+                assert.match(
+                  error.message,
+                  new RegExp(
+                    `counts from ${billed}\\. Date this ${billed} or later, or undo that cost, post this, and add it again\\.`,
+                    'u',
+                  ),
+                );
+                return true;
+              },
+              'a take carried a cost before its day',
+            );
+            assert.deepEqual(await c.balances(), before);
+            // An undone cost blocks nothing, and on its day the goods go with it.
+            await c.undo(bill, added.id);
+            await p.take(item, '4', await c.moment(left));
+            const again = await c.add(bill, {
+              amount: '12.00',
+              split: 'value',
+              receipts: line!,
+            });
+            assert.equal(again.plan.stocked, '720');
+            await p.take(item, '6', await c.moment(billed));
+            assert.deepEqual(await c.balances(), {
+              ...before,
+              stock: before.stock - 9200,
+              sales: before.sales + 9200,
+            });
+            assert.ok((await c.lowestDay()) >= 0, 'stock stood below zero');
+            await p.agrees('after goods left on the day of the cost');
+          },
+        );
+
+        await t.test(
+          'a cost taken out again never leaves the stock below zero on a day between',
+          async () => {
+            const item = await p.newItem();
+            const [came, left, back] = [
+              await c.dayFrom(-6),
+              await c.dayFrom(-4),
+              await c.dayFrom(-2),
+            ];
+            await p.receive(item, [['1', '1']], await c.moment(came));
+            const [line] = await c.received(item);
+            // More freight than all the stock of this company is worth.
+            const stands = await c.balances();
+            const cents = stands.stock + 5000;
+            const bill = await c.bill(cents, came);
+            const added = await c.add(bill, {
+              amount: (cents / 100).toFixed(2),
+              split: 'value',
+              receipts: line!,
+            });
+            const slip = await p.take(item, '1', await c.moment(left));
+            await p.putBack(slip, undefined, await c.moment(back));
+            await c.undo(bill, added.id);
+            assert.deepEqual(await c.balances(), {
+              ...stands,
+              freight: stands.freight + cents,
+              owed: stands.owed - cents,
+            });
+            assert.ok((await c.lowestDay()) >= 0, 'stock stood below zero');
+            await p.agrees('after an undo of goods that went and came back');
           },
         );
 

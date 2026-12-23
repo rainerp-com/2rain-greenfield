@@ -54,7 +54,7 @@ const TASKS: Readonly<
     description:
       'Spreads a cost this bill charged, such as freight or duty, over received goods. What is still in stock goes up in value; the part of goods already gone goes to cost of sales. The review shows every cent before you confirm.',
     inputs: [
-      ['account', 'Charge on this bill', false],
+      ['charge', 'Charge on this bill', false],
       ['amount', 'Amount to add (for example 12.50)', true],
       ['receipts', 'Received goods it belongs to', true],
       ['split', 'Spread it', true],

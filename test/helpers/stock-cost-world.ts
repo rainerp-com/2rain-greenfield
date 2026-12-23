@@ -13,7 +13,8 @@ export interface CostArgs {
   readonly amount: string;
   readonly split: 'value' | 'quantity' | 'typed';
   readonly receipts: string;
-  readonly account?: string;
+  /** The journal line of the bill; needed when it charged more than one. */
+  readonly charge?: string;
 }
 export interface CostPlan {
   readonly digest: string;
@@ -64,15 +65,49 @@ export async function stockCosts(
         [COMPANY],
       )
     ).rows[0]!.day;
-  /** An issued bill of `cents`, all on the freight account. */
-  const bill = async (cents: number, day?: string) => {
+  /** The company's own business day, `offset` days from today. */
+  const dayFrom = (offset: number) =>
+    p.scoped(
+      async (db) =>
+        (
+          await db.query<{ day: string }>(
+            "SELECT north_star_internal.ledger_business_day($1,now()+$2*interval '1 day')::text AS day",
+            [COMPANY, offset],
+          )
+        ).rows[0]!.day,
+    );
+  /** A moment inside that business day. */
+  const moment = (day: string) =>
+    p.scoped(async (db) =>
+      (
+        await db.query<{ at: Date }>(
+          'SELECT north_star_internal.stock_cost_instant($1,$2) AS at',
+          [COMPANY, day],
+        )
+      ).rows[0]!.at.toISOString(),
+    );
+  /**
+   * An issued bill, all on the freight account: `cents` on one line, or one
+   * line for each record it was for.
+   */
+  const bill = async (
+    cents:
+      number | readonly { cents: number; entity: string; record: string }[],
+    day?: string,
+  ) => {
     const id = randomUUID();
+    const parts = typeof cents === 'number' ? [{ cents }] : cents;
     await p.scoped(async (db) => {
-      const leg = (account: string, role: string, side: string) => ({
+      const leg = (
+        account: string,
+        role: string,
+        side: string,
+        amount: number,
+      ) => ({
         accountId: account,
         roleId: 'northstar.ledger:role.' + role,
         side,
-        amount: cents,
+        amount,
       });
       await db.query(
         `SELECT north_star_internal.ledger_write_entry($1,$2,'posting',$3,'CAD',$4,$5,NULL)`,
@@ -81,8 +116,22 @@ export async function stockCosts(
           COMPANY,
           JSON.stringify({ civil: day ?? (await today(db)) }),
           JSON.stringify([
-            leg(accounts.freight, 'expense', 'D'),
-            leg(accounts.owed, 'payable', 'C'),
+            ...parts.map((part) => ({
+              ...leg(accounts.freight, 'expense', 'D', part.cents),
+              ...('record' in part && {
+                costObject: {
+                  dimensionId: 'costObject',
+                  entityId: part.entity,
+                  recordId: part.record,
+                },
+              }),
+            })),
+            leg(
+              accounts.owed,
+              'payable',
+              'C',
+              parts.reduce((sum, part) => sum + part.cents, 0),
+            ),
           ]),
           JSON.stringify({
             sourceTypeId: BILL_TYPE,
@@ -194,6 +243,31 @@ export async function stockCosts(
         [item],
       )
     ).rows.map((r) => r.id);
+  /** What each record carries of the freight account, in cents. */
+  const freightOn = async (record: string) =>
+    Number(
+      (
+        await pool.query<{ minor: string }>(
+          `SELECT coalesce(sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END),0)::text AS minor
+             FROM platform.ledger_lines l JOIN platform.ledger_dimension_sets s ON (s.tenant_id,s.company_id,s.set_id)=(l.tenant_id,l.company_id,l.dimension_set_id)
+            WHERE l.account_id=$1 AND s.members @> jsonb_build_array(jsonb_build_object('recordId',$2::text))`,
+          [accounts.freight, record],
+        )
+      ).rows[0]!.minor,
+    );
+  /** The lowest the stock account stood at the end of any day, in cents. */
+  const lowestDay = async () =>
+    Number(
+      (
+        await pool.query<{ low: string | null }>(
+          `SELECT min(stands)::text AS low FROM (
+             SELECT sum(sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)) OVER (ORDER BY x.accounting_date) AS stands
+               FROM platform.ledger_lines l JOIN platform.ledger_entries x USING (tenant_id,environment_id,company_id,entry_id)
+              WHERE l.account_id=$1 GROUP BY x.accounting_date) d`,
+          [accounts.asset],
+        )
+      ).rows[0]!.low ?? 0,
+    );
   /** Every account's balance in cents, debits positive, from the lines. */
   const balances = async () => {
     const { rows } = await pool.query<{ account: string; minor: string }>(
@@ -227,5 +301,9 @@ export async function stockCosts(
     undo,
     received,
     balances,
+    dayFrom,
+    moment,
+    freightOn,
+    lowestDay,
   };
 }
