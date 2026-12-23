@@ -1100,7 +1100,10 @@ async function handleRequest(
           (role ? (role.sharedNames ? 2 : 1) : 0) +
           STAFF_APPROVAL_CONTROLS.filter((name) => Object.hasOwn(form, name))
             .length +
-          (payable ? payableControls.length : 0) +
+          // An unticked box sends nothing.
+          (payable
+            ? payableControls.length - (payable.stockCosts ? 0 : 1)
+            : 0) +
           additionControls.filter((name) => form[name] !== undefined).length +
           2 * extra.pairs ||
       (document &&
