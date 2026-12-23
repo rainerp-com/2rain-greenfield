@@ -1,60 +1,63 @@
-Verdict: REVISE
-d48884b07c1c4c3ee7e8ad4ca742cfe4ed4ec364
+Verdict: ACCEPT
+8e3663f051c7978b6688b6cd814f7ff11d8fe55c
 
-STEPS-2: a list of steps may set a field, take a slip and issue an invoice. Read: this packet's own eight commits, against 37eb453c7b. The main reading was at 87e04df0a; the last commit (d48884b07, only the name `fieldId` for taking a field step off) was read as a difference and changes nothing below. Read only; a few pure functions were run, no database and no browser.
-The core is sound: one transaction, one yes, exact figures. Two blocking defects, both in what the person is told. Neither changes an engine, a posting or a lock.
+STEPS-2, review round 2 (round 1 is kept as STEPS-2.r1.md). Judged: d48884b07..8e3663f05, 44 files. The tip moved from 0f12849b4 to 8e3663f05 while I read ("nothing to take or to bill"); that commit is judged too. Read only: no test, database, browser or function was run in this round.
 
-## Blocking
+## Blocking defects
+None left. Two things must be done before the packet is final, both loud and small: "Before the last commit", points 1 and 2.
 
-B1. An invoice is issued with a date, due date and customer that the review never shows.
-- Where: `apps/web/src/surface-composition.ts` `stepDraftPages` (about 8306-8440) draws only the line tables of the draft. `open-item-capability-executor.ts:2047` and `:2203` give "Total CAD .. Account map .." and the accounts. No date, due date or customer in either. `approval-linked-step.ts` gives the approver the same summary and accounts, and not even the lines.
-- Example: on 28 November somebody presses Bill on job 12 (line 1, 100.00) and types Document date 2026-11-28 and Due 2026-12-12 on the draft. On 23 December line 2 of 50.00 is added and Ana presses Finish (bill, issue; no date step). `docgen-bill.ts:986` adds line 2 to that draft. Ana reads "Total CAD 150.00" and the lines. Her yes posts 150.00 into November, already overdue. The digest binds both dates, but binding is not telling. By hand she stands on the invoice's page, where they are.
-- With a "Document date = today" step the document date is told, the due date still is not. On a new draft the due date is always blank, while Customize promises "with its number, tax, accounts and due date" (`step-list-words.ts:89`).
-- Fix: at the issue step, show the customer, document date and due date as they stand just before Issue, through the person's own read; say "no due date" when blank; keep them with the figures the approver reads, and give the approver the invoice's lines too. Correct the promise in Customize.
-- Test: a draft dated and due by hand, then a new line and Finish: both dates stand in the review and in the approval; a blank due date is said.
+## The first question: did a new choice come in?
+No. `patch.ts`, `schemas.ts`, `apply/` and `db/` have no change at all in this round. The withdrawn "only when there is something" is nowhere. The tick "also set the document date" drafts the date step that already existed, as a second patch in the same change; it is not a stored option. `tells`, `parts` and `writesEntry` are worked out, never chosen. STEPS-EMPTY-1 and TAKE-AND-BILL-1 stand only as open points in the record.
 
-B2. A list that issues into started books without a date step can never be pressed, and nobody is told why.
-- Where: `apps/web/src/step-actions.ts` `stepActionRefusal`; no refusal at the design (run: `applyCustomizationPatches` answers "applied", `compiledLinkedSteps` no problem).
-- Example: the owner adds take, bill, issue to Finish; the books have started. A drafted invoice has no document date (`writeSuppliedDraft` writes customer, currency and stage only), so the engine refuses `openItemPost.documentDateMissing` for every new invoice. Every job's Finish says: "Issue cannot be done now. Open the record and choose Issue there to see why." The invoice was undone with the list, so there is no such record. If the job is billed and issued by hand instead, Finish then refuses "Nothing new to bill". No job can reach Done until the owner guesses the missing step.
-- The same sentence comes for a closed period (`ledger.closedBooks`), an inactive account and a missing tax account (run with those messages). For accounts `issueAccountGuidance` already has the words, but the list does not use them. Test B3 is titled "the review says why" and checks only that no yes is offered.
-- Fix: words for missing date, later date, closed period and accounts in `stepActionRefusal`; never "open the record" for a record the list makes. When the owner saves an Issue step on an invoice type that posts and no step dates it, say so in the step's sentence (words, not a refusal: a draft may be dated by hand).
-- Test: the books world without `dateInvoice`: the review names the missing date. B3 asserts its sentence.
+## Round 1, point by point
+- B1, cured. The person and the approver read the customer, the document date and the due date, or "No due date"; the approver also reads the lines. An earlier day, another month and a passed due date are said in words. All of it is in the bound figures; a change means nothing happens, and the page names it ("What changed: the due date"). W1, W2, W6. An approver without the right to the lines or the customer is refused in the decision itself, not only on the page.
+- B2, cured. Customize warns when no step dates the invoice, and offers the date step. It also says it when the date step is taken off. The approver of the change reads the same. Each refusal named in the brief has its own words, and a test follows them to Done: no date (W3, W7), closed period (B3), inactive account and missing tax account (B7), nothing new to bill (W4).
+- S1, cured. "How to undo it" goes by the press's own request. A job finished another way says nothing; a void invoice and returned parts are left out (W5).
+- S2, cured, and the lane corrected me. Issue by hand takes the customer's key only for a credit that names an invoice. The pair that crossed is the number series and the journal counter. Both sides now take one key for the series before the books. L2 has two connections that really wait, and without the key PostgreSQL must end one of them.
+- S3, cured: the asker, the approver and the person who presses read "It holds only for" that day.
+- S4, cured: currency, tax code, posting role, unit and given numbers are not offered, and are refused in a design that did not come from the form.
+- S5, cured by the last commit: said when the step is added and again at the refusal, with what to do and the name of another button (W4, W8).
+- The two new controls (the stock engine committing by itself, the same request twice) and the test of an approved list that issues (W6, pressed twice, one invoice) are there and genuine by reading.
 
-## Small points (S1 in the same round, please)
-S1. "How to undo it" is untrue on many records. `stepUndoHtml` asks only for the stage. When the steps are added, every job already Done says "Finish also posted. Void the Invoice it issued ... Put the parts back", though nothing was posted that way; also after another action to that stage, and after everything was undone. Show it only where a run of that action with these steps is recorded, or word it as "if".
-S2. Trap 4 is not done: `step-locks.ts` is unchanged. Issue's customer key (`open-item-capability-executor.ts:1299`) is taken late. A list whose slip has a cost holds the company's journal row and waits for that key; Issue by hand for the same customer holds the key and waits for the journal row. PostgreSQL ends one of them; nothing wrong is posted, but one person must try again. Take the key in `lockStepKeys`. Test B4 uses quantity-only slips and cannot meet it.
-S3. An approval holds only on the company day it was asked, because the day is in the digest. Approved at 17:00, pressed next morning: asked again. Safe, but tell the asker and the approver.
-S4. A step may set an invoice's Currency (it is a text field, `settableFields`; run). "Currency = USD" on an invoice of CAD lines issues USD 150.50. It is shown and bound, but it is money: leave currency fields out.
-S5. A job without parts, or already billed by hand, cannot be finished by such a list ("nothing left to take", "Nothing new to bill"). Told before the yes; the owner should read it when adding the step.
-S6. The whole posted record is in the digest, except the invoice's own number. Another automatic number on it changes at each press, so if anybody makes such a record between review and press, the person is told "changed". The comment in `step-draft.ts` says numbers are left out.
-S7. The hint that Issue's own page shows about a stopped source record (`stoppedOfDraft`) is not in the list's review. The engine still refuses.
-S8. A review leaves one unusable approval row for the slip and one for the invoice. Said honestly in test P1; put it in the record.
+## Engines, postings, older tests, older data
+- One engine line is new: the key before the number in `#issue`, as point 4 allowed. No posting, amount, tax or stock code changed.
+- Older tests: only shard lines, one count of numbers (B4, because B7 now issues one invoice before it) and the new undo sentence. Nothing weakened. Two STEPS-1 controls follow moved text with the same mutants.
+- Older approvals and releases still open: the new parts are optional, and a list that does not issue has the same digest as before.
 
-## Answers to the questions
-1. All or nothing: yes, by reading. The stock engine joins the list's transaction (no commit of its own, lock wait set back), there is no savepoint at a posting step, and the number is given inside it. The same request twice posts once.
-2. All that makes the total is compared again: lines, price, tax, accounts, day, the whole record. Bound, not all told: B1.
-3. Take and bill in one press: each once, with the buttons' own rules. "Bills exactly what it took" is NOT delivered: this branch does not hold BILL-TAKEN-1, and the bill uses the line's amount. The brief asks for that test.
-4. Rights: the Issue right and each step's right are asked in the record's company, through the ordinary door. A slip with costs needs the same reads as its button; an approver without them sees that there are figures, not which.
-5. Approval binds the figures and is asked again when they move. The rule about approving one's own request is unchanged. Only a list that takes stock is tested, none that issues.
-6. Only a person on the page: an automation, the assistant, the system and the API are refused (P5). A customer's yes cannot be wired to an action with steps (`documents.ts:412`).
-7. Locks: S2. 8. Dates: the company's day; past midnight the posting is refused as changed.
-9. New refusals concern only the new kinds of step; reader 191 stops an older runtime. 10. Words: B1, B2, S1.
+## Open limit, for the owner: STEPS-TWO-ENTRIES-1
+Round 1 of this review missed this; the lane found it. The books take one entry in a transaction. In a company that keeps its stock in the books, one action can therefore not take parts at cost AND issue the invoice. Example: a job with one part at cost 12 and an invoice of CAD 21. Finish is refused each time and nothing is posted. The owner, the approver of the change and the person pressing read why and what to do (L1). It is not a silent fault, so it does not block. But the headline use of this packet works only where stock is counted without cost, or is not in the books. Tell the owner so in these words.
 
-## Tests and controls
-- All eleven controls find their text exactly once and name full titles that exist. Clicked test B6 uses Google Chrome when it is there. No older test is weakened; the re-pointed PART-FOR-JOB-1 control keeps its meaning.
-- Missing of the brief's red-first list: bills exactly what it took. Present: last step refuses, twice, two people, price, Issue right, closed period (without its words), balance, approval, older runtime.
-- No control for: the stock engine committing by itself inside a list; the same posting request twice; the lock plan of the slips taken. Add at least the first two: they are the money claims of this packet.
+## Before the last commit
+1. The control `step-refusal-has-a-way` no longer matches. It looks for `  if (names.inList)` in `apps/web/src/step-actions.ts`; the last commit made that line `if (names.inList && names.press)`. It matches 0 times; the other 48 controls of STEPS-1 and STEPS-2 match once, and all their test titles exist. Point it at the new line with the same meaning and see it red.
+2. The record says "BUILT (gates green)" while `@@GATES@@` and `@@NOTVERIFIED@@` still stand in it, and its claim 6 does not name W8. Fill them in from real runs.
 
-## Join notes for batch 263, silent ones first
-J1. "Bill what was taken": 262's `linkableAction` allows only `lines.kind === 'relation'` and answers in words for the rest. Keep that line; this branch's `!== 'time'` would offer it untested. If it is opened later: add the `$taken` key and its lines to `step-locks.ts`, and the test "takes 3, bills 3, the next Bill bills nothing".
-J2. Reader 191 is 262's `LINKED_STEP_LIST_OPERATION_READER` and LINE-HOST-1 has 192: `LINKED_STEP_FIELD_OPERATION_READER` goes above all. If both stay 191, a runtime of 262 opens a design that posts and git says nothing.
-J3. `LINKED_STEP_LIMIT` is 4 in 262 and 6 here; keep 6, and keep `STEPS_1_LIMIT` for the reader.
-J4. 262 leaves `toStateId` empty where a move may stay (stages that stop bookings). `stepListProblem` here reads `leadsTo`: run its order rules again with such a move before a slip or a bill.
-J5. 262's outcomes `stillHeld`, `letGo`, `goesOn`, `notAsApproved` against this packet's list review and approval: catalogue and family check in one commit.
-J6. HAS-NOW-1 asks "may it finish?" at the action, before the later steps. Finish with "clock out" in its own list may be refused for the clock it is about to stop: test it.
-J7. HOLDS-HOME-1 and 262 change `line-stock-hold.ts` and the stock engine: `takes` must still be locked in one plan. Run `last-piece-held-twice`, `lowered-hold-outside-stock-lock` and `hold-identity-locks` again.
-J8. 262's `apply/linked-step.ts` reads "remove, no link" as an opened record unless a step matches: test taking off a field step and a posting step there.
-J9. Migration 0261 is 0268 in 262 (rename on both sides); two copies must not stay. Git shows conflicts in about 24 files, among them `linked-step-runner.ts`, `module-runtime-interpreter.ts` and `semantic-operation-gateway.ts`.
+## Small points
+1. "Or press “Write off”, which leads to the same stage without it" names every other action between the same stages. For a job without parts but with CAD 200 of labour, that button also bills nothing, and nobody says so. Add: "it does not bill either", when that is so. It may also name a button this person may not press.
+2. A job whose lines are all 0.00 gets the engine's own sentence ("Every line ... is 0.00 or blank; nothing was billed"), without the way on that "nothing new to bill" has. A warranty job meets this.
+3. If the owner has taken the lines table off the invoice's page, the list of lines for the approver is empty and nothing says so. `tables` is then `[]`, and "Its lines could not be shown here" appears only when it is missing. Treat an empty list as missing.
+4. More than 60 lines: the approver reads "And N more lines", not the lines. Acceptable, but write it down.
+5. Words for a date after today, a date before the books start and a line without tax code have a unit test only; nobody followed them to Done.
+6. Issue by hand of a draft that holds lines of the same job can still end in "try again" on one side. This is not new, and the record says it.
+
+## For batch 263 (5bae90340 has the other four pieces). Silent ones first
+1. Two operation readers are both 191 in the same file: 262's `LINKED_STEP_LIST_OPERATION_READER` and this packet's `LINKED_STEP_FIELD_OPERATION_READER`. Put this packet's above every rung in use, 192 included. Equal numbers merge without a word, and an older runtime would then open a list that posts.
+2. In `linkableAction` keep 262's `lines.kind === 'relation'` and its refusal of "bill what was taken". This packet's `!== 'time'` would offer it untested. Keep this packet's `default` branch beside it, or taking the slip is no step any more.
+3. `LINKED_STEP_LIMIT` is 4 in 263 and 6 here: keep 6, and keep `STEPS_1_LIMIT` 4 for the reader.
+4. `lockIssueNumbers` must stand right before the one call of `open_item_allocate_number`. 263 changed the lines just above it (the caught refusal of `open_item_mark_supplied`). Run L2 again.
+5. That caught refusal brings new keys (`openItem.supplyOverTaken` and those of credit lines). Test that each has its own words inside a list; otherwise it falls to the general sentence.
+6. The new "press another button" compares the end stages of two actions. Where 262 leaves the end stage empty, two empty ones look the same and the page names a wrong button. Leave such actions out.
+7. 263's `recordReadState` no longer takes `readBackQueryId` and can answer `undeclared`. Follow it in `approval-linked-step.ts` and in the approver's right to the figures. In `move-approval-service.ts`, 263's `boundSteps` AND this packet's stored `stepFigures` must both go into the digest and the decision.
+8. The outcomes `stillHeld`, `letGo`, `goesOn` and `notAsApproved` go into the catalogue and the family check together.
+9. HAS-NOW-1: Finish with "clock out" in its own list must not be refused for the very clock it stops.
+10. "Remove, no link" means an opened record in 263's `apply/linked-step.ts`: test taking off a field step and a posting step.
+11. Which fields a step may set: test the unit and quantity fields that QUANTITY-1 and LINE-HOST-1 bring. None may be offered.
+12. Stock locks: `takes` stays in one lock plan. Run `last-piece-held-twice`, `lowered-hold-outside-stock-lock` and `hold-identity-locks`.
+13. Migration 0261 here is 0268 there: one copy. New shards, then `pack-postgres-shards.mjs` and `regen-shared.mjs`. Git shows 31 conflicts; run all 49 controls of STEPS-1 and STEPS-2 again after the join.
+14. When a list can make a credit, test `creditedCustomers`; no test can reach it today.
+15. Keep the owner's direction of 23 December in the plan, and add no choice while joining.
 
 ## Not verified
-No PostgreSQL test, browser test or control was run by me; the lane's gates still run. The deadlock in S2 and the sentences of B2 on a real refusal are from the code and from pure functions with the engine's messages. A connection lost between commit and answer, slips with serial numbers, kits, and a list after goods came back were read only and have no test here.
+- No test, control, browser run or full CI run was seen by me; the lane's gates were still open. The mutants were read, not run.
+- That L2 is red without the key: by reading the lock order only.
+- The joined tree with 263: I read both sides and the list of conflicts, not a joined result.
+- What the hosted card page does when it numbers a receipt beside a list: it takes no key for its series, as the record says.
