@@ -264,7 +264,15 @@ test('the signed-in chat: only what the person may read, a press before every ch
         new URLSearchParams({ _csrf: csrf(owner) }),
       );
       assert.equal(out.status, 303);
-      await open.done;
+      await Promise.race([
+        open.done,
+        new Promise((_, reject) =>
+          setTimeout(
+            () => reject(new Error('the chat went on after Sign out')),
+            15_000,
+          ).unref(),
+        ),
+      ]);
       assert.deepEqual(await location(), after, 'a change ran after Sign out');
       await f.pool.query(
         'UPDATE platform.staff_sessions SET revoked_at=NULL WHERE tenant_id=$1 AND revoked_at IS NOT NULL',

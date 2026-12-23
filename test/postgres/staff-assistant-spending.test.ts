@@ -90,7 +90,11 @@ test('every call to the AI provider is counted against the company limit first, 
         0,
         'the installation opened the assistant',
       );
-      await assert.rejects(counted.next(REQUEST), stopped('noLimit'));
+      await assert.rejects(
+        counted.next(REQUEST),
+        stopped('noLimit'),
+        'a call was made without a limit',
+      );
       const visit = transport(f, handle);
       const { builder } = previewPaths(f);
       const base = field((await visit(builder)).html, 'previewBase');
@@ -150,13 +154,27 @@ test('every call to the AI provider is counted against the company limit first, 
 
       // 4. Two calls at once, and room for one: one is made.
       await setLimit(f, 2 * MOST - 1);
-      let release!: () => void;
-      const held = new Promise<void>((resolve) => (release = resolve));
-      answer = () => held;
-      const both = [counted.next(REQUEST), counted.next(REQUEST)];
-      const settled = Promise.allSettled(both);
-      await Promise.race([...both.map((one) => one.catch(() => undefined))]);
-      release();
+      // Nobody can write a call while this is held, so both have to meet.
+      const gate = await f.pool.connect();
+      await gate.query('BEGIN');
+      await gate.query(
+        'LOCK TABLE platform.assistant_spending_calls IN SHARE MODE',
+      );
+      const settled = Promise.allSettled([
+        counted.next(REQUEST),
+        counted.next(REQUEST),
+      ]);
+      const deadline = Date.now() + 10_000;
+      for (;;) {
+        const { rows } = await f.pool.query(
+          "SELECT 1 FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%assistant_spending_reserve%' AND pid<>pg_backend_pid()",
+        );
+        if (rows.length === 2) break;
+        assert.ok(Date.now() < deadline, 'the two calls did not meet');
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      await gate.query('COMMIT');
+      gate.release();
       const outcomes = await settled;
       assert.equal(
         outcomes.filter((o) => o.status === 'fulfilled').length,
