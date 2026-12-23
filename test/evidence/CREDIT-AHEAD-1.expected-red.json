@@ -185,7 +185,7 @@
     {
       "name": "credit-ahead-credited-then-later",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "claim": "What the button gave back is billed again when the time turns out longer.",
+      "claim": "What the button gave back is not billed any more: it is never given back again, and a longer time bills it anew.",
       "original": "BigInt(line.cents) - (ahead?.get(line.lineId)?.own ?? 0n),",
       "replacement": "BigInt(line.cents),",
       "test": {
@@ -193,6 +193,11 @@
         "namePattern": "^time billed ahead and not used is given back once, for what it was billed at$"
       },
       "kills": [
+        {
+          "file": "test/postgres/credit-ahead-amounts.test.ts",
+          "name": "back after 10 days: 300.00 and 36.00, as a draft",
+          "expected": "not used"
+        },
         {
           "file": "test/postgres/credit-ahead-amounts.test.ts",
           "name": "credited, then the return turns out later: the difference is billed, and earlier: the rest is credited",
