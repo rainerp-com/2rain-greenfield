@@ -1,4 +1,5 @@
 import { billableCents } from './document-generation.js';
+import { decimalUnits } from './line-stock.js';
 
 /**
  * BILL-TAKEN-1: what a person is told about a line that is billed by what was
@@ -254,22 +255,34 @@ export interface ChangedLine {
   readonly left: string;
   readonly unit: string;
   readonly price: string;
-  /** Some of what is left was taken already, and is not drafted yet. */
-  readonly takenLeft: boolean;
+  /** Of it, what confirmed slips have out and nothing claims yet. */
+  readonly takenLeft: string;
 }
 
-/** The one sentence that says what of an edited line is still to bill. */
+/**
+ * The one sentence that says what of an edited line is still to bill. What was
+ * taken is billed by the next press, also when the order was lowered below it;
+ * the rest waits until it is taken.
+ */
 export function changedLineSentence(line: ChangedLine): string {
   const of = (quantity: string) =>
     [plainDecimal(quantity), line.unit].filter(Boolean).join(' ');
   const drafts = line.drafts
     .map(({ cents, name }) => `${centsText(cents)} is on ${name}; `)
     .join('');
-  return `${line.name} changed after it was billed. ${centsText(line.billed.cents)} stays billed on ${listed(line.billed.bills)}; ${drafts}${
-    /^0*(?:\.0*)?$/u.test(line.left) || line.left.startsWith('-')
+  const none = (quantity: string) =>
+    /^0*(?:\.0*)?$/u.test(quantity) || quantity.startsWith('-');
+  const each = `at ${plainDecimal(line.price)} each`;
+  const left = decimalUnits(line.left);
+  const taken = decimalUnits(line.takenLeft);
+  const rest = none(line.takenLeft)
+    ? none(line.left)
       ? 'nothing more of it is to bill.'
-      : `${of(line.left)} of ${of(line.ordered)} is still to bill, at ${plainDecimal(line.price)} each${line.takenLeft ? '' : ', once it is taken'}.`
-  }`;
+      : `${of(line.left)} of ${of(line.ordered)} is still to bill, ${each}, once it is taken.`
+    : taken > left
+      ? `${of(line.takenLeft)} already taken is still to bill, ${each}.`
+      : `${of(line.left)} of ${of(line.ordered)} is still to bill, ${each}${taken < left ? `: ${of(line.takenLeft)} is taken already, the rest once it is taken` : ''}.`;
+  return `${line.name} changed after it was billed. ${centsText(line.billed.cents)} stays billed on ${listed(line.billed.bills)}; ${drafts}${rest}`;
 }
 
 /** Some goods are billed and no longer out: a bill or a draft is too high. */

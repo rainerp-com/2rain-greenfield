@@ -748,6 +748,23 @@ test('a total that is always in one currency is listed, named and compared like 
   assert.match(notFromStockSentence(at('USD')), /^A, 50\.00, does not come/u);
 });
 
+test('the approver of a later amount reads that a published button does not compare it', () => {
+  const later = applied(agreedField(ORDER), authored);
+  const text = (from: unknown, to: unknown) =>
+    renderReleaseDiff({
+      diff: { changes: [] } as never,
+      from: normalizeApplicationPackage(from as never) as never,
+      to: normalizeApplicationPackage(to as never) as never,
+      storage: [],
+    }).text;
+  assert.ok(
+    text(authored, later).includes(
+      '“Bill what was taken” compares what it bills with “Charge” only. “Agreed total” on the same line is not compared and not billed: a total agreed there is not found by that button.',
+    ),
+  );
+  assert.doesNotMatch(text(later, later), /is not compared and not billed/u);
+});
+
 test('an edited line counts drafts; a bill with a credit is voided after it', () => {
   const line = {
     name: 'Kit on Order 1',
@@ -757,15 +774,30 @@ test('an edited line counts drafts; a bill with a credit is voided after it', ()
     left: '5.000',
     unit: 'EA',
     price: '5.00',
-    takenLeft: false,
+    takenLeft: '0',
   };
   assert.equal(
     changedLineSentence(line),
     'Kit on Order 1 changed after it was billed. 35.00 stays billed on CB-1; 5 EA of 12 EA is still to bill, at 5 each, once it is taken.',
   );
+  for (const [takenLeft, words] of [
+    ['5.000', '5 EA of 12 EA is still to bill, at 5 each.'],
+    // Only a part of what is left is taken: the rest waits.
+    [
+      '3',
+      '5 EA of 12 EA is still to bill, at 5 each: 3 EA is taken already, the rest once it is taken.',
+    ],
+    // The order was lowered below what was taken: the next press bills it.
+    ['7', '7 EA already taken is still to bill, at 5 each.'],
+  ] as const)
+    assert.ok(
+      changedLineSentence({ ...line, takenLeft }).endsWith(`CB-1; ${words}`),
+      changedLineSentence({ ...line, takenLeft }),
+    );
   assert.match(
-    changedLineSentence({ ...line, takenLeft: true }),
-    /still to bill, at 5 each\.$/u,
+    changedLineSentence({ ...line, left: '-3', takenLeft: '3' }),
+    /3 EA already taken is still to bill/u,
+    'what the next press bills is said not to be billed',
   );
   for (const left of ['0', '0.000', '-2'])
     assert.equal(

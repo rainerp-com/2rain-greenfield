@@ -1018,6 +1018,7 @@ export function renderReleaseDiff(input: {
       continue;
     lines.push(documentGenerationSentence(to, generation));
   }
+  lines.push(...laterAmountSentences(from, to));
   // BUILDER-EXISTING-1: the same for records of a type already in use.
   lines.push(...existingRecordSentences(from, to));
   const activeTemplates = (definition: DiffDefinition) =>
@@ -3500,6 +3501,38 @@ function pricedBillWords(
 }
 
 /**
+ * BILL-TAKEN-1 (review round 3): an amount added to lines that a published
+ * button already bills by what was taken. That button names its line total,
+ * so the new amount is not compared; the approver of the field reads it.
+ */
+function laterAmountSentences(from: DiffDefinition, to: DiffDefinition) {
+  return (to.documentGenerations ?? []).flatMap((button) => {
+    const { target } = button;
+    if (target.kind !== 'bill' || target.lines.kind !== 'taken') return [];
+    const { priceFieldId, totalFieldId } = target.lines;
+    const table = to.fields.find((f) => f.fieldId === priceFieldId)?.entity;
+    const amounts = (definition: DiffDefinition) =>
+      takenLineTotals(
+        definition,
+        String((table as Json | undefined)?.targetId),
+        priceFieldId,
+      );
+    const before = new Set(amounts(from).map((t) => t.id));
+    const added = amounts(to).filter((t) => !before.has(t.id));
+    const total = amounts(to).find((t) => t.id === totalFieldId);
+    return total &&
+      added.length &&
+      from.documentGenerations?.some(
+        (g) => g.operationId === button.operationId,
+      )
+      ? [
+          `“${button.label}” compares what it bills with “${total.label}” only. ${added.map((t) => `“${t.label}”`).join(' and ')} on the same line ${added.length > 1 ? 'are' : 'is'} not compared and not billed: a total agreed there is not found by that button.`,
+        ]
+      : [];
+  });
+}
+
+/**
  * BUILDER-EXISTING-1 (review N1-N4): a type in use gains billing of lines it
  * already has, or the cost of its takes. The approver reads what the author
  * was told; a type made in the same change has no older records.
@@ -3798,7 +3831,7 @@ function documentGenerationSentence(
         (others ? `${others} ` : '') +
         'A line whose item is not kept in stock is not billed by this button; each press names it, with its amount. ' +
         'Each line counts as earned on the day it was taken, so the invoice day must be that day or later. ' +
-        `Each slip line is billed once; stock put back before it is billed is never billed, and a draft bill of stock that came back cannot be issued until the button is pressed again. Stock put back after its bill was issued leaves that bill standing: void it before billing more of the same line. A billed line stays on its invoice until the ${and(fence)} or the line itself changes${holds}; then press again. ` +
+        `Each slip line is billed once; stock put back before it is billed is never billed, and a draft bill of stock that came back cannot be issued until the button is pressed again. Stock put back after its bill was issued leaves that bill standing: credit the quantity that came back, where a credit note of these bills can name one, or void the bill, before billing more of the same line. A billed line stays on its invoice until the ${and(fence)} or the line itself changes${holds}; then press again. ` +
         'Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the record and its slips. A person confirms each press, also when the assistant proposes it.'
       );
     }

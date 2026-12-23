@@ -883,9 +883,10 @@ export async function executeBill(
                 left: subtractDecimal(line.cells.ordered ?? '0', quantity),
                 unit: units[0]?.unit ?? '',
                 price: line.cells.price ?? '0',
-                takenLeft: units.some(
-                  (u) => !counted.has(u.id) && compareDecimal(u.out, '0') > 0,
-                ),
+                takenLeft: units
+                  .filter((u) => !counted.has(u.id))
+                  .map((u) => u.out)
+                  .reduce(addDecimal, '0'),
               }),
               'A line of this record changed after part of it was billed.',
               [...reads],
