@@ -514,14 +514,28 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
         );
         const company = standing.companyId.toLowerCase();
         const holder = membershipsOf(rows);
+        // DAILY-STEP: a record that belongs to no company may be read, never
+        // written, and only by the rule a person is held to: a membership
+        // without a company. A type one company owns is refused by its storage
+        // when no company is named. The list of companies stays closed.
+        const sharedRead =
+          scope.legalEntityIds.length === 0 &&
+          binding.action === 'read' &&
+          isRecord(input) &&
+          input.kind !== 'semanticOperationEligibilityPolicyInput' &&
+          reusableReadDecision(input) &&
+          binding.resourceId !== COMPANY_LIST_QUERY.sourceEntityId &&
+          holder.includes(null);
         const allowed =
           holder.length > 0 &&
           (rows.every((row) => !row.executor_is_ai) ||
             memberships.includes(null) ||
-            memberships.includes(company)) &&
+            (!sharedRead && memberships.includes(company))) &&
           // A decision that names no company is never taken for a run, except
-          // the gateway's own door, which grants nothing by itself.
+          // the gateway's own door, which grants nothing by itself, and a read
+          // of a shared record.
           (binding.scopeMode === 'membershipOnly' ||
+            sharedRead ||
             (scope.legalEntityIds.length > 0 &&
               scope.legalEntityIds.every(
                 (id) => id.toLowerCase() === company,
