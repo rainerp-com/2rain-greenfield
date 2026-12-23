@@ -15,6 +15,8 @@ export interface Moment {
   readonly at: number;
   readonly day: string;
   readonly meter: number;
+  /** The first reading of its meter. */
+  readonly begins: boolean;
   readonly truth: number;
   typed: number;
   readonly job: boolean;
@@ -58,6 +60,7 @@ export function history(
       at,
       day: plusDays(today, day),
       meter,
+      begins: moments.at(-1)?.meter !== meter,
       truth: shows,
       typed: slip ? shows + 1 + any(600) : shows,
       job: any(4) === 0,
@@ -71,17 +74,15 @@ export function history(
       const j = any(i + 1);
       [told[i], told[j]] = [told[j]!, told[i]!];
     }
-  const begins = (m: Moment) =>
-    moments.find((x) => x.meter === m.meter)!.at === m.at;
   return {
     first,
     inOrder: slips,
     told: told.flatMap((m) => {
       if (m.meter === 0) return [m];
-      if (begins(m))
+      if (m.begins)
         return told
           .filter((x) => x.meter === m.meter)
-          .sort((a, b) => Number(begins(b)) - Number(begins(a)));
+          .sort((a, b) => Number(b.begins) - Number(a.begins));
       return [];
     }),
   };
