@@ -14,13 +14,17 @@ import {
   staffDesignChoice,
   staffDesignControls,
 } from '../../apps/web/src/staff-design-screen.js';
-import { countedFromOtherStart } from '../../packages/canonical-model/src/billing-charge-set.js';
+import {
+  countedFromOtherStart,
+  otherFormLines,
+} from '../../packages/canonical-model/src/billing-charge-set.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import {
   BILLING_EARLY_START_SURFACE_READER,
   BILLING_LINE_WORDS_LIMIT,
   billingReleaseTerms,
 } from '../../packages/canonical-model/src/billing.js';
+import { earlyHoursWords } from '../../packages/customization/src/early-start-words.js';
 import { earlyHandOver } from '../../packages/canonical-model/src/billing-evidence.js';
 import {
   applyCustomizationPatches,
@@ -398,6 +402,26 @@ test('a rule made again with the other choice does not count billed time anew', 
   assert.equal(countedFromOtherStart(out, true).length, 0);
   assert.equal(countedFromOtherStart(agreed, true).length, 1);
   assert.equal(countedFromOtherStart(out, false).length, 1);
+  // Made again with another start AND another form: either check finds it.
+  const months = planOf(rule('agreedStart', FOUR, { eachPeriod: true })).plan;
+  assert.equal(otherFormLines(out, months).length, 1);
+  assert.equal(countedFromOtherStart(out, false).length, 1);
+});
+
+test('before the yes: the time before the agreed start is free or charged, as the rule says, with its day when it is another', () => {
+  const at = { out: START - HOUR, agreed: START };
+  assert.equal(
+    earlyHoursWords('handOver', at, ZONE),
+    'The contract starts at 09:00. This time is charged from 08:00.',
+  );
+  assert.equal(
+    earlyHoursWords('agreedStart', at, ZONE),
+    'The contract starts at 09:00. It is charged from then: the time before is not charged.',
+  );
+  assert.equal(
+    earlyHoursWords('handOver', { ...at, out: START - DAY }, ZONE),
+    'The contract starts at 4 May, 09:00. This time is charged from 3 May, 09:00.',
+  );
 });
 
 // ------------------------------------------------ the form and its readers

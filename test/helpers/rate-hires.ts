@@ -385,23 +385,24 @@ async function openHires(
           revision: number;
         };
       };
-      /** One tool out for exactly `length`, and back unless open;
-       * handed over `late` after the agreed start. */
-      const out = async (
-        length: number | null,
-        booked = agreedDays,
-        late = 0,
-      ) => {
-        const unit = await create(`custom_${slotOf(type)}_create`, {
+      const unit = async () =>
+        create(`custom_${slotOf(type)}_create`, {
           legalEntityId: COMPANY,
           relations: {},
           values: { [`${NS}field.custom_${slotOf(type)}_name`]: 'One' },
         });
+      const ref = (b: { bookingId: string; revision: number }) => ({
+        bookingId: b.bookingId,
+        bookingRevision: b.revision,
+      });
+      /** One tool held and confirmed, not handed over yet. */
+      const book = async (booked = agreedDays, late = 0) => {
+        const resourceId = await unit();
         // A unit goes out within its booking, so an early one is booked early.
         const from = after(starts, Math.min(late, 0));
         await clock(instant(from) - HOUR);
         const held = await step('hold', {
-          resourceId: unit,
+          resourceId,
           quantity: '1',
           interval: {
             kind: 'time',
@@ -409,11 +410,16 @@ async function openHires(
             end: after(starts, booked * DAY),
           },
         });
-        const ref = (b: { bookingId: string; revision: number }) => ({
-          bookingId: b.bookingId,
-          bookingRevision: b.revision,
-        });
-        const confirmed = await step('confirm', ref(held));
+        return step('confirm', ref(held));
+      };
+      /** One tool out for exactly `length`, and back unless open;
+       * handed over `late` after the agreed start. */
+      const out = async (
+        length: number | null,
+        booked = agreedDays,
+        late = 0,
+      ) => {
+        const confirmed = await book(booked, late);
         await clock(instant(starts) + late);
         const started = await step('start', {
           ...ref(confirmed),
@@ -585,9 +591,10 @@ async function openHires(
       };
       return {
         recordId,
-        clock,
         get,
         post,
+        unit,
+        book,
         out,
         startAt,
         refused,

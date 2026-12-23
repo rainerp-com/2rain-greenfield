@@ -65,7 +65,9 @@ export function earlyHoursCharged(
     },
   );
   if (new Set(said.map(({ words }) => words)).size > 1)
-    return said.map(({ id, words }) => `Price rule “${id}”: ${words}`).join(' ');
+    return said
+      .map(({ id, words }) => `Price rule “${id}”: ${words}`)
+      .join(' ');
   return said[0]?.words ?? null;
 }
 

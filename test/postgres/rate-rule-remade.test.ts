@@ -119,7 +119,7 @@ test(
                   );
                   assert.match(
                     pressed,
-                    /billing\.coverageUnknown: Nothing was drafted\. .*billed under an earlier form of this rule .*Void that invoice, then generate the charges again, or bill the rest by hand\./u,
+                    /billing\.coverageUnknown: Nothing was drafted\. .*billed under an earlier form of this rule .*which priced it another way, .*Void the invoice that carries that charge \(take any payment or credit off it first\), then generate the charges again, or put the earlier billing rules back\./u,
                   );
                 },
               );

@@ -20,7 +20,7 @@ export const EARLY_START_EFFECTS: Record<EarlyStart, string> = {
   agreedStart:
     'If it goes out earlier than agreed, it is charged from the agreed start: the time before is not charged.',
   handOver:
-    'If it goes out earlier than agreed, it is charged from the hand-over: the customer pays for time before the agreed start, and the billing periods count from the hand-over.',
+    'If it goes out earlier than agreed, it is charged from the hand-over: the customer pays for time before the agreed start, and the billing periods, a minimum term and a start fee count from the hand-over.',
   ask: 'If it goes out earlier than agreed, nothing can be billed until the start is changed, however long it is out.',
 };
 

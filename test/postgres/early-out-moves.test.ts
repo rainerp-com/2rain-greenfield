@@ -176,16 +176,15 @@ test(
         },
       );
 
-      const NOTICE =
-        /<div role="status" data-task-early-charge><p>([^<]*)<\/p><\/div>/u;
-      /** What the page says before the yes, and whether a yes is offered. */
+      /** What the page says before the yes; the yes itself stays offered. */
       const asked = async (
+        type: (typeof TYPES)[number],
         on: Hire,
-        action: string,
+        verb: 'hold' | 'start',
         inputs: Record<string, string>,
-        stage = 'prepare',
       ) => {
-        const launch = { compositionAction: `northstar.app:action.${action}` };
+        const name = `${type.local}_${type.tools.toLowerCase()}_${verb}`;
+        const launch = { compositionAction: `northstar.app:action.${name}` };
         const task = await on.post(launch);
         const taskToken = /name="taskToken" value="([^"]+)"/u.exec(
           task.html,
@@ -194,19 +193,67 @@ test(
         const shown = await on.post({
           ...launch,
           taskToken,
-          taskStage: stage,
-          ...inputs,
+          taskStage: 'prepare',
+          ...Object.fromEntries(
+            Object.entries(inputs).map(([key, value]) => [
+              key === 'bookingWhen'
+                ? key
+                : `northstar.app:input.${name}_${key}`,
+              value,
+            ]),
+          ),
         });
         assert.match(
           shown.html,
           /name="taskStage" value="confirm"/u,
-          `${words(task.html).slice(-1500)}\n${words(shown.html).slice(-1500)}`,
+          words(shown.html).slice(-1500),
         );
-        return NOTICE.exec(shown.html)?.[1] ?? null;
+        return (
+          /<div role="status" data-task-early-charge><p>([^<]*)<\/p>/u.exec(
+            shown.html,
+          )?.[1] ?? null
+        );
       };
-      void asked;
-      const html = (await holders[0]!.get()).match(/compositionAction[^>]*>/gu);
-      console.log(html);
+      const FREE =
+        'The contract starts at 09:00. It is charged from then: the time before is not charged.';
+      const CHARGED =
+        'The contract starts at 09:00. This time is charged from 08:00.';
+      for (const [type, early, name] of [
+        [AGREED, FREE, 'charged from the agreed start'],
+        [OUT, CHARGED, 'charged from the hand-over'],
+        [OLD, null, 'without the choice'],
+      ] as const)
+        await t.test(
+          `Hold and Hand over an hour early, ${name}: said before the yes, and nothing when it is on time`,
+          async () => {
+            const held = await hire(type, START, 5);
+            const resource = await held.unit();
+            const booked = await hire(type, START, 5);
+            await booked.book(5, -HOUR);
+            for (const [at, said] of [
+              ['2026-05-04T08:00', early],
+              [START, null],
+            ] as const) {
+              assert.equal(
+                await asked(type, held, 'hold', {
+                  resource,
+                  'when:start': at,
+                  'when:end': '2026-05-09T09:00',
+                }),
+                said,
+                `Hold from ${at}`,
+              );
+              assert.equal(
+                await asked(type, booked, 'start', {
+                  bookingWhen: at,
+                  reason: 'Entered later',
+                }),
+                said,
+                `Hand over at ${at}`,
+              );
+            }
+          },
+        );
       t.diagnostic(await databaseSize(pool));
     });
   },

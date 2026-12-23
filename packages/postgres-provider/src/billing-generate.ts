@@ -293,12 +293,13 @@ export function withVoidingSaid(sentence: string): string {
   return sentence + (said ?? '');
 }
 
-/** Issued time of a rule made again under its own name in the other form. */
-const formUnknown = (planId: string) =>
+/** Issued time of a rule made again under its own name: in the other form, or
+ * counting from the other kind of start. */
+const formUnknown = (planId: string, how: string) =>
   new BillingReviewRefusal(
     'billing.coverageUnknown',
     'Issued time under another form of the rule',
-    `Nothing was drafted. The time of this record was billed under an earlier form of this rule (“${planId}”), which priced it another way, so generating it now would price the same time again. Void that invoice, then generate the charges again, or bill the rest by hand.`,
+    `Nothing was drafted. The time of this record was billed under an earlier form of this rule (“${planId}”), which ${how}, so generating it now would price the same time again. ${voidingWords('that charge', 'none')}, then generate the charges again, or put the earlier billing rules back.`,
   );
 
 /** Why a binding cannot be drafted, for the refusals named only by a key. */
@@ -670,11 +671,18 @@ export async function reviewChargeBinding(
   // RATE-START-1 B3: before any price is looked up, so the refusal is this one
   // and not a price that is missing under the earlier form.
   // EARLY-OUT-1: nor time counted from the other kind of start.
-  const otherForm = [
-    ...otherFormLines(stored.lines, plan),
-    ...countedFromOtherStart(stored.lines, chargesFromHandOver(plan)),
-  ];
-  if (otherForm.some((line) => line.issued)) throw formUnknown(plan.id);
+  const otherStart = countedFromOtherStart(
+    stored.lines,
+    chargesFromHandOver(plan),
+  );
+  const otherForm = [...otherFormLines(stored.lines, plan), ...otherStart];
+  if (otherForm.some((line) => line.issued))
+    throw formUnknown(
+      plan.id,
+      otherStart.some((line) => line.issued)
+        ? 'counted it from another start'
+        : 'priced it another way',
+    );
   const redraft = new Set(otherForm.map((line) => line.lineId));
   const states = await o.onClient((client) =>
     suppliedLineStates(
