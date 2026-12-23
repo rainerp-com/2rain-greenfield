@@ -649,8 +649,8 @@
       "name": "return-credit-merge-amount-withheld",
       "file": "packages/postgres-provider/src/record-merge-credits.ts",
       "claim": "The merge tells the amount of a credit still owed only to a person who may read the bill and its lines.",
-      "original": "          : null,\n      );",
-      "replacement": "          : own.map(({ currency, cents }) => `${currency} ${centsText(cents)}`).join(' and '),\n      );",
+      "original": "const told = await reads(id, invoices);",
+      "replacement": "const told = (await reads(id, invoices)) || true;",
       "test": {
         "files": ["test/postgres/merge-credits-owed.test.ts"]
       },
@@ -659,6 +659,40 @@
           "file": "test/postgres/merge-credits-owed.test.ts",
           "name": "a merge names the credit its customer is still owed",
           "expected": "an amount was told to a person who may not read the bill"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-left-asked-of-the-wrong-bill",
+      "file": "packages/postgres-provider/src/return-credit-plan.ts",
+      "claim": "A true price reduction is never advised to be voided while the bill of the goods that came back has money left: the customer would lose it.",
+      "original": "                              : drafted.some(\n                                  (d) => d.lineId === line.lineId,\n                                )) &&",
+      "replacement": "                              : line.lineId === c.invoiceLineId) &&",
+      "test": {
+        "files": ["test/postgres/return-credit-one-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/return-credit-one-draft.test.ts",
+          "name": "a price reduction that filled its own bill stays",
+          "expected": "the page advises to void a true price reduction"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-merge-return-told",
+      "file": "apps/web/src/record-merge.ts",
+      "claim": "A person who may not read the invoices is not told by a merge that billed goods came back.",
+      "original": "const told = owed.filter((one) => one.told);\n  const withheld = owed.filter((one) => !one.told);",
+      "replacement": "const told = owed;\n  const withheld = owed.slice(owed.length);",
+      "test": {
+        "files": ["test/postgres/merge-credits-owed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/merge-credits-owed.test.ts",
+          "name": "a merge names the credit its customer is still owed",
+          "expected": "goods that came back were told to a person who may not read the bill"
         }
       ]
     }
