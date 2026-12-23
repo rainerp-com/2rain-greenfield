@@ -174,3 +174,12 @@ Correct the five wrong answers (raise+price, price+time, stage+paper, paper+auto
 
 ## BOOKING-EDGES-1 ROUND 5, addition (so that the stored hold can later serve every block)
 The hold table has a checked `source` (`step`, `exchange`, `opened`), part of the index of open rows; whether a hold still counts is decided per source; nobody reads the table directly, only through its one function; it holds no quantity.
+
+## BILL-LINES-STAGE-1 ROUND 1 (REVISE at 98531b003; review: reviews/BILL-LINES-STAGE-1.md on origin/claude/review-BILL-LINES-STAGE-1)
+B1, B2 and B3 as the review states them, each cured in general and with a test on PostgreSQL and a control:
+1. **Cancel tells everything the move makes impossible to bill**: lines and hours not drafted, AND a draft of this record that can no longer be issued after the move, with its number and amount (a person who may not read invoices reads that there is a draft, no figure). It advises only what works: when the draft must be issued before the move, it says "Issue it first". The same for any move into a stage that is not billed, not only Cancel. Test the design of your own "Test it yourself" (Open and Closed ticked, NO way back): 45.00 on a draft and 10.00 not drafted reads both.
+2. **Issue asks the button that made the draft**, from the draft's own source, never every button of the record. Test: "Bill lines" and "Bill time" onto one invoice type, a draft with only lines, only time, and both. Page, Confirm and refusal agree in each case.
+3. **What counts as billed at Cancel is what stands on a draft or an issued invoice now**, not the stored claim: a line taken off the draft, a removed draft, a voided invoice. One reader, the one the next press uses, if there is one.
+4. The record and the approver's words say plainly that a last stage marked Blocked ("Not repairable") stops being billed in designs already live; add the line for the release notes.
+5. Join on the way: merge packet/BATCH-258 again. Do NOT merge BILL-TAKEN-1 or INVOICE-WORDS-1, but write the review's join notes about them into your record: `covered.add` must take the `unitId` and check the quantity taken; the ticked stages must reach the taken button in `withLineInvoice`; INVOICE-WORDS-1's "Use Bill lines again" is untrue in a stage that is not billed. Correct the claim "holds there without more code".
+Shards stay provisional. Status line `BUILT` and a last commit "review round 1 done".
