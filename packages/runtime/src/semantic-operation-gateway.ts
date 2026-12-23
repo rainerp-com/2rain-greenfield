@@ -3,6 +3,7 @@ import {
   CompiledMoveConditions,
   type CompiledMoveCondition,
 } from '../../canonical-model/src/move-condition.js';
+import { OpenedRecordDefinition } from '../../canonical-model/src/opened-record-schema.js';
 import {
   CustodyInput,
   custodyUnavailable,
@@ -104,6 +105,18 @@ import {
   type TrustedRequestContext,
 } from './request-context.js';
 import {
+  firstMoveRefusal,
+  openedRecordKey,
+  openedRecordRefusal,
+  partRefusal,
+  openingOf,
+  sameOpening,
+  type ConfirmedOpening,
+  withOpened,
+  type OpenedRecordHost,
+  type TriedFirstMove,
+} from './opened-record-run.js';
+import {
   LEGAL_ENTITY_READ_SCOPE_PERMISSION_ID,
   REQUEST_RUNTIME_PROJECTION_FAMILIES,
   RequestRuntimeViewIntegrityError,
@@ -184,6 +197,8 @@ interface RegisteredOperationDefinitionBase {
   readonly permissionId: string;
   readonly precondition: Readonly<Record<string, ImmutableJsonValue>>;
   readonly readBackQueryId: string;
+  /** GREEN-TAG-1: the record this confirmed step also opens. */
+  readonly opens?: OpenedRecordDefinition;
   readonly tier: 'o0' | 'o1';
 }
 
@@ -442,6 +457,8 @@ export interface SemanticOperationResultEnvelope {
     readonly outboxId: string;
   } | null;
   readonly unsupportedReason: string | null;
+  /** GREEN-TAG-1: the record this step opened, in the same transaction. */
+  readonly opened?: { readonly entityId: string; readonly recordId: string };
 }
 
 /** Evaluates the registered permission for the company read under the record lock. */
@@ -483,6 +500,9 @@ export interface SemanticOperationExecutionRequest {
    * reviewed steps from it, never from the request body.
    */
   readonly confirmationGrant?: string;
+  /** GREEN-TAG-1: the first move of an opened record that the person's yes to
+   * the opening step named, so a trusted entry other than the page makes it. */
+  readonly namedFirstMove?: true;
   /**
    * LINKED-STEP-MOVE (note §3.3): the decision a by-hand press of B's move
    * makes -- boundary and B's move permission in B's company -- accepted only
@@ -614,6 +634,8 @@ export interface LineFillPreview {
   };
 }
 export interface SemanticOperationExecutor {
+  /** GREEN-TAG-1: runs a step and the record it opens in one transaction. */
+  readonly openedRecords?: OpenedRecordHost | undefined;
   previewLineFill?(request: LineFillRequest): Promise<LineFillPreview>;
   /** LINKED-STEP S1: read-only; reads A, its link and B's live booking. */
   previewLinkedSteps?(
@@ -994,6 +1016,8 @@ export interface SemanticOperationNonAcceptedRequest {
 export interface TrustedSemanticOperationInvocation {
   readonly channel: TrustedInvocationChannel;
   readonly recordCompanyId?: string;
+  /** GREEN-TAG-1: the opened record the person's yes named. */
+  readonly opening?: ConfirmedOpening;
 }
 
 export interface RegisteredOperationPreconditionEvaluation {
@@ -1214,6 +1238,7 @@ export class SemanticOperationMediationAuthority {
     view: IssuedRequestRuntimeView,
     channel: TrustedInvocationChannel,
     recordCompanyId?: string | null,
+    opening?: ConfirmedOpening,
   ): TrustedSemanticOperationInvocation {
     assertRequestRuntimeView(view);
     if (!isInvocationChannel(channel)) {
@@ -1224,6 +1249,7 @@ export class SemanticOperationMediationAuthority {
     const invocation = Object.freeze({
       channel,
       ...(recordCompanyId ? { recordCompanyId } : {}),
+      ...(opening ? { opening } : {}),
     });
     this.#issuedInvocations.set(invocation, view);
     return invocation;
@@ -1681,6 +1707,44 @@ export class SemanticOperationGateway {
     readonly input?: Record<string, ImmutableJsonValue>;
     readonly grant?: string;
   }> {
+    const reviewed = await this.#reviewMove(
+      view,
+      invocation,
+      operationId,
+      recordId,
+      company,
+      moveArguments,
+    );
+    return reviewed.grant
+      ? {
+          ...reviewed,
+          grant: await this.mediation.renderConfirmationGrant(
+            view,
+            reviewed.grant,
+          ),
+        }
+      : reviewed;
+  }
+
+  /** The review and its grant as issued: a page renders the grant first. */
+  async #reviewMove(
+    view: IssuedRequestRuntimeView,
+    invocation: TrustedSemanticOperationInvocation,
+    operationId: string,
+    recordId: string,
+    company: string,
+    moveArguments?: Readonly<Record<string, ImmutableJsonValue>>,
+    /** GREEN-TAG-1: the first move of an opened record, which the person's
+     * yes to the step named together with what it does. */
+    named = false,
+  ): Promise<{
+    readonly review: LinkedStepPreview;
+    readonly input?: Record<string, ImmutableJsonValue>;
+    readonly grant?: string;
+    /** Only when `named`: the person may not make the move itself. What
+     * stands in its way besides is still read; no grant is issued. */
+    readonly denied?: true;
+  }> {
     assertRequestRuntimeView(view);
     this.mediation.assertInvocation(view, invocation);
     const definition = readPinnedOperationCatalog(view).find(
@@ -1689,13 +1753,16 @@ export class SemanticOperationGateway {
     // An allow-list: a person on the page (Q10). The assistant, a workflow,
     // an import and the system cannot review (and so cannot confirm) it.
     if (
-      !LINKED_STEP_REVIEW_CHANNELS.has(invocation.channel) ||
+      (!named && !LINKED_STEP_REVIEW_CHANNELS.has(invocation.channel)) ||
       !definition ||
       !declaresLinkedStep(definition) ||
-      !this.executor?.previewLinkedSteps ||
-      (await this.previewTaskEligibility(view, [operationId], company)) !==
-        'eligible'
+      !this.executor?.previewLinkedSteps
     )
+      throw new SemanticOperationPolicyDeniedError(operationId, view);
+    const denied =
+      (await this.previewTaskEligibility(view, [operationId], company)) !==
+      'eligible';
+    if (denied && !named)
       throw new SemanticOperationPolicyDeniedError(operationId, view);
     const linkedMoveTargets = [];
     for (const target of this.#linkedMoveTargets(
@@ -1725,6 +1792,7 @@ export class SemanticOperationGateway {
       linkedMoveTargets,
     });
     const review = await this.#reviewLinkedMoves(view, previewed, company);
+    if (denied) return { review, denied };
     if (!review.linkedSteps) return { review };
     const input: Record<string, ImmutableJsonValue> = {
       recordId: review.recordId,
@@ -1737,14 +1805,11 @@ export class SemanticOperationGateway {
     return {
       review,
       input,
-      grant: await this.mediation.renderConfirmationGrant(
+      grant: this.mediation.issueConfirmationGrant(
         view,
-        this.mediation.issueConfirmationGrant(
-          view,
-          operationId,
-          input,
-          reviewedGrant,
-        ),
+        operationId,
+        input,
+        reviewedGrant,
       ),
     };
   }
@@ -1857,8 +1922,16 @@ export class SemanticOperationGateway {
         lines.push({ ...base, targetRecordId: null, outcome: 'unavailable' });
         continue;
       }
+      // In another stage no right would help: the stage is the reason. A line
+      // that names who has B goes on, so that they are withheld below.
+      const stage = line.outcome === 'wrongState';
+      if (stage && !line.heldBy) {
+        lines.push(line);
+        continue;
+      }
       // Where B does not move, no right on B is needed.
       if (
+        !stage &&
         !staysWhereItIs(line.outcome) &&
         (await this.previewTaskEligibility(
           view,
@@ -1867,7 +1940,13 @@ export class SemanticOperationGateway {
         )) !== 'eligible'
       ) {
         blocked = true;
-        lines.push({ ...line, outcome: 'permission' });
+        // Who has it is not looked up here, so it is not told either.
+        const own: { -readonly [K in keyof typeof line]: (typeof line)[K] } = {
+          ...line,
+          outcome: 'permission',
+        };
+        delete own.heldBy;
+        lines.push(own);
         continue;
       }
       if (line.heldBy) {
@@ -2685,11 +2764,299 @@ export class SemanticOperationGateway {
     invocation: TrustedSemanticOperationInvocation,
   ): Promise<SemanticOperationResultEnvelope> {
     assertRequestRuntimeView(view);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === attemptedOperationId(requestInput),
+    );
+    return definition?.opens && definition.lifecycle === 'active'
+      ? this.#invokeOpening(
+          view,
+          requestInput,
+          invocation,
+          definition,
+          definition.opens,
+        )
+      : this.#invokeOne(view, requestInput, invocation);
+  }
+
+  /**
+   * GREEN-TAG-1: the step and the record it opens, all or nothing. A refused
+   * attempt is written after the transaction rolled back, so it is kept.
+   */
+  async #invokeOpening(
+    view: IssuedRequestRuntimeView,
+    requestInput: unknown,
+    invocation: TrustedSemanticOperationInvocation,
+    definition: RegisteredOperationDefinition,
+    opens: OpenedRecordDefinition,
+  ): Promise<SemanticOperationResultEnvelope> {
+    this.mediation.assertInvocation(view, invocation);
+    const host = this.executor?.openedRecords;
+    // Never the step alone: without a host nothing is recorded.
+    if (!host)
+      throw new NoSuchRegisteredOperationError(definition.operationId, view);
+    const request = parseSemanticOperationRequest(requestInput);
+    const context = trustedContextForRequestRuntimeView(view);
+    const step = definition.label ?? 'This step';
+    // The page names what is opened before the person confirms; the assistant
+    // says which record and first move the person's yes covered.
+    const named =
+      LINKED_STEP_REVIEW_CHANNELS.has(invocation.channel) ||
+      sameOpening(opens, invocation.opening);
+    try {
+      if (invocation.channel === 'AGENT' && !named)
+        throw openedRecordRefusal(
+          `${step} was not recorded: it also opens another record, which nobody has said yes to. A person confirms it on the record's page. Nothing was changed.`,
+        );
+      return await host.together(context, async () => {
+        const input = request.input as Readonly<Record<string, unknown>>;
+        const args = isRecord(input.arguments) ? input.arguments : {};
+        const asked = {
+          view,
+          context,
+          definition,
+          recordId: String(input.recordId),
+          bookingId: typeof args.bookingId === 'string' ? args.bookingId : null,
+        };
+        const before = await host.before({
+          ...asked,
+          bookingRevision: args.bookingRevision,
+        });
+        const result = await this.#invokeOne(
+          view,
+          requestInput,
+          invocation,
+          true,
+        );
+        if (result.outcome !== 'succeeded') return result;
+        const openedId = openedRecordKey(request.idempotencyKey, 'record');
+        const createKey = openedRecordKey(request.idempotencyKey, 'create');
+        const plan = await host.plan({
+          ...asked,
+          opens,
+          openedId,
+          createKey,
+          before,
+        });
+        const opened = { entityId: opens.entityId, recordId: openedId };
+        if (plan.nothing) return result;
+        if (plan.done) return withOpened(result, opened);
+        if (plan.already)
+          return withOpened(result, { ...opened, recordId: plan.already });
+        const part = async (
+          kind: 'add' | 'line' | 'move',
+          run: (child: IssuedRequestRuntimeView) => Promise<unknown>,
+        ) => {
+          try {
+            await host.child(view, run);
+          } catch (error) {
+            const move =
+              error instanceof SemanticOperationPolicyDeniedError
+                ? readPinnedOperationCatalog(view).find(
+                    (op) => op.operationId === error.operationId,
+                  )?.label
+                : undefined;
+            throw partRefusal(step, plan.label, kind, error, move) ?? error;
+          }
+        };
+        const record = async (
+          child: IssuedRequestRuntimeView,
+          operationId: string,
+          values: ImmutableJsonValue,
+          idempotencyKey: string,
+          grant: string | null,
+          opening?: ConfirmedOpening,
+        ) => {
+          const made = await this.#invokeOne(
+            child,
+            {
+              confirmationGrant: grant,
+              idempotencyKey,
+              input: values,
+              operationId,
+              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+            },
+            this.mediation.issueInvocation(
+              child,
+              invocation.channel,
+              undefined,
+              opening,
+            ),
+            true,
+          );
+          if (made.outcome !== 'succeeded')
+            throw openedRecordRefusal(
+              `${step} was not recorded: the ${plan.label} record it opens could not be made. Nothing was changed.`,
+            );
+        };
+        await part('add', (child) =>
+          record(
+            child,
+            plan.create.operationId,
+            plan.create.input,
+            createKey,
+            null,
+          ),
+        );
+        await host.takeOver({ ...asked, opens, openedId, before });
+        for (const [index, line] of (plan.lines?.inputs ?? []).entries())
+          await part('line', (child) =>
+            record(
+              child,
+              plan.lines!.operationId,
+              line,
+              openedRecordKey(request.idempotencyKey, `line-${String(index)}`),
+              null,
+            ),
+          );
+        if (opens.moves)
+          await part('move', (child) =>
+            this.#firstMove(
+              child,
+              invocation.channel,
+              named,
+              opens.moves!,
+              { ...opened, company: plan.company, label: plan.label, step },
+              (operationId, values, grant) =>
+                record(
+                  child,
+                  operationId,
+                  values,
+                  openedRecordKey(request.idempotencyKey, 'move'),
+                  grant,
+                  named ? openingOf(opens) : undefined,
+                ),
+            ),
+          );
+        return withOpened(result, opened);
+      });
+    } catch (error) {
+      if (this.executor)
+        await this.#recordNonAccepted(
+          view,
+          invocation,
+          definition.operationId,
+          error instanceof SemanticOperationPolicyDeniedError
+            ? 'DENIED'
+            : 'FAILED',
+          stableFailureCode(error),
+          error instanceof SemanticOperationPolicyDeniedError
+            ? 'DENY'
+            : 'ALLOW',
+          view.entryPolicyVersion,
+          linkedStepFailureDetails(error),
+        );
+      throw typedOperationFailure(error);
+    }
+  }
+
+  /** The first listed move that can be made now; the person's confirmation of
+   * the step is the confirmation of this move, which its review named. */
+  async #firstMove(
+    view: IssuedRequestRuntimeView,
+    channel: TrustedInvocationChannel,
+    /** The person's yes named this move and what it does on a linked record. */
+    named: boolean,
+    moves: readonly string[],
+    opened: {
+      readonly entityId: string;
+      readonly recordId: string;
+      readonly company: string;
+      readonly label: string;
+      readonly step: string;
+    },
+    make: (
+      operationId: string,
+      input: ImmutableJsonValue,
+      grant: string,
+    ) => Promise<void>,
+  ): Promise<void> {
+    const tried: TriedFirstMove[] = [];
+    const labelOf = (operationId: string) =>
+      readPinnedOperationCatalog(view).find(
+        (op) => op.operationId === operationId,
+      )?.label;
+    for (const operationId of moves) {
+      const definition = readPinnedOperationCatalog(view).find(
+        (op) => op.operationId === operationId,
+      );
+      if (!definition) continue;
+      if (declaresLinkedStep(definition)) {
+        if (!named) {
+          tried.push({ operationId, outcome: 'notNamed' });
+          continue;
+        }
+        const reviewed = await this.#reviewMove(
+          view,
+          this.mediation.issueInvocation(view, channel),
+          operationId,
+          opened.recordId,
+          opened.company,
+          undefined,
+          true,
+        );
+        if (!reviewed.grant || !reviewed.input) {
+          for (const line of [
+            ...(reviewed.review.moveLines ?? []),
+            ...reviewed.review.lines,
+          ])
+            tried.push({
+              operationId,
+              outcome: line.outcome,
+              linked: labelOf(line.operationId),
+              ...(reviewed.denied && { denied: true as const }),
+            });
+          continue;
+        }
+        return make(operationId, reviewed.input, reviewed.grant);
+      }
+      if (
+        (await this.previewTaskEligibility(
+          view,
+          [operationId],
+          opened.company,
+        )) !== 'eligible'
+      ) {
+        tried.push({ operationId, outcome: 'move', denied: true });
+        continue;
+      }
+      const input = {
+        recordId: opened.recordId,
+        expectedRevision: await this.executor!.openedRecords!.revision({
+          view,
+          context: trustedContextForRequestRuntimeView(view),
+          entityId: opened.entityId,
+          recordId: opened.recordId,
+        }),
+      };
+      return make(
+        operationId,
+        input,
+        this.mediation.issueConfirmationGrant(view, operationId, input),
+      );
+    }
+    // A right to a move whose linked record stands in another stage would not
+    // help, so it is not what is missing.
+    const denied = tried.find(
+      (one) => one.denied && one.outcome !== 'wrongState',
+    );
+    if (denied)
+      throw new SemanticOperationPolicyDeniedError(denied.operationId, view);
+    throw openedRecordRefusal(firstMoveRefusal(opened.label, tried));
+  }
+
+  async #invokeOne(
+    view: IssuedRequestRuntimeView,
+    requestInput: unknown,
+    invocation: TrustedSemanticOperationInvocation,
+    /** A part of a host transaction: its refusal rolls back with the rest, so
+     * the host writes it afterwards. */
+    part = false,
+  ): Promise<SemanticOperationResultEnvelope> {
     // BATCH-249G: the decisions before this invocation's door share one live
     // read taken after it began, passed to them explicitly; the door ends it
     // (`decisionRead.door()`). A nested invocation never receives it.
     const result = await withInvocationDecisionRead(view, (decisionRead) =>
-      this.#invoke(view, requestInput, invocation, decisionRead),
+      this.#invoke(view, requestInput, invocation, decisionRead, part),
     );
     // COST-HIDDEN-1: a stored answer of a retry passes here as well.
     return readBackWithoutItemCosts(this.currentPolicy, view, result);
@@ -2794,6 +3161,7 @@ export class SemanticOperationGateway {
     requestInput: unknown,
     invocation: TrustedSemanticOperationInvocation,
     decisionRead: InvocationDecisionRead,
+    part: boolean,
   ): Promise<SemanticOperationResultEnvelope> {
     this.mediation.assertInvocation(view, invocation);
     let operationId = attemptedOperationId(requestInput);
@@ -3115,6 +3483,9 @@ export class SemanticOperationGateway {
         ...(dateTimeWorkingCompany ? { dateTimeWorkingCompany } : {}),
         ...(recordCompanyId ? { recordCompanyId } : {}),
         channel: invocation.channel,
+        ...(invocation.opening?.moves.includes(definition.operationId)
+          ? { namedFirstMove: true as const }
+          : {}),
         context: trustedContextForRequestRuntimeView(view),
         idempotencyKey: request.idempotencyKey,
         input: request.input,
@@ -3390,7 +3761,7 @@ export class SemanticOperationGateway {
         }),
       );
     } catch (error) {
-      if (!recorded && this.executor) {
+      if (!recorded && !part && this.executor) {
         const outcome =
           error instanceof SemanticOperationPolicyDeniedError
             ? 'DENIED'
@@ -3406,7 +3777,9 @@ export class SemanticOperationGateway {
           linkedStepFailureDetails(error),
         );
       }
-      throw typedOperationFailure(error);
+      // The host tries the whole again after a deadlock, so it needs the fault
+      // as it was raised.
+      throw part ? error : typedOperationFailure(error);
     }
   }
 
@@ -3738,19 +4111,43 @@ const parentGuardsByCatalog = new WeakMap<
  * steps may have taken another one: whatever it has, it lets go. */
 export function letsGoOfOthers(
   catalog: readonly RegisteredOperationDefinition[],
-  { effect }: RegisteredOperationDefinition,
+  { effect, opens }: RegisteredOperationDefinition,
 ): boolean {
   type Move = RegisteredTransitionOperationDefinition['effect'];
+  // GREEN-TAG-1: who has what the new record is about is said before the yes.
+  if (opens) return true;
+  if (
+    effect.kind !== 'archiveRecordEffect' &&
+    effect.kind !== 'transitionStateEffect'
+  )
+    return false;
+  const type = effect.entity.targetId;
+  const moves = catalog.filter(
+    ({ lifecycle, effect: own }) =>
+      lifecycle !== 'retired' &&
+      own.kind === 'transitionStateEffect' &&
+      own.entity.targetId === type,
+  );
+  const opened = catalog.some(
+    (one) => one.lifecycle !== 'retired' && one.opens?.entityId === type,
+  );
+  const ends =
+    effect.kind === 'archiveRecordEffect' ||
+    (effect as Move).cancels === true ||
+    // GREEN-TAG-1: a record a step opened also lets go when it is finished.
+    (opened &&
+      !moves.some(
+        (one) =>
+          (one.effect as Move).fromStateId === (effect as Move).toStateId,
+      ));
   return (
-    (effect.kind === 'archiveRecordEffect' ||
-      (effect.kind === 'transitionStateEffect' &&
-        (effect as Move).cancels === true)) &&
-    catalog.some(
-      ({ effect: own }) =>
-        own.kind === 'transitionStateEffect' &&
-        own.entity.targetId === effect.entity.targetId &&
-        (own as Move).linkedSteps?.some((one) => one.operationKind === 'move'),
-    )
+    ends &&
+    (opened ||
+      moves.some((one) =>
+        (one.effect as Move).linkedSteps?.some(
+          (step) => step.operationKind === 'move',
+        ),
+      ))
   );
 }
 
@@ -3775,6 +4172,7 @@ export function ordinaryMove(
       'changeApproval',
       'custody',
       'documentPosting',
+      'opens',
       'parentStates',
       'progress',
       'stagedChangeWriter',
@@ -3948,6 +4346,7 @@ export function assertPinnedOperationDefinition(
       ...(Object.hasOwn(value, 'timeClock') ? ['timeClock'] : []),
       ...(Object.hasOwn(value, 'workLog') ? ['workLog'] : []),
       ...(Object.hasOwn(value, 'stockCost') ? ['stockCost'] : []),
+      ...(Object.hasOwn(value, 'opens') ? ['opens'] : []),
       ...(Object.hasOwn(value, 'changeApproval') ? ['changeApproval'] : []),
       ...(hasExcludedRoles ? ['excludedRoleKeys'] : []),
     ],
@@ -4149,6 +4548,14 @@ export function assertPinnedOperationDefinition(
         'A custody operation requires its released binding and human confirmation.',
       );
   }
+  // GREEN-TAG-1: a malformed declaration refuses the catalog rather than
+  // making the step and opening nothing.
+  if (
+    Object.hasOwn(value, 'opens') &&
+    (value.confirmation !== 'humanRequired' ||
+      !OpenedRecordDefinition.safeParse(value.opens).success)
+  )
+    throw invalid('an opened record is malformed');
   if (Object.hasOwn(value, 'documentPosting')) {
     // DOCUMENT-POSTING: a block rides only its engine's confirmation-class
     // capability operation.

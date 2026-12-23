@@ -13,6 +13,8 @@ import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 
 import {
   bindWriterChildSession,
+  connectionOf,
+  wrapsConnection,
   setTrustedIdentity,
   withIdempotentTransaction,
   withTrustedWriterAttempt,
@@ -65,29 +67,116 @@ async function runRecordWriterAttempt<T>(
     mode,
     attemptId,
     async (client) => {
-      const writer: HeldWriter = {
-        pool,
-        context,
-        client,
-        attempt: { mode, attemptId, ...(whole && { whole: true as const }) },
-        active: true,
-      };
-      try {
-        const value = await held.run(writer, () => work(client));
-        writer.active = false;
-        if (writer.pending)
-          throw new Error(
-            'Record writer child outlived its transaction callback',
-          );
-        await checkDeferredWriterConstraints(client, mode);
-        return value;
-      } finally {
-        writer.active = false;
-        await writer.pending;
-      }
+      const value = await hostWrites(pool, context, client, work, {
+        mode,
+        attemptId,
+        ...(whole && { whole: true as const }),
+      });
+      await checkDeferredWriterConstraints(client, mode);
+      return value;
     },
     whole,
   );
+}
+
+/** The host's own part: its children join `client` until `work` returns. */
+async function hostWrites<T>(
+  pool: Pool,
+  context: TrustedRequestContext,
+  client: PoolClient,
+  work: Write<T>,
+  attempt?: RecordWriterAttempt,
+): Promise<T> {
+  const writer: HeldWriter = {
+    pool,
+    context,
+    client,
+    ...(attempt && { attempt }),
+    active: true,
+  };
+  try {
+    const value = await held.run(writer, () => work(client));
+    writer.active = false;
+    if (writer.pending)
+      throw new Error('Record writer child outlived its transaction callback');
+    return value;
+  } finally {
+    writer.active = false;
+    await writer.pending;
+  }
+}
+
+/**
+ * GREEN-TAG-1: a person's confirmed step and the record it opens, in one
+ * ordinary request transaction (no attempt marker, so each child consumes its
+ * ordinary confirmation). The whole of it is tried again once after a
+ * deadlock, as each write alone would be.
+ */
+export function writeTogether<T>(
+  pool: Pool,
+  context: TrustedRequestContext,
+  work: Write<T>,
+): Promise<T> {
+  if (held.getStore()) throw new Error('Nested record writer transaction');
+  return withIdempotentTransaction(pool, context, (client) =>
+    hostWrites(pool, context, client, work),
+  );
+}
+
+/**
+ * GREEN-TAG-1: the connection a kernel that runs its own BEGIN and COMMIT
+ * uses. Inside a host's transaction it is the host's, and its
+ * transaction words become a savepoint, so what the kernel wrote commits only with the rest.
+ */
+export async function writerConnection(
+  pool: Pool,
+  context: TrustedRequestContext,
+): Promise<PoolClient> {
+  const writer = held.getStore();
+  if (!writer) return pool.connect();
+  if (!writer.active || writer.pool !== pool || writer.context !== context)
+    throw new Error('Record writer transaction belongs to a different request');
+  if (writer.pending)
+    throw new Error('Record writer children must run in order');
+  let finished: () => void = () => undefined;
+  writer.pending = new Promise<void>((resolve) => {
+    finished = resolve;
+  });
+  const { client } = writer;
+  const savepoint: Readonly<Record<string, readonly string[]>> = {
+    BEGIN: ['SAVEPOINT record_writer_kernel'],
+    COMMIT: ['RELEASE SAVEPOINT record_writer_kernel'],
+    ROLLBACK: [
+      'ROLLBACK TO SAVEPOINT record_writer_kernel',
+      'RELEASE SAVEPOINT record_writer_kernel',
+    ],
+    // The host's identity settings stay; only the kernel's own wait ends.
+    'RESET ALL': ['SET LOCAL lock_timeout TO DEFAULT'],
+  };
+  const lent = new Proxy(client, {
+    get(target, property) {
+      if (property === 'release')
+        return () => {
+          delete writer.pending;
+          finished();
+        };
+      if (property === 'query')
+        return async (...args: unknown[]) => {
+          const words =
+            typeof args[0] === 'string' ? savepoint[args[0]] : undefined;
+          const query = target.query.bind(target) as (
+            ...a: unknown[]
+          ) => Promise<unknown>;
+          if (!words) return query(...args);
+          let last: unknown;
+          for (const word of words) last = await query(word);
+          return last;
+        };
+      const value: unknown = Reflect.get(target, property, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  return wrapsConnection(lent, client);
 }
 
 /** MERGE-RECORDS-1: an ordinary record write inside a stock posting's own
@@ -99,8 +188,24 @@ export async function joinRecordWrites<T>(
   client: PoolClient,
   work: () => Promise<T>,
 ): Promise<T> {
-  if (held.getStore()) throw new Error('Nested record writer transaction');
-  const writer: HeldWriter = { pool, context, client, active: true };
+  // GREEN-TAG-1: a posting that is one part of a host's transaction works on
+  // the host's own connection, lent to it; what joins it joins the host.
+  const host = held.getStore();
+  if (
+    host &&
+    (!host.active ||
+      host.pool !== pool ||
+      host.context !== context ||
+      connectionOf(client) !== host.client)
+  )
+    throw new Error('Nested record writer transaction');
+  const writer: HeldWriter = {
+    pool,
+    context,
+    client: host?.client ?? client,
+    ...(host?.attempt && { attempt: host.attempt }),
+    active: true,
+  };
   try {
     const value = await held.run(writer, work);
     if (writer.pending)

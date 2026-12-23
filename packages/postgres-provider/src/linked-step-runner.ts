@@ -843,8 +843,9 @@ export async function prepareLinkedSteps(
   const first = compiled[0]?.stepId ?? definition.operationId;
   const token = request.confirmationGrant;
   // A person confirms a linked step on the page (Q10): the same allow-list
-  // the review applies, checked again here on the confirm side.
-  if (!LINKED_STEP_CHANNELS.has(request.channel))
+  // the review applies, checked again here on the confirm side. GREEN-TAG-1:
+  // or a person's yes that named it as the first move of an opened record.
+  if (!LINKED_STEP_CHANNELS.has(request.channel) && !request.namedFirstMove)
     throw new LinkedStepRefusalError('refused', first, 'linkedStep.channel');
   if (!authority || !token)
     throw new LinkedStepRefusalError(

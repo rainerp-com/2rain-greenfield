@@ -85,8 +85,8 @@ const ALONE: Listed = {
     '`callTrustedDefiner` refuses a run by name.',
   ],
   [`${PROVIDER}/booking-capability-executor.ts`]: [
-    3,
-    `${NEEDS_A_PERSON} The second only formats a date. The third is the sweeper’s own.`,
+    2,
+    `${NEEDS_A_PERSON} The second is the sweeper’s own.`,
   ],
   [`${PROVIDER}/linked-step-runner.ts`]: [1, NEEDS_A_PERSON],
   [`${PROVIDER}/record-merge.ts`]: [1, NEEDS_A_PERSON],

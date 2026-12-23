@@ -822,10 +822,10 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     ],
     [
       'stock',
-      'refused',
-      'An action cannot wait for parts to be taken.',
-      APPLY + 'line-stock.ts',
-      'Moves that wait for stock are coming soon; leave them out for now.',
+      'together',
+      'An action waits until what its lines ask for was taken from stock. Limit: that one question only, no quantity and no price of the parts.',
+      T + 'returned-unit-rules.test.ts',
+      'not usable opens one repair with what failed; the repair waits for its own work and lets go of its own hold only',
     ],
     [
       'count',
@@ -867,9 +867,10 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     ],
     [
       'time',
-      'silent',
-      '“Close only when nobody is clocked in” cannot be asked. A rule on the hours is refused in words.',
-      ...GUARD_KINDS,
+      'together',
+      'An action waits until nobody is clocked in on the record. Limit: a rule on the hours is refused in words.',
+      T + 'returned-unit-repair.test.ts',
+      'a unit that is not usable is repaired, and the repair lets it go when its own work is settled',
     ],
     [
       'paper',
@@ -1052,9 +1053,10 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     ],
     [
       'raise',
-      'refused',
-      'A step cannot make a record or a bill.',
-      ...STEP_ONLY,
+      'together',
+      'An action, a Return or an exchange opens one linked record with its lines in the same confirmation. Limit: one record of another own type, no button of it and no bill.',
+      T + 'returned-unit-rules.test.ts',
+      'a return opens one check with the questions of the kind and puts the unit out of booking, once',
     ],
     ['price', 'refused', 'A step cannot generate charges.', ...STEP_ONLY],
     ['owed', 'refused', 'A step cannot issue or settle.', ...STEP_ONLY],
@@ -2034,7 +2036,6 @@ export const CAUSES = {
       'approval+raise',
       'approval+owed',
       'step+stock',
-      'step+raise',
       'step+price',
       'step+owed',
       'step+time',
@@ -2069,10 +2070,8 @@ export const CAUSES = {
   read: {
     label: 'A block’s figures can be read on its own page only',
     pairs: [
-      'rule+stock',
       'rule+price',
       'rule+cost',
-      'rule+time',
       'approval+cost',
       'booking+raise',
       'booking+paper',
@@ -2142,6 +2141,9 @@ export const CHOICES = {
     linkedIn: ['link+rule', 'stage+rule', 'link+stage'],
     notBooked: ['rule+booking'],
     signed: ['rule+paper', 'stage+paper'],
+    linesIn: ['line+rule', 'stage+rule'],
+    partsTaken: ['rule+stock'],
+    clocksStopped: ['rule+time'],
   },
   /** What the owner can say about one action of a lifecycle. */
   'action carries': {
@@ -2154,6 +2156,9 @@ export const CHOICES = {
   'action checks': {
     linkedIn: ['link+rule', 'stage+rule', 'rule+step'],
     notBooked: ['rule+booking'],
+    linesIn: ['line+rule', 'stage+rule'],
+    partsTaken: ['rule+stock'],
+    clocksStopped: ['rule+time'],
   },
   /** What a linked step does to the linked record or its booking. */
   'linked step does': {

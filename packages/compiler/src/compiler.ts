@@ -211,8 +211,10 @@ import { workLogDeclarationProblem } from '../../canonical-model/src/work-log.js
 import { stockCostDeclarationProblem } from '../../canonical-model/src/stock-cost.js';
 import { linkedStepProblem } from './linked-step-admission.js';
 import { guardableMachineIds } from './workflows.js';
+import { openedStagesProblem } from '../../canonical-model/src/opened-stages.js';
 import { mutualWaits } from '../../canonical-model/src/record-hold.js';
 import { moveConditionProblem } from '../../canonical-model/src/move-condition.js';
+import { openedRecordsProblem } from '../../canonical-model/src/opened-record.js';
 import {
   compileLiteralFormulaRules,
   FORMULA_RULE_PAYLOAD_VERSION,
@@ -1093,6 +1095,40 @@ function compileApplicationInternal(
             conditionProblem.subject,
           ),
           rule: conditionProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // GREEN-TAG-1: a step opens only a record that can be made whole.
+  const openedProblem = openedRecordsProblem(packageRevision);
+  if (openedProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.operations.opens',
+            openedProblem.subject,
+          ),
+          rule: openedProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // GREEN-TAG-1 (review B1): what was settled is never edited afterwards.
+  const openedStages = openedStagesProblem(packageRevision);
+  if (openedStages)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.operations.precondition',
+            openedStages.subject,
+          ),
+          rule: openedStages.rule,
         },
       ],
       maximumDiagnostics,

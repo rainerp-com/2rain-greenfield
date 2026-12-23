@@ -1,3 +1,4 @@
+import { OpenedRecordDefinition } from '../../canonical-model/src/opened-record-schema.js';
 import {
   canonicalId,
   label,
@@ -325,17 +326,28 @@ const extendLifecycle = z
         { message: 'a stock change names moves, take steps or both' },
       )
       .optional(),
+    /**
+     * GREEN-TAG-1: further stages (labels) in which the record and its lines
+     * can be edited, beside its first stage. A repair is planned while its
+     * unit is already in.
+     */
+    editableIn: z
+      .array(label)
+      .min(1)
+      .max(MAXIMUM_LIFECYCLE_STATES - 1)
+      .optional(),
   })
   .refine(
     (value) =>
       value.states.length +
         value.transitions.length +
         (value.meanings?.length ?? 0) +
-        (value.stock ? 1 : 0) >
+        (value.stock ? 1 : 0) +
+        (value.editableIn ? 1 : 0) >
       0,
     {
       message:
-        'an extension adds at least one state or action, says what an action means, or changes how stock is held',
+        'an extension adds at least one state or action, says what an action means, says where the record can be edited, or changes how stock is held',
     },
   );
 
@@ -402,15 +414,24 @@ const addLinkedStep = z
     /** BOOKING-EDGES-1: after it, this record still has the linked one. */
     keeps: z.literal(true).optional(),
     remove: z.literal(true).optional(),
+    /** GREEN-TAG-1: the step (`operation`) opens this record instead of
+     * doing a step on a linked one; `remove` with `operation` takes it off. */
+    opens: OpenedRecordDefinition.optional(),
   })
   .refine(
     (patch) =>
       patch.remove === true
         ? patch.link === undefined &&
-          patch.operation === undefined &&
+          patch.opens === undefined &&
           patch.keeps === undefined
-        : patch.link !== undefined && patch.operation !== undefined,
-    { message: 'a linked step names its link and operation, or is removed' },
+        : patch.operation !== undefined &&
+          (patch.link === undefined) !== (patch.opens === undefined) &&
+          // Only a step on a linked record can leave this one with it.
+          (patch.keeps === undefined || patch.link !== undefined),
+    {
+      message:
+        'a linked step names its link and operation, or the record its own operation opens, or is removed',
+    },
   );
 
 const addLineTable = z.strictObject({

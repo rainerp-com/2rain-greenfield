@@ -23,7 +23,7 @@ import {
 } from '../../../packages/runtime/src/file-read.js';
 import { dateTimeBindings } from './date-time-field.js';
 import type { SurfaceComposition } from '../../../packages/canonical-model/src/index.js';
-import { stateLabelFromId } from './linked-step-review.js';
+import { opensSentence, stateLabelFromId } from './linked-step-review.js';
 import {
   BOOKING_LIMITED_COMMANDS,
   bookingStateLimit,
@@ -140,6 +140,9 @@ import {
   shownInterval,
   slotBinding,
   statableMove,
+  attentionState,
+  cautionSentence,
+  handOverCaution,
   stockReview,
   type StockReview,
   usesBookingValues,
@@ -3205,9 +3208,15 @@ export function renderCompositionActions(
     const tasks = recordTasks.length
       ? `<div class="composition-local-actions" aria-label="Record tasks">${recordTasks.map((action) => actionLink(action, data, view)).join('')}</div>`
       : '';
+    // GREEN-TAG-1: a page without a context (a Customize-built record page)
+    // still offers the moves of its selected line, under the table's name.
+    const chosen =
+      !context && controls
+        ? `<section class="composition-context"><div class="composition-context-heading"><div><h2>${h(actions.map((action) => data.children.find((child) => child.definition.datasetId === action.datasetId)?.definition.label).find(Boolean) ?? '')}</h2>${selection ? `<p>${h(selection)}</p>` : ''}</div><div class="composition-local-actions" aria-label="Selected record actions">${controls}</div></div></section>`
+        : '';
     // No prose and no section links: the heading names the context and, when
     // a row is selected, that row (LOOK-1 round 2).
-    return `${back}${notices}${linkedStepDoorForms(data, surface.composition!.actions)}${context && (controls || tasks) ? `<section class="composition-context"><div class="composition-context-heading"><div><h2>${h(context.label)}</h2>${selection ? `<p>${h(selection)}</p>` : ''}</div>${controls ? `<div class="composition-local-actions" aria-label="Selected record actions">${controls}</div>` : ''}${tasks}</div></section>` : ''}${loose}`;
+    return `${back}${notices}${linkedStepDoorForms(data, surface.composition!.actions)}${context && (controls || tasks) ? `<section class="composition-context"><div class="composition-context-heading"><div><h2>${h(context.label)}</h2>${selection ? `<p>${h(selection)}</p>` : ''}</div>${controls ? `<div class="composition-local-actions" aria-label="Selected record actions">${controls}</div>` : ''}${tasks}</div></section>` : ''}${chosen}${loose}`;
   }
   const actions = ordered(surface.composition!.actions)
     .filter((action) => applicable(action, data))
@@ -3259,7 +3268,10 @@ export function linkedStepDoorForms(
 const ownerLabel = (surface: CompiledSurfaceDefinition) =>
   surface.label.replace(/\s+(?:detail|form|list)$/iu, '');
 /** A record type's name from its record page, for a booking sentence. */
-function resourceLabel(view: RequestRuntimeView, entityId: string): string {
+export function resourceLabel(
+  view: RequestRuntimeView,
+  entityId: string,
+): string {
   const page = readCompiledSurfaceManifest(view).surfaces.find(
     (candidate) =>
       candidate.surfaceRole === 'record' &&
@@ -5277,6 +5289,8 @@ async function submitTaskStage(
   > = {};
   // BOOKING-EDGES-1 (N7): the chosen record is not free for these hours.
   let notFree = '';
+  // GREEN-TAG-1: a stage the owner wants noticed, on what is booked.
+  let caution: string | null = null;
   // T6: a booking refusal of step 1 that returns to the entry step.
   let bookingNotice = '';
   // BOOKING-TIMES-1: a hand-over or return may say when it happened.
@@ -5742,6 +5756,20 @@ async function submitTaskStage(
             : undefined;
         if (taken)
           notFree = `${text(recordValue(choice!, input.labelField!.targetId))} is not available: ${taken}. Choose another or other hours; confirming this one will be refused.`;
+        const marked =
+          choice && hold?.resourceInputId === input.inputId
+            ? attentionState(
+                view,
+                readCompiledSurfaceManifest(view).surfaces,
+                choice.entityId,
+                (id) => choice.values[id],
+              )
+            : null;
+        if (marked)
+          caution = cautionSentence(
+            text(recordValue(choice!, input.labelField!.targetId)),
+            stateLabelFromId(marked, choice!.entityId),
+          );
         if (!choice) error = 'Choose an available reference.';
         else
           referenceLabels[input.inputId] = text(
@@ -5912,6 +5940,18 @@ async function submitTaskStage(
         current.inputs = { ...current.inputs, ...reviewed.carried };
       // RENTAL-FORMS-1: a Task of one step on this record alone shows what
       // the step's own executor says it would do, when it can say.
+      caution ??= await handOverCaution(
+        view,
+        readCompiledSurfaceManifest(view).surfaces,
+        current.action,
+        current.data.bookings,
+        current.data.scope,
+        gateways.queryGateway.invoke.bind(gateways.queryGateway),
+        stateLabelFromId,
+      ).catch(
+        () =>
+          'Whether this is marked for attention could not be read just now. Look at its own page first.',
+      );
       const stepPreview = await previewStep();
       if (generation !== current.preparation || current.confirmed)
         return taskDocument(() =>
@@ -5922,6 +5962,11 @@ async function submitTaskStage(
           () =>
             `<div role="alert" data-task-review-refusal><p>${h(stepPreview.message)}</p></div>${back}`,
         );
+      const opened = opensSentence(
+        view,
+        current.action.steps.map((step) => step.operation.targetId),
+        (entityId) => resourceLabel(view, entityId),
+      );
       // BOOKING-EDGES-1 (N8): a move among the steps is warned of here too,
       // for every record it is asked to move that is known by now.
       // An exchange moves the other one by its own action: so do its rules.
@@ -6068,7 +6113,7 @@ async function submitTaskStage(
       else
         return taskDocument(
           () =>
-            `${notFree ? `<p role="alert" data-task-not-free>${h(notFree)}</p>` : ''}${warned}<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${reviewed?.kind === 'reviewed' && reviewed.notice ? `<div role="alert" data-task-review-notice><p>${h(reviewed.notice)}</p></div>` : ''}${hoursWarning ? `<div role="status" data-task-hours-warning><p>${h(hoursWarning)}</p></div>` : ''}${earlyNotice ? `<div role="status" data-task-early-charge><p>${h(earlyNotice)}</p></div>` : ''}${billStops}${reviewed?.kind === 'reviewed' && reviewed.table ? `<section data-task-step-preview><p>${h(reviewed.table.summary)}</p>${reviewPairs(reviewed.table.columns, reviewed.table.rows)}</section>` : ''}${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}${cautions.length ? `<ul role="alert" data-task-cautions>${cautions.map((caution) => `<li>${h(caution)}</li>`).join('')}</ul>` : ''}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
+            `${notFree ? `<p role="alert" data-task-not-free>${h(notFree)}</p>` : ''}${warned}${caution ? `<p role="alert" data-task-caution>${h(caution)}</p>` : ''}${opened ? `<p data-task-opens>${h(opened)}</p>` : ''}<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${reviewed?.kind === 'reviewed' && reviewed.notice ? `<div role="alert" data-task-review-notice><p>${h(reviewed.notice)}</p></div>` : ''}${hoursWarning ? `<div role="status" data-task-hours-warning><p>${h(hoursWarning)}</p></div>` : ''}${earlyNotice ? `<div role="status" data-task-early-charge><p>${h(earlyNotice)}</p></div>` : ''}${billStops}${reviewed?.kind === 'reviewed' && reviewed.table ? `<section data-task-step-preview><p>${h(reviewed.table.summary)}</p>${reviewPairs(reviewed.table.columns, reviewed.table.rows)}</section>` : ''}${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}${cautions.length ? `<ul role="alert" data-task-cautions>${cautions.map((caution) => `<li>${h(caution)}</li>`).join('')}</ul>` : ''}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
           inputs,
           prepared,
         );

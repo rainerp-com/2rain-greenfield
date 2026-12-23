@@ -194,6 +194,8 @@ import {
   commitConfirmedSteps,
   recordWriterAttempt,
   withRecordRead,
+  withRecordWriterChildRequest,
+  writeTogether,
   withRecordWrite,
 } from './record-writer-transaction.js';
 import {
@@ -306,6 +308,7 @@ import {
 } from './move-approval.js';
 import { assertRecordStateMove } from './record-state-move.js';
 import {
+  finishedLinks,
   holdLinks,
   linksThatHold,
   readHolds,
@@ -316,6 +319,14 @@ import {
   type RecordHolder,
 } from './record-holds.js';
 import { unmetConditions, type ConditionNames } from './move-conditions.js';
+import type { OpenedRecordHost } from '../../runtime/src/opened-record-run.js';
+import {
+  aheadOfOpening,
+  beforeOpening,
+  openedRecordRevision,
+  planOpenedRecord,
+  takeOver,
+} from './opened-records.js';
 import {
   MOVE_CONDITION_SENTENCES,
   type CompiledMoveCondition,
@@ -2006,63 +2017,97 @@ export class PostgresModuleRuntimeInterpreter
     };
   }
 
+  /** GREEN-TAG-1: a step and the record it opens, in one transaction. */
+  readonly openedRecords: OpenedRecordHost = Object.freeze({
+    together: (context, work) => writeTogether(this.pool, context, work),
+    child: withRecordWriterChildRequest,
+    before: (request) =>
+      withRecordWrite(this.pool, request.context, async (client) =>
+        beforeOpening(
+          client,
+          await this.#loadPinnedStorageTarget(client, request),
+          request,
+        ),
+      ),
+    takeOver: (request) =>
+      withRecordWrite(this.pool, request.context, async (client) =>
+        takeOver(
+          client,
+          await this.#loadPinnedStorageTarget(client, request),
+          request,
+        ),
+      ),
+    plan: (request) =>
+      withRecordWrite(this.pool, request.context, async (client) =>
+        planOpenedRecord(
+          client,
+          await this.#loadPinnedStorageTarget(client, request),
+          request,
+        ),
+      ),
+    revision: (request) =>
+      withRecordWrite(this.pool, request.context, async (client) =>
+        openedRecordRevision(
+          client,
+          await this.#loadPinnedStorageTarget(client, request),
+          request,
+        ),
+      ),
+  } satisfies OpenedRecordHost);
+
   /**
    * LINKED-STEP S1 (note §3.1): read-only review of a move's linked step --
    * A's revision and link, and the live booking in the step's role on B.
    */
   previewLinkedSteps(request: LinkedStepPreviewRequest) {
-    return withTrustedRequestTransaction(
-      this.pool,
-      request.context,
-      async (client) => {
-        const storage = await this.#loadPinnedStorageTarget(client, request);
-        // LINKED-STEP-MOVE-2: the very call the confirm makes, undone at
-        // once, so the review and the confirm cannot disagree about which
-        // decision counts and the review never uses one up.
-        const stands = async (
-          definition: RegisteredTransitionOperationDefinition,
-          recordId: string,
-          expectedRevision: number,
-          company: string | null,
-        ) => {
-          await client.query('SAVEPOINT linked_move_approval');
-          const covered = await withModuleRuntimeRole(client, () =>
-            consumeMoveApproval(
-              client,
-              storage,
-              requiredEntity(storage, definition.effect.entity.targetId),
-              {
-                view: request.view,
-                definition,
-                input: { recordId, expectedRevision },
-              },
-              recordId,
-              company,
-            ),
-          );
-          await client.query('ROLLBACK TO SAVEPOINT linked_move_approval');
-          return covered;
-        };
-        const review = await previewLinkedSteps(
-          client,
-          storage,
-          request,
-          (run) => withModuleRuntimeRole(client, run),
-          (target, ...record) => stands(target.definition, ...record),
+    return withRecordWrite(this.pool, request.context, async (client) => {
+      const storage = await this.#loadPinnedStorageTarget(client, request);
+      // LINKED-STEP-MOVE-2: the very call the confirm makes, undone at
+      // once, so the review and the confirm cannot disagree about which
+      // decision counts and the review never uses one up.
+      const stands = async (
+        definition: RegisteredTransitionOperationDefinition,
+        recordId: string,
+        expectedRevision: number,
+        company: string | null,
+      ) => {
+        await client.query('SAVEPOINT linked_move_approval');
+        const covered = await withModuleRuntimeRole(client, () =>
+          consumeMoveApproval(
+            client,
+            storage,
+            requiredEntity(storage, definition.effect.entity.targetId),
+            {
+              view: request.view,
+              definition,
+              input: { recordId, expectedRevision },
+            },
+            recordId,
+            company,
+          ),
         );
-        // ONE-DOOR-1: the same question for the move itself.
-        return withOwnApproval(
-          review,
-          !request.definition.effect.approval ||
-            (await stands(
-              request.definition,
-              request.recordId,
-              review.expectedRevision,
-              request.company,
-            )),
-        );
-      },
-    );
+        await client.query('ROLLBACK TO SAVEPOINT linked_move_approval');
+        return covered;
+      };
+      const review = await previewLinkedSteps(
+        client,
+        storage,
+        request,
+        (run) => withModuleRuntimeRole(client, run),
+        (target, ...record) => stands(target.definition, ...record),
+      );
+      // ONE-DOOR-1: the same question for the move itself.
+      return withOwnApproval(
+        review,
+        !request.definition.effect.approval ||
+          (await stands(
+            request.definition,
+            request.recordId,
+            review.expectedRevision,
+            request.company,
+          )),
+      );
+    });
   }
 
   /**
@@ -2163,7 +2208,17 @@ export class PostgresModuleRuntimeInterpreter
         }
         // BOOKING-EDGES-1: a cancelled or archived record lets go of what it
         // has; where that is left is said before the yes.
+        // GREEN-TAG-1: what the record this step opens then has, and who else
+        // has it; where it takes the other one over, nothing is left behind.
+        const { sentences, passed } = await openingAhead(
+          client,
+          storage,
+          request,
+          readable,
+        );
+        warnings.push(...sentences);
         for (const link of endedLinks(request.view, request.definition)) {
+          if (passed.has(link.heldEntityId)) continue;
           const reads = new Map([
             [link.entityId, link.readQueryId],
             [link.heldEntityId, link.heldReadQueryId],
@@ -10705,7 +10760,9 @@ function namingReads(
   ])
     if (condition.kind === 'linkedIn')
       reads.set(condition.targetEntityId, condition.readQueryId);
-    else
+    else if (condition.kind === 'linesIn')
+      reads.set(condition.lineEntityId, condition.readQueryId);
+    else if (condition.kind === 'notBooked')
       for (const operation of catalog) {
         const b = (
           operation as {
@@ -10751,6 +10808,7 @@ function recordNames(
   };
   return {
     own: (entityId, recordId) => own(entityId, recordId),
+    mayRead: (queryId) => readable.has(queryId),
     type: (entityId) =>
       String(
         labels?.entities.find((e) => e.entityId === entityId)?.label ??
@@ -10799,6 +10857,7 @@ async function unmetConditionsOf(
     client,
     storage,
     {
+      view,
       releaseId: view.release.releaseId,
       principalId: view.principalId,
       entityId,
@@ -10889,17 +10948,17 @@ function endedLinks(
   view: SemanticOperationExecutionRequest['view'],
   { effect }: MoveDefinition,
 ): readonly (HoldLink & { readonly heldReadQueryId: string })[] {
+  const catalog = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
   const steps =
     effect.kind === 'transitionStateEffect' && effect.cancels === true
       ? (effect.linkedSteps ?? [])
       : effect.kind === 'archiveRecordEffect'
         ? []
         : null;
-  if (!steps) return [];
-  const catalog = parsePinnedOperationCatalog(
-    view.projections.operation.payload,
-  );
-  return holdLinks(catalog).flatMap((link) => {
+  const ended = steps ? holdLinks(catalog) : finishedLinks(catalog, effect);
+  return ended.flatMap((link) => {
     const held = catalog.find(
       ({ effect: of }) =>
         of.kind === 'transitionStateEffect' &&
@@ -10907,7 +10966,7 @@ function endedLinks(
     );
     return held &&
       link.entityId === effect.entity.targetId &&
-      !steps.some((step) => step.relationId === link.relationId)
+      !steps?.some((step) => step.relationId === link.relationId)
       ? [{ ...link, heldReadQueryId: held.readBackQueryId }]
       : [];
   });
@@ -10974,6 +11033,68 @@ async function leftWhere(
       ),
     ];
   });
+}
+
+/**
+ * GREEN-TAG-1: before the yes to a step that opens a record: that the new
+ * record then has what this one had, and who else has it, named only to a
+ * person who may read them. `passed`: the types of what is taken over.
+ */
+async function openingAhead(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  request: {
+    readonly view: SemanticOperationExecutionRequest['view'];
+    readonly definition: MoveDefinition;
+    readonly recordId: string;
+  },
+  readable: (
+    names: ReadonlyMap<string, string>,
+  ) => Promise<ReadonlySet<string>>,
+): Promise<{
+  readonly sentences: readonly string[];
+  readonly passed: ReadonlySet<string>;
+}> {
+  const { opens } = request.definition;
+  const sentences: string[] = [];
+  const passed = new Set<string>();
+  if (!opens) return { sentences, passed };
+  const catalog = parsePinnedOperationCatalog(
+    request.view.projections.operation.payload,
+  );
+  for (const one of await aheadOfOpening(client, storage, request)) {
+    if (one.passes) passed.add(one.heldEntityId);
+    const reads = new Map(
+      holdLinks(catalog)
+        .filter((link) => link.heldEntityId === one.heldEntityId)
+        .map((link) => [link.entityId, link.readQueryId]),
+    );
+    const held = catalog.find(
+      ({ effect }) =>
+        effect.kind === 'transitionStateEffect' &&
+        effect.entity.targetId === one.heldEntityId,
+    );
+    if (held) reads.set(one.heldEntityId, held.readBackQueryId);
+    const granted = await readable(reads);
+    sentences.push(
+      await withModuleRuntimeRole(client, async () => {
+        const names = recordNames(client, storage, reads, granted);
+        const type = names.type(one.heldEntityId);
+        const title = await names.title(one.heldEntityId, one.heldId);
+        const say = one.passes
+          ? MOVE_CONDITION_SENTENCES.passesOn
+          : MOVE_CONDITION_SENTENCES.sharedWith;
+        return say(
+          names.type(opens.entityId),
+          title ? `${type} ${title}` : `the linked ${type}`,
+          one.others.length
+            ? stillHeldBy(await holderTitles(names, one.others))
+            : null,
+        );
+      }),
+    );
+  }
+  return { sentences, passed };
 }
 
 /** Each holder's type and title, null where this person may not read it. */
@@ -18104,7 +18225,10 @@ export async function loadPinnedStorageTarget(
     catalog.some(
       (operation) =>
         operation.lifecycle !== 'retired' &&
-        (operation.effect as { conditions?: unknown }).conditions !== undefined,
+        // GREEN-TAG-1: and of a step whose opened record is refused.
+        (operation.opens !== undefined ||
+          (operation.effect as { conditions?: unknown }).conditions !==
+            undefined),
     );
   const dated = validated.entities.some(
     (entity) => dateTimeChecks(entity).length,

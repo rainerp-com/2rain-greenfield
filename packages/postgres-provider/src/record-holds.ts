@@ -44,10 +44,30 @@ export interface HoldLink {
   readonly stopped: ReadonlySet<string>;
   /** The holder type's own get, which decides whether it may be named. */
   readonly readQueryId: string;
+  /** GREEN-TAG-1: a step opens records of this type about what it names. */
+  readonly opened?: true;
 }
 
+/** The copies a step makes onto the record it opens, by the links' own IDs. */
+const openingsOf = (catalog: Catalog) =>
+  catalog.flatMap((operation) =>
+    operation.lifecycle !== 'retired' && operation.opens
+      ? [
+          {
+            opens: operation.opens,
+            opener:
+              operation.effect.kind === 'transitionStateEffect'
+                ? operation.effect.entity.targetId
+                : null,
+          },
+        ]
+      : [],
+  );
+
 const linksByCatalog = new WeakMap<Catalog, readonly HoldLink[]>();
-/** Every link with a step into or out of a stage that stops bookings. */
+/** Every link with a step into or out of a stage that stops bookings, and
+ * every one onto which a step copies such a link when it opens a record: that
+ * record has the other one from then on (`record_hold_links`, 0266). */
 export function holdLinks(catalog: Catalog): readonly HoldLink[] {
   const known = linksByCatalog.get(catalog);
   if (known) return known;
@@ -80,9 +100,136 @@ export function holdLinks(catalog: Catalog): readonly HoldLink[] {
           readQueryId: move.readBackQueryId,
         });
     }
-  const found = [...links.values()];
+  const openings = openingsOf(catalog);
+  for (let grown = true; grown;) {
+    grown = false;
+    for (const { opens, opener } of openings)
+      for (const { from, to } of opens.header ?? []) {
+        const over = links.get(from);
+        // READ-RIGHT-1: the read its own create answers with.
+        const get = catalog.find(
+          (one) =>
+            one.lifecycle !== 'retired' &&
+            one.effect.kind === 'createRecordEffect' &&
+            one.effect.entity.targetId === opens.entityId,
+        );
+        if (!get || over?.entityId !== opener || links.has(to)) continue;
+        links.set(to, {
+          ...over,
+          entityId: opens.entityId,
+          relationId: to,
+          readQueryId: get.readBackQueryId,
+        });
+        grown = true;
+      }
+  }
+  const found = [...links.values()].map((link): HoldLink =>
+    openings.some(
+      ({ opens }) =>
+        opens.entityId === link.entityId &&
+        (opens.header?.some(({ to }) => to === link.relationId) ||
+          opens.links.some(
+            ({ relationId, to }) =>
+              to === 'booked' && relationId === link.relationId,
+          )),
+    )
+      ? { ...link, opened: true }
+      : link,
+  );
   if (Object.isFrozen(catalog)) linksByCatalog.set(catalog, found);
   return found;
+}
+
+/** One link of the record a move is made on, and the copy of it on the record
+ * that move opens: over it the opened record can take the other one over. */
+export interface PassedLink {
+  readonly from: HoldLink;
+  readonly to: string;
+  /** The stages between which the move's own step over that link moves it. */
+  readonly step?: { readonly from: string; readonly to: string };
+}
+/**
+ * GREEN-TAG-1: over which links the record this move opens takes over what the
+ * record of the move has. Whoever is asked decides with `takesOver` for each.
+ */
+export function passedLinks(
+  catalog: Catalog,
+  operation: RegisteredOperationDefinition,
+): readonly PassedLink[] {
+  const { effect, opens } = operation;
+  if (!opens?.header || effect.kind !== 'transitionStateEffect') return [];
+  const own = effect as Move['effect'];
+  return opens.header.flatMap(({ from, to }) => {
+    const link = holdLinks(catalog).find(
+      (one) => one.relationId === from && one.entityId === own.entity.targetId,
+    );
+    if (!link) return [];
+    const step = own.linkedSteps?.find(
+      (one) => one.operationKind === 'move' && one.relationId === from,
+    );
+    const moved = catalog.find((one) => one.operationId === step?.operationId);
+    return [
+      {
+        from: link,
+        to,
+        ...(step &&
+          moved?.effect.kind === 'transitionStateEffect' && {
+            step: {
+              from: (moved as Move).effect.fromStateId,
+              to: (moved as Move).effect.toStateId,
+            },
+          }),
+      },
+    ];
+  });
+}
+/**
+ * Whether the opened record has it from this move on: it stands in a stage
+ * that stops bookings after the move, and the move's own step was to take it
+ * into one, or, where the move has no step over the link, its record had it.
+ * A step that brings it back never passes it on, also where another record's
+ * hold keeps it where it is.
+ */
+export const takesOver = (
+  { from, step }: PassedLink,
+  had: boolean,
+  after: string | null,
+): boolean =>
+  after !== null &&
+  from.stopped.has(after) &&
+  (step ? from.stopped.has(step.to) : had);
+
+/** Whether nobody can press anything on a record in this stage any more. */
+const isLast = (catalog: Catalog, entityId: string, stateId: string) =>
+  !catalog.some(
+    ({ lifecycle, effect }) =>
+      lifecycle !== 'retired' &&
+      effect.kind === 'transitionStateEffect' &&
+      (effect as Move['effect']).entity.targetId === entityId &&
+      (effect as Move['effect']).fromStateId === stateId,
+  );
+/**
+ * The links over which a move lets go because it finishes a record that a
+ * step opened (`record_hold_finish`, 0266, does it for every mover): no
+ * action leaves the stage it leads to, and it has no step of its own there.
+ */
+export function finishedLinks(
+  catalog: Catalog,
+  effect: RegisteredOperationDefinition['effect'],
+): readonly HoldLink[] {
+  if (effect.kind !== 'transitionStateEffect') return [];
+  const own = effect as Move['effect'];
+  if (own.cancels || !isLast(catalog, own.entity.targetId, own.toStateId))
+    return [];
+  return holdLinks(catalog).filter(
+    (link) =>
+      link.opened &&
+      link.entityId === own.entity.targetId &&
+      !own.linkedSteps?.some(
+        (step) =>
+          step.operationKind === 'move' && step.relationId === link.relationId,
+      ),
+  );
 }
 
 /** What the linked step of this move does to the record it names. */
@@ -222,6 +369,27 @@ export async function unitNow(
   return rows[0]!.holds.now;
 }
 
+/** Runs `write` as part of the governed write of `operationId`. The booking
+ * engine names no governed action of its own, and a posting or a write before
+ * this has sealed its own. What stood here stands again afterwards. */
+async function underAction<T>(
+  client: PoolClient,
+  operationId: string,
+  write: () => Promise<T>,
+): Promise<T> {
+  const action = async (value: string) =>
+    client.query("SELECT set_config('north_star.creation_action',$1,true)", [
+      value,
+    ]);
+  const { rows } = await client.query<{ before: string | null }>(
+    "SELECT current_setting('north_star.creation_action',true) AS before",
+  );
+  await action(operationId);
+  const written = await write();
+  await action(rows[0]!.before ?? '');
+  return written;
+}
+
 /**
  * After an exchange inside a booking, in its transaction: the record that
  * booked has the other one from that instant, where it had the first. Both
@@ -241,37 +409,28 @@ export async function writeExchange(
   },
 ): Promise<boolean> {
   if (!given.links.length) return false;
-  const action = async (value: string) =>
-    client.query("SELECT set_config('north_star.creation_action',$1,true)", [
-      value,
-    ]);
-  return asRuntime(client, async () => {
-    let passed = false;
-    // The booking engine names no governed action of its own; a posting before
-    // this has sealed its own. What stood here stands again afterwards.
-    const { rows } = await client.query<{ before: string | null }>(
-      "SELECT current_setting('north_star.creation_action',true) AS before",
-    );
-    await action(given.operationId);
-    for (const link of given.links) {
-      const written = await client.query<{ passed: boolean }>(
-        'SELECT platform.record_hold_write($1,$2,$3,$4,$5,$6,$7,$8) AS passed',
-        [
-          given.releaseId,
-          'exchanged',
-          link.entityId,
-          given.holderId,
-          link.relationId,
-          given.operationId,
-          given.bookingId,
-          given.unitId,
-        ],
-      );
-      passed ||= written.rows[0]!.passed;
-    }
-    await action(rows[0]!.before ?? '');
-    return passed;
-  });
+  return asRuntime(client, () =>
+    underAction(client, given.operationId, async () => {
+      let passed = false;
+      for (const link of given.links) {
+        const written = await client.query<{ passed: boolean }>(
+          'SELECT platform.record_hold_write($1,$2,$3,$4,$5,$6,$7,$8) AS passed',
+          [
+            given.releaseId,
+            'exchanged',
+            link.entityId,
+            given.holderId,
+            link.relationId,
+            given.operationId,
+            given.bookingId,
+            given.unitId,
+          ],
+        );
+        passed ||= written.rows[0]!.passed;
+      }
+      return passed;
+    }),
+  );
 }
 
 /**
@@ -298,6 +457,38 @@ export class ExchangeMoveRefused extends Error {
   constructor(override readonly cause: unknown) {
     super('exchange stage');
   }
+}
+
+/**
+ * GREEN-TAG-1, in the transaction of the move that opened `opened`: it has
+ * from now on what the record of the move had, at the instant that one let it
+ * go. The writer reads both links itself and refuses any other caller.
+ */
+export async function writeOpened(
+  client: PoolClient,
+  releaseId: string,
+  opened: RecordHolder,
+  link: PassedLink,
+  openerId: string,
+  operationId: string,
+): Promise<void> {
+  await asRuntime(client, () =>
+    underAction(client, operationId, () =>
+      client.query(
+        'SELECT platform.record_hold_write($1,$2,$3,$4,$5,$6,NULL,NULL,NULL,$7,$8)',
+        [
+          releaseId,
+          'opened',
+          opened.entityId,
+          opened.recordId,
+          link.to,
+          operationId,
+          openerId,
+          link.from.relationId,
+        ],
+      ),
+    ),
+  );
 }
 
 /** The links over which a record that books may have what it books. */

@@ -74,10 +74,10 @@ import {
   type LinkedStepState,
 } from './linked-step-runner.js';
 import {
-  withIdempotentTransaction,
-  withTrustedRequestRead,
-  withTrustedRequestTransaction,
-} from './request-context.js';
+  withIdempotentRecordWrite as withIdempotentTransaction,
+  withRecordRead as withTrustedRequestRead,
+  withRecordWrite as withTrustedRequestTransaction,
+} from './record-writer-transaction.js';
 
 const object = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -858,7 +858,10 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     if (decision !== 'allow') return refused('booking.stockNotPermitted');
     // A time that is none goes to the booking engine alone, which refuses it as
     // it does on any other role; the pairing check stands behind that.
-    const effectiveAt = await this.#statedInstant(command.effectiveAt);
+    const effectiveAt = await this.#statedInstant(
+      request.context,
+      command.effectiveAt,
+    );
     if (effectiveAt === undefined) return undefined;
     const found = await this.#stockOf(
       request,
@@ -1038,18 +1041,26 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
   /**
    * The stock movement's instant, read by the database's own parser, so it is
    * the one the booking engine reads from the same text. Null: none was stated.
-   * Undefined: this is no time.
+   * Undefined: this is no time. Read on the host's connection where one is
+   * open (a step that also opens a record): a second one from the pool would
+   * be waited for for ever when enough people press at once.
    */
   async #statedInstant(
+    context: Execution['context'],
     value: ImmutableJsonValue | undefined,
   ): Promise<string | null | undefined> {
     if (value === undefined || value === null) return null;
     const text = atMillisecond(value);
     if (typeof text !== 'string') return undefined;
     try {
-      const { rows } = await this.service.pool.query<{ at: string }>(
-        `SELECT to_char($1::text::timestamptz AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at`,
-        [text],
+      const { rows } = await withTrustedRequestRead(
+        this.service.pool,
+        context,
+        (client) =>
+          client.query<{ at: string }>(
+            `SELECT to_char($1::text::timestamptz AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at`,
+            [text],
+          ),
       );
       return rows[0]!.at;
     } catch (error) {

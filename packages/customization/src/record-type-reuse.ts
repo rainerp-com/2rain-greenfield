@@ -155,6 +155,7 @@ function ruleChange(m: Member): string {
         ? `takes the approval on "${what}" off`
         : `puts an approval on "${what}"`;
     case 'addLinkedStep':
+      if (r.opens) return `makes "${what}" open another record`;
       return r.remove === true
         ? `takes the linked step on "${what}" off`
         : `adds a linked step on "${what}"`;

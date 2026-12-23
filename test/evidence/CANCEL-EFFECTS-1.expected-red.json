@@ -32,7 +32,7 @@
     {
       "name": "cancel-effects-hold-ignored",
       "claim": "Nothing is half applied: a visit whose booking is only held is not dropped while the hold keeps the unit. The mutant's read (migration 0205) leaves held bookings out: Drop then succeeds while the held booking stays live, a cancelled record holding capacity.",
-      "file": "db/migrations/0263_booking_booked_record.sql",
+      "file": "db/migrations/0265_record_open_clocks.sql",
       "original": "     AND (f.state IN ('confirmed', 'inUse') OR (f.state = 'hold' AND f.deadline > north_star_internal.booking_now()))\n",
       "replacement": "     AND (f.state IN ('confirmed', 'inUse') OR (f.state = 'hold' AND f.deadline > north_star_internal.booking_now() AND false))\n",
       "test": {
@@ -54,7 +54,7 @@
     {
       "name": "cancel-effects-line-booking-ignored",
       "claim": "Review M1.3 / ruling 6: a line table can own a booking role, and a cancelling move is refused while one of the record's lines has an open booking; the visit is never dropped with its line's unit still held. The mutant's read (migration 0205) reads the record's own bookings only.",
-      "file": "db/migrations/0263_booking_booked_record.sql",
+      "file": "db/migrations/0265_record_open_clocks.sql",
       "original": "      owners := owners || open; END LOOP; END IF;\n",
       "replacement": "      owners := owners; END LOOP; END IF;\n",
       "test": {

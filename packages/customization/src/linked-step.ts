@@ -7,6 +7,7 @@ import {
 import { blockedStatesOf } from '../../canonical-model/src/record-hold.js';
 import { isTenantId } from './apply/shared.js';
 import { approvedStepSentence } from './approved-step-words.js';
+import { OpenedRecordDraft } from './opened-record.js';
 import { relationLabels } from './relation-labels.js';
 
 /**
@@ -105,6 +106,8 @@ export const LinkedStepDraft = z.strictObject({
   keeps: z.boolean().optional(),
   /** Takes the step the move already does off; link and operation left out. */
   remove: z.literal(true).optional(),
+  /** GREEN-TAG-1: the step (`operation`) opens this listed record. */
+  opens: OpenedRecordDraft.optional(),
 });
 
 /** Every step a move of a record type the owner built does today. */

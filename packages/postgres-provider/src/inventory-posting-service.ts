@@ -53,6 +53,7 @@ import {
   noteLostCommit,
 } from '../../runtime/src/operation-fault.js';
 import { runWriteCheck, setTrustedIdentity } from './request-context.js';
+import { writerConnection } from './record-writer-transaction.js';
 import { recordCreations } from './record-creation-occurrences.js';
 import { ExchangeMoveRefused } from './record-holds.js';
 import {
@@ -1390,7 +1391,8 @@ export class PostgresInventoryPostingService {
         stockIdentity(context, out.subject.company, movement),
       ),
     );
-    const client = await this.pool.connect();
+    // GREEN-TAG-1: or the host's, when the exchange also opens a record.
+    const client = await writerConnection(this.pool, context);
     let transactionOpen = false;
     let committing = false;
     try {
@@ -1935,7 +1937,10 @@ export class PostgresInventoryPostingService {
     const identities = movements.map((movement) =>
       stockIdentity(context, parsed.legalEntityId, movement),
     );
-    const client = joined?.client ?? (await this.pool.connect());
+    // GREEN-TAG-1: its own connection, or that of the host transaction this
+    // posting is one part of (a Return that also opens a record).
+    const client =
+      joined?.client ?? (await writerConnection(this.pool, context));
     let transactionOpen = false;
     let committing = false;
     let settleRun: Awaited<ReturnType<typeof runWriteCheck>> = null;

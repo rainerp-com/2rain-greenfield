@@ -2,6 +2,7 @@
  * BOOKING-EDGES-1 with UNIT-EXCHANGE-1: a record that books a unit, exchanges
  * it and returns it, pressed as its page presses it (`booking-edges-exchange*`).
  */
+import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 
 import { COMPANY } from '../agent/agent-world.js';
@@ -25,10 +26,13 @@ export async function booked(
   stocked = false,
 ) {
   const id = (await w.world.create(type, { name }, { loader: unit })).recordId;
+  /** The record the last press opened. */
+  let made: string | null = null;
   const press = async (
     verb: string,
     args: Record<string, ImmutableJsonValue>,
     other?: string,
+    idempotencyKey?: string,
   ) => {
     const operation = `${type}_loader_${verb}`;
     const reviewed =
@@ -44,13 +48,26 @@ export async function booked(
             ),
           )
         : null;
-    return (
-      await w.world.invoke(operation, {
-        recordId: id,
-        expectedRevision: (await w.world.read(type, id)).revision,
-        arguments: { ...args, ...reviewed?.arguments },
-      })
-    ).capabilityResult as unknown as Booked;
+    const input = {
+      recordId: id,
+      expectedRevision: (await w.world.read(type, id)).revision,
+      arguments: { ...args, ...reviewed?.arguments },
+    };
+    const send = () =>
+      w.world.invoke(
+        operation,
+        input,
+        ...(idempotencyKey ? ([{ idempotencyKey }] as const) : []),
+      );
+    const done = await send();
+    // The same request again answers the same record.
+    if (idempotencyKey) {
+      const again = await send();
+      if (again.opened?.recordId !== done.opened?.recordId)
+        throw new Error('the same request answered another record');
+    }
+    made = done.opened?.recordId ?? null;
+    return done.capabilityResult as unknown as Booked;
   };
   const until = new Date(Date.now() + 6 * 3_600_000)
     .toLocaleString('sv-SE', { timeZone: 'America/Edmonton' })
@@ -65,7 +82,7 @@ export async function booked(
     bookingId,
     bookingRevision: held.revision,
   });
-  const go = async (verb: string, other?: string) => {
+  const go = async (verb: string, other?: string, key?: string) => {
     ({ revision } = await press(
       verb,
       {
@@ -75,12 +92,18 @@ export async function booked(
         ...(other ? { replacementResourceId: other } : {}),
       },
       other,
+      key,
     ));
   };
   return {
     id,
     handOver: () => go('start'),
     exchange: (other: string) => go('exchange', other),
+    /** Sent twice; the record it opened, or null. */
+    exchangeTwice: async (other: string) => {
+      await go('exchange', other, randomUUID());
+      return made;
+    },
     /** What the review says of the stage the other one takes over. */
     stage: (other: string) =>
       w.world.runtime.entry.run(manager, (view) =>

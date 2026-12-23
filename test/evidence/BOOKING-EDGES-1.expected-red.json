@@ -578,7 +578,7 @@
     },
     {
       "name": "be-hold-outside-the-move",
-      "file": "db/migrations/0264_record_holds.sql",
+      "file": "db/migrations/0266_opened_record_holds.sql",
       "claim": "A hold is written inside the governed write of the move it is about, so what rolls the move back rolls it back: without the check a hold could be written on its own.",
       "original": "    OR coalesce(current_setting('north_star.creation_action', true), '') IN ('', 'sealed')\n",
       "replacement": "",
@@ -758,7 +758,7 @@
     },
     {
       "name": "be-exchange-says-any-unit",
-      "file": "db/migrations/0264_record_holds.sql",
+      "file": "db/migrations/0266_opened_record_holds.sql",
       "claim": "The hold writer takes a unit from its caller only as the last exchange of that booking says it: without the check any unit could be written as held.",
       "original": "            AND (now.entity_id, now.record_id) = (relation->>'targetEntityId', other_unit)\n",
       "replacement": "",
@@ -776,7 +776,7 @@
     },
     {
       "name": "be-any-record-is-opened",
-      "file": "db/migrations/0264_record_holds.sql",
+      "file": "db/migrations/0266_opened_record_holds.sql",
       "claim": "Only a record that a move of this very transaction opened about the same unit gets its hold: without the check any record could be given a unit.",
       "original": "        THEN RAISE EXCEPTION 'recordHold.notOpened'; END IF; END IF;",
       "replacement": "        THEN NULL; END IF; END IF;",
@@ -812,7 +812,7 @@
     },
     {
       "name": "be-customer-cancel-keeps",
-      "file": "db/migrations/0264_record_holds.sql",
+      "file": "db/migrations/0266_opened_record_holds.sql",
       "claim": "An answer that cancels the record lets go of what it has.",
       "original": "holder_type, holder, operation, ends);",
       "replacement": "holder_type, holder, operation, false);",
@@ -1154,7 +1154,7 @@
     },
     {
       "name": "be-exchange-forgets-the-action",
-      "file": "db/migrations/0264_record_holds.sql",
+      "file": "db/migrations/0266_opened_record_holds.sql",
       "claim": "An exchange hands on the action by which the record has the unit. Without it the stage asked again inside the exchange is another one than the person read, so a unit that broke down could not be exchanged at all: it is refused as changed.",
       "original": "      IF h.held_id = event.returned THEN taken := h.taken_by; END IF; END IF;",
       "replacement": "      taken := move; END IF;",

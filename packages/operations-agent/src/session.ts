@@ -5,6 +5,14 @@ import {
   type OpenItemOperationBinding,
   type TARGET_ISSUE_BINDING_VERSION,
 } from '../../canonical-model/src/open-item.js';
+import { BOOKING_USAGE_CAPABILITY } from '../../canonical-model/src/booking.js';
+import { BookingOwnerLiveSchema } from '../../canonical-model/src/booking-binding-schema.js';
+import { returnedUnitBooking } from '../../canonical-model/src/opened-record.js';
+import {
+  openedRecordSentence,
+  openingOf,
+  type ConfirmedOpening,
+} from '../../runtime/src/opened-record-run.js';
 import { readCalendarSelection } from '../../runtime/src/calendar-read.js';
 import type { SurfaceCalendar, SurfaceList } from '@north-star/canonical-model';
 import { templateCreateSurface } from '../../runtime/src/record-template-library.js';
@@ -290,6 +298,11 @@ interface PlanStep {
   /** BOOKING-EDGES-1: what the owner wants a person warned of before this
    * move, as it was when the plan was shown; empty when there is nothing. */
   readonly warnings?: readonly string[];
+  /** GREEN-TAG-1: the record this step also opens and its first moves, with
+   * the words the person reads: the yes covers exactly these. */
+  readonly opening?: ConfirmedOpening & { readonly sentence: string };
+  /** What a Return brings back, by name, and what moves in stock with it. */
+  readonly returns?: string;
   /**
    * The record as the person knows it ("customer", "sales order"), from the
    * release's declared labels (X16); null when it has no business word.
@@ -1694,6 +1707,8 @@ export class OperationsAgentSession {
       operation.booking?.bindingVersion === 'booking.exactSet/v1'
     )
       return [];
+    // GREEN-TAG-1: so is a Return's one booking (`#returnStep`).
+    if (returnedUnitBooking(operation)) return [];
     const snapshots: ChildSnapshot[] = [];
     const namespace = operation.operationId.split(':')[0];
     for (const read of capabilityChildren(localName(operation.operationId))) {
@@ -1925,6 +1940,23 @@ export class OperationsAgentSession {
         };
       }
       for (const [index, step] of steps.entries())
+        if (returnedUnitBooking(step.operation))
+          steps[index] = await this.#returnStep(view, catalog, words, step);
+      // GREEN-TAG-1: the record a step opens is named before the yes.
+      for (const [index, step] of steps.entries()) {
+        const { opens, operationId } = step.operation;
+        const sentence =
+          opens &&
+          openedRecordSentence(catalog.operations, [operationId], (id) =>
+            words.typeLabel(id),
+          );
+        if (opens && sentence)
+          steps[index] = {
+            ...step,
+            opening: { ...openingOf(opens), sentence },
+          };
+      }
+      for (const [index, step] of steps.entries())
         if (
           'documentSend' in step.operation &&
           step.operation.documentSend?.action === 'notSent'
@@ -2039,14 +2071,20 @@ export class OperationsAgentSession {
           effect:
             step.issue?.review.summary ??
             step.lineFillReview ??
-            (step.templateRequest ? step.templateRequest.label + ' · ' : '') +
-              businessEffect(
-                words,
-                step.operation,
-                step.entity,
-                step.noun ?? null,
-                step.values ?? {},
-              ),
+            [
+              step.returns ??
+                (step.templateRequest
+                  ? step.templateRequest.label + ' · '
+                  : '') +
+                  businessEffect(
+                    words,
+                    step.operation,
+                    step.entity,
+                    step.noun ?? null,
+                    step.values ?? {},
+                  ),
+              ...(step.opening ? [step.opening.sentence] : []),
+            ].join('. '),
           ...(step.warnings?.length ? { warnings: step.warnings } : {}),
           target: refText(step.recordId),
           targetLabel: step.targetLabel ?? null,
@@ -2085,6 +2123,8 @@ export class OperationsAgentSession {
         !personsUndo &&
         // A warning is for a person: no setting confirms past it.
         !warned.length &&
+        // Nor past a record the step opens beside itself.
+        !steps.some((step) => step.opening) &&
         !steps.some((step) => targetIssueOf(step.operation)) &&
         settingsRunPlan(await ai.confirmation(), stepClasses);
       const approved =
@@ -2454,6 +2494,122 @@ export class OperationsAgentSession {
   }
 
   /**
+   * GREEN-TAG-1: the Return of a booked unit. The host reads the record's one
+   * live booking in that role, as the page does, so the plan names the unit
+   * and what moves in stock, and the yes binds that booking at its revision.
+   * The booking engine checks both again under its own locks.
+   */
+  async #returnStep(
+    view: RequestRuntimeView,
+    catalog: PinnedCatalog,
+    words: BusinessWords,
+    step: PlanStep,
+  ): Promise<PlanStep> {
+    const { operation, recordId } = step;
+    const booked = returnedUnitBooking(operation)!;
+    const { slotId } = (operation as unknown as { booking: { slotId: string } })
+      .booking;
+    const noun = words.typeLabel(booked.booked);
+    if (typeof recordId !== 'string')
+      throw new ToolInputError(
+        'Return needs an existing record whose booking was handed over.',
+      );
+    const company = this.#options.companyId;
+    const usage = catalog.queries.find(
+      (query) =>
+        query.sourceEntityId === booked.owner &&
+        query.readModel?.capability.targetId === BOOKING_USAGE_CAPABILITY,
+    );
+    const field = usage?.readModel?.resultFields?.usage;
+    const live = usage &&
+      field && {
+        answer: await this.#options.runtime.queryGateway.invoke(view, {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId: usage.queryId,
+          arguments: withScope(
+            usage,
+            { recordId, usage: { live: true } },
+            company,
+          ),
+        }),
+      };
+    const read = live
+      ? BookingOwnerLiveSchema.safeParse(
+          live.answer.records[0]?.values[field ?? ''],
+        )
+      : null;
+    const booking =
+      read?.success && read.data.ownerRef.recordId === recordId
+        ? read.data.bookings.find((one) => one.slotId === slotId)
+        : undefined;
+    const given = isRecord(step.arguments) ? step.arguments : {};
+    if (
+      !booking?.resourceId ||
+      booking.groupId ||
+      booking.state !== 'inUse' ||
+      (given.bookingId !== undefined && given.bookingId !== booking.bookingId)
+    )
+      throw new ToolInputError(
+        `No ${noun} is handed over on this record that can be returned here. Nothing was planned.`,
+      );
+    const named = async (queryId: string | undefined, id: string) => {
+      const record =
+        queryId &&
+        (await readRecord(
+          this.#options.runtime,
+          view,
+          catalog,
+          queryId,
+          id,
+          company,
+        ).catch(() => null));
+      return record ? recordLabel(record) : null;
+    };
+    const unit = await named(
+      catalog.queries.find(
+        (query) =>
+          query.sourceEntityId === booked.booked &&
+          query.queryType === 'get' &&
+          !query.readModel,
+      )?.queryId,
+      booking.resourceId,
+    );
+    let moved;
+    try {
+      moved = await this.#options.runtime.operationGateway.previewUnitStock(
+        view as never,
+        operation.operationId,
+        recordId,
+        booking.bookingId,
+        company,
+      );
+    } catch (error) {
+      throw new ToolInputError(this.#failedStepText(error, operation));
+    }
+    const [item, from, to] = moved
+      ? await Promise.all(
+          [moved.item, moved.from, moved.to].map((one) =>
+            named(one.queryId, one.recordId),
+          ),
+        )
+      : [];
+    if (moved && !(item && from && to))
+      throw new ToolInputError(
+        'The person cannot see the item or the places this moves stock between, so it cannot be planned here.',
+      );
+    return {
+      ...step,
+      arguments: {
+        ...given,
+        bookingId: booking.bookingId,
+        bookingRevision: booking.revision,
+        ...(moved ? moved.arguments : {}),
+      },
+      returns: `returns ${unit ?? `a ${noun} the person cannot see`}${moved ? `; ${moved.quantity} ${moved.unit} of ${item!} moves from ${from!} to ${to!} in stock` : ''}`,
+    };
+  }
+
+  /**
    * MARK-SENT-1: the host, not the model, says which recorded send is taken
    * back, so the person reads it before saying yes; the database compares it
    * with the standing one.
@@ -2796,6 +2952,10 @@ export class OperationsAgentSession {
               'booking' in step.operation &&
                 step.operation.booking?.bindingVersion === 'booking.exactSet/v1'
                 ? this.#options.companyId
+                : undefined,
+              // Only a person's own yes covers what the step opens.
+              plan.approvedByPerson && step.opening
+                ? { entityId: step.opening.entityId, moves: step.opening.moves }
                 : undefined,
             ),
           );
@@ -3595,6 +3755,8 @@ function planDigest(
               }
             : {}),
           ...(step.warnings ? { warnings: step.warnings } : {}),
+          ...(step.opening ? { opening: step.opening } : {}),
+          ...(step.returns ? { returns: step.returns } : {}),
           values: step.values ?? null,
           relations: step.relations ?? null,
           patch: step.patch ?? null,

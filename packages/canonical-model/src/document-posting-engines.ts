@@ -10,8 +10,12 @@ import {
 } from './open-item-returned-goods.js';
 import {
   declaresMoveConditions,
+  declaresOwnWorkConditions,
   MOVE_CONDITION_OPERATION_READER,
+  OWN_WORK_CONDITION_OPERATION_READER,
 } from './move-condition.js';
+import { OPENED_RECORD_OPERATION_READER } from './opened-record-schema.js';
+import { declaresOpenedRecords } from './opened-record.js';
 import {
   QUANTITY_ENTRY_OPERATION_READER,
   QUANTITY_PRICE_OPERATION_READER,
@@ -299,6 +303,12 @@ export function postingOperationReaderFloors(
   // BOOKING-EDGES-1: a lower runtime would let a refused move through.
   if (declaresMoveConditions(revision))
     declared.push(MOVE_CONDITION_OPERATION_READER);
+  // GREEN-TAG-1: a lower runtime would release a record whose lines failed,
+  // or make a step and leave out the record it opens.
+  if (declaresOwnWorkConditions(revision))
+    declared.push(OWN_WORK_CONDITION_OPERATION_READER);
+  if (declaresOpenedRecords(revision))
+    declared.push(OPENED_RECORD_OPERATION_READER);
   // CANCEL-EFFECTS-1: a runtime below rung 131 would let a cancelling move
   // leave the record's bookings open.
   if (declaresCancellingMoves(revision))
