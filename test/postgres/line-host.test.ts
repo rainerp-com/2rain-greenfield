@@ -10,7 +10,10 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import pg from 'pg';
 
-import { lineRemovalWords } from '../../apps/web/src/surface-composition.js';
+import {
+  isRecordLine,
+  lineRemovalWords,
+} from '../../apps/web/src/surface-composition.js';
 import { PostgresCurrentPolicyGateway } from '../../packages/postgres-provider/src/current-policy.js';
 import { COMPANY, NS, type DemoActor } from '../agent/agent-world.js';
 import {
@@ -324,6 +327,15 @@ test('who removes a line reads that its hours leave the record, and it does; wit
   );
   const none = await task(w, job, 'Not begun');
   assert.equal(await words('manager', none), null);
+  // What is a line is read from the design, not from what a person may read:
+  // "Merge duplicate" never comes back on it.
+  assert.deepEqual(
+    await w.run('buyer', async (view) => [
+      isRecordLine(view, `${NS}:entity.${TASK}`),
+      isRecordLine(view, `${NS}:entity.${JOB}`),
+    ]),
+    [true, false],
+  );
   const restore = await without(w, w.ben, ENTRIES_PERMISSION(TASK));
   try {
     const hidden = await words('buyer', line);

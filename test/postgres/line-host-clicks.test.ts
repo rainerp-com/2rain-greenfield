@@ -170,21 +170,9 @@ test('Ana opens a task from the job, clocks in there, writes what was done, and 
       1,
       'the plain page of a line does not lead back',
     );
-    // Lines without hours say nothing; under an archived record a line is
-    // still no record to merge.
+    // Lines without hours say nothing, and a line is no record to merge.
     assert.equal(await page.locator('[data-line-hours-leaving]').count(), 0);
-    const check = o.address();
-    const archived = await w.world.invoke(`${TOOL}_archive`, {
-      recordId: tool,
-      expectedRevision: 1,
-    } as never);
-    assert.equal(archived.outcome, 'succeeded', JSON.stringify(archived));
-    await o.visit(check);
-    assert.equal(
-      await page.locator('[data-merge-duplicate]').count(),
-      0,
-      'a line of an archived record is offered to be merged',
-    );
+    assert.equal(await page.locator('[data-merge-duplicate]').count(), 0);
     // Until a company is chosen a list answers that it needs one (422).
     assert.deepEqual(
       o.problems().filter((problem) => !problem.includes('422')),
