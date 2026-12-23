@@ -721,6 +721,36 @@ const countedFact: Answer<'countedInFull'> = async (asked) => {
     : hidden(MOVE_CONDITION_SENTENCES.countUnknown(given.subject, false));
 };
 
+/** FORM-GAPS-1: a text of this record, read from the row as the move leaves
+ * it. Blanks are no text. */
+const textFact: Answer<'textGiven'> = async ({
+  client,
+  storage,
+  given,
+  condition,
+}) => {
+  const own = storage.entities.find((e) => e.entityId === given.entityId);
+  const column = own?.columns.find(
+    (c) => c.canonicalFieldId === condition.fieldId,
+  );
+  if (!own || !column)
+    throw new Error(`move condition ${condition.fieldId} has no storage`);
+  const { rows } = await client.query<{ given: boolean }>(
+    `SELECT COALESCE(s.${q(column.physicalName)}::text ~ '[^[:space:]]', false) AS given
+       FROM north_star_module.${q(own.physicalTableName)} s
+      WHERE s.tenant_id = north_star_internal.trusted_tenant_id()
+        AND s.environment_id = north_star_internal.trusted_environment_id()
+        AND s.${q(own.recordIdentity.column)} = $1`,
+    [given.recordId],
+  );
+  return rows[0]?.given
+    ? null
+    : tells(
+        MOVE_CONDITION_SENTENCES.textGiven(given.subject, condition.fieldLabel),
+        given.entityId,
+      );
+};
+
 /** The reader of what remains is granted to the runtime login, not to the role
  * a record is written in; that role is taken up again before the next write. */
 async function asRuntime<T>(
@@ -742,4 +772,5 @@ export const RECORD_FACT_ANSWERS: { readonly [K in Kind]: Answer<K> } = {
   clocksStopped: clocksFact,
   linkedHereIn: linkedHereFact,
   countedInFull: countedFact,
+  textGiven: textFact,
 };

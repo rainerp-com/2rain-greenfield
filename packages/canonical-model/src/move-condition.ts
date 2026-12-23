@@ -30,7 +30,9 @@ export {
  * - `linkedHereIn` (FACTS-1): every record that links to this one is in one of
  *   the named states;
  * - `countedInFull` (FACTS-1): nothing is left of what a count of the record's
- *   lines measures.
+ *   lines measures;
+ * - `textGiven` (FORM-GAPS-1): a text of the record itself is filled in, such
+ *   as a reason. It belongs to the one action that asks for it.
  *
  * It sits on the move, beside `cancels` and its linked step, and the single
  * state writer decides it under the record's lock for every route. The older
@@ -45,6 +47,8 @@ export const MOVE_CONDITION_OPERATION_READER = 186;
 export const OWN_WORK_CONDITION_OPERATION_READER = 189;
 /** FACTS-1: the records that link here, and a count of the lines. */
 export const RECORD_FACT_OPERATION_READER = 190;
+/** FORM-GAPS-1: a text one action asks for. Provisional: renumbered at merge. */
+export const GIVEN_TEXT_OPERATION_READER = 202;
 
 // The language schemas import this file, so it declares its own ID shape.
 const id = z
@@ -97,6 +101,12 @@ export const MoveConditionDefinition = z.discriminatedUnion('kind', [
     /** The count: a progress measure over a line table of the record. */
     measureId: id,
     otherwise,
+  }),
+  z.strictObject({
+    kind: z.literal('textGiven'),
+    /** A text field of the move's own record. */
+    fieldId: id,
+    otherwise: z.literal('refuse'),
   }),
 ]);
 export type MoveConditionDefinition = z.infer<typeof MoveConditionDefinition>;
@@ -166,6 +176,12 @@ export const CompiledMoveCondition = z.discriminatedUnion('kind', [
     countedBy: z.string().min(1).max(200),
     otherwise,
   }),
+  z.strictObject({
+    kind: z.literal('textGiven'),
+    fieldId: id,
+    fieldLabel: z.string().min(1).max(120),
+    otherwise: z.literal('refuse'),
+  }),
 ]);
 export type CompiledMoveCondition = z.infer<typeof CompiledMoveCondition>;
 export const CompiledMoveConditions = z
@@ -208,6 +224,16 @@ export const declaresRecordFacts = (revision: unknown): boolean =>
       ),
   );
 
+/** FORM-GAPS-1: does any move ask for a text of the record? */
+export const declaresGivenText = (revision: unknown): boolean =>
+  rows(revision, 'stateMachines').some(
+    (machine) =>
+      active(machine) &&
+      rows(machine, 'transitions').some((t) =>
+        conditionsOf(t).some((c) => c.kind === 'textGiven'),
+      ),
+  );
+
 /**
  * Why a declared condition cannot be decided, or null. `guardable` is the
  * compiler's census of machines only a person's generic move moves.
@@ -233,7 +259,9 @@ export function moveConditionProblem(
                 ? `${c.relationId}:${c.fieldId}`
                 : c.kind === 'countedInFull'
                   ? c.measureId
-                  : c.kind,
+                  : c.kind === 'textGiven'
+                    ? c.fieldId
+                    : c.kind,
           ),
         ).size !== conditions.length
       )
@@ -528,6 +556,9 @@ export const MOVE_CONDITION_SENTENCES = Object.freeze({
     may
       ? `Whether everything on ${subject} is counted could not be worked out${lines.length ? `: line ${lines.slice(0, 5).join(', ')}${lines.length > 5 ? ' and more' : ''} has no quantity or no unit, or was counted in a way that is no longer used` : ''}.`
       : `You may not see everything that decides whether ${subject} is counted in full. Ask somebody who may.`,
+  /** FORM-GAPS-1: the text this action asks for is not written yet. */
+  textGiven: (subject: string, field: string) =>
+    `“${field}” on ${subject} is empty. Write it there first.`,
   /** FACTS-1: somebody holds what the fact is about at this very moment. */
   busy: (subject: string) =>
     `Something that belongs to ${subject} is being changed by somebody else at this moment. Nothing was changed. Try again.`,

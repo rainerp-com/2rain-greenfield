@@ -16,12 +16,16 @@ export const HIRE_INVOICE = 'custom_hire_invoice';
 const CREDIT = 'custom_hire_credit';
 
 /** Prices are published at the wall clock; these hires begin before it. */
-export async function publishedEarlier({ pool }: Pick<Hires, 'pool'>) {
+export async function publishedEarlier(
+  { pool }: Pick<Hires, 'pool'>,
+  day = '2026-01-02',
+) {
   const client = await pool.connect();
   try {
     await client.query('SET session_replication_role = replica');
     await client.query(
-      "UPDATE platform.billing_rate_tables SET published_at='2026-01-02'",
+      'UPDATE platform.billing_rate_tables SET published_at=$1::date',
+      [day],
     );
     await client.query('RESET session_replication_role');
   } finally {

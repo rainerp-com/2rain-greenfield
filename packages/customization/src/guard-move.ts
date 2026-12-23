@@ -41,6 +41,7 @@ import { settleEditLimits } from './apply/document.js';
 import {
   CountedRequirement,
   LinkedHereRequirement,
+  TextGivenRequirement,
   recordFactCondition,
   recordFactOffers,
   recordFactSentence,
@@ -71,7 +72,8 @@ export const GuardMovePatch = z.strictObject({
   kind: z.literal('guardMove'),
   /** The record type whose move is guarded. */
   entity: canonicalId,
-  /** A declared move label of the type; every move into its target state is bound. */
+  /** A declared move label of the type; every move into its target state is
+   * bound, except by `textGiven`, which this one action asks for. */
   action: label,
   requires: z.discriminatedUnion('kind', [
     z.strictObject({
@@ -105,6 +107,8 @@ export const GuardMovePatch = z.strictObject({
     /** FACTS-1: the records that link here, and a count of the lines. */
     LinkedHereRequirement,
     CountedRequirement,
+    /** FORM-GAPS-1: a text this one action asks for, such as a reason. */
+    TextGivenRequirement,
     signedRequirement,
   ]),
   /** BOOKING-EDGES-1: what happens otherwise; absent, the move is refused. */
@@ -517,7 +521,15 @@ export function applyGuardMove(
   }
   const otherwise = patch.otherwise ?? 'refuse';
   if (requires.kind !== 'linkedIn') {
-    const condition = ownCondition(source, patch.entity, requires, otherwise);
+    const condition = ownCondition(source, patch.entity, requires, otherwise, {
+      action: String(transition.label),
+      from: ref(transition.fromState),
+      stage: String(
+        ((machine.states ?? []) as Row[]).find(
+          (state) => state.stateId === ref(transition.fromState),
+        )?.label,
+      ),
+    });
     return typeof condition === 'string'
       ? invalid(condition)
       : addMoveCondition(source, machine, transition, condition, patch.message);
@@ -732,12 +744,21 @@ function ownCondition(
     { kind: 'linkedIn' | 'signed' }
   >,
   otherwise: 'refuse' | 'warn',
+  move: Parameters<typeof recordFactCondition>[5],
 ): MoveConditionDefinition | string {
   const type = entityLabel(source, entityId);
   switch (requires.kind) {
     case 'linkedHereIn':
     case 'countedInFull':
-      return recordFactCondition(source, entityId, type, requires, otherwise);
+    case 'textGiven':
+      return recordFactCondition(
+        source,
+        entityId,
+        type,
+        requires,
+        otherwise,
+        move,
+      );
     case 'notBooked':
       return isBookedType(source, entityId)
         ? { kind: 'notBooked', otherwise }
@@ -798,11 +819,14 @@ const askedOf = (one: MoveConditionDefinition) =>
     ? one.relationId
     : one.kind === 'countedInFull'
       ? one.measureId
-      : '';
+      : one.kind === 'textGiven'
+        ? one.fieldId
+        : '';
 
 /**
  * BOOKING-EDGES-1: writes the condition on every move into the same stage, as
- * the guard rule does. A move whose own linked step brings the linked record
+ * the guard rule does. FORM-GAPS-1: a text is asked for by its own action
+ * alone, so it is written on that one move. A move whose own linked step brings the linked record
  * into a wanted stage does not wait: the compiler decides that from the design
  * as it stands (`doneByOwnStep`), so the order of two changes never matters.
  */
@@ -819,8 +843,10 @@ function addMoveCondition(
     return invalid(
       'This rule says what it found by itself; leave your own sentence empty.',
     );
-  const moves = ((machine.transitions ?? []) as Row[]).filter(
-    (move) => ref(move.toState) === ref(transition.toState),
+  const moves = ((machine.transitions ?? []) as Row[]).filter((move) =>
+    condition.kind === 'textGiven'
+      ? move === transition
+      : ref(move.toState) === ref(transition.toState),
   );
   for (const move of moves) {
     const had = (move.conditions ?? []) as MoveConditionDefinition[];
@@ -861,7 +887,11 @@ export function moveConditionSentence(
     condition.otherwise === 'warn'
       ? 'warns the person, who may still confirm,'
       : 'is refused';
-  if (condition.kind === 'linkedHereIn' || condition.kind === 'countedInFull')
+  if (
+    condition.kind === 'linkedHereIn' ||
+    condition.kind === 'countedInFull' ||
+    condition.kind === 'textGiven'
+  )
     return recordFactSentence(source, entityId, type, moves, condition);
   if (condition.kind === 'notBooked')
     return `${moves} on ${type} ${ends} while the ${type} is booked (held, confirmed or handed over).`;

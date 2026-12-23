@@ -50,11 +50,11 @@ test(
       async ({ pool, hire, review }: Hires) => {
         for (const type of [CARD, RENT]) {
           const on = await hire(type, '2026-05-04T10:00', 2);
-          const shown = await review(on, type.prices);
+          const shown = await review(on, type.prices, undefined, '2024-01-01');
           const done = await on.post(controls(shown.html, 'confirmationGrant'));
           assert.equal(done.status, 303, words(done.html));
         }
-        await publishedEarlier({ pool });
+        await publishedEarlier({ pool }, '2024-01-01');
         /** Out from a wall-clock time for so long; every bill in cents. */
         const billed = async (
           type: typeof CARD | typeof RENT,
@@ -89,19 +89,19 @@ test(
           '31 January and one month, in a plain and in a leap year',
           async () => {
             assert.deepEqual(
-              await billed(RENT, '2027-01-31T09:00', 28 * DAY),
+              await billed(RENT, '2026-01-31T09:00', 28 * DAY),
               [100000],
             );
             assert.deepEqual(
-              await billed(RENT, '2027-01-31T09:00', 28 * DAY + HOUR),
+              await billed(RENT, '2026-01-31T09:00', 28 * DAY + HOUR),
               [100000, 100000],
             );
             assert.deepEqual(
-              await billed(RENT, '2028-01-31T09:00', 29 * DAY),
+              await billed(RENT, '2024-01-31T09:00', 29 * DAY),
               [100000],
             );
             assert.deepEqual(
-              await billed(CARD, '2028-01-31T09:00', 29 * DAY),
+              await billed(CARD, '2024-01-31T09:00', 29 * DAY),
               [9000, 84000],
             );
           },
@@ -109,16 +109,16 @@ test(
 
         await t.test('a whole February, and a stop in the middle', async () => {
           assert.deepEqual(
-            await billed(CARD, '2027-02-01T00:00', 28 * DAY),
+            await billed(CARD, '2026-02-01T00:00', 28 * DAY),
             [84000],
           );
           assert.deepEqual(
-            await billed(CARD, '2028-02-01T00:00', 29 * DAY),
+            await billed(CARD, '2024-02-01T00:00', 29 * DAY),
             [93000],
           );
-          // Until 16 March, across the clock change of 14 March.
+          // Until 16 March, across the clock change of 8 March.
           assert.deepEqual(
-            await billed(RENT, '2027-01-01T00:00', 74 * DAY - HOUR),
+            await billed(RENT, '2026-01-01T00:00', 74 * DAY - HOUR),
             [100000, 100000, 100000],
           );
         });
@@ -126,7 +126,7 @@ test(
         await t.test(
           'still out: nothing before the month ends, then that month alone',
           async () => {
-            const on = await hire(CARD, '2027-06-20T09:00', 60);
+            const on = await hire(CARD, '2026-06-20T09:00', 60);
             await on.out(null);
             await on.elapsed(10 * DAY);
             assert.match(await on.generate(), /Nothing new to charge\./u);

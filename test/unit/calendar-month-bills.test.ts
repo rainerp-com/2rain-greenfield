@@ -51,14 +51,14 @@ test('31 January and one month: the end of February, in a plain and in a leap ye
     [1000, 1000],
   );
   // By the day: one started day in January, the rest in February.
-  assert.deepEqual(
-    bills(DAILY, '2027-01-31T09:00', '2027-02-28T09:00'),
-    [90, 27 * 90],
-  );
-  assert.deepEqual(
-    bills(DAILY, '2028-01-31T09:00', '2028-02-29T09:00'),
-    [90, 28 * 90],
-  );
+  assert.deepEqual(bills(DAILY, '2027-01-31T09:00', '2027-02-28T09:00'), [
+    90,
+    27 * 90,
+  ]);
+  assert.deepEqual(bills(DAILY, '2028-01-31T09:00', '2028-02-29T09:00'), [
+    90,
+    28 * 90,
+  ]);
 });
 
 test('a whole February has 28 days, 29 in a leap year, and one month price', () => {
@@ -79,10 +79,11 @@ test('stopped in the middle of a month', () => {
     bills(MONTH, '2027-01-01T00:00', '2027-03-16T00:00'),
     [1000, 1000, 1000],
   );
-  assert.deepEqual(
-    bills(DAILY, '2027-01-01T00:00', '2027-03-16T00:00'),
-    [31 * 90, 28 * 90, 15 * 90],
-  );
+  assert.deepEqual(bills(DAILY, '2027-01-01T00:00', '2027-03-16T00:00'), [
+    31 * 90,
+    28 * 90,
+    15 * 90,
+  ]);
   // The price of a month runs from the 15th: two months, two bills.
   assert.deepEqual(
     bills(MONTH, '2027-01-15T09:00', '2027-03-10T09:00'),
