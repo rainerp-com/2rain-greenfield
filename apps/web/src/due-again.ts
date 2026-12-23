@@ -79,8 +79,12 @@ export const DUE_REFUSALS: Record<Exclude<DueAnswer['kind'], 'due'>, string> = {
 
 /** Where to look: a finished record, or the field on the record itself. */
 const higher = (row: DueRow): string => {
-  const { title = null, field = null, value = null, day = null } =
-    row.gapAt ?? {};
+  const {
+    title = null,
+    field = null,
+    value = null,
+    day = null,
+  } = row.gapAt ?? {};
   const figure =
     value === null
       ? ''
@@ -102,6 +106,10 @@ const GAPS: Record<DueGap, string | ((row: DueRow) => string)> = {
     `The first reading of the new meter on ${on(row)} is higher than a later one of that meter, so the use is not known. Correct it there.`,
   newMeterThatDay: (row) =>
     `The meter was changed on ${on(row)}, the day it was last done, so it cannot be told which meter that reading is from. Give one of them another day.`,
+  lowerUnexplained: (row) =>
+    `A reading of ${on(row)} is lower than the one before it and does not say why, so the use since it was last done is not known. Say there that the meter is new, or why it is lower, or correct the wrong reading.`,
+  startToCome: (row) =>
+    `“${row.gapAt?.field ?? 'The day it was last done'}” of this record is ${on(row)}, which is still to come, so it cannot be said when it is due. Correct it there.`,
   doubtfulDay: (row) =>
     `The readings of ${on(row)} cannot be put in order, so the use is not known. Give one of them another day.`,
 };

@@ -53,7 +53,10 @@ export interface BoundDueRule extends Omit<DueRule, 'time' | 'use' | 'start'> {
     | (NonNullable<DueRule['use']> & { readonly amountLabel?: string })
     | undefined;
   readonly start?:
-    | (NonNullable<DueRule['start']> & { readonly readingLabel?: string })
+    | (NonNullable<DueRule['start']> & {
+        readonly dayLabel?: string;
+        readonly readingLabel?: string;
+      })
     | undefined;
   readonly entityLabel: string;
   readonly titleFieldId: string;
@@ -362,8 +365,14 @@ export function bindDueAgain(def: unknown): DueAgainBinding {
       ...(use?.amountFieldId !== undefined && {
         use: { ...use, amountLabel: labelOf(use.amountFieldId) },
       }),
-      ...(start?.readingFieldId !== undefined && {
-        start: { ...start, readingLabel: labelOf(start.readingFieldId) },
+      ...(start && {
+        start: {
+          ...start,
+          dayLabel: labelOf(start.dayFieldId),
+          ...(start.readingFieldId !== undefined && {
+            readingLabel: labelOf(start.readingFieldId),
+          }),
+        },
       }),
       entityLabel: type,
       titleFieldId,

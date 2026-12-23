@@ -53,10 +53,10 @@ export function dueRelease(chain: readonly Json[] = dueChain()) {
 
 export const HIRE = `${DUE_NS}:entity.custom_hire`;
 /** The same design with a second rule and a Hire that books a Machine. */
-export function dueBookingChain(): Json[] {
+export function dueBookingChain(rules: readonly Json[] = [checkDue()]): Json[] {
   const chain: Json[] = [
     ...dueChain(),
-    checkDue(),
+    ...rules,
     {
       kind: 'addRecordType',
       label: 'Hire',

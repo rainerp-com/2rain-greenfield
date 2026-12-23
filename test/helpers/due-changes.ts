@@ -152,6 +152,52 @@ export const checkDue = (): Json => ({
   startDay: DUE.field('machine_last_checked'),
 });
 
+/** A machine that is due by the hours of its engine, a record of its own. */
+export const engineDue = (): Json[] => [
+  {
+    kind: 'changeSet',
+    patches: [
+      type('Engine', []),
+      type('Overhaul', [
+        { label: 'Done on', type: 'date' },
+        { label: 'Engine hours', type: 'decimal', scale: 1 },
+        { label: 'Reason', type: 'text' },
+      ]),
+      link(DUE.machine, 'Engine', id('entity', 'engine')),
+      link(id('entity', 'overhaul'), 'Machine', DUE.machine),
+      link(id('entity', 'overhaul'), 'Engine', id('entity', 'engine')),
+      {
+        kind: 'declareLifecycle',
+        entity: id('entity', 'overhaul'),
+        initial: 'Open',
+        states: [{ label: 'Open' }, { label: 'Done', role: 'success' }],
+        transitions: [{ label: 'Finish', from: 'Open', to: 'Done' }],
+      },
+    ],
+  },
+  {
+    kind: 'addMeterReading',
+    entity: id('entity', 'overhaul'),
+    meter: 'Hours',
+    link: DUE.relation('overhaul_engine'),
+    dayField: DUE.field('overhaul_done_on'),
+    readingField: DUE.field('overhaul_engine_hours'),
+    reasonField: DUE.field('overhaul_reason'),
+  },
+  {
+    kind: 'declareDue',
+    entity: DUE.machine,
+    followUp: DUE.relation('overhaul_machine'),
+    label: 'Engine overhaul',
+    about: DUE.relation('machine_engine'),
+    meter: 'Hours',
+    useAmount: '250',
+    useSoon: '25',
+    doneStates: [DUE.state('overhaul_done')],
+    doneDay: DUE.field('overhaul_done_on'),
+  },
+];
+
 /** Types, readings, the button, then the rule; each its own change. */
 export const dueChain = (): Json[] => [
   { kind: 'changeSet', patches: dueTypes() },

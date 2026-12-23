@@ -13,6 +13,10 @@ export type DueGap =
   | 'newMeterHigher'
   /** The record's own first date is the day the meter was changed. */
   | 'newMeterThatDay'
+  /** A lower reading since then that does not say why, stored unasked. */
+  | 'lowerUnexplained'
+  /** The record's own first date is still to come. */
+  | 'startToCome'
   /** A day whose readings cannot be put in order. */
   | 'doubtfulDay';
 

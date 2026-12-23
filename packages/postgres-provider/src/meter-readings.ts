@@ -21,6 +21,7 @@ import {
   dueAgainOf,
   nameKey,
   sameMeter,
+  type BoundDueRule,
   type BoundMeterReading,
 } from '../../canonical-model/src/due-again.js';
 import type {
@@ -102,10 +103,12 @@ export const DAY_NUMBER = (day: string) =>
  *   one of the earlier day: then it can only have come after;
  * - an earlier day that itself has such company, for what was last then.
  *
- * However long the history and however many ask, the readings are gone
- * through twice: once for each meter, once for the days that matter. Those
- * days are asked for from the tables themselves and not from a step, so that
- * PostgreSQL may share that pass among its workers.
+ * What it costs: one pass over all readings, and one join of every special
+ * reading and every start with ALL readings of its own meter. The work grows
+ * with (starts + special readings) x (readings of that meter), summed over the
+ * meters: a reason on each of 300 readings of a meter is 300 x 300 pairs.
+ * Those days are asked for from the tables themselves and not from a step, so
+ * that PostgreSQL may share that pass among its workers.
  */
 export const placedReadings = (
   from: string,
@@ -184,6 +187,8 @@ export interface MeterWrite {
   readonly linkSet?:
     { readonly relationId: string; readonly target: string | null } | undefined;
   readonly company: () => Promise<string | null>;
+  /** Whether the person who writes may open this list in this company. */
+  readonly mayOpen: (queryId: string, company: string) => Promise<boolean>;
 }
 
 /** One reading as it stands, or as it will be written. */
@@ -203,6 +208,61 @@ const sameShape = (a: Shape, b: Shape) =>
   a.reason === b.reason;
 
 /**
+ * Whether a day is still to come. The latest day it can be anywhere is asked;
+ * the company's own day decides when it starts to count.
+ */
+async function toCome(client: PoolClient, day: string): Promise<boolean> {
+  const { rows } = await client.query<{ late: boolean }>(
+    `SELECT $1::date > ((transaction_timestamp() AT TIME ZONE 'UTC') + interval '14 hours')::date AS late`,
+    [day],
+  );
+  return rows[0]?.late !== false;
+}
+
+/**
+ * The first "last done" a record says of itself is a day that has been: one
+ * to come would hide every finished follow-up until then. Asked only of a
+ * write that changes it, so an old record can still be corrected elsewhere.
+ */
+async function requireFirstDay(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  rules: readonly BoundDueRule[],
+  write: MeterWrite,
+  refuse: (message: string) => Error,
+): Promise<void> {
+  const starts = new Map(
+    rules.flatMap(({ entityId, start }) =>
+      start && entityId === write.entityId
+        ? [[start.dayFieldId, start.dayLabel ?? 'The day'] as const]
+        : [],
+    ),
+  );
+  for (const [fieldId, label] of starts) {
+    const day = write.patch[fieldId];
+    if (typeof day !== 'string' || day === '' || !(await toCome(client, day)))
+      continue;
+    if (write.effectKind !== 'createRecordEffect') {
+      const company = await write.company();
+      if (company === null)
+        throw new Error('due check could not resolve the write company');
+      const at = dueStorage(storage, write.entityId);
+      const { rows } = await client.query<{ same: boolean | null }>(
+        `SELECT r.${at.column(fieldId)}::date = $3::date AS same FROM ${at.table} r
+          WHERE r.tenant_id = north_star_internal.trusted_tenant_id()
+            AND r.environment_id = north_star_internal.trusted_environment_id()
+            AND r.legal_entity_id = $1::uuid AND r.${at.id} = $2::uuid`,
+        [company, write.recordId, day],
+      );
+      if (rows[0]?.same === true) continue;
+    }
+    throw refuse(
+      `${label} is in the future. It is the day this was last done: today or an earlier day.`,
+    );
+  }
+}
+
+/**
  * Refuses a write that would let a meter go backwards without a word. Only a
  * write that changes the reading itself is checked. An edit page sends every
  * box it shows, so what is sent is compared with what is stored: correcting
@@ -215,7 +275,8 @@ export async function requireMeterReading(
   write: MeterWrite,
   refuse: (message: string) => Error,
 ): Promise<void> {
-  const { readings } = dueAgainOf(surfacePayload);
+  const { readings, rules } = dueAgainOf(surfacePayload);
+  await requireFirstDay(client, storage, rules, write, refuse);
   const own = readings.filter((r) => r.entityId === write.entityId);
   if (own.length === 0) return;
   const { effectKind } = write;
@@ -314,13 +375,7 @@ export async function requireMeterReading(
         throw refuse(
           `Fill in ${source.dayLabel}: ${source.readingLabel} counts from its day.`,
         );
-      const late = await client.query<{ late: boolean }>(
-        // The latest day it can be anywhere; the company's own day decides
-        // when a reading starts to count.
-        `SELECT $1::date > ((transaction_timestamp() AT TIME ZONE 'UTC') + interval '14 hours')::date AS late`,
-        [next.day],
-      );
-      if (late.rows[0]?.late !== false)
+      if (await toCome(client, next.day))
         throw refuse(
           `${source.dayLabel} is in the future. A reading is of today or an earlier day.`,
         );
@@ -385,22 +440,26 @@ export async function requireMeterReading(
       const wrong = found[0];
       if (!wrong) continue;
       // A figure is named only when it stands on a record of the type being
-      // written: another type's may be one this person may not read.
+      // written, and only to a person who may open that list: somebody who may
+      // add readings and not read them is told what to do, not what stands.
+      const seen =
+        wrong.lastValue !== null &&
+        (await write.mayOpen(source.listQueryId, company));
       const named = (
         entityId: string | null,
         value: string | null,
         day: string | null,
       ) =>
-        entityId === write.entityId && value !== null
+        seen && entityId === write.entityId && value !== null
           ? `: ${plain(value)} on ${String(day)}`
           : '';
       if (wrong.doubtful) {
         const day = next!.day!;
         throw refuse(
           !wrong.newMeterDay
-            ? `On ${day} ${meter} has a lower reading with its reason beside another one, and the day alone cannot tell which came first. Correct the wrong reading itself, or give one of them another day.`
+            ? `On ${day} ${meter} has a reading that says why it is lower beside another one, and the day alone cannot tell which came first. If that reason no longer holds, clear it there. Otherwise correct the wrong reading itself, or give one of them another day.`
             : next!.fresh
-              ? `On ${day} ${meter} has another reading, and the day alone cannot tell whether it is from the old meter or the new one. Give the old meter's last reading an earlier day, or the new meter a later one.`
+              ? `On ${day} ${meter} has another reading, and the day alone cannot tell whether it is from the old meter or the new one. Give the old meter's last reading an earlier day.`
               : `On ${day} ${meter} began on a new meter, and the day alone cannot tell which meter this reading is from. Give it an earlier day if it is from the old meter, a later one if it is from the new meter.`,
         );
       }

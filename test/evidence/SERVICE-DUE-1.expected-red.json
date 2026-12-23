@@ -62,8 +62,8 @@
       "name": "due-figure-of-another-type",
       "claim": "A refused reading names a figure only of the record type being written, never of one the person may not be able to read.",
       "file": "packages/postgres-provider/src/meter-readings.ts",
-      "original": "        entityId === write.entityId && value !== null",
-      "replacement": "        entityId !== null && value !== null",
+      "original": "        seen && entityId === write.entityId && value !== null",
+      "replacement": "        seen && entityId !== null && value !== null",
       "test": {
         "files": ["test/postgres/due-again.test.ts"]
       },
@@ -303,8 +303,8 @@
       "name": "due-future-day-refused",
       "claim": "A reading of a day to come is refused.",
       "file": "packages/postgres-provider/src/meter-readings.ts",
-      "original": "      if (late.rows[0]?.late !== false)",
-      "replacement": "      if (late.rows[0]?.late === undefined)",
+      "original": "      if (await toCome(client, next.day))",
+      "replacement": "      if ((await toCome(client, next.day)) === undefined)",
       "test": {
         "files": ["test/postgres/due-again.test.ts"]
       },
@@ -527,6 +527,108 @@
           "file": "test/unit/due-again-customize.test.ts",
           "name": "the approver reads that any such record counts for the thing itself",
           "expected": "Every such Job counts"
+        }
+      ]
+    },
+    {
+      "name": "due-unexplained-drop-unknown",
+      "claim": "A lower reading stored without a word since it was last done makes the use not known; it is never taken as a correction.",
+      "file": "packages/postgres-provider/src/due-again-read.ts",
+      "original": "WHEN y.fell_day IS NOT NULL THEN 'lowerUnexplained'",
+      "replacement": "WHEN y.fell_day IS NULL AND y.base IS NULL THEN 'lowerUnexplained'",
+      "test": {
+        "files": ["test/postgres/due-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "a drop stored before the block is not counted",
+          "expected": "the drop itself"
+        }
+      ]
+    },
+    {
+      "name": "due-unexplained-drop-that-day",
+      "claim": "A drop without a word on the very day it was last done is not known when the finished reading could be from either meter.",
+      "file": "packages/postgres-provider/src/due-again-read.ts",
+      "original": "OR (n.day = b.last_day AND b.base >= n.last_value)",
+      "replacement": "OR (n.day = b.last_day AND b.base < n.last_value)",
+      "test": {
+        "files": ["test/postgres/due-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "a drop stored before the block is not counted",
+          "expected": "520 - 510, really more"
+        }
+      ]
+    },
+    {
+      "name": "due-first-day-to-come-refused",
+      "claim": "A first \"last done\" that is still to come is never stored.",
+      "file": "packages/postgres-provider/src/meter-readings.ts",
+      "original": "    throw refuse(\n      `${label} is in the future. It",
+      "replacement": "    if (rules.length === 0) throw refuse(\n      `${label} is in the future. It",
+      "test": {
+        "files": ["test/postgres/due-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "a first date still to come",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "due-first-day-to-come-unknown",
+      "claim": "A first date still to come, stored before the block, reads \"not known\" and never hides what is overdue as not due yet.",
+      "file": "packages/postgres-provider/src/due-again-read.ts",
+      "original": "             CASE WHEN start_day > $2::date THEN 'startToCome'\n                  WHEN last_day",
+      "replacement": "             CASE WHEN last_day",
+      "test": {
+        "files": ["test/postgres/due-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "a first date still to come",
+          "expected": "stored before the block, nothing finished"
+        }
+      ]
+    },
+    {
+      "name": "due-booking-meter-elsewhere",
+      "claim": "A booked record that is due by the meter of another record is told beside its booking.",
+      "file": "packages/postgres-provider/src/due-again-read.ts",
+      "original": "      `(${aboutId} = ANY($4::uuid[]) OR d.${due.id} = ANY($4::uuid[]))`,",
+      "replacement": "      `COALESCE(${aboutId}, d.${due.id}) = ANY($4::uuid[])`,",
+      "test": {
+        "files": ["test/postgres/due-again-pages.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/due-again-pages.test.ts",
+          "name": "a booked thing whose meter sits on another record",
+          "expected": "the booking says nothing of what is overdue"
+        }
+      ]
+    },
+    {
+      "name": "due-figure-needs-the-list",
+      "claim": "A refused reading names a figure only to a person who may open that list.",
+      "file": "packages/postgres-provider/src/meter-readings.ts",
+      "original": "        (await write.mayOpen(source.listQueryId, company));",
+      "replacement": "        ((await write.mayOpen(source.listQueryId, company)) || true);",
+      "test": {
+        "files": ["test/unit/due-again-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/due-again-customize.test.ts",
+          "name": "a refused reading names its figure only to who may open the list",
+          "expected": "a figure was named to somebody who may not read it"
         }
       ]
     }

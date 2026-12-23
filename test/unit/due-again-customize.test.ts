@@ -22,6 +22,10 @@ import {
   meterReadingKind,
 } from '../../packages/customization/src/change-kinds/index.js';
 import { dueAgainChangeSentences } from '../../packages/customization/src/due-again-offers.js';
+import {
+  requireMeterReading,
+  type MeterWrite,
+} from '../../packages/postgres-provider/src/meter-readings.js';
 import { BUILD_CASES, dueDraftProblem } from '../agent/build-eval-cases.js';
 import {
   DUE,
@@ -384,7 +388,7 @@ test('naming a rule again changes it, and the approver reads what it means', () 
   const [reading] = dueAgainChangeSentences(before, from);
   assert.equal(
     reading,
-    '“Hours” on Job is a reading of the Hours of the Machine it links to, on “Done on”. A reading lower than the one before it is refused unless “Reason” says why or “New meter” says the meter is new. This holds for every way a Job is written. Records already stored are not changed; those with a day and a reading count too.',
+    '“Hours” on Job is a reading of the Hours of the Machine it links to, on “Done on”. A reading lower than the one before it is refused unless “Reason” says why or “New meter” says the meter is new. This holds for every way a Job is written. Records already stored are not changed; those with a day and a reading count too. Where a stored reading is lower than the one before it and does not say why, the use reads “not known” from that day until the reading is explained or corrected.',
   );
 });
 
@@ -481,4 +485,105 @@ test('the scored drafting cases accept the asked change and no other', () => {
     assert.ok(dueDraftProblem(expect, { ...member, entity: DUE.machine }));
   }
   assert.equal(dueChain().length, 4);
+});
+
+test('a refused reading names its figure only to who may open the list', async () => {
+  // The check itself, over a meter that stands at 640; what the store answers
+  // is given here, because a person who may write one of these types may
+  // always read it too, so no page reaches the other case today.
+  const dueAgain = bindDueAgain(live);
+  const reading = dueAgain.readings.find((r) => r.entityId === DUE.reading)!;
+  const named = [
+    reading.dayFieldId,
+    reading.readingFieldId,
+    reading.reasonFieldId,
+    reading.newMeterFieldId!,
+  ];
+  const entity = (entityId: string, ids: readonly string[]) => ({
+    entityId,
+    legalEntity: {},
+    recordIdentity: { column: 'record_id' },
+    archive: { archivedAtColumn: 'archived_at' },
+    physicalTableName: entityId.replace(/\W/gu, '_'),
+    columns: ids.map((id) => ({
+      canonicalFieldId: id,
+      physicalName: id.replace(/\W/gu, '_'),
+    })),
+    derivedStateFields: [],
+  });
+  const job = dueAgain.readings.find((r) => r.entityId === DUE.job)!;
+  const storage = {
+    entities: [
+      entity(DUE.reading, named),
+      entity(DUE.job, [
+        job.dayFieldId,
+        job.readingFieldId,
+        job.reasonFieldId,
+        job.newMeterFieldId!,
+      ]),
+    ],
+    relations: [reading, job].map((r) => ({
+      relationId: r.relationId,
+      sourceEntityId: r.entityId,
+      relationColumn: { physicalName: r.relationId.replace(/\W/gu, '_') },
+    })),
+  };
+  const refusedTo = async (open: boolean) => {
+    const asked: string[] = [];
+    const write: MeterWrite = {
+      effectKind: 'createRecordEffect',
+      entityId: DUE.reading,
+      recordId: '00000000-0000-4000-8000-000000000001',
+      patch: {
+        [reading.dayFieldId]: '2026-06-11',
+        [reading.readingFieldId]: '5',
+      },
+      relations: {
+        [reading.relationId]: '00000000-0000-4000-8000-000000000002',
+      },
+      company: () => Promise.resolve('00000000-0000-4000-8000-000000000003'),
+      mayOpen: (queryId) => {
+        asked.push(queryId);
+        return Promise.resolve(open);
+      },
+    };
+    const client = {
+      query: (sql: string) =>
+        Promise.resolve({
+          rows: / AS late$/u.test(sql)
+            ? [{ late: false }]
+            : /planned/u.test(sql)
+              ? [
+                  {
+                    own: true,
+                    lastEntity: DUE.reading,
+                    lastValue: '640.0',
+                    lastDay: '2026-06-10',
+                  },
+                ]
+              : [],
+        }),
+    };
+    const words = await requireMeterReading(
+      client as never,
+      storage as never,
+      { dueAgain },
+      write,
+      (message) => new Error(message),
+    ).then(
+      () => 'stored',
+      (error: Error) => error.message,
+    );
+    assert.deepEqual(asked, [reading.listQueryId]);
+    return words;
+  };
+  assert.match(
+    await refusedTo(true),
+    /higher than this one: 640 on 2026-06-10\. Say why/u,
+  );
+  assert.match(
+    await refusedTo(false),
+    /higher than this one\. Say why/u,
+    'a figure was named to somebody who may not read it',
+  );
 });

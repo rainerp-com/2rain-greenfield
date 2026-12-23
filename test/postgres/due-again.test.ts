@@ -441,7 +441,9 @@ test(
         const slip = await read(n, day, '900');
         await assert.rejects(
           read(n, day, '120', { reason: 'Typed wrong' }),
-          refusedWith(/Correct the wrong reading itself/u),
+          refusedWith(
+            /no longer holds, clear it there\. Otherwise correct the wrong reading/u,
+          ),
         );
         await w.edit('reading', slip, { hours: '120' });
         // A new meter that begins above a reading stored after it.
@@ -482,6 +484,170 @@ test(
         const row = await rowOf(p);
         // 1000 - 90 = 910 of 250.
         assert.deepEqual([row.status, row.use?.used], ['overdue', '910']);
+      });
+
+      await t.test(
+        'a drop stored before the block is not counted',
+        async () => {
+          // Rows as they were stored before a reading was asked about: written
+          // as a lower reading with a reason, and the reason taken off.
+          const { table, column } = await w.tables();
+          const unasked = async (
+            m: { recordId: string },
+            day: string,
+            hours: string,
+            written = day,
+          ) => {
+            const row = await read(m, written, hours, { reason: 'x' });
+            await w.admin.query(
+              `UPDATE ${table(DUE.reading)} SET "${column(DUE.reading, DUE.field('reading_reason'))}" = NULL, "${column(DUE.reading, DUE.field('reading_read_on'))}" = $2::date WHERE record_id = $1`,
+              [row.recordId, day],
+            );
+            return row;
+          };
+          const done = async (m: { recordId: string }, hours: string) => {
+            const p = await plan(m, { every_hours: '250' });
+            let job = await w.add(
+              'job',
+              { name: 'First', done_on: plusDays(today, -30), hours },
+              { machine: m.recordId, plan: p.recordId },
+            );
+            job = await w.press('custom_job_action_start', job);
+            await w.press('custom_job_action_finish', job);
+            return p;
+          };
+          const says = async (
+            p: { recordId: string },
+            day: string,
+            at: string,
+          ) => {
+            const row = await rowOf(p);
+            assert.deepEqual(
+              [row.status, row.gap, row.gapAt?.day, row.use?.used],
+              ['unknown', 'lowerUnexplained', day, null],
+              at,
+            );
+          };
+          // 100 at the job, 500, a new meter nobody spoke of at 3, then 40.
+          const m = await machine('Changed unsaid');
+          const p = await done(m, '100');
+          await read(m, plusDays(today, -21), '500');
+          const drop = await unasked(m, plusDays(today, -19), '3');
+          await says(p, plusDays(today, -19), 'the drop itself');
+          await read(m, plusDays(today, -15), '40');
+          await says(p, plusDays(today, -19), '40 on the new meter');
+          // Past the figure of the job: 140 - 100 is 40, really 400 + 137.
+          await read(m, plusDays(today, -10), '140');
+          await says(
+            p,
+            plusDays(today, -19),
+            '140 is above the 100 of the job',
+          );
+          // The way out it names: say that the meter is new.
+          await w.edit('reading', drop, { new_meter: true });
+          const told = await rowOf(p);
+          assert.deepEqual(
+            [told.status, told.use?.used, told.use?.left],
+            ['overdue', '537', '-287'],
+          );
+
+          // 900 at the job for 90, then 120 without a word, then 1000.
+          const n = await machine('Typed high unsaid');
+          const q = await done(n, '900');
+          await unasked(n, plusDays(today, -19), '120');
+          await says(q, plusDays(today, -19), '120 after 900');
+          await read(n, plusDays(today, -10), '1000');
+          await says(q, plusDays(today, -19), '1000 - 900 is 100, really 910');
+
+          // The plan line's own first figure, right, and the drop after it.
+          const o = await machine('First figure and a drop');
+          const r = await plan(o, {
+            every_hours: '250',
+            last_done: plusDays(today, -30),
+            last_hours: '100',
+          });
+          await read(o, plusDays(today, -21), '500');
+          await unasked(o, plusDays(today, -19), '103');
+          await read(o, plusDays(today, -10), '140');
+          await says(r, plusDays(today, -19), '140 - 100, really 437');
+
+          // Before it was last done a drop changes nothing: 60 - 50 = 10.
+          const u = await machine('Dropped before');
+          await read(u, plusDays(today, -50), '500');
+          await unasked(u, plusDays(today, -40), '45');
+          const v = await done(u, '50');
+          await read(u, plusDays(today, -10), '60');
+          const fine = await rowOf(v);
+          assert.deepEqual([fine.status, fine.use?.used], ['later', '10']);
+
+          // On the very day: the job at 510 is the old meter's or the new one's.
+          const x = await machine('Dropped that day');
+          await read(x, plusDays(today, -50), '500');
+          const y = await done(x, '510');
+          await unasked(x, plusDays(today, -30), '3', plusDays(today, -40));
+          await read(x, plusDays(today, -10), '520');
+          await says(y, plusDays(today, -30), '520 - 510, really more');
+        },
+      );
+
+      await t.test('a first date still to come', async () => {
+        const next = plusDays(today, 700);
+        const m = await machine('Mistyped year');
+        await assert.rejects(
+          plan(m, { months: '6', last_done: next }),
+          refusedWith(/^Last done is in the future\./u),
+        );
+        const p = await plan(m, {
+          months: '6',
+          every_hours: '250',
+          last_done: plusDays(today, -900),
+          last_hours: '100',
+        });
+        await assert.rejects(
+          w.edit('plan', p, { last_done: next }),
+          refusedWith(/^Last done is in the future\./u),
+        );
+        await read(m, plusDays(today, -3), '700');
+        const stored = async (id: string) => {
+          const { table, column } = await w.tables();
+          await w.admin.query(
+            `UPDATE ${table(DUE.plan)} SET "${column(DUE.plan, DUE.field('plan_last_done'))}" = $1::date WHERE record_id = $2`,
+            [next, id],
+          );
+        };
+        const says = async (at: string) => {
+          const row = await rowOf(p);
+          assert.deepEqual(
+            [row.status, row.gap, row.gapAt, row.dueOn, row.use?.used],
+            [
+              'unknown',
+              'startToCome',
+              { title: null, field: 'Last done', value: null, day: next },
+              null,
+              null,
+            ],
+            at,
+          );
+        };
+        await stored(p.recordId);
+        await says('stored before the block, nothing finished');
+        // Correcting something else on it asks nothing about the date.
+        const renamed = await w.edit('plan', p, {
+          name: 'Grease',
+          last_done: next,
+        });
+        let job = await w.add(
+          'job',
+          { name: 'May', done_on: plusDays(today, -300), hours: '300' },
+          { machine: m.recordId, plan: p.recordId },
+        );
+        job = await w.press('custom_job_action_start', job);
+        await w.press('custom_job_action_finish', job);
+        await says('a job finished since then');
+        // Corrected, the job counts: 700 - 300 = 400 of 250.
+        await w.edit('plan', renamed, { last_done: plusDays(today, -900) });
+        const row = await rowOf(p);
+        assert.deepEqual([row.status, row.use?.used], ['overdue', '400']);
       });
 
       await t.test('a finished job that is not counted is said', async () => {

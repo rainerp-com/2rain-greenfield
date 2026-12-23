@@ -7145,6 +7145,7 @@ async function prepareMutationOnClient(
           (effect.kind === 'createRecordEffect'
             ? null
             : await readRecordCompany(client, entity, prepared.input.recordId)),
+        mayOpen: (queryId, company) => grant(client, queryId, company),
       },
       (message) =>
         failure(

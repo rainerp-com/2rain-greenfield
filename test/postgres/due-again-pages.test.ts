@@ -10,6 +10,7 @@ import test from 'node:test';
 
 import {
   DUE,
+  engineDue,
   DUE_NS,
   HIRE,
   dueBookingChain,
@@ -319,3 +320,71 @@ test('what is due again on the pages', { timeout: 900_000 }, async (t) => {
     dueRelease(dueBookingChain()),
   );
 });
+
+test(
+  'a booked thing whose meter sits on another record',
+  { timeout: 600_000 },
+  async () => {
+    await withDueWorld(
+      'due-elsewhere',
+      async (w) => {
+        const { today } = w;
+        const engine = await w.add('engine', {});
+        const truck = await w.add(
+          'machine',
+          { name: 'Truck' },
+          { engine: engine.recordId },
+        );
+        const overhaul = async (day: number, hours: string) => {
+          const made = await w.add(
+            'overhaul',
+            { done_on: plusDays(today, day), engine_hours: hours },
+            { engine: engine.recordId, machine: truck.recordId },
+          );
+          return made;
+        };
+        await w.press(
+          'custom_overhaul_action_finish',
+          await overhaul(-90, '100'),
+        );
+        // Read since, not finished: 400 - 100 = 300 of 250.
+        await overhaul(-2, '400');
+        const hire = await w.add('hire', {});
+        const held = await w.world.invoke('custom_hire_machine_hold', {
+          recordId: hire.recordId,
+          expectedRevision: hire.revision,
+          arguments: {
+            resourceId: truck.recordId,
+            quantity: '1',
+            interval: {
+              kind: 'time',
+              start: `${plusDays(today, 1)}T08:00`,
+              end: `${plusDays(today, 3)}T17:00`,
+            },
+          },
+        });
+        assert.equal(held.outcome, 'succeeded', JSON.stringify(held));
+        const page = async (type: string, id: string) => {
+          const response = await fetch(
+            `${w.app.baseUrl}/?surface=${DUE_NS}:surface.custom_${type}_detail&record=${id}&${DUE_NS}:parameter.custom_${type}_get_legal_entity_scope=${w.company}`,
+            { headers: { cookie: 'northstar-demo-actor=manager' } },
+          );
+          assert.equal(response.status, 200);
+          return (await response.text())
+            .replace(/<(?!section)[^>]+>/gu, ' ')
+            .replace(/\s+/gu, ' ');
+        };
+        assert.match(
+          await page('machine', truck.recordId),
+          /at 350 Hours, 50 over/u,
+        );
+        assert.match(
+          await page('hire', hire.recordId),
+          /data-due-booked.*Truck is booked until .*at 350 Hours, 50 over/u,
+          'the booking says nothing of what is overdue',
+        );
+      },
+      dueRelease(dueBookingChain(engineDue())),
+    );
+  },
+);

@@ -161,7 +161,7 @@ export function dueAgainChangeSentences(from: Row, to: Row): string[] {
     )
       continue;
     out.push(
-      `“${reading.readingLabel}” on ${reading.label} is a reading of the ${reading.meter} of the ${type(to, reading.ownerEntityId)} it links to, on “${reading.dayLabel}”. A reading lower than the one before it is refused unless “${reading.reasonLabel}” says why${reading.newMeterLabel ? ` or “${reading.newMeterLabel}” says the meter is new` : ''}. This holds for every way a ${reading.label} is written. Records already stored are not changed; those with a day and a reading count too.`,
+      `“${reading.readingLabel}” on ${reading.label} is a reading of the ${reading.meter} of the ${type(to, reading.ownerEntityId)} it links to, on “${reading.dayLabel}”. A reading lower than the one before it is refused unless “${reading.reasonLabel}” says why${reading.newMeterLabel ? ` or “${reading.newMeterLabel}” says the meter is new` : ''}. This holds for every way a ${reading.label} is written. Records already stored are not changed; those with a day and a reading count too. Where a stored reading is lower than the one before it and does not say why, the use reads “not known” from that day until the reading is explained or corrected.`,
     );
   }
   for (const reading of before)
