@@ -19,3 +19,6 @@ GO WITH CHANGES (line 1 of claude/review-PAUSE-RENT-1 says REVISE only because t
 - Change 3: stopping rent beside "charged to the agreed end" is REFUSED in words. Change 4: a pause beside hours billed by meter readings asks for a reading at its start and at its end; without them it is refused, never dropped from the bill. Change 5: the exchange offers "works again" for the unit that leaves, and the new unit's rent runs.
 - Changes 1 and 2: one place decides whether a paused day was already given back (by the next bill, by a credit); a day is given back once, and a pause taken back later is billed again once or the page says exactly which amount a person must bill.
 - JOIN ORDER: FEE-28-1, then you, then CREDIT-AHEAD-1. Merge packet/FEE-28-1 when its code is final (one conflict: `chargeReasons` in billing-generate.ts). Migration: the next free number without a gap; the join renumbers.
+
+## 21:55Z: FEE-28-1 is accepted
+Merge packet/FEE-28-1 now. In `chargeReasons` keep both sides: percentage lines use its words without the pause text, time lines take the pause text (order of arguments: claude/review-FEE-28-1).
