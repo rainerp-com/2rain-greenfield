@@ -19,13 +19,13 @@ import {
   docgenBillPosting,
   docgenBillTypes,
 } from '../helpers/docgen-fixture.js';
-import { designed } from '../helpers/many-makers-world.js';
 import { DOCGEN_PER_LINKED_SURFACE_READER } from '../../packages/canonical-model/src/document-generation.js';
 import {
   COSTS,
   LINKED,
   REQUEST,
   bill,
+  designed,
   billCosts,
   costsTable,
   linkedTypes,
