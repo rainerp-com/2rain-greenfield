@@ -532,6 +532,8 @@ async function arranged(
   return {
     runtime,
     pool,
+    /** The application's own login, one connection. */
+    reader,
     world,
     scope,
     invoke,
