@@ -154,8 +154,8 @@ test(
               `SELECT u.evidence_id AS id, u.revision FROM platform.booking_use_revisions u
                  JOIN platform.booking_commitments f USING (tenant_id,environment_id,booking_id)
                  JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key)
-                WHERE o.record_id=$1 AND u.evidence_kind='pause' ORDER BY u.voided, u.recorded_at DESC, u.revision DESC LIMIT 1`,
-              [on.recordId],
+                WHERE o.record_id=$1 AND u.evidence_kind='pause' AND u.effective_start=$2`,
+              [on.recordId, at(11)],
             );
             await refused(
               step(on, 'down_undo', {
@@ -163,7 +163,7 @@ test(
                 evidenceRevision: planned!.revision,
                 void: true,
               }),
-              /booking\.(?:invalidCorrection|staleEvidence)/u,
+              /booking\.invalidCorrection/u,
             );
             // It has begun: a second stop has nothing to stop.
             await refused(stop(on, at(13)), /booking\.invalidPause/u);
