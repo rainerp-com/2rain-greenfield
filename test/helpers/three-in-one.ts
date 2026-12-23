@@ -851,14 +851,18 @@ export async function move(o: OwnerClicks, label: string) {
 export async function issueDraftInvoice(
   o: OwnerClicks,
   customer: string,
-  /** A drafted invoice has no name, and a credit's picker shows only names. */
-  name?: string,
+  /** "Bill lines" names neither the invoice nor its line, and the pickers of
+   * a credit show only names: the owner types them before it is issued. */
+  named?: { readonly invoice: string; readonly line: string },
 ) {
   await ownList(o, 'Customer invoices');
   await o.openRow(customer, 'Draft');
   const record = o.record();
   await o.press('Edit');
-  if (name) await o.fill('Name', name);
+  if (named) {
+    await o.fill('Name', named.invoice);
+    await o.fill('Line 1 item', named.line);
+  }
   await o.fill('Document date', companyToday());
   await o.press('Save draft');
   const address = o.address();
