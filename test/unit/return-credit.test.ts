@@ -81,6 +81,11 @@ test('the cents of each part, worked out by hand', () => {
   //    3 | 2 for 72.00             | 1 for  36.00
   //    3 | 1 by hand, 2 drafted    | nothing
   //    7 | 3 for 108.00            | 4 for 144.00
+  assert.deepEqual(
+    due('3', [billed('7', 25200, [null, 3600], ['2', 7200])]),
+    [],
+    'goods credited before were credited a second time',
+  );
   assert.deepEqual(due('2', [billed('7', 25200)]), [[2000n, 7200]]);
   assert.deepEqual(due('3', [billed('7', 25200, [null, 3600])]), [
     [2000n, 7200],
@@ -88,11 +93,6 @@ test('the cents of each part, worked out by hand', () => {
   assert.deepEqual(due('3', [billed('7', 25200, ['2', 7200])]), [
     [1000n, 3600],
   ]);
-  assert.deepEqual(
-    due('3', [billed('7', 25200, [null, 3600], ['2', 7200])]),
-    [],
-    'goods credited before were credited a second time',
-  );
   assert.deepEqual(due('7', [billed('7', 25200, ['3', 10800])]), [
     [4000n, 14400],
   ]);
@@ -110,9 +110,11 @@ test('three for ten cents: every order of parts adds up to what was billed', () 
 
 test('money taken off a line that is no number of goods lowers the credit once', () => {
   // 10.00 off by hand is no unit of 36.00: 3 back are 108.00 less 10.00.
-  assert.deepEqual(due('3', [billed('7', 25200, [null, 1000])]), [
-    [3000n, 9800],
-  ]);
+  assert.deepEqual(
+    due('3', [billed('7', 25200, [null, 1000])]),
+    [[3000n, 9800]],
+    'money credited before was given again',
+  );
   // It was taken off then; the next one is credited whole.
   assert.deepEqual(due('4', [billed('7', 25200, [null, 1000], ['3', 9800])]), [
     [1000n, 3600],
@@ -154,7 +156,11 @@ test('several invoices: the newest first, each up to what it billed', () => {
 test('goods that were sent again are on the bill they were on', () => {
   // 7 billed. 1 came back and 1 went out again: the customer has all 7.
   const resent = worked('1', [billed('7', 25200)], '7');
-  assert.deepEqual([resent.due, resent.outAgain], [[], ONE]);
+  assert.deepEqual(
+    [resent.due, resent.outAgain],
+    [[], ONE],
+    'goods the customer has were credited',
+  );
   // Before it goes out again it is credited.
   assert.deepEqual(due('1', [billed('7', 25200)], '6'), [[1000n, 3600]]);
   // 5 billed, 5 back, 5 sent again, 2 of those back: 3 stay with the customer.

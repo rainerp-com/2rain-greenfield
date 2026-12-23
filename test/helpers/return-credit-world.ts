@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
+import { returnCreditRead } from '../../packages/postgres-provider/src/docgen-credit.js';
 import { draftRecordAdditions } from '../../packages/customization/src/index.js';
 import { deriveLineStockIds } from '../../packages/customization/src/line-stock.js';
 import type {
@@ -117,6 +118,20 @@ export async function benchOver(
   const { b, customer } = c;
   return {
     ...c,
+    /** What the order's or the return's page offers this person. */
+    offers: (record: { entityId: string; recordId: string }) =>
+      g.entry.run({}, (view) =>
+        returnCreditRead(
+          f.review!.runtime,
+          g.queryGateway,
+          async (shown, operationId, company) =>
+            (await g.operationGateway.previewTaskEligibility(
+              shown,
+              [operationId],
+              company,
+            )) === 'eligible',
+        )(view, f.company, record),
+      ),
     ...returnCreditMoves({
       operationGateway: g.operationGateway,
       operationMediation: g.operationMediation,

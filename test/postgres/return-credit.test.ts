@@ -71,7 +71,7 @@ test('billed goods that came back are credited once, for what they were billed a
         assert.deepEqual(
           answers.map((a) => a.status).sort(),
           ['fulfilled', 'rejected'],
-          JSON.stringify(answers),
+          'two presses at once did not make one draft',
         );
         const drafts = (await w.credits()).filter((c) => c.state === 'draft');
         assert.equal(drafts.length, 1, 'the same goods are on two drafts');
@@ -92,7 +92,7 @@ test('billed goods that came back are credited once, for what they were billed a
       await w.refusedCredit(
         order.id,
         /CB-0*1 has an open draft credit already: “Goods back on Order 1”\. Issue or remove it first; no second one is made\./u,
-        'an open draft was doubled',
+        'the open draft was not named',
       );
       const [draft] = (await w.credits()).filter((c) => c.state === 'draft');
       await b.issue(CREDIT, draft!.id);

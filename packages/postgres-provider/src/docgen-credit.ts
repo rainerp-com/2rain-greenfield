@@ -45,6 +45,7 @@ import {
 } from '../../runtime/src/semantic-query-gateway.js';
 import type { PostgresCapabilityOperationExecutorContext } from './capability-operation-executor-factory.js';
 import { storageOf } from './charge-so-far.js';
+import { oneSentenceEach } from './docgen-bill.js';
 import { LineStockStorage } from './line-stock-guard.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { companyAccountHorizon } from './open-item-detail.js';
@@ -222,10 +223,10 @@ async function prepared(
   );
   if (!plan.drafts.length)
     refused(
-      [
+      oneSentenceEach([
         ...notes.map(({ text }) => text),
         'There is nothing left to credit.',
-      ].join(' '),
+      ]),
     );
   if (
     plan.drafts.length > DOCGEN_CREDIT_CAP ||
