@@ -426,6 +426,11 @@ test('clocking out still works on an archived line of an archived record, and no
   const byTask = await w.clockIn(w.ana, TASK, line);
   const byBar = await w.clockIn(w.ben, TASK, line);
   assert.equal(byBar.state, 'open');
+  await assert.rejects(
+    archive(w, JOB, job),
+    /record has active dependent records/u,
+    'a record was archived over its live line',
+  );
   assert.equal((await archive(w, TASK, line)).outcome, 'succeeded');
   assert.equal((await archive(w, JOB, job)).outcome, 'succeeded');
   await at(15);

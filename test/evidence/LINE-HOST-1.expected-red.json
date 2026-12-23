@@ -199,6 +199,24 @@
           "expected": "hours left the record without a word"
         }
       ]
+    },
+    {
+      "name": "line-host-step-clock-reads-no-total",
+      "claim": "An action whose list clocks the person in works on a record that shows clocked hours.",
+      "file": "packages/postgres-provider/src/time-clock.ts",
+      "original": "      const read = joined\n",
+      "replacement": "      const read = !joined && joined\n",
+      "test": {
+        "files": ["test/postgres/line-host-clicks.test.ts"],
+        "namePattern": "^Ana opens a task from the job, clocks in there, writes what was done, and the job shows the hours$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-host-clicks.test.ts",
+          "name": "Ana opens a task from the job, clocks in there, writes what was done, and the job shows the hours",
+          "expected": "Start unavailable"
+        }
+      ]
     }
   ]
 }
