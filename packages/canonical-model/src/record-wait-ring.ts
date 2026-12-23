@@ -293,7 +293,9 @@ export const MAX_WAIT_WORK = 1_000_000;
 export const TOO_MANY_WAITS = 'tooMany';
 
 /** The ring, in one sentence naming every change in it; null when there is
- * none; `TOO_MANY_WAITS` when the design has too many to follow them all. */
+ * none; `TOO_MANY_WAITS` when the design has too many to follow them all.
+ * It judges recorded changes too, at every compile: from the day it is live it
+ * may only be loosened, never made stricter. */
 export function manyWaitProblem(
   revision: unknown,
   typeOf: (entityId: string) => RingType | undefined,
