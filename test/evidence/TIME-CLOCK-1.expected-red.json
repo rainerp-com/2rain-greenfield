@@ -322,7 +322,7 @@
         {
           "file": "test/postgres/time-clock.test.ts",
           "name": "C26: the entry's company is the record's company, for a person in two companies",
-          "expected": "the entry took its company from the person"
+          "expected": "a claimed engine fact owner is not stored in this company"
         }
       ]
     },
