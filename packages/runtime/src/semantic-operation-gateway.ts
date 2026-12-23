@@ -531,7 +531,7 @@ export interface RegisteredCapabilityOperationExecutionRequest {
    * BOOKING-EDGES-1: an exchange brings the unit that goes out to the stage of
    * the one that comes back, by that type's own ordinary action, which its
    * review names. This presses it as the person's own press: every permission,
-   * rule and receipt of that action, in the transaction the caller holds open.
+   * rule and receipt of that action, in the one commit the caller holds open.
    */
   readonly pressUnitMove?: (
     operationId: string,
@@ -3744,7 +3744,7 @@ export function letsGoOfOthers(
 
 /**
  * BOOKING-EDGES-1: a move a linked step may do in place of its own, by the
- * rules the compiler asks of a declared one (`linked-step-admission.ts`): a
+ * rules by which a declared one is admitted (`linked-step-admission.ts`): a
  * person confirms it, it asks for nothing, and it does nothing else.
  * `booking-edges-order.test.ts` compares the two.
  */
