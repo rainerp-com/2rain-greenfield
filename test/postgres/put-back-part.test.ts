@@ -289,13 +289,11 @@ test('RETURN-PART-2: part of a slip comes back, is sent again or not, and may be
               'damaged goods went back to the shelf',
             );
             assert.equal(await onHandAt(damaged), 1);
-            assert.deepEqual(row(await figures(order.recordId), kits), [
-              '7',
-              '7',
-              '3',
-              '2',
-              '1',
-            ]);
+            assert.deepEqual(
+              row(await figures(order.recordId), kits),
+              ['7', '7', '3', '2', '1'],
+              'goods that are to be sent again are not owed',
+            );
             const next = await takeAll(order.recordId);
             assert.deepEqual(
               (await w.slipLines(next)).map((l) => [l.host_line, l.quantity]),

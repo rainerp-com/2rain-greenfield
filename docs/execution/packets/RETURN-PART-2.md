@@ -2,7 +2,19 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Base `packet/BATCH-254` 27350d567. Slice 3 of design RETURN-PART-1. Critical: one migration and the posting kernel. Provisional: migration `0237_document_stock_return_place`, reader rung 147, shards 221 to 225.
+Base `packet/BATCH-254` a7000a33c. Slice 3 of design RETURN-PART-1. Critical: two migrations and the posting kernel. Provisional: migrations `0237_document_stock_return_place`, `0238_part_return_rollback`, reader rung 147, shards 221 to 228.
+
+## Review round 1 (REVISE 77dd066f9): both defects were right, reproduced on PostgreSQL first
+1. **"No" closed goods the order did not owe.** All five paths of `put-back-owed` were red. Now the return's own line stores "Not sent again": at confirm, under the record's lock, only what the order still owed after the return (`closeReturnedLines`); a line lowered later gives up what it had closed beyond what it still orders (`settleEditedLine`), another item starts afresh, a removed and restored line keeps it. Page, slip, Take, demand, hold and shipped figure read that one number.
+
+| steps (ordered/taken/back/closed/owed) | before | now |
+|---|---|---|
+| ship 7, order to 5, 2 back No, to 6, to 7 | owed 0, 0, 0 | 5/7/2/0/0, 6/7/2/0/1, 7/7/2/0/2; Take prepares 2 |
+| ship 7, 2 back No, to 5, to 6, to 7 | owed 0, 0, 0 | 7/7/2/2/0, 5/7/2/0/0, then 1 and 2 |
+
+2. **Rollback read a part return as the whole slip.** Recorded on the old code: 7 taken, 2 back, rollback went through, the order then read taken 7, put back 7, owed 7. Refused now at the check, on the Customize page (the sentence stands instead of the button) and inside the pointer write (0238, trigger `part_returns_kept`), also when the return is confirmed between check and switch. Before any such return it works; a later unrelated change still rolls back and keeps the setting.
+3. After "No" the review and the order page say that "Bill lines" still bills each line as ordered. Billing is unchanged (BILL-TAKEN-1).
+4. Small: the form says when the places could not be read.
 
 ## Start
 - **Exists:** the kernel for a part return (`documentStock/v7`, RETURN-PART-1), which no design could use; Take with a box per line and the order's table (TAKE-QUANTITY-1); "Add to" an existing type (BUILDER-EXISTING-1); a location's inventory status, which already keeps stock out of "available".
@@ -12,7 +24,7 @@ Base `packet/BATCH-254` 27350d567. Slice 3 of design RETURN-PART-1. Critical: on
 
 ## Claims
 1. "Put back" on a slip shows a box per line, filled with what is still out. Zero or an empty box leaves the line out. More than is out, all zero, a line of another slip or too many decimals is refused in words, on the page and again under the locks; nothing is shortened.
-2. It asks "Send them again?" and nothing is guessed: no answer is refused. "No" lowers what is owed when the return is confirmed. The ordered quantity never changes; the order shows "Not sent again" beside Ordered, Taken, Put back and Still owed. Planning demand, the next Take, the hold and the line's shipped figure use the same answer.
+2. It asks "Send them again?" and nothing is guessed: no answer is refused. "No" closes what the return left owed, when it is confirmed, and nothing the order did not owe. The ordered quantity never changes; the order shows "Not sent again" beside Ordered, Taken, Put back and Still owed. Planning demand, the next Take, the hold and the line's shipped figure use the same answer.
 3. Goods in bad condition go to a place the person picks from the company's own places whose inventory status is not Usable. A usable place is refused when drafted, reviewed and posted. Their stock is on hand, not available, and never held for the order.
 4. A part comes back at the cost it went out at; another place changes no cent. The database accepts another place only when the design offers one and the confirmed return names it for that line.
 5. The slip's page shows taken, back and still out. After a return of billed goods the order names the billed lines and says nothing was credited, when the person may read that bill type; designs with part returns also say it in general, older designs keep their words. The review before confirming says place, owed or not, and "nothing is credited".
@@ -25,8 +37,9 @@ Base `packet/BATCH-254` 27350d567. Slice 3 of design RETURN-PART-1. Critical: on
 ## Found on the way, not fixed (needs a ruling)
 **A link to a shared record (Location, Item, Party) added later to a type in use can fail at go-live** with a foreign key error: `addForeignKey` checks existing rows as `north_star_module_materializer`, which has no read policy on tables without a company (`module-storage-materializer.ts`, `ensureMaterializerSelectPolicy` is only called for company tables). Seen here with "Put in" on the return itself; the release check's own probe rows are enough to trigger it. The fix is a new read policy for that database role, which this brief forbids. This packet avoids it: the place is on the new line table.
 
-## Controls (`test/evidence/RETURN-PART-2.expected-red.json`, 7)
-All seven run red and restored: `put-back-over-out` (more back than out), `design-upgraded-by-itself`, `order-quietly-closed`, `put-back-unanswered`, `damaged-offered-for-sale`, `set-aside-never-held`, `return-place-unconfirmed`.
+## Controls (`test/evidence/RETURN-PART-2.expected-red.json`, 10)
+Round 1: @@CONTROLS@@
+Before the round, all red and restored: `put-back-over-out` (more back than out), `design-upgraded-by-itself`, `order-quietly-closed`, `put-back-unanswered`, `damaged-offered-for-sale`, `set-aside-never-held`, `return-place-unconfirmed`.
 Older controls that follow their line, none dropped: `return-part-over-issued`, `return-part-race`, `return-part-slip-line` and `x9-valued-unique` now point at 0237, and ran red and restored; so did `stock-back-posted`, `stock-back-action`, `typed-quantity-sent` and `b253-typed-quantity-reaches-the-slip`, whose code I touched. `lsk-c2-returns-not-subtracted` was a survivor since RETURN-PART-1 (a second guard hid it); the second guard is gone and it is red again.
 
 ## Gates (sandbox PostgreSQL 16, Chromium, Node 22.22.2)
@@ -50,7 +63,9 @@ Hosted CI, the full matrix, and the run-token checks `check:reachability` and `c
 5. Automated: `export ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu PATH=/tmp/fakebin:$PATH`, then `node --import tsx --test test/postgres/owner-clicks-put-back.test.ts`.
 
 ## Decisions
-- "Not sent again" is an answer stored on the return, so no order line is edited and undoing nothing is needed: take again by raising the order.
+- A return of a part that WAITS also refuses the rollback: on the old code a draft of 2, confirmed after it, brought back all 7. The way out is said and tested: discard it. The ruling asked only for confirmed ones.
+- Rolling back the change that made the whole record type stays allowed: nothing is left that reads its returns.
+- "Not sent again" is stored on the return, so no order line is edited: take again by raising the order.
 - One added member may travel alone in a change set (`patch.ts`), only for this box; otherwise its owner could not send it.
 - Returns of one slip are numbered ("Order 1/1 return 2").
 

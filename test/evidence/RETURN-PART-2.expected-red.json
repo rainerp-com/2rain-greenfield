@@ -52,7 +52,7 @@
         {
           "file": "test/postgres/put-back-part.test.ts",
           "name": "1 goes to a place that is not offered and is sent again from the shelf",
-          "expected": "Nothing on this record is left to take from stock"
+          "expected": "goods that are to be sent again are not owed"
         }
       ]
     },
