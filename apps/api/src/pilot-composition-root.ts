@@ -19,6 +19,7 @@ import {
   staffFieldPreview,
   staffReviewWithdraw,
 } from '../../../packages/postgres-provider/src/staff-field-preview.js';
+import { returnCreditRead } from '../../../packages/postgres-provider/src/docgen-credit.js';
 import { chargesSoFar } from '../../../packages/postgres-provider/src/charge-so-far.js';
 import { documentSendReader } from '../../../packages/postgres-provider/src/document-send.js';
 import { stockNumberTraceRead } from '../../../packages/postgres-provider/src/stock-number-trace.js';
@@ -260,6 +261,18 @@ export async function createPilotApplication(options: {
           accountLinkStates(pool, view, entityId, ids),
         lineStockPosition: lineStockPositionRead(queryGateway, pool),
         slipStockPosition: slipStockPositionRead(queryGateway),
+        // RETURN-CREDIT-1: billed goods that came back, to a person who may
+        // press the button and read the invoices.
+        returnCredit: returnCreditRead(
+          pool,
+          queryGateway,
+          async (view, operationId, company) =>
+            (await operationGateway.previewTaskEligibility(
+              view as never,
+              [operationId],
+              company,
+            )) === 'eligible',
+        ),
         // REPAIR-EDGES-1: the stored link of a bill, read both ways.
         recordInvoiced: recordInvoicedRead(
           queryGateway,

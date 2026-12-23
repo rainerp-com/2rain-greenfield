@@ -160,8 +160,10 @@ import {
   type TracedRecord,
 } from './stock-number-page.js';
 import { canonicalStockTrackingNumber } from '../../../packages/canonical-model/src/stock-tracking.js';
+import type { ReturnCreditOffer } from '../../../packages/canonical-model/src/return-credit.js';
 import type {
   LineStockPositionGateway,
+  ReturnCreditGateway,
   SlipStockPositionGateway,
 } from './line-position.js';
 import { LINE_STOCK_QUANTITIES } from '../../../packages/canonical-model/src/line-stock.js';
@@ -306,6 +308,9 @@ export interface CompositionData {
   scope: string | null;
   /** Current-request advisory offers, never authority for a later invocation. */
   offeredActionIds: ReadonlySet<string>;
+  /** RETURN-CREDIT-1: what can be credited of what came back, on the record
+   * and on its return. */
+  returnCredits?: readonly ReturnCreditOffer[];
   /**
    * LINKED-STEP S1 (A6): composed actions withheld because a step is a move
    * that also does a linked step. Each is shown as a way to the move's own
@@ -971,6 +976,23 @@ async function stockStepRefusal(
   return back && lineStockStepRefusal(view, back, 'put back');
 }
 
+/** The buttons that draft a credit for what came back, by their operation. */
+const returnCreditOperations = (
+  view: RequestRuntimeView,
+): ReadonlySet<string> =>
+  new Set(
+    (
+      (
+        view.projections.surface.payload as {
+          documentGenerations?: readonly {
+            operationId: string;
+            target: { kind: string };
+          }[];
+        }
+      ).documentGenerations ?? []
+    ).flatMap((g) => (g.target.kind === 'credit' ? [g.operationId] : [])),
+  );
+
 export async function loadSurfaceComposition(
   view: RequestRuntimeView,
   surface: CompiledSurfaceDefinition,
@@ -994,11 +1016,31 @@ export async function loadSurfaceComposition(
     offeredActionIds: new Set(),
   };
   const offeredActionIds = new Set<string>();
+  // RETURN-CREDIT-1: read once for the button and the words beside it. When
+  // it cannot be read the button is not offered: no rights are assumed.
+  const creditActions = returnCreditOperations(view);
+  if (creditActions.size && gateways.returnCredit && scope)
+    data.returnCredits = await gateways
+      .returnCredit(view, scope, record)
+      .catch(() => []);
   await Promise.all(
     composition.actions
       .filter((action) => !action.navigate)
       .map(async (action) => {
         try {
+          const credit = action.steps.find((step) =>
+            creditActions.has(step.operation.targetId),
+          );
+          if (
+            credit &&
+            gateways.returnCredit &&
+            !data.returnCredits?.some(
+              (offer) =>
+                offer.offered &&
+                offer.operationId === credit.operation.targetId,
+            )
+          )
+            return;
           if (
             action.steps.every(
               (step) => !requiresIssueReview(view, step.operation.targetId),
@@ -6986,6 +7028,8 @@ interface CompositionGateways {
   readonly stockNumbers?: StockNumbersGateway;
   /** RETURN-PART-2: what one confirmed slip took and is still out. */
   readonly slipStockPosition?: SlipStockPositionGateway;
+  /** RETURN-CREDIT-1: whether billed goods that came back can be credited. */
+  readonly returnCredit?: ReturnCreditGateway;
   readonly taskInputReview?: TaskInputReviewGateway;
   readonly taskJournal?: TaskJournalGateway;
   readonly recordApprovals?: RecordApprovalGateway;

@@ -3,6 +3,7 @@ import {
   type LineStockFigures,
   type SlipStockFigures,
 } from '../../../packages/canonical-model/src/line-stock.js';
+import type { ReturnCreditOffer } from '../../../packages/canonical-model/src/return-credit.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 
 /**
@@ -25,6 +26,25 @@ export type SlipStockPositionGateway = (
   record: { readonly entityId: string; readonly recordId: string },
 ) => Promise<SlipStockFigures | null>;
 
+/** RETURN-CREDIT-1: what a page may offer and say about crediting them. */
+export type ReturnCreditGateway = (
+  view: RequestRuntimeView,
+  company: string,
+  record: { readonly entityId: string; readonly recordId: string },
+) => Promise<readonly ReturnCreditOffer[]>;
+
+/** The button in words, then what is left out and why. */
+export const returnCreditWords = (
+  offer: ReturnCreditOffer,
+): readonly string[] => [
+  ...(offer.offered
+    ? [
+        `Billed goods came back. “${offer.label}” makes the credit note as a draft, filled in. Nothing is credited until a person issues it.`,
+      ]
+    : []),
+  ...offer.notes,
+];
+
 /** Putting goods back moves stock and its cost; it never touches a bill. */
 export const NOTHING_CREDITED =
   'Nothing is credited when goods come back. If they were billed, credit the customer separately.';
@@ -43,6 +63,7 @@ export interface LinePositionWords {
 /** One table's words; null when the record has no stock line to speak of. */
 export function linePositionWords(
   position: LineStockFigures,
+  credits: readonly ReturnCreditOffer[] = [],
 ): LinePositionWords | null {
   const { noun, status } = position;
   const heading = `${noun.charAt(0).toUpperCase()}${noun.slice(1)} taken and still owed`;
@@ -58,6 +79,9 @@ export function linePositionWords(
   const billed = position.lines.some((line) => line.billed !== undefined);
   const notAgain = position.lines.some((line) => line.notAgain !== undefined);
   const onBill = position.lines.filter((line) => line.onBill);
+  const credit = credits
+    .filter((offer) => offer.takeOperationId === position.takeOperationId)
+    .flatMap(returnCreditWords);
   return {
     status,
     heading,
@@ -96,15 +120,16 @@ export function linePositionWords(
             'Stock is out for a line that was removed or changed its item. Put that slip back.',
           ]
         : []),
-      // JOIN (CREDIT-PART-1): offer its credit note here, filled with the
-      // invoice, its line and what came back; offering it posts nothing.
-      ...(onBill.length
-        ? [
-            `Line ${onBill.map((line) => String(line.lineNumber)).join(', ')} ${onBill.length === 1 ? 'is' : 'are'} on a bill, and goods of ${onBill.length === 1 ? 'it' : 'them'} came back. Nothing was credited: credit the customer separately.`,
-          ]
-        : notAgain && position.lines.some((line) => line.putBack !== '0')
-          ? [NOTHING_CREDITED]
-          : []),
+      // RETURN-CREDIT-1: where a credit can be drafted, its own words.
+      ...(credit.length
+        ? credit
+        : onBill.length
+          ? [
+              `Line ${onBill.map((line) => String(line.lineNumber)).join(', ')} ${onBill.length === 1 ? 'is' : 'are'} on a bill, and goods of ${onBill.length === 1 ? 'it' : 'them'} came back. Nothing was credited: credit the customer separately.`,
+            ]
+          : notAgain && position.lines.some((line) => line.putBack !== '0')
+            ? [NOTHING_CREDITED]
+            : []),
       // What is not sent again is still ordered, so a button that bills lines
       // whole bills it too.
       ...(position.billsAsOrdered !== undefined &&

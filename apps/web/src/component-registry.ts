@@ -24,6 +24,7 @@ import {
 } from '../../../packages/canonical-model/src/line-stock.js';
 import {
   linePositionWords,
+  returnCreditWords,
   slipPositionWords,
   type LinePositionWords,
 } from './line-position.js';
@@ -75,6 +76,7 @@ import {
   type StaffInvoiceReceipt,
   takesStaffStock,
 } from '../../../packages/canonical-model/src/record-members.js';
+import type { ReturnCreditOffer } from '../../../packages/canonical-model/src/return-credit.js';
 import {
   RETURN_CREDIT_LABEL,
   RETURN_CREDIT_SENTENCE,
@@ -5356,9 +5358,36 @@ export function renderBookedStock(stock: BookedStock | undefined): string {
 /** LINE-OWED-1: what each stock line ordered, took, got back and is owed. */
 export function renderLinePosition(
   positions: readonly LineStockFigures[] | undefined,
+  credits?: readonly ReturnCreditOffer[],
 ): string {
   return (positions ?? [])
-    .map((position) => renderPositionWords(linePositionWords(position)))
+    .map((position) =>
+      renderPositionWords(linePositionWords(position, credits)),
+    )
+    .join('');
+}
+
+/**
+ * RETURN-CREDIT-1: on the return's own page, the button of the record the
+ * goods came back from. It opens the same Task there; nothing runs from here.
+ */
+export function renderReturnCredit(context: SurfaceComponentContext): string {
+  const data = context.data?.status === 'READY' ? context.data : undefined;
+  const here = data?.composition?.record;
+  return (data?.composition?.returnCredits ?? [])
+    .filter((offer) => offer.entityId !== here?.entityId)
+    .map((offer) => {
+      const page = recordPageOf(context, offer.entityId);
+      if (!page) return '';
+      const href = surfaceHref(page, offer.recordId, false, context);
+      return `<section class="panel" data-return-credit><h2>Credit for what came back</h2>${returnCreditWords(
+        offer,
+      )
+        .map((note) => `<p>${escapeHtml(note)}</p>`)
+        .join(
+          '',
+        )}<p>This covers everything that came back of <a href="${escapeHtml(href)}">${escapeHtml(offer.recordName)}</a>.</p>${offer.offered ? `<form method="post" action="${escapeHtml(href)}"><input type="hidden" name="compositionAction" value="${escapeHtml(offer.operationId.replace(':operation.', ':action.'))}"><button type="submit">${escapeHtml(offer.label)}</button></form>` : ''}</section>`;
+    })
     .join('');
 }
 
@@ -5419,7 +5448,11 @@ function renderSections(context: SurfaceComponentContext): string {
           : '') +
         renderRaisedFrom(context) +
         renderBookedStock(context.data.bookedStock) +
-        renderLinePosition(context.data.linePosition) +
+        renderLinePosition(
+          context.data.linePosition,
+          context.data.composition?.returnCredits,
+        ) +
+        renderReturnCredit(context) +
         renderSlipPosition(context.data.slipPosition) +
         renderChargeSources(context.data.chargeSources) +
         renderRecordInquirySection(context.data.inquirySection) +

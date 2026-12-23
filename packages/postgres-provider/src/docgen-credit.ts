@@ -9,7 +9,7 @@
  * invoices. When the two differ nothing is made.
  */
 import { createHash } from 'node:crypto';
-import type { PoolClient } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import {
@@ -17,11 +17,16 @@ import {
   DOCGEN_LINE_CAP,
   docgenLineNumberFieldId,
 } from '../../canonical-model/src/document-generation.js';
+import type { ReturnCreditOffer } from '../../canonical-model/src/return-credit.js';
 import {
   readableRecordTypes,
   sayFor,
   storedPressNotes,
 } from '../../runtime/src/press-notes.js';
+import {
+  trustedContextForRequestRuntimeView,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
 import {
   digestOperationInput,
   parentGuardsFromCatalog,
@@ -39,10 +44,14 @@ import {
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
 import type { PostgresCapabilityOperationExecutorContext } from './capability-operation-executor-factory.js';
+import { storageOf } from './charge-so-far.js';
+import { LineStockStorage } from './line-stock-guard.js';
+import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { companyAccountHorizon } from './open-item-detail.js';
 import {
   centsText,
   planReturnCredit,
+  returnCreditBindings,
   type CreditDraft,
   type ReturnCreditBinding,
   type ReturnCreditPlan,
@@ -511,4 +520,123 @@ export async function executeCredit(
       ...storedPressNotes([done, ...notes]),
     },
   };
+}
+
+/**
+ * What the record's page and the return's page say about crediting what came
+ * back, and whether the button is offered there. Only for a person who may
+ * press it and may read the invoices and their amounts; anybody else gets
+ * nothing, not even that there is a bill. It decides nothing: the press works
+ * everything out again.
+ */
+export function returnCreditRead(
+  pool: Pool,
+  queries: Queries,
+  mayPress: (
+    view: RequestRuntimeView,
+    operationId: string,
+    company: string,
+  ) => Promise<boolean>,
+): (
+  view: RequestRuntimeView,
+  company: string,
+  record: { readonly entityId: string; readonly recordId: string },
+) => Promise<readonly ReturnCreditOffer[]> {
+  return async (view, company, record) => {
+    const offers: ReturnCreditOffer[] = [];
+    for (const binding of returnCreditBindings(view.projections)) {
+      const { generation, machines, stock } = binding;
+      const own = record.entityId === stock.host.entity;
+      if (!own && record.entityId !== machines.back.entityId) continue;
+      if (
+        !(await mayPress(view, generation.operationId, company)) ||
+        (
+          await readableRecordTypes(view, queries, company, [
+            stock.host.entity,
+            machines.back.entityId,
+          ])
+        ).size !== 2
+      )
+        continue;
+      const storage = await storageOf(pool, view);
+      const context = trustedContextForRequestRuntimeView(view);
+      const found = await withTrustedRequestTransaction(
+        pool,
+        context,
+        async (client) => {
+          const recordId = own
+            ? record.recordId
+            : await returnedFor(
+                client,
+                storage,
+                binding,
+                company,
+                record.recordId,
+              );
+          return recordId === null
+            ? null
+            : {
+                recordId,
+                plan: await planReturnCredit({
+                  client,
+                  storage,
+                  context,
+                  binding,
+                  company,
+                  recordId,
+                }),
+              };
+        },
+      );
+      if (
+        !found?.plan.anythingBack ||
+        !(await readsInvoices(
+          queries,
+          view as View,
+          company,
+          binding,
+          found.plan.invoices,
+        ))
+      )
+        continue;
+      const { plan, recordId } = found;
+      offers.push({
+        takeOperationId: generation.target.takeOperationId,
+        operationId: generation.operationId,
+        label: generation.label,
+        entityId: stock.host.entity,
+        recordId,
+        recordName: plan.recordName,
+        offered: plan.drafts.length > 0 && !stateProblem(binding, plan),
+        notes: (await saidOf(queries, view as View, company, plan)).map(
+          ({ text }) => text,
+        ),
+      });
+    }
+    return offers;
+  };
+}
+
+/** The record a confirmed return belongs to; null while it is not confirmed. */
+async function returnedFor(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  { machines, stock }: ReturnCreditBinding,
+  company: string,
+  returnId: string,
+): Promise<string | null> {
+  const s = new LineStockStorage(storage);
+  const back = s.entity(machines.back.entityId);
+  return withModuleRuntimeRole(
+    client,
+    async () =>
+      (
+        await client.query<{ id: string }>(
+          `SELECT ${s.relation(back, stock.return.host)}::text AS id FROM ${s.table(back)}
+            WHERE ${s.id(back)}=$1::uuid AND ${s.company(back)}=$2::uuid
+              AND ${s.column(back, machines.back.stateFieldId)}=$3 AND ${s.archived(back)} IS NULL`,
+          [returnId, company, machines.back.returned],
+        )
+      ).rows[0]?.id ?? null,
+  );
 }

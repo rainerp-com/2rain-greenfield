@@ -132,3 +132,16 @@ export function returnedCredits(
   }
   return { status: 'known', due, credited, unbilled: back - onBill, outAgain };
 }
+
+/** What a page says and offers about crediting what came back of one record. */
+export interface ReturnCreditOffer {
+  readonly takeOperationId: string;
+  readonly operationId: string;
+  readonly label: string;
+  /** The record the button is pressed on; its return's page names it too. */
+  readonly entityId: string;
+  readonly recordId: string;
+  readonly recordName: string;
+  readonly offered: boolean;
+  readonly notes: readonly string[];
+}
